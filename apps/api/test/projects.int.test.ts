@@ -19,6 +19,7 @@ import {
   type PluginAvailability,
   type PluginHost,
 } from '@agentdesk/core';
+import { Logger } from '@nestjs/common';
 import { CLOCK } from '../src/common/clock';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { PLUGIN_AVAILABILITY } from '../src/plugins/plugins.service';
@@ -230,6 +231,8 @@ describe('project board name (#672)', () => {
   const BOARD_ID = '5f1a2b3c4d5e6f7a8b9c0d1e';
   let listing: () => Promise<void> = () => Promise.resolve();
   let listed = true;
+  let listedName = 'Delivery board';
+  const BOARD_B = '6a1b2c3d4e5f6a7b8c9d0e1f';
   let restore: () => void = () => undefined;
   let n = 0;
 
@@ -245,7 +248,12 @@ describe('project board name (#672)', () => {
           ...bound.board(),
           listBoards: async () => {
             await listing();
-            return listed ? [{ path: BOARD_ID, name: 'Delivery board', openTickets: 0 }] : [];
+            return listed
+              ? [
+                  { path: BOARD_ID, name: listedName, openTickets: 0 },
+                  { path: BOARD_B, name: 'Support board', openTickets: 0 },
+                ]
+              : [];
           },
         }),
       };
@@ -258,6 +266,7 @@ describe('project board name (#672)', () => {
   beforeEach(() => {
     listing = () => Promise.resolve();
     listed = true;
+    listedName = 'Delivery board';
   });
 
   /** An org with one project whose board is a board named by an id. */
@@ -309,7 +318,13 @@ describe('project board name (#672)', () => {
     const forgetName = () => asOrg(org.id, 'update projects set board_name = null where id = $1', [projectId]);
     const stored = async () =>
       (await asOrg(org.id, 'select board_name from projects where id = $1', [projectId])).rows[0]?.board_name;
-    return { org, slug, owner, saved, patch, get, read, forgetName, stored };
+    const listBoards = (cookie: string) =>
+      t.app.inject({
+        method: 'GET',
+        url: `/api/projects/${projectId}/connections/${boardConnectionId}/boards`,
+        headers: { cookie },
+      });
+    return { org, slug, owner, saved, patch, get, read, forgetName, stored, listBoards, boardConnectionId };
   }
 
   it('serves the board name to a member and a viewer, who cannot list boards', async () => {
@@ -372,6 +387,87 @@ describe('project board name (#672)', () => {
       }
     },
   );
+
+  it('stores the name a slow provider gives after the read has answered', async () => {
+    const s = await setup();
+    await s.forgetName();
+    let answer: () => void = () => undefined;
+    listing = () => new Promise<void>((resolve) => (answer = resolve));
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    try {
+      expect((await s.read(s.owner)).boardName).toBeNull();
+      const logged = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('board name read'));
+      expect(logged).toEqual([expect.stringContaining('BoardNameTimeoutError')]);
+    } finally {
+      warn.mockRestore();
+    }
+    answer();
+    await vi.waitFor(async () => expect(await s.stored()).toBe('Delivery board'));
+  }, 20_000);
+
+  it('keeps the cooldown when the name cannot be written', async () => {
+    const s = await setup();
+    await s.forgetName();
+    let calls = 0;
+    listing = () => {
+      calls += 1;
+      return Promise.resolve();
+    };
+    // Postgres refuses a NUL byte in text.
+    listedName = 'Delivery\u0000board';
+    await s.get(s.owner);
+    await s.get(s.owner);
+    expect(calls).toBe(1);
+    expect(await s.stored()).toBeNull();
+  });
+
+  it('asks nothing of the provider while the board connection is not working', async () => {
+    const s = await setup();
+    await s.forgetName();
+    await asOrg(s.org.id, "update connections set status = 'revoked' where id = $1", [s.boardConnectionId]);
+    let calls = 0;
+    listing = () => {
+      calls += 1;
+      return Promise.resolve();
+    };
+    expect((await s.read(s.owner)).boardName).toBeNull();
+    expect(calls).toBe(0);
+  });
+
+  it('does not give a board switched during a lookup the old board name', async () => {
+    const s = await setup();
+    await s.forgetName();
+    let answer: (() => void) | undefined;
+    // Only the first call, the read's lookup, waits.
+    listing = () => {
+      listing = () => Promise.resolve();
+      return new Promise<void>((resolve) => (answer = resolve));
+    };
+    const reading = s.read(s.owner);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await s.patch({ board: { connectionId: s.boardConnectionId, path: BOARD_B } });
+    answer?.();
+    await reading;
+    expect(await s.stored()).toBe('Support board');
+  });
+
+  it('replaces the name when the board is switched', async () => {
+    const s = await setup();
+    const switched = await s.patch({ board: { connectionId: s.boardConnectionId, path: BOARD_B } });
+    expect(switched.boardName).toBe('Support board');
+    expect(await s.stored()).toBe('Support board');
+  });
+
+  it('takes a board rename when the boards are listed, and only for a caller who may list them', async () => {
+    const s = await setup();
+    listedName = 'Renamed board';
+    const member = await inviteAndLogin(t, s.org.id, `${s.slug}-m`, 'member', { type: 'org' });
+    expect((await s.listBoards(member)).statusCode).toBe(403);
+    expect((await s.listBoards(bob)).statusCode).toBe(404);
+    expect(await s.stored()).toBe('Delivery board');
+    expect((await s.listBoards(s.owner)).statusCode).toBe(200);
+    expect(await s.stored()).toBe('Renamed board');
+  });
 
   it('drops the board name when the board is cleared', async () => {
     const s = await setup();

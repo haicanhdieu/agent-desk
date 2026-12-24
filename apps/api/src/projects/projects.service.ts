@@ -60,7 +60,6 @@ import {
   triggerModesOf,
   webhookAvailableOf,
   webhookReadyOf,
-  withTimeout,
   type BoundConnection,
   type Clock,
   type InstalledProvider,
@@ -118,6 +117,18 @@ const DEFAULT_POLL_SECONDS = 600;
 const BOARD_NAME_TIMEOUT_MS = 5000;
 /** How long before a board name lookup that gave no name is tried again. */
 const BOARD_NAME_COOLDOWN_MS = 10 * 60_000;
+/** True when `work`, which never rejects, settles within `ms`; it keeps running when it does not. */
+async function settlesWithin(work: Promise<void>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** The name of a project created without one (Agent call: it has no repository path to borrow a name from). */
 const DEFAULT_PROJECT_NAME = 'New project';
 
@@ -708,9 +719,9 @@ export class ProjectsService {
 
   /**
    * A board saved before its name was stored: asks the provider once and keeps the answer, so callers without
-   * `connection:read` see the name too. Only a path with no slash needs it (it may be an id). A provider that cannot
-   * answer in time, or does not list the board, leaves the row as it is and is not asked again for a while (per
-   * process).
+   * `connection:read` see the name too. Only a path with no slash needs it (it may be an id). The response does not wait
+   * long for a slow provider; its answer is still stored when it comes. A lookup that stores no name is not repeated for
+   * a while (per process).
    */
   private async withBoardName(orgId: string, row: ProjectRow, ctx: DtoContext): Promise<ProjectRow> {
     const connectionId = row.boardConnectionId;
@@ -723,11 +734,10 @@ export class ProjectsService {
     // Set before the call, so reads that arrive while it runs do not ask too.
     this.boardNameRetryAt.set(key, now + BOARD_NAME_COOLDOWN_MS);
     let name: string | undefined;
-    await this.bestEffort(
+    const lookup = this.bestEffort(
       'board name read',
       async () => {
-        const list = async () => (await (await this.host.load(orgId, connectionId))?.board().listBoards()) ?? [];
-        const boards = await withTimeout(list(), BOARD_NAME_TIMEOUT_MS);
+        const boards = (await (await this.host.load(orgId, connectionId))?.board().listBoards()) ?? [];
         name = boards.find((b) => b.path === row.boardPath)?.name;
         if (!name) return;
         // Guarded by the side, so a board switched meanwhile does not take the old one's name.
@@ -743,10 +753,13 @@ export class ProjectsService {
               ),
             ),
         );
+        this.boardNameRetryAt.delete(key);
       },
       row.id,
     );
-    if (name) this.boardNameRetryAt.delete(key);
+    if (!(await settlesWithin(lookup, BOARD_NAME_TIMEOUT_MS))) {
+      this.logger.warn(`board name read still running for project ${row.id}: BoardNameTimeoutError`);
+    }
     return name ? { ...row, boardName: name } : row;
   }
 
