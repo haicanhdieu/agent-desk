@@ -10,6 +10,7 @@ import {
   secretChangeNeedsValue,
   SecretModeFields,
   validateSecretMode,
+  type GatewaySpec,
   type SecretModeDraft,
   type SecretModeFieldsProps,
 } from './SecretModeFields';
@@ -385,6 +386,36 @@ describe('SecretModeFields contract shape', () => {
     expect(d.choice).toBe(choice);
     expect(gatewayOf(d).attach).toEqual(attach);
   });
+
+  it.each([
+    [{ choice: 'bearer' }, { kind: 'header', name: 'Authorization', scheme: 'Bearer' }],
+    [{ choice: 'apikey' }, { kind: 'header', name: 'X-API-Key' }],
+    [{ choice: 'basic' }, { kind: 'basic' }],
+    [
+      { choice: 'basic', username: 'ci-bot' },
+      { kind: 'basic', username: 'ci-bot' },
+    ],
+    [
+      { choice: 'query', param: 'token' },
+      { kind: 'query', name: 'token' },
+    ],
+    [
+      { choice: 'custom', header: 'X-Abc-Auth' },
+      { kind: 'header', name: 'X-Abc-Auth' },
+    ],
+    [
+      { choice: 'custom', header: 'X-Abc-Auth', scheme: 'Token' },
+      { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' },
+    ],
+  ] satisfies [Partial<SecretModeDraft>, GatewaySpec['attach']][])(
+    'takes %o to its attach and back to the same draft',
+    (picked, attach) => {
+      const draft = gatewayDraft({ ...picked, methods: ['GET'] });
+      const saved = gatewayOf(draft);
+      expect(saved.attach).toEqual(attach);
+      expect(draftOf('gateway', saved)).toEqual(draft);
+    },
+  );
 
   it('uses the contract table for needing the value again', () => {
     const header = { kind: 'header', name: 'Authorization' } as const;
