@@ -1239,6 +1239,41 @@ test.describe('BR-29, BR-82: the bare project URL and the bare /desk URL', () =>
   });
 });
 
+interface WebRow {
+  name?: string;
+  needsYou: number;
+}
+declare global {
+  interface Window {
+    __webRow?: WebRow;
+  }
+}
+
+/**
+ * States invoicer-web's name and "needs you" count in the project list, over the mock API's answer. A test changes
+ * `window.__webRow` to change the server's state while the app runs. Call before the first `page.goto`.
+ */
+async function overrideWebRow(page: Page, first: WebRow): Promise<void> {
+  await page.addInitScript((initial) => {
+    window.__webRow = initial;
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await original(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+      const set = window.__webRow;
+      if (method.toUpperCase() !== 'GET' || url.pathname !== '/api/projects' || !res.ok || !set) return res;
+      const body = (await res.json()) as { items: { name: string; counts: { needsYou: number } }[] };
+      for (const item of body.items) {
+        if (item.name !== 'invoicer-web') continue;
+        item.name = set.name ?? item.name;
+        item.counts.needsYou = set.needsYou;
+      }
+      return new Response(JSON.stringify(body), { status: res.status, headers: res.headers });
+    };
+  }, first);
+}
+
 /*
  * BR-48 to BR-52, BR-54, BR-68: the project switcher keeps the page and drops drafts. Switching is client-side (the
  * mock store lives in the page), so no case reloads between the two projects.
@@ -1279,18 +1314,41 @@ test.describe('The project switcher', () => {
     });
 
     test('#673: the "needs you" pill stays on one line inside its project row', async ({ page }) => {
-      await seedLists(page, { runs: { total: 3 }, needsYou: 1 });
+      // A name long enough to crowd the row: with a short one the pill has room to spare and never wraps.
+      const name = 'invoicer-web-reconciliation-and-settlement-exports';
+      await overrideWebRow(page, { name, needsYou: 1 });
       await page.goto(runsUrl(P1));
       const menu = await openSwitcher(page);
-      const row = menu.getByRole('link', { name: /invoicer-api/ });
+      const row = menu.getByRole('link', { name: new RegExp(name) });
       const pill = row.getByText('1 needs you', { exact: true });
       await expect(pill).toBeVisible();
       expect(await pill.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
       const outer = await row.boundingBox();
+      const label = await row.getByTitle(name).boundingBox();
       const inner = await pill.boundingBox();
-      if (!outer || !inner) throw new Error('the row or its pill has no box');
+      if (!outer || !label || !inner) throw new Error('the row, its name or its pill has no box');
+      expect(label.x + label.width).toBeLessThanOrEqual(inner.x);
       expect(inner.x).toBeGreaterThanOrEqual(outer.x);
       expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+    });
+
+    test('#673: reopening the switcher drops a "needs you" pill that no longer applies, without a reload', async ({
+      page,
+    }) => {
+      await overrideWebRow(page, { needsYou: 1 });
+      await page.goto(runsUrl(P1));
+      const menu = await openSwitcher(page);
+      // Not the current project: this tab gets no events for it, so only reading the list again can tell.
+      const row = menu.getByRole('link', { name: /invoicer-web/ });
+      await expect(row).toContainText('1 needs you');
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      await page.evaluate(() => {
+        window.__webRow = { needsYou: 0 };
+      });
+      await openSwitcher(page);
+      await expect(row).toBeVisible();
+      await expect(row).not.toContainText('needs you');
     });
 
     test('TC-48.2: a person who sees only some projects sees only those, and no other name or count', async ({
