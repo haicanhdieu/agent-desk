@@ -1566,6 +1566,18 @@ describe('entrypoint prepare and agent phases', () => {
     expect(started(r)).toBe(true);
   });
 
+  it('setup_test: the agent container opens the shell on what the setup container prepared, without cloning again', async () => {
+    const vol = { ...shared(), RUN_MODE: 'setup_test' };
+    const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'exit 3' }, {});
+    expect(prep.exitCode).toBe(0);
+    expect(prep.stdout).toContain('agentdesk: setup failed exit=3');
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'exit 3' }, {});
+    expect(r.exitCode).toBe(0);
+    expect(cloneCalls(r)).toEqual([]);
+    expect(r.stdout.join('\n')).not.toContain('setup|');
+    expect(r.stdout).toContain('agentdesk: session started');
+  });
+
   it('an unset RUN_PHASE keeps the single-container flow', async () => {
     const r = await runEntrypoint({ ...shared(), SETUP_SCRIPT: 'echo single' }, {});
     expect(cloneCalls(r)).toHaveLength(1);

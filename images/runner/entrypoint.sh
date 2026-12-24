@@ -104,30 +104,33 @@ fi
 # address (letters, digits and . _ : / @ [ ] + -) are kept; anything else (control characters, C1 bytes, spaces) becomes
 # ?, so a value cannot forge a marker line. The origin is scheme://host[:port] only: a value that does not have that
 # exact shape (userinfo, odd scheme, empty host) prints as default, so no credential reaches the log.
-if [ "${RUN_MODE:-}" != setup_test ] && [ "$run_phase" != prepare ]; then
-  launch_model="${AGENT_MODEL:-default}"
-  # A kind's commands.sh may define agent_launch_model (prints the model as the person chose it, without a prefix the
-  # runner adds for its own use).
-  if declare -F agent_launch_model > /dev/null; then launch_model="$(agent_launch_model)"; fi
-  [ -n "$launch_model" ] || launch_model=default
-  # AGENT_EFFORT is a closed-list level the worker validated; it is sanitised like the model all the same.
-  launch_effort="${AGENT_EFFORT:-default}"
-  launch_endpoint=default
+if [ "${RUN_MODE:-}" != setup_test ]; then
   # A kind's commands.sh may define agent_endpoint (prints the address); otherwise AGENT_ENDPOINT_URL names it.
   endpoint_url="${AGENT_ENDPOINT_URL:-}"
   if declare -F agent_endpoint > /dev/null; then endpoint_url="$(agent_endpoint)"; fi
-  if [ -n "$endpoint_url" ] && [[ "$endpoint_url" == *://* ]]; then
-    endpoint_scheme="${endpoint_url%%://*}"
-    endpoint_rest="${endpoint_url#*://}"
-    endpoint_rest="${endpoint_rest%%[/?#]*}"
-    if [[ "$endpoint_scheme" =~ ^[A-Za-z][A-Za-z0-9+.-]*$ ]] &&
-      [[ "$endpoint_rest" =~ ^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$ ]]; then
-      launch_endpoint="$endpoint_scheme://$endpoint_rest"
+  # The line is for the container that starts the agent; the address check below runs in both containers.
+  if [ "$run_phase" != prepare ]; then
+    launch_model="${AGENT_MODEL:-default}"
+    # A kind's commands.sh may define agent_launch_model (prints the model as the person chose it, without a prefix the
+    # runner adds for its own use).
+    if declare -F agent_launch_model > /dev/null; then launch_model="$(agent_launch_model)"; fi
+    [ -n "$launch_model" ] || launch_model=default
+    # AGENT_EFFORT is a closed-list level the worker validated; it is sanitised like the model all the same.
+    launch_effort="${AGENT_EFFORT:-default}"
+    launch_endpoint=default
+    if [ -n "$endpoint_url" ] && [[ "$endpoint_url" == *://* ]]; then
+      endpoint_scheme="${endpoint_url%%://*}"
+      endpoint_rest="${endpoint_url#*://}"
+      endpoint_rest="${endpoint_rest%%[/?#]*}"
+      if [[ "$endpoint_scheme" =~ ^[A-Za-z][A-Za-z0-9+.-]*$ ]] &&
+        [[ "$endpoint_rest" =~ ^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$ ]]; then
+        launch_endpoint="$endpoint_scheme://$endpoint_rest"
+      fi
     fi
+    printf 'agentdesk: agent %s model %s effort %s endpoint %s\n' "$AGENT_DIR" "${launch_model//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
+      "${launch_effort//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
+      "${launch_endpoint//[!A-Za-z0-9._:\/@+\[\]-]/?}"
   fi
-  printf 'agentdesk: agent %s model %s effort %s endpoint %s\n' "$AGENT_DIR" "${launch_model//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
-    "${launch_effort//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
-    "${launch_endpoint//[!A-Za-z0-9._:\/@+\[\]-]/?}"
 
   # Pod-start check of the custom API address (all agents; fresh and resume): the name is resolved again here and the
   # agent is not started when it points at a private, loopback, link-local or other non-public address. The address goes

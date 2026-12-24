@@ -493,6 +493,15 @@ function podJob(o: {
 }
 
 /**
+ * HOME on the workspace volume (a resumed run finds the conversation there), and where the runner scripts keep their
+ * state (agentdesk-status, hooks, the branches baseline): one path for writer and readers.
+ */
+const VOLUME_HOME_ENV: readonly V1EnvVar[] = [
+  { name: 'HOME', value: '/workspace/home' },
+  { name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' },
+];
+
+/**
  * The run Job. The image's entrypoint runs the agent; nothing here builds a command line,
  * so untrusted values (the prompt, refs) are only ever env values. The repo URL and the agent credential come from
  * Secret `run-{runId}` through `secretKeyRef`s; the workspace token is a mounted file (see `podJob`).
@@ -503,13 +512,8 @@ export function buildRunJob(input: RunJobInput): V1Job {
   // Invalid tools throw before any spec is built.
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
   const commentIdShapes = CommentIdShapes.parse(input.commentIdShapes ?? []);
-  // The agent's home lives on the volume so a resumed pod finds the conversation.
-  const home: V1EnvVar = { name: 'HOME', value: '/workspace/home' };
-  // Where the runner scripts keep their state (agentdesk-status, hooks, the branches baseline): one path for writer and readers.
-  const stateDir: V1EnvVar = { name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' };
   const common: V1EnvVar[] = [
-    home,
-    stateDir,
+    ...VOLUME_HOME_ENV,
     { name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(commentIdShapes) },
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
@@ -608,7 +612,9 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'PLUGIN_MARKETPLACES', value: JSON.stringify(input.pluginMarketplaces) },
     { name: 'SETUP_TIMEOUT_SECONDS', value: String(input.setupTimeoutSeconds) },
-    ...(input.script ? [{ name: 'SETUP_SCRIPT', value: input.script }] : []),
+    // With a script the pod has two containers: what `setup` leaves in HOME (tools, plugins, the prepared marker) must
+    // be on the volume the `agent` container shares.
+    ...(input.script ? [{ name: 'SETUP_SCRIPT', value: input.script }, ...VOLUME_HOME_ENV] : []),
   ];
   return podJob({
     name: setupTestJobName(input.setupTestId),

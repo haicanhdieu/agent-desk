@@ -613,8 +613,17 @@ describe('buildSetupTestJob', () => {
     }
   });
 
-  it('keeps the emptyDir with its size limit and no HOME override', () => {
+  it('puts HOME and the state folder on the shared volume, so the agent container finds what setup prepared', () => {
     const pod = buildSetupTestJob(setupInput()).spec?.template.spec;
+    for (const c of [pod?.initContainers?.[0], pod?.containers[0]]) {
+      expect(c?.env).toContainEqual({ name: 'HOME', value: '/workspace/home' });
+      expect(c?.env).toContainEqual({ name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' });
+      expect(c?.volumeMounts).toContainEqual({ name: 'workspace', mountPath: '/workspace' });
+    }
+  });
+
+  it('keeps the emptyDir with its size limit and no HOME override without a script', () => {
+    const pod = buildSetupTestJob(setupInput({ script: '' })).spec?.template.spec;
     expect(pod?.volumes?.find((v) => v.name === 'workspace')).toEqual({
       name: 'workspace',
       emptyDir: { sizeLimit: '2Gi' },
@@ -654,6 +663,8 @@ describe('buildSetupTestJob', () => {
       PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
       SETUP_TIMEOUT_SECONDS: '600',
       SETUP_SCRIPT: 'npm ci',
+      HOME: '/workspace/home',
+      AGENTDESK_STATE_DIR: '/workspace/home/.agentdesk',
       AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
       AGENTDESK_GIT_USERNAME: 'x-access-token',
       AGENTDESK_GIT_HOST: 'fake.invalid',
