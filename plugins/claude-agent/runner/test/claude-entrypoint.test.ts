@@ -305,6 +305,22 @@ REPO_DIR="${repo}"
     expect(r.stdout).toContain('agentdesk: plugin installed gate-plugin@acme');
   });
 
+  it('installs from both Anthropic marketplaces when the repo declares neither', () => {
+    const r = install(
+      '',
+      {},
+      { enabledPlugins: { 'tdd@claude-plugins-official': true, 'superpowers@anthropic-plugin-directory': true } },
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.claude).toEqual([
+      ['plugin', 'install', 'superpowers@anthropic-plugin-directory'],
+      ['plugin', 'marketplace', 'add', OFFICIAL],
+      ['plugin', 'install', 'tdd@claude-plugins-official'],
+    ]);
+    expect(r.stdout).toContain('agentdesk: plugin installed superpowers@anthropic-plugin-directory');
+    expect(r.stdout).toContain('agentdesk: plugin installed tdd@claude-plugins-official');
+  });
+
   it('installs from a built-in store without registering a marketplace', () => {
     const r = install(line('install', 'superpowers', 'anthropic-plugin-directory'));
     expect(r.claude).toEqual([['plugin', 'install', 'superpowers@anthropic-plugin-directory']]);
