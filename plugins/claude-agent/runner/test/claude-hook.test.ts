@@ -395,3 +395,10 @@ describe('claude hook posted comment claims', () => {
     ]);
   });
 });
+
+describe('managed settings', () => {
+  it('refuses plugin sources that run a command', async () => {
+    const settings = JSON.parse(await readFile(managedSettings, 'utf8')) as { disableCommandPluginSources?: boolean };
+    expect(settings.disableCommandPluginSources).toBe(true);
+  });
+});
