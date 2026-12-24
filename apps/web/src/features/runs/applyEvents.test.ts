@@ -228,6 +228,29 @@ describe('applyRunEvent', () => {
   });
 });
 
+describe('applyRunStatus, the project list', () => {
+  const listKey = projectsQueries.all(org).queryKey;
+  const withList = () => {
+    const qc = seeded();
+    qc.setQueryData(listKey, { items: [project()], page: 1, pageSize: 100, total: 1 });
+    return qc;
+  };
+
+  it('a change of the needs-you count marks the projects list (the switcher) stale', () => {
+    const qc = withList();
+    applyRunStatus(qc, org, projectId, status(61, 'idle', 20));
+    applyRunStatus(qc, org, projectId, status(61, 'running', 21));
+    expect(qc.getQueryState(listKey)?.isInvalidated).toBe(true);
+  });
+
+  it('a change that moves no count leaves the projects list alone', () => {
+    const qc = withList();
+    qc.setQueryData(runsQueries.detail(org, projectId, 61).queryKey, { ...run(61), status: 'running' });
+    applyRunStatus(qc, org, projectId, status(61, 'running', 20));
+    expect(qc.getQueryState(listKey)?.isInvalidated).toBe(false);
+  });
+});
+
 describe('applyRunStatus, agent state', () => {
   it('copies waitingOn and agentNote from the run stream event into the cached run', () => {
     const qc = seeded();

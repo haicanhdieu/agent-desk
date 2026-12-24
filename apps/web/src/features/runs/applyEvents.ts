@@ -10,7 +10,7 @@ import {
   type RunStatusEvent,
 } from '@agentdesk/contracts';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
-import { projectsQueries } from '../projects/queries';
+import { projectsListKey, projectsQueries } from '../projects/queries';
 import { isFinal } from './map';
 import { clearPendingAction } from './pending';
 import { runStatsKey, runsKey, runsQueries, type RunCore, type RunList } from './queries';
@@ -259,8 +259,11 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
   if (changed) void qc.invalidateQueries({ queryKey: runStatsKey(org, projectId) });
 
   const project = projectsQueries.detail(org, projectId).queryKey;
+  // The list rows carry the same counts (the project switcher's "needs you" pill, the Projects page).
+  const staleList = () => void qc.invalidateQueries({ queryKey: projectsListKey(org) });
   if (before === undefined) {
     void qc.invalidateQueries({ queryKey: project, exact: true });
+    staleList();
   } else if (changed) {
     const moves = COUNT_KEYS.map(
       (k) => [k, Number(countedIn(k, e.status)) - Number(countedIn(k, before.status))] as const,
@@ -272,6 +275,7 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
         for (const [k, d] of moves) counts[k] = Math.max(0, counts[k] + d);
         return { ...p, counts };
       });
+      staleList();
     }
   }
 

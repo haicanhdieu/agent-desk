@@ -61,9 +61,14 @@ function ProjectSwitchWithMenu({ project, menu }: { project: string; menu: Proje
   const menuId = useId();
   const { onOpen } = menu;
 
+  // Once per opening: the shell passes a new callback on every render, which must not count as another opening.
+  const onOpenRef = useRef(onOpen);
   useEffect(() => {
-    if (open) onOpen?.();
-  }, [open, onOpen]);
+    onOpenRef.current = onOpen;
+  });
+  useEffect(() => {
+    if (open) onOpenRef.current?.();
+  }, [open]);
 
   // Outside press, ArrowDown on the button and the arrow keys inside the popover; Escape and focus return stay with the Popover.
   const { onTriggerKeyDown, onMenuKeyDown } = useMenuNav(open, setOpen, wrapRef, menu.status === 'ready');

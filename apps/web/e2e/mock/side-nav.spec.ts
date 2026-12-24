@@ -1278,6 +1278,21 @@ test.describe('The project switcher', () => {
       await expect(menu.getByRole('link', { name: 'All projects' })).toBeVisible();
     });
 
+    test('#673: the "needs you" pill stays on one line inside its project row', async ({ page }) => {
+      await seedLists(page, { runs: { total: 3 }, needsYou: 1 });
+      await page.goto(runsUrl(P1));
+      const menu = await openSwitcher(page);
+      const row = menu.getByRole('link', { name: /invoicer-api/ });
+      const pill = row.getByText('1 needs you', { exact: true });
+      await expect(pill).toBeVisible();
+      expect(await pill.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+      const outer = await row.boundingBox();
+      const inner = await pill.boundingBox();
+      if (!outer || !inner) throw new Error('the row or its pill has no box');
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+    });
+
     test('TC-48.2: a person who sees only some projects sees only those, and no other name or count', async ({
       page,
     }) => {

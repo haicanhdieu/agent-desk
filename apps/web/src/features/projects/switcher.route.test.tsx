@@ -64,6 +64,26 @@ describe('project switcher in the top bar', () => {
     }
   });
 
+  it('reopening reads the list again: a project whose runs stopped needing you loses its pill', async () => {
+    const { user } = await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    // Another project than the current one: no stream of this tab reports its runs.
+    const run = mockDb.state.runs.find((r) => r.projectId === ids.project.invoicerApi);
+    if (!run) throw new Error('seed has no invoicer-api run');
+    mockDb.state.runs.push({ ...run, id: ids.run(2, 9001), projectId: ids.project.invoicerWeb, status: 'idle' });
+    const row = async () =>
+      within(await screen.findByRole('dialog', { name: 'Projects' })).findByRole('link', { name: /invoicer-web/ });
+
+    await user.click(switcher());
+    expect(await row()).toHaveTextContent('needs you');
+    await user.click(switcher());
+
+    mockDb.state.runs = mockDb.state.runs.filter((r) => r.projectId !== ids.project.invoicerWeb);
+    await user.click(switcher());
+    const again = await row();
+    await waitFor(() => expect(again).not.toHaveTextContent('needs you'));
+  });
+
   it('shows an error with retry when the project list fails', async () => {
     const { user } = await renderRoute(`${base}/runs`, { scenario: () => scenarios.serverError('projects.list') });
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
