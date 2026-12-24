@@ -3756,7 +3756,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(54);
+    expect(expected).toHaveLength(55);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -5039,7 +5039,7 @@ describe('migration 0085: run comment claims and pending triggers', () => {
   });
 });
 
-describe('migrations 0088 to 0090: secret modes, org secret policies, delivered secrets', () => {
+describe('migrations 0088 to 0091: secret modes, org secret policies, delivered secrets', () => {
   let old: Awaited<ReturnType<typeof startPgAt>>;
   const orgId = randomUUID();
   const ids = { project: '', runner: '', run: '' };
@@ -5131,10 +5131,21 @@ describe('migrations 0088 to 0090: secret modes, org secret policies, delivered 
     ]);
   });
 
+  it('0091 stores a secret inserted without a mode as exposed, as the previous app version inserts it', async () => {
+    await asOrg((c) => insertVar(c, 'S_OLD_APP', 'secret', null));
+    await asOrg((c) => insertVar(c, 'P_OLD_APP', 'plain', 'v'));
+    const byName = Object.fromEntries((await modes()).map((r) => [r.name, r.mode]));
+    expect(byName).toMatchObject({ S_OLD_APP: 'exposed', P_OLD_APP: null });
+    await asOrg((c) => c.query(`delete from project_env_vars where name in ('S_OLD_APP', 'P_OLD_APP')`));
+  });
+
   it('0088 check rejects a plain variable with a mode, a secret without or with an unknown mode, and a bad gateway', async () => {
     const gw = `'{"hosts":["api.x.io"]}'::jsonb`;
     expect(await code(asOrg((c) => insertVar(c, 'P_MODE', 'plain', 'v', `'exposed', null`)))).toBe('23514');
-    expect(await code(asOrg((c) => insertVar(c, 'S_NONE', 'secret', null, `null, null`)))).toBe('23514');
+    // An insert without a mode is filled (0091), so the missing mode is tried as an update.
+    expect(await code(asOrg((c) => c.query(`update project_env_vars set mode = null where name = 'SECRET_ONE'`)))).toBe(
+      '23514',
+    );
     expect(await code(asOrg((c) => insertVar(c, 'S_BAD', 'secret', null, `'open', null`)))).toBe('23514');
     expect(await code(asOrg((c) => insertVar(c, 'S_GW_NONE', 'secret', null, `'gateway', null`)))).toBe('23514');
     expect(await code(asOrg((c) => insertVar(c, 'S_EXP_GW', 'secret', null, `'exposed', ${gw}`)))).toBe('23514');
