@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SETUP_SCRIPT_STARTER } from '../src/screens/RunnerSetupScript';
 
@@ -25,8 +25,8 @@ describe('setup script starter, run with bash in a repo', () => {
 
   const repoSetup = (body: string) => writeFileSync(join(repo, 'scripts/runner-setup.sh'), body);
   // Started below the root, so running from the root is the script's doing.
-  const run = () =>
-    spawnSync('bash', [join(tmp, 'starter.sh')], { cwd: join(repo, 'sub'), env: env(), encoding: 'utf8' });
+  const run = ({ cwd = join(repo, 'sub'), vars = {} }: { cwd?: string; vars?: Record<string, string> } = {}) =>
+    spawnSync('bash', [join(tmp, 'starter.sh')], { cwd, env: { ...env(), ...vars }, encoding: 'utf8' });
 
   it('runs scripts/runner-setup.sh from the repo root', () => {
     repoSetup('echo "ran from $PWD"\n');
@@ -44,5 +44,28 @@ describe('setup script starter, run with bash in a repo', () => {
   it('fails when the repo setup script fails', () => {
     repoSetup('exit 7\n');
     expect(run().status).toBe(7);
+  });
+
+  it('runs the path in RUNNER_SETUP_SCRIPT instead of scripts/runner-setup.sh', () => {
+    repoSetup('echo "ran the default"\n');
+    mkdirSync(join(repo, 'ci'));
+    writeFileSync(join(repo, 'ci/setup.sh'), 'echo "ran override from $PWD"\n');
+    const result = run({ vars: { RUNNER_SETUP_SCRIPT: 'ci/setup.sh' } });
+    expect(result.stdout).toContain(`ran override from ${repo}\n`);
+    expect(result.stdout).not.toContain('ran the default');
+    expect(result.status).toBe(0);
+  });
+
+  it('outside a checkout, passes over a scripts folder without the setup script', () => {
+    // A name of its own: the search looks in /workspace/* before HOME, where real checkouts may be.
+    const name = `scripts/${basename(tmp)}.sh`;
+    const cwd = join(tmp, 'plain');
+    mkdirSync(cwd);
+    // $HOME/work is searched before $HOME/repo.
+    mkdirSync(join(tmp, 'work/scripts'), { recursive: true });
+    writeFileSync(join(repo, name), 'echo "ran from $PWD"\n');
+    const result = run({ cwd, vars: { RUNNER_SETUP_SCRIPT: name } });
+    expect(result.stdout).toContain(`ran from ${repo}\n`);
+    expect(result.status).toBe(0);
   });
 });
