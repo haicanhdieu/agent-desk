@@ -24,6 +24,7 @@ export {
   OWNER_UNDETECTED_NOTICE,
   TicketFetchTimeoutError,
   processTicketEvent,
+  withTimeout,
   type IntakeChannel,
   type IntakeDeps,
   type IntakeResult,

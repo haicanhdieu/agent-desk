@@ -60,7 +60,9 @@ import {
   triggerModesOf,
   webhookAvailableOf,
   webhookReadyOf,
+  withTimeout,
   type BoundConnection,
+  type Clock,
   type InstalledProvider,
   type AgentRegistry,
   type PluginHost,
@@ -68,6 +70,7 @@ import {
 } from '@agentdesk/core';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { loadLimits, sameSize, writeRunnerSizeAudit } from '../runners/runners.service';
+import { CLOCK } from '../common/clock';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { PluginUnavailableException } from '../common/plugin-unavailable';
@@ -111,6 +114,10 @@ interface SideBody {
 }
 
 const DEFAULT_POLL_SECONDS = 600;
+/** How long a project read waits for the provider's board list. */
+const BOARD_NAME_TIMEOUT_MS = 5000;
+/** How long before a board name lookup that gave no name is tried again. */
+const BOARD_NAME_COOLDOWN_MS = 10 * 60_000;
 /** The name of a project created without one (Agent call: it has no repository path to borrow a name from). */
 const DEFAULT_PROJECT_NAME = 'New project';
 
@@ -397,6 +404,8 @@ interface DtoContext {
 @Injectable()
 export class ProjectsService {
   private readonly logger = new Logger(ProjectsService.name);
+  /** Board name lookups that gave no name (or are running), by project and board, to the time of the next try. */
+  private readonly boardNameRetryAt = new Map<string, number>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -407,6 +416,7 @@ export class ProjectsService {
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   /** One grouped query for all requested projects. needsYou = idle and paused runs (the `needs_you` list); running = live jobs (starting, running, idle, done; a paused run has no pod). */
@@ -699,19 +709,25 @@ export class ProjectsService {
   /**
    * A board saved before its name was stored: asks the provider once and keeps the answer, so callers without
    * `connection:read` see the name too. Only a path with no slash needs it (it may be an id). A provider that cannot
-   * answer leaves the row as it is.
+   * answer in time, or does not list the board, leaves the row as it is and is not asked again for a while (per
+   * process).
    */
   private async withBoardName(orgId: string, row: ProjectRow, ctx: DtoContext): Promise<ProjectRow> {
     const connectionId = row.boardConnectionId;
     const conn = connectionId === null ? undefined : ctx.conns.get(connectionId);
     if (connectionId === null || row.boardName !== null || row.boardPath.includes('/')) return row;
     if (!conn || connectionHealth(conn, this.host.registry) !== 'working') return row;
+    const key = JSON.stringify([row.id, connectionId, row.boardPath]);
+    const now = this.clock.now().getTime();
+    if (now < (this.boardNameRetryAt.get(key) ?? 0)) return row;
+    // Set before the call, so reads that arrive while it runs do not ask too.
+    this.boardNameRetryAt.set(key, now + BOARD_NAME_COOLDOWN_MS);
     let name: string | undefined;
     await this.bestEffort(
       'board name read',
       async () => {
-        const bound = await this.host.load(orgId, connectionId);
-        const boards = (await bound?.board().listBoards()) ?? [];
+        const list = async () => (await (await this.host.load(orgId, connectionId))?.board().listBoards()) ?? [];
+        const boards = await withTimeout(list(), BOARD_NAME_TIMEOUT_MS);
         name = boards.find((b) => b.path === row.boardPath)?.name;
         if (!name) return;
         // Guarded by the side, so a board switched meanwhile does not take the old one's name.
@@ -730,6 +746,7 @@ export class ProjectsService {
       },
       row.id,
     );
+    if (name) this.boardNameRetryAt.delete(key);
     return name ? { ...row, boardName: name } : row;
   }
 

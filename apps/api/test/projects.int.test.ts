@@ -15,9 +15,11 @@ import {
   connectionSecretName,
   credentialSecretName,
   projectEnvSecretName,
+  type Clock,
   type PluginAvailability,
   type PluginHost,
 } from '@agentdesk/core';
+import { CLOCK } from '../src/common/clock';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { PLUGIN_AVAILABILITY } from '../src/plugins/plugins.service';
 import { IN_PROGRESS_STATUSES } from '../src/projects/projects.service';
@@ -227,6 +229,7 @@ describe('project connection flags (BR-27)', () => {
 describe('project board name (#672)', () => {
   const BOARD_ID = '5f1a2b3c4d5e6f7a8b9c0d1e';
   let listing: () => Promise<void> = () => Promise.resolve();
+  let listed = true;
   let restore: () => void = () => undefined;
   let n = 0;
 
@@ -242,7 +245,7 @@ describe('project board name (#672)', () => {
           ...bound.board(),
           listBoards: async () => {
             await listing();
-            return [{ path: BOARD_ID, name: 'Delivery board', openTickets: 0 }];
+            return listed ? [{ path: BOARD_ID, name: 'Delivery board', openTickets: 0 }] : [];
           },
         }),
       };
@@ -254,6 +257,7 @@ describe('project board name (#672)', () => {
   afterAll(() => restore());
   beforeEach(() => {
     listing = () => Promise.resolve();
+    listed = true;
   });
 
   /** An org with one project whose board is a board named by an id. */
@@ -335,6 +339,39 @@ describe('project board name (#672)', () => {
     listing = () => Promise.reject(new Error('provider down'));
     expect(await s.read(s.owner)).toMatchObject({ boardPath: BOARD_ID, boardName: null });
   });
+
+  it('answers without a board name when the provider does not answer in time', async () => {
+    const s = await setup();
+    await s.forgetName();
+    listing = () => new Promise<void>(() => undefined);
+    expect(await s.read(s.owner)).toMatchObject({ boardPath: BOARD_ID, boardName: null });
+  }, 20_000);
+
+  it.each(['the call failed', 'the board was not listed'])(
+    'asks the provider again only after a cooldown when %s',
+    async (why) => {
+      const s = await setup();
+      await s.forgetName();
+      let calls = 0;
+      listed = why !== 'the board was not listed';
+      listing = () => {
+        calls += 1;
+        return why === 'the call failed' ? Promise.reject(new Error('provider down')) : Promise.resolve();
+      };
+      expect((await s.read(s.owner)).boardName).toBeNull();
+      expect((await s.read(s.owner)).boardName).toBeNull();
+      expect(calls).toBe(1);
+
+      listing = () => Promise.resolve();
+      listed = true;
+      const later = vi.spyOn(t.app.get<Clock>(CLOCK), 'now').mockReturnValue(new Date(Date.now() + 11 * 60_000));
+      try {
+        expect((await s.read(s.owner)).boardName).toBe('Delivery board');
+      } finally {
+        later.mockRestore();
+      }
+    },
+  );
 
   it('drops the board name when the board is cleared', async () => {
     const s = await setup();
