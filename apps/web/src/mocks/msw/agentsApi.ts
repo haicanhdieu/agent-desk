@@ -196,8 +196,9 @@ export function checkCredential(agent: AgentDto, body: PutCredentialRequest): vo
     } catch {
       parsed = undefined;
     }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      throw unprocessable('Credentials file not valid', '/value', 'The credentials file must be a JSON object.');
+    const isEntry = (entry: unknown) => typeof entry === 'object' && entry !== null && !Array.isArray(entry);
+    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isEntry)) {
+      throw unprocessable('Credentials file not valid', '/value', 'The credentials file must be a list of logins.');
     }
     return;
   }

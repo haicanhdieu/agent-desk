@@ -156,9 +156,16 @@ const CASES: WizardCase[] = [
     credential: true,
     fill: async (page) => {
       await pick(page, 'Credentials file');
-      await page
-        .getByRole('textbox', { name: 'Credentials file' })
-        .fill(JSON.stringify({ anthropic: { type: 'api', key: `e2e-${randomBytes(8).toString('hex')}` } }));
+      await page.getByRole('textbox', { name: 'Credentials file' }).fill(
+        JSON.stringify([
+          {
+            id: 'e2e-login',
+            integrationID: 'anthropic',
+            active: true,
+            value: { type: 'key', key: `e2e-${randomBytes(8).toString('hex')}` },
+          },
+        ]),
+      );
     },
   },
   {

@@ -25,6 +25,10 @@ export const manifest: AgentManifest = {
         signInFile: true,
         brokerVerified: true,
         acceptsList: true,
+        checkedOnSave:
+          'A run cannot use this file. Paste a list of logins from `opencode auth export <provider>` with at least one active ' +
+          'login, at most one active per provider. Each active login must be a ChatGPT sign-in (openai) or an API key for ' +
+          'OpenAI, Anthropic or OpenRouter, and together they must be at most 16 KiB.',
       },
       {
         type: 'api_key',

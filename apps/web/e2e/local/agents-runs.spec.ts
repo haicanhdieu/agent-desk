@@ -415,11 +415,31 @@ test.describe('BR-52: the launch line never shows a credential', () => {
       'an empty list is not a credentials file',
     );
     expect(emptyList).toMatchObject({ errors: [{ pointer: '/value', detail: 'The list is empty' }] });
+    // A file no run can use is refused here, not at run start.
+    const refusal =
+      'A run cannot use this file. Paste a list of logins from `opencode auth export <provider>` with at least one active ' +
+      'login, at most one active per provider. Each active login must be a ChatGPT sign-in (openai) or an API key for ' +
+      'OpenAI, Anthropic or OpenRouter, and together they must be at most 16 KiB.';
+    const unusable = await ok(
+      await page.request.put(`/api/agents/${oc.id}/credential`, {
+        data: { type: 'auth_json', value: JSON.stringify({ tokens: { access_token: marker } }) },
+      }),
+      422,
+      'an object is not a file a run can use',
+    );
+    expect(unusable).toMatchObject({ errors: [{ pointer: '/value', detail: refusal }] });
     await ok(
       await page.request.put(`/api/agents/${oc.id}/credential`, { data: { type: 'auth_json', value: file } }),
       200,
       'credentials file',
     );
+    // Replacing a saved file says what the file needs under the field.
+    await page.goto(`/o/${handle}/p/${projectId}/desk/connections?edit=${oc.id}`);
+    const pane = agentPane(page);
+    await pane.getByRole('button', { name: 'Replace', exact: true }).click();
+    await pane.locator('input[type="password"]').fill(JSON.stringify({ tokens: {} }));
+    await pane.getByRole('button', { name: 'Save and test', exact: true }).click();
+    await expect(pane.getByText(refusal)).toBeVisible();
     const command = await ruleFor(page, handle, projectId, oc.id);
     const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
     try {
