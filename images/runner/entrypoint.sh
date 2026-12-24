@@ -327,7 +327,8 @@ elif [ "$run_phase" = agent ] && [ -f "$AGENTDESK_STATE_DIR/prepared" ] && [ -d 
   fi
 else
   rm -f -- "$AGENTDESK_STATE_DIR/prepared" "$AGENTDESK_STATE_DIR/setup-result"
-# Fresh start (not reindented to keep the diff small): clone, checkout, plugins, setup.
+# Fresh start (not reindented to keep the diff small): clone, checkout, plugins, setup. With a setup container the
+# plugins step is left to the agent container, after setup.
 # The rule that lets this pod reach the credential broker can be applied a moment after the pod starts, and the first
 # connection is refused until then. With a broker proxy set, wait until its port accepts a connection (about 30 s,
 # AGENTDESK_BROKER_WAIT_SECONDS and AGENTDESK_BROKER_WAIT_MAX_SECONDS, which only lowers the 300 s cap, are test seams)

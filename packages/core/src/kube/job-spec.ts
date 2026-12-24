@@ -599,7 +599,7 @@ export function setupTestLabels(input: {
   };
 }
 
-/** Setup-test Job: the runner in `RUN_MODE=setup_test` (the agent's plugins, setup, then an idle shell). No agent credential, no prompt. */
+/** Setup-test Job: the runner in `RUN_MODE=setup_test` (setup, the agent's plugins, then an idle shell). No agent credential, no prompt. */
 export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
   assertUuid(input.setupTestId, 'setup test');
   assertUuid(input.orgId, 'org');
@@ -611,8 +611,8 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'SETUP_TIMEOUT_SECONDS', value: String(input.setupTimeoutSeconds) },
-    // With a script the pod has two containers: what `setup` leaves in HOME (tools, plugins, the prepared marker) must
-    // be on the volume the `agent` container shares.
+    // With a script the pod has two containers: what `setup` leaves in HOME (tools, the prepared marker) must be on the
+    // volume the `agent` container shares, which then installs the plugins there.
     ...(input.script ? [{ name: 'SETUP_SCRIPT', value: input.script }, ...VOLUME_HOME_ENV] : []),
   ];
   return podJob({

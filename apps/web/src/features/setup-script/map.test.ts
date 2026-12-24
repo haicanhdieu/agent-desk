@@ -400,9 +400,22 @@ describe('toRunnerSetupScriptProps', () => {
 
         it('setup runs while the plugins wait', () => {
           expect(phases('running', setupFirst)?.slice(1)).toEqual([
-            { label: 'Plugins', state: 'pending' },
             { label: 'Setup', state: 'active', detail: 'running for 54s' },
+            { label: 'Plugins', state: 'pending' },
           ]);
+        });
+
+        it('says the plugins install after setup, not that there are none, until the plugin step ends', () => {
+          const note = (events: RunEventDto[]) =>
+            props({ latest: test({ status: 'running', checkoutSha: null }), events }).test?.pluginsNote;
+          for (const events of [setupFirst, passed, [...passed, begin[1] as RunEventDto]]) {
+            expect(note(events)).toBe('Plugins install after setup.');
+          }
+          expect(note([...passed, begin[1] as RunEventDto, begin[4] as RunEventDto])).toBeUndefined();
+          // Before the first marker the order is not known yet.
+          expect(note([])).toBe('No plugin results yet.');
+          const failed = test({ status: 'failed', exitCode: 1, finishedAt: local(14, 30) });
+          expect(props({ latest: failed, events: setupFirst }).test?.pluginsNote).toBe('No plugin results.');
         });
 
         it('a setup result is not the test result until the plugins ended', () => {
@@ -412,8 +425,8 @@ describe('toRunnerSetupScriptProps', () => {
             expect(view.test?.status).toBe('running');
             expect(view.lastTest).toBeUndefined();
             expect(view.test?.phases.slice(1)).toEqual([
-              { label: 'Plugins', state: 'active' },
               { label: 'Setup', state: 'done', detail: 'exit 0 after 48s' },
+              { label: 'Plugins', state: 'active' },
             ]);
           }
           const done = [...installing, begin[4] as RunEventDto];

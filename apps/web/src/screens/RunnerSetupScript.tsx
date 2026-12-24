@@ -76,6 +76,8 @@ export interface SetupTestView {
   status: 'running' | 'passed' | 'failed';
   phases: SetupPhase[];
   plugins: PluginListProps['plugins'];
+  /** Set until the plugin step ends: what an empty plugin list says then. */
+  pluginsNote?: string;
   lines: TermLine[];
   /** Why setup failed, in words (exit code meaning, failing script line, its output). Only for a failed setup. */
   failure?: { title: string; detail: string };
@@ -444,6 +446,7 @@ export function RunnerSetupScript({
                 {...(test.plugins.length === 0 && plugins.error !== undefined && { error: plugins.error })}
                 {...(plugins.settingsPath !== undefined && { settingsPath: plugins.settingsPath })}
                 {...(pluginsFromTest && { emptyNote: 'No plugin results yet.' })}
+                {...(test.pluginsNote !== undefined && { emptyNote: test.pluginsNote })}
               />
             </Section>
             <Section title="Limits">

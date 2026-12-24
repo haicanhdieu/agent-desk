@@ -271,6 +271,8 @@ export function playSetupTest(testId: string): void {
     if (fails) marker('setup_failed', `agentdesk: setup failed exit=${exitCode}`, { exitCode });
     else marker('setup_passed', 'agentdesk: setup passed');
   };
+  // `--fake-setup-hold` holds the result, so a spec can look at the live test (as in the fake pod).
+  if (script.includes('--fake-setup-hold')) return;
   step(400, setupResult);
   step(300, () => marker('plugins_begin', 'agentdesk: plugins begin'));
   for (const id of plugins) {
@@ -282,8 +284,6 @@ export function playSetupTest(testId: string): void {
     });
   }
   step(300, () => marker('plugins_end', 'agentdesk: plugins end'));
-  // `--fake-setup-hold` keeps the test workspace up, so a spec can look at it (as in the fake pod).
-  if (script.includes('--fake-setup-hold')) return;
   step(300, (t) => {
     // As the runner: the result again, after plugin code ran.
     if (plugins.length > 0) setupResult();

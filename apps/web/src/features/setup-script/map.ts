@@ -173,7 +173,7 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
         : { label: 'Setup', state: pluginsDone ? 'active' : 'pending' };
   }
 
-  return [clone, pluginsPhase, setup];
+  return setupFirst ? [clone, setup, pluginsPhase] : [clone, pluginsPhase, setup];
 }
 
 /** bash names the script by its temp path ("/tmp/tmp.Ab1: line 11: ..."); the person knows it as the setup script. */
@@ -327,16 +327,26 @@ function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date): LastSetupT
   };
 }
 
+/** Until the plugin step ends, an empty plugin list means "not yet", never "none". */
+function pluginsNoteOf(status: SetupTestView['status'], phases: SetupPhase[], parsed: Parsed[]): string | undefined {
+  if (phases.some((p) => p.label === 'Plugins' && p.state === 'done')) return undefined;
+  if (status !== 'running') return 'No plugin results.';
+  return setupRanFirst(parsed) ? 'Plugins install after setup.' : 'No plugin results yet.';
+}
+
 function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto | null, now: Date) {
   const states = pluginStates(test, parsed);
   // A test that ended without a result shows as failed in its log.
   const status: SetupTestView['status'] = resultOf(test, parsed) ?? (isEnded(test) ? 'failed' : 'running');
   const sha = test.checkoutSha ?? parsed.find((x) => x.p.kind === 'checkout')?.p.sha;
   const failure = failureOf(test, parsed, script);
+  const phases = phasesOf(test, parsed, states, now);
+  const pluginsNote = pluginsNoteOf(status, phases, parsed);
   const view: SetupTestView = {
     status,
-    phases: phasesOf(test, parsed, states, now),
+    phases,
     plugins: states,
+    ...(pluginsNote !== undefined && { pluginsNote }),
     lines: logLines(parsed),
     ...(failure && { failure }),
     scriptLabel: test.matchesCurrentScript && script !== null ? `Version ${script.version}` : 'Draft, not saved',

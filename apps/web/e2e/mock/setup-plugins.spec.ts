@@ -78,7 +78,29 @@ test('the onboarding workspace step lists what its test installed and what faile
 
   const editor = page.getByRole('textbox', { name: 'Setup script' });
   await editor.press('Control+End');
-  await editor.pressSequentially(`\n# --fake-plugin-failed=${ACME} --fake-setup-hold`);
+  await editor.pressSequentially(`\n# --fake-plugin-failed=${ACME}`);
   await page.getByRole('button', { name: 'Test setup' }).click();
-  await expect(rowOf(page, ACME)).toContainText(FAILED, { timeout: 15_000 });
+  // The test workspace is deleted once the result is recorded; the card keeps what that test did.
+  await expect(page.getByText(/Clone, 1 failed, setup passed/)).toBeVisible({ timeout: 15_000 });
+  await expect(rowOf(page, ACME)).toContainText(FAILED);
+  await expect(page.getByText('Will install')).toHaveCount(0);
+});
+
+test('while setup runs the test says the plugins install after it, not that there are none', async ({ page }) => {
+  await openScriptTab(page);
+  const editor = page.getByRole('textbox', { name: 'Setup script' });
+  await editor.press('Control+End');
+  // Holds the test before its setup result, as in the fake pod.
+  await editor.pressSequentially('\n# --fake-setup-hold');
+  await page.getByRole('button', { name: 'Test setup' }).click();
+
+  const panel = page.getByRole('complementary', { name: 'Test result' });
+  await expect(page.getByRole('log', { name: 'Test workspace terminal' })).toContainText('Restore complete');
+  await expect(panel.getByText('Plugins install after setup.')).toBeVisible();
+  await expect(panel.getByText(/enables no plugins/)).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Setup phases' }).getByRole('listitem')).toContainText([
+    'Clone',
+    'Setup',
+    'Plugins',
+  ]);
 });

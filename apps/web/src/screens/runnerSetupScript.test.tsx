@@ -252,6 +252,23 @@ describe('RunnerSetupScript', () => {
     expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
   });
 
+  it('a test whose plugin step has not ended shows its note instead of saying the repo enables none', () => {
+    const test = {
+      status: 'running' as const,
+      phases: setupPhases.running,
+      plugins: [],
+      pluginsNote: 'Plugins install after setup.',
+      lines: setupTestTerminal,
+      scriptLabel: 'Draft',
+      checkout: 'main a91c3e2',
+      started: '14:31',
+    };
+    const preview = { plugins: [], settingsPath: '.claude/settings.json' };
+    render(<RunnerSetupScript {...props} test={test} plugins={preview} />);
+    expect(screen.getByText('Plugins install after setup.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+  });
+
   it('has loading and error states', () => {
     const { container, rerender } = render(<RunnerSetupScript {...props} loading />);
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
