@@ -18,6 +18,8 @@
 // last look. Not hung: one waiting for the machine lock, or a bare wait loop (only shells and sleep) while another shell
 // still works. An agent is idle when its transcript did not change, it does not wait for a live shell, a detached
 // job's growing log, or an agent that works or waits itself (its transcript names the id or the log), and its last message is not a final reply (`LEDGER:` line). Agents are only reported, never killed here.
+// An agent is finished as soon as its turn ended with its final reply, however fresh its transcript is. An agent that
+// another agent spawned owes no `LEDGER:` line: its reply went to that agent, so the end of its turn is enough.
 // A run is STALLED when its ledger is not at `Phase done` and no shell runs and no agent works or waits.
 // Every start and tick also appends the pod's memory: the output of `shared-scripts/mem-guard.sh tick` (used, max, peak and
 // the top processes), or one line saying why there is none. MEM_GUARD overrides the guard's path.
@@ -255,11 +257,18 @@ const lastMessage = (text) => {
   }
   return null;
 };
-const isFinal = (m) =>
+const isFinal = (m, parent) =>
   m?.role === 'assistant' &&
   Array.isArray(m.content) &&
   !m.content.some((c) => c.type === 'tool_use') &&
-  m.content.some((c) => c.type === 'text' && /^LEDGER:/m.test(c.text));
+  m.content.some((c) => c.type === 'text' && (parent ? m.stop_reason === 'end_turn' : /^LEDGER:/m.test(c.text)));
+
+// What the harness wrote about a subagent beside its transcript: description, parentAgentId (spawned by another agent).
+const metaOf = (file) =>
+  attempt(() => {
+    const transcript = lstatSync(file).isSymbolicLink() ? readlinkSync(file) : file;
+    return JSON.parse(readFileSync(transcript.replace(/\.jsonl$/, '.meta.json'), 'utf8')) ?? {};
+  }, {});
 
 // Logs any process holds open that grew, for jobs an agent started detached (nohup … > x.log &). Unknown ones count as
 // growing, and `check`, seconds after a tick, also trusts what that tick saw: a doubt never makes an agent idle.
@@ -281,8 +290,18 @@ for (const { id, file } of outputs) {
   if (!agentLike(id, file)) continue;
   const stat = attempt(() => statSync(file), null);
   if (!stat || stat.mtimeMs < last.startedAt - 1000 || next.dismissed.includes(id)) continue;
-  const quiet = unchanged('agents', id, String(stat.size), stat.mtimeMs);
-  agents.push({ id, file, quiet, mtimeMs: stat.mtimeMs, text: quiet ? readFileSync(file, 'utf8') : '' });
+  const text = attempt(() => readFileSync(file, 'utf8'), '');
+  const { parentAgentId: parent, description } = metaOf(file);
+  const message = lastMessage(text);
+  const final = isFinal(message, parent);
+  // A transcript that just grew may be the final reply itself: a turn that ended with it is over now, not in 10 minutes.
+  const quiet =
+    unchanged('agents', id, String(stat.size), stat.mtimeMs) || (final && message.stop_reason === 'end_turn');
+  const name = `"${String(description ?? 'no name')
+    .replace(/\s+/g, ' ')
+    .slice(0, 60)}"`;
+  const label = parent ? `${name} (spawned by ${parent})` : name;
+  agents.push({ id, file, quiet, final, label, mtimeMs: stat.mtimeMs, text });
 }
 const working = agents.filter((a) => !a.quiet);
 // Waiting spreads: an agent that waits for a waiting agent is alive too.
@@ -296,15 +315,8 @@ for (let before = -1; before !== waiting.size;) {
       busy.add(a.id);
     }
 }
-const finished = agents.filter((a) => a.quiet && !waiting.has(a) && isFinal(lastMessage(a.text)));
+const finished = agents.filter((a) => a.quiet && !waiting.has(a) && a.final);
 const idle = agents.filter((a) => a.quiet && !waiting.has(a) && !finished.includes(a));
-
-const label = (file) =>
-  attempt(() => {
-    const transcript = lstatSync(file).isSymbolicLink() ? readlinkSync(file) : file;
-    const { description } = JSON.parse(readFileSync(transcript.replace(/\.jsonl$/, '.meta.json'), 'utf8'));
-    return String(description).replace(/\s+/g, ' ').slice(0, 60);
-  }, 'no name');
 
 if (mode === 'check') {
   const a = agents.find((x) => x.id === checkId);
@@ -329,7 +341,7 @@ if (mode === 'status') {
     else if (waiting.has(a)) verdict = 'waiting';
     else if (finished.includes(a)) verdict = 'finished';
     const age = Math.floor((now - a.mtimeMs) / 60_000);
-    out.push(`AGENT: ${a.id} "${label(a.file)}", last output ${age} min ago, ${verdict}`);
+    out.push(`AGENT: ${a.id} ${a.label}, last output ${age} min ago, ${verdict}`);
   }
   if (!out.length) out.push('NOTHING: no shell and no agent of this session');
   if (stalled) out.push(stalledLine);
@@ -342,7 +354,7 @@ writeFileSync(stateFile, JSON.stringify(next));
 // --- Report. A command line may hold a secret, so only program names are printed. ---
 const out = [`WATCHDOG: ${mode === 'start' ? 'started' : `tick ${next.ticks}`}`];
 for (const s of hung) out.push(`KILLED: ${s.id} (${programs(s)}), log ${s.file}`);
-for (const a of idle) out.push(`IDLE: ${a.id} "${label(a.file)}", transcript ${a.file}`);
+for (const a of idle) out.push(`IDLE: ${a.id} ${a.label}, transcript ${a.file}`);
 out.push(`SHELLS: ${shells.length - hung.length} running, ${hung.length} killed`);
 out.push(
   `AGENTS: ${working.length} working, ${waiting.size} waiting, ${finished.length} finished, ${idle.length} idle`,
