@@ -2,21 +2,72 @@
 // Plain ESM with no dependencies: it runs inside the runner image before the agent starts.
 //
 // The settings text is untrusted. It is only parsed as JSON, never evaluated or interpolated. Every id part must
-// match ID_PART or it is dropped silently. A plugin from any marketplace is selected; a source is given only for the
-// marketplaces the runner knows itself, never one the repo's `extraKnownMarketplaces` names.
+// match ID_PART or it is dropped silently. A plugin from any marketplace is selected. Its source is the runner's own for a
+// marketplace the runner knows, else the one the repo's `extraKnownMarketplaces` declares, in the form
+// `claude plugin marketplace add` takes. A source it cannot express is left out.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const ID_PART = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-// Marketplaces the runner registers itself (name to source). anthropic-plugin-directory is built in to the CLI.
-const KNOWN_SOURCES = new Map([['claude-plugins-official', 'anthropics/claude-plugins-official']]);
+// Marketplaces the runner knows (name to source). A null source is built in to the CLI, so there is nothing to register.
+// The repo cannot redirect either.
+const KNOWN_SOURCES = new Map([
+  ['claude-plugins-official', 'anthropics/claude-plugins-official'],
+  ['anthropic-plugin-directory', null],
+]);
+
+const GITHUB_REPO = /^[a-z0-9_][a-z0-9_.-]*\/[a-z0-9_.-]+$/i;
+const HTTP_URL = /^https?:\/\//;
+// user@host:path, the SSH form the CLI takes (it refuses ssh://).
+const SCP_URL = /^[a-z0-9_][a-z0-9_.-]*@[a-z0-9][a-z0-9.-]*:/i;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** @param {string} a @param {string} b */
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Repo text that may go to the CLI: not empty, no control characters (they would forge a line here) and not an option.
+ * @param {unknown} v @returns {v is string}
+ */
+const isArgument = (v) => typeof v === 'string' && v !== '' && !v.startsWith('-') && !/\p{Cc}/u.test(v);
+
+/**
+ * The `marketplace add` argument for one extraKnownMarketplaces entry, or undefined when the CLI cannot express it.
+ * Only the fields named here are read: a `headersHelper` runs a command, so such a source is refused.
+ * @param {unknown} entry
+ * @returns {string | undefined}
+ */
+function declaredSource(entry) {
+  if (!isRecord(entry) || !isRecord(entry.source)) return undefined;
+  const { source: type, repo, url, path, ref, headersHelper } = entry.source;
+  if (headersHelper !== undefined || (ref !== undefined && !isArgument(ref))) return undefined;
+  const suffix = ref === undefined ? '' : `#${ref}`;
+  switch (type) {
+    case 'github':
+      // `path` names a marketplace file elsewhere in the repo, which `marketplace add` has no way to say.
+      return path === undefined && isArgument(repo) && GITHUB_REPO.test(repo) ? repo + suffix : undefined;
+    case 'git': {
+      if (!isArgument(url) || path !== undefined) return undefined;
+      if (SCP_URL.test(url)) return url + suffix;
+      if (!HTTP_URL.test(url)) return undefined;
+      // The CLI reads an http URL as a marketplace.json file unless it looks like a git repository.
+      const bare = url.replace(/\/+$/, '');
+      return (bare.endsWith('.git') || bare.includes('/_git/') ? bare : `${bare}.git`) + suffix;
+    }
+    case 'url':
+      return isArgument(url) && HTTP_URL.test(url) ? url : undefined;
+    case 'directory':
+    case 'file':
+      // Relative to the repo, which the install runs in.
+      if (!isArgument(path)) return undefined;
+      return path.startsWith('/') || path.startsWith('./') ? path : `./${path}`;
+    default:
+      return undefined;
+  }
+}
 
 /**
  * @param {string | null} settingsText
@@ -33,6 +84,7 @@ export function selectPlugins(settingsText) {
     return result;
   }
   if (!isRecord(settings) || !isRecord(settings.enabledPlugins)) return result;
+  const declared = isRecord(settings.extraKnownMarketplaces) ? settings.extraKnownMarketplaces : {};
 
   for (const [id, enabled] of Object.entries(settings.enabledPlugins)) {
     if (enabled !== true) continue;
@@ -40,8 +92,9 @@ export function selectPlugins(settingsText) {
     if (parts.length !== 2) continue;
     const [plugin, store] = parts;
     if (!ID_PART.test(plugin) || !ID_PART.test(store)) continue;
-    const source = KNOWN_SOURCES.get(store);
-    result.install.push(source === undefined ? { plugin, store } : { plugin, store, source });
+    let source = KNOWN_SOURCES.get(store);
+    if (source === undefined && Object.hasOwn(declared, store)) source = declaredSource(declared[store]);
+    result.install.push(source ? { plugin, store, source } : { plugin, store });
   }
   result.install.sort((a, b) => compare(a.store, b.store) || compare(a.plugin, b.plugin));
   return result;

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -236,13 +236,23 @@ describe('claude managed settings', () => {
 
 describe('claude plugins.sh (Claude Code plugin install)', () => {
   // entrypoint.sh owns run_plugin_cmd and prefix_lines (they are agent-neutral); the wrapper defines the same pair.
-  const install = (selection: string, env: Record<string, string> = {}) => {
+  const install = (selection: string, env: Record<string, string> = {}, settings?: unknown) => {
     const { dir, log } = scratch();
     const repo = join(dir, 'repo');
+    // With repo settings, the real select-plugins.mjs reads them (laid out as in the image) instead of the stub.
+    let lib = stubs;
+    if (settings !== undefined) {
+      lib = join(dir, 'lib');
+      mkdirSync(join(lib, 'agents'), { recursive: true });
+      mkdirSync(join(lib, 'agents', 'claude'));
+      copyFileSync(join(runnerDir, 'select-plugins.mjs'), join(lib, 'agents', 'claude', 'select-plugins.mjs'));
+      mkdirSync(join(repo, '.claude'), { recursive: true });
+      writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify(settings));
+    }
     const script = `set -euo pipefail
 prefix_lines() { local line; while IFS= read -r line || [ -n "$line" ]; do printf '%s%s\\n' "$1" "\${line//$'\\r'/}"; done; }
 run_plugin_cmd() { local rc; set +e; timeout 120 "$@" </dev/null 2>&1 | prefix_lines 'plugin| '; rc="\${PIPESTATUS[0]}"; set -e; return "$rc"; }
-LIB_DIR="${stubs}"
+LIB_DIR="${lib}"
 REPO_DIR="${repo}"
 . "${join(runnerDir, 'plugins.sh')}"`;
     const res = spawnSync('bash', ['-c', script], {
@@ -276,6 +286,23 @@ REPO_DIR="${repo}"
     expect(r.timeouts).toEqual(['120', '120', '120']);
     expect(r.stdout).toContain('agentdesk: plugin installed superpowers@claude-plugins-official');
     expect(r.stdout).toContain('agentdesk: plugin installed tdd@claude-plugins-official');
+  });
+
+  it('registers a marketplace the repo declares in extraKnownMarketplaces, then installs from it', () => {
+    const r = install(
+      '',
+      {},
+      {
+        extraKnownMarketplaces: { acme: { source: { source: 'github', repo: 'acme/plugins' } } },
+        enabledPlugins: { 'gate-plugin@acme': true },
+      },
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.claude).toEqual([
+      ['plugin', 'marketplace', 'add', 'acme/plugins'],
+      ['plugin', 'install', 'gate-plugin@acme'],
+    ]);
+    expect(r.stdout).toContain('agentdesk: plugin installed gate-plugin@acme');
   });
 
   it('installs from a built-in store without registering a marketplace', () => {
