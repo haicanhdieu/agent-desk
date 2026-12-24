@@ -570,7 +570,7 @@ describe('pollOnce', () => {
     expect(inbound.map((e) => [e.channel, e.deliveryId])).toEqual([['poll', `poll-${c.id}`]]);
   });
 
-  it('BR-34: a personal-token connection in production still polls and takes tickets; only its runs are refused', async () => {
+  it('BR-34: a personal-token connection in production polls and takes tickets', async () => {
     reset();
     const s = await seed();
     await withOrg(db, s.orgId, (tx) =>

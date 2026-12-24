@@ -16,7 +16,6 @@ import {
   FileSecretStore,
   MemorySecretStore,
   ProviderReauthRequiredError,
-  ProviderUnavailableError,
   FakePluginAvailability,
   connectionSecretName,
   copyRoleTemplates,
@@ -6885,14 +6884,9 @@ describe('credential broker grants', () => {
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
-  describe('a personal token connection is refused in production (BR-25, BR-27, BR-35)', () => {
+  describe('a personal token connection runs in production', () => {
     const production = (over: Partial<Config> = {}): Config => ({ ...brokerConfig(), NODE_ENV: 'production', ...over });
-    const METHODS = [
-      { id: 'pat', personCredential: true },
-      { id: 'bot', personCredential: false },
-      { id: 'app', personCredential: false },
-    ];
-    const withMethods = (confirms: string[] = []): PluginHost => {
+    const withPersonMethod = (): PluginHost => {
       const base = host();
       return {
         ...base,
@@ -6901,13 +6895,9 @@ describe('credential broker grants', () => {
           if (!bound?.provider) return bound;
           const manifest = {
             ...bound.provider.manifest,
-            connect: METHODS.map((m) => ({ ...bound.provider?.manifest.connect[0], ...m, kind: 'form', fields: [] })),
+            connect: [{ ...bound.provider.manifest.connect[0], id: 'pat', personCredential: true }],
           } as unknown as NonNullable<typeof bound.provider>['manifest'];
-          return {
-            ...bound,
-            provider: { ...bound.provider, manifest },
-            confirmMethod: async (id: string) => confirms.includes(id),
-          };
+          return { ...bound, provider: { ...bound.provider, manifest } };
         },
       };
     };
@@ -6922,142 +6912,28 @@ describe('credential broker grants', () => {
       await setMethod(null);
     });
 
-    const nothingCreated = async (runId: string) => {
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
-      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
-      expect(await grantDeps.backend.list()).toEqual([]);
-    };
-
-    it('refuses a run on a connection made with a person-credential method, naming the connection, before anything exists', async () => {
-      await setMethod('pat');
-      const runId = await seedBrokerRun('board', 'FB-P1');
-      const err = (await acts({ host: withMethods(), config: production() })
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e)) as ApplicationFailure;
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect(err.nonRetryable).toBe(true);
-      expect(err.type).toBe('PersonCredentialRefused');
-      expect(err.message).toBe("Runs can't use the dev connection: it holds a personal token.");
-      await nothingCreated(runId);
-    });
-
-    it('refuses a resume the same way, so the parked run stays parked', async () => {
-      await setMethod('pat');
-      const runId = await seedBrokerRun('board', 'FB-P2');
-      const err = (await acts({ host: withMethods(), config: production() })
-        .createRunSecretAndJob(await ctxFor(runId), { resume: true })
-        .catch((e: unknown) => e)) as ApplicationFailure;
-      expect(err.type).toBe('PersonCredentialRefused');
-      await nothingCreated(runId);
-    });
-
-    it.each(['bot', 'app'])('a connection made with the %s method starts', async (method) => {
+    it.each([
+      ['a recorded person-credential method', 'pat', 'FB-P1'],
+      ['no recorded method', null, 'FB-P2'],
+    ])('starts and resumes a run with %s, with no extra setting', async (_label, method, key) => {
       await setMethod(method);
-      const runId = await seedBrokerRun('board', `FB-P3${method}`);
+      const runId = await seedBrokerRun('board', key);
       const ctx = await ctxFor(runId);
-      const a = acts({ host: withMethods(), config: production() });
-      await a.createRunSecretAndJob(ctx);
-      expect(await grantOf(runId)).not.toBeNull();
-      await a.deleteJob(ctx);
-      await a.deleteRunVolume(ctx);
-    });
-
-    it('RUN_ALLOW_PERSON_TOKENS lets the run start', async () => {
-      await setMethod('pat');
-      const runId = await seedBrokerRun('board', 'FB-P4');
-      const ctx = await ctxFor(runId);
-      const a = acts({ host: withMethods(), config: production({ RUN_ALLOW_PERSON_TOKENS: true }) });
-      await a.createRunSecretAndJob(ctx);
-      expect(await grantOf(runId)).not.toBeNull();
-      await a.deleteJob(ctx);
-      await a.deleteRunVolume(ctx);
-    });
-
-    it('outside production the run starts', async () => {
-      await setMethod('pat');
-      const runId = await seedBrokerRun('board', 'FB-P5');
-      const ctx = await ctxFor(runId);
-      const a = acts({ host: withMethods(), config: production({ NODE_ENV: 'development' }) });
-      await a.createRunSecretAndJob(ctx);
-      await a.deleteJob(ctx);
-      await a.deleteRunVolume(ctx);
-    });
-
-    it('a connection with no recorded method that no non-person method confirms is refused with a reconnect message', async () => {
-      await setMethod(null);
-      const runId = await seedBrokerRun('board', 'FB-P6');
-      const err = (await acts({ host: withMethods(['pat']), config: production() })
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e)) as ApplicationFailure;
-      expect(err.nonRetryable).toBe(true);
-      expect(err.type).toBe('PersonCredentialRefused');
-      expect(err.message).toContain('dev');
-      expect(err.message).toContain('reconnect');
-      await nothingCreated(runId);
-    });
-
-    it('a recorded method id that the plugin no longer lists is treated as unknown and refused with a reconnect message', async () => {
-      await setMethod('renamed-pat');
-      const runId = await seedBrokerRun('board', 'FB-P8');
-      const err = (await acts({ host: withMethods(['pat']), config: production() })
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e)) as ApplicationFailure;
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect(err.type).toBe('PersonCredentialRefused');
-      expect(err.message).toContain('reconnect');
-      await nothingCreated(runId);
-    });
-
-    it('a long connection name is cut to 100 characters in the refusal message (R2-3)', async () => {
-      await asOwner((c) =>
-        c.query('update connections set account_name = $2 where id = $1', [codeConnection, 'N'.repeat(300)]),
-      );
-      try {
-        await setMethod('pat');
-        const runId = await seedBrokerRun('board', 'FB-R23');
-        const err = (await acts({ host: withMethods(), config: production() })
-          .createRunSecretAndJob(await ctxFor(runId))
-          .catch((e: unknown) => e)) as ApplicationFailure;
-        expect(err.type).toBe('PersonCredentialRefused');
-        expect(err.message).toBe(`Runs can't use the ${'N'.repeat(100)} connection: it holds a personal token.`);
-      } finally {
-        await asOwner((c) => c.query("update connections set account_name = 'dev' where id = $1", [codeConnection]));
-      }
-    });
-
-    it('an outage while confirming the method is a retryable failure and nothing is created (R2-2)', async () => {
-      await setMethod(null);
-      const base = withMethods();
-      const down: PluginHost = {
-        ...base,
-        load: async (orgId, connectionId) => {
-          const bound = await base.load(orgId, connectionId);
-          if (!bound) return bound;
-          return {
-            ...bound,
-            confirmMethod: async () => {
-              throw new ProviderUnavailableError({ rateLimited: false, upstreamStatus: 503 });
-            },
-          };
-        },
+      const a = acts({ host: withPersonMethod(), config: production() });
+      // The broker keeps the minted token in the grant; the pod's Secret holds the placeholder.
+      const expectPlaceholderOnly = async () => {
+        const grant = await grantOf(runId);
+        const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+        // `tokenOf` answers a new token on every call, so the minted one is read from the grant.
+        expect(grant?.values['code:workspace']).toMatch(/^ghs_brokerGrantToken/);
+        expect(secret['workspace-token']).not.toBe(grant?.values['code:workspace']);
+        expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
       };
-      const runId = await seedBrokerRun('board', 'FB-R22');
-      const err = (await acts({ host: down, config: production() })
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e)) as Error & { nonRetryable?: boolean; type?: string };
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect(err.message).toBe('create run Job: the provider is unavailable');
-      expect(err.type).not.toBe('PersonCredentialRefused');
-      expect(err.nonRetryable).not.toBe(true);
-      await nothingCreated(runId);
-    });
-
-    it('a connection with no recorded method that a non-person method confirms starts', async () => {
-      await setMethod(null);
-      const runId = await seedBrokerRun('board', 'FB-P7');
-      const ctx = await ctxFor(runId);
-      const a = acts({ host: withMethods(['app']), config: production() });
       await a.createRunSecretAndJob(ctx);
+      await expectPlaceholderOnly();
+      await a.deleteJob(ctx);
+      await a.createRunSecretAndJob(ctx, { resume: true });
+      await expectPlaceholderOnly();
       await a.deleteJob(ctx);
       await a.deleteRunVolume(ctx);
     });

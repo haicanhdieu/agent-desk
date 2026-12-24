@@ -37,7 +37,6 @@ describe('connect form', () => {
           label: 'M',
           description: 'D',
           actsAsPerson: false as const,
-          runsRefused: false,
           fields: [{ key: 'host', label: 'Host', type: 'url' as const }],
         },
       ],

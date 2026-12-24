@@ -1569,7 +1569,7 @@ describe('requestSetupTestSlot', () => {
   });
 });
 
-describe('createSetupTestJob personal tokens (BR-25)', () => {
+describe('createSetupTestJob personal tokens', () => {
   const production = (over: Partial<Config> = {}): Config => ({
     ...config,
     NODE_ENV: 'production',
@@ -1577,11 +1577,7 @@ describe('createSetupTestJob personal tokens (BR-25)', () => {
     BROKER_PROXY_URL: 'http://broker.test:3128',
     ...over,
   });
-  const METHODS = [
-    { id: 'pat', personCredential: true },
-    { id: 'app', personCredential: false },
-  ];
-  const withMethods = (confirms: string[] = []): PluginHost => {
+  const withPersonMethod = (): PluginHost => {
     const base = stubHost();
     return {
       ...base,
@@ -1590,13 +1586,9 @@ describe('createSetupTestJob personal tokens (BR-25)', () => {
         if (!bound?.provider) return bound;
         const manifest = {
           ...bound.provider.manifest,
-          connect: METHODS.map((m) => ({ ...bound.provider?.manifest.connect[0], ...m, kind: 'form', fields: [] })),
+          connect: [{ ...bound.provider.manifest.connect[0], id: 'pat', personCredential: true }],
         } as unknown as NonNullable<typeof bound.provider>['manifest'];
-        return {
-          ...bound,
-          provider: { ...bound.provider, manifest },
-          confirmMethod: async (id: string) => confirms.includes(id),
-        };
+        return { ...bound, provider: { ...bound.provider, manifest } };
       },
     };
   };
@@ -1631,45 +1623,21 @@ describe('createSetupTestJob personal tokens (BR-25)', () => {
     await setMethod(null);
   });
 
-  it('refuses a connection made with a person-credential method before any Secret, grant or Job', async () => {
-    await setMethod('pat');
+  it.each([
+    ['a recorded person-credential method', 'pat'],
+    ['no recorded method', null],
+  ])('starts a setup test in production with %s, with no extra setting', async (_label, method) => {
+    await setMethod(method);
     const ref = await seedTest();
-    const err = (await createSetupTestActivities(prodDeps(withMethods()))
-      .createSetupTestJob(ref)
-      .catch((e: unknown) => e)) as ApplicationFailure;
-    expect(err).toBeInstanceOf(ApplicationFailure);
-    expect(err.nonRetryable).toBe(true);
-    expect(err.type).toBe('PersonCredentialRefused');
-    expect(err.message).toBe("Runs can't use the dev connection: it holds a personal token.");
-    const name = setupTestJobName(ref.setupTestId);
-    expect(await kube.readSecret(name)).toBeNull();
-    expect(await kube.getRunPod(name)).toBeNull();
-    expect(await g.backend.list()).toEqual([]);
-  });
-
-  it('a connection with no recorded method that nothing confirms is refused with a reconnect message', async () => {
-    await setMethod(null);
-    const ref = await seedTest();
-    const err = (await createSetupTestActivities(prodDeps(withMethods()))
-      .createSetupTestJob(ref)
-      .catch((e: unknown) => e)) as ApplicationFailure;
-    expect(err.type).toBe('PersonCredentialRefused');
-    expect(err.message).toContain('reconnect');
-    expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
-  });
-
-  it('an app connection, an opt-in and a non-production deployment all start', async () => {
-    for (const [method, over] of [
-      ['app', {}],
-      ['pat', { RUN_ALLOW_PERSON_TOKENS: true }],
-      ['pat', { NODE_ENV: 'development' }],
-    ] as const) {
-      await setMethod(method);
-      const ref = await seedTest();
-      const acts = createSetupTestActivities(prodDeps(withMethods(), over));
-      await acts.createSetupTestJob(ref);
-      expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).not.toBeNull();
-      await acts.finalizeSetupTest(ref);
-    }
+    const acts = createSetupTestActivities(prodDeps(withPersonMethod()));
+    await acts.createSetupTestJob(ref);
+    // The broker keeps the minted token in the grant; the pod's Secret holds the placeholder.
+    const data = await g.backend.get(grantSecretName(ORG, 'setup-test', ref.setupTestId));
+    const grant = data === null ? null : decodeGrantSecret(data);
+    const secret = (await kube.readSecret(setupTestJobName(ref.setupTestId))) ?? {};
+    expect(grant?.values['code:workspace']).toBe(CLONE_TOKEN);
+    expect(secret['workspace-token']).not.toBe(CLONE_TOKEN);
+    expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    await acts.finalizeSetupTest(ref);
   });
 });

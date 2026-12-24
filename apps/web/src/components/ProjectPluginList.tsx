@@ -56,8 +56,6 @@ export interface ProjectPluginListProps {
   mappingCounts?: Readonly<Record<string, number>> | undefined;
   /** Connector plugins turned off: their rows read Unavailable. */
   disabledProviders?: ReadonlySet<string> | undefined;
-  /** Connections made with a method runs can't use on this deployment (`ConnectionDto.method.runsRefused`). */
-  runsRefusedConnectionIds?: ReadonlySet<string> | undefined;
   /** Agents whose plugin is turned off: their rows read Unavailable and offer View only. */
   unavailableAgentIds?: ReadonlySet<string> | undefined;
   testingAgentId?: string | undefined;
@@ -99,7 +97,6 @@ export function ProjectPluginList({
   requestId,
   mappingCounts,
   disabledProviders,
-  runsRefusedConnectionIds,
   unavailableAgentIds,
   testingAgentId,
   openMenuConnectionId,
@@ -235,7 +232,6 @@ export function ProjectPluginList({
                 canManage={canManageConnections}
                 canMapUsers={canMapUsers}
                 pluginDisabled={disabledProviders?.has(c.provider) === true}
-                runsRefused={runsRefusedConnectionIds?.has(c.id) === true}
                 typeLabels={connectionKinds(c).map((k) => KIND_LABEL[k])}
                 onReconnect={(row) => onReconnect(row.id)}
                 onDisconnect={(row) => onDisconnect(row.id)}

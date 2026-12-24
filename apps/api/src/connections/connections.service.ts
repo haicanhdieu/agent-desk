@@ -34,7 +34,6 @@ import {
   connectionSecretName,
   loadAccess,
   ProviderReauthRequiredError,
-  refusesPersonTokens,
   toProviderDto,
   translatePluginError,
   triggerModesOf,
@@ -103,7 +102,6 @@ export function toConnectionDto(
   row: ConnectionRow,
   registry: ProviderRegistry,
   connectedBy: string | null,
-  refusesTokens: boolean,
 ): ConnectionDto {
   const provider = registry.get(row.provider);
   const status = row.status === 'suspended' || row.status === 'revoked' ? row.status : 'active';
@@ -119,9 +117,7 @@ export function toConnectionDto(
     accountName: row.accountName,
     status,
     health: connectionHealth(row, registry),
-    method: method
-      ? { id: method.id, label: method.label, runsRefused: refusesTokens && method.personCredential === true }
-      : null,
+    method: method ? { id: method.id, label: method.label } : null,
     actingAs: configString(row.config, 'actingAs'),
     connectedBy,
     manageUrl: manageUrlOf(row.config),
@@ -307,7 +303,7 @@ export class ConnectionsService {
     }));
     if (!project) throw new NotFoundException('Project not found');
     return rows.map((r) => ({
-      ...toConnectionDto(r.row, this.host.registry, r.connectedBy, refusesPersonTokens(this.config)),
+      ...toConnectionDto(r.row, this.host.registry, r.connectedBy),
       usedBy: { code: project.code === r.row.id, board: project.board === r.row.id },
     }));
   }

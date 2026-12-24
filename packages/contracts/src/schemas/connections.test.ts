@@ -44,12 +44,10 @@ describe('ConnectionDto', () => {
     );
   });
 
-  it('method carries runsRefused as a boolean, and null is allowed', () => {
+  it('method is an id and a label, and null is allowed', () => {
     const ok = { ...connection, health: 'working' };
-    expect(ConnectionDto.safeParse({ ...ok, method: { id: 'pat', label: 'PAT', runsRefused: true } }).success).toBe(
-      true,
-    );
-    expect(ConnectionDto.safeParse({ ...ok, method: { id: 'pat', label: 'PAT' } }).success).toBe(false);
+    const method = { id: 'pat', label: 'PAT' };
+    expect(ConnectionDto.parse({ ...ok, method }).method).toEqual(method);
     expect(ConnectionDto.safeParse({ ...ok, method: null }).success).toBe(true);
   });
 
@@ -89,7 +87,7 @@ describe('ConnectionDto', () => {
     const parsed = ConnectionDto.safeParse({
       ...connection,
       health: 'needs_reconnect',
-      method: { id: 'pat', label: 'Access token', runsRefused: false },
+      method: { id: 'pat', label: 'Access token' },
       actingAs: 'octocat',
       connectedBy: 'Ada',
     });

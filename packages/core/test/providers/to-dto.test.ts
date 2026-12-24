@@ -128,49 +128,27 @@ describe('toProviderDto', () => {
   });
 });
 
-describe('toProviderDto runsRefused', () => {
-  const personal = (personCredential: boolean | undefined) => {
+describe('toProviderDto person credentials', () => {
+  it('a person-credential method carries no runs-refused flag', () => {
     const pkg = stubProviderPackage({ id: 'alpha' });
     const [token] = pkg.manifest.connect;
     if (!token) throw new Error('no stub method');
-    const withMethods = {
-      ...pkg,
-      manifest: {
-        ...pkg.manifest,
-        connect: [
-          { ...token, ...(personCredential === undefined ? {} : { personCredential }) },
-          { ...token, id: 'other', label: 'Other' },
-        ],
-      },
-    };
     const reg = createProviderRegistry({
       enabled: ['alpha-code'],
-      packages: [withMethods],
+      packages: [{ ...pkg, manifest: { ...pkg.manifest, connect: [{ ...token, personCredential: true }] } }],
       deps,
       log: { warn: () => undefined },
     });
     const p = reg.get('alpha');
     if (!p) throw new Error('alpha not installed');
-    return p;
-  };
-
-  it('a person-credential method is refused only when the deployment refuses person tokens', () => {
-    const refused = toProviderDto(personal(true), { refusesPersonTokens: true }).connect.map((m) => m.runsRefused);
-    expect(refused).toEqual([true, false]);
-    expect(ProviderDto.safeParse(toProviderDto(personal(true), { refusesPersonTokens: true })).success).toBe(true);
-  });
-
-  it('nothing is refused with the opt-in, outside production, or for a method that is not a person credential', () => {
-    const flags = (dto: ReturnType<typeof toProviderDto>) => dto.connect.map((m) => m.runsRefused);
-    expect(flags(toProviderDto(personal(true), { refusesPersonTokens: false }))).toEqual([false, false]);
-    expect(flags(toProviderDto(personal(true)))).toEqual([false, false]);
-    expect(flags(toProviderDto(personal(false), { refusesPersonTokens: true }))).toEqual([false, false]);
-    expect(flags(toProviderDto(personal(undefined), { refusesPersonTokens: true }))).toEqual([false, false]);
+    const dto = toProviderDto(p);
+    expect(dto.connect[0]).not.toHaveProperty('runsRefused');
+    expect(ProviderDto.safeParse(dto).success).toBe(true);
   });
 });
 
 describe('toProviderDto redirect method setup fields', () => {
-  it('copies the setup fields of a redirect method and flags it refused only for a person credential', () => {
+  it('copies the setup fields of a redirect method', () => {
     const pkg = stubProviderPackage({ id: 'alpha' });
     const setup = [{ key: 'appId', label: 'App ID', type: 'text' as const }];
     const redirect = (id: string, personCredential: boolean) => ({
@@ -192,8 +170,7 @@ describe('toProviderDto redirect method setup fields', () => {
     });
     const p = reg.get('alpha');
     if (!p) throw new Error('alpha not installed');
-    const dto = toProviderDto(p, { refusesPersonTokens: true });
-    expect(dto.connect.map((m) => m.runsRefused)).toEqual([false, true]);
+    const dto = toProviderDto(p);
     for (const m of dto.connect) {
       if (m.kind !== 'redirect') throw new Error('expected a redirect method');
       expect(m.setup).toEqual(setup);

@@ -71,8 +71,6 @@ export interface BoundConnection {
   /** Null when the plugin offers no user directory (or is not installed). */
   directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
-  /** Whether the plugin confirms the stored credential is connect method `methodId`; false when it cannot say. */
-  confirmMethod(methodId: string): Promise<boolean>;
 }
 
 export interface PluginHost {
@@ -267,17 +265,6 @@ export function createPluginHost(d: {
           return await provider.runtime().connect.checkConnection(ctx);
         } catch (e) {
           if (isPluginError(e)) return e.code === 'reauth' ? 'reauth' : 'unavailable';
-          throw e;
-        }
-      },
-      async confirmMethod(methodId) {
-        const confirm = provider?.runtime().connect.confirmMethod;
-        if (!confirm) return false;
-        try {
-          return await confirm(ctx, methodId);
-        } catch (e) {
-          // An outage is not an answer: it propagates (retryable) instead of reading as "not confirmed".
-          if (isPluginError(e) && e.code !== 'unavailable') return false;
           throw e;
         }
       },

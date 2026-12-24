@@ -2,12 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROVIDER_UNAVAILABLE_PROBLEM_TYPE, type ProjectConnectionItemDto } from '@agentdesk/contracts';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
 import { managedProviderFixtures, providerFixtures } from '../../src/mocks/dto/providers';
-import {
-  MANAGED_WEBHOOK_SCENARIO_KEY,
-  runsRefusalConnections,
-  runsRefusalProviders,
-  type RunsRefusalScenario,
-} from '../../src/mocks/msw/connections';
+import { MANAGED_WEBHOOK_SCENARIO_KEY } from '../../src/mocks/msw/connections';
 import {
   INVOICER_API,
   ORG,
@@ -1293,131 +1288,11 @@ test.describe('BR-21: the pane header names the plugin', () => {
   });
 });
 
-/** The reason a refused method shows in place of its description. */
-const RUNS_REFUSED_REASON =
-  'Blocked for security: a run handles untrusted code and could act as the owner of a personal token. Pick another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.';
-
-/**
- * A deployment of this scenario: the providers (the page's own lookups and the picker's available plugins) and the
- * project's connection list as src/mocks/msw/connections.ts serves them (`runsRefusalProviders`,
- * `runsRefusalConnections`). Call before the first `page.goto`; returns the providers it serves.
- */
-async function deployment(
-  page: Page,
-  scenario: RunsRefusalScenario,
-  connections: ProjectConnectionItemDto[] = [],
-  catalog = providerFixtures,
-) {
-  const providers = runsRefusalProviders(scenario, catalog);
-  await setProjectConnectionsScenario(page, 'no-plugin');
-  await seedLists(page, { runs: { total: 3 } });
-  await answerJson(page, [
-    { path: '/api/providers$', body: providers },
-    { path: PLUGINS_PATH, body: { agents: [], connectors: providers } },
-    { path: '^/api/projects/[^/]+/connections$', body: runsRefusalConnections(scenario, connections) },
-  ]);
-  return providers;
-}
-
-/** GitHub with only its personal access token method. */
-const githubTokenOnlyCatalog = providerFixtures.map((p) =>
-  p.id === 'github' ? { ...p, connect: p.connect.filter((m) => m.id === 'pat') } : p,
-);
-
-/** Reconnect from the row's menu; the pane opens on the method step or fields. */
-async function reconnectRow(page: Page, name: string): Promise<Locator> {
-  await openConnections(page);
-  await page
-    .getByRole('region', { name: 'Connectors list' })
-    .getByRole('listitem', { name: `${name} connection` })
-    .getByRole('button', { name: `Actions for ${name} connection` })
-    .click();
-  await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-  const pane = page.getByRole('complementary');
-  await expect(pane.getByRole('heading', { name: `Reconnect ${name}`, level: 2 })).toBeVisible();
-  return pane;
-}
-
-test.describe('BR-31: a personal token method runs refuse', () => {
-  test('TC-31.1: the personal access token method shows disabled with the reason; the App method is selectable', async ({
-    page,
-  }) => {
-    const providers = await deployment(page, 'refusing');
-    const pane = await openConnect(page, 'GitHub', providers);
-    const token = pane.getByRole('radio', { name: /Personal access token/ });
-    await expect(token).toBeDisabled();
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toBeVisible();
-    await expect(pane.getByRole('radio', { name: /GitHub App/ })).toBeEnabled();
-  });
-
-  test('TC-31.1: GitLab personal access token shows disabled with the operator setting; Bot account is selectable', async ({
-    page,
-  }) => {
-    const providers = await deployment(page, 'refusing');
-    const pane = await openConnect(page, 'GitLab', providers);
-    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toBeVisible();
-    await expect(pane.getByRole('radio', { name: /Bot account/ })).toBeEnabled();
-  });
-
-  test('TC-31.2: a plugin whose only method is refused shows the method step with the reason and Continue disabled', async ({
-    page,
-  }) => {
-    const providers = await deployment(page, 'refusing', [], githubTokenOnlyCatalog);
-    const pane = await openConnect(page, 'GitHub', providers);
-    await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
-    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toBeVisible();
-    await expect(pane.getByRole('button', { name: 'Continue' })).toBeDisabled();
-  });
-
-  test('TC-31.3: Reconnect on a saved personal-token connection opens on the method step with it disabled and the other pickable', async ({
-    page,
-  }) => {
-    await deployment(page, 'refusing', [items.gitlabPersonalWorking]);
-    const pane = await reconnectRow(page, 'GitLab');
-    await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
-    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toBeVisible();
-    await expect(pane.getByRole('radio', { name: /Bot account/ })).toBeEnabled();
-    await pane.getByRole('radio', { name: /Bot account/ }).check();
-    await expect(pane.getByRole('button', { name: 'Continue' })).toBeEnabled();
-  });
-
-  test('TC-31.4: with the operator opt-in the personal access token method is enabled with no reason', async ({
-    page,
-  }) => {
-    const providers = await deployment(page, 'opt-in');
-    const pane = await openConnect(page, 'GitHub', providers);
-    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toHaveCount(0);
-  });
-
-  test('TC-31.4: with the operator opt-in the GitLab personal access token method is enabled with no reason', async ({
-    page,
-  }) => {
-    const providers = await deployment(page, 'opt-in');
-    const pane = await openConnect(page, 'GitLab', providers);
-    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toHaveCount(0);
-  });
-
-  test('TC-31.5: on a non-production deployment the personal access token method is enabled with no reason', async ({
-    page,
-  }) => {
-    const providers = await deployment(page, 'non-production');
-    const pane = await openConnect(page, 'GitHub', providers);
-    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toHaveCount(0);
-  });
-
-  test('TC-31.6: Reconnect on a saved personal-token connection with no other method shows the reason and no way to continue', async ({
-    page,
-  }) => {
-    await deployment(page, 'refusing', [items.githubPersonalWorking], githubTokenOnlyCatalog);
-    const pane = await reconnectRow(page, 'GitHub');
-    await expect(pane.getByText(RUNS_REFUSED_REASON)).toBeVisible();
-    await expect(pane.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    await expect(pane.locator('input[type="password"]')).toHaveCount(0);
-  });
+test.describe('a personal access token method is always offered', () => {
+  for (const provider of ['GitHub', 'GitLab']) {
+    test(`${provider}: the personal access token method is selectable`, async ({ page }) => {
+      const pane = await openConnect(page, provider);
+      await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
+    });
+  }
 });

@@ -52,12 +52,10 @@ On a new platform the first method is added in step 6.
 
 ### Personal access tokens for runs (GitHub and GitLab)
 
-In production (`NODE_ENV=production`) with `RUN_CREDENTIAL_BROKER=on`, a repository (code) connection that holds a personal access token is refused for runs and setup tests, and the Connect dialog disables that method ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). The supported way is a credential that is not a person's:
+Runs and setup tests accept a repository (code) connection that holds a personal access token; there is no setting for it. **Security risk:** a run reads untrusted code and ticket text. With the broker on, the token stays out of the run pod, but while the run lives the agent can act with it, on the routes the broker allows, as the person who owns it ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). Prefer a credential that is not a person's:
 
-- **GitHub:** a GitHub App connection. A bot user's personal access token counts as personal and is refused too.
+- **GitHub:** a GitHub App connection.
 - **GitLab:** **Bot account** with a service account token or a project access token ([connect-gitlab.md](connect-gitlab.md)).
-
-To allow personal tokens anyway, set `RUN_ALLOW_PERSON_TOKENS=true` on **both the api and the worker**, then restart both. It applies to the whole deployment, every org included. **Security risk:** a run reads untrusted code and ticket text. The broker keeps the token out of the run pod, but while the run lives the agent can act with it, on the routes the broker allows, as the person who owns it.
 
 ### Jira and Trello (optional)
 
