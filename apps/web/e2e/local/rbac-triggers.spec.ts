@@ -635,6 +635,27 @@ test.describe('#646: a bot command claimed by a call that posted several comment
   });
 });
 
+test.describe('#646: several runs claim one bot comment', () => {
+  test('TC-646.3: the latest claim wins, so the follow-up run belongs to the later claimer', async () => {
+    const { o, b, p1, rb, rc } = cast;
+    await addFollowUpRule(cast);
+    const ticket = Number.parseInt(((await runOf(o.page, rb)).ticket?.ref ?? '').replace(/^#/, ''), 10);
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    expect(comment.outcome, 'the bot command is held until a run claims the comment').toBe(HELD);
+    // One statement, so no settle runs between the two claims: C's run claims first, B's run a minute later.
+    const claimed = await psql(
+      `INSERT INTO run_comment_claims (org_id, project_id, run_id, comment_id, created_at)
+       SELECT org_id, project_id, id, $3, now() - CASE WHEN id = $1 THEN interval '1 minute' ELSE interval '0' END
+       FROM runs WHERE id IN ($1, $2)`,
+      [z.uuid().parse(rc), z.uuid().parse(rb), comment.commentId],
+    );
+    expect(claimed, 'both claim rows were stored').toBe(2);
+    const followUp = await awaitNewRunOn(o, p1, ticket, [rb, rc]);
+    started.push(followUp.id);
+    expect((await runOf(b.page, followUp.id)).ownerUserId, 'the follow-up shows B as its owner').toBe(b.userId);
+  });
+});
+
 test.describe('BR-71: a bot-written trigger without a single same-project origin starts nothing', () => {
   test('TC-71.1: the bot trigger on a P1 ticket no P1 run is active on starts no run and the ignored list shows not linked', async () => {
     const { o, p1, rb, rc } = cast;
