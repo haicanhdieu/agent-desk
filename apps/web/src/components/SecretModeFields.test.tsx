@@ -110,12 +110,44 @@ describe('SecretModeFields modes', () => {
 
   it('keeps the Gateway fields when the person switches mode and back', async () => {
     const user = userEvent.setup();
-    render(<Harness initial={gatewayDraft({ choice: 'custom', header: 'X-Abc-Auth' })} />);
-    await user.click(screen.getByRole('radio', { name: 'Setup only' }));
-    expect(screen.queryByLabelText('Header name')).toBeNull();
+    render(<Harness />);
     await user.click(screen.getByRole('radio', { name: 'Gateway' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Sites that need it' }),
+      'api.abc.com{Enter}registry.npmjs.org{Enter}',
+    );
+    await user.selectOptions(list(), 'Basic auth');
+    await user.type(screen.getByLabelText('User name (optional)'), 'deploy-bot');
+    await user.selectOptions(list(), 'URL parameter');
+    await user.clear(screen.getByLabelText('Parameter name'));
+    await user.type(screen.getByLabelText('Parameter name'), 'access_token');
+    await user.selectOptions(list(), 'Custom');
+    await user.type(screen.getByLabelText('Header name'), 'X-Abc-Auth');
+    await user.type(screen.getByLabelText('Prefix (optional)'), 'Token');
+    await user.click(screen.getByText('Limit to some methods'));
+    await user.click(screen.getByRole('checkbox', { name: 'GET' }));
+    await user.click(screen.getByRole('checkbox', { name: 'POST' }));
+
+    await user.click(screen.getByRole('radio', { name: 'Setup only' }));
+    await user.click(screen.getByRole('radio', { name: 'Exposed' }));
+    await user.click(screen.getByRole('radio', { name: 'Gateway' }));
+
+    for (const host of ['api.abc.com', 'registry.npmjs.org']) {
+      expect(screen.getByRole('button', { name: `Remove label ${host}` })).toBeInTheDocument();
+    }
+    expect(list()).toHaveDisplayValue('Custom');
     expect(screen.getByLabelText('Header name')).toHaveValue('X-Abc-Auth');
-    expect(screen.getByRole('button', { name: 'Remove label registry.npmjs.org' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Prefix (optional)')).toHaveValue('Token');
+    await user.click(screen.getByText('Limit to some methods'));
+    const ticked = within(screen.getByRole('group', { name: 'Methods' }))
+      .getAllByRole<HTMLInputElement>('checkbox')
+      .map((box) => box.checked);
+    // GET, HEAD, POST, PUT, PATCH, DELETE
+    expect(ticked).toEqual([true, false, true, false, false, false]);
+    await user.selectOptions(list(), 'Basic auth');
+    expect(screen.getByLabelText('User name (optional)')).toHaveValue('deploy-bot');
+    await user.selectOptions(list(), 'URL parameter');
+    expect(screen.getByLabelText('Parameter name')).toHaveValue('access_token');
   });
 
   it.each(['Setup only', 'Exposed'])('shows none of the Gateway fields with %s picked', async (mode) => {
