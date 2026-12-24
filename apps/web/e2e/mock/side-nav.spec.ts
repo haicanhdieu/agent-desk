@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { agentListId, ids } from '../../src/mocks/dto/ids';
+import { projectFixtures } from '../../src/mocks/dto/projects';
 import { RUNNERS_SCENARIO_KEY } from '../../src/mocks/msw/handlers';
 import { MARKER } from '../../src/mocks/msw/shellScenarios';
 import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
@@ -16,6 +17,7 @@ import {
   SESSION_MOCK_NOW,
   SIDE_MENU_NAME,
   TRANSCRIPT_TIMED_OUT_RUN,
+  answerJson,
   chooseAction,
   answerRequest,
   agentTitle,
@@ -938,6 +940,18 @@ test.describe('BR-26: the repository block', () => {
     await expect(block(page).getByRole('link', { name: 'harbor-labs / invoicer-api' })).toBeVisible();
     await expect(block(page)).not.toContainText('main');
     await expect(block(page).getByText('No webhooks for 2 days')).toBeVisible();
+  });
+
+  test('a viewer sees a board whose path is an id named by its board name, not the id (#672)', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'viewer' });
+    const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
+    const project = projectFixtures.find((p) => p.id === P1);
+    const body = { ...project, boardProvider: 'trello', boardPath: boardId, boardName: 'Delivery board' };
+    await answerJson(page, [{ path: `/api/projects/${P1}$`, body }]);
+    await page.goto(runsUrl());
+    const board = projectMenu(page).getByRole('region', { name: 'Board' });
+    await expect(board).toContainText('Delivery board');
+    await expect(board).not.toContainText(boardId);
   });
 });
 

@@ -216,7 +216,7 @@ export function projectNoticesOf(
  * The name links (`url`) only when the board is the code host's own issues; none while the connection is missing.
  */
 export function boardLineOf(
-  dto: ProjectSides & Partial<Pick<ProjectDto, 'codeConnectionId' | 'boardConnectionId'>>,
+  dto: ProjectSides & Partial<Pick<ProjectDto, 'codeConnectionId' | 'boardConnectionId' | 'boardName'>>,
   providers: readonly ProviderDto[],
 ): RepoBlockProps['board'] {
   if (dto.boardProvider === null) return undefined;
@@ -235,7 +235,7 @@ export function boardLineOf(
   return {
     provider: providerDisplayName(dto.boardProvider, providers),
     ...(owner !== undefined && { owner }),
-    name: slash > 0 ? path.slice(slash + 1) : path,
+    name: slash > 0 ? path.slice(slash + 1) : (dto.boardName ?? path),
     health: dto.boardHealth,
     ...(repoUrl !== null && { url: `${repoUrl}/issues` }),
     ...(same && { sameRepository: true }),

@@ -130,6 +130,8 @@ export const projects = pgTable(
     repoPath: text('repo_path').notNull(),
     /** Where tickets live on the board connection (a repo path for GitHub, a project path for others). A trigger fills an empty value with `repo_path`. */
     boardPath: text('board_path').notNull().default(''),
+    /** The board's display name as its provider listed it; null when there is no board or it was never read. */
+    boardName: text('board_name'),
     /** The repository's default branch as the code host reported it at project creation; issue runs check it out. */
     defaultBranch: text('default_branch'),
     /** Null means no repository (and `repo_path` is ''). */
