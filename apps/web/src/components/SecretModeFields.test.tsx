@@ -1,3 +1,4 @@
+import { composeStories } from '@storybook/react-vite';
 import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,6 +13,7 @@ import {
   type SecretModeDraft,
   type SecretModeFieldsProps,
 } from './SecretModeFields';
+import * as storyModule from './SecretModeFields.stories';
 
 function Harness({
   initial = emptySecretModeDraft,
@@ -415,5 +417,41 @@ describe('SecretModeFields Gateway with Basic and Query errors', () => {
   it('Gateway error for a Query with no parameter shows under Parameter name', () => {
     render(<Harness initial={gatewayDraft({ choice: 'query' })} errors={{ param: 'Enter a parameter name.' }} />);
     expect(screen.getByLabelText('Parameter name')).toHaveAccessibleDescription(/Enter a parameter name\./);
+  });
+});
+
+describe('SecretModeFields stories', () => {
+  /** Renders every story and collects what `read` finds in each one. */
+  function drawn<T>(read: () => T[]): Set<T> {
+    return new Set(
+      Object.values(composeStories(storyModule)).flatMap((Story) => {
+        const { unmount } = render(<Story />);
+        const found = read();
+        unmount();
+        return found;
+      }),
+    );
+  }
+
+  it('has a story for each way the site takes the value', () => {
+    const choices = drawn(() => screen.queryAllByRole<HTMLSelectElement>('combobox').map((s) => s.value));
+    expect(choices).toEqual(new Set(['bearer', 'apikey', 'basic', 'query', 'custom']));
+  });
+
+  it('has a story with Methods closed and one with it open', () => {
+    const open = drawn(() => (screen.queryByText('Limit to some methods') ? [!!methodsSection()?.open] : []));
+    expect(open).toEqual(new Set([false, true]));
+  });
+
+  it('has a story with an error on every field that can show one', () => {
+    const invalid = drawn(() =>
+      Array.from(document.querySelectorAll<HTMLInputElement>('[aria-invalid="true"]'), (el) =>
+        String(el.labels?.[0]?.textContent),
+      ),
+    );
+    expect(invalid).toEqual(
+      new Set(['Sites that need it', 'Header name', 'Prefix (optional)', 'User name (optional)', 'Parameter name']),
+    );
+    expect(drawn(() => (screen.queryByText('Pick how runs get this secret.') ? [true] : []))).toEqual(new Set([true]));
   });
 });

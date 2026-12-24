@@ -1,8 +1,10 @@
+import { composeStories } from '@storybook/react-vite';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { GatewaySpec } from '@agentdesk/contracts';
 import { EnvEntryList, type EnvEntryListProps, type EnvEntryRow, type EnvSaveError } from './EnvEntryList';
+import * as storyModule from './EnvEntryList.stories';
 
 const vars = [
   { name: 'ASPNETCORE_ENVIRONMENT', value: 'Development' },
@@ -978,5 +980,18 @@ describe('EnvEntryList focus rules', () => {
     await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
     await submit();
     expect(within(form).getByLabelText('Sites that need it')).toHaveFocus();
+  });
+});
+
+describe('EnvEntryList stories', () => {
+  it('has a story with the Gateway name error on Name', async () => {
+    const { AddingSecretGatewayBadName: Story } = composeStories(storyModule);
+    const { container } = render(<Story />);
+    await Story.play?.({ canvasElement: container });
+    const name = within(addGroup('Add secret')).getByLabelText('Name');
+    expect(name).toBeInvalid();
+    expect(name).toHaveAccessibleDescription(
+      /For Gateway, use capital letters, digits and _, starting with a letter\./,
+    );
   });
 });
