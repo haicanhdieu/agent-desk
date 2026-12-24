@@ -1868,7 +1868,7 @@ test.describe('BR-19: Trello shows the API steps', () => {
 
 /** The reason on the marker of a row runs refuse (its tooltip and screen-reader text). */
 const RUNS_REFUSED_ROW_REASON =
-  "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it.";
+  "Runs can't use it here: it holds a personal token, and a run could act as its owner. Reconnect it another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.";
 
 /**
  * The project's connection list on a deployment of this scenario, as src/mocks/msw/connections.ts serves it

@@ -39,7 +39,7 @@ export interface ConnectionRowProps {
 }
 
 const RUNS_REFUSED_REASON =
-  "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it.";
+  "Runs can't use it here: it holds a personal token, and a run could act as its owner. Reconnect it another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.";
 
 /** The line about webhooks of a connection: off when its provider cannot send them, or nothing. */
 function webhookLine(webhook: ConnectionDto['webhook']): string | null {

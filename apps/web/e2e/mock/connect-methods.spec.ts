@@ -1295,7 +1295,7 @@ test.describe('BR-21: the pane header names the plugin', () => {
 
 /** The reason a refused method shows in place of its description. */
 const RUNS_REFUSED_REASON =
-  "Runs can't use this here: it stores a personal credential. Pick another way, or ask your operator to allow it.";
+  'Blocked for security: a run handles untrusted code and could act as the owner of a personal token. Pick another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.';
 
 /**
  * A deployment of this scenario: the providers (the page's own lookups and the picker's available plugins) and the
@@ -1350,6 +1350,16 @@ test.describe('BR-31: a personal token method runs refuse', () => {
     await expect(pane.getByRole('radio', { name: /GitHub App/ })).toBeEnabled();
   });
 
+  test('TC-31.1: GitLab personal access token shows disabled with the operator setting; Bot account is selectable', async ({
+    page,
+  }) => {
+    const providers = await deployment(page, 'refusing');
+    const pane = await openConnect(page, 'GitLab', providers);
+    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
+    await expect(pane.getByText(RUNS_REFUSED_REASON)).toBeVisible();
+    await expect(pane.getByRole('radio', { name: /Bot account/ })).toBeEnabled();
+  });
+
   test('TC-31.2: a plugin whose only method is refused shows the method step with the reason and Continue disabled', async ({
     page,
   }) => {
@@ -1379,6 +1389,15 @@ test.describe('BR-31: a personal token method runs refuse', () => {
   }) => {
     const providers = await deployment(page, 'opt-in');
     const pane = await openConnect(page, 'GitHub', providers);
+    await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
+    await expect(pane.getByText(RUNS_REFUSED_REASON)).toHaveCount(0);
+  });
+
+  test('TC-31.4: with the operator opt-in the GitLab personal access token method is enabled with no reason', async ({
+    page,
+  }) => {
+    const providers = await deployment(page, 'opt-in');
+    const pane = await openConnect(page, 'GitLab', providers);
     await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
     await expect(pane.getByText(RUNS_REFUSED_REASON)).toHaveCount(0);
   });
