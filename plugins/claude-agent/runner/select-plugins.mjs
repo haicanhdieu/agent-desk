@@ -80,12 +80,14 @@ const printable = (id) =>
 /**
  * The log and the plugins panel keep one result per id, so a repeated one gets `-2`, `-3`, and so on.
  * @param {string} id
- * @param {Set<string>} taken
+ * @param {Map<string, number>} taken each taken id, with the next suffix to try for a repeat of it
  */
 function uniqueId(id, taken) {
   let unique = id;
-  for (let n = 2; taken.has(unique); n += 1) unique = `${id.slice(0, 129 - `-${n}`.length)}-${n}`;
-  taken.add(unique);
+  let n = taken.get(id) ?? 2;
+  for (; taken.has(unique); n += 1) unique = `${id.slice(0, 129 - `-${n}`.length)}-${n}`;
+  if (unique !== id) taken.set(id, n);
+  taken.set(unique, 2);
   return unique;
 }
 
@@ -121,7 +123,7 @@ export function selectPlugins(settingsText) {
   }
   result.install.sort((a, b) => compare(a.store, b.store) || compare(a.plugin, b.plugin));
   result.failed.sort(compare);
-  const taken = new Set();
+  const taken = new Map();
   result.failed = result.failed.map((id) => uniqueId(id, taken));
   return result;
 }

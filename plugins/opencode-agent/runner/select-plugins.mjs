@@ -54,12 +54,14 @@ function packageId(spec) {
 /**
  * The log and the plugins panel keep one result per id, so a repeated one gets `-2`, `-3`, and so on.
  * @param {string} id
- * @param {Set<string>} taken
+ * @param {Map<string, number>} taken each taken id, with the next suffix to try for a repeat of it
  */
 function uniqueId(id, taken) {
   let unique = id;
-  for (let n = 2; taken.has(unique); n += 1) unique = `${id.slice(0, ID_MAX - `-${n}`.length)}-${n}`;
-  taken.add(unique);
+  let n = taken.get(id) ?? 2;
+  for (; taken.has(unique); n += 1) unique = `${id.slice(0, ID_MAX - `-${n}`.length)}-${n}`;
+  if (unique !== id) taken.set(id, n);
+  taken.set(unique, 2);
   return unique;
 }
 
@@ -116,7 +118,7 @@ export function planPlugins(layers, repoDir, exists) {
   if (CONFIG_FILES.map((file) => join(repoDir, file)).some((path) => exists(path) && !loaded.has(path))) {
     plan.failed.push('invalid-config');
   }
-  const taken = new Set();
+  const taken = new Map();
   plan.failed = plan.failed.map((id) => uniqueId(id, taken));
   for (const plugin of plan.install) plugin.id = uniqueId(plugin.id, taken);
   return plan;
