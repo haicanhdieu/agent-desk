@@ -83,6 +83,7 @@ Plugins keep provider detail out of the rest of the code. The guarded fetch and 
 - OpenCode's todo list is read only because its managed config sets `experimental.todo`, a flag of the pinned CLI version that is awaiting the owner's approval. `plugins/opencode-agent/runner/managed-config.json`
 - The recorded activity fixtures are hand-written to each CLI's documented shapes, not captured from a live run ([recapture-activity-fixtures.md](../runbooks/recapture-activity-fixtures.md)).
 - Only the Claude plugin manifest declares a price provider (`pricing.provider`), so Codex and OpenCode usage is never priced. The Codex runner prints no usage lines at all.
+- A Codex `auth_json` file that the broker cannot serve (for example one with no refresh token) is still saved, and runs with it fail at start: only OpenCode declares `checkedOnSave`. `plugins/codex-agent/src/manifest.ts`
 - A spawner's model is not checked against the plugin of the agent the spawner runs with.
 - A new agent needs a plugin package, a line in `builtin.ts` (core imports no other plugin package), a `runner/` folder with a `runner.json` that pins its CLI ([build-an-agent-plugin.md](../runbooks/build-an-agent-plugin.md)). Nothing in contracts or the web needs a new kind constant, but the plugin must be named in `PROVIDER_PLUGINS`, and a platform or org switch can turn it off ([0114](0114-plugin-availability.md)).
 
