@@ -1019,6 +1019,7 @@ export class ConnectionsService {
         bound.board().listBoards(),
         this.modesContext(orgId, projectId, connectionId, bound.provider),
       ]);
+      await this.refreshBoardName(orgId, projectId, connectionId, boards);
       return boards.map((b) => ({
         path: b.path,
         name: b.name,
@@ -1027,6 +1028,38 @@ export class ConnectionsService {
       }));
     } catch (e) {
       throw this.unavailable(e);
+    }
+  }
+
+  /**
+   * A board renamed at the provider: the listing carries the new name, so the project's stored one follows it. A failed
+   * write never fails the listing.
+   */
+  private async refreshBoardName(
+    orgId: string,
+    projectId: string,
+    connectionId: string,
+    boards: readonly { path: string; name: string }[],
+  ): Promise<void> {
+    const onThisConnection = and(eq(projects.id, projectId), eq(projects.boardConnectionId, connectionId));
+    try {
+      await withOrg(this.db, orgId, async (tx) => {
+        const [project] = await tx
+          .select({ path: projects.boardPath, name: projects.boardName })
+          .from(projects)
+          .where(onThisConnection)
+          .limit(1);
+        const name = boards.find((b) => b.path === project?.path)?.name;
+        if (!project || !name || name === project.name) return;
+        await tx
+          .update(projects)
+          .set({ boardName: name })
+          .where(and(onThisConnection, eq(projects.boardPath, project.path)));
+      });
+    } catch (err) {
+      this.logger.warn(
+        `board name refresh failed for project ${projectId}: ${err instanceof Error ? err.name : 'unknown error'}`,
+      );
     }
   }
 

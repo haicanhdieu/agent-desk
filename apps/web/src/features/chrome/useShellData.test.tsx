@@ -410,6 +410,35 @@ describe('useShellData: project pages', () => {
     });
   });
 
+  const BOARD_ID = '5f1a2b3c4d5e6f7a8b9c0d1e';
+  const boardById = (role: 'member' | 'viewer', boardName: string | null) => () => {
+    applyProjectSpace(mockDb, { role });
+    const row = mockDb.state.projects.find((p) => p.id === P1);
+    if (row === undefined) throw new Error('project fixture missing');
+    Object.assign(row, { boardProvider: 'trello', boardPath: BOARD_ID, boardName });
+    // Neither role holds connection:read, so the connection's board list refuses them.
+    server.use(
+      http.get('*/api/projects/:projectId/connections/:connectionId/boards', () =>
+        HttpResponse.json({ title: 'Forbidden' }, { status: 403 }),
+      ),
+    );
+  };
+  const boardNameOf = (d: ShellData) => (d.menu?.footer?.kind === 'repo' ? d.menu.footer.repo.board?.name : undefined);
+
+  it.each(['member', 'viewer'] as const)(
+    'names a board whose path is an id by the project board name for a %s, without listing boards',
+    async (role) => {
+      const m = await mount(projectInput(), { scenario: boardById(role, 'Delivery board') });
+      await waitFor(() => expect(boardNameOf(m.result.current)).toBe('Delivery board'));
+      expect(m.requests('/boards')).toEqual([]);
+    },
+  );
+
+  it('keeps the board path when the project has no board name', async () => {
+    const m = await mount(projectInput(), { scenario: boardById('member', null) });
+    await waitFor(() => expect(boardNameOf(m.result.current)).toBe(BOARD_ID));
+  });
+
   it('a member gets no marker and no Connections link in the footer', async () => {
     const m = await mount(projectInput(), {
       scenario: () => {

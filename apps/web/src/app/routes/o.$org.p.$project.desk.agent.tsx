@@ -253,10 +253,11 @@ function DeskAgentPage() {
   );
   const boards = useQuery(connectionBoardsQuery(org, projectId, pickerBoardConnection, readsPicker));
   const savedBoardName = savedBoards.data?.find((b) => b.path === project.boardPath)?.name;
+  const boardName = savedBoardName ?? project.boardName;
   const sectionOf = (side: TriggerSide) => {
     const view = baseSectionOf(side);
-    if (side !== 'board' || view.summary === undefined || !savedBoardName) return view;
-    return { ...view, summary: { ...view.summary, name: savedBoardName } };
+    if (side !== 'board' || view.summary === undefined || !boardName) return view;
+    return { ...view, summary: { ...view.summary, name: boardName } };
   };
   const itemsOf = (
     side: TriggerSide,

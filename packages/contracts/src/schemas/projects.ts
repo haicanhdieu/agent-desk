@@ -44,6 +44,8 @@ export const ProjectDto = z.object({
   boardProvider: Provider.nullable(),
   /** The board's path on its provider (the repository path when the board is the code host's own). */
   boardPath: z.string().nullable(),
+  /** The board's display name on its provider, readable with project:read; null when there is no board or it is unknown. */
+  boardName: z.string().nullable(),
   codeHealth: ConnectionHealth,
   boardHealth: ConnectionHealth,
   /** Account name of the board connection; null when unknown. */

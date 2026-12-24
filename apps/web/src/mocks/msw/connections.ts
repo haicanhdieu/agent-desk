@@ -735,6 +735,7 @@ export function clearProjectSide(project: ProjectRow, side: 'code' | 'board'): v
       boardAccountName: null,
       boardHealth: 'working',
       boardPath: null,
+      boardName: null,
     });
   }
 }
@@ -779,6 +780,7 @@ function assignProjectSide(project: ProjectRow, side: 'code' | 'board', connecti
       boardAccountName: connection.accountName,
       boardHealth: connection.health,
       boardPath: path,
+      boardName: boardListOf(connection.id).find((b) => b.path === path)?.name ?? null,
     });
   }
 }

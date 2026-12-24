@@ -61,6 +61,7 @@ import {
   webhookAvailableOf,
   webhookReadyOf,
   type BoundConnection,
+  type Clock,
   type InstalledProvider,
   type AgentRegistry,
   type PluginHost,
@@ -68,6 +69,7 @@ import {
 } from '@agentdesk/core';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { loadLimits, sameSize, writeRunnerSizeAudit } from '../runners/runners.service';
+import { CLOCK } from '../common/clock';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { PluginUnavailableException } from '../common/plugin-unavailable';
@@ -111,6 +113,22 @@ interface SideBody {
 }
 
 const DEFAULT_POLL_SECONDS = 600;
+/** How long a project read waits for the provider's board list. */
+const BOARD_NAME_TIMEOUT_MS = 5000;
+/** How long before a board name lookup that gave no name is tried again. */
+const BOARD_NAME_COOLDOWN_MS = 10 * 60_000;
+/** True when `work`, which never rejects, settles within `ms`; it keeps running when it does not. */
+async function settlesWithin(work: Promise<void>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** The name of a project created without one (Agent call: it has no repository path to borrow a name from). */
 const DEFAULT_PROJECT_NAME = 'New project';
 
@@ -246,6 +264,8 @@ interface ResolvedTarget {
   connectionId: string;
   path: string;
   defaultBranch: string | null;
+  /** The board's display name; null for the code side. */
+  name: string | null;
   bound: BoundConnection;
 }
 
@@ -261,7 +281,10 @@ type SideFields = Pick<
 >;
 
 /** The column values of one side: the target's, or (cleared) not set with the trigger settings back to their defaults. */
-function sideColumns(side: TicketSide, target: Pick<ResolvedTarget, 'connectionId' | 'path' | 'defaultBranch'> | null) {
+function sideColumns(
+  side: TicketSide,
+  target: Pick<ResolvedTarget, 'connectionId' | 'path' | 'defaultBranch' | 'name'> | null,
+) {
   if (side === 'code') {
     return target
       ? { codeConnectionId: target.connectionId, repoPath: target.path, defaultBranch: target.defaultBranch }
@@ -274,8 +297,8 @@ function sideColumns(side: TicketSide, target: Pick<ResolvedTarget, 'connectionI
         };
   }
   return target
-    ? { boardConnectionId: target.connectionId, boardPath: target.path }
-    : { boardConnectionId: null, boardPath: '', triggerMode: 'polling', pollIntervalSeconds: 300 };
+    ? { boardConnectionId: target.connectionId, boardPath: target.path, boardName: target.name }
+    : { boardConnectionId: null, boardPath: '', boardName: null, triggerMode: 'polling', pollIntervalSeconds: 300 };
 }
 
 /** One connection serves both sides. */
@@ -392,6 +415,8 @@ interface DtoContext {
 @Injectable()
 export class ProjectsService {
   private readonly logger = new Logger(ProjectsService.name);
+  /** Board name lookups that gave no name (or are running), by project and board, to the time of the next try. */
+  private readonly boardNameRetryAt = new Map<string, number>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -402,6 +427,7 @@ export class ProjectsService {
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   /** One grouped query for all requested projects. needsYou = idle and paused runs (the `needs_you` list); running = live jobs (starting, running, idle, done; a paused run has no pod). */
@@ -563,6 +589,7 @@ export class ProjectsService {
       boardConnectionId: row.boardConnectionId,
       boardProvider: board?.provider ?? null,
       boardPath: row.boardPath === '' ? null : row.boardPath,
+      boardName: row.boardName,
       codeHealth: health(code),
       boardHealth: health(board),
       boardAccountName: board?.accountName ?? null,
@@ -687,7 +714,53 @@ export class ProjectsService {
       const row = await this.load(tx, projectId);
       return { row, ctx: await this.contextOf(tx, [row]) };
     });
-    return this.dtoOf(row, ctx);
+    return this.dtoOf(await this.withBoardName(org.orgId, row, ctx), ctx);
+  }
+
+  /**
+   * A board saved before its name was stored: asks the provider once and keeps the answer, so callers without
+   * `connection:read` see the name too. Only a path with no slash needs it (it may be an id). The response does not wait
+   * long for a slow provider; its answer is still stored when it comes. A lookup that stores no name is not repeated for
+   * a while (per process).
+   */
+  private async withBoardName(orgId: string, row: ProjectRow, ctx: DtoContext): Promise<ProjectRow> {
+    const connectionId = row.boardConnectionId;
+    const conn = connectionId === null ? undefined : ctx.conns.get(connectionId);
+    if (connectionId === null || row.boardName !== null || row.boardPath.includes('/')) return row;
+    if (!conn || connectionHealth(conn, this.host.registry) !== 'working') return row;
+    const key = JSON.stringify([row.id, connectionId, row.boardPath]);
+    const now = this.clock.now().getTime();
+    if (now < (this.boardNameRetryAt.get(key) ?? 0)) return row;
+    // Set before the call, so reads that arrive while it runs do not ask too.
+    this.boardNameRetryAt.set(key, now + BOARD_NAME_COOLDOWN_MS);
+    let name: string | undefined;
+    const lookup = this.bestEffort(
+      'board name read',
+      async () => {
+        const boards = (await (await this.host.load(orgId, connectionId))?.board().listBoards()) ?? [];
+        name = boards.find((b) => b.path === row.boardPath)?.name;
+        if (!name) return;
+        // Guarded by the side, so a board switched meanwhile does not take the old one's name.
+        await withOrg(this.db, orgId, (tx) =>
+          tx
+            .update(projects)
+            .set({ boardName: name })
+            .where(
+              and(
+                eq(projects.id, row.id),
+                eq(projects.boardConnectionId, connectionId),
+                eq(projects.boardPath, row.boardPath),
+              ),
+            ),
+        );
+        this.boardNameRetryAt.delete(key);
+      },
+      row.id,
+    );
+    if (!(await settlesWithin(lookup, BOARD_NAME_TIMEOUT_MS))) {
+      this.logger.warn(`board name read still running for project ${row.id}: BoardNameTimeoutError`);
+    }
+    return name ? { ...row, boardName: name } : row;
   }
 
   /** Refuses 409 before any provider call when a set side would change (a switch or a clear) with a run in progress. */
@@ -821,7 +894,8 @@ export class ProjectsService {
         ? row.codeConnectionId === value.connectionId && row.repoPath === value.path
         : row.boardConnectionId === value.connectionId && row.boardPath === value.path;
     if (unchanged) {
-      return { connectionId: value.connectionId, path: value.path, defaultBranch: row.defaultBranch, bound };
+      const name = side === 'board' ? row.boardName : null;
+      return { connectionId: value.connectionId, path: value.path, defaultBranch: row.defaultBranch, name, bound };
     }
     // An installed plugin the platform or the org disabled binds as no provider: a changed side is refused (BR-20).
     if (this.host.registry.get(bound.row.provider) && !bound.provider?.capabilities[side]) {
@@ -832,13 +906,20 @@ export class ProjectsService {
       const repos = await this.fromProvider(() => bound.code().listRepos());
       const repo = repos.find((r) => r.repoPath === value.path);
       if (!repo) throw repoPathProblem('repository is not accessible through this connection', `/${field}`);
-      return { connectionId: value.connectionId, path: value.path, defaultBranch: repo.defaultBranch, bound };
+      return {
+        connectionId: value.connectionId,
+        path: value.path,
+        defaultBranch: repo.defaultBranch,
+        name: null,
+        bound,
+      };
     }
     const boards = await this.fromProvider(() => bound.board().listBoards());
-    if (!boards.some((b) => b.path === value.path)) {
+    const board = boards.find((b) => b.path === value.path);
+    if (!board) {
       throw connectionProblem(field, 'board is not accessible through this connection');
     }
-    return { connectionId: value.connectionId, path: value.path, defaultBranch: null, bound };
+    return { connectionId: value.connectionId, path: value.path, defaultBranch: null, name: board.name, bound };
   }
 
   /** A provider call whose plugin is gone answers 409; every other failure is the host's own mapped error. */

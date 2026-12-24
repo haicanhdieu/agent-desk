@@ -1657,6 +1657,7 @@ const impl: Impl = {
       boardConnectionId: null,
       boardProvider: null,
       boardPath: null,
+      boardName: null,
       codeHealth: 'working',
       boardHealth: 'working',
       boardAccountName: null,
