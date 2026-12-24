@@ -2,13 +2,13 @@
 // Plain ESM with no dependencies: it runs inside the runner image before the agent starts.
 //
 // The settings text is untrusted. It is only parsed as JSON, never evaluated or interpolated. Every id part must
-// match ID_PART or it is dropped silently. A plugin from any marketplace is selected. Its source is the runner's own for a
+// match ID_PART, else the id is listed in `failed` in a printable form. A plugin from any marketplace is selected. Its source is the runner's own for a
 // marketplace the runner knows, else the one the repo's `extraKnownMarketplaces` declares, in the form
 // `claude plugin marketplace add` takes. A source it cannot express is left out.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const ID_PART = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const ID_PART = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 // Marketplaces the runner knows (name to source). A null source is built in to the CLI, so there is nothing to register.
 // The repo cannot redirect either.
@@ -70,12 +70,20 @@ function declaredSource(entry) {
 }
 
 /**
+ * A bad id as it may appear on a marker line: only id characters and `?`, at most two parts long. Text that looks like a
+ * URL or a path is not shown at all, since it may hold credentials.
+ * @param {string} id
+ */
+const printable = (id) =>
+  id === '' || /[:/]/.test(id) ? 'invalid-id' : id.slice(0, 129).replace(/[^A-Za-z0-9._@-]/g, '?');
+
+/**
  * @param {string | null} settingsText
- * @returns {{ install: { plugin: string; store: string; source?: string }[] }}
+ * @returns {{ install: { plugin: string; store: string; source?: string }[]; failed: string[] }}
  */
 export function selectPlugins(settingsText) {
-  /** @type {{ install: { plugin: string; store: string; source?: string }[] }} */
-  const result = { install: [] };
+  /** @type {{ install: { plugin: string; store: string; source?: string }[]; failed: string[] }} */
+  const result = { install: [], failed: [] };
   if (settingsText === null) return result;
   let settings;
   try {
@@ -89,14 +97,17 @@ export function selectPlugins(settingsText) {
   for (const [id, enabled] of Object.entries(settings.enabledPlugins)) {
     if (enabled !== true) continue;
     const parts = id.split('@');
-    if (parts.length !== 2) continue;
     const [plugin, store] = parts;
-    if (!ID_PART.test(plugin) || !ID_PART.test(store)) continue;
+    if (parts.length !== 2 || !ID_PART.test(plugin) || !ID_PART.test(store)) {
+      result.failed.push(printable(id));
+      continue;
+    }
     let source = KNOWN_SOURCES.get(store);
     if (source === undefined && Object.hasOwn(declared, store)) source = declaredSource(declared[store]);
     result.install.push(source ? { plugin, store, source } : { plugin, store });
   }
   result.install.sort((a, b) => compare(a.store, b.store) || compare(a.plugin, b.plugin));
+  result.failed.sort(compare);
   return result;
 }
 
@@ -109,9 +120,11 @@ function main() {
   } catch {
     return;
   }
-  const lines = selectPlugins(text).install.map((i) =>
-    ['install', i.plugin, i.store, ...(i.source === undefined ? [] : [i.source])].join('\t'),
-  );
+  const { install, failed } = selectPlugins(text);
+  const lines = [
+    ...failed.map((id) => `failed\t${id}`),
+    ...install.map((i) => ['install', i.plugin, i.store, ...(i.source === undefined ? [] : [i.source])].join('\t')),
+  ];
   if (lines.length > 0) process.stdout.write(`${lines.join('\n')}\n`);
 }
 

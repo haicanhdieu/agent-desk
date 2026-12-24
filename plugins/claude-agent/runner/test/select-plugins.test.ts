@@ -116,7 +116,37 @@ describe('selectPlugins with a repo-declared marketplace (extraKnownMarketplaces
   });
 });
 
+describe('selectPlugins with a bad id', () => {
+  const failed = (...ids: string[]) =>
+    selectPlugins(JSON.stringify({ enabledPlugins: Object.fromEntries(ids.map((id) => [id, true])) })).failed;
+
+  it('lists each enabled id it cannot install as failed', () => {
+    expect(failed('A@s', 'no-at-sign', 'a@b@c', '-a@s', 'ok@s')).toEqual(['-a@s', 'A@s', 'a@b@c', 'no-at-sign']);
+  });
+
+  it('does not list a disabled bad id', () => {
+    expect(selectPlugins('{"enabledPlugins":{"A@s":false}}').failed).toEqual([]);
+  });
+
+  it.each([
+    ['replaces characters that could forge a line', 'a b\n\t$(x)@s', 'a?b????x?@s'],
+    ['cuts a very long id', `${'a'.repeat(200)}@s`, 'a'.repeat(129)],
+    ['hides an id that looks like a URL or a path', 'https://user:secret@host', 'invalid-id'],
+    ['names an empty id', '', 'invalid-id'],
+  ])('%s', (_n, id, shown) => {
+    expect(failed(id)).toEqual([shown]);
+  });
+});
+
 describe('select-plugins CLI', () => {
+  it('prints a failed line for a bad id', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'select-plugins-'));
+    const file = join(dir, 'settings.json');
+    await writeFile(file, JSON.stringify({ enabledPlugins: { 'Bad@s': true } }));
+    const { stdout } = await run(process.execPath, [script, file], { env: { PATH: process.env.PATH } });
+    expect(stdout).toBe('failed\tBad@s\n');
+  });
+
   const runCli = async (settings: string | null) => {
     const dir = await mkdtemp(join(tmpdir(), 'select-plugins-'));
     const file = join(dir, 'settings.json');

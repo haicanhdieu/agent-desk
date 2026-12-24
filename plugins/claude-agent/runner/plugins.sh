@@ -7,6 +7,10 @@ registered=$'\n'
 failed_stores=$'\n'
 while IFS=$'\t' read -r kind plugin store source extra; do
   case "$kind" in
+    failed)
+      # An id the selector refused; it already made it printable.
+      echo "agentdesk: plugin failed $plugin"
+      ;;
     install)
       if [ -z "$plugin" ] || [ -z "${store:-}" ] || [ -n "${extra:-}" ]; then continue; fi
       id="$plugin@$store"

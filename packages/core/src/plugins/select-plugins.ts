@@ -5,7 +5,7 @@
 import type { AgentManifest } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 
-const ID_PART = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const ID_PART = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export interface PluginSelection {
   install: { plugin: string; store: string }[];

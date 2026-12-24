@@ -30,9 +30,14 @@
     "install": ["superpowers@claude-plugins-official", "foo@evil-store"]
   },
   {
-    "name": "malformed ids are dropped silently",
+    "name": "malformed ids are not installed",
     "settings": "{\"enabledPlugins\": {\"a;rm -rf /@claude-plugins-official\": true, \"A@claude-plugins-official\": true, \"$(x)@s\": true, \"no-at-sign\": true, \"a@b@c\": true, \"-a@claude-plugins-official\": true}}",
     "install": []
+  },
+  {
+    "name": "dots and underscores are part of an id",
+    "settings": "{\"enabledPlugins\": {\"my.plugin_x@acme_tools.io\": true}}",
+    "install": ["my.plugin_x@acme_tools.io"]
   },
   {
     "name": "repo extraKnownMarketplaces does not change a built-in source",

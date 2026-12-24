@@ -77,9 +77,11 @@ const MARKERS: Record<string, Exclude<LogLineKind, 'text'>> = {
 };
 
 /** `<plugin>@<store>`, each part a slug (same rule as the runner). Anchored, so repo text cannot smuggle extras. */
-const ID = '[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9-]{0,63}';
+const ID = '[a-z0-9][a-z0-9._-]{0,63}@[a-z0-9][a-z0-9._-]{0,63}';
 const CHECKOUT = /^agentdesk: checkout ([0-9a-f]{40})$/;
-const PLUGIN = new RegExp(`^agentdesk: plugin (installed|failed) (${ID})$`);
+const PLUGIN_INSTALLED = new RegExp(`^agentdesk: plugin installed (${ID})$`);
+/** Wider than ID: the runner reports an id it refused, with `?` for each character it replaced. */
+const PLUGIN_FAILED = /^agentdesk: plugin failed ([A-Za-z0-9._@?-]{1,129})$/;
 const PLUGIN_SKIPPED = new RegExp(`^agentdesk: plugin skipped (${ID}) \\(store not approved\\)$`);
 const SETUP_FAILED = /^agentdesk: setup failed exit=(\d{1,3})$/;
 
@@ -114,8 +116,6 @@ const POSTED_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** A printable id with no whitespace; ids are only ever compared and stored, never interpolated. */
 const COMMENT_ID = /^[\x21-\x7e]{1,64}$/;
 
-const PLUGIN_KINDS = { installed: 'plugin_installed', failed: 'plugin_failed' } as const;
-
 export function parseLogLine(line: string): ParsedLogLine {
   if (line.startsWith('setup| ')) return { kind: 'setup_output', text: line.slice('setup| '.length) };
   if (line.startsWith('plugin| ')) return { kind: 'plugin_output', text: line.slice('plugin| '.length) };
@@ -146,10 +146,10 @@ export function parseLogLine(line: string): ParsedLogLine {
   }
   const checkout = CHECKOUT.exec(trimmed);
   if (checkout?.[1]) return { kind: 'checkout', text: trimmed, sha: checkout[1] };
-  const plugin = PLUGIN.exec(trimmed);
-  if (plugin?.[1] === 'installed' || plugin?.[1] === 'failed') {
-    return { kind: PLUGIN_KINDS[plugin[1]], text: trimmed, pluginId: plugin[2] };
-  }
+  const installed = PLUGIN_INSTALLED.exec(trimmed);
+  if (installed) return { kind: 'plugin_installed', text: trimmed, pluginId: installed[1] };
+  const refused = PLUGIN_FAILED.exec(trimmed);
+  if (refused) return { kind: 'plugin_failed', text: trimmed, pluginId: refused[1] };
   const skipped = PLUGIN_SKIPPED.exec(trimmed);
   if (skipped) return { kind: 'plugin_skipped', text: trimmed, pluginId: skipped[1] };
   const failed = SETUP_FAILED.exec(trimmed);

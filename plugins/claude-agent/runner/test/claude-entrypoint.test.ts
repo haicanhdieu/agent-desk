@@ -321,6 +321,29 @@ REPO_DIR="${repo}"
     expect(r.stdout).toContain('agentdesk: plugin installed tdd@claude-plugins-official');
   });
 
+  it('reports a bad id, an unknown marketplace and an unsupported source type as failed', () => {
+    const r = install(
+      '',
+      { STUB_FAIL_PLUGIN: '@acme' },
+      {
+        extraKnownMarketplaces: { 'acme-npm': { source: { source: 'npm', package: 'acme' } } },
+        enabledPlugins: {
+          'Bad Id@s': true,
+          'x@acme': true,
+          'y@acme-npm': true,
+          'good@anthropic-plugin-directory': true,
+        },
+      },
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.stdout.filter((l) => l.startsWith('agentdesk: plugin '))).toEqual([
+      'agentdesk: plugin failed Bad?Id@s',
+      'agentdesk: plugin failed x@acme',
+      'agentdesk: plugin failed y@acme-npm',
+      'agentdesk: plugin installed good@anthropic-plugin-directory',
+    ]);
+  });
+
   it('installs from a built-in store without registering a marketplace', () => {
     const r = install(line('install', 'superpowers', 'anthropic-plugin-directory'));
     expect(r.claude).toEqual([['plugin', 'install', 'superpowers@anthropic-plugin-directory']]);
