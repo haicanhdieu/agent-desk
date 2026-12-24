@@ -1,4 +1,5 @@
 {
+  "permissions": { "denyInsteadOfPrompting": true },
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "node /usr/local/lib/agentdesk/agents/claude/hook.mjs" }] }
