@@ -217,18 +217,17 @@ describe('TicketGroupRow with a provider ref', () => {
 });
 
 describe('RunRow duration cell', () => {
-  it('shows the last run on one line and the whole run under it while an unfinished run had more than one pod', () => {
-    inTable(
-      <RunRow
-        run={{ ...run, status: 'running', duration: '7m 50s', totalDuration: '32m 50s' }}
-        tree="none"
-        href="/runs/70"
-      />,
-    );
-    const cell = screen.getByText('7m 50s').closest('td');
-    expect(cell).toHaveTextContent('Last run 7m 50s32m 50s total');
-    expect(screen.getByText('32m 50s total')).toBeInTheDocument();
-  });
+  it.each(['running', 'done', 'paused'] as const)(
+    'shows the last run and the whole run under it for a %s run',
+    (status) => {
+      inTable(
+        <RunRow run={{ ...run, status, duration: '7m 50s', totalDuration: '32m 50s' }} tree="none" href="/runs/70" />,
+      );
+      const cell = screen.getByText('7m 50s').closest('td');
+      expect(cell).toHaveTextContent('Last run 7m 50s32m 50s total');
+      expect(screen.getByText('32m 50s total')).toBeInTheDocument();
+    },
+  );
 
   it.each(FINAL_RUN_STATUSES)('shows only the total duration, without the word total, for a %s run', (status) => {
     inTable(

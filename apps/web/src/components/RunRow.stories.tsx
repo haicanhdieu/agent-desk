@@ -510,3 +510,12 @@ export const ResumedTwoLineDuration: Story = {
     href: '#',
   },
 };
+
+/** #655: a finished run that was resumed shows one number, every pod added up. */
+export const FinishedResumedTotalDuration: Story = {
+  args: {
+    run: { ...base, id: 66, status: 'succeeded', duration: '7m 50s', totalDuration: '32m 50s' },
+    tree: 'last',
+    href: '#',
+  },
+};
