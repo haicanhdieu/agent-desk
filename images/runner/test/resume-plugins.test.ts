@@ -8,7 +8,16 @@ import { describe, expect, it } from 'vitest';
 
 import { runEntrypoint } from './harness';
 
-const AGENTS = [
+type Agent = {
+  agent: string;
+  repo: Record<string, string>;
+  env: Record<string, string>;
+  installed: string;
+  resumeCommand: RegExp;
+  store: Record<string, string>;
+};
+
+const AGENTS: Agent[] = [
   {
     agent: 'claude',
     repo: { '.claude/settings.json': JSON.stringify({ enabledPlugins: { 'p@anthropic-plugin-directory': true } }) },

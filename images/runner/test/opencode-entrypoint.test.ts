@@ -380,7 +380,8 @@ describe('opencode entrypoint', () => {
         { type: 'directory', path: join(repo, '.opencode') },
         { type: 'document', path: join(repo, 'opencode.jsonc'), info: { plugins } },
       ];
-      const config = plugins === undefined ? {} : { STUB_OPENCODE_CONFIG: JSON.stringify(layers) };
+      const config: Record<string, string> =
+        plugins === undefined ? {} : { STUB_OPENCODE_CONFIG: JSON.stringify(layers) };
       const r = await runEntrypoint({ ...baseEnv(home), ...config, ...extra }, files);
       const added = opencodeCalls(r).filter((c) => c.argv[0] === 'plugin');
       return { ...r, home, added, markers: r.stdout.filter((l) => l.startsWith('agentdesk: plugin ')) };
@@ -411,7 +412,7 @@ describe('opencode entrypoint', () => {
         expect(dir.startsWith(join(r.home, '.config'))).toBe(false);
         expect(existsSync(dir)).toBe(false);
       }
-      const last = r.calls.findLastIndex((c) => c.cmd === 'opencode' && c.argv[0] === 'plugin');
+      const last = r.calls.map((c) => c.cmd === 'opencode' && c.argv[0] === 'plugin').lastIndexOf(true);
       expect(last).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
     });
 

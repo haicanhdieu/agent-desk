@@ -8,6 +8,11 @@ const runnerDir = join(import.meta.dirname, '..');
 const stubs = join(import.meta.dirname, 'stubs');
 const PATH = [stubs, dirname(process.execPath), '/usr/bin', '/bin'].join(':');
 const OFFICIAL = 'anthropics/claude-plugins-official';
+// The plugin phase's limit helpers (plugin_admit, plugin_timeout and their variables), taken from the entrypoint that
+// defines them in the image, so the wrapper below cannot drift from it.
+const pluginLimits = /^PLUGIN_TOTAL_SECONDS=[\s\S]*?(?=^run_plugin_cmd\(\))/m.exec(
+  readFileSync(join(runnerDir, '../../../images/runner/entrypoint.sh'), 'utf8'),
+)?.[0];
 
 type Call = { cmd: string; argv: string[] };
 
@@ -235,7 +240,8 @@ describe('claude managed settings', () => {
 });
 
 describe('claude plugins.sh (Claude Code plugin install)', () => {
-  // entrypoint.sh owns run_plugin_cmd and prefix_lines (they are agent-neutral); the wrapper defines the same pair.
+  // entrypoint.sh owns run_plugin_cmd, prefix_lines and the limit helpers (they are agent-neutral); the wrapper takes the
+  // limit helpers from it and defines simpler stand-ins for the other two.
   const install = (
     selection: string,
     env: Record<string, string> = {},
@@ -260,6 +266,7 @@ describe('claude plugins.sh (Claude Code plugin install)', () => {
     const script = `set -euo pipefail
 prefix_lines() { local line; while IFS= read -r line || [ -n "$line" ]; do printf '%s%s\\n' "$1" "\${line//$'\\r'/}"; done; }
 run_plugin_cmd() { local rc; set +e; timeout 120 "$@" </dev/null 2>&1 | prefix_lines 'plugin| '; rc="\${PIPESTATUS[0]}"; set -e; return "$rc"; }
+${pluginLimits}
 LIB_DIR="${lib}"
 REPO_DIR="${repo}"
 . "${join(runnerDir, 'plugins.sh')}"`;
