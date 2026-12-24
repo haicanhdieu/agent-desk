@@ -28,8 +28,8 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
  * person). Two more people are made for the cross-project and cross-org cases: M (admin of P1, member of P2) and X
  * (admin of the org, member of org Y). One cast, one second org Y and these people serve every case of a worker, built
  * in `beforeAll` and disposed in `afterAll`. No case here writes. TC-22.2, TC-24.1 and TC-68.1 (the project switch cases)
- * are in side-nav-project-switch.spec.ts, which builds only the cast and M. TC-25.3 needs a project with no run that
- * needs a person, so it makes its own owner and project.
+ * are in side-nav-project-switch.spec.ts, which builds only the cast and M. Each TC-25.3 case needs a project with no run
+ * that needs a person, so it makes its own owner and project.
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -168,6 +168,9 @@ async function openSwitcher(page: Page): Promise<Locator> {
 const switcherRow = (menu: Locator, name: string): Locator =>
   menu.getByRole('link').filter({ has: menu.page().getByText(name, { exact: true }) });
 
+/** The open project's row. By its mark, not its name: a new owner's project is called "New project", like the footer link. */
+const currentRow = (menu: Locator): Locator => menu.locator('a[aria-current]');
+
 async function switchTo(page: Page, name: string): Promise<void> {
   const menu = await openSwitcher(page);
   await switcherRow(menu, name).click();
@@ -286,14 +289,48 @@ test.describe('BR-25: the "needs you" badge on Runs', () => {
       await expect(runsItem).not.toContainText('needs you');
       await page.evaluate(() => Reflect.set(window, '__noReload', true));
 
+      // The switcher stays open from here on: its row of this project follows the live events too (#673).
+      const current = currentRow(await openSwitcher(page));
+      await expect(current).toBeVisible(FIRST);
+      await expect(current).not.toContainText('needs you');
+
       // The run starts waiting for a person (its first turn ends and it is idle).
       await touchPodFile(runId, 'release-start');
       await expect(runsItem).toContainText('1 needs you', { timeout: 60_000 });
+      await expect(current).toContainText('1 needs you');
 
       // The wait is resolved (the run is cancelled): the badge goes away.
       await cancelRun(page, runId);
       await expect(runsItem).not.toContainText('needs you', { timeout: 60_000 });
       await expect(runsItem).not.toContainText(/\b0\b/);
+      await expect(current).not.toContainText('needs you');
+      expect(await page.evaluate(() => Reflect.get(window, '__noReload'))).toBe(true);
+    } finally {
+      await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    }
+  });
+
+  test('TC-25.3: an open switcher reads the count again when the live connection reconnects', async ({ page }) => {
+    const { handle, projectId } = await signInAndCreateProject(page);
+    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review --fake-hold-start');
+    // The project's live stream cannot connect until it is let through below, so no live event reaches the page.
+    const stream = (url: URL): boolean => url.pathname === `/api/projects/${projectId}/events`;
+    try {
+      await page.route(stream, (route) => route.abort());
+      await page.goto(`/o/${handle}/p/${projectId}/runs`);
+      await expect
+        .poll(() => existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}/started`), { timeout: 60_000 })
+        .toBe(true);
+      const current = currentRow(await openSwitcher(page));
+      await expect(current).toBeVisible(FIRST);
+      await page.evaluate(() => Reflect.set(window, '__noReload', true));
+
+      await touchPodFile(runId, 'release-start');
+      await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('idle');
+      await expect(current).not.toContainText('needs you');
+
+      await page.unroute(stream);
+      await expect(current).toContainText('1 needs you', { timeout: 60_000 });
       expect(await page.evaluate(() => Reflect.get(window, '__noReload'))).toBe(true);
     } finally {
       await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
