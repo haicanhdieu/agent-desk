@@ -168,7 +168,7 @@ switch (input.hook_event_name) {
 // PreToolUse fires on every tool call: leave the disk alone when nothing changed.
 const next = snapshot();
 if (next !== initial) writeState(next);
-// After every tool: one `agentdesk: posted` line when the call posted exactly one comment (ids only, never output).
+// After every tool: one `agentdesk: posted` line when the call posted comments it can claim (ids and digests only, never output).
 if (input.hook_event_name === 'PostToolUse') {
   try {
     const { reportPostedComments } = await loadCommentClaims();

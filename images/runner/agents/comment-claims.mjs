@@ -1,12 +1,15 @@
 // Neutral posted-comment id extractor (knows no agent CLI and no provider). A runner's after-tool hook hands it a
-// tool call's input and result; with the shapes a code plugin declared (AGENTDESK_COMMENT_ID_SHAPES) it finds the id
-// of the one comment the call posted and prints `agentdesk: posted <base64 JSON ids>`. It prints ids only, never tool
-// output, and never throws: a hook must not fail a tool call.
+// tool call's input and result; with the shapes a code plugin declared (AGENTDESK_COMMENT_ID_SHAPES) it finds the ids
+// of the comments the call posted and prints `agentdesk: posted <base64 JSON>` (an id array, or an object with ids and
+// command digests when the call posted several). It prints ids and digests only, never tool input or output, and never throws: a hook must not fail a tool call.
+
+import { createHash } from 'node:crypto';
 
 const PREFIX = 'agentdesk: posted ';
 const MAX_FLATTEN_CHARS = 1024 * 1024;
 const MAX_DEPTH = 32;
 const MAX_IDS = 20;
+const MAX_COMMANDS = 16;
 const MAX_ID_CHARS = 64;
 const MAX_FIELD_CHARS = 64;
 
@@ -107,12 +110,11 @@ function* objectsOf(value, depth = 0) {
 }
 
 /**
- * The id of the one comment a tool call posted, or none. Link shapes apply to the flattened result, json shapes to
- * every object that has `whenKey` as its own key. Ids found in the flattened input (a call that only read a comment)
- * are dropped; unless exactly one id remains, nothing is claimed.
+ * Every comment id the call's output shows that its input does not hold (a call that only read a comment names it).
+ * Link shapes apply to the flattened result, json shapes to every object that has `whenKey` as its own key.
  * @param {{ toolInput: unknown, toolResult: unknown, shapes: Shape[] }} i @returns {string[]}
  */
-export function findPostedCommentIds({ toolInput, toolResult, shapes }) {
+function newCommentIds({ toolInput, toolResult, shapes }) {
   if (!Array.isArray(shapes) || shapes.length === 0) return [];
   const found = new Set();
   const text = flatten(toolResult);
@@ -133,28 +135,52 @@ export function findPostedCommentIds({ toolInput, toolResult, shapes }) {
     }
   }
   const input = flatten(toolInput);
-  const ids = [...found].filter((id) => id.length <= MAX_ID_CHARS && !input.includes(id));
-  return ids.length === 1 ? ids : [];
+  return [...found].filter((id) => id.length <= MAX_ID_CHARS && !input.includes(id));
+}
+
+// A command word is `/<word>` with the start of the text, whitespace, a quote or `=` before it and the end of the
+// text, whitespace or a quote after it, so `/tmp/x` and `2>/dev/null` do not count.
+const COMMAND_WORD = /(?:^|[\s'"=])\/([a-z0-9-]{1,64})(?=$|[\s'"])/g;
+
+/**
+ * What a call posted: one id with no digests (the single-post rule), or 2 to 20 ids with the SHA-256 digests of the
+ * distinct command words in the call's input (the same string as the desk's command, without the slash). A call that
+ * shows several ids and no command word, too many ids or too many words claims nothing.
+ * @param {{ toolInput: unknown, toolResult: unknown, shapes: Shape[] }} i
+ * @returns {{ ids: string[], commands: string[] | null } | null}
+ */
+export function findPostedClaim(i) {
+  const ids = newCommentIds(i);
+  if (ids.length === 1) return { ids, commands: null };
+  if (ids.length < 2 || ids.length > MAX_IDS) return null;
+  const words = new Set([...flatten(i.toolInput).matchAll(COMMAND_WORD)].map((m) => m[1]));
+  if (words.size < 1 || words.size > MAX_COMMANDS) return null;
+  const commands = [...words].map((w) => createHash('sha256').update(w, 'utf8').digest('hex'));
+  return { ids, commands };
 }
 
 /**
- * @param {string[]} ids @returns {string | null}
+ * @param {string[]} ids @param {string[] | null} [commands] @returns {string | null}
  */
-export function postedLine(ids) {
+export function postedLine(ids, commands = null) {
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_IDS) return null;
   if (!ids.every((id) => isText(id, MAX_ID_CHARS))) return null;
-  return `${PREFIX}${Buffer.from(JSON.stringify(ids), 'utf8').toString('base64')}`;
+  if (commands === null) return `${PREFIX}${Buffer.from(JSON.stringify(ids), 'utf8').toString('base64')}`;
+  if (!Array.isArray(commands) || commands.length < 1 || commands.length > MAX_COMMANDS) return null;
+  if (!commands.every((c) => typeof c === 'string' && /^[0-9a-f]{64}$/.test(c))) return null;
+  return `${PREFIX}${Buffer.from(JSON.stringify({ ids, commands }), 'utf8').toString('base64')}`;
 }
 
 /**
- * Write one `agentdesk: posted` line when the tool call posted exactly one comment. Never throws; never writes tool
+ * Write one `agentdesk: posted` line when the tool call posted comments it can claim. Never throws; never writes tool
  * output.
  * @param {{ toolInput: unknown, toolResult: unknown, env: NodeJS.ProcessEnv, write: (line: string) => void }} i
  */
 export function reportPostedComments({ toolInput, toolResult, env, write }) {
   try {
     const shapes = parseShapes(env?.AGENTDESK_COMMENT_ID_SHAPES);
-    const line = postedLine(findPostedCommentIds({ toolInput, toolResult, shapes }));
+    const claim = findPostedClaim({ toolInput, toolResult, shapes });
+    const line = claim && postedLine(claim.ids, claim.commands);
     if (line) write(line);
   } catch {
     // a hook never fails a tool call

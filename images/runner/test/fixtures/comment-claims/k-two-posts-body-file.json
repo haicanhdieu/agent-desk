@@ -1,0 +1,5 @@
+{
+  "toolInput": { "command": "gh issue comment 641 --body-file /tmp/a.md && gh pr comment 644 --body-file /tmp/cmd.md" },
+  "toolResult": "https://github.com/acme/widgets/issues/641#issuecomment-501\nhttps://github.com/acme/widgets/pull/644#issuecomment-502\n",
+  "expected": []
+}

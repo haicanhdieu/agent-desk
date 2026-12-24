@@ -50,6 +50,41 @@ describe('posted comments line', () => {
     expect(parseLogLine(line)).toEqual(empty);
   });
 
+  const digest = (c: string) => c.repeat(64);
+
+  it('posted line with ids and command digests parses', () => {
+    const parsed = parseLogLine(`agentdesk: posted ${b64({ ids: ['1', '2'], commands: [digest('a'), digest('0')] })}`);
+    expect(parsed).toEqual({
+      kind: 'posted_comments',
+      text: '',
+      postedCommentIds: ['1', '2'],
+      postedCommandDigests: [digest('a'), digest('0')],
+    });
+  });
+
+  it('posted: the largest object line (20 ids of 64 characters, 16 digests) parses within the line cap', () => {
+    const ids = Array.from({ length: 20 }, (_, i) => String(i).padEnd(64, 'x'));
+    const commands = Array.from({ length: 16 }, (_, i) => i.toString(16).repeat(64));
+    const line = `agentdesk: posted ${b64({ ids, commands })}`;
+    expect(line.length).toBeLessThanOrEqual(4096);
+    expect(parseLogLine(line).postedCommentIds).toEqual(ids);
+  });
+
+  it.each([
+    ['a digest that is not hex', { ids: ['1', '2'], commands: ['z'.repeat(64)] }],
+    ['an upper-case digest', { ids: ['1', '2'], commands: ['A'.repeat(64)] }],
+    ['a short digest', { ids: ['1', '2'], commands: ['a'.repeat(63)] }],
+    ['no digests', { ids: ['1', '2'], commands: [] }],
+    ['17 digests', { ids: ['1', '2'], commands: Array.from({ length: 17 }, () => digest('a')) }],
+    ['one id', { ids: ['1'], commands: [digest('a')] }],
+    ['21 ids', { ids: Array.from({ length: 21 }, (_, i) => `${i}`), commands: [digest('a')] }],
+    ['a missing commands field', { ids: ['1', '2'] }],
+    ['an extra field', { ids: ['1', '2'], commands: [digest('a')], x: 1 }],
+    ['a bad id', { ids: ['1', 'a b'], commands: [digest('a')] }],
+  ])('a posted object with %s stores nothing', (_name, value) => {
+    expect(parseLogLine(`agentdesk: posted ${b64(value)}`)).toEqual(empty);
+  });
+
   it('posted: accepts 20 ids of 64 characters', () => {
     const ids = Array.from({ length: 20 }, (_, i) => String(i).padEnd(64, 'x'));
     const line = `agentdesk: posted ${b64(ids)}`;

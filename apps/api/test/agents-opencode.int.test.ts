@@ -2,8 +2,9 @@ import { Writable } from 'node:stream';
 import { sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GuardedHttpError, credentialSecretName } from '@agentdesk/core';
+import { GuardedHttpError, credentialSecretName, type AgentRegistry } from '@agentdesk/core';
 import type { AgentHttpGet } from '../src/agents/agents.service';
+import { AGENT_REGISTRY } from '../src/plugins/plugins.module';
 import { withOrg } from '@agentdesk/db';
 import type { AgentDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -129,20 +130,78 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
     expect(await one(a.id)).toMatchObject({ credential: { set: true, type: 'auth_json' }, baseUrl: null });
   });
 
-  it('refuses the seven bad values with 422 on /value and stores nothing', async () => {
+  it('refuses the bad values with 422 on /value and stores nothing', async () => {
     const a = await newOpencode();
     const before = t.secrets.names().length;
-    const bad = ['[1,2]', '"text"', '12', 'null', '{not json', ' ', JSON.stringify({ pad: 'x'.repeat(65536) })];
+    const big = 'x'.repeat(65536);
+    const bad = [
+      '[]',
+      '[1,2]',
+      '[{},"x"]',
+      '[[{}]]',
+      '"text"',
+      '12',
+      'null',
+      '{not json',
+      ' ',
+      JSON.stringify({ pad: big }),
+      JSON.stringify([big]),
+    ];
     for (const value of bad) {
       const res = await putCred(a.id, { type: 'auth_json', value });
       expect(res.statusCode, value.slice(0, 20)).toBe(422);
       expect(pointersOf(res)).toContain('/value');
     }
+    const emptyList = await putCred(a.id, { type: 'auth_json', value: '[]' });
+    expect(emptyList.json()).toMatchObject({ errors: [{ pointer: '/value', detail: 'The list is empty' }] });
     // the empty string never reaches the service: the contract refuses it
     const empty = await putCred(a.id, { type: 'auth_json', value: '' });
     expect(empty.statusCode).toBe(400);
     expect(t.secrets.names()).toHaveLength(before);
     expect((await one(a.id)).credential.set).toBe(false);
+  });
+
+  it('stores a JSON list of logins, as the CLI exports it, with the exact text', async () => {
+    const a = await newOpencode();
+    const text = JSON.stringify([
+      { id: 'c1', integrationID: 'openai', active: true, value: { type: 'key', key: 'canary-list-88' } },
+    ]);
+    logged.length = 0;
+    const res = await putCred(a.id, { type: 'auth_json', value: text });
+    expect(res.statusCode).toBe(200);
+    expect(await t.secrets.get(credentialSecretName(orgId, a.id))).toEqual({ type: 'auth_json', value: text });
+    expect(res.body).not.toContain('canary-list-88');
+    expect(logged.join('')).not.toContain('canary-list-88');
+  });
+
+  it('a codex file that is a JSON list is 422 on /value, echoes none of it and stores nothing', async () => {
+    const a = await makeAgent(t, owner, projectId, { provider: 'codex', name: 'CX list', model: 'gpt-5' });
+    const before = t.secrets.names().length;
+    const res = await putCred(a.id, { type: 'auth_json', value: '[{"key":"canary-codex-99"}]' });
+    expect(res.statusCode).toBe(422);
+    expect(pointersOf(res)).toContain('/value');
+    expect(res.body).not.toContain('canary-codex-99');
+    expect(t.secrets.names()).toHaveLength(before);
+  });
+
+  it('takes the list rule from the plugin declaration, not from the provider name', async () => {
+    const type = t.app
+      .get<AgentRegistry>(AGENT_REGISTRY)
+      .get('codex')
+      ?.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
+    if (!type) throw new Error('codex declares no auth_json type');
+    const a = await makeAgent(t, owner, projectId, { provider: 'codex', name: 'CX declared', model: 'gpt-5' });
+    type.acceptsList = true;
+    try {
+      expect((await putCred(a.id, { type: 'auth_json', value: '[{"key":"k"}]' })).statusCode).toBe(200);
+    } finally {
+      delete type.acceptsList;
+    }
+  });
+
+  it.each(['opencode', 'codex'] as const)('a %s file that is a JSON object is still stored', async (provider) => {
+    const a = await makeAgent(t, owner, projectId, { provider, name: `Object ${provider}`, model: 'gpt-5' });
+    expect((await putCred(a.id, { type: 'auth_json', value: '{"tokens":{}}' })).statusCode).toBe(200);
   });
 
   it('accepts exactly 65536 bytes and refuses 65537', async () => {

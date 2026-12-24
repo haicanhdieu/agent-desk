@@ -87,7 +87,7 @@ const commentClaims =
   join(fileURLToPath(new URL('.', import.meta.url)), '..', 'comment-claims.mjs');
 const activityFile = join(stateDir, 'activity-map.json');
 
-// After every tool: one `agentdesk: posted` line when the call posted exactly one comment (ids only, never output).
+// After every tool: one `agentdesk: posted` line when the call posted comments it can claim (ids and digests only, never output).
 async function commentStep(payload) {
   const { reportPostedComments } = await import(pathToFileURL(commentClaims).href);
   reportPostedComments({

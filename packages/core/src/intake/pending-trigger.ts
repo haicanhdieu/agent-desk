@@ -244,7 +244,7 @@ export async function resolvePendingTrigger(
         return { outcome: 'started', runId: routed.runId };
       }
 
-      // A refused trigger changes only when exactly one claim by a permitted owner arrives.
+      // A refused trigger changes only when the winning claim (the latest) is by a permitted owner.
       if (row.status !== 'waiting') return { outcome: 'unchanged' };
 
       const refuse = (reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted', detail: string) =>

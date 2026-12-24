@@ -1,8 +1,10 @@
-import { and, eq } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { runCommentClaims, runs, type Tx } from '@agentdesk/db';
 import { can } from '@agentdesk/contracts';
 import type { TicketEvent } from '@agentdesk/plugin-sdk';
 import { isDeskAuthor } from '../router/desk-author';
+import { parseCommand } from '../router/parse-command';
 import { loadAccess } from './load-access';
 import { findProviderUserMapping } from './provider-user-mapping';
 
@@ -14,7 +16,7 @@ export type RunOwner =
       outcome: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted';
       detail: string;
       mappedUserId?: string;
-      /** Bot comments only: how many runs claimed the comment. */
+      /** Bot comments only: how many runs claimed the comment for its command. */
       claims?: number;
     }
   /** A bot comment no run claimed. */
@@ -24,7 +26,8 @@ export interface RunOwnerInput {
   projectId: string;
   /** The connection of the event's side (board or code): the mapping is looked up on it. */
   connectionId: string;
-  event: Pick<TicketEvent, 'author' | 'authorId' | 'authorIsDesk' | 'ticketRef' | 'commentId'>;
+  /** `body` is the comment text: a bot comment's command word picks the claims that count (see claimingRuns). */
+  event: Pick<TicketEvent, 'author' | 'authorId' | 'authorIsDesk' | 'ticketRef' | 'commentId'> & { body?: string };
   botLogin: string;
 }
 
@@ -40,14 +43,41 @@ interface Claimer {
   ownerUserId: string | null;
 }
 
+interface Claimers {
+  /** The winner: the latest claim (then the highest run id). */
+  winner: Claimer | undefined;
+  /** How many runs of the project claimed the comment for this command. */
+  count: number;
+}
+
+/** The SHA-256 hex digest of the comment's command word (without the slash), or null when it has none. */
+function commandDigestOf(body: string | undefined): string | null {
+  const command = body === undefined ? null : parseCommand(body)?.command;
+  return command ? createHash('sha256').update(command, 'utf8').digest('hex') : null;
+}
+
 /**
- * The distinct runs of the project that claimed the comment (a `run_comment_claims` row says the run posted it). At most
- * two rows: one is the origin, two is ambiguous. Filtered by project as well as by org (RLS), so another project's run
- * never counts. The comment id is a bound parameter.
+ * The runs of the project that claimed the comment for its command (a `run_comment_claims` row says the run posted it).
+ * A claim counts when it has no command digests (a single post) or its digests hold the command's digest, so a claim
+ * made for another command never counts. The latest claim wins; ties go to the higher run id. Filtered by project as
+ * well as by org (RLS), so another project's run never counts. Every value is a bound parameter.
  */
-export async function claimingRuns(tx: Tx, projectId: string, commentId: string): Promise<Claimer[]> {
-  return tx
-    .selectDistinct({ id: runs.id, ownerUserId: runs.ownerUserId })
+export async function claimingRuns(
+  tx: Tx,
+  projectId: string,
+  commentId: string,
+  commandDigest: string | null,
+): Promise<Claimers> {
+  const forCommand =
+    commandDigest === null
+      ? isNull(runCommentClaims.commandDigests)
+      : or(isNull(runCommentClaims.commandDigests), sql`${commandDigest} = any(${runCommentClaims.commandDigests})`);
+  const [winner] = await tx
+    .select({
+      id: runs.id,
+      ownerUserId: runs.ownerUserId,
+      count: sql<number>`(count(*) over ())::int`,
+    })
     .from(runCommentClaims)
     .innerJoin(runs, eq(runs.id, runCommentClaims.runId))
     .where(
@@ -55,16 +85,21 @@ export async function claimingRuns(tx: Tx, projectId: string, commentId: string)
         eq(runCommentClaims.projectId, projectId),
         eq(runCommentClaims.commentId, commentId),
         eq(runs.projectId, projectId),
+        forCommand,
       ),
     )
-    .limit(2);
+    .orderBy(desc(runCommentClaims.createdAt), desc(runCommentClaims.runId))
+    .limit(1);
+  return winner
+    ? { winner: { id: winner.id, ownerUserId: winner.ownerUserId }, count: winner.count }
+    : { winner: undefined, count: 0 };
 }
 
 /**
  * Who a run started by this trigger comment belongs to, and whether they may start it.
  * Human: the admin-made mapping of (connectionId of the event's side, authorId). Bot (author === botLogin): the owner of the
- * one run of this project that claimed the comment (see claimingRuns); no claim is `unclaimed`, several claims or a
- * claimer without an owner is unlinked. Then the owner must hold run:create at projectId, else not permitted. Every failure
+ * run of this project that claimed the comment for its command, the latest claim winning (see claimingRuns); no claim
+ * is `unclaimed`, a winner without an owner is unlinked. Then the owner must hold run:create at projectId, else not permitted. Every failure
  * is an ignored outcome (fail closed). Runs inside the caller's withOrg tx; all values are bound parameters.
  */
 export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<RunOwner> {
@@ -76,11 +111,10 @@ export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<Run
   let claims: number | undefined;
 
   if (isDeskAuthor(event, botLogin)) {
-    const claimers = await claimingRuns(tx, projectId, event.commentId);
-    claims = claimers.length;
-    const [origin] = claimers;
+    const claimers = await claimingRuns(tx, projectId, event.commentId, commandDigestOf(event.body));
+    claims = claimers.count;
+    const origin = claimers.winner;
     if (!origin) return { kind: 'unclaimed', claims: 0 };
-    if (claimers.length > 1) return unlinked('comment claimed by more than one run', claims);
     if (!origin.ownerUserId) return unlinked('claiming run has no owner', claims);
     userId = origin.ownerUserId;
     originRunId = origin.id;
