@@ -6,6 +6,7 @@ import { GENERAL_ERRORS } from '@/features/orgSettings/general.form';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
+import { routeHandler } from '@/mocks/msw/http';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { applyTenantAdminScenario, type TenantAdminScenario } from '@/mocks/msw/tenantAdminScenarios';
 import { renderRoute } from '@/test/renderRoute';
@@ -16,7 +17,12 @@ const ready = () => screen.findByRole('heading', { level: 1, name: 'General' });
 const noAccess = () => screen.findByText("You don't have access");
 const nameInput = () => screen.getByLabelText('Name');
 const urlInput = () => screen.getByLabelText('URL');
-const save = () => screen.getByRole('button', { name: 'Save' });
+/** The Organization form's Save (the Runner secrets section has its own Save). */
+const save = () => {
+  const form = nameInput().closest('form');
+  if (!form) throw new Error('no organization form');
+  return within(form).getByRole('button', { name: 'Save' });
+};
 /** The org's name in the top bar (the first banner; one org has no switch button, so it is plain text). */
 const orgInBar = (name: string) => {
   const [bar] = screen.getAllByRole('banner');
@@ -370,8 +376,11 @@ describe('General: API answers the form does not map (error handling)', () => {
     scenarios.problem('orgs.update', { status: 403, title: 'Forbidden', type: 'forbidden', requestId: 'req-g-2' });
     await replaceText(r, nameInput(), 'Harbor');
     await r.user.click(save());
-    expect(await screen.findByText('Forbidden')).toBeInTheDocument();
-    expect(screen.getByText('Request ID: req-g-2')).toBeInTheDocument();
+    // The Runner secrets choice "Forbidden" shares the word: read the banner's own title.
+    const requestId = await screen.findByText('Request ID: req-g-2');
+    const banner = requestId.closest('[role="alert"]');
+    if (!(banner instanceof HTMLElement)) throw new Error('no banner');
+    expect(within(banner).getByText('Forbidden')).toBeInTheDocument();
     expect(orgInBar('Alice')).toBeInTheDocument();
   });
 
@@ -461,5 +470,93 @@ describe('General: the saved toast', () => {
     expect(r.router.state.location.pathname).toBe('/o/acme-new/settings/general');
     await r.user.click(screen.getByRole('button', { name: /dismiss|close/i }));
     await waitFor(() => expect(screen.queryByText('Organization updated')).not.toBeInTheDocument());
+  });
+});
+
+describe('General: Runner secrets (exposed-secrets setting)', () => {
+  const policyPath = `/api/orgs/${ids.org.alice}/secret-policy`;
+  const section = () => screen.findByRole('heading', { name: 'Runner secrets' });
+  /** The owner's grants minus some permissions, for the roles that hold less than an owner. */
+  const withGrants = (held: string[]) =>
+    server.use(
+      routeHandler('me.access', async () =>
+        Response.json({
+          userId: ids.user.alice,
+          platformAdmin: false,
+          assignments: [
+            {
+              roleKey: 'custom',
+              scope: { type: 'org' },
+              permissions: ['org:update', ...held].map((permission) => ({ permission, condition: 'any' })),
+            },
+          ],
+        }),
+      ),
+    );
+
+  it('an owner picks a policy and saves it: PUT { policy }, the toast, the saved value is the new one', async () => {
+    const r = await open();
+    await section();
+    expect(await screen.findByRole('radio', { name: /^Allowed/ })).toBeChecked();
+    expect(screen.getAllByRole('button', { name: 'Save' })[1]).toBeDisabled();
+    await r.user.click(screen.getByRole('radio', { name: /^Forbidden/ }));
+    const button = screen.getAllByRole('button', { name: 'Save' })[1] as HTMLElement;
+    expect(button).toBeEnabled();
+    await r.user.click(button);
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(mockDb.requests('PUT', policyPath)).toBe(1);
+    expect(mockDb.state.secretPolicies[ids.org.alice]).toMatchObject({ policy: 'forbidden' });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Save' })[1]).toBeDisabled());
+  });
+
+  it('a failed save keeps the pick and shows the problem title with its request id', async () => {
+    scenarios.serverError('orgSecretPolicy.put');
+    const r = await open();
+    await section();
+    await r.user.click(await screen.findByRole('radio', { name: /^Owner only/ }));
+    await r.user.click(screen.getAllByRole('button', { name: 'Save' })[1] as HTMLElement);
+    expect(await screen.findByText('Internal server error')).toBeInTheDocument();
+    expect(screen.getByText(/Request ID: req-mock-/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /^Owner only/ })).toBeChecked();
+  });
+
+  it('a 400 at /policy shows the message under the choice', async () => {
+    scenarios.problem('orgSecretPolicy.put', {
+      status: 400,
+      title: 'Validation failed',
+      errors: [{ pointer: '/policy', detail: 'Pick Allowed, Owner only or Forbidden.' }],
+    });
+    const r = await open();
+    await section();
+    await r.user.click(await screen.findByRole('radio', { name: /^Owner only/ }));
+    await r.user.click(screen.getAllByRole('button', { name: 'Save' })[1] as HTMLElement);
+    expect(await screen.findByText('Pick Allowed, Owner only or Forbidden.')).toBeInTheDocument();
+  });
+
+  it('shows the loading state, then a failed read with Retry that reads again', async () => {
+    scenarios.serverError('orgSecretPolicy.get');
+    const r = await open();
+    await section();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    server.resetHandlers();
+    await r.user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('radio', { name: /^Allowed/ })).toBeChecked();
+  });
+
+  it('a reader without secret-policy:update sees the value as text, with no choice and no PUT', async () => {
+    withGrants(['secret-policy:read']);
+    await open('soleOwner');
+    await section();
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    expect(screen.getByText('Only an organization owner can change this.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^Forbidden/ })).toBeNull();
+    expect(mockDb.requests('PUT', policyPath)).toBe(0);
+  });
+
+  it('org:update alone shows no Runner secrets section and never reads the setting', async () => {
+    withGrants([]);
+    await open('soleOwner');
+    expect(screen.queryByRole('heading', { name: 'Runner secrets' })).toBeNull();
+    expect(mockDb.requests('GET', policyPath)).toBe(0);
   });
 });

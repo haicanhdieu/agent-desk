@@ -32,7 +32,7 @@ import {
 import { projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { refusePersonCredential } from './run.activities.impl';
 import { guarded, safeError, secretValues, sleep } from './activity-utils';
-import { loadProjectEnv } from './project-env';
+import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
 import { appendSetupTestEvent, storeSetupLineEvent } from './setup-test-events';
 import type { SetupTestActivities, SetupTestRef, SetupTestResult } from './setup-test.activities';
@@ -181,10 +181,16 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     const name = setupTestJobName(ref.setupTestId);
     // Redaction list for any error below: the script is untrusted text and must not leak through one either.
     let known = script.length >= MIN_SECRET_LENGTH ? [script] : [];
+    // Gateway secrets the script names: a test never gets them, so its log says which (names only).
+    let excludedGateway: string[] = [];
     try {
       const connection = await deps.host.load(ref.orgId, row.codeConnectionId);
       if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
       const code = connection.code();
+      // A test only receives the secrets its script names, so only a named Exposed secret is refused (BR-19).
+      await refuseForbiddenExposed(db, { orgId: ref.orgId, projectId: row.projectId, runnerId: row.runnerId }, (n) =>
+        namedIn(script, n),
+      );
       // A connection that holds a personal token is refused before anything is minted or created (BR-25).
       await refusePersonCredential(deps, connection);
       // The token stays inside this activity: it goes into the test Secret and nowhere else (ruling R19).
@@ -203,9 +209,16 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         projectId: row.projectId,
         runnerId: row.runnerId,
       });
-      known = [...known, ...secretValues(loadedEnv.secrets)];
-      // Only the project secrets the script names reach the pod; the rest stay in the store.
+      known = [...known, ...secretValues(loadedEnv.secrets), ...secretValues(loadedEnv.setupOnly)];
+      // Only the project secrets the script names reach the pod; the rest stay in the store. Gateway secrets never do.
       const projectEnv = { ...loadedEnv, secrets: secretsNamedBy(script, loadedEnv.secrets) };
+      const setupOnly = secretsNamedBy(script, loadedEnv.setupOnly);
+      excludedGateway = loadedEnv.gateway
+        .map((g) => g.name)
+        .filter((n) => namedIn(script, n))
+        .sort();
+      const setupOnlySecrets = Object.keys(setupOnly).map((n) => ({ name: n, key: setupOnlyKey(n) }));
+      const setupOnlyData = Object.fromEntries(setupOnlySecrets.map((e) => [e.key, setupOnly[e.name] ?? '']));
       const secretData: Record<string, string> = {
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
@@ -285,7 +298,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       // refreshed; the test lives well under the token's hour.
       // Written before the Job exists.
       if (grant && !grantKept) await deps.grants?.write(grant);
-      await kube.ensureSecret(name, { ...projectEnv.secrets, ...secretData }, labels);
+      const projectSecretData = { ...projectEnv.secrets, ...setupOnlyData };
+      await kube.ensureSecret(name, { ...projectSecretData, ...secretData }, labels);
       // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
       if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
       // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
@@ -293,7 +307,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
       const existing = (await kube.readSecret(name)) ?? {};
       const missing = Object.fromEntries(
-        Object.entries(projectEnv.secrets).filter(([key]) => !Object.hasOwn(existing, key)),
+        Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
       const job = buildSetupTestJob({
@@ -317,6 +331,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             ? { cpuMillicores: row.reservedCpu, memoryMiB: row.reservedMemory }
             : (row.runnerSize ?? null),
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
+        ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
         ...(broker ? { broker } : {}),
       });
       try {
@@ -328,6 +343,10 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         throw err;
       }
     } catch (err) {
+      // Without this the test would only end, and the person would not learn why.
+      if (err instanceof ApplicationFailure && err.type === 'ExposedSecretsForbidden') {
+        await recordRefusal(ref, err.message);
+      }
       if (err instanceof ProjectEnvClashError) {
         // A name clash never clears by retrying. Only the variable name is in the message.
         await kube.deleteSecret(name).catch(() => undefined);
@@ -351,7 +370,38 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           type: 'status',
           payload: { status: 'running' },
         });
+        if (excludedGateway.length > 0) {
+          // Written before the log is followed; pod log lines are numbered from 1, so key 0 is free.
+          await storeSetupLineEvent(tx, ref.orgId, ref.setupTestId, 0, {
+            kind: 'setup_output',
+            text: `Setup tests do not get Gateway secrets, so these are not set here: ${excludedGateway.join(', ')}. A run sets a placeholder for each.`,
+            truncated: false,
+          });
+        }
       }
+    });
+  }
+
+  /** A refused test is failed, with the reason (variable names only) as its log. */
+  async function recordRefusal(ref: SetupTestRef, reason: string): Promise<void> {
+    await withOrg(db, ref.orgId, async (tx) => {
+      const moved = await tx
+        .update(setupTests)
+        .set({ status: 'failed', finishedAt: clock.now() })
+        .where(and(eq(setupTests.id, ref.setupTestId), inArray(setupTests.status, ['queued', 'running'])))
+        .returning({ id: setupTests.id });
+      if (moved.length === 0) return;
+      // No pod ran, so no log line can take key 0.
+      await storeSetupLineEvent(tx, ref.orgId, ref.setupTestId, 0, {
+        kind: 'setup_output',
+        text: reason,
+        truncated: false,
+      });
+      await appendSetupTestEvent(tx, ref.orgId, {
+        setupTestId: ref.setupTestId,
+        type: 'status',
+        payload: { status: 'failed' },
+      });
     });
   }
 

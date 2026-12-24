@@ -109,6 +109,18 @@ describe('entrypoint: agent address check at pod start', () => {
     expect(r.stdout).toContain('agentdesk: session started');
   });
 
+  it('refuses a private address in the prepare phase, before the clone, plugins and setup script', async () => {
+    const r = await runEntrypoint(
+      { ANTHROPIC_BASE_URL: 'https://10.0.0.1/v1', RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo ran' },
+      GIT,
+    );
+    expect(r.exitCode).toBe(80);
+    expect(r.stdout).toContain('agentdesk: agent address refused (not a public address)');
+    expect(r.calls.some((c) => c.cmd === 'git')).toBe(false);
+    expect(r.stdout.join('\n')).not.toContain('setup|');
+    expect(r.stdout.some((l) => l.startsWith('agentdesk: agent claude'))).toBe(false);
+  });
+
   it('refuses a private address on a resumed run too', async () => {
     const r = await runEntrypoint({ ANTHROPIC_BASE_URL: 'https://169.254.169.254/v1', RUN_MODE: 'resume' }, GIT);
     expect(r.exitCode).toBe(80);

@@ -86,6 +86,36 @@ describe('waitForPod (shared by runs and setup tests)', () => {
     }
   });
 
+  describe('waiting for the agent after the setup log (the pod may be much older than the limit)', () => {
+    const afterSetup = (): RunPod => ({ ...pod('Pending', new Date(Date.now() - 600_000)), setup: 'started' });
+
+    it('does not time out on the age of a pod whose setup ran long', async () => {
+      const pods: RunPod[] = [afterSetup(), afterSetup(), { ...pod('Running'), setup: 'started' }];
+      const kube = kubeWith({ getRunPod: async () => pods.shift() ?? null });
+      const got = await waitForPod({ kube, clock, ...timing }, 'job', new AbortController().signal, {
+        agentStarted: true,
+      });
+      expect(got.phase).toBe('Running');
+    });
+
+    it('times out once the limit has passed since the watcher first saw the pod', async () => {
+      let reads = 0;
+      const kube = kubeWith({
+        getRunPod: async () => {
+          reads += 1;
+          return afterSetup();
+        },
+      });
+      let t = Date.now();
+      const stepping = { now: () => new Date((t += 30)) };
+      const err = await waitForPod({ kube, clock: stepping, ...timing }, 'job', new AbortController().signal, {
+        agentStarted: true,
+      }).catch((e: unknown) => e);
+      expect((err as ApplicationFailure).type).toBe(POD_PENDING_TIMEOUT);
+      expect(reads).toBe(3);
+    });
+  });
+
   it('is cancellable', async () => {
     const kube = kubeWith({ getRunPod: async () => pod('Pending', new Date()) });
     const ac = new AbortController();
@@ -203,6 +233,171 @@ describe('followPodLog bookkeeping (chunk keys and durable line)', () => {
     ]);
     // Buffered output is not durable: the beat stays at the last stored line (1) until the marker flushes it (4).
     expect(beats).toEqual([0, 1, 1, 1, 4, 4, 5]);
+  });
+});
+
+describe('followPodLog containers (setup then agent)', () => {
+  const follow = async (
+    first: RunPod,
+    logs: Record<string, string[]>,
+    pods: RunPod[] = [],
+  ): Promise<{ stored: string[]; asked: (string | undefined)[]; lastLine: number; podsLeftWhenAgentAsked: number }> => {
+    const stored: string[] = [];
+    const asked: (string | undefined)[] = [];
+    let lastLine = 0;
+    let podsLeftWhenAgentAsked = -1;
+    const queue = [...pods];
+    const kube = kubeWith({
+      getRunPod: async () => (queue.length > 1 ? (queue.shift() ?? first) : (queue[0] ?? first)),
+      async *streamLogs(_name: string, _signal: AbortSignal, container?: string) {
+        asked.push(container);
+        if (container === 'agent') podsLeftWhenAgentAsked = queue.length;
+        for (const l of logs[container ?? 'agent'] ?? []) yield l;
+      },
+    });
+    const hooks: FollowHooks<string> = {
+      what: 'test follow',
+      jobName: 'job',
+      secrets: async () => [],
+      storedBudget: async () => ({ chars: 0, truncated: false }),
+      storeLifecycle: async (_line, payload) => void stored.push(String(payload.text)),
+      onContactLost: async () => ({ done: 'parked' }),
+      afterStream: async (pass) => {
+        await pass.flushPending();
+        lastLine = pass.index;
+        return { done: 'finished' };
+      },
+    };
+    const timing = {
+      kube,
+      clock: { now: () => new Date() },
+      pollMs: 5,
+      heartbeatMs: 1000,
+      pendingLimitMs: 1000,
+      reconnectWindowMs: 1000,
+    };
+    await new MockActivityEnvironment().run(() => followPodLog(timing, hooks));
+    return { stored, asked, lastLine, podsLeftWhenAgentAsked };
+  };
+
+  it('a pod with a setup container is read setup to its end, then agent, as one numbered stream', async () => {
+    const r = await follow(
+      { ...pod('Pending'), setup: 'started' },
+      { setup: ['setup| a', 'setup| b'], agent: ['setup| c'] },
+      [
+        { ...pod('Pending'), setup: 'started' },
+        { ...pod('Running'), setup: 'started' },
+      ],
+    );
+    expect(r.asked).toEqual(['setup', 'agent']);
+    expect(r.stored).toEqual(['a\nb\nc']);
+    expect(r.lastLine).toBe(3);
+  });
+
+  it('the agent log is asked for only once the pod left Pending, not while setup still reads as started', async () => {
+    const r = await follow({ ...pod('Pending'), setup: 'started' }, { setup: ['setup| a'], agent: ['setup| b'] }, [
+      { ...pod('Pending'), setup: 'started' },
+      { ...pod('Pending'), setup: 'started' },
+      { ...pod('Pending'), setup: 'started' },
+      { ...pod('Running'), setup: 'started' },
+    ]);
+    expect(r.asked).toEqual(['setup', 'agent']);
+    expect(r.podsLeftWhenAgentAsked).toBe(1);
+    expect(r.stored).toEqual(['a\nb']);
+  });
+
+  it('a pod whose setup failed (Failed, agent never ran) has no agent log to read', async () => {
+    const r = await follow(
+      { ...pod('Pending'), setup: 'started' },
+      { setup: ['setup| boom'], agent: ['setup| never'] },
+      [
+        { ...pod('Pending'), setup: 'started' },
+        { ...pod('Failed'), setup: 'started', exitCode: null },
+      ],
+    );
+    expect(r.asked).toEqual(['setup']);
+    expect(r.stored).toEqual(['boom']);
+  });
+
+  it('a pod that reports the agent never ran has no agent log to read, whatever its exit code', async () => {
+    const r = await follow(
+      { ...pod('Pending'), setup: 'started' },
+      { setup: ['setup| boom'], agent: ['setup| never'] },
+      [
+        { ...pod('Pending'), setup: 'started' },
+        { ...pod('Failed'), setup: 'started', exitCode: 78, agentNeverRan: true },
+      ],
+    );
+    expect(r.asked).toEqual(['setup']);
+    expect(r.stored).toEqual(['boom']);
+  });
+
+  it('a resume pod without a setup container reads only agent', async () => {
+    const r = await follow(pod('Running'), { setup: ['setup| no'], agent: ['setup| yes'] });
+    expect(r.asked).toEqual(['agent']);
+    expect(r.stored).toEqual(['yes']);
+  });
+
+  it('a setup log stream that ends while setup still runs is re-attached, not held to the pending limit', async () => {
+    const running: RunPod = { ...pod('Pending', new Date()), setup: 'started', setupRunning: true };
+    const ended: RunPod = { ...pod('Running'), setup: 'started' };
+    let setupReads = 0;
+    const asked: (string | undefined)[] = [];
+    const stored: string[] = [];
+    let lastLine = 0;
+    const kube = kubeWith({
+      getRunPod: async () => (setupReads < 2 ? running : ended),
+      async *streamLogs(_name: string, _signal: AbortSignal, container?: string) {
+        asked.push(container);
+        if (container !== 'setup') return void (yield 'setup| c');
+        setupReads += 1;
+        yield 'setup| a';
+        if (setupReads === 2) yield 'setup| b';
+        // The first stream drops here, mid-setup.
+      },
+    });
+    const hooks: FollowHooks<string> = {
+      what: 'test follow',
+      jobName: 'job',
+      secrets: async () => [],
+      storedBudget: async () => ({ chars: 0, truncated: false }),
+      storeLifecycle: async (_line, payload) => void stored.push(String(payload.text)),
+      onContactLost: async () => ({ done: 'parked' }),
+      afterStream: async (pass) => {
+        await pass.flushPending();
+        lastLine = pass.index;
+        return { done: 'finished' };
+      },
+    };
+    // A pending limit shorter than the time setup keeps running: it must not be counted while setup runs.
+    const timing = {
+      kube,
+      clock: { now: () => new Date() },
+      pollMs: 5,
+      heartbeatMs: 1000,
+      pendingLimitMs: 1,
+      reconnectWindowMs: 1000,
+    };
+    await new MockActivityEnvironment().run(() => followPodLog(timing, hooks));
+    expect(asked).toEqual(['setup', 'setup', 'agent']);
+    expect(stored).toEqual(['a\nb\nc']);
+    expect(lastLine).toBe(3);
+  });
+
+  it('waitForPod treats a pending pod whose setup container started as started', async () => {
+    const got = await waitForPod(
+      {
+        kube: kubeWith({ getRunPod: async () => ({ ...pod('Pending', new Date()), setup: 'started' }) }),
+        clock: { now: () => new Date() },
+        pendingLimitMs: 40,
+        pollMs: 5,
+        heartbeatMs: 1000,
+        reconnectWindowMs: 1000,
+      },
+      'job',
+      new AbortController().signal,
+    );
+    expect(got.setup).toBe('started');
   });
 });
 

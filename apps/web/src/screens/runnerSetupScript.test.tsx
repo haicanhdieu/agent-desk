@@ -397,7 +397,11 @@ describe('RunnerSetupScript on one runner', () => {
 const READ_ONLY = 'You can see these but not change them.';
 const environment = (vars: boolean, secrets: boolean, testRunning?: boolean): DeskSetupEnvironmentProps => ({
   variables: { entries: [{ name: 'DB_HOST', value: 'db.internal' }], total: 1, canWrite: vars },
-  secrets: { entries: [{ name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale' }], total: 1, canWrite: secrets },
+  secrets: {
+    entries: [{ name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'exposed' }],
+    total: 1,
+    canWrite: secrets,
+  },
   testRunning,
 });
 const runningTest = {
@@ -508,7 +512,7 @@ describe('RunnerSetupScript tabs and Environment', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Setup scripts and the agent can read these values. Run output shows them as ***, but keep each secret to what this project needs.',
+        "What setup scripts and the agent can read depends on each secret's mode. Run output shows values as ***, but keep each secret to what this project needs.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add variable' })).toBeInTheDocument();

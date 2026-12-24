@@ -1766,7 +1766,7 @@ describe('MSW handler semantics', () => {
     const addVar = (name: string, value = 'v', projectId = EMPTY) =>
       api.projectEnv.createVar({ params: { projectId }, body: { name, value } });
     const addSecret = (name: string, value = SECRET_VALUE, projectId = EMPTY) =>
-      api.projectEnv.createSecret({ params: { projectId }, body: { name, value } });
+      api.projectEnv.createSecret({ params: { projectId }, body: { name, value, mode: 'exposed' } });
     const EXISTS = (name: string) => `${name} already exists. A name can be used once, as a variable or a secret.`;
 
     it('serves the fixtures per kind, secrets without a value; other projects are empty', async () => {
@@ -1927,6 +1927,116 @@ describe('MSW handler semantics', () => {
       );
       expect(grow.status).toBe(409);
       expect((await list(EMPTY, 'plain', 1, 100)).items.find((x) => x.name === 'GROW')?.value).toBe('short');
+    });
+  });
+
+  describe('secret modes and the exposed-secrets policy', () => {
+    const EMPTY = ids.project.docsSite;
+    const VALUE = 'test-token-not-real-123456';
+    const gateway = { hosts: ['api.example.com'], attach: { kind: 'header' as const, name: 'Authorization' } };
+    const secrets = async (projectId: string) =>
+      (await api.projectEnv.list({ params: { projectId }, query: { kind: 'secret', page: 1, pageSize: 20 } })).items;
+    const setPolicy = (policy: 'allowed' | 'owner_only' | 'forbidden') => {
+      mockDb.state.secretPolicies[ids.org.alice] = {
+        policy,
+        updatedAt: '2026-12-01T09:00:00.000Z',
+        updatedBy: 'alice',
+      };
+    };
+
+    it('draws the invoicer secrets with their modes, a Gateway among them', async () => {
+      const rows = await secrets(P);
+      expect(rows.map((e) => [e.name, e.mode])).toEqual([
+        ['NPM_TOKEN', 'gateway'],
+        ['SENTRY_DSN', 'exposed'],
+      ]);
+      expect(rows[0]?.gateway?.hosts.length).toBeGreaterThan(0);
+    });
+
+    it('creates a secret with its mode and Gateway, and a plain variable without them', async () => {
+      const created = await api.projectEnv.createSecret({
+        params: { projectId: EMPTY },
+        body: { name: 'API_KEY', value: VALUE, mode: 'gateway', gateway },
+      });
+      expect(created).toMatchObject({ mode: 'gateway', gateway, value: null });
+      const setup = await api.projectEnv.createSecret({
+        params: { projectId: EMPTY },
+        body: { name: 'TOOLS_KEY', value: VALUE, mode: 'setup_only' },
+      });
+      expect(setup).toMatchObject({ mode: 'setup_only', gateway: null });
+      const variable = await api.projectEnv.createVar({
+        params: { projectId: EMPTY },
+        body: { name: 'A_VAR', value: 'v' },
+      });
+      expect(variable).toMatchObject({ mode: null, gateway: null });
+    });
+
+    it('refuses an Exposed secret under Forbidden, and under Owner only for a caller without the org permission', async () => {
+      setPolicy('forbidden');
+      const refused = await rejection(
+        api.projectEnv.createSecret({
+          params: { projectId: EMPTY },
+          body: { name: 'KEY_ONE', value: VALUE, mode: 'exposed' },
+        }),
+      );
+      expect(refused.status).toBe(409);
+      expect(refused.errors?.[0]).toMatchObject({ pointer: '/mode' });
+      expect(await secrets(EMPTY)).toEqual([]);
+      await expect(
+        api.projectEnv.createSecret({
+          params: { projectId: EMPTY },
+          body: { name: 'KEY_ONE', value: VALUE, mode: 'setup_only' },
+        }),
+      ).resolves.toMatchObject({ mode: 'setup_only' });
+      // The mock's signed-in user is an owner, who may add Exposed under Owner only.
+      setPolicy('owner_only');
+      await expect(
+        api.projectEnv.createSecret({
+          params: { projectId: EMPTY },
+          body: { name: 'KEY_TWO', value: VALUE, mode: 'exposed' },
+        }),
+      ).resolves.toMatchObject({ mode: 'exposed' });
+    });
+
+    it('answers 400 at /value when a change sends the value somewhere new and none is given', async () => {
+      const put = (name: string, body: Parameters<typeof api.projectEnv.updateSecret>[0]['body']) =>
+        api.projectEnv.updateSecret({ params: { projectId: P, name }, body });
+      // SENTRY_DSN is Exposed: moving it to Gateway needs the value again; to Setup only it does not.
+      const needs = await rejection(put('SENTRY_DSN', { mode: 'gateway', gateway }));
+      expect(needs.status).toBe(400);
+      expect(needs.errors?.[0]).toMatchObject({ pointer: '/value', detail: 'Enter a value.' });
+      await expect(put('SENTRY_DSN', { mode: 'setup_only' })).resolves.toMatchObject({
+        mode: 'setup_only',
+        value: null,
+      });
+      await expect(put('NPM_TOKEN', { mode: 'gateway', gateway, value: VALUE })).resolves.toMatchObject({ gateway });
+    });
+
+    it('serves the org policy as allowed with no audit fields until it is set, and saves a change', async () => {
+      await expect(api.orgSecretPolicy.get({ params: { orgId: ids.org.alice } })).resolves.toEqual({
+        policy: 'allowed',
+        updatedAt: null,
+        updatedBy: null,
+      });
+      const saved = await api.orgSecretPolicy.put({ params: { orgId: ids.org.alice }, body: { policy: 'forbidden' } });
+      expect(saved).toMatchObject({ policy: 'forbidden', updatedBy: expect.any(String) });
+      await expect(api.orgSecretPolicy.get({ params: { orgId: ids.org.alice } })).resolves.toMatchObject({
+        policy: 'forbidden',
+      });
+    });
+
+    it('serves the project policy for the caller, and counts Exposed secrets on the runner', async () => {
+      await expect(api.projectSecretPolicy.get({ params: { projectId: P } })).resolves.toEqual({
+        policy: 'allowed',
+        canAddExposed: true,
+      });
+      setPolicy('forbidden');
+      await expect(api.projectSecretPolicy.get({ params: { projectId: P } })).resolves.toEqual({
+        policy: 'forbidden',
+        canAddExposed: false,
+      });
+      const runners = await api.runners.list({ params: { projectId: P } });
+      expect(runners.items.find((r) => r.isDefault)?.exposedSecrets).toBe(1);
     });
   });
 
@@ -3268,7 +3378,10 @@ describe('runners', () => {
     const onB = await api.runnerEnv.list({ params: { runnerId: b }, query: { kind: 'plain', ...pageQuery } });
     expect(onB.items.map((e) => e.name)).not.toContain('ONLY_ON_A');
     expect((await api.runners.get({ params: { runnerId: a } })).variables).toBe(3);
-    await api.runnerEnv.createSecret({ params: { runnerId: a }, body: { name: 'TOKEN_A', value: 'x-fake' } });
+    await api.runnerEnv.createSecret({
+      params: { runnerId: a },
+      body: { name: 'TOKEN_A', value: 'x-fake', mode: 'exposed' },
+    });
     expect((await api.runners.get({ params: { runnerId: a } })).secrets).toBe(2);
     await expect(
       api.runnerEnv.updateVar({ params: { runnerId: a, name: 'ONLY_ON_A' }, body: { value: '2' } }),

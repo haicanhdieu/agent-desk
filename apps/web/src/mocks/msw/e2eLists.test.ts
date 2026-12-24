@@ -366,6 +366,14 @@ describe('applyMockLists env', () => {
     expect(body.items.map((i) => i.name)).toEqual(['VAR_021', 'VAR_022', 'VAR_023']);
   });
 
+  it('setupOnly adds Setup only secrets and keeps the fixture rows', () => {
+    const before = entries().map((e) => e.name);
+    applyMockLists({ setupOnly: ['E2E_SETUP_KEY'] });
+    const added = entries().find((e) => e.name === 'E2E_SETUP_KEY');
+    expect(added).toMatchObject({ kind: 'secret', mode: 'setup_only', gateway: null, value: null });
+    expect(entries().map((e) => e.name)).toEqual(expect.arrayContaining(before));
+  });
+
   it('parses the env key', () => {
     expect(parseMockLists(JSON.stringify({ env: { variables: 23, secrets: 22 } }))).toEqual({
       env: { variables: 23, secrets: 22 },

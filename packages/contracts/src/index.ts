@@ -33,6 +33,7 @@ export * from './schemas/usage';
 export * from './schemas/events';
 export * from './schemas/session';
 export * from './schemas/env';
+export * from './schemas/secret-policy';
 export * from './schemas/setup';
 export * from './schemas/runners';
 export * from './schemas/tickets';

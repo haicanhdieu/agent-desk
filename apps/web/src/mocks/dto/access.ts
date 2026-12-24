@@ -53,7 +53,7 @@ export const roleFixtures: RoleDto[] = [
     name: 'Admin',
     builtIn: true,
     assignableScopes: ['org', 'project'],
-    permissions: TENANT_PERMISSIONS.filter((p) => p !== 'org:delete').map(any),
+    permissions: TENANT_PERMISSIONS.filter((p) => p !== 'org:delete' && p !== 'secret-policy:update').map(any),
   },
   {
     id: roleId.member,

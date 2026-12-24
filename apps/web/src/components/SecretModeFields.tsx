@@ -1,23 +1,17 @@
 import { useId } from 'react';
+import {
+  CreateEnvSecretRequest,
+  GATEWAY_METHODS,
+  secretChangeNeedsValue,
+  type GatewayAttach,
+  type GatewaySpec,
+  type SecretMode,
+} from '@agentdesk/contracts';
 import { Checkbox, Field, LabelInput, RadioCard, SegmentedControl, TextInput } from '@/ds';
 import styles from './SecretModeFields.module.css';
 
-// Design stand-ins: `SecretMode`, `GatewaySpec`, the field-error messages and `secretChangeNeedsValue` live in
-// `packages/contracts/src/schemas/env.ts` once built; the form then imports them from `@agentdesk/contracts`.
-
-export type SecretMode = 'gateway' | 'setup_only' | 'exposed';
-export type GatewayAttach =
-  | { kind: 'header'; name: string; scheme?: string }
-  | { kind: 'basic'; username?: string }
-  | { kind: 'query'; param: string };
-export interface GatewaySpec {
-  hosts: string[];
-  attach: GatewayAttach;
-  /** Absent or empty: every method. */
-  methods?: string[];
-}
-
-export const GATEWAY_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export { GATEWAY_METHODS, secretChangeNeedsValue };
+export type { GatewayAttach, GatewaySpec, SecretMode };
 
 export const SECRET_MODE_LABEL: Record<SecretMode, string> = {
   gateway: 'Gateway',
@@ -41,6 +35,8 @@ export interface SecretModeErrors {
   mode?: string;
   hosts?: string;
   header?: string;
+  scheme?: string;
+  username?: string;
   param?: string;
 }
 
@@ -64,7 +60,7 @@ export function draftOf(mode: SecretMode | undefined, gateway?: GatewaySpec | nu
     header: a.kind === 'header' ? a.name : emptySecretModeDraft.header,
     scheme: a.kind === 'header' ? (a.scheme ?? '') : emptySecretModeDraft.scheme,
     username: a.kind === 'basic' ? (a.username ?? '') : '',
-    param: a.kind === 'query' ? a.param : '',
+    param: a.kind === 'query' ? a.name : '',
     methods: [...(gateway.methods ?? [])],
   };
 }
@@ -75,61 +71,43 @@ export function gatewayOf(d: SecretModeDraft): GatewaySpec {
       ? { kind: 'header', name: d.header.trim(), ...(d.scheme.trim() ? { scheme: d.scheme.trim() } : {}) }
       : d.attachKind === 'basic'
         ? { kind: 'basic', ...(d.username.trim() ? { username: d.username.trim() } : {}) }
-        : { kind: 'query', param: d.param.trim() };
-  return { hosts: d.hosts, attach, ...(d.methods.length > 0 ? { methods: d.methods } : {}) };
+        : { kind: 'query', name: d.param.trim() };
+  return {
+    hosts: d.hosts,
+    attach,
+    ...(d.methods.length > 0 ? { methods: GATEWAY_METHODS.filter((m) => d.methods.includes(m)) } : {}),
+  };
 }
 
-const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/;
-
-function hostError(host: string): string | undefined {
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(host)) return 'Enter the host name without http:// or https://.';
-  if (host.includes('/')) return 'Enter the host name without a path.';
-  if (host.includes('*')) return 'Enter each host name in full, without *.';
-  if (!HOST_RE.test(host)) return 'Enter a host name like api.example.com, with an optional :port.';
-  return undefined;
-}
-
-/** Stand-in for the contracts request schema's messages. */
+/**
+ * Field errors from the contracts request schema, so the form shows the exact messages the API would: the draft is
+ * parsed as a create request (the value is not this form's) and each issue path is mapped to its field.
+ */
 export function validateSecretMode(d: SecretModeDraft): SecretModeErrors | null {
   const errors: SecretModeErrors = {};
   if (!d.mode) errors.mode = 'Pick how runs get this secret.';
-  if (d.mode === 'gateway') {
-    const normal = d.hosts.map((h) => h.toLowerCase());
-    if (d.hosts.length === 0) errors.hosts = 'Add at least one host.';
-    else if (d.hosts.length > 10) errors.hosts = 'Use 10 hosts or fewer.';
-    else if (new Set(normal).size !== normal.length) errors.hosts = 'This host is already listed.';
-    else errors.hosts = d.hosts.map(hostError).find((e) => e !== undefined);
-    if (d.attachKind === 'header' && !d.header.trim()) errors.header = 'Enter a header name.';
-    if (d.attachKind === 'query' && !d.param.trim()) errors.param = 'Enter a parameter name.';
+  else {
+    const gateway = d.mode === 'gateway' ? gatewayOf(d) : undefined;
+    const parsed = CreateEnvSecretRequest.safeParse({
+      name: 'FIELD_CHECK',
+      value: 'field-check-value',
+      mode: d.mode,
+      ...(gateway ? { gateway } : {}),
+    });
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const [root, key, sub] = issue.path;
+        if (root !== 'gateway') continue;
+        if (key === 'hosts') errors.hosts ??= issue.message;
+        else if (key === 'attach' && sub === 'name') {
+          if (d.attachKind === 'query') errors.param ??= issue.message;
+          else errors.header ??= issue.message;
+        } else if (key === 'attach' && sub === 'scheme') errors.scheme ??= issue.message;
+        else if (key === 'attach' && sub === 'username') errors.username ??= issue.message;
+      }
+    }
   }
-  const found = Object.fromEntries(Object.entries(errors).filter(([, v]) => v !== undefined));
-  return Object.keys(found).length > 0 ? found : null;
-}
-
-const sameSlot = (a: GatewayAttach, b: GatewayAttach) =>
-  a.kind === 'header' && b.kind === 'header'
-    ? a.name.toLowerCase() === b.name.toLowerCase() && (a.scheme ?? '') === (b.scheme ?? '')
-    : a.kind === 'basic' && b.kind === 'basic'
-      ? (a.username ?? '') === (b.username ?? '')
-      : a.kind === 'query' && b.kind === 'query'
-        ? a.param === b.param
-        : false;
-
-/** Stand-in for contracts `secretChangeNeedsValue`: does the new setting send the value somewhere new? */
-export function secretChangeNeedsValue(
-  before: { mode: SecretMode; gateway?: GatewaySpec | null },
-  after: { mode: SecretMode; gateway?: GatewaySpec | null },
-): boolean {
-  if (after.mode === 'exposed') return before.mode !== 'exposed';
-  if (after.mode === 'setup_only') return before.mode === 'gateway';
-  if (before.mode !== 'gateway' || !before.gateway || !after.gateway) return true;
-  const was = new Set(before.gateway.hosts.map((h) => h.toLowerCase()));
-  if (after.gateway.hosts.some((h) => !was.has(h.toLowerCase()))) return true;
-  if (!sameSlot(before.gateway.attach, after.gateway.attach)) return true;
-  const beforeMethods = before.gateway.methods ?? [];
-  const afterMethods = after.gateway.methods ?? [];
-  if (afterMethods.length === 0) return beforeMethods.length > 0;
-  return beforeMethods.length > 0 && afterMethods.some((m) => !beforeMethods.includes(m));
+  return Object.keys(errors).length > 0 ? errors : null;
 }
 
 const DESCRIPTION: Record<SecretMode, string> = {
@@ -241,12 +219,13 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
                     />
                   )}
                 </Field>
-                <Field label="Prefix (optional)" help="For example Bearer.">
-                  {({ id, describedBy }) => (
+                <Field label="Prefix (optional)" help="For example Bearer." error={errors.scheme}>
+                  {({ id, describedBy, invalid }) => (
                     <TextInput
                       id={id}
                       mono
                       aria-describedby={describedBy}
+                      aria-invalid={invalid}
                       autoComplete="off"
                       spellCheck={false}
                       value={value.scheme}
@@ -257,12 +236,13 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
               </>
             )}
             {value.attachKind === 'basic' && (
-              <Field label="User name (optional)">
-                {({ id, describedBy }) => (
+              <Field label="User name (optional)" error={errors.username}>
+                {({ id, describedBy, invalid }) => (
                   <TextInput
                     id={id}
                     mono
                     aria-describedby={describedBy}
+                    aria-invalid={invalid}
                     autoComplete="off"
                     spellCheck={false}
                     value={value.username}
@@ -290,7 +270,7 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
           </div>
           <fieldset className={styles.group}>
             <legend className={styles.legend}>Methods</legend>
-            <p className={styles.help}>Leave all unticked to allow every method.</p>
+            <p className={styles.help}>Leave all unticked to add the value for every method.</p>
             <div className={styles.methods}>
               {GATEWAY_METHODS.map((m) => (
                 <Checkbox

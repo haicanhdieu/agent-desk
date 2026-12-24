@@ -106,6 +106,8 @@ const POD_PENDING_TIMEOUT = 'PodPendingTimeout';
 const CLUSTER_PERMANENT_ERROR = 'ClusterPermanentError';
 /** Mirrors the type `createRunSecretAndJob` throws for a resume whose agent or credential is gone. */
 const NO_AGENT_CREDENTIAL = 'NoAgentCredential';
+/** Type of the refusal for Exposed secrets turned off for the org; its message names the variables, never a value. */
+const EXPOSED_SECRETS_FORBIDDEN = 'ExposedSecretsForbidden';
 /** Why a resume is given up when the hard timer ends it before the session came up. */
 const HARD_TIMER_REASON = 'the pod could not start';
 /** followPodLogs may run for the whole run; it gets this much beyond the hard timer before Temporal gives up. */
@@ -1285,7 +1287,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     podSessionStarted = false;
     let pod: Pod | undefined;
     let reason: string | undefined;
-    let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'aborted' = 'could_not_start';
+    let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'forbidden' | 'aborted' = 'could_not_start';
     try {
       pod = await (resumeScope ?? new CancellationScope()).run(async () => {
         // A reopened succeeded run keeps its result: the flag is set with the reopen and cleared when it is saved again.
@@ -1342,6 +1344,14 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       ) {
         failure = 'no_credential';
         reason = 'the agent or its credential is missing';
+      } else if (
+        resumeAbortReason === undefined &&
+        err instanceof ActivityFailure &&
+        err.cause instanceof ApplicationFailure &&
+        err.cause.type === EXPOSED_SECRETS_FORBIDDEN
+      ) {
+        failure = 'forbidden';
+        reason = err.cause.message.slice(0, FAILURE_REASON_MAX);
       } else {
         // A person's cancel aborts with its own reason; the hard timer before the session says the pod could not start.
         failure =

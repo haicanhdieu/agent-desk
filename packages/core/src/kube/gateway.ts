@@ -37,8 +37,17 @@ export interface RunPod {
   pendingSince: Date | null;
   /** Why it is Pending (pod event / waiting reason), or why it failed; null when unknown. */
   reason: string | null;
-  /** Container exit code once it terminated. */
+  /** Exit code of the agent container once it terminated, or of a failed `setup` container (`agentNeverRan`). */
   exitCode: number | null;
+  /** The `setup` init container failed, so the agent container never ran and has no log. */
+  agentNeverRan?: true;
+  /**
+   * The `setup` init container, when the pod has one: `started` once it runs or has ended (its log can be read),
+   * `pending` before that. Absent for a pod without one (a resume pod).
+   */
+  setup?: 'pending' | 'started';
+  /** The `setup` init container is running now: its log stream ending does not mean setup ended. */
+  setupRunning?: true;
 }
 
 /** A pods/exec session (tty). Bytes in both directions are opaque. */
@@ -112,8 +121,11 @@ export interface KubeGateway {
   listRunVolumeClaims(): Promise<RunVolumeRef[]>;
   ensureJob(spec: V1Job): Promise<void>;
   getRunPod(jobName: string): Promise<RunPod | null>;
-  /** Container log lines from the start, following until the container ends or `signal` aborts. */
-  streamLogs(podName: string, signal: AbortSignal): AsyncIterable<string>;
+  /**
+   * Log lines of one container from its start, following until it ends or `signal` aborts. `container` defaults to
+   * `RUN_CONTAINER`; a pod with a setup container also has `setup`.
+   */
+  streamLogs(podName: string, signal: AbortSignal, container?: string): AsyncIterable<string>;
   exec(podName: string, command: string[], opts: { tty: boolean }): Promise<ExecSession>;
   /** Deletes the Job (and its pod, foreground). */
   deleteJob(jobName: string): Promise<void>;

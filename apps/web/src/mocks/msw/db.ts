@@ -11,6 +11,7 @@ import type {
   ProjectMemberDto,
   ProjectConnectionDto,
   EnvEntryDto,
+  SecretPolicyDto,
   PluginsDto,
   PrState,
   ProjectDto,
@@ -228,6 +229,8 @@ export interface MockState {
   /** Saved setup script versions of the runners that are not their project's default, oldest first, by runner id. */
   runnerScripts: Record<string, SetupScriptDto[]>;
   runnerFaults: RunnerFaults;
+  /** The org's exposed-secrets rule by org id; an org without an entry is `allowed` with no audit fields. */
+  secretPolicies: Record<string, SecretPolicyDto>;
 }
 
 const SIZE_MAX = projectResourceFixtures.ready;
@@ -250,6 +253,8 @@ function syntheticEnv(variables: number, secrets: number): EnvEntryDto[] {
     name,
     kind,
     value: kind === 'plain' ? 'value' : null,
+    mode: kind === 'plain' ? null : 'exposed',
+    gateway: null,
     updatedAt: SEED_AT,
     updatedBy: 'kim-hale',
   });
@@ -339,6 +344,7 @@ function seedRunners(state: MockState): void {
         aboveMaximum: false,
         variables: 0,
         secrets: 0,
+        exposedSecrets: 0,
         setupState: { version: null, lastTest: null },
         usage: { rules: state.rules.filter((r) => r.projectId === project.id).length, blockingRuns: 0 },
         createdAt: project.createdAt,
@@ -441,6 +447,7 @@ export function seedState(): MockState {
     runnerEnv: {},
     runnerScripts: {},
     runnerFaults: { copyFails: false, makeDefaultFails: false, updateFails: false },
+    secretPolicies: {},
   };
   seedRunners(state);
   // Every test and page load mutates its own copy, never the fixtures.

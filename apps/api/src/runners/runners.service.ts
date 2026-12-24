@@ -189,7 +189,12 @@ export class RunnersService {
     const pod = runPodConfigFrom(this.config);
 
     const entryCounts = await tx
-      .select({ id: projectEnvVars.runnerId, kind: projectEnvVars.kind, n: count() })
+      .select({
+        id: projectEnvVars.runnerId,
+        kind: projectEnvVars.kind,
+        exposed: sql<number>`count(*) filter (where ${projectEnvVars.mode} = 'exposed')::int`,
+        n: count(),
+      })
       .from(projectEnvVars)
       .where(and(eq(projectEnvVars.projectId, projectId), inArray(projectEnvVars.runnerId, ids)))
       .groupBy(projectEnvVars.runnerId, projectEnvVars.kind);
@@ -257,6 +262,8 @@ export class RunnersService {
     const entriesOf = (id: string, kind: string): number =>
       entryCounts.find((c) => c.id === id && c.kind === kind)?.n ?? 0;
 
+    const exposedOf = (id: string): number => entryCounts.find((c) => c.id === id && c.kind === 'secret')?.exposed ?? 0;
+
     return rows.map((row) => {
       const size = sizeOf(row);
       const effectiveSize = effectiveRunnerSize(size, pod);
@@ -276,6 +283,7 @@ export class RunnersService {
         ),
         variables: entriesOf(row.id, 'plain'),
         secrets: entriesOf(row.id, 'secret'),
+        exposedSecrets: exposedOf(row.id),
         setupState: {
           version: script === undefined || script.empty ? null : script.version,
           lastTest: test

@@ -1,6 +1,12 @@
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { ENV_CAP_DETAIL_PREFIX, ENV_SIZE_DETAIL_PREFIX, type EnvKind } from '@agentdesk/contracts';
+import {
+  ENV_CAP_DETAIL_PREFIX,
+  ENV_SIZE_DETAIL_PREFIX,
+  type EnvKind,
+  type GatewaySpec,
+  type SecretMode,
+} from '@agentdesk/contracts';
 import type { EnvSaveError } from '@/components';
 import { api } from '../api';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from '../desk/problem';
@@ -89,7 +95,7 @@ const TOO_LARGE = 'Too large';
 const TOO_LARGE_DETAIL =
   'Names and values of this project would pass 256 KiB together. Shorten or remove entries to make room.';
 const SERVER_ERROR = 500;
-const POINTERS = { '/name': 'name', '/value': 'value' };
+const POINTERS = { '/name': 'name', '/value': 'value', '/mode': 'mode' };
 
 /**
  * What a failed write shows: a field error by problem pointer, "gone" for a 404, the cap and size banners
@@ -112,13 +118,23 @@ export function envSaveError(e: unknown, typedName?: string): EnvSaveError {
     e.status === 409 && typedName !== undefined && fields.name !== undefined
       ? `${typedName} already exists. A name can be used once, as a variable or a secret.`
       : fields.name;
-  if (name === undefined && fields.value === undefined) return { banner: { title: GENERIC_FORM_ERROR } };
-  return { field: { ...(name !== undefined && { name }), ...(fields.value !== undefined && { value: fields.value }) } };
+  if (name === undefined && fields.value === undefined && fields.mode === undefined)
+    return { banner: { title: GENERIC_FORM_ERROR } };
+  return {
+    field: {
+      ...(name !== undefined && { name }),
+      ...(fields.value !== undefined && { value: fields.value }),
+      ...(fields.mode !== undefined && { mode: fields.mode }),
+    },
+  };
 }
 
 export interface EnvEntryInput {
   name: string;
   value: string;
+  /** Secrets only: how runs get it, and the Gateway fields (only for Gateway). */
+  mode?: SecretMode;
+  gateway?: GatewaySpec;
 }
 
 /**
@@ -170,14 +186,17 @@ export function useCreateEnvEntry(org: string, projectId: string, kind: EnvKind,
     projectId,
     kind,
     runnerId,
-    (body) => {
-      if (runnerId === undefined) {
-        return kind === 'plain'
+    ({ name, value, mode, gateway }) => {
+      if (kind === 'plain') {
+        const body = { name, value };
+        return runnerId === undefined
           ? api.projectEnv.createVar({ params: { projectId }, body })
-          : api.projectEnv.createSecret({ params: { projectId }, body });
+          : api.runnerEnv.createVar({ params: { runnerId }, body });
       }
-      return kind === 'plain'
-        ? api.runnerEnv.createVar({ params: { runnerId }, body })
+      if (mode === undefined) throw new Error('A secret needs a mode.');
+      const body = { name, value, mode, ...(gateway !== undefined && { gateway }) };
+      return runnerId === undefined
+        ? api.projectEnv.createSecret({ params: { projectId }, body })
         : api.runnerEnv.createSecret({ params: { runnerId }, body });
     },
     (v) => v.name,
@@ -191,15 +210,20 @@ export function useUpdateEnvEntry(org: string, projectId: string, kind: EnvKind,
     projectId,
     kind,
     runnerId,
-    ({ name, value }) => {
-      if (runnerId === undefined) {
-        return kind === 'plain'
+    ({ name, value, mode, gateway }) => {
+      if (kind === 'plain') {
+        return runnerId === undefined
           ? api.projectEnv.updateVar({ params: { projectId, name }, body: { value } })
-          : api.projectEnv.updateSecret({ params: { projectId, name }, body: { value } });
+          : api.runnerEnv.updateVar({ params: { runnerId, name }, body: { value } });
       }
-      return kind === 'plain'
-        ? api.runnerEnv.updateVar({ params: { runnerId, name }, body: { value } })
-        : api.runnerEnv.updateSecret({ params: { runnerId, name }, body: { value } });
+      // A secret edit may leave the value empty (not sent) when only a narrowing setting change is saved.
+      const body = {
+        ...(value !== '' && { value }),
+        ...(mode !== undefined && { mode, ...(gateway !== undefined && { gateway }) }),
+      };
+      return runnerId === undefined
+        ? api.projectEnv.updateSecret({ params: { projectId, name }, body })
+        : api.runnerEnv.updateSecret({ params: { runnerId, name }, body });
     },
     () => undefined,
   );

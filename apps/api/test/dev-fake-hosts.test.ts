@@ -222,9 +222,7 @@ describe('dev fake hosts: the fake SCM under /scm', () => {
     const { ports } = await start();
     const ok = await call(ports.hosts, 'GET', '/scm/echo', { headers: bearer(FAKE_WORKSPACE_TOKEN) });
     expect(ok.body).toEqual({ credential: FAKE_WORKSPACE_TOKEN });
-    expect(
-      (await call(ports.hosts, 'GET', '/scm/echo', { headers: bearer('fake-agentdesk-placeholder-1') })).status,
-    ).toBe(401);
+    expect((await call(ports.hosts, 'GET', '/scm/echo', { headers: bearer('wrong-token') })).status).toBe(401);
   });
 });
 
