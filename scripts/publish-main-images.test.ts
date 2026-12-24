@@ -13,9 +13,13 @@ const workflow = read('.github/workflows/publish-main.yml');
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 const IMAGES = ['api', 'worker', 'web', 'runner'];
 
-/** The script of the step with this name: its `run: |` block, without the YAML indent. */
+/**
+ * The script of the step with this name: its `run: |` block, without the YAML indent. The step must say `shell: bash`,
+ * which the runner starts with `-eo pipefail`; without `shell:` it runs `bash -e` only.
+ */
 function runBlock(name: string): string {
   const step = workflow.split(/^ {6}- /m).find((s) => s.startsWith(`name: ${name}\n`)) ?? '';
+  expect(step).toMatch(/^ {8}shell: bash\n/m);
   const block = /^ {8}run: \|\n((?:(?: {10}.*)?\n)*)/m.exec(`${step}\n`)?.[1] ?? '';
   return block.replace(/^ {10}/gm, '');
 }
@@ -36,7 +40,10 @@ done
 echo "ERROR: $4: not found" >&2
 exit 1`;
 
-/** Runs a step the way the runner does (bash -e -o pipefail) and records the docker commands it issued. */
+/**
+ * Runs a `shell: bash` step with the options the runner gives it (bash -e -o pipefail) and records the docker commands
+ * it issued.
+ */
 function runStep(script: string, registry: { existing?: string[]; inspectError?: string } = {}) {
   expect(script).not.toBe('');
   const dir = mkdtempSync(join(tmpdir(), 'publish-main-'));

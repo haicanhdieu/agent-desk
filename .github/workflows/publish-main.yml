@@ -42,6 +42,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - name: Build the four images
+        shell: bash
         run: |
           labels=(
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
@@ -73,6 +74,7 @@ jobs:
       # A sha- tag never changes once published: GHCR does not enforce it and a rebuild has another digest, so each tag
       # is looked up first and a re-run pushes only the missing ones. Any answer other than "not found" fails the step.
       - name: Push sha- tags
+        shell: bash
         run: |
           owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
           for image in api worker web runner; do
