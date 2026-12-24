@@ -98,6 +98,9 @@ function otherModels(req: GateRequest, secrets: Record<string, string>): GateRes
 }
 
 const done = 'agentdesk: state done declared';
+/** A git package, so the install needs no registry; its marker name is taken from the address. */
+const PLUGIN = 'git+https://code.gate.test/acme/gate-plugin.git';
+const pluginInstall = { run: PLUGIN, expect: 'agentdesk: plugin installed git-gate-plugin' };
 const run = { repoPath: null, ticketRef: null, boardPath: null };
 
 /** An invented credentials file: a ChatGPT sign-in whose access token has run out, and an Anthropic key. */
@@ -132,7 +135,26 @@ export default defineBrokerGate({
     { host: 'chatgpt.com', handle: codexResponses },
     { host: 'api.anthropic.com', handle: otherModels },
   ],
-  repos: [],
+  repos: [
+    // The repository the pod works in declares the plugin.
+    {
+      host: 'code.gate.test',
+      path: 'gate/board',
+      credentialKey: null,
+      username: 'gate',
+      files: { 'opencode.json': JSON.stringify({ plugins: [PLUGIN] }) },
+    },
+    {
+      host: 'code.gate.test',
+      path: 'acme/gate-plugin',
+      credentialKey: null,
+      username: 'gate',
+      files: {
+        'package.json': JSON.stringify({ name: 'gate-plugin', version: '1.0.0', type: 'module', main: 'index.js' }),
+        'index.js': "export default { id: 'gate-plugin', setup() {} };\n",
+      },
+    },
+  ],
   cases: [
     {
       name: 'api_key',
@@ -144,6 +166,7 @@ export default defineBrokerGate({
         sign_in_and_turn: { run: 'Report that the gate ran.', expect: done },
         tool_call: { run: 'bash', expect: 'status recorded: done' },
         resume_turn: { run: 'Carry on.', expect: done },
+        plugin_install: pluginInstall,
       },
     },
     {
@@ -157,6 +180,7 @@ export default defineBrokerGate({
         tool_call: { run: 'bash', expect: 'status recorded: done' },
         resume_turn: { run: 'Carry on.', expect: done },
         refresh_answered: { run: 'refresh', expect: '' },
+        plugin_install: pluginInstall,
       },
     },
     { name: 'none', method: 'none', config: {}, run },

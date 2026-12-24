@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
-import { BUILTIN_AGENT_PACKAGES, createAgentRegistry, type Config, type PluginHost } from '@agentdesk/core';
+import { BUILTIN_AGENT_PACKAGES, createAgentRegistry, type PluginHost } from '@agentdesk/core';
 import { PluginsService } from '../src/setup/plugins.service';
 import { SkillsService } from '../src/skills/skills.service';
 
@@ -17,7 +17,7 @@ function foreignAgent(): (typeof BUILTIN_AGENT_PACKAGES)[number] {
       ...CODEX.manifest,
       id: 'foreign',
       skillFolder: '.foreign/skills',
-      agentPlugins: { settingsPath: '.foreign/settings.json', defaultStores: [] },
+      agentPlugins: { settingsPath: '.foreign/settings.json' },
     },
   };
 }
@@ -73,10 +73,26 @@ describe('plugins service: the settings file comes from the agent manifest', () 
       stubHost(read),
       registry(),
     );
-    // Only the marketplace map of the config is read.
-    const config = { RUN_PLUGIN_MARKETPLACES: {} } as unknown as Config;
-    const result = await new PluginsService(skills, config, registry()).get(ORG, PROJECT_ID);
+    const result = await new PluginsService(skills, registry()).get(ORG, PROJECT_ID);
     expect(read).toHaveBeenCalledWith('.foreign/settings.json');
-    expect(result).toEqual({ approvedStores: [], plugins: [], settingsError: null });
+    expect(result).toEqual({ plugins: [], settingsPath: '.foreign/settings.json', settingsError: null });
+  });
+
+  it('previews nothing when the default agent has no settings file it can read, even if another agent has one', async () => {
+    if (!CODEX) throw new Error('codex agent package missing');
+    const both = createAgentRegistry({
+      enabled: ['foreign-agent', 'codex-agent'],
+      packages: [foreignAgent(), CODEX],
+      log: { warn: () => undefined },
+    });
+    const read = vi.fn(async (_path: string) => null);
+    const skills = new SkillsService(
+      stubDb([{ id: 'a1', name: 'Codex', provider: 'codex', isDefault: true }]),
+      stubHost(read),
+      both,
+    );
+    const result = await new PluginsService(skills, both).get(ORG, PROJECT_ID);
+    expect(read).not.toHaveBeenCalled();
+    expect(result).toEqual({ plugins: [], settingsPath: null, settingsError: null });
   });
 });

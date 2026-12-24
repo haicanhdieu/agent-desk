@@ -45,7 +45,6 @@ const input = (over: Partial<RunJobInput> = {}): RunJobInput => ({
   botName: 'agentdesk[bot]',
   botEmail: 'bot@example.invalid',
   author: { name: 'alice', email: '42+alice@users.noreply.github.com', authorizedBy: 'alice' },
-  pluginMarketplaces: { 'claude-plugins-official': 'anthropics/claude-plugins-official' },
   setupTimeoutSeconds: 600,
   setupScript: null,
   pod: {
@@ -116,13 +115,21 @@ describe('pod total limits (admission)', () => {
   });
 });
 
+describe('buildSetupTestJob agent', () => {
+  const agentOf = (job: V1Job) => (job.spec?.template.spec?.containers[0]?.env ?? []).filter((e) => e.name === 'AGENT');
+
+  it('passes the agent of the plugin step to every container, and leaves AGENT unset without one', () => {
+    const job = buildSetupTestJob({ ...setupInput(), script: 'make setup', agent: 'codex' });
+    const pod = job.spec?.template.spec;
+    expect(agentOf(job)).toEqual([{ name: 'AGENT', value: 'codex' }]);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({ name: 'AGENT', value: 'codex' });
+    expect(agentOf(buildSetupTestJob(setupInput()))).toEqual([]);
+  });
+});
+
 describe('buildRunJob', () => {
-  it('passes plugin marketplaces and the setup timeout as env values', () => {
+  it('passes the setup timeout as an env value', () => {
     const env = buildRunJob(input()).spec?.template.spec?.containers[0]?.env ?? [];
-    expect(env).toContainEqual({
-      name: 'PLUGIN_MARKETPLACES',
-      value: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
-    });
     expect(env).toContainEqual({ name: 'SETUP_TIMEOUT_SECONDS', value: '600' });
   });
 
@@ -227,6 +234,7 @@ describe('buildRunJob', () => {
     expect(c?.command).toBeUndefined();
     expect(c?.args).toBeUndefined();
     const env = Object.fromEntries((c?.env ?? []).map((e) => [e.name, e.value]));
+    expect((c?.env ?? []).filter((e) => e.value === undefined && !e.valueFrom)).toEqual([]);
     expect(env).toEqual({
       CHECKOUT_REF: 'main',
       PROMPT: 'Use the skill "fix" on issue #1 in dev/demo.\n$$(rm -rf /); `id`',
@@ -241,7 +249,6 @@ describe('buildRunJob', () => {
       AGENT: 'claude',
       AGENT_MODEL: 'claude-opus-4-1',
       ANTHROPIC_MODEL: 'claude-opus-4-1',
-      PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
       AGENTDESK_RUNNER_TOOLS: '[]',
       AGENTDESK_COMMENT_ID_SHAPES: '[]',
       SETUP_TIMEOUT_SECONDS: '600',
@@ -265,13 +272,12 @@ describe('buildRunJob', () => {
     expect(pod?.containers[0]?.env).toContainEqual({ name: 'HOME', value: '/workspace/home' });
   });
 
-  it('resume mode sets RUN_MODE=resume and drops the prompt, checkout, setup and plugin env', () => {
+  it('resume mode sets RUN_MODE=resume and drops the prompt, checkout, setup env', () => {
     const env =
       buildRunJob(input({ resume: true, setupScript: 'npm ci' })).spec?.template.spec?.containers[0]?.env ?? [];
     const names = env.map((e) => e.name);
     expect(env).toContainEqual({ name: 'RUN_MODE', value: 'resume' });
-    for (const gone of ['PROMPT', 'CHECKOUT_REF', 'SETUP_SCRIPT', 'PLUGIN_MARKETPLACES'])
-      expect(names).not.toContain(gone);
+    for (const gone of ['PROMPT', 'CHECKOUT_REF', 'SETUP_SCRIPT']) expect(names).not.toContain(gone);
     expect(env).toContainEqual({ name: 'HOME', value: '/workspace/home' });
   });
 
@@ -557,7 +563,6 @@ const setupInput = (over: Partial<SetupTestJobInput> = {}): SetupTestJobInput =>
   image: 'agentdesk/runner-claude:poc',
   checkoutRef: 'main',
   script: 'npm ci',
-  pluginMarketplaces: { 'claude-plugins-official': 'anthropics/claude-plugins-official' },
   setupTimeoutSeconds: 600,
   botName: 'agentdesk[bot]',
   botEmail: 'bot@example.invalid',
@@ -651,16 +656,19 @@ describe('buildSetupTestJob', () => {
 
   it('runs in setup_test mode with no agent prompt and a deadline of setup + ttl + a pending/clone/plugin margin', () => {
     const job = buildSetupTestJob(setupInput());
-    // 420 s for Pending and the clone, 1200 s for ten plugin commands at the runner's 120 s each, 10 s kill grace.
-    expect(job.spec?.activeDeadlineSeconds).toBe(600 + 420 + 1200 + 10);
+    // 420 s for Pending and the clone; the plugin phase: 600 s in total, 130 s hook trust, 10 s kill grace; 10 s setup grace.
+    expect(job.spec?.activeDeadlineSeconds).toBe(600 + 420 + 600 + 130 + 10 + 10);
     expect(job.spec?.backoffLimit).toBe(0);
     const env = Object.fromEntries((job.spec?.template.spec?.containers[0]?.env ?? []).map((e) => [e.name, e.value]));
+    const unset = (job.spec?.template.spec?.containers[0]?.env ?? []).filter(
+      (e) => e.value === undefined && !e.valueFrom,
+    );
+    expect(unset).toEqual([]);
     expect(env).toEqual({
       RUN_MODE: 'setup_test',
       CHECKOUT_REF: 'main',
       BOT_NAME: 'agentdesk[bot]',
       BOT_EMAIL: 'bot@example.invalid',
-      PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
       SETUP_TIMEOUT_SECONDS: '600',
       SETUP_SCRIPT: 'npm ci',
       HOME: '/workspace/home',

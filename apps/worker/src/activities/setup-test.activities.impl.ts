@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   BROKER_CA_KEY,
   BROKER_PROXY_URL_KEY,
+  BUILTIN_AGENT_PACKAGES,
   PodAccessInvalidError,
   ProjectEnvClashError,
   REPO_URL_KEY,
@@ -11,6 +12,7 @@ import {
   WORKSPACE_TOKEN_KEY,
   buildSetupTestJob,
   compileGrant,
+  createAgentRegistry,
   createRunCa,
   grantSecretName,
   hashProxyKey,
@@ -19,6 +21,7 @@ import {
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
+  type AgentRegistry,
   type Clock,
   type Config,
   type Grant,
@@ -29,7 +32,8 @@ import {
   type SecretStore,
   MIN_SECRET_LENGTH,
 } from '@agentdesk/core';
-import { projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { agents, projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { agentPluginIdOf } from './run.activities.impl';
 import { guarded, safeError, secretValues, sleep } from './activity-utils';
 import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
@@ -41,11 +45,11 @@ export type SetupTestActivityConfig = Pick<
   | 'RUNNER_IMAGE'
   | 'BOT_NAME'
   | 'BOT_EMAIL'
-  | 'RUN_PLUGIN_MARKETPLACES'
   | 'RUN_SETUP_TIMEOUT_SECONDS'
   | 'RUN_CREDENTIAL_BROKER'
   | 'NODE_ENV'
   | 'BROKER_PROXY_URL'
+  | 'PUBLIC_ORIGIN'
   | 'RUN_RECONNECT_WINDOW_SECONDS'
   | 'RUN_POD_CPU_REQUEST'
   | 'RUN_POD_CPU_LIMIT'
@@ -82,6 +86,8 @@ export interface SetupTestActivityDeps {
   grants?: GrantWriter;
   /** Reads grants back, for redaction. */
   grantReader?: GrantReader;
+  /** Names the runner kind of an agent; defaults to every built-in agent plugin. */
+  agents?: Pick<AgentRegistry, 'get'>;
 }
 
 const PENDING_LIMIT_MS = 2 * 60 * 1000;
@@ -138,6 +144,32 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
 
+  const agentRegistry =
+    deps.agents ??
+    createAgentRegistry({
+      enabled: BUILTIN_AGENT_PACKAGES.map((p) => agentPluginIdOf(p.manifest.id)),
+      packages: BUILTIN_AGENT_PACKAGES,
+      log: { warn: () => undefined },
+    });
+
+  /**
+   * The `AGENT` value a run of this agent kind would get, so the plugin step is the project agent's. Only the kind is
+   * taken: a test gets no model, address or credential. No agent (or no plugin for it) leaves the image's default.
+   */
+  function runnerKindOf(provider: string | null): string | undefined {
+    const agentPackage = provider === null ? undefined : agentRegistry.get(provider);
+    if (!agentPackage) return undefined;
+    const runtime = agentPackage.create({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => clock.now(),
+      publicOrigin: deps.config.PUBLIC_ORIGIN,
+      log: { warn: () => undefined },
+    });
+    const env = runtime.launchEnv({ model: '', effort: null, baseUrl: null, credentialType: null });
+    return env.find((e) => e.name === 'AGENT')?.value;
+  }
+
   /** Removes the test's grant (a missing one is fine); the real token leaves the broker with the test. */
   async function removeGrant(ref: SetupTestRef): Promise<void> {
     await deps.grants?.remove(ref.orgId, 'setup-test', ref.setupTestId);
@@ -160,10 +192,12 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
           codeConnectionId: projects.codeConnectionId,
+          agentProvider: agents.provider,
         })
         .from(setupTests)
         .innerJoin(projects, eq(projects.id, setupTests.projectId))
         .leftJoin(runners, eq(runners.id, setupTests.runnerId))
+        .leftJoin(agents, and(eq(agents.projectId, projects.id), eq(agents.isDefault, true)))
         .where(eq(setupTests.id, ref.setupTestId));
       return r;
     });
@@ -306,14 +340,15 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
+      const agent = runnerKindOf(row.agentProvider);
       const job = buildSetupTestJob({
         setupTestId: ref.setupTestId,
         orgId: ref.orgId,
         projectId: row.projectId,
         image: deps.config.RUNNER_IMAGE,
         checkoutRef: row.defaultBranch,
+        ...(agent !== undefined ? { agent } : {}),
         script,
-        pluginMarketplaces: deps.config.RUN_PLUGIN_MARKETPLACES,
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,

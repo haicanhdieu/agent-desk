@@ -224,7 +224,6 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
     image: 'runner',
     checkoutRef: 'main',
     script: setupScript(commands),
-    pluginMarketplaces: {},
     setupTimeoutSeconds: SETUP_SECONDS,
     botName: 'agentdesk',
     botEmail: 'agentdesk@example.test',
@@ -283,7 +282,6 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
   const noRepo = { repoPath: null, ticketRef: null, boardPath: null };
   const { commands } = gateCase;
   const { sign_in_and_turn: signIn, tool_call: toolCall, resume_turn: resumeTurn, plugin_install } = commands;
-  const marketplaces = (gateCase.config.pluginMarketplaces ?? {}) as Record<string, string>;
 
   const built: BuiltCase[] = [];
   let first: Grant | undefined;
@@ -332,7 +330,6 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       botName: 'agentdesk',
       botEmail: 'agentdesk@example.test',
       author: { name: AUTHORIZED_BY, email: `${AUTHORIZED_BY}@example.test`, authorizedBy: AUTHORIZED_BY },
-      pluginMarketplaces: marketplaces,
       setupTimeoutSeconds: SETUP_SECONDS,
       setupScript: null,
       pod: POD,

@@ -34,7 +34,10 @@ const script = (over: Partial<SetupScriptDto> = {}): SetupScriptDto => ({
   createdAt: local(14, 0),
   ...over,
 });
-const noPlugins: PluginsDto = { approvedStores: ['claude-plugins-official'], plugins: [], settingsError: null };
+const SETTINGS = '.claude/settings.json';
+const noPlugins: PluginsDto = { plugins: [], settingsPath: SETTINGS, settingsError: null };
+/** The default agent is one whose plugin config the API cannot read. */
+const noPreview: PluginsDto = { plugins: [], settingsPath: null, settingsError: null };
 const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   id: ID,
   projectId: PROJECT,
@@ -114,29 +117,71 @@ describe('toRunnerSetupScriptProps', () => {
   });
 
   describe('plugins panel', () => {
-    it('will_install and blocked as the repo settings give them', () => {
+    it('every plugin the repo settings enable is will_install', () => {
       const p = props({
         plugins: {
-          approvedStores: ['claude-plugins-official'],
           plugins: [
             { id: 'a@claude-plugins-official', name: 'a', store: 'claude-plugins-official', state: 'will_install' },
-            { id: 'b@acme', name: 'b', store: 'acme', state: 'blocked' },
+            { id: 'b@acme', name: 'b', store: 'acme', state: 'will_install' },
           ],
+          settingsPath: SETTINGS,
           settingsError: null,
         },
       });
       expect(p.plugins).toEqual({
         plugins: [
           { id: 'a@claude-plugins-official', state: 'will_install' },
-          { id: 'b@acme', state: 'blocked' },
+          { id: 'b@acme', state: 'will_install' },
         ],
+        settingsPath: SETTINGS,
       });
+      expect(p.pluginsFromTest).toBeUndefined();
     });
 
-    it('unreadable repo settings → an error line and no plugins', () => {
-      const p = props({ plugins: { ...noPlugins, settingsError: 'unreadable' } });
+    it('unreadable repo settings → an error line naming the previewed file, and no plugins', () => {
+      const p = props({
+        plugins: { ...noPlugins, settingsPath: '.vendor/settings.json', settingsError: 'unreadable' },
+      });
       expect(p.plugins.plugins).toEqual([]);
-      expect(p.plugins.error).toMatch(/\.claude\/settings\.json/);
+      expect(p.plugins.error).toBe('Could not read .vendor/settings.json from the repository.');
+    });
+
+    it('no preview and no test: says so, and lists nothing', () => {
+      const p = props({ plugins: noPreview });
+      expect(p.plugins).toEqual({
+        plugins: [],
+        emptyNote:
+          "Agent Desk cannot preview this agent's plugins. Test the setup to see what installs and what fails.",
+      });
+      expect(p.pluginsFromTest).toBe(true);
+    });
+
+    it('no preview: the last test says what installed and what failed, also after its workspace ended', () => {
+      const p = props({
+        plugins: noPreview,
+        latest: test({
+          status: 'passed',
+          plugins: { installed: ['a@s'], skipped: [], failed: ['b@s'] },
+          finishedAt: local(14, 24),
+          endedAt: local(14, 40),
+        }),
+      });
+      expect(p.plugins.plugins).toEqual([
+        { id: 'a@s', state: 'installed' },
+        { id: 'b@s', state: 'failed' },
+      ]);
+      expect(p.test).toBeUndefined();
+    });
+
+    it('no preview and a test without plugin results: says the last test had none', () => {
+      const p = props({ plugins: noPreview, latest: test({ status: 'passed', finishedAt: local(14, 24) }) });
+      expect(p.plugins).toEqual({ plugins: [], emptyNote: 'No plugin results from the last test.' });
+    });
+
+    it('the preview not loaded yet: nothing is assumed about the agent', () => {
+      const p = props({ plugins: null });
+      expect(p.plugins).toEqual({ plugins: [] });
+      expect(p.pluginsFromTest).toBeUndefined();
     });
   });
 
@@ -157,7 +202,7 @@ describe('toRunnerSetupScriptProps', () => {
       expect(p.lastTest).toEqual({
         result: 'passed',
         matchesSaved: true,
-        summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 blocked, setup passed.',
+        summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 skipped, setup passed.',
       });
       expect(p.test).toBeUndefined();
     });
@@ -310,10 +355,10 @@ describe('toRunnerSetupScriptProps', () => {
         expect(phases('running', begin.slice(0, 1))?.[1]).toEqual({ label: 'Plugins', state: 'active' });
       });
 
-      it('plugins end → counts of installed and blocked; setup begin → setup in progress with its running time', () => {
+      it('plugins end → counts of installed and skipped; setup begin → setup in progress with its running time', () => {
         expect(phases('running', begin)).toEqual([
           { label: 'Clone', state: 'done', detail: 'a91c3e2' },
-          { label: 'Plugins', state: 'done', detail: '1 installed, 1 blocked' },
+          { label: 'Plugins', state: 'done', detail: '1 installed, 1 skipped' },
           { label: 'Setup', state: 'active', detail: 'running for 54s' },
         ]);
       });
@@ -339,6 +384,53 @@ describe('toRunnerSetupScriptProps', () => {
           label: 'Setup',
           state: 'failed',
           detail: 'timed out after 10m 0s',
+        });
+      });
+
+      // With a setup script the runner installs plugins after setup, in the container without the Setup only secrets.
+      describe('setup before the plugins', () => {
+        const setupFirst = [
+          begin[0] as RunEventDto,
+          ev(local(14, 29, 6), { kind: 'setup_begin', text: 'agentdesk: setup begin' }),
+        ];
+        const passed = [
+          ...setupFirst,
+          ev(local(14, 29, 54), { kind: 'setup_passed', text: 'agentdesk: setup passed' }),
+        ];
+
+        it('setup runs while the plugins wait', () => {
+          expect(phases('running', setupFirst)?.slice(1)).toEqual([
+            { label: 'Setup', state: 'active', detail: 'running for 54s' },
+            { label: 'Plugins', state: 'pending' },
+          ]);
+        });
+
+        it('says the plugins install after setup, not that there are none, until the plugin step ends', () => {
+          const note = (events: RunEventDto[]) =>
+            props({ latest: test({ status: 'running', checkoutSha: null }), events }).test?.pluginsNote;
+          for (const events of [setupFirst, passed, [...passed, begin[1] as RunEventDto]]) {
+            expect(note(events)).toBe('Plugins install after setup.');
+          }
+          expect(note([...passed, begin[1] as RunEventDto, begin[4] as RunEventDto])).toBeUndefined();
+          // Before the first marker the order is not known yet.
+          expect(note([])).toBe('No plugin results yet.');
+          const failed = test({ status: 'failed', exitCode: 1, finishedAt: local(14, 30) });
+          expect(props({ latest: failed, events: setupFirst }).test?.pluginsNote).toBe('No plugin results.');
+        });
+
+        it('a setup result is not the test result until the plugins ended', () => {
+          const installing = [...passed, begin[1] as RunEventDto];
+          for (const events of [passed, installing]) {
+            const view = props({ latest: test({ status: 'running', checkoutSha: null }), events });
+            expect(view.test?.status).toBe('running');
+            expect(view.lastTest).toBeUndefined();
+            expect(view.test?.phases.slice(1)).toEqual([
+              { label: 'Setup', state: 'done', detail: 'exit 0 after 48s' },
+              { label: 'Plugins', state: 'active' },
+            ]);
+          }
+          const done = [...installing, begin[4] as RunEventDto];
+          expect(props({ latest: test({ status: 'running' }), events: done }).test?.status).toBe('passed');
         });
       });
 

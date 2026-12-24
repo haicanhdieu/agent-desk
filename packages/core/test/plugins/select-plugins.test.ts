@@ -18,16 +18,14 @@ const vendor = (id: string, over: Partial<AgentManifest>): AgentPackage =>
   defineAgentPackage({ manifest: manifestOf({ id, ...over }), create: base.create });
 
 describe('agentPluginStores reads the manifest', () => {
-  it('returns the settings file and the default stores each manifest declares', () => {
+  it('returns the settings file each manifest declares', () => {
     const stores = agentPluginStores([
       manifestOf({
         id: 'vendor-a',
-        agentPlugins: { settingsPath: '.vendor/settings.json', defaultStores: ['store-one', 'store-two'] },
+        agentPlugins: { settingsPath: '.vendor/settings.json' },
       }),
     ]);
-    expect(stores).toEqual([
-      { agentId: 'vendor-a', settingsPath: '.vendor/settings.json', defaultStores: ['store-one', 'store-two'] },
-    ]);
+    expect(stores).toEqual([{ agentId: 'vendor-a', settingsPath: '.vendor/settings.json' }]);
   });
 
   it('leaves out an agent whose manifest declares no CLI plugins', () => {
@@ -51,7 +49,7 @@ describe('the agent registry exposes the host-readable manifest fields', () => {
         skillFolder: '.a/skills',
         reservedEnvPrefixes: ['A_'],
         terminal: { themeRemap: '232' },
-        agentPlugins: { settingsPath: '.a/settings.json', defaultStores: ['s'] },
+        agentPlugins: { settingsPath: '.a/settings.json' },
       }),
       vendor('vendor-b', { skillFolder: '.b/skills', reservedEnvPrefixes: ['B_', 'A_'] }),
     ],
@@ -64,7 +62,7 @@ describe('the agent registry exposes the host-readable manifest fields', () => {
       skillFolder: '.a/skills',
       reservedEnvPrefixes: ['A_'],
       terminal: { themeRemap: '232' },
-      agentPlugins: { settingsPath: '.a/settings.json', defaultStores: ['s'] },
+      agentPlugins: { settingsPath: '.a/settings.json' },
     });
     expect(registry.info('vendor-b')?.terminal).toBeUndefined();
     expect(registry.info('missing')).toBeUndefined();

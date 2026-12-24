@@ -70,7 +70,8 @@ describe('desk setup route', () => {
     expect(editor()).toHaveValue(setupScript);
     expect(screen.getByText(/Version 1, saved by kim-hale/)).toBeInTheDocument();
     expect(await screen.findByText('superpowers')).toBeInTheDocument();
-    expect(screen.getByText('Blocked: store not approved')).toBeInTheDocument();
+    expect(screen.getAllByText('Will install')).toHaveLength(3);
+    expect(screen.queryByText(/approved/i)).toBeNull();
     const history = await screen.findByRole('list', { name: 'Setup script versions' });
     expect(within(history).getByText('Restore .NET tools before restore')).toBeInTheDocument();
     expect(screen.getByText('Not tested yet')).toBeInTheDocument();

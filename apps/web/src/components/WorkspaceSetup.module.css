@@ -43,7 +43,7 @@
 .pluginState.err {
   color: var(--fail);
 }
-.blocked {
+.skipped {
   color: var(--idle);
   display: inline-flex;
 }

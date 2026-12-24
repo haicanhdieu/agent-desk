@@ -234,6 +234,41 @@ describe('RunnerSetupScript', () => {
     expect(screen.queryByText('Shell')).not.toBeInTheDocument();
   });
 
+  it('a test with no plugin result yet does not say the repo enables none while the preview loads or failed', () => {
+    const test = {
+      status: 'running' as const,
+      phases: setupPhases.failed,
+      plugins: [],
+      lines: setupTestTerminal,
+      scriptLabel: 'Draft',
+      checkout: 'main a91c3e2',
+      started: '14:31',
+    };
+    const { rerender } = render(<RunnerSetupScript {...props} test={test} plugins={{ plugins: [], loading: true }} />);
+    expect(screen.getByText('Loading plugins')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+    rerender(<RunnerSetupScript {...props} test={test} plugins={{ plugins: [], error: 'Could not load.' }} />);
+    expect(screen.getByText('Could not load.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+  });
+
+  it('a test whose plugin step has not ended shows its note instead of saying the repo enables none', () => {
+    const test = {
+      status: 'running' as const,
+      phases: setupPhases.running,
+      plugins: [],
+      pluginsNote: 'Plugins install after setup.',
+      lines: setupTestTerminal,
+      scriptLabel: 'Draft',
+      checkout: 'main a91c3e2',
+      started: '14:31',
+    };
+    const preview = { plugins: [], settingsPath: '.claude/settings.json' };
+    render(<RunnerSetupScript {...props} test={test} plugins={preview} />);
+    expect(screen.getByText('Plugins install after setup.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+  });
+
   it('has loading and error states', () => {
     const { container, rerender } = render(<RunnerSetupScript {...props} loading />);
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -336,6 +371,33 @@ describe('RunnerSetupScript version history paging', () => {
 });
 
 describe('RunnerSetupScript on one runner', () => {
+  it('a panel fed by the last test says so, not that it is the same for every runner', () => {
+    render(<RunnerSetupScript {...props} pluginsFromTest />);
+    expect(screen.getByText('From the last test')).toBeInTheDocument();
+    expect(screen.queryByText('Same for every runner')).toBeNull();
+  });
+
+  it('a running test with no plugin results yet assumes no settings file', () => {
+    render(
+      <RunnerSetupScript
+        {...props}
+        plugins={{ plugins: [], emptyNote: 'x' }}
+        pluginsFromTest
+        test={{
+          status: 'running',
+          phases: setupPhases.running,
+          plugins: [],
+          lines: [],
+          scriptLabel: 'Draft, not saved',
+          checkout: 'a91c3e2',
+          started: '14:22',
+        }}
+      />,
+    );
+    expect(screen.getByText('No plugin results yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/settings\.json/)).toBeNull();
+  });
+
   it('BR-27: the Plugins panel says it is the same for every runner', () => {
     render(<RunnerSetupScript {...props} />);
     expect(screen.getByText('Same for every runner')).toBeInTheDocument();

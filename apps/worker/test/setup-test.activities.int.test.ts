@@ -336,6 +336,38 @@ describe('createSetupTestJob', () => {
     await acts.finalizeSetupTest(ref);
   });
 
+  it.each([
+    ['claude', 'claude'],
+    ['codex', 'codex'],
+    ['opencode', 'opencode'],
+    [null, undefined],
+  ])("the test pod runs the plugin step of the project's default agent (%s)", async (provider, agent) => {
+    await asOwner(async (c) => {
+      // A second agent that is not the default must not decide.
+      const add = (name: string, p: string, isDefault: boolean) =>
+        c.query(
+          `insert into agents (org_id, project_id, name, provider, model, max_turns, is_default)
+           values ($1, $2, $3, $4, '', 30, $5)`,
+          [ORG, projectId, name, p, isDefault],
+        );
+      await add('Other', 'codex', false);
+      if (provider !== null) await add('Main', provider, true);
+    });
+    try {
+      const ref = await seedTest();
+      const acts = createSetupTestActivities(deps());
+      await acts.createSetupTestJob(ref);
+      const env = await kube.podEnv(setupTestJobName(ref.setupTestId));
+      expect(env?.AGENT).toBe(agent);
+      // Only the kind: a setup test gets no model, address or credential of the agent.
+      expect(env).not.toHaveProperty('AGENT_MODEL');
+      expect(env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      await asOwner((c) => c.query('delete from agents where project_id = $1', [projectId]));
+    }
+  });
+
   it('mints the workspace token through the code connection of the project', async () => {
     mints.length = 0;
     const ref = await seedTest();

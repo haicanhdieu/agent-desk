@@ -1,7 +1,7 @@
 # 0114. Plugin availability
 
 - Status: Accepted
-- Last verified: 2026-12-16 against 780a025b
+- Last verified: 2026-12-16 against 780a025b; the repo plugin preview statements on 2026-12-24 against 1a7539a7
 - Replaces: none
 
 ## Scope
@@ -26,7 +26,7 @@ Which installed agent and connector plugins a platform, an organization and a pr
 - `GET /api/platform/plugins` and `PATCH /api/platform/plugins/:pluginId`: `platform-setting:read` and `platform-setting:update`, platform routes. `packages/contracts/src/route-access.ts`
 - `GET /api/orgs/:orgId/plugins` and `PATCH /api/orgs/:orgId/plugins/:pluginId`: `plugin-setting:read` and `plugin-setting:update`, org level (never from a project grant). The list holds only plugins the platform allows, and a PATCH of a plugin the platform disabled is 404 with nothing saved. `owner` and `admin` hold both permissions. `packages/contracts/src/access.ts`, `packages/db/migrations/0075_plugin_setting_permissions.sql`
 - `GET /api/orgs/:orgId/available-plugins` (`project:create`, org level) feeds the project wizard. `GET /api/projects/:projectId/available-plugins` (`project:read`, project level) feeds the project's pickers. Both return the effective plugins of the org. `packages/contracts/src/route-access.ts`
-- `GET /api/projects/:projectId/plugins` (`setup:read`) is unrelated: it lists the repo's Claude marketplace plugins that the runner will install, not plugin availability. `packages/contracts/src/routes.ts`
+- `GET /api/projects/:projectId/plugins` (`setup:read`, project level) is unrelated to plugin availability: it previews the repo's own agent plugins that the runner will install ([0107](0107-run-sandbox-and-secrets.md)). It reads only the settings file the project's default agent's manifest names (today Claude's `.claude/settings.json`) and answers it as `settingsPath`. For a default agent with none, or no default agent, `settingsPath` is null and the list is empty, with no fallback to another agent's file; the web panel then shows the results of the selected runner's last setup test. `apps/api/src/setup/plugins.service.ts`, `packages/contracts/src/schemas/setup.ts`, `apps/web/src/features/setup-script/map.ts`
 - Every change writes a typed `plugin.enabled` or `plugin.disabled` row (target type `plugin`, payload plugin id and kinds) to `platform_audit_log` or the org `audit_log`. `apps/api/src/plugins/plugins.service.ts`
 
 **Hard disable**
@@ -52,6 +52,7 @@ Operators need to take a plugin out of use for the whole deployment or for one o
 - A resume is exempt for a disabled agent plugin, but a paused or in-flight run on a connector disabled for the org fails at the host bind, like a removed plugin. `packages/core/src/providers/host.ts`
 - `PLUGINS_DEFAULT_ENABLED=false` makes every installed plugin opt-in at the platform level; org rows then only narrow it.
 - The org plugin list leaves out a plugin the platform disabled, so an org admin cannot see why it is missing.
+- The repo plugin preview checks ids only: it leaves out an id the runner would report as failed, and lists as `will_install` a plugin whose marketplace source the runner cannot use. `packages/core/src/plugins/select-plugins.ts`
 
 ## Related
 

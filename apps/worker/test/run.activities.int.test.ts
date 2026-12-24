@@ -978,7 +978,6 @@ describe('createRunSecretAndJob', () => {
     expect(env?.PROMPT).toContain('Arguments from the user: please fix');
     expect(env?.PROMPT).toContain('Use the skill "fix" on issue 7 in dev/demo.');
     expect(env).toMatchObject({ CHECKOUT_REF: 'main', MAX_TURNS: '25', CLAUDE_CODE_OAUTH_TOKEN: CRED });
-    expect(env?.PLUGIN_MARKETPLACES).toBe(JSON.stringify(config.RUN_PLUGIN_MARKETPLACES));
     expect(env?.SETUP_TIMEOUT_SECONDS).toBe(String(config.RUN_SETUP_TIMEOUT_SECONDS));
     // The workspace token is a mounted file, never an env var, and the repo URL carries no credential.
     expect(JSON.stringify(env)).not.toContain('fake-workspace-token');
@@ -2681,19 +2680,13 @@ describe('followPodLogs', () => {
       expect(run?.status).toBe('starting');
       expect(await statuses(runId)).toEqual([]);
       const lifecycle = events.filter((e) => e.type === 'lifecycle');
-      expect(lifecycle.map((e) => e.payload.kind)).toEqual([
-        'checkout',
-        'plugins_begin',
-        'plugins_end',
-        'setup_begin',
-        'setup_output',
-        'setup_failed',
-      ]);
-      const out = lifecycle[4]?.payload;
+      // Plugins install after setup, in the agent container: a run whose setup failed never reaches them.
+      expect(lifecycle.map((e) => e.payload.kind)).toEqual(['checkout', 'setup_begin', 'setup_output', 'setup_failed']);
+      const out = lifecycle[2]?.payload;
       expect(out?.text).toBe('npm ERR! token *** rejected\nsecond line');
       expect(out?.truncated).toBe(false);
       expect(JSON.stringify(events)).not.toContain(CRED);
-      expect(lifecycle[5]?.payload).toMatchObject({ kind: 'setup_failed', exitCode: 1 });
+      expect(lifecycle[3]?.payload).toMatchObject({ kind: 'setup_failed', exitCode: 1 });
       await acts.deleteJob(ctx);
     });
 

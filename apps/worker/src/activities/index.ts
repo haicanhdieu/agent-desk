@@ -82,6 +82,7 @@ export function createActivities(deps: ActivityDeps): Activities {
       ...(deps.timing ? { timing: deps.timing } : {}),
       ...(deps.grants ? { grants: deps.grants } : {}),
       ...(deps.grantReader ? { grantReader: deps.grantReader } : {}),
+      ...(deps.agents ? { agents: deps.agents } : {}),
     }),
     requestSetupTestSlot: (ref) =>
       requestSetupTestSlot(

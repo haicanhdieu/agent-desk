@@ -67,17 +67,17 @@ export type SetupTestDto = z.infer<typeof SetupTestDto>;
 export const CreateSetupTestRequest = z.object({ script: SetupScriptBody });
 export type CreateSetupTestRequest = z.infer<typeof CreateSetupTestRequest>;
 
-export const PluginState = z.enum(['will_install', 'blocked']);
+export const PluginState = z.enum(['will_install']);
 export type PluginState = z.infer<typeof PluginState>;
 
 /**
- * What the runner will do with the plugins the repo's `.claude/settings.json` enables. `id` is `plugin@store`.
- * `blocked` plugins come from a store that is not approved. `settingsError` is set when the file could not be read.
+ * What the runner will do with the plugins the repo enables for the project's default agent. `id` is `plugin@store`.
+ * `settingsPath` is the repo file previewed; null when the API cannot read that agent's plugin config, so only a setup
+ * test or a run shows its plugins. `settingsError` is set when the file could not be read.
  */
 export const PluginsDto = z.object({
-  /** Names of the approved plugin stores (never their sources). */
-  approvedStores: z.array(z.string()),
   plugins: z.array(z.object({ id: z.string(), name: z.string(), store: z.string(), state: PluginState })),
+  settingsPath: z.string().min(1).nullable(),
   settingsError: z.enum(['unreadable']).nullable(),
 });
 export type PluginsDto = z.infer<typeof PluginsDto>;

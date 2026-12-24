@@ -106,7 +106,7 @@ const gateCase = (name: string, method: string, value: string, baseUrl?: string)
   name,
   method,
   credential: { value },
-  config: { pluginMarketplaces: { acme: MARKETPLACE } },
+  config: {},
   run: { repoPath: null, ticketRef: null, boardPath: null, ...(baseUrl ? { baseUrl } : {}) },
   commands,
 });
@@ -139,7 +139,12 @@ export default defineBrokerGate({
       path: 'gate/board',
       credentialKey: null,
       username: 'gate',
-      files: { '.claude/settings.json': json({ enabledPlugins: { 'gate-plugin@acme': true } }) },
+      files: {
+        '.claude/settings.json': json({
+          extraKnownMarketplaces: { acme: { source: { source: 'git', url: MARKETPLACE } } },
+          enabledPlugins: { 'gate-plugin@acme': true },
+        }),
+      },
     },
     {
       host: 'github.com',

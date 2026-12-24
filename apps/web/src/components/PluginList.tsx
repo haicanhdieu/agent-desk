@@ -2,10 +2,10 @@ import { Icon, Skeleton, StatusIcon } from '@/ds';
 import styles from './WorkspaceSetup.module.css';
 
 /**
- * `will_install` / `blocked` describe the next run (derived from the repo settings and the approved stores);
- * `installed` / `skipped` / `failed` are what a run or test actually did.
+ * `will_install` describes the next run (derived from the repo settings);
+ * `installed` / `skipped` / `failed` are what a run or test actually did. Only older runs have `skipped`.
  */
-export type PluginState = 'will_install' | 'blocked' | 'installed' | 'skipped' | 'failed';
+export type PluginState = 'will_install' | 'installed' | 'skipped' | 'failed';
 
 export interface PluginListProps {
   /** Ids as the repo writes them: `<plugin>@<marketplace>`. */
@@ -13,20 +13,23 @@ export interface PluginListProps {
   loading?: boolean;
   /** The repo settings could not be read. */
   error?: string;
+  /** The repo file a preview read; the empty state names it. */
+  settingsPath?: string;
+  /** Replaces the empty state, for an agent whose plugins cannot be previewed. */
+  emptyNote?: string;
 }
 
 const copy: Record<PluginState, { text: string; tone?: 'warn' | 'err' }> = {
   will_install: { text: 'Will install' },
-  blocked: { text: 'Blocked: store not approved', tone: 'warn' },
   installed: { text: 'Installed' },
-  skipped: { text: 'Skipped: store not approved', tone: 'warn' },
+  skipped: { text: 'Skipped', tone: 'warn' },
   failed: { text: 'Install failed, the run continued without it', tone: 'err' },
 };
 
 function StateIcon({ state }: { state: PluginState }) {
-  if (state === 'blocked' || state === 'skipped') {
+  if (state === 'skipped') {
     return (
-      <span className={styles.blocked} role="img" aria-label="Blocked">
+      <span className={styles.skipped} role="img" aria-label="Skipped">
         <Icon name="ignored" size={13} />
       </span>
     );
@@ -40,8 +43,8 @@ function StateIcon({ state }: { state: PluginState }) {
   );
 }
 
-/** Plugins the repo enables in `.claude/settings.json`, with what happens to each. */
-export function PluginList({ plugins, loading, error }: PluginListProps) {
+/** The repo's plugins, with what happens to each. */
+export function PluginList({ plugins, loading, error, settingsPath, emptyNote }: PluginListProps) {
   if (loading) {
     return (
       <div role="status" aria-busy="true">
@@ -52,9 +55,17 @@ export function PluginList({ plugins, loading, error }: PluginListProps) {
   }
   if (error) return <p className={`${styles.listNote} ${styles.pluginState} ${styles.err}`}>{error}</p>;
   if (plugins.length === 0) {
+    if (emptyNote !== undefined) return <p className={styles.listNote}>{emptyNote}</p>;
     return (
       <p className={styles.listNote}>
-        The repo enables no plugins in <span className="mono">.claude/settings.json</span>.
+        The repo enables no plugins
+        {settingsPath !== undefined && (
+          <>
+            {' '}
+            in <span className="mono">{settingsPath}</span>
+          </>
+        )}
+        .
       </p>
     );
   }

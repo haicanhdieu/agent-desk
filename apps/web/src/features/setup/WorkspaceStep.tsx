@@ -49,17 +49,21 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       qc.setQueryData(scriptQueries.latest(org, projectId).queryKey, (t) => (t?.id === streamed.id ? streamed : t));
   }, [qc, org, projectId, streamed]);
 
-  const view = toRunnerSetupScriptProps(
-    {
-      script: saved,
-      runnerName: 'Default',
-      versions: [],
-      plugins: plugins.data ?? { approvedStores: [], plugins: [], settingsError: null },
-      latest: current,
-      events: stream.events,
-    },
-    now,
-  );
+  const data = {
+    script: saved,
+    runnerName: 'Default',
+    versions: [],
+    plugins: plugins.data ?? null,
+    latest: current,
+    events: stream.events,
+  };
+  const view = toRunnerSetupScriptProps(data, now);
+
+  // The card shows what the last test installed and what failed, also after its workspace is gone. A test that ended
+  // without a result may have stopped part way, so then the card shows the preview.
+  const hasResult = view.lastTest !== undefined && view.lastTest.result !== 'ended';
+  const shown = view.test ?? (hasResult ? toRunnerSetupScriptProps(data, now, { showEnded: true }).test : undefined);
+  const tested = shown?.plugins ?? [];
 
   const fail = (e: unknown) => setError(isStaleSetupScript(e) ? STALE_SETUP_SCRIPT : messageOf(e));
   const logHref = projectPaths(org, projectId).runner(undefined, 'script');
@@ -95,11 +99,13 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       {...(credentialDetail !== undefined && { credentialDetail })}
       {...(saved && { script: saved.body })}
       plugins={
-        plugins.isPending
-          ? { plugins: [], loading: true }
-          : plugins.isError
-            ? { plugins: [], error: 'Could not load the plugins. Reload to try again.' }
-            : view.plugins
+        tested.length > 0
+          ? { plugins: tested }
+          : plugins.isPending
+            ? { plugins: [], loading: true }
+            : plugins.isError
+              ? { plugins: [], error: 'Could not load the plugins. Reload to try again.' }
+              : view.plugins
       }
       test={toSetupStepTest(view)}
       saving={save.isPending}
