@@ -645,6 +645,14 @@ describe('toRunDetail', () => {
     ]);
   });
 
+  it('lifecycle: a plugin line stored by an older run, skipped for its store, still shows', () => {
+    const text = 'agentdesk: plugin skipped evil@unapproved (store not approved)';
+    const d = detail(running, [
+      ev(local(14, 5, 9), 'lifecycle', { line: 3, kind: 'plugin_skipped', text, pluginId: 'evil@unapproved' }),
+    ]);
+    expect(d.lifecycle).toEqual([{ at: '14:05:09', text }]);
+  });
+
   it('time: elapsed against timeoutSeconds, with the percent used', () => {
     expect(detail(running).time).toEqual({ elapsed: '7:40', limit: '30 min', percent: 26 });
   });
