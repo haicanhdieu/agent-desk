@@ -3,7 +3,7 @@ import { sseProjectPath } from '@agentdesk/contracts/client';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { resyncOrgAfterStreamError, urlOrgId } from '../auth/orgResync';
-import { projectsQueries } from '../projects/queries';
+import { projectsListKey, projectsQueries } from '../projects/queries';
 import { resourcesKeys } from '../resources/queries';
 import { applyRunStatus, isStreaming } from './applyEvents';
 import { runsKey, runsQueries } from './queries';
@@ -16,6 +16,7 @@ export const PROJECT_STREAM_HIDDEN_MS = 60_000;
 function catchUp(qc: QueryClient, org: string, projectId: string) {
   void qc.invalidateQueries({ queryKey: runsKey(org, projectId) });
   void qc.invalidateQueries({ queryKey: projectsQueries.detail(org, projectId).queryKey, exact: true });
+  void qc.invalidateQueries({ queryKey: projectsListKey(org) });
   void qc.invalidateQueries({ queryKey: resourcesKeys.org(org) });
 }
 

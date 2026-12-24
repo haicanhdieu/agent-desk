@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { can, type Access } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import {
@@ -241,8 +241,10 @@ export function useShellData(input: ShellInput): ShellData {
   });
   const platformOrgMissing = platformOrgQ.isError && isStatus(platformOrgQ.error, 404);
 
-  // The project switcher's list: fetched once the switcher is first opened for this org.
+  // The project switcher's list: fetched only while the switcher is open, so live events cost no list read otherwise.
+  // Closed, the cached list is kept and only marked stale, and the next opening reads it again.
   const [openedFor, setOpenedFor] = useState<string>();
+  const queryClient = useQueryClient();
   const listQ = useQuery({
     ...projectsQueries.all(tenantSlug ?? ''),
     enabled: tenantSlug !== undefined && detail !== undefined && openedFor === tenantSlug,
@@ -400,7 +402,12 @@ export function useShellData(input: ShellInput): ShellData {
             : listQ.isError
               ? { status: 'error' as const, onRetry: () => void listQ.refetch() }
               : { status: 'loading' as const }),
-          onOpen: () => setOpenedFor(tenantSlug),
+          // Other projects send this tab no events, so every opening reads the list again.
+          onOpen: () => {
+            setOpenedFor(tenantSlug);
+            void queryClient.invalidateQueries({ queryKey: projectsQueries.all(tenantSlug).queryKey, exact: true });
+          },
+          onClose: () => setOpenedFor(undefined),
           allProjectsHref: projectPaths(tenantSlug, projectId).projects,
           ...(access !== undefined &&
             can(access, 'project:create') && {
