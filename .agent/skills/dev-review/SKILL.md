@@ -22,6 +22,7 @@ preflight.sh
                      -> Reviewer (request 3) -> Receiver (fix 3)
                      -> Reviewer (request 4) -> Receiver (fix 4)
                      -> Reviewer (request 5) -> pass, or STOP for a human
+                     (leaves the loop at the first request that passes)
   -> 3. CI -> 4. Merge -> 5. QA hand-off
 Any phase: a question or concern -> Advisor
 ```
@@ -73,7 +74,7 @@ Roles, tiers, efforts and how to spawn: [prompts/README.md](prompts/README.md). 
 
 | What                                                                     | Cap                                         | When it is hit                                                              |
 | ------------------------------------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------------------- |
-| Review requests                                                          | **5** (CI or conflict fixes don't reset it) | Request 5 does not pass: **stop for a human**. No Advisor, no extra request |
+| Review requests (a cap, not a target: stop at the first that passes)     | **5** (CI or conflict fixes don't reset it) | Request 5 does not pass: **stop for a human**. No Advisor, no extra request |
 | Fix passes (Receiver)                                                    | **4**                                       | Follows from the row above                                                  |
 | CI fix attempts                                                          | **6**, then one last at effort `high`       | Advisor                                                                     |
 | Advisor calls                                                            | **8**                                       | Stop for a human                                                            |
