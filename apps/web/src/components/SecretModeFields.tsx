@@ -337,7 +337,7 @@ export function SecretModeFields({
               </Field>
             </div>
           )}
-          <p className={styles.sends}>
+          <p className={styles.sends} aria-live="polite" aria-atomic="true">
             <span className={styles.sendsLabel}>Your script sends</span>{' '}
             <code className="mono">{scriptSends(value, name)}</code>
           </p>

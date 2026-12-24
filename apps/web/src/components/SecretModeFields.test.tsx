@@ -219,6 +219,19 @@ describe('SecretModeFields modes', () => {
     render(<Harness initial={gatewayDraft(over)} />);
     expect(scriptLine()?.textContent).toBe(`Your script sends ${line}`);
   });
+
+  it('announces the whole script line to a screen reader when it changes', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={gatewayDraft()} />);
+    const line = scriptLine();
+    expect(line).toHaveAttribute('aria-live', 'polite');
+    expect(line).toHaveAttribute('aria-atomic', 'true');
+    await user.selectOptions(list(), 'Custom');
+    await user.type(screen.getByLabelText('Header name'), 'X-Abc-Auth');
+    // A change is only heard inside a region that was already there, so the element must stay.
+    expect(scriptLine()).toBe(line);
+    expect(line?.textContent).toBe('Your script sends X-Abc-Auth: $NAME');
+  });
 });
 
 describe('SecretModeFields sites', () => {
