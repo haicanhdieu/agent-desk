@@ -212,8 +212,11 @@ function hostOf(baseUrl: string | null): string {
 const valueRefused = (detail: string): UnprocessableProblemException =>
   new UnprocessableProblemException('The credential is not valid', [{ pointer: '/value', detail }]);
 
-/** A credentials file must be a JSON object of at most 64 KiB. Never echoes any part of the text. */
-function checkAuthJson(value: string): void {
+/**
+ * A credentials file must be a JSON object of at most 64 KiB; OpenCode's may also be a list, as its CLI exports logins.
+ * Never echoes any part of the text.
+ */
+function checkAuthJson(provider: string, value: string): void {
   if (Buffer.byteLength(value, 'utf8') > AUTH_JSON_MAX_BYTES) throw valueRefused('The file is larger than 64 KiB');
   let parsed: unknown;
   try {
@@ -221,7 +224,7 @@ function checkAuthJson(value: string): void {
   } catch {
     throw valueRefused('The file is not valid JSON');
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+  if (typeof parsed !== 'object' || parsed === null || (Array.isArray(parsed) && provider !== 'opencode'))
     throw valueRefused('The file must be a JSON object');
 }
 
@@ -584,7 +587,7 @@ export class AgentsService {
    *
    * What the kind's capability row allows is checked first, before anything is written: the type must be listed
    * (422 /type), an address only for a kind and type that take one (422 /baseUrl), a type in `baseUrl.requiredFor`
-   * needs one (sent or saved), and a pasted `auth_json` must be a JSON object of at most 64 KiB (422 /value). A type
+   * needs one (sent or saved), and a pasted `auth_json` must pass `checkAuthJson` (422 /value). A type
    * that takes no address stores a null one, so the switch from an own endpoint to a file clears it in the same save.
    *
    * An address change goes in this order (BR-16): (1) a short transaction sets the address and clears the credential
@@ -609,7 +612,7 @@ export class AgentsService {
         { pointer: '/baseUrl', detail: 'This credential type takes no address' },
       ]);
     }
-    if (body.type === 'auth_json') checkAuthJson(body.value);
+    if (body.type === 'auth_json') checkAuthJson(row.provider, body.value);
     // undefined keeps the saved address; a type that takes none stores null.
     const nextAddress: string | null | undefined = takesAddress ? body.baseUrl : null;
     if (required && (nextAddress === undefined ? row.baseUrl : nextAddress) === null) {

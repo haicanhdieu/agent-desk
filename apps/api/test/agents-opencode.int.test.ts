@@ -132,7 +132,8 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
   it('refuses the seven bad values with 422 on /value and stores nothing', async () => {
     const a = await newOpencode();
     const before = t.secrets.names().length;
-    const bad = ['[1,2]', '"text"', '12', 'null', '{not json', ' ', JSON.stringify({ pad: 'x'.repeat(65536) })];
+    const big = 'x'.repeat(65536);
+    const bad = ['"text"', '12', 'null', '{not json', ' ', JSON.stringify({ pad: big }), JSON.stringify([big])];
     for (const value of bad) {
       const res = await putCred(a.id, { type: 'auth_json', value });
       expect(res.statusCode, value.slice(0, 20)).toBe(422);
@@ -143,6 +144,34 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
     expect(empty.statusCode).toBe(400);
     expect(t.secrets.names()).toHaveLength(before);
     expect((await one(a.id)).credential.set).toBe(false);
+  });
+
+  it('stores a JSON list of logins, as the CLI exports it, with the exact text', async () => {
+    const a = await newOpencode();
+    const text = JSON.stringify([
+      { id: 'c1', integrationID: 'openai', active: true, value: { type: 'key', key: 'canary-list-88' } },
+    ]);
+    logged.length = 0;
+    const res = await putCred(a.id, { type: 'auth_json', value: text });
+    expect(res.statusCode).toBe(200);
+    expect(await t.secrets.get(credentialSecretName(orgId, a.id))).toEqual({ type: 'auth_json', value: text });
+    expect(res.body).not.toContain('canary-list-88');
+    expect(logged.join('')).not.toContain('canary-list-88');
+  });
+
+  it('a codex file that is a JSON list is 422 on /value, echoes none of it and stores nothing', async () => {
+    const a = await makeAgent(t, owner, projectId, { provider: 'codex', name: 'CX list', model: 'gpt-5' });
+    const before = t.secrets.names().length;
+    const res = await putCred(a.id, { type: 'auth_json', value: '[{"key":"canary-codex-99"}]' });
+    expect(res.statusCode).toBe(422);
+    expect(pointersOf(res)).toContain('/value');
+    expect(res.body).not.toContain('canary-codex-99');
+    expect(t.secrets.names()).toHaveLength(before);
+  });
+
+  it.each(['opencode', 'codex'] as const)('a %s file that is a JSON object is still stored', async (provider) => {
+    const a = await makeAgent(t, owner, projectId, { provider, name: `Object ${provider}`, model: 'gpt-5' });
+    expect((await putCred(a.id, { type: 'auth_json', value: '{"tokens":{}}' })).statusCode).toBe(200);
   });
 
   it('accepts exactly 65536 bytes and refuses 65537', async () => {
