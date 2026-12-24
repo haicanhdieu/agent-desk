@@ -327,7 +327,11 @@ function EntryForm({
         )}
         <div className={styles.fields}>
           {mode === 'add' ? (
-            <Field label="Name" error={errors.name}>
+            <Field
+              label="Name"
+              help={secret && draft.mode === 'gateway' ? 'Capital letters, digits and _ for Gateway.' : undefined}
+              error={errors.name}
+            >
               {({ id, describedBy, invalid }) => (
                 <TextInput
                   id={id}

@@ -604,6 +604,39 @@ describe('EnvEntryList secret modes on the contract types', () => {
     );
   });
 
+  it('states the Gateway name rule under Name only while Gateway is picked', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    const name = within(form).getByLabelText('Name');
+    expect(name).toHaveAccessibleDescription('');
+
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    expect(name).toHaveAccessibleDescription('Capital letters, digits and _ for Gateway.');
+
+    await user.click(within(form).getByRole('radio', { name: 'Setup only' }));
+    expect(name).toHaveAccessibleDescription('');
+  });
+
+  it('shows the contract message on Name for a Gateway name that breaks the rule, and saves nothing', async () => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    const name = within(form).getByLabelText('Name');
+    await user.type(name, 'abc_token');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+
+    expect(name).toHaveAccessibleDescription(
+      'Capital letters, digits and _ for Gateway. For Gateway, use capital letters, digits and _, starting with a letter.',
+    );
+    expect(name).toBeInvalid();
+    expect(name).toHaveFocus();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
   it('shows the contract message when a Gateway has no host', async () => {
     const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
