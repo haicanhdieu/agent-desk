@@ -129,11 +129,23 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
     expect(await one(a.id)).toMatchObject({ credential: { set: true, type: 'auth_json' }, baseUrl: null });
   });
 
-  it('refuses the seven bad values with 422 on /value and stores nothing', async () => {
+  it('refuses the bad values with 422 on /value and stores nothing', async () => {
     const a = await newOpencode();
     const before = t.secrets.names().length;
     const big = 'x'.repeat(65536);
-    const bad = ['"text"', '12', 'null', '{not json', ' ', JSON.stringify({ pad: big }), JSON.stringify([big])];
+    const bad = [
+      '[]',
+      '[1,2]',
+      '[{},"x"]',
+      '[[{}]]',
+      '"text"',
+      '12',
+      'null',
+      '{not json',
+      ' ',
+      JSON.stringify({ pad: big }),
+      JSON.stringify([big]),
+    ];
     for (const value of bad) {
       const res = await putCred(a.id, { type: 'auth_json', value });
       expect(res.statusCode, value.slice(0, 20)).toBe(422);

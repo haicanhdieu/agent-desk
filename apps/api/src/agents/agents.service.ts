@@ -213,10 +213,10 @@ const valueRefused = (detail: string): UnprocessableProblemException =>
   new UnprocessableProblemException('The credential is not valid', [{ pointer: '/value', detail }]);
 
 /**
- * A credentials file must be a JSON object of at most 64 KiB; OpenCode's may also be a list, as its CLI exports logins.
- * Never echoes any part of the text.
+ * A credentials file must be a JSON object of at most 64 KiB, or a non-empty list of objects when the agent's plugin
+ * declares `acceptsList` on the type. Never echoes any part of the text.
  */
-function checkAuthJson(provider: string, value: string): void {
+function checkAuthJson(acceptsList: boolean, value: string): void {
   if (Buffer.byteLength(value, 'utf8') > AUTH_JSON_MAX_BYTES) throw valueRefused('The file is larger than 64 KiB');
   let parsed: unknown;
   try {
@@ -224,8 +224,16 @@ function checkAuthJson(provider: string, value: string): void {
   } catch {
     throw valueRefused('The file is not valid JSON');
   }
-  if (typeof parsed !== 'object' || parsed === null || (Array.isArray(parsed) && provider !== 'opencode'))
-    throw valueRefused('The file must be a JSON object');
+  if (acceptsList && Array.isArray(parsed)) {
+    if (parsed.length === 0 || !parsed.every(isJsonObject)) throw valueRefused('The list must hold JSON objects only');
+    return;
+  }
+  if (!isJsonObject(parsed))
+    throw valueRefused(`The file must be a JSON object${acceptsList ? ' or a list of objects' : ''}`);
+}
+
+function isJsonObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 @Injectable()
@@ -600,7 +608,8 @@ export class AgentsService {
     const row = await withOrg(this.db, org.orgId, (tx) => agentById(tx, agentId));
     // Before any validation of the secret or any Secret store call.
     const cap = (await this.assertAvailable(org.orgId, row.provider)).manifest.capabilities;
-    if (!cap.credentialTypes.some((c) => c.type === body.type)) {
+    const type = cap.credentialTypes.find((c) => c.type === body.type);
+    if (!type) {
       throw new UnprocessableProblemException('This agent does not take this credential type', [
         { pointer: '/type', detail: 'This agent does not take this credential type' },
       ]);
@@ -612,7 +621,7 @@ export class AgentsService {
         { pointer: '/baseUrl', detail: 'This credential type takes no address' },
       ]);
     }
-    if (body.type === 'auth_json') checkAuthJson(row.provider, body.value);
+    if (body.type === 'auth_json') checkAuthJson(type.acceptsList === true, body.value);
     // undefined keeps the saved address; a type that takes none stores null.
     const nextAddress: string | null | undefined = takesAddress ? body.baseUrl : null;
     if (required && (nextAddress === undefined ? row.baseUrl : nextAddress) === null) {
