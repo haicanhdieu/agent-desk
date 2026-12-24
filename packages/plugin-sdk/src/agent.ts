@@ -47,6 +47,11 @@ export const AgentCapabilitiesSchema = z.object({
         brokerVerified: z.boolean().optional(),
         /** A pasted file may also be a non-empty JSON list of objects, not only one object. */
         acceptsList: z.boolean().optional(),
+        /**
+         * Behind the credential broker, a pasted file for which `podAccess` gives nothing is refused on save. The
+         * text says what a usable file needs and is shown with the refusal.
+         */
+        checkedOnSave: z.string().min(1).optional(),
       }),
     )
     .min(1),

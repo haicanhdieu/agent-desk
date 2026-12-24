@@ -287,11 +287,11 @@ describe('useSaveAgent add', () => {
         ...noValues,
         provider: 'opencode',
         name: 'OpenCode - File',
-        credential: { type: 'auth_json', value: '{"a":1}', baseUrl: 'https://llm.example.com/v1' },
+        credential: { type: 'auth_json', value: '[{"a":1}]', baseUrl: 'https://llm.example.com/v1' },
       });
     });
     await vi.waitFor(() => expect(bodiesSent).toHaveLength(2));
-    expect(bodiesSent[1]).toEqual({ type: 'auth_json', value: '{"a":1}' });
+    expect(bodiesSent[1]).toEqual({ type: 'auth_json', value: '[{"a":1}]' });
   });
 
   it('an endpoint and key are sent together', async () => {
