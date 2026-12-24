@@ -482,7 +482,7 @@ type PodAccess = NonNullable<ReturnType<typeof parsePodAccess>>;
  */
 function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess {
   const a = g.spec.attach;
-  const attach: PodAccess['routes'][number]['attach'] =
+  const attach: Extract<PodAccess['routes'][number], { attach: unknown }>['attach'] =
     a.kind === 'header'
       ? { kind: 'header', name: a.name, ...(a.scheme ? { prefix: `${a.scheme} ` } : {}) }
       : a.kind === 'basic'
