@@ -76,7 +76,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await expect(summary.getByRole('definition').filter({ hasText: '/code-build' })).toBeVisible();
 
   // The saved script was never tested: a warning, not a block.
-  await expect(page.getByText('The setup script has not passed a test yet')).toBeVisible();
+  await expect(page.getByText('The setup script of runner Default has not passed a test yet')).toBeVisible();
 
   // The token never shows again.
   await expect(page.getByText('sk-ant-oat01-e2e-not-a-real-token')).toHaveCount(0);

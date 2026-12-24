@@ -296,7 +296,8 @@ test.describe('BR-27: a project without limits uses the org Maximum', () => {
   }) => {
     // The project has no limits of its own: the API answers 0 guaranteed and the org's Maximum.
     await answerJson(page, [{ path: projectResources, body: resourcesOf([0, 8, 0], [0, 32, 0]) }]);
-    await open(page);
+    // The project's capacity (Guaranteed and Maximum) is on Limits; the runner's own size is on its General tab.
+    await openLimits(page);
 
     const cpuBar = page.getByRole('meter', { name: /^CPU:/ }).first();
     await expect(cpuBar).toHaveAccessibleName('CPU: 0 of 8 cores running now, 0 cores borrowed, 8 cores available');
@@ -317,7 +318,8 @@ test.describe('BR-27: a project without limits uses the org Maximum', () => {
       { path: projectResources, body: projectResourceFixtures.empty },
       ...queuedRunsOf([queuedRun(201, 'no_allocation_project', 1)]),
     ]);
-    await open(page);
+    // The project's capacity (Guaranteed and Maximum) is on Limits; the runner's own size is on its General tab.
+    await openLimits(page);
 
     await expect(page.getByText('0 of 0 CPU', { exact: true })).toBeVisible();
     await expect(page.getByText('No limits set yet', { exact: true })).toBeVisible();
