@@ -278,6 +278,16 @@ test.describe('BR-17: the picker offers only the plugins of the section type', (
   });
 });
 
+test.describe('#672: the board summary', () => {
+  test('#672: keeps the stored board name when the board list cannot be read', async ({ page }) => {
+    await answerJson(page, [
+      { path: `/connections/${items.jiraBoardOnly.id}/boards$`, status: 502, body: { title: 'Bad gateway' } },
+    ]);
+    await open(page, 'github-and-jira');
+    await expect(section(page, 'Board')).toContainText('Acme product board');
+  });
+});
+
 test.describe('BR-18: switching the board', () => {
   test('TC-18.1: another board of the same connection shows after Save board', async ({ page }) => {
     await open(page, 'same-connection');

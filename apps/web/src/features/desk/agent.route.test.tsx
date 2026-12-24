@@ -761,6 +761,20 @@ describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
       ),
     );
 
+  it('#672: the board summary keeps the stored board name when the board list fails', async () => {
+    const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
+    Object.assign(projectRow(), { boardPath: boardId, boardName: 'Delivery board' });
+    server.use(
+      http.get('*/api/projects/:projectId/connections/:connectionId/boards', () =>
+        HttpResponse.json({ title: 'Bad gateway' }, { status: 502 }),
+      ),
+    );
+    await openPage('Repository and board');
+    const board = screen.getByRole('heading', { level: 2, name: 'Board' }).closest('section');
+    await waitFor(() => expect(board).toHaveTextContent('Delivery board'));
+    expect(board).not.toHaveTextContent(boardId);
+  });
+
   it('BR-51: pick the plugin, pick the repository, save, and the summary shows it', async () => {
     const sent = captureWrites();
     const { user, panel } = await openPanel(seeded('code'));
