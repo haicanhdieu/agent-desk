@@ -342,13 +342,15 @@ test.describe('platform admin and the cast', () => {
       );
       const owner = lines('owner');
       const admin = lines('admin');
-      expect(owner, 'owner holds all 42 tenant permissions').toHaveLength(42);
+      expect(owner, 'owner holds all 44 tenant permissions').toHaveLength(44);
       expect(
         owner.every((l) => l.endsWith(':any') && !l.startsWith('platform-')),
         'owner: any, tenant permissions only',
       ).toBe(true);
       expect(owner, 'owner holds org:delete').toContain('org:delete:any');
-      expect(admin, 'admin holds all but org:delete').toEqual(owner.filter((l) => l !== 'org:delete:any'));
+      expect(admin, 'admin holds all but org:delete and secret-policy:update').toEqual(
+        owner.filter((l) => l !== 'org:delete:any' && l !== 'secret-policy:update:any'),
+      );
       for (const key of ['owner', 'admin', 'member', 'viewer']) {
         expect(
           lines(key).some((l) => l.startsWith('platform-')),
