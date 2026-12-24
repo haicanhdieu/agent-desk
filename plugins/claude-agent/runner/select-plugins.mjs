@@ -78,6 +78,18 @@ const printable = (id) =>
   id === '' || /[:/]/.test(id) ? 'invalid-id' : id.slice(0, 129).replace(/[^A-Za-z0-9._@-]/g, '?');
 
 /**
+ * The log and the plugins panel keep one result per id, so a repeated one gets `-2`, `-3`, and so on.
+ * @param {string} id
+ * @param {Set<string>} taken
+ */
+function uniqueId(id, taken) {
+  let unique = id;
+  for (let n = 2; taken.has(unique); n += 1) unique = `${id.slice(0, 129 - `-${n}`.length)}-${n}`;
+  taken.add(unique);
+  return unique;
+}
+
+/**
  * @param {string | null} settingsText
  * @returns {{ install: { plugin: string; store: string; source?: string }[]; failed: string[] }}
  */
@@ -109,6 +121,8 @@ export function selectPlugins(settingsText) {
   }
   result.install.sort((a, b) => compare(a.store, b.store) || compare(a.plugin, b.plugin));
   result.failed.sort(compare);
+  const taken = new Set();
+  result.failed = result.failed.map((id) => uniqueId(id, taken));
   return result;
 }
 

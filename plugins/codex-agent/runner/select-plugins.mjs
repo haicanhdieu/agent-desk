@@ -61,6 +61,18 @@ const printable = (id) =>
   id === '' || /[:/]/.test(id) ? 'invalid-id' : id.slice(0, 129).replace(/[^A-Za-z0-9._@-]/g, '?');
 
 /**
+ * The log and the plugins panel keep one result per id, so a repeated one gets `-2`, `-3`, and so on.
+ * @param {string} id
+ * @param {Set<string>} taken
+ */
+function uniqueId(id, taken) {
+  let unique = id;
+  for (let n = 2; taken.has(unique); n += 1) unique = `${id.slice(0, 129 - `-${n}`.length)}-${n}`;
+  taken.add(unique);
+  return unique;
+}
+
+/**
  * @param {unknown} config the project layer of the repo's Codex config
  * @returns {{ marketplaces: string[][]; install: string[]; failed: string[] }}
  */
@@ -79,6 +91,8 @@ export function planPlugins(config) {
     else plan.failed.push(printable(id));
   }
   plan.failed.sort(compare);
+  const taken = new Set();
+  plan.failed = plan.failed.map((id) => uniqueId(id, taken));
   return plan;
 }
 

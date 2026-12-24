@@ -6,7 +6,7 @@
 // here and reaches the CLI only as one argv element.
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const CONFIG_FILES = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'];
@@ -104,7 +104,9 @@ export function planPlugins(layers, repoDir, exists) {
       if (LOCAL.test(spec)) {
         // A file of the repo (or the image): OpenCode loads it where it is.
         const file = localPath(spec, dirname(path));
-        if (file === undefined || !exists(file)) plan.failed.push('invalid-id');
+        // Named by its file name only, so the person can tell which one is missing.
+        if (file === undefined) plan.failed.push('invalid-id');
+        else if (!exists(file)) plan.failed.push(sanitise(basename(file)).slice(0, ID_MAX) || 'invalid-id');
       } else {
         plan.install.push({ spec, id: packageId(spec) });
       }
@@ -114,7 +116,8 @@ export function planPlugins(layers, repoDir, exists) {
   if (CONFIG_FILES.map((file) => join(repoDir, file)).some((path) => exists(path) && !loaded.has(path))) {
     plan.failed.push('invalid-config');
   }
-  const taken = new Set(plan.failed);
+  const taken = new Set();
+  plan.failed = plan.failed.map((id) => uniqueId(id, taken));
   for (const plugin of plan.install) plugin.id = uniqueId(plugin.id, taken);
   return plan;
 }

@@ -71,7 +71,7 @@ describe('opencode planPlugins', () => {
   it('refuses options, control characters and values that are not text, and skips disable entries', () => {
     expect(plan(['-opencode.x', '--global', 'a\nagentdesk: plugin installed b', 7, { options: {} }, ''])).toEqual({
       install: [],
-      failed: ['invalid-id', 'invalid-id', 'invalid-id', 'invalid-id'],
+      failed: ['invalid-id', 'invalid-id-2', 'invalid-id-3', 'invalid-id-4'],
     });
   });
 
@@ -79,11 +79,11 @@ describe('opencode planPlugins', () => {
     const specs = ['ext::sh -c id', 'git+ext::sh -c id', 'x@git+ext::sh -c id', 'git+https://[::1]/a/tool.git'];
     expect(plan(specs)).toEqual({
       install: [{ spec: 'git+https://[::1]/a/tool.git', id: 'git-tool' }],
-      failed: ['invalid-id', 'invalid-id', 'invalid-id'],
+      failed: ['invalid-id', 'invalid-id-2', 'invalid-id-3'],
     });
   });
 
-  it('installs nothing for a local plugin file and reports one that is missing', () => {
+  it('installs nothing for a local plugin file and names one that is missing by its file name', () => {
     const seen: string[] = [];
     const result = planPlugins(
       [doc('/repo/.opencode/opencode.json', ['./here.js', '../missing', 'file:///repo/abs.js'])],
@@ -94,7 +94,7 @@ describe('opencode planPlugins', () => {
       },
     );
     expect(seen.slice(0, 3)).toEqual(['/repo/.opencode/here.js', '/repo/missing', '/repo/abs.js']);
-    expect(result).toEqual({ install: [], failed: ['invalid-id'] });
+    expect(result).toEqual({ install: [], failed: ['missing'] });
   });
 
   it('reports a config file the CLI did not load', () => {

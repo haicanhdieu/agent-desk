@@ -41,7 +41,7 @@ describe('codex planPlugins', () => {
       },
     });
     expect(plan.install).toEqual([]);
-    expect(plan.failed).toEqual(['-rf@acme', 'invalid-id', 'invalid-id', 'no-marketplace']);
+    expect(plan.failed).toEqual(['-rf@acme', 'invalid-id', 'invalid-id-2', 'no-marketplace']);
   });
 
   it('refuses a marketplace source, ref or sparse path that is an option or holds control characters', () => {
