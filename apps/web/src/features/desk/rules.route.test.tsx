@@ -62,7 +62,7 @@ async function confirmDelete(user: Awaited<ReturnType<typeof renderRoute>>['user
 const pane = (name: 'Edit spawner' | 'New spawner') => screen.getByRole('complementary', { name });
 
 describe('desk rules route', () => {
-  it('lists the project rules as sentences with stats, a missing-skill warning and real guard links', async () => {
+  it('lists the project rules as sentences with stats, a missing-skill warning and no guards section', async () => {
     await renderRoute(rulesPage);
     expect(await screen.findByRole('heading', { level: 1, name: 'Spawners' })).toBeInTheDocument();
     expect(screen.getAllByRole('switch', { name: /^Enable spawner / })).toHaveLength(projectRules().length);
@@ -76,8 +76,9 @@ describe('desk rules route', () => {
     expect(
       screen.getByText(/Skill docs-update is not in \.agent\/skills\/ or \.claude\/skills\/ on main/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Change' })).toHaveAttribute('href', `${base}/desk/agent?tab=limits`);
-    expect(screen.getByRole('link', { name: 'Runs, Ignored' })).toHaveAttribute('href', `${base}/runs?filter=ignored`);
+    expect(screen.queryByText('Guards on every rule')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Change' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Runs, Ignored' })).toBeNull();
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 
@@ -712,14 +713,13 @@ describe('desk rules route', () => {
     const enabledIn = (pages: [unknown, Page<RuleDto> | undefined][], id: string) =>
       pages.flatMap(([, page]) => page?.items.filter((r) => r.id === id).map((r) => r.enabled) ?? []);
 
-    it('24 rules: 20 rows and "Showing 1–20 of 24", the control between the last rule and the guards, pinned in the list; Page 2 shows 4 rows', async () => {
+    it('24 rules: 20 rows and "Showing 1–20 of 24", the control after the last rule, pinned in the list; Page 2 shows 4 rows', async () => {
       seedRules(24);
       const { user } = await renderRoute(rulesPage);
       await screen.findByRole('navigation', { name: 'Pagination' });
       expect(rows()).toHaveLength(20);
       expect(nav()).toHaveTextContent('Showing 1–20 of 24');
-      const guards = screen.getByText('Guards on every rule');
-      expect(nav().compareDocumentPosition(guards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.queryByText('Guards on every rule')).toBeNull();
       expect(rows().at(-1)!.compareDocumentPosition(nav()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.getByRole('region', { name: 'Spawners list' })).toContainElement(nav());
       await page2(user);

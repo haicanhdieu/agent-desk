@@ -25,7 +25,6 @@ import { projectBoardLists, projectRepoLists } from '@/mocks/dto/boards';
 import { providerFixtures } from '@/mocks/dto/providers';
 import type { DeskFrameData } from './DeskFrame';
 import {
-  agentSettings,
   connectionCopy,
   connections,
   deskFrame as plainDeskFrame,
@@ -387,7 +386,6 @@ const rulesAgentBoard = (
         rules={list}
         skills={skills.map((s) => s.name)}
         editingId="r6"
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
             title="Edit spawner"
@@ -521,7 +519,6 @@ export const DeskRulesAgentFitsViewport: Story = {
         frame={deskFrame}
         rules={pagedRules(20)}
         skills={skills.map((s) => s.name)}
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         pagination={pagination(1, 24)}
       />
     </RulesShell>
@@ -540,7 +537,6 @@ export const DeskRulesAgentPrompt: Story = {
         rules={rules}
         skills={skills.map((s) => s.name)}
         editingId="r6"
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         promptPreview={promptReady}
         modelField={modelField}
       />
@@ -557,7 +553,6 @@ export const DeskRulesAgentPromptNew: Story = {
         frame={deskFrame}
         rules={rules}
         skills={skills.map((s) => s.name)}
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
             title="New spawner"
@@ -595,7 +590,6 @@ export const DeskRulesAgentPromptError: Story = {
         rules={rules}
         skills={skills.map((s) => s.name)}
         editingId="r6"
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
             title="Edit spawner"
@@ -634,7 +628,6 @@ export const DeskRulesAgentNewRuleError: Story = {
         frame={deskFrame}
         rules={rules}
         skills={skills.map((s) => s.name)}
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
             title="New spawner"
@@ -698,7 +691,6 @@ const spawnersBoard = (
         frame={deskFrame}
         rules={spawners}
         skills={skills.map((s) => s.name)}
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         onRunNow={() => undefined}
         {...(pane && {
           form: <RulePane title="Edit spawner" onDelete={() => undefined} {...scheduleFormProps} {...pane} />,
@@ -847,7 +839,6 @@ export const DeskSpawnerRunNowToasts: Story = {
           rules={scheduledRules}
           tab="schedule"
           skills={skills.map((s) => s.name)}
-          maxRunsPerTicket={agentSettings.maxRunsPerTicket}
           onRunNow={() => undefined}
         />
       </RulesShell>
@@ -1613,7 +1604,7 @@ const pagination = (page: number, total: number): PaginationProps => ({
   onPageSizeChange: noop,
 });
 
-/** Page 2 of 2 of 24 spawners: the control sits between the list and the guards card. */
+/** Page 2 of 2 of 24 spawners: the control sits under the list. */
 export const DeskRulesAgentPaged: Story = {
   name: 'Spawners, page 2 of 2',
   render: () => (
@@ -1622,7 +1613,6 @@ export const DeskRulesAgentPaged: Story = {
         frame={deskFrame}
         rules={pagedRules(24).slice(20)}
         skills={skills.map((s) => s.name)}
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         pagination={pagination(2, 24)}
       />
     </RulesShell>
@@ -1634,13 +1624,7 @@ export const DeskRulesAgentEmpty: Story = {
   name: 'Spawners, empty',
   render: () => (
     <RulesShell>
-      <DeskRulesScreen
-        frame={deskFrame}
-        rules={[]}
-        skills={skills.map((s) => s.name)}
-        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
-        pagination={pagination(1, 0)}
-      />
+      <DeskRulesScreen frame={deskFrame} rules={[]} skills={skills.map((s) => s.name)} pagination={pagination(1, 0)} />
     </RulesShell>
   ),
 };
@@ -2326,7 +2310,6 @@ export const DeskRulesForbiddenSideMenu: Story = deskShellStory({
 const rulesShellProps = {
   rules: agentRules,
   skills: skills.map((s) => s.name),
-  maxRunsPerTicket: agentSettings.maxRunsPerTicket,
 };
 
 export const DeskRulesSideMenu: Story = deskShellStory({
@@ -2400,13 +2383,7 @@ export const DeskSpawnersPhone: Story = {
   decorators: deskPhoneArtboard('rules', 'Spawners'),
   globals: viewport(390, 844),
   render: () => (
-    <DeskRulesScreen
-      frame={deskFrame}
-      rules={spawners}
-      skills={skills.map((s) => s.name)}
-      maxRunsPerTicket={agentSettings.maxRunsPerTicket}
-      onRunNow={() => undefined}
-    />
+    <DeskRulesScreen frame={deskFrame} rules={spawners} skills={skills.map((s) => s.name)} onRunNow={() => undefined} />
   ),
 };
 
@@ -2421,7 +2398,6 @@ export const DeskSpawnerNewSchedulePhone: Story = {
       rules={scheduledRules}
       tab="schedule"
       skills={skills.map((s) => s.name)}
-      maxRunsPerTicket={agentSettings.maxRunsPerTicket}
       form={
         <RulePane
           title="New spawner"
@@ -2445,7 +2421,6 @@ export const DeskSpawnerDeleteConfirmPhone: Story = {
       rules={scheduledRules}
       tab="schedule"
       skills={skills.map((s) => s.name)}
-      maxRunsPerTicket={agentSettings.maxRunsPerTicket}
       confirmDelete={{
         name: 'Weekly wiki update',
         state: 'confirm',

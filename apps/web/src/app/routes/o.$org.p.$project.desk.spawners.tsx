@@ -124,7 +124,6 @@ function DeskSpawnersPage() {
   const editing =
     onPage ?? (search.spawner === undefined ? undefined : wholeSet?.items.find((r) => r.id === search.spawner));
   const creating = search.spawner === 'new';
-  const paths = projectPaths(org, projectId);
 
   const go = (p: number, replace = false) =>
     void navigate({ search: (prev) => ({ ...prev, page: pageToSearch(p) }), replace });
@@ -179,8 +178,6 @@ function DeskSpawnersPage() {
       pagination={pagination}
       skills={skillNames}
       editingId={editing?.id}
-      maxRunsPerTicket={project.maxRunsPerTicket}
-      guardLinks={{ change: `${paths.agent}?tab=limits`, ignored: `${paths.runs}?filter=ignored` }}
       confirmDelete={deleteDialog}
       {...(canRunNow && { onRunNow: (id: string) => runNow.mutate(id) })}
       {...(runNow.isPending && { runNowPendingId: runNow.variables })}
