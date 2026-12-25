@@ -42,7 +42,7 @@ export function RepositoryBoardPanel({
   return (
     <div className={styles.agentScroll} role="region" aria-label={copy.pageTitle} tabIndex={0}>
       {lead}
-      <div className={styles.agentPanelBody}>
+      <div className={`${styles.agentPanelBody} ${styles.agentPanelBodyUncapped}`}>
         {state === 'loading' && (
           <div role="status" aria-busy="true" aria-label="Loading the connection">
             <Skeleton variant="text" lines={6} width="70%" />

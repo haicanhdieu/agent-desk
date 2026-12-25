@@ -429,7 +429,9 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
           change({
             connectionId: id === '' ? null : id,
             path: null,
-            // A connection that cannot take Webhook picks Polling; the reason shows next to Webhook (BR-16).
+            // A connection that cannot take Webhook picks Polling; the reason shows next to Webhook (BR-16). Going
+            // back to the saved connection brings its saved mode back, so Save moves nothing that was not picked.
+            ...(back && saved && { mode: saved.mode, intervalSeconds: saved.intervalSeconds }),
             ...(!back && !webhook && { mode: 'polling' }),
           });
         },

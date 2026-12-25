@@ -272,19 +272,21 @@ function ListView({
   // project's Connections page) only for who may connect on this project (`connection:create`, project level).
   const board = useBoardNotice(org, projectId, page);
   const { providers } = board;
-  const notices =
-    board.status === undefined ? undefined : (
-      <ProjectNotices
-        {...(board.status.tone !== 'ok' && { status: { text: board.status.text, href: board.href } })}
-        needsReconnect={[]}
-        unavailable={[]}
-        missing={projectNoticesOf(dto, providers.data ?? []).missing}
-        {...(access !== undefined &&
-          can(access, 'connection:create', { projectId }) && {
-            connectionsHref: paths.connections,
-          })}
-      />
-    );
+  // A removed connection is the project's own fact: its notice does not wait for the providers (a failed read of them
+  // only drops the status line, and names the provider from its id).
+  const notices = (
+    <ProjectNotices
+      {...(board.status !== undefined &&
+        board.status.tone !== 'ok' && { status: { text: board.status.text, href: board.href } })}
+      needsReconnect={[]}
+      unavailable={[]}
+      missing={projectNoticesOf(dto, providers.data ?? []).missing}
+      {...(access !== undefined &&
+        can(access, 'connection:create', { projectId }) && {
+          connectionsHref: paths.connections,
+        })}
+    />
+  );
 
   return (
     <Runs

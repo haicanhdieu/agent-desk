@@ -1065,6 +1065,22 @@ describe('run detail, runs of the same ticket', () => {
     return { queries, stop: () => server.events.removeListener('request:start', listener) };
   }
 
+  it("BR-4: a repository issue's run with the same ref is no step of a board ticket's chain", async () => {
+    const open = dbRun(61);
+    const twin = (number: number, ticketSide: 'code' | 'board') => ({
+      ...open,
+      ticketSide,
+      id: ids.run(1, number),
+      number,
+    });
+    mockDb.state.runs = [...mockDb.state.runs, twin(200, 'board'), twin(201, 'code')];
+    await renderRoute(`${base}/runs/61`);
+    await screen.findByText('Chain on this ticket');
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.some((h) => h.endsWith('/runs/200'))).toBe(true);
+    expect(hrefs.some((h) => h.endsWith('/runs/201'))).toBe(false);
+  });
+
   it.each([21, 50])('a ticket with %i runs lists all of them with one pageSize=100 request', async (count) => {
     seedChain(count);
     const capture = captureListQueries();

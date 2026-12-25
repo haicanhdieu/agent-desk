@@ -790,6 +790,57 @@ describe('the Edit pane notes', () => {
   });
 });
 
+describe('one webhook for both sides of a shared connection', () => {
+  const none = { lastEventAt: null, lastEventAction: null };
+  const heard = { ...none, sharedLastEventAt: ago(60_000) };
+  const shared = () =>
+    facts({
+      project: sidesProject({ boardConnectionId: gh.id, boardProvider: 'github', triggerMode: 'webhook' }),
+      connection: { ...webhook(ago(60_000)), code: { ...sidesConnection().code!, webhook: heard } },
+    });
+
+  it('a delivery on either side ends the silence warning', () => {
+    const old = { ...project, createdAt: ago(10 * DAY) };
+    expect(toConnectionStatus({ ...webhook(null), webhook: heard }, old, now)).toMatchObject({
+      tone: 'ok',
+      text: 'Connected',
+    });
+  });
+
+  it('the page does not wait for a first comment on the side that has none of its own', () => {
+    expect(boardStatusOf(shared())).toMatchObject({ kind: 'working' });
+    const block = sideBlockOf(shared(), 'code', {
+      now,
+      canEdit: true,
+      canConnect: true,
+      canCheck: true,
+      connectionsHref: '/c',
+      onEdit: () => undefined,
+      onSetUpWebhook: () => undefined,
+      onUsePolling: () => undefined,
+      onCheckNow: () => undefined,
+    });
+    expect(block.trigger?.activity).toBeUndefined();
+  });
+
+  it('BR-17: per-repository webhooks of two repositories are not kept by the other side', () => {
+    const issued = providerFixtures.find((p) => p.webhookSetup?.issuedSecret !== undefined)?.id ?? '';
+    const two = (boardPath: string) =>
+      facts({
+        project: sidesProject({
+          codeProvider: issued,
+          boardProvider: issued,
+          boardConnectionId: gh.id,
+          boardPath,
+          triggerMode: 'webhook',
+        }),
+        connection: { ...webhook(null), code: sidesConnection().code },
+      });
+    expect(webhookLeftBy(two('acme/other'), 'code')).toBe('manual');
+    expect(webhookLeftBy(two('harbor-labs/invoicer-api'), 'code')).toBe('shared');
+  });
+});
+
 describe('webhookNoteOf (open point 2)', () => {
   const issued = providerFixtures.find((p) => p.webhookSetup?.issuedSecret !== undefined);
 

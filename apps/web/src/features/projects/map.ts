@@ -54,6 +54,14 @@ export function webhookSideNeedsWarning(ready: WebhookReadyDto): boolean {
   return !ready.ready;
 }
 
+/** When a side's webhook last delivered: on a shared hook a delivery on either side shows that it works. */
+function heardAt(hook: ProjectConnectionDto['webhook'] | undefined): string | null {
+  const own = hook?.lastEventAt ?? null;
+  const shared = hook?.sharedLastEventAt ?? null;
+  if (own === null || shared === null) return own ?? shared;
+  return Date.parse(own) >= Date.parse(shared) ? own : shared;
+}
+
 export function toConnectionStatus(
   full: ProjectConnectionDto,
   project: ConnectionProject,
@@ -100,7 +108,7 @@ export function toConnectionStatus(
     return { mode: 'webhook', tone: 'warn', text: `No webhook on ${providerName ?? 'the provider'}` };
   }
   // With no event yet, the project's age stands in for "time since the last event".
-  const since = dto.webhook?.lastEventAt ?? project.createdAt;
+  const since = heardAt(dto.webhook) ?? project.createdAt;
   if (now.getTime() - new Date(since).getTime() >= WEBHOOK_SILENT_MS) {
     return { mode: 'webhook', tone: 'warn', text: 'No webhooks for 2 days' };
   }
@@ -386,7 +394,7 @@ export function boardStatusOf(facts: BoardFacts): BoardStatus {
   const chosen = sides.filter((side) => sideOf(facts.project, side).chosen);
   const silent = chosen.find((side) => {
     const state = sideStateOf(facts.connection, side);
-    return state.mode === 'webhook' && !state.webhook?.lastEventAt;
+    return state.mode === 'webhook' && !heardAt(state.webhook);
   });
   if (silent) return { kind: 'waiting_comment', tone: 'ok', text: copy.waitingComment(NOUN[silent]) };
   const unchecked = chosen.find((side) => {
@@ -514,7 +522,8 @@ export function sideBlockOf(facts: BoardFacts, side: TriggerSide, input: SideBlo
     state.mode === 'webhook'
       ? lastEventAt
         ? `Last comment ${relativeTime(lastEventAt, input.now)}`
-        : state.webhookReady.ready
+        : // A shared hook that already delivered needs no test comment.
+          state.webhookReady.ready && !heardAt(state.webhook)
           ? copy.noCommentYet
           : undefined
       : polling?.lastCheckedAt
@@ -576,12 +585,16 @@ export function webhookLeftBy(facts: BoardFacts, side: TriggerSide): 'managed' |
   const own = sideOf(facts.project, side);
   if (!own.chosen) return undefined;
   const state = sideStateOf(facts.connection, side);
-  const managed = facts.providers.find((p) => p.id === own.provider)?.webhookSetup?.managed !== undefined;
+  const setup = facts.providers.find((p) => p.id === own.provider)?.webhookSetup;
+  const managed = setup?.managed !== undefined;
+  // One hook per repository (the provider makes it, or issues its secret): another repository's is another hook.
+  const perRepository = managed || setup?.issuedSecret !== undefined;
   if (!state.webhookReady.ready || (!managed && state.mode !== 'webhook')) return undefined;
   const other = sideOf(facts.project, OTHER[side]);
   if (
     other.chosen &&
     other.connectionId === own.connectionId &&
+    (!perRepository || other.path === own.path) &&
     sideStateOf(facts.connection, OTHER[side]).mode === 'webhook'
   )
     return 'shared';
