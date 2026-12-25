@@ -15,7 +15,7 @@ import {
   type ResumeNoteInput,
 } from '@agentdesk/core';
 import type { RunStatus } from '@agentdesk/contracts';
-import type { ResourceGateState, RunState } from '../../src/workflows/signals';
+import { cancel, type ResourceGateState, type RunState } from '../../src/workflows/signals';
 import {
   type CommentKind,
   type FinishDetails,
@@ -476,6 +476,41 @@ export async function waitFor(pred: () => boolean | Promise<boolean>, what: stri
 
 export async function waitPhase(h: WorkflowHandle, phase: RunState['phase']): Promise<void> {
   await waitFor(async () => (await state(h)).phase === phase, `phase ${phase}`);
+}
+
+/**
+ * Waits until the run has nothing under way but its log follower: no workflow task due and no other activity open.
+ * A mock records its call before the server hears that the activity ended, so `count` and `statuses` alone run ahead.
+ * Both are read from one history, so nothing can start between the two looks.
+ */
+async function settled(h: WorkflowHandle): Promise<void> {
+  await waitFor(async () => {
+    const open = new Map<string, string>();
+    let taskDue = false;
+    for (const e of (await h.fetchHistory()).events ?? []) {
+      if (e.workflowTaskScheduledEventAttributes) taskDue = true;
+      if (e.workflowTaskCompletedEventAttributes) taskDue = false;
+      const scheduled = e.activityTaskScheduledEventAttributes;
+      if (scheduled) open.set(String(e.eventId), scheduled.activityType?.name ?? '');
+      const ended =
+        e.activityTaskCompletedEventAttributes ??
+        e.activityTaskFailedEventAttributes ??
+        e.activityTaskTimedOutEventAttributes ??
+        e.activityTaskCanceledEventAttributes;
+      if (ended) open.delete(String(ended.scheduledEventId));
+    }
+    return !taskDue && [...open.values()].every((name) => name === 'followPodLogs');
+  }, 'the run to settle');
+}
+
+/**
+ * Cancels a run that has settled. The test server never recovers a run whose cancel meets an activity that is just
+ * ending: it refuses the workflow task ("ACTIVITY_UNKNOWN") and the test hangs until its timeout. A real server hands
+ * the workflow the end of the activity and goes on. A test about a cancel that meets a held activity signals itself.
+ */
+export async function cancelRun(h: WorkflowHandle): Promise<void> {
+  await settled(h);
+  await h.signal(cancel);
 }
 
 /** The gate holds no trace of the run (released, or never queued). */

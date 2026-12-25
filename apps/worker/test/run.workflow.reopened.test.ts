@@ -14,6 +14,7 @@ import {
   waitPhase,
   startHarness,
   stopHarness,
+  cancelRun,
 } from './helpers/run-workflow-harness';
 
 beforeAll(startHarness, 240_000);
@@ -91,7 +92,7 @@ describe('RunWorkflow reopened session', () => {
 
   it('Cancel is ignored in a reopened session', async () => {
     const { s, h } = await live();
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     await sleepReal(300);
     expect((await state(h)).phase).toBe('agent_done');
     expect(statuses(s)).not.toContain('cancelled');

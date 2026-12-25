@@ -23,10 +23,16 @@ const stub = (name: string, body: string): void => {
 const pnpmStub = (failing?: string): string =>
   `echo "$*" >> "${calls}"\n${failing ? `case "$*" in *${failing}*) exit 1;; esac\n` : ''}exit 0`;
 
+/**
+ * Returns once the script and everything it left in the background have ended. `runner-stack.sh up` starts the api and
+ * the worker and does not wait for them; their stubs still write into the temp folder while a test ends and removes it.
+ * They all inherit the fourth pipe, and spawnSync returns only when the last holder has closed it.
+ */
 const run = (script: string, args: string[], env: Record<string, string>) =>
   spawnSync('bash', [join(root, 'scripts', script), ...args], {
     cwd: root,
     encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     env: { PATH: `${bin}:/usr/bin:/bin`, HOME: join(dir, 'home'), ...env },
   });
 

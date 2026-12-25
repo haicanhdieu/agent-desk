@@ -4647,9 +4647,12 @@ describe('transcript lines', () => {
       },
       readSecret: async () => ({ x: 'y' }),
     });
-    const f = follow(ctx, deps({ kube: held, timing: { pollMs: 50, heartbeatMs: 20 } }));
-    await until(async () => f.beats.length >= 4);
-    // Only line 1 (session started) is stored for sure; the three entries are buffered (the timer waits 250 ms).
+    // The timer that stores buffered entries never fires here, however slow the machine is.
+    const timing = { pollMs: 50, heartbeatMs: 20, transcriptFlushMs: 600_000 };
+    const f = follow(ctx, deps({ kube: held, timing }));
+    // Beats start before line 1 is stored: count from the first one that has it.
+    await until(async () => f.beats.filter((b) => lastLineOf(b) >= 1).length >= 4);
+    // Only line 1 (session started) is stored; the three entries are buffered.
     const max = Math.max(...f.beats.map(lastLineOf));
     expect(max).toBe(1);
     // Nothing is stored yet, so the rows below can only come from the flush when the pass ends, not from the timer.

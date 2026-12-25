@@ -19,6 +19,7 @@ import {
   waitParked,
   startHarness,
   stopHarness,
+  cancelRun,
 } from './helpers/run-workflow-harness';
 
 beforeAll(startHarness, 240_000);
@@ -44,7 +45,7 @@ describe('RunWorkflow', () => {
       expect(s.endingDeadlines).toEqual([{ scrollbackSaved: false }]);
       expect(statuses(s)).toEqual(['starting', 'running']);
       captured['run-ending-deadline'] = h;
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -77,7 +78,7 @@ describe('RunWorkflow', () => {
       expect(s.logsCancelled).toBe(false);
       // park() deletes the Job once; the deadline did not.
       expect(count(s, 'deleteJob')).toBe(1);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -96,7 +97,7 @@ describe('RunWorkflow', () => {
       await h.signal(signals.agentState, 'needs_input');
       await waitPhase(h, 'parked');
       expect(count(s, 'parkRun:needs_input')).toBe(1);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       expect((await h.result()).status).not.toBe('failed');
     });
 
@@ -110,7 +111,7 @@ describe('RunWorkflow', () => {
       await waitPhase(h, 'parked');
       expect(count(s, 'recordEndingDeadline')).toBe(1);
       expect(count(s, 'parkRun:needs_input')).toBe(1);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -153,7 +154,7 @@ describe('RunWorkflow', () => {
       expect(took).toBeGreaterThanOrEqual(10600);
       expect(took).toBeLessThan(11800);
       expect(count(s, 'deleteJob')).toBeGreaterThanOrEqual(1);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
   });
@@ -170,7 +171,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'deleteJob')).toBe(6);
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(statuses(s)).not.toContain('failed');
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     }, 90_000);
   });
