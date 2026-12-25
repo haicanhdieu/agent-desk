@@ -374,8 +374,10 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
         // The etag holds the issues' position; one another host left there is no time and is dropped.
         const saved = z.iso.datetime({ offset: true }).safeParse(cursor.etag);
         // With none saved the issues are asked for the first time: `since` is the merge requests' position, which a quiet
-        // repository leaves weeks behind, and every old command read from there would start a run. The longest poll
-        // interval back still covers what arrived since the side began to poll.
+        // repository leaves weeks behind, and every old command read from there would start a run. So the first read
+        // goes at most the longest poll interval back. Known gap: if it first succeeds more than 30 minutes after the
+        // side starts polling, the board moves off the repository, or the upgrade, issue commands older than that
+        // window are never read; merge request commands are not affected (ADR-0106).
         const earliest = new Date(deps.now().getTime() - MAX_POLL_INTERVAL_MS).toISOString();
         const from = saved.success ? saved.data : later(earliest, cursor.since);
         const own = await pollIssueNotes(ctx, repoPath, from).catch((e: unknown) => {
