@@ -169,7 +169,11 @@ test.describe('BR-6: each section shows its own state', () => {
     await open(page, 'plugin-without-repositories');
 
     await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      section(page, 'Board').getByText(
+        'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+      ),
+    ).toBeVisible();
     await expect(plugin(section(page, 'Repository'))).toBeVisible();
     await expect(plugin(section(page, 'Board'))).toBeVisible();
   });
@@ -185,7 +189,11 @@ test.describe('BR-6: each section shows its own state', () => {
     await expect(repository).toContainText('harbor-labs/invoicer-api');
     await expect(repository.getByRole('button', { name: 'Change' })).toBeVisible();
     await expect(repository.getByRole('button', { name: 'Clear' })).toBeVisible();
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      section(page, 'Board').getByText(
+        'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+      ),
+    ).toBeVisible();
     await expect(repository.getByRole('radiogroup', { name: 'Repository trigger mode' })).toBeVisible();
     await expect(section(page, 'Board').getByRole('radiogroup', { name: /trigger mode/ })).toHaveCount(0);
   });
@@ -649,7 +657,11 @@ test.describe('BR-42: a repository with no board', () => {
   }) => {
     await open(page, 'repository-only');
 
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      section(page, 'Board').getByText(
+        'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+      ),
+    ).toBeVisible();
     await expect(section(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
 
     await page.goto(`${BASE}/runs`);
@@ -715,7 +727,11 @@ test.describe('BR-48: Clear empties one section only', () => {
     await expect(dialog.getByText('The connection stays on Connections.')).toBeVisible();
     await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
 
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      section(page, 'Board').getByText(
+        'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+      ),
+    ).toBeVisible();
     await expect(section(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
     await expect(triggerMode(page, 'Board')).toHaveCount(0);
   });
@@ -735,7 +751,9 @@ test.describe('BR-48: Clear empties one section only', () => {
     const dialog = await clear(page, 'Board');
     await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
     const sec = section(page, 'Board');
-    await expect(sec.getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      sec.getByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
+    ).toBeVisible();
 
     await plugin(sec).selectOption(items.jiraBoardOnly.id);
     await sec
@@ -869,7 +887,9 @@ test.describe('BR-52: picking and saving the board', () => {
     const dialog = await clear(page, 'Board');
     await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
     const sec = section(page, 'Board');
-    await expect(sec.getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      sec.getByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
+    ).toBeVisible();
 
     await plugin(sec).selectOption(items.githubBoth.id);
     await sec

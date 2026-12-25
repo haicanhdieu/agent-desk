@@ -75,10 +75,10 @@ export interface DeskAgentProps {
 const destinationMeta = (copy: string): ReactNode => <span className={`muted ${styles.helpLine13}`}>{copy}</span>;
 
 const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
-  github: destinationMeta('Where commands come from and where agents write.'),
+  github: destinationMeta('A command in a comment on either one can start a run.'),
   limits: destinationMeta('Applies to every agent in this project.'),
 };
-const CONNECTION_PANEL_META = destinationMeta('Where commands come from, and where agents write.');
+const CONNECTION_PANEL_META = destinationMeta('A command in a comment on either one can start a run.');
 
 /** The Limits destination with its own form state: leaving it drops unsaved edits (BR-58), saved values stay. */
 function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPanelProps, 'form'>) {

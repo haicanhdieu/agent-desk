@@ -795,7 +795,9 @@ describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
   it('BR-52: pick the plugin, pick the board, save, and the summary shows it', async () => {
     const sent = captureWrites();
     const { user, panel } = await openPanel(seeded('board'));
-    expect(within(panel).getByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
+    expect(
+      within(panel).getByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
+    ).toBeInTheDocument();
     await user.selectOptions(within(panel).getByLabelText('Connected plugin'), jira.id);
     await user.click(await within(panel).findByRole('radio', { name: 'Billing' }));
     await user.click(within(panel).getByRole('button', { name: 'Save board' }));
@@ -846,7 +848,9 @@ describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Clear the board?' });
     expect(within(dialog).getByText('The connection stays on Connections.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Clear' }));
-    expect(await within(panel).findByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
+    expect(
+      await within(panel).findByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
+    ).toBeInTheDocument();
     expect(within(panel).getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
     expect(sent[0]?.body).toEqual({ board: null });
   });

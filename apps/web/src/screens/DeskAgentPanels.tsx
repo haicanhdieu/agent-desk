@@ -189,16 +189,16 @@ const NOUN = { board: 'board', code: 'repository' } as const;
 const s = {
   code: {
     title: 'Repository',
-    description: 'Where agents write code.',
+    description: 'Stores the skills, code and tools agents use to run a job.',
     connectFirst: 'Connect a repository plugin first.',
     notSet: 'No repository set. Runs cannot start.',
     save: 'Save repository',
   },
   board: {
     title: 'Board',
-    description: 'Where commands come from.',
+    description: 'Where a person or an agent describes the job.',
     connectFirst: 'Connect a board plugin first.',
-    notSet: 'No board set. No tickets will be picked up.',
+    notSet: 'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
     save: 'Save board',
   },
   openConnections: 'Open Connections',
@@ -304,9 +304,9 @@ export interface ConnectionPanelProps {
   onRetry?(): void;
   /** Repository and board are on one connection: one Trigger mode row, in the Board section, covers both. */
   sameConnection?: boolean;
-  /** Where agents write code. */
+  /** Stores the skills, code and tools agents use to run a job. */
   repository: SectionView;
-  /** Where commands come from. */
+  /** Where a person or an agent describes the job. */
   board: SectionView;
   /** The Save button: the picked repository or board. */
   onSave(side: TriggerSide, target: SideTarget): void;

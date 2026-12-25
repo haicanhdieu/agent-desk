@@ -1001,7 +1001,11 @@ test.describe('BR-8: Disconnect names the sections and clears them', () => {
 
     await expect(rowOf(page, 'Jira')).toHaveCount(0);
     await goToRepoBoard(page);
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      section(page, 'Board').getByText(
+        'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+      ),
+    ).toBeVisible();
     await expect(section(page, 'Repository').getByText('harbor-labs/invoicer-api')).toBeVisible();
   });
 
@@ -1181,7 +1185,11 @@ test.describe('BR-21: Disconnect clears only what it serves', () => {
     await expect(repository).toContainText('GitHub');
     await expect(repository).toContainText('harbor-labs');
     await expect(repository).toContainText('harbor-labs/invoicer-api');
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      section(page, 'Board').getByText(
+        'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+      ),
+    ).toBeVisible();
   });
 
   test('TC-21.2: a connection that serves a section is not refused for being in use', async ({ page }) => {
@@ -1296,7 +1304,11 @@ test.describe('BR-48: Clear keeps the connection', () => {
     const confirm = page.getByRole('dialog', { name: 'Clear the board?' });
     await expect(confirm.getByText('The connection stays on Connections.')).toBeVisible();
     await confirm.getByRole('button', { name: 'Clear', exact: true }).click();
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await expect(
+      section(page, 'Board').getByText(
+        'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+      ),
+    ).toBeVisible();
 
     await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();

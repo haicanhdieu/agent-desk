@@ -92,7 +92,7 @@ test.describe('BR-55: the Project menu destinations', () => {
     // #365: the supporting copy is the page header's row, above the details, and the panel draws no heading of its own.
     const connectionTitle = page.getByRole('heading', { level: 1, name: 'Repository and board', exact: true });
     await expect(connectionTitle.locator('xpath=ancestor::header[1]')).toContainText(
-      'Where commands come from, and where agents write.',
+      'A command in a comment on either one can start a run.',
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Repository and board' })).toHaveCount(0);
     await expect(webhook(page)).toBeVisible();

@@ -594,7 +594,7 @@ describe('DeskAgent', () => {
   it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
     render(<DeskAgent {...base} tab="github" />);
     const header = screen.getByRole('heading', { level: 1, name: 'Repository and board' }).closest('header')!;
-    expect(header).toContainElement(screen.getByText('Where commands come from and where agents write.'));
+    expect(header).toContainElement(screen.getByText('A command in a comment on either one can start a run.'));
     expect(screen.queryByRole('heading', { level: 2, name: 'Repository and board' })).toBeNull();
     // The connection details still follow it, inside the destination's scroll area.
     const area = screen.getByRole('region', { name: 'Repository connection' });
@@ -816,7 +816,10 @@ describe('DeskAgent', () => {
       if (repository === 'set') expect(repo.getByRole('button', { name: 'Change' })).toBeInTheDocument();
       else expect(repo.getByText('No repository set. Runs cannot start.')).toBeInTheDocument();
       if (board === 'set') expect(brd.getByRole('button', { name: 'Change' })).toBeInTheDocument();
-      else expect(brd.getByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
+      else
+        expect(
+          brd.getByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
+        ).toBeInTheDocument();
     });
 
     it('BR-50: connect first says so with Open Connections and no picker', () => {

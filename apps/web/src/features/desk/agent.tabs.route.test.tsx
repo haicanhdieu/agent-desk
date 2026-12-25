@@ -146,8 +146,8 @@ describe('Repository and board destination', () => {
       'Repository and board',
     );
     const area = await screen.findByRole('region', { name: 'Repository and board' });
-    expect(within(area).getByText('Where agents write code.')).toBeInTheDocument();
-    expect(within(area).getByText('Where commands come from.')).toBeInTheDocument();
+    expect(within(area).getByText('Stores the skills, code and tools agents use to run a job.')).toBeInTheDocument();
+    expect(within(area).getByText('Where a person or an agent describes the job.')).toBeInTheDocument();
     expect(within(area).getAllByText('GitHub').length).toBeGreaterThan(0);
     expect(within(area).getAllByText('harbor-labs').length).toBeGreaterThan(0);
     expect(within(area).getByText('harbor-labs/invoicer-api')).toBeInTheDocument();
