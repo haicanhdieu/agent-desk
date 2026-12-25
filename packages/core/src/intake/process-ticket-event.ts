@@ -290,23 +290,26 @@ export async function processTicketEvent(
         (onlyOrgId === undefined || t.orgId === onlyOrgId) &&
         (onlyProjectId === undefined || t.projectId === onlyProjectId),
     );
-  let targets = known ? [known] : await resolveOn(event.side);
-  // A code host's plugin may report a comment of the repository on the board side (GitHub does). When the board is
-  // elsewhere nothing matches there: the same event belongs to the project's code side.
-  if (!known && targets.length === 0 && event.side === 'board' && event.ticketKind !== undefined) {
-    const onCode = await resolveOn('code');
+  let targets = (known ? [known] : await resolveOn(event.side)).map((target) => ({ target, event }));
+  // A code host's plugin may report a comment of the repository on the board side (GitHub does). A project whose board
+  // is elsewhere matches on its code side only, also while the repository is another project's board.
+  if (!known && event.side === 'board' && event.ticketKind !== undefined) {
+    const matched = new Set(targets.map((t) => t.target.projectId));
+    const onCode = (await resolveOn('code')).filter((t) => !matched.has(t.projectId));
     if (onCode.length > 0) {
-      event = { ...event, side: 'code' };
-      targets = onCode;
+      const repositoryEvent: IntakeTicketEvent = { ...event, side: 'code' };
+      // With no board match the whole delivery is the repository's.
+      if (targets.length === 0) event = repositoryEvent;
+      targets = [...targets, ...onCode.map((target) => ({ target, event: repositoryEvent }))];
     }
   }
   if (targets.length === 0) return recordUnknownProject(deps, event, channel);
 
   const results: IntakeResult[] = [];
   const failures: unknown[] = [];
-  for (const target of targets) {
+  for (const { target, event: seen } of targets) {
     try {
-      results.push(await processForProject(deps, await onItsSide(deps, event, target), channel, target));
+      results.push(await processForProject(deps, await onItsSide(deps, seen, target), channel, target));
     } catch (err) {
       failures.push(err);
       deps.log?.warn(

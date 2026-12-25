@@ -2640,6 +2640,19 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
     expect(h.getChangeRequest).not.toHaveBeenCalled();
   });
 
+  it('BR-3: two projects on one repository each get an issue command: one as its board, one as its repository', async () => {
+    const boarded = await seed();
+    const other = await seed({ like: boarded });
+    await withOrg(db, other.orgId, (tx) =>
+      tx.update(projects).set({ boardPath: 'acme/elsewhere' }).where(eq(projects.id, other.projectId)),
+    );
+    const h = harness();
+    // As a code host reports it, on the board side: it matches the first project's board only.
+    expect((await processTicketEvent(h.deps, eventFor(boarded), 'webhook')).outcome).toBe('run_created');
+    expect(await runsOf(boarded)).toMatchObject([{ ticketSide: 'board' }]);
+    expect(await runsOf(other)).toMatchObject([{ ticketSide: 'code', ticketKind: 'issue' }]);
+  });
+
   it('BR-3: an issue command by polling with the board elsewhere starts a run on the repository side', async () => {
     const s = await boardElsewhere();
     const h = harness();
