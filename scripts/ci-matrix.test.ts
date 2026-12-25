@@ -70,3 +70,11 @@ describe('plugin packages in CI', () => {
     expect(thresholds).toContain(`"${pkg}"`);
   });
 });
+
+describe('ci.yml runs', () => {
+  it('gives every push its own group, so a later merge never cancels the waiting run of a main commit', () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    expect(ci).toContain("  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\n");
+    expect(ci).toContain("  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n");
+  });
+});

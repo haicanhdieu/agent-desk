@@ -58,7 +58,7 @@ When `gate / ci-passed` succeeds for a push to `main`, the `publish-main` workfl
 - **These are unreleased builds.** They have no version number or changelog entry, and `main` can be unstable. To run a stable Agent Desk, use a release.
 - **A `sha-` tag never changes** once published, so you can pin it or go back to it. Use all four at the same commit and set `RUNNER_IMAGE` to that commit's runner image. Migrations are forward-only here too: going back to an older commit does not undo them. Moving from a `main` build to a release can be going back too, since `main` may hold migrations the release does not have. Try `main` builds against a throwaway database.
 - **Retention:** every `sha-` tag is kept for at least 90 days. There is no automatic cleanup today. Any later cleanup must not delete a version that also has a release tag.
-- **Not every commit has images.** A commit whose CI failed has none, and neither does one whose CI run was cancelled because merges came quickly.
+- **Not every commit has images.** A commit whose CI failed has none, and neither does one whose CI run was cancelled.
 
 ### Re-run a failed publish
 
@@ -74,7 +74,7 @@ GitHub allows a re-run for 30 days. A re-run uses the workflow file of the origi
 
 - **Order:** commits are always picked in main's order, whatever order you list the PRs in.
 - **Migrations:** a promotion that brings a database migration must also bring every earlier main commit with a migration that is not on `stable` yet. Drizzle's migrator only applies a migration newer than the last one applied, so a migration shipped after a later one would be skipped for good. The workflow refuses such a promotion and names the commits to add.
-- **Dependencies:** a PR that builds on an earlier PR's code can't go alone. The workflow stops on the conflict and names the earlier main commits not on `stable` that touched the same files. Add them, or wait.
+- **Dependencies:** a PR that builds on an earlier PR's code can't go alone. The workflow stops on the conflict and names the earlier main commits not on `stable` that touched the same files. Add them, or wait. A conflict only in an ADR's `Last verified` line doesn't stop it: the picked commit's line is taken.
 - **Already there:** a commit already on `stable` is skipped, and one whose change is already there (an identical fix) is dropped as empty.
 - **Release commits:** release-please's own `chore: release X.Y.Z` commits on main, if any, are never picked.
 - **Temporal guards:** remove a `patched()` guard only after the release from `stable` that added it has shipped.
@@ -93,7 +93,7 @@ When a feature you want depends on one that isn't ready, either revert the unrea
 ## Cut a release
 
 1. Merge work to `main` as usual, with Conventional Commit PR titles.
-2. Decide what ships. Under **Actions**, run **promote chosen PRs** with the PR numbers (`629, 631`) or `all`, or **promote up to a commit** with a main commit sha.
+2. Decide what ships. Under **Actions**, run **promote chosen PRs** with the PR numbers (`629, 631`) or `all`, or **promote up to a commit** with a main commit sha (the last commit of a merged PR's own branch also works: the run uses the commit that PR became on main).
 3. The run opens a PR `chore: promote ... to stable` that lists what went in and what stays on main. If the run fails, its log says which rule stopped it and which commits to add.
 4. Wait for `gate / ci-passed`, then merge it with **Rebase and merge**. Never squash a promotion PR: the changelog is built from each commit's own title.
 5. release-please opens or updates `chore: release X.Y.Z` on `stable`. Read the version and the changelog. Edit the changelog text in the PR if you want; don't change the version by hand (use `Release-As:` instead).
@@ -126,7 +126,7 @@ A fix release on an older line MUST NOT add a database migration (migration file
 | `publish-main / images` failed                          | [Re-run the failed publish](#re-run-a-failed-publish).                                                                     |
 | A promote run says a migration must come too            | Add the named PRs to the list, or promote up to the latest of them.                                                        |
 | A promote run says a PR conflicts on stable             | It builds on an earlier PR that isn't on `stable`. Add the PRs the log names, or wait for them.                            |
-| A promote run says a commit's gate is not `success`     | That commit's CI on main failed or is still running. Wait for it, or fix main first.                                       |
+| A promote run says a commit's gate is not `success`     | That commit's CI on main failed, was cancelled or still runs. Wait, or re-run its failed jobs; a pass publishes images.    |
 | `test / coverage` fails on a promotion PR's guard       | A promoted commit carried a coverage exception. Add a `## Coverage exceptions` section naming the original PR, then rerun. |
 | No release PR appears on `stable`                       | Only `feat`, `fix`, `perf` and breaking changes start one. Check that `RELEASE_APP_ID` is set.                             |
 | The release PR lists one entry for many changes         | The promotion PR was squash-merged. Use **Rebase and merge** for promotion PRs.                                            |
