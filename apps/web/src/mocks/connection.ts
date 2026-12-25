@@ -301,6 +301,8 @@ export const disconnectCopy = {
 /** Notices on a project's runs about its repository and board. */
 export const projectNoticeCopy = {
   askAdmin: 'Ask an admin of this project to fix it.',
+  openRepositoryAndBoard: 'Open Repository and board',
+  commandsMissed: 'Commands may not start runs until this is fixed.',
   no_repository: { title: 'No repository connected', body: 'No repository set. Runs cannot start.' },
   no_board: { title: 'No board connected', body: 'No board set. No tickets will be picked up.' },
   git_access: {
@@ -367,6 +369,7 @@ export const repositoryBoardCopy = {
       `Tickets aren't picked up. Reconnect ${provider}. Comments in the repository still work.`,
     unavailable: (provider: string) =>
       `Tickets aren't picked up. ${provider} is unavailable. Comments in the repository still work.`,
+    repositoryUnavailable: (provider: string) => `Runs can't start. ${provider} is unavailable.`,
     webhookNotSetUp: (side: 'board' | 'repository') => `Commands on the ${side} may not arrive.`,
     nobodyMatched: (provider: string) => `Nobody at ${provider} is matched yet.`,
     delayed: (side: 'board' | 'repository') => `Commands on the ${side} are delayed. Polling starts again by itself.`,
@@ -394,6 +397,10 @@ export const repositoryBoardCopy = {
     `Agent Desk cannot remove old webhooks at ${provider}. Delete the old webhook in ${provider}'s settings.`,
   keepWebhook: (provider: string, other: 'board' | 'repository') =>
     `Keep the webhook at ${provider}, because the ${other} still uses it.`,
+  managedWebhook: (provider: string) =>
+    `The webhook stays at ${provider}. Remove it with Configure webhook on Connections.`,
+  oneSecret: (provider: string) =>
+    `${provider} gives each webhook its own secret and a connection holds one, so only one side of this connection can use Webhook.`,
   saveFailed: 'Could not save. Your choice is kept; try again.',
   discard: { title: 'Discard changes?', body: 'What you picked is not saved.', keep: 'Keep editing', drop: 'Discard' },
   remove: {

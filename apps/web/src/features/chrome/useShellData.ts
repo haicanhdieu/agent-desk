@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { can, type Access } from '@agentdesk/contracts';
+import { useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { can, type Access, type ProjectDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import {
   agentDestinationTitle,
@@ -21,7 +21,16 @@ import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
 import { projectConnectionsQuery, providersQuery } from '../connections/queries';
-import { boardLineOf, repoSideStatus, toProjectMenuItems, worseSideStatus, type ProjectSides } from '../projects/map';
+import {
+  boardLineOf,
+  boardStatusOf,
+  repoSideStatus,
+  sideOf,
+  toProjectMenuItems,
+  worseSideStatus,
+  type ProjectSides,
+} from '../projects/map';
+import { userMappingsQuery } from '../connections/userMappings.queries';
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
 import { repoUrlOf } from '../runs/map';
@@ -147,6 +156,52 @@ function repoOf(
 }
 
 /**
+ * The reads the status of "Repository and board" needs besides the project and its connection: the project's
+ * connections (only to tell "nothing connected" apart, unless `listAlways`) and how many people each chosen
+ * connection maps. Each is sent only for a reader who may make it.
+ */
+export function useBoardReads(
+  org: string,
+  projectId: string,
+  {
+    project,
+    access,
+    listAlways = false,
+  }: { project: ProjectDto | undefined; access: Access | undefined; listAlways?: boolean },
+) {
+  const target = { projectId };
+  const sides = project ? ([sideOf(project, 'code'), sideOf(project, 'board')] as const) : undefined;
+  const connections = useQuery({
+    ...projectConnectionsQuery(org, projectId),
+    enabled:
+      sides !== undefined &&
+      access !== undefined &&
+      can(access, 'connection:read', target) &&
+      (listAlways || sides.every((side) => !side.chosen)),
+  });
+  const counted =
+    sides !== undefined && access !== undefined && can(access, 'connection-user-mapping:read', target)
+      ? [
+          ...new Set(
+            sides.flatMap((s) => (s.chosen && s.health === 'working' && s.connectionId ? [s.connectionId] : [])),
+          ),
+        ]
+      : [];
+  const reads = useQueries({
+    queries: counted.map((id) => ({
+      ...userMappingsQuery(org, projectId, id, { page: 1, pageSize: 1 }),
+      retry: false,
+    })),
+  });
+  const mappingCounts: Record<string, number> = {};
+  counted.forEach((id, i) => {
+    const total = reads[i]?.data?.total;
+    if (total !== undefined) mappingCounts[id] = total;
+  });
+  return { connections, mappingCounts };
+}
+
+/**
  * Everything the shell around a page needs: the top bar's switchers and crumbs, the side menu and the document title
  * scope. It uses `useQuery` only (never suspends, never throws) and sends a tenant query only when it is safe: the
  * org is a loaded, active-for-the-session, non-suspended membership and the latest URL names it.
@@ -213,6 +268,11 @@ export function useShellData(input: ShellInput): ShellData {
   const connectionsQ = useQuery({
     ...projectConnectionsQuery(tenantSlug ?? '', projectId ?? ''),
     enabled: connectionOn,
+  });
+  // The side menu mark says what the Repository and board page says, from the same reads.
+  const boardReads = useBoardReads(tenantSlug ?? '', projectId ?? '', {
+    project: projectOn && deskRightsOf(access, projectId ?? '').agent ? detailQ.data : undefined,
+    access,
   });
   // The providers name the board line; it waits for them so a provider never shows under its id first.
   const providersQ = useQuery({ ...providersQuery(tenantSlug ?? ''), enabled: projectOn || connectionOn });
@@ -353,9 +413,16 @@ export function useShellData(input: ShellInput): ShellData {
           setup: {
             codeHealth: detail.codeHealth,
             boardHealth: detail.boardHealth,
-            repoChosen: detail.repoPath !== null && detail.repoPath !== undefined,
-            // A removed board connection leaves no provider, but the board was chosen: Connections says what is wrong.
-            boardChosen: detail.boardProvider !== null || detail.boardConnectionMissing,
+            ...(connectionQ.data !== undefined &&
+              providersQ.data !== undefined && {
+                boardStatus: boardStatusOf({
+                  project: detail,
+                  connection: connectionQ.data,
+                  providers: providersQ.data,
+                  connections: boardReads.connections.data,
+                  mappingCounts: boardReads.mappingCounts,
+                }),
+              }),
             codeConnectionMissing: detail.codeConnectionMissing,
             boardConnectionMissing: detail.boardConnectionMissing,
             ...(runnerWarning !== undefined && { runnerWarning: runnerWarning.title }),

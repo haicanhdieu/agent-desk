@@ -1376,6 +1376,42 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
+// ---- "Repository and board": one block and one Edit pane per side ----
+
+export type BoardSide = 'Repository' | 'Board';
+
+/** The content of "Repository and board" (the side menu repeats the status text, so status assertions start here). */
+export const repositoryBoard = (page: Page) => page.getByRole('region', { name: 'Repository and board', exact: true });
+export const sideBlock = (page: Page, side: BoardSide) =>
+  page.getByRole('region', { name: `${side} settings`, exact: true });
+export const sidePane = (page: Page, side: BoardSide) =>
+  page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}`, exact: true });
+/** A trigger mode choice in a side's open pane. */
+export const paneMode = (page: Page, side: BoardSide, mode: 'Webhook' | 'Polling') =>
+  sidePane(page, side).getByRole('radio', { name: mode, exact: true });
+export const paneInterval = (page: Page, side: BoardSide) =>
+  sidePane(page, side).getByRole('combobox', { name: 'Check every', exact: true });
+export const isProjectPatch = (r: { url(): string; request(): { method(): string } }) =>
+  r.request().method() === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname);
+
+/** Opens the Edit pane of a side that has a choice. */
+export async function openSidePane(page: Page, side: BoardSide): Promise<Locator> {
+  await sideBlock(page, side)
+    .getByRole('button', { name: `Edit ${side.toLowerCase()}`, exact: true })
+    .click();
+  await expect(sidePane(page, side)).toBeVisible();
+  return sidePane(page, side);
+}
+
+/** Presses the pane's one Save and returns the answer to its PATCH. */
+export async function saveSidePane(page: Page, side: BoardSide) {
+  const answered = page.waitForResponse(isProjectPatch);
+  await sidePane(page, side)
+    .getByRole('button', { name: `Save ${side.toLowerCase()}`, exact: true })
+    .click();
+  return answered;
+}
+
 /** The Edit agent pane of one agent, opened by its address (`?agent=<id>`) once the model picker has its whole list. */
 export async function openAgentPane(page: Page, handle: string, projectId: string, agentId: string) {
   await page.goto(`${connectionsUrl(handle, projectId)}?edit=${agentId}`);

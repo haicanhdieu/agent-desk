@@ -489,8 +489,6 @@ describe('projectMenuModel', () => {
     const healthy = {
       codeHealth: 'working',
       boardHealth: 'working',
-      repoChosen: true,
-      boardChosen: true,
     } as const;
     const markersOf = (m: MenuModel) =>
       Object.fromEntries(itemsOf(m).flatMap((i) => (i.marker === undefined ? [] : [[i.label, i.marker]])));
@@ -511,13 +509,23 @@ describe('projectMenuModel', () => {
     });
 
     it.each([
-      [{ repoChosen: false }, 'Repository not chosen'],
-      [{ boardChosen: false }, 'Board not chosen'],
-      [{ repoChosen: false, boardChosen: false }, 'Repository and board not chosen'],
-    ])('marks Repository and board when %o', (missing, label) => {
-      expect(markersOf(owner({ ...healthy, ...missing }))).toEqual({
-        'Repository and board': { tone: 'warn', text: 'Not chosen', label },
+      ['not_set_up', 'Not chosen'],
+      ['no_repository', 'Not chosen'],
+      ['reconnect', 'Needs reconnect'],
+      ['unavailable', 'Unavailable'],
+      ['webhook_not_set_up', 'Webhook'],
+      ['nobody_matched', 'Match people'],
+      ['paused', 'Delayed'],
+      ['check_failed', 'Delayed'],
+    ] as const)('marks Repository and board with the status of the page: %s', (kind, text) => {
+      const boardStatus = { kind, tone: 'warn', text: 'The status line' };
+      expect(markersOf(owner({ ...healthy, boardStatus }))).toEqual({
+        'Repository and board': { tone: 'warn', text, label: 'The status line' },
       });
+    });
+
+    it.each(['working', 'waiting_comment', 'first_check'] as const)('marks nothing for %s', (kind) => {
+      expect(markersOf(owner({ ...healthy, boardStatus: { kind, tone: 'ok', text: 'Ready.' } }))).toEqual({});
     });
 
     it.each([
@@ -539,7 +547,12 @@ describe('projectMenuModel', () => {
 
     it('shows a marker only on an item the person may open', () => {
       // Runners and its marker share the setup right: a role without it has neither.
-      const all = { ...healthy, codeHealth: 'needs_reconnect', repoChosen: false, runnerWarning: 'warn' };
+      const all = {
+        ...healthy,
+        codeHealth: 'needs_reconnect',
+        boardStatus: { kind: 'no_repository', tone: 'err', text: 'x' },
+        runnerWarning: 'warn',
+      };
       for (const role of Object.keys(tenantAccessFixtures) as (keyof typeof tenantAccessFixtures)[]) {
         const m = menu(tenantAccessFixtures[role], P1, { repo, setup: all });
         const shown = itemsOf(m).map((i) => i.label);
@@ -551,8 +564,7 @@ describe('projectMenuModel', () => {
       const broken = {
         codeHealth: 'needs_reconnect',
         boardHealth: 'unavailable',
-        repoChosen: false,
-        boardChosen: false,
+        boardStatus: { kind: 'no_repository', tone: 'err', text: 'x' },
       };
       const m = menu(tenantAccessFixtures[role], P1, { repo, setup: { ...broken, runnerWarning: 'warn' } });
       expect(markersOf(m)).toEqual({});

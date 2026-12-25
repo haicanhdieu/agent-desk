@@ -26,6 +26,11 @@ import {
   mapProviderUser,
   newProviderUser,
   ok,
+  openSidePane,
+  paneInterval,
+  paneMode,
+  saveSidePane,
+  sideBlock,
   openAgent,
   podLogLines,
   postFakeComment,
@@ -38,6 +43,7 @@ import {
   seedProjectLimits,
   setRunnerSize,
   waitForSideRegistration,
+  type BoardSide,
 } from './helpers';
 import { REPO_P1 } from './rbac-cast';
 
@@ -420,7 +426,6 @@ async function makeRunnable(page: Page, orgId: string, projectId: string): Promi
 // ---- Trigger mode per side: a project whose repository and board are on different connections ----
 
 type Mode = 'webhook' | 'polling';
-type Side = 'Repository' | 'Board';
 
 interface Mixed {
   id: string;
@@ -493,19 +498,15 @@ async function openDesk(p: Mixed): Promise<Page> {
   return world.owner.page;
 }
 
-/** The Repository or Board section of Repository and board (the last match is the inner one, not the tab's own box). */
-const sectionOf = (page: Page, side: Side): Locator =>
-  page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: side, level: 2, exact: true }) })
-    .last();
-const modeGroup = (section: Locator, side: Side): Locator =>
-  section.getByRole('radiogroup', { name: `${side} trigger mode`, exact: true });
-const intervalGroup = (section: Locator): Locator =>
-  section.getByRole('radiogroup', { name: 'Check every', exact: true });
-const checkNow = (page: Page): Locator => page.getByRole('button', { name: 'Check now', exact: true });
-const isProjectPatch = (r: { url(): string; request(): { method(): string } }): boolean =>
-  r.request().method() === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname);
+const checkNow = (page: Page, side: BoardSide): Locator =>
+  sideBlock(page, side).getByRole('button', { name: 'Check now', exact: true });
+
+/** Sets how often a side polls in its Edit pane, saves, and waits for the answer. */
+async function saveInterval(page: Page, side: BoardSide, interval: string): Promise<number> {
+  await openSidePane(page, side);
+  await paneInterval(page, side).selectOption(interval);
+  return (await saveSidePane(page, side)).status();
+}
 
 async function runsOf(projectId: string): Promise<string[]> {
   const body = z
@@ -528,14 +529,16 @@ async function auditIds(projectId: string): Promise<AuditEntryDto[]> {
 }
 
 test.describe('BR-2: a row per side for a mixed project', () => {
-  test('TC-2.1: a project on two connections shows a Trigger mode row and a Check every in Repository and in Board', async () => {
+  test('TC-2.1: a project on two connections offers a Trigger mode and a Check every for Repository and for Board', async () => {
     const p = await mixedProject({ board: 'polling', code: 'polling' });
     const page = await openDesk(p);
 
     for (const side of ['Repository', 'Board'] as const) {
-      const section = sectionOf(page, side);
-      await expect(modeGroup(section, side)).toBeVisible();
-      await expect(intervalGroup(section)).toHaveCount(1);
+      const pane = await openSidePane(page, side);
+      await expect(paneMode(page, side, 'Polling')).toBeVisible();
+      await expect(paneInterval(page, side)).toHaveCount(1);
+      await pane.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(pane).toHaveCount(0);
     }
   });
 
@@ -543,15 +546,11 @@ test.describe('BR-2: a row per side for a mixed project', () => {
     const p = await mixedProject({ board: 'polling', code: 'polling' });
     const page = await openDesk(p);
 
-    const answered = page.waitForResponse(isProjectPatch);
-    await intervalGroup(sectionOf(page, 'Repository')).getByRole('radio', { name: '30 min', exact: true }).click();
-    expect((await answered).status(), 'the interval save is accepted').toBe(200);
+    expect(await saveInterval(page, 'Repository', '30 min'), 'the interval save is accepted').toBe(200);
 
     await page.reload();
-    const radio = (side: Side, name: string): Locator =>
-      intervalGroup(sectionOf(page, side)).getByRole('radio', { name, exact: true });
-    await expect(radio('Repository', '30 min')).toHaveAttribute('aria-checked', 'true');
-    await expect(radio('Board', '10 min')).toHaveAttribute('aria-checked', 'true');
+    await expect(sideBlock(page, 'Repository').getByText('Polling every 30 min', { exact: true })).toBeVisible();
+    await expect(sideBlock(page, 'Board').getByText('Polling every 10 min', { exact: true })).toBeVisible();
   });
 });
 
@@ -562,8 +561,8 @@ test.describe('BR-10: the warning of a saved Webhook side without a hook, per si
     const page = await openDesk(p);
     const boardName = await providerNameOf(page, 'fake-board');
 
-    await expect(sectionOf(page, 'Board').getByText(`${boardName}: hook is not working`)).toBeVisible();
-    await expect(sectionOf(page, 'Repository').getByText(/hook is not working/)).toHaveCount(0);
+    await expect(sideBlock(page, 'Board')).toContainText(`Webhook is not set up for ${boardName} yet.`);
+    await expect(sideBlock(page, 'Repository')).not.toContainText('Webhook is not set up');
   });
 });
 
@@ -587,11 +586,12 @@ test.describe('BR-17: a Webhook side is never polled', () => {
     expect(posted.outcome, 'the comment is stored for a poll').toBe('queued_for_poll');
     const page = await openDesk(p);
 
-    await checkNow(page).click();
-    await expect(sectionOf(page, 'Repository').getByText('Last checked', { exact: true })).toBeVisible({
+    await expect(checkNow(page, 'Board')).toHaveCount(0);
+    await checkNow(page, 'Repository').click();
+    await expect(sideBlock(page, 'Repository').getByText(/Last checked /)).toBeVisible({
       timeout: 60_000,
     });
-    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toHaveCount(0);
+    await expect(sideBlock(page, 'Board').getByText(/Last checked /)).toHaveCount(0);
     expect(await runsOf(p.id), 'the poll did not read the Webhook side').toEqual([]);
   });
 });
@@ -603,16 +603,16 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     const page = await openDesk(p);
     const boardName = await providerNameOf(page, 'fake-board');
 
-    await checkNow(page).click();
-    const repository = sectionOf(page, 'Repository');
-    await expect(repository.getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await checkNow(page, 'Repository').click();
+    const repository = sideBlock(page, 'Repository');
+    await expect(repository.getByText(/Last checked /)).toBeVisible({ timeout: 60_000 });
     // The poll found nothing to act on: no comment was posted, so it started no run.
     expect(await runsOf(p.id), 'no new comments, so no run').toEqual([]);
-    await expect(repository.getByText(/hook is not working|Needs reconnect|Polling failed/)).toHaveCount(0);
-    await expect(sectionOf(page, 'Board').getByText(`${boardName}: hook is not working`)).toBeVisible();
+    await expect(repository.getByText(/Webhook is not set up|Needs reconnect|The last check failed/)).toHaveCount(0);
+    await expect(sideBlock(page, 'Board')).toContainText(`Webhook is not set up for ${boardName} yet.`);
   });
 
-  test('TC-19.2: a revoked repository connection shows in the Repository section and the Board shows Last event', async () => {
+  test('TC-19.2: a revoked repository connection shows in the Repository section and the Board shows its Webhook activity', async () => {
     const p = await mixedProject({ board: 'webhook', code: 'polling' });
     await revokeConnection(world.owner.page, p.codeExternalId);
     // The Polling side learns of the revoke when it next polls: Check now is that poll (its answer is not the case here).
@@ -620,11 +620,11 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     await waitForNeedsReconnect(p.id, p.code.id);
     const page = await openDesk(p);
 
-    await expect(sectionOf(page, 'Repository')).toContainText('Needs reconnect');
-    const board = sectionOf(page, 'Board');
-    await expect(board.getByText('Last event', { exact: true })).toBeVisible();
+    await expect(sideBlock(page, 'Repository')).toContainText('Needs reconnect');
+    const board = sideBlock(page, 'Board');
+    await expect(board.getByText('No comment yet. Write one to test it.')).toBeVisible();
     await expect(board).not.toContainText('Needs reconnect');
-    await expect(board.getByText(/hook is not working/)).toHaveCount(0);
+    await expect(board).not.toContainText('Webhook is not set up');
   });
 
   test('TC-19.3: the Projects list names the failing side and the provider', async () => {
@@ -641,17 +641,16 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
 });
 
 test.describe('BR-20: Check now polls only the Polling sides', () => {
-  test('TC-20.1: one Check now with its caption updates only the Repository Last checked', async () => {
+  test('TC-20.1: the one Check now, on the Repository, updates only the Repository Last checked', async () => {
     const p = await mixedProject({ board: 'webhook', code: 'polling' });
     const page = await openDesk(p);
 
-    await expect(checkNow(page)).toHaveCount(1);
-    await expect(page.getByText('Checks only the sides on Polling.')).toBeVisible();
-    await checkNow(page).click();
-    await expect(sectionOf(page, 'Repository').getByText('Last checked', { exact: true })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Check now', exact: true })).toHaveCount(1);
+    await checkNow(page, 'Repository').click();
+    await expect(sideBlock(page, 'Repository').getByText(/Last checked /)).toBeVisible({
       timeout: 60_000,
     });
-    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toHaveCount(0);
+    await expect(sideBlock(page, 'Board').getByText(/Last checked /)).toHaveCount(0);
   });
 });
 
@@ -661,9 +660,7 @@ test.describe('BR-21: the audit log names the side, the old and the new value', 
     const before = new Set((await auditIds(p.id)).map((e) => e.id));
     const page = await openDesk(p);
 
-    const answered = page.waitForResponse(isProjectPatch);
-    await intervalGroup(sectionOf(page, 'Repository')).getByRole('radio', { name: '30 min', exact: true }).click();
-    expect((await answered).status(), 'the interval save is accepted').toBe(200);
+    expect(await saveInterval(page, 'Repository', '30 min'), 'the interval save is accepted').toBe(200);
 
     const changes = (await auditIds(p.id)).filter((e) => !before.has(e.id)).flatMap((e) => e.changes);
     expect(changes).toContainEqual({ field: 'codePollIntervalSeconds', from: '600', to: '1800' });

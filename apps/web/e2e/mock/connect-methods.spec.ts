@@ -1034,8 +1034,17 @@ test.describe('GitLab webhook dialog', () => {
 
 test.describe('GitLab webhook mode', () => {
   const REPO_BOARD = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
-  const modeOf = (page: Page, side: 'Repository' | 'Board'): Locator =>
-    page.getByRole('radiogroup', { name: `${side} trigger mode` }).getByRole('radio', { name: 'Webhook' });
+  /** Opens one side's Edit pane and returns its Webhook choice. */
+  async function webhookChoice(page: Page, side: 'Repository' | 'Board'): Promise<Locator> {
+    await page.getByRole('button', { name: `Edit ${side.toLowerCase()}` }).click();
+    return page
+      .getByRole('complementary', { name: `Edit ${side.toLowerCase()}` })
+      .getByRole('radio', { name: 'Webhook' });
+  }
+  const closePane = (page: Page) => page.getByRole('complementary').getByRole('button', { name: 'Cancel' }).click();
+  const savedMode = (page: Page, side: 'Repository' | 'Board'): Locator =>
+    page.getByRole('region', { name: `${side} settings` }).getByText('Webhook', { exact: true });
+  const SIDES = ['Repository', 'Board'] as const;
 
   /** Moves to Repository and board through the side menu: the mock API holds its state for one page load only. */
   async function goToRepoBoard(page: Page): Promise<void> {
@@ -1050,8 +1059,10 @@ test.describe('GitLab webhook mode', () => {
     await seedLists(page, { runs: { total: 3 } });
     await page.goto(REPO_BOARD);
     await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toBeVisible();
-    await expect(modeOf(page, 'Repository')).toBeDisabled();
-    await expect(modeOf(page, 'Board')).toBeDisabled();
+    for (const side of SIDES) {
+      await expect(await webhookChoice(page, side)).toBeDisabled();
+      await closePane(page);
+    }
   });
 
   test('TC-29.3: after the signing token is saved, Webhook can be chosen for both sides and stays chosen', async ({
@@ -1061,20 +1072,22 @@ test.describe('GitLab webhook mode', () => {
     await saveSigningToken(dialog, SIGNING_TOKEN);
     await expect(webhookToast(page)).toBeVisible();
     await goToRepoBoard(page);
-    await expect(modeOf(page, 'Repository')).toBeEnabled();
-    await expect(modeOf(page, 'Board')).toBeEnabled();
-    await modeOf(page, 'Repository').click();
-    await expect(modeOf(page, 'Repository')).toBeChecked();
-    await expect(modeOf(page, 'Board')).toBeChecked();
-    // Saved: the "Setting up the webhook…" status is gone, and Webhook is still chosen for both sides after leaving
-    // Repository and board and coming back (not just picked on screen).
+    // Each side's trigger mode is its own: both are chosen and saved, one at a time.
+    for (const side of SIDES) {
+      const webhook = await webhookChoice(page, side);
+      await expect(webhook).toBeEnabled();
+      await webhook.check();
+      await page.getByRole('button', { name: `Save ${side.toLowerCase()}` }).click();
+      await expect(page.getByRole('complementary')).toHaveCount(0);
+      await expect(savedMode(page, side)).toBeVisible();
+    }
+    // Saved: Webhook is still chosen for both sides after leaving Repository and board and coming back.
     await expect(page.getByText('Setting up the webhook…')).toHaveCount(0);
     const menu = await openSideMenu(page);
     await menu.getByRole('link', { name: 'Connections' }).click();
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
     await goToRepoBoard(page);
-    await expect(modeOf(page, 'Repository')).toBeChecked();
-    await expect(modeOf(page, 'Board')).toBeChecked();
+    for (const side of SIDES) await expect(savedMode(page, side)).toBeVisible();
   });
 
   test('TC-29.4: a value that is not a signing token leaves Webhook unavailable', async ({ page }) => {
@@ -1083,8 +1096,10 @@ test.describe('GitLab webhook mode', () => {
     await expect(dialog.getByText(FORMAT_ERROR)).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(modeOf(page, 'Repository')).toBeDisabled();
-    await expect(modeOf(page, 'Board')).toBeDisabled();
+    for (const side of SIDES) {
+      await expect(await webhookChoice(page, side)).toBeDisabled();
+      await closePane(page);
+    }
   });
 });
 

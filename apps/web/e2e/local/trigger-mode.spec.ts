@@ -34,14 +34,22 @@ import {
   newProviderUser,
   asPlatformAdmin,
   configureFakeWebhook,
+  isProjectPatch,
   ok,
   openAgent,
+  openSidePane,
+  paneMode,
+  providerNameOf,
+  saveSidePane,
+  sideBlock,
+  sidePane,
   scriptWebhookOutcome,
   seedOrgLimits,
   seedProjectLimits,
   setProjectSides,
   setRunnerSize,
   waitForSideRegistration,
+  type BoardSide,
 } from './helpers';
 
 /*
@@ -352,12 +360,15 @@ const Reason = z
 
 // ---- UI locators ----
 
-/** A side's trigger mode control. */
-const modeControl = (page: Page, name = 'Board trigger mode'): Locator =>
-  page.getByRole('radiogroup', { name, exact: true });
-const modeRadio = (page: Page, mode: 'Webhook' | 'Polling', name?: string): Locator =>
-  modeControl(page, name).getByRole('radio', { name: mode, exact: true });
-const checkNow = (page: Page): Locator => page.getByRole('button', { name: 'Check now', exact: true });
+/** How a side's block names its trigger mode. */
+const shownMode = (page: Page, mode: 'Webhook' | 'Polling', side: BoardSide = 'Board'): Locator =>
+  sideBlock(page, side).getByText(mode === 'Webhook' ? 'Webhook' : 'Polling every 10 min', { exact: true });
+const checkNow = (page: Page, side: BoardSide = 'Board'): Locator =>
+  sideBlock(page, side).getByRole('button', { name: 'Check now', exact: true });
+const isPollOf =
+  (projectId: string) =>
+  (r: { url(): string; request(): { method(): string } }): boolean =>
+    r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/projects/${projectId}/connection/poll`;
 
 const openDesk = async (projectId: string): Promise<Page> => {
   const { page, slug } = w();
@@ -365,18 +376,15 @@ const openDesk = async (projectId: string): Promise<Page> => {
   return page;
 };
 
-const isProjectPatch = (res: { url(): string; request(): { method(): string } }): boolean =>
-  res.request().method() === 'PATCH' && /\/api\/projects\/[^/?]+$/.test(new URL(res.url()).pathname);
-
-/** Picks `mode` on a side of the Repository and board tab and waits for the save to be answered. */
+/** Picks `mode` in a side's Edit pane, saves, and waits for the save to be answered. */
 async function pickMode(
   page: Page,
   mode: 'Webhook' | 'Polling',
-  name?: string,
+  side: BoardSide = 'Board',
 ): Promise<Awaited<ReturnType<Page['waitForResponse']>>> {
-  const answered = page.waitForResponse(isProjectPatch);
-  await modeRadio(page, mode, name).click();
-  return answered;
+  await openSidePane(page, side);
+  await paneMode(page, side, mode).check();
+  return saveSidePane(page, side);
 }
 
 // ---- BR-5 and BR-6: a refused Webhook is still offered; Polling is the default ----
@@ -398,8 +406,9 @@ test.describe('BR-5: Webhook stays offered after a refusal', () => {
     expect(refusedBody).toContain('webhook_not_configured');
 
     await openDesk(projectId);
-    await expect(modeRadio(page, 'Webhook', 'Repository trigger mode')).toBeVisible();
-    await expect(modeRadio(page, 'Polling', 'Repository trigger mode')).toHaveAttribute('aria-checked', 'true');
+    await openSidePane(page, 'Repository');
+    await expect(paneMode(page, 'Repository', 'Webhook')).toBeVisible();
+    await expect(paneMode(page, 'Repository', 'Polling')).toBeChecked();
     await expect(page.getByText('Last webhook setup failed', { exact: false })).toHaveCount(0);
   });
 });
@@ -412,7 +421,8 @@ test.describe('BR-6: Polling is the default', () => {
     expect(saved.codeTriggerMode, 'the repository side').toBe('polling');
 
     const page = await openDesk(p.id);
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Polling')).toBeVisible();
+    await expect(shownMode(page, 'Polling', 'Repository')).toBeVisible();
     expect(await hooksOf(p.conn), 'no hook').toEqual([]);
   });
 });
@@ -435,8 +445,9 @@ test.describe('BR-7: 400 when Webhook cannot be carried', () => {
 
     // The connection is not ready for Webhook (ADR-0106): Polling stays checked and Webhook cannot be picked.
     const page = await openDesk(p.id);
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
-    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
+    await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
     expect((await readProject(p.id)).triggerMode, 'nothing changed').toBe('polling');
     expect(await hooksOf(conn), 'no hook').toEqual([]);
   });
@@ -477,9 +488,7 @@ test.describe('BR-15: a comment on a Polling side starts a run after its next po
     await storeComment(p.conn, ticket);
 
     const page = await openDesk(p.id);
-    const polled = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().endsWith(`/api/projects/${p.id}/connection/poll`),
-    );
+    const polled = page.waitForResponse(isPollOf(p.id));
     await checkNow(page).click();
     expect((await polled).status(), 'Check now is accepted').toBe(202);
 
@@ -546,7 +555,7 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
   test.describe.configure({ mode: 'serial' });
   let saved: { p: Proj } | undefined;
 
-  test('TC-18.1: picking Webhook shows "Setting up the webhook…" with the controls disabled, then Webhook with no hook added', async () => {
+  test('TC-18.1: saving Webhook shows "Saving…" with the pane buttons off, then Webhook with no hook added', async () => {
     const p = await projectOn({ runnable: true, configured: true });
     const conn = p.conn;
     saved = { p };
@@ -559,18 +568,19 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
         await route.continue();
       },
     );
+    const pane = await openSidePane(page, 'Board');
+    await paneMode(page, 'Board', 'Webhook').check();
     const answered = page.waitForResponse(isProjectPatch);
-    await modeRadio(page, 'Webhook').click();
-    // Only the picked side is saved, also on one shared connection, so only its row shows the pending text.
-    await expect(page.getByText('Setting up the webhook…')).toHaveCount(1);
+    await pane.getByRole('button', { name: 'Save board', exact: true }).click();
+    await expect(pane.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
+    await expect(pane.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
     // (ADR-0106: no hook is added at the provider, so "one hook" below is none and the app delivers.)
-    await expect(modeRadio(page, 'Polling')).toBeDisabled();
     expect((await answered).status()).toBe(200);
     await page.unroute((url) => /\/api\/projects\/[^/]+$/.test(url.pathname));
 
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByText('Setting up the webhook…')).toHaveCount(0);
-    await expect(page.getByText('none yet', { exact: true })).toBeVisible();
+    await expect(sidePane(page, 'Board')).toHaveCount(0);
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
+    await expect(sideBlock(page, 'Board').getByText('No comment yet. Write one to test it.')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await hooksOf(conn), 'the app delivers: no hook').toEqual([]);
   });
@@ -590,8 +600,8 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
 
     const res = await pickMode(page, 'Webhook');
     expect(res.status(), await res.text()).toBe(200);
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByText('Setting up the webhook…')).toHaveCount(0);
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
+    await expect(sidePane(page, 'Board')).toHaveCount(0);
     expect(await hooksOf(conn), 'the app delivers: no hook').toEqual([]);
 
     const sent = await webhookComment(conn);
@@ -610,8 +620,8 @@ test.describe('Redesign BR-9: each side of one connection has its own trigger mo
     expect((await pickMode(page, 'Webhook')).status()).toBe(200);
     await page.reload();
 
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
-    await expect(modeRadio(page, 'Polling', 'Repository trigger mode')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
+    await expect(shownMode(page, 'Polling', 'Repository')).toBeVisible();
     const saved = await readProject(p.id);
     expect(saved.triggerMode, 'the board side').toBe('webhook');
     expect(saved.codeTriggerMode, 'the repository side').toBe('polling');
@@ -636,8 +646,9 @@ test.describe('BR-20: Check now', () => {
     const p = await projectOn({ mode: 'webhook' });
     const page = await openDesk(p.id);
 
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
     await expect(checkNow(page)).toHaveCount(0);
+    await expect(checkNow(page, 'Repository')).toHaveCount(0);
     const res = await page.request.post(`/api/projects/${p.id}/connection/poll`);
     expect(res.status(), await res.text()).toBe(409);
   });
@@ -697,7 +708,9 @@ test.describe('BR-25: a comment posted shortly before the switch to Webhook', ()
     if (!pending) throw new Error('TC-25.1 did not run first');
     const page = await openDesk(pending.p.id);
     // On Webhook there is no Check now to press: the project is not polled, and the poll route says so.
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
     await expect(checkNow(page)).toHaveCount(0);
+    await expect(checkNow(page, 'Repository')).toHaveCount(0);
     expect((await page.request.post(`/api/projects/${pending.p.id}/connection/poll`)).status()).toBe(409);
     await expectOneRun(pending.p.id, pending.ticket);
   });
@@ -747,12 +760,10 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     const conn = p.conn;
     const page = await openDesk(p.id);
 
-    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
-    await page.getByRole('button', { name: 'Why is Webhook off?' }).first().click();
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Webhook is not ready. Configure it from' }).first(),
-    ).toBeVisible();
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+    const pane = await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
+    await expect(pane.getByText(`Not set up for ${await providerNameOf(page, 'fake')} yet.`)).toBeVisible();
+    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
     expect((await saveMode(p.id, 'webhook')).status(), 'the API refuses it too').toBe(400);
     expect(await hooksOf(conn), 'no hook').toEqual([]);
   });
@@ -764,7 +775,7 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     const page = await openDesk(p.id);
 
     expect((await pickMode(page, 'Webhook')).status()).toBe(200);
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await hooksOf(conn), 'no hook is added').toEqual([]);
   });
@@ -776,7 +787,7 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     const page = await openDesk(p.id);
 
     expect((await pickMode(page, 'Webhook')).status()).toBe(200);
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await hooksOf(conn), 'no hook is added').toEqual([]);
   });
@@ -789,7 +800,7 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     await scriptWebhookOutcome(page, conn.externalId, 'failed:unavailable');
 
     expect((await pickMode(page, 'Webhook')).status()).toBe(200);
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await hooksOf(conn), 'no hook is added').toEqual([]);
   });
@@ -801,10 +812,12 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
     const p = await projectOn();
     const page = await openDesk(p.id);
 
-    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
+    await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
     await page.reload();
-    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+    await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
+    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
     expect((await saveMode(p.id, 'webhook')).status(), 'the API refuses it again').toBe(400);
   });
 
@@ -813,11 +826,13 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
     const conn = p.conn;
     await configureFakeWebhook(w().page.request, p.id, conn.dto);
     const page = await openDesk(p.id);
-    await expect(modeRadio(page, 'Webhook')).toBeEnabled();
+    await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeEnabled();
+    await paneMode(page, 'Board', 'Webhook').check();
 
-    const res = await pickMode(page, 'Webhook');
+    const res = await saveSidePane(page, 'Board');
     expect(res.status(), await res.text()).toBe(200);
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await hooksOf(conn), 'the app delivers: no hook').toEqual([]);
   });
@@ -900,10 +915,8 @@ test.describe('BR-31: hooks are kept when a side switches to Polling or its proj
     await expectNoRun(p.id, ticket);
 
     const page = await openDesk(p.id);
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
-    const polled = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().endsWith(`/api/projects/${p.id}/connection/poll`),
-    );
+    await expect(shownMode(page, 'Polling')).toBeVisible();
+    const polled = page.waitForResponse(isPollOf(p.id));
     await checkNow(page).click();
     expect((await polled).status()).toBe(202);
     await expect
@@ -987,8 +1000,9 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     const { projectId } = await connectInUi(randomInt(100_000, 999_999));
 
     const page = await openDesk(projectId);
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
-    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
+    await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
     expect((await readProject(projectId)).triggerMode).toBe('polling');
   });
 
@@ -996,9 +1010,10 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     const { projectId } = await connectInUi(randomInt(100_000, 999_999));
 
     const page = await openDesk(projectId);
-    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
+    await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
     expect((await saveMode(projectId, 'webhook')).status(), 'the API refuses it too').toBe(400);
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
   });
 
   test('TC-11.2 and TC-11.3: saving the secret makes Webhook selectable, the mode stays Polling, and Webhook survives a reload', async () => {
@@ -1006,13 +1021,15 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     await saveGeneratedSecret(w().page, projectId);
 
     const page = await openDesk(projectId);
-    await expect(modeRadio(page, 'Webhook')).toBeEnabled();
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+    await openSidePane(page, 'Board');
+    await expect(paneMode(page, 'Board', 'Webhook')).toBeEnabled();
+    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
+    await paneMode(page, 'Board', 'Webhook').check();
 
-    const res = await pickMode(page, 'Webhook');
+    const res = await saveSidePane(page, 'Board');
     expect(res.status(), await res.text()).toBe(200);
     await page.reload();
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
   });
 
   test('TC-16.3: connect, save the secret, select Webhook, then select Polling: each step succeeds', async () => {
@@ -1022,9 +1039,9 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
 
     const page = await openDesk(projectId);
     expect((await pickMode(page, 'Webhook')).status()).toBe(200);
-    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Webhook')).toBeVisible();
     expect((await pickMode(page, 'Polling')).status()).toBe(200);
-    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(page, 'Polling')).toBeVisible();
   });
 
   test('TC-17.2: a reconnect keeps the mode Webhook and the saved secret, and the connection stays ready', async () => {
@@ -1046,7 +1063,7 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     await expect(dialog.getByText(SAVED_NOTE)).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     const desk = await openDesk(projectId);
-    await expect(modeRadio(desk, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(shownMode(desk, 'Webhook')).toBeVisible();
     expect((await readProject(projectId)).triggerMode).toBe('webhook');
   });
 });

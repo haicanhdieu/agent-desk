@@ -1341,14 +1341,15 @@ describe('run detail route, in the app shell', () => {
     );
   });
 
-  it('BR-41: "Connection details" and "Switch to polling" keep the GitHub connection target', async () => {
+  it('BR-41: the Runs warning links to the Repository and board page', async () => {
     const docs = `/o/alice/p/${ids.project.docsSite}`;
-    await renderRoute(`${docs}/runs?filter=ignored`);
-    expect(await screen.findByRole('link', { name: 'Connection details' })).toHaveAttribute(
-      'href',
-      `${docs}/desk/agent?tab=github`,
-    );
-    expect(screen.getByRole('link', { name: 'Switch to polling' })).toHaveAttribute(
+    await renderRoute(`${docs}/runs?filter=ignored`, {
+      scenario: () => {
+        const row = mockDb.state.projects.find((p) => p.id === ids.project.docsSite);
+        if (row) row.codeHealth = 'needs_reconnect';
+      },
+    });
+    expect(await screen.findByRole('link', { name: 'Open Repository and board' })).toHaveAttribute(
       'href',
       `${docs}/desk/agent?tab=github`,
     );

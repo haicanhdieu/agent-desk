@@ -1,7 +1,7 @@
 import { RUNS_IN_PROGRESS_PROBLEM_TYPE } from '@agentdesk/contracts';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { tenantAccessFixtures } from '@/mocks/dto/access';
 import { projectConnectionItems } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
@@ -17,22 +17,6 @@ import { renderRoute } from '@/test/renderRoute';
 const projectId = ids.project.invoicerApi;
 const agentPage = `/o/alice/p/${projectId}/desk/agent`;
 const projectPath = `/api/projects/${projectId}`;
-
-/** The repository side keeps its Webhook mode; a comment just arrived, so the side menu shows the board's status. */
-const freshWebhookEvent = () => {
-  const trigger = mockDb.state.triggers[projectId];
-  if (!trigger) throw new Error('trigger missing');
-  trigger.webhook = { lastEventAt: new Date().toISOString(), lastEventAction: 'created' };
-};
-
-/** The Board section's trigger; Repository has its own, also on one shared connection. */
-const boardTrigger = () => {
-  // The mode fieldset sits in a span beside the (i); the interval fieldset is its sibling in the same trigger block.
-  const found = screen.getByRole('radiogroup', { name: 'Board trigger mode' }).closest('fieldset')
-    ?.parentElement?.parentElement;
-  if (!found) throw new Error('no board trigger controls');
-  return within(found);
-};
 
 interface Sent {
   method: string;
@@ -102,8 +86,8 @@ describe('desk agent route', () => {
     await user.click(menuLink('Repository and board'));
     // The project reads its tickets from its own repository, so the Repository and the Board block both name it.
     const panel = screen.getByRole('region', { name: 'Repository and board' });
-    expect(within(panel).getAllByText('harbor-labs/invoicer-api', { selector: '.mono' })).toHaveLength(2);
-    expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true');
+    expect(await within(panel).findAllByText('harbor-labs/invoicer-api', { selector: '.mono' })).toHaveLength(2);
+    expect(within(panel).getAllByText('Webhook')).toHaveLength(2);
   });
 
   it('shows a 24 h limit as 24 hours', async () => {
@@ -352,91 +336,6 @@ describe('desk agent route', () => {
     expect(sent.filter((s) => s.method === 'PATCH')).toHaveLength(1);
   });
 
-  it('switching to polling every 30 min sends pollIntervalSeconds 1800 and the connection status refetches', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage('Repository and board');
-    freshWebhookEvent();
-    const connectionBefore = mockDb.requests('GET', `${projectPath}/connection`);
-    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
-    const interval = boardTrigger().getByRole('radiogroup', { name: 'Check every' });
-    await user.click(within(interval).getByRole('radio', { name: '30 min' }));
-
-    await waitFor(() => expect(projectRow()).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 1800 }));
-    await waitFor(() => expect(sent.at(-1)?.body).toBeDefined());
-    expect(sent.at(-1)).toMatchObject({
-      method: 'PATCH',
-      path: projectPath,
-      body: { triggerMode: 'polling', pollIntervalSeconds: 1800 },
-    });
-    await waitFor(() => expect(mockDb.requests('GET', `${projectPath}/connection`)).toBeGreaterThan(connectionBefore));
-    // The side menu's green dot keeps the status text as its tooltip.
-    expect(await screen.findByTitle('Polling every 30 min')).toBeInTheDocument();
-    expect(within(interval).getByRole('radio', { name: '30 min' })).toHaveAttribute('aria-checked', 'true');
-  });
-
-  it('a failed trigger mode change goes back to the saved mode and shows the problem title', async () => {
-    const { user } = await openPage('Repository and board');
-    scenarios.problem('projects.update', {
-      status: 409,
-      title: 'Polling unavailable',
-      detail: 'The poller is restarting; try again in a minute.',
-    });
-    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
-    // Only the picked side was saved, so only its block shows the error.
-    expect(await screen.findAllByText('Polling unavailable')).toHaveLength(1);
-    expect(boardTrigger().getByText('Polling unavailable')).toBeInTheDocument();
-    expect(screen.queryByText(/The poller is restarting/)).toBeNull();
-    await waitFor(() =>
-      expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'),
-    );
-    expect(projectRow().triggerMode).toBe('webhook');
-  });
-
-  it('a trigger mode change failing with a server error shows the generic save failure (TC-27.8)', async () => {
-    const { user } = await openPage('Repository and board');
-    scenarios.problem('projects.update', {
-      status: 503,
-      title: 'Polling unavailable',
-      detail: 'The poller is restarting; try again in a minute.',
-    });
-    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
-    expect(await screen.findAllByText('Something went wrong. Try again.')).toHaveLength(1);
-    expect(boardTrigger().getByText('Something went wrong. Try again.')).toBeInTheDocument();
-    expect(screen.queryByText('Polling unavailable')).toBeNull();
-    await waitFor(() =>
-      expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'),
-    );
-    expect(projectRow().triggerMode).toBe('webhook');
-  });
-
-  it('an older trigger save failing late does not undo a newer pick', async () => {
-    let call = 0;
-    server.use(
-      http.patch(`*${projectPath}`, async () => {
-        call += 1;
-        if (call !== 1) return undefined;
-        await sleep(80);
-        return HttpResponse.json(
-          { type: 'urn:agentdesk:problem:internal', title: 'Internal server error', status: 500 },
-          { status: 500, headers: { 'content-type': 'application/problem+json' } },
-        );
-      }),
-    );
-    const { user } = await openPage('Repository and board');
-    freshWebhookEvent();
-    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
-    const interval = boardTrigger().getByRole('radiogroup', { name: 'Check every' });
-    await user.click(within(interval).getByRole('radio', { name: '30 min' }));
-
-    await waitFor(() => expect(projectRow()).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 1800 }));
-    // The side menu's green dot keeps the status text as its tooltip.
-    expect(await screen.findByTitle('Polling every 30 min')).toBeInTheDocument();
-    expect(call).toBe(2);
-    expect(screen.queryByText('Internal server error')).toBeNull();
-    expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toHaveAttribute('aria-checked', 'true');
-    expect(within(interval).getByRole('radio', { name: '30 min' })).toHaveAttribute('aria-checked', 'true');
-  });
-
   it('delete asks to confirm, removes the project and goes to the projects list', async () => {
     const { user, router } = await openPage('Danger zone');
     await user.click(screen.getByRole('button', { name: 'Delete project' }));
@@ -495,7 +394,7 @@ describe('desk agent route: Check now', () => {
   const pollPath = `${projectPath}/connection/poll`;
   const checkNow = () => screen.getByRole('button', { name: /^Check(ing)?( now|…)?$/ });
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
-  /** The project polls every 5 min and was last checked 3 hours ago; `polling` overrides the cursor. */
+  /** The board polls every 5 min and was last checked 3 hours ago; `polling` overrides the cursor. */
   function pollingProject(polling: Partial<ReturnType<typeof defaultTriggerState>['polling']> = {}) {
     Object.assign(projectRow(), { triggerMode: 'polling', pollIntervalSeconds: 300 });
     const state = defaultTriggerState();
@@ -505,17 +404,17 @@ describe('desk agent route: Check now', () => {
     };
   }
 
-  it('a double click sends one poll request, shows Checking while it runs, then shows the new Last checked time', async () => {
+  it('a double click sends one poll of that side, shows Checking while it runs, then the new time', async () => {
     pollingProject();
     // A held poll, so the in-flight state can be seen; the test releases it, and it then moves Last checked.
-    let sent = 0;
+    const asked: string[] = [];
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     server.use(
-      http.post(pollPath, async () => {
-        sent += 1;
+      http.post(pollPath, async ({ request }) => {
+        asked.push(new URL(request.url).search);
         await gate;
         const polling = mockDb.state.triggers[projectId]?.polling;
         if (polling) polling.lastCheckedAt = new Date().toISOString();
@@ -523,7 +422,7 @@ describe('desk agent route: Check now', () => {
       }),
     );
     await openPage('Repository and board');
-    expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
+    expect(await screen.findByText('Last checked 3 hours ago')).toBeInTheDocument();
     const button = checkNow();
     fireEvent.click(button);
     fireEvent.click(button);
@@ -531,95 +430,24 @@ describe('desk agent route: Check now', () => {
     await act(() => sleep(0));
     expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
     release();
-    expect(await screen.findByText('just now (polling)')).toBeInTheDocument();
+    expect(await screen.findByText('Last checked just now')).toBeInTheDocument();
     await waitFor(() => expect(checkNow()).toBeEnabled());
-    expect(checkNow()).toHaveTextContent('Check now');
-    expect(sent).toBe(1);
+    expect(asked).toEqual(['?side=board']);
   });
 
-  const tick = () => act(() => vi.advanceTimersByTimeAsync(10));
-
-  it('keeps Checking until the poll it started lands, even when the page shows an older Last checked than the server', async () => {
-    let stopReads: (() => void) | undefined;
-    try {
-      pollingProject();
-      await openPage('Repository and board');
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
-      // A scheduled poll ran after the page loaded: the server is ahead of the page's cache.
-      const state = mockDb.state.triggers[projectId];
-      if (state) state.polling.lastCheckedAt = hoursAgo(1);
-      let sent = 0;
-      let statusReads = 0;
-      const onRequest = ({ request }: { request: Request }) => {
-        if (request.method === 'GET' && new URL(request.url).pathname === `${projectPath}/connection`) statusReads += 1;
-      };
-      server.events.on('request:start', onRequest);
-      stopReads = () => server.events.removeListener('request:start', onRequest);
-      // The poll is accepted at once; its result lands only when the test says so.
-      server.use(
-        http.post(pollPath, () => {
-          sent += 1;
-          return new HttpResponse(null, { status: 202 });
-        }),
-      );
-      fireEvent.click(checkNow());
-      // Fake time stands still, so step it in small slices while the mocked requests settle.
-      for (let i = 0; i < 100 && (sent < 1 || statusReads < 1); i += 1) await tick();
-      expect(sent).toBe(1);
-      expect(statusReads).toBeGreaterThan(0);
-      await tick();
-      // Only the older poll has finished so far: that is not this poll's result.
-      expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
-      const polling = mockDb.state.triggers[projectId]?.polling;
-      if (polling) polling.lastCheckedAt = new Date().toISOString();
-      for (let i = 0; i < 300 && checkNow().hasAttribute('disabled'); i += 1) await tick();
-      expect(screen.getByText('just now (polling)')).toBeInTheDocument();
-      expect(checkNow()).toBeEnabled();
-    } finally {
-      stopReads?.();
-      vi.useRealTimers();
-    }
-  });
-
-  it('while polling is paused it shows the reason, sends no successful poll and leaves Last checked alone', async () => {
-    pollingProject({ pausedReason: 'token_revoked', lastError: 'rejected' });
+  it('a refused check shows the reason on the block and the button is usable again', async () => {
+    pollingProject({ pausedReason: 'rate_limited' });
     const { user } = await openPage('Repository and board');
-    await user.click(checkNow());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Polling is paused: token_revoked');
-    expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Check now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Polling is paused: rate_limited');
     expect(checkNow()).toBeEnabled();
-  });
-
-  const minutesAhead = (m: number) => new Date(Date.now() + m * 60_000 + 5_000).toISOString();
-
-  it('TC-11.1: shows the Next check row beside Last checked on a polling side', async () => {
-    pollingProject({ nextPollAt: minutesAhead(5) });
-    await openPage('Repository and board');
-    expect(screen.getByText('Last checked')).toBeInTheDocument();
-    expect(screen.getByText('Next check')).toBeInTheDocument();
-    expect(screen.getByText('in 5 min')).toBeInTheDocument();
-  });
-
-  it('TC-11.1: shows no Next check row while polling is paused', async () => {
-    pollingProject({ nextPollAt: minutesAhead(5), pausedReason: 'token_revoked', lastError: 'rejected' });
-    await openPage('Repository and board');
-    expect(screen.getByText('Last checked')).toBeInTheDocument();
-    expect(screen.queryByText('Next check')).not.toBeInTheDocument();
-  });
-
-  it('TC-11.1: shows no Next check row when no poll is scheduled', async () => {
-    pollingProject({ nextPollAt: null });
-    await openPage('Repository and board');
-    expect(screen.getByText('Last checked')).toBeInTheDocument();
-    expect(screen.queryByText('Next check')).not.toBeInTheDocument();
   });
 
   it('a server error shows a message and the button is usable again', async () => {
     pollingProject();
     const { user } = await openPage('Repository and board');
     scenarios.serverError('projects.pollNow');
-    await user.click(checkNow());
+    await user.click(await screen.findByRole('button', { name: 'Check now' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not start the check');
     expect(checkNow()).toBeEnabled();
   });
@@ -738,7 +566,7 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
   });
 });
 
-describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
+describe('Repository and board: one block per side and one Edit pane', () => {
   const github = projectConnectionItems.githubRepositoryOnly;
   const jira = projectConnectionItems.jiraBoardOnly;
   const boardPage = `${agentPage}?tab=github`;
@@ -750,120 +578,194 @@ describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
       scenarios.projectConnections('github-and-jira');
       for (const side of clear) clearProjectSide(projectRow(), side);
     };
+  const open = async (scenario: () => void = seeded()) => {
+    const rendered = await renderRoute(boardPage, { scenario });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Board settings' });
+    return rendered;
+  };
   const noRunsInProgress = () => {
     mockDb.state.runs = mockDb.state.runs.filter((r) => r.projectId !== projectId);
   };
-  const openPanel = async (scenario: () => void) => {
-    const rendered = await renderRoute(boardPage, { scenario });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
-    const panel = await screen.findByRole('region', { name: 'Repository and board' });
-    return { ...rendered, panel };
+  /** Jira's webhook is not set up on this connection. */
+  const jiraWithoutWebhook = () => {
+    const row = mockDb.state.connections.find((c) => c.id === jira.id);
+    if (!row) throw new Error('no jira connection');
+    row.webhook = { available: true, configured: false, configuredAt: null };
+  };
+  const block = (side: 'Repository' | 'Board') => within(screen.getByRole('region', { name: `${side} settings` }));
+  const pane = (name: 'Edit repository' | 'Edit board') => screen.getByRole('complementary', { name });
+  const edit = async (user: Awaited<ReturnType<typeof open>>['user'], side: 'repository' | 'board') => {
+    await user.click(await screen.findByRole('button', { name: `Edit ${side}` }));
+    return within(pane(`Edit ${side}`));
   };
   const refusal = (runsInProgress: number) =>
     routeHandler('projects.update', async () =>
       Response.json(
-        {
-          type: RUNS_IN_PROGRESS_PROBLEM_TYPE,
-          title: 'Runs in progress',
-          status: 409,
-          runsInProgress,
-        },
+        { type: RUNS_IN_PROGRESS_PROBLEM_TYPE, title: 'Runs in progress', status: 409, runsInProgress },
         { status: 409, headers: { 'content-type': 'application/problem+json' } },
       ),
     );
 
-  it('#672: the board summary keeps the stored board name when the board list fails', async () => {
+  it('BR-15: one Save sends one PATCH with the choice and the trigger mode, and focus returns to Edit', async () => {
+    const sent = captureWrites();
+    const { user } = await open(() => {
+      seeded()();
+      noRunsInProgress();
+    });
+    const form = await edit(user, 'repository');
+    expect(pane('Edit repository')).toHaveFocus();
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(form.getByRole('radio', { name: /^Polling/ }));
+    await user.click(form.getByRole('button', { name: 'Save repository' }));
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toEqual({
+      repository: { connectionId: github.id, path: 'harbor-labs/invoicer-web' },
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 300,
+    });
+    expect(block('Repository').getByText('harbor-labs/invoicer-web')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit repository' })).toHaveFocus());
+  });
+
+  it('BR-16: a new connection empties the choice, picks Polling and says why next to Webhook', async () => {
+    const { user } = await open(() => {
+      seeded('board')();
+      jiraWithoutWebhook();
+    });
+    await user.click(await screen.findByRole('button', { name: 'Choose board' }));
+    const form = within(pane('Edit board'));
+    expect(form.getByRole('button', { name: 'Save board' })).toBeDisabled();
+    await user.selectOptions(form.getByLabelText('Connection'), jira.id);
+    expect(form.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+    expect(form.getByText('Not set up for Jira yet.')).toBeInTheDocument();
+    expect(form.getByRole('button', { name: 'Save board' })).toBeDisabled();
+    await user.click(await form.findByRole('radio', { name: 'Billing' }));
+    expect(form.getByRole('button', { name: 'Save board' })).toBeEnabled();
+  });
+
+  it('Set up webhook opens the dialog and keeps what was picked in the pane', async () => {
+    const { user } = await open(() => {
+      seeded('board')();
+      jiraWithoutWebhook();
+    });
+    await user.click(await screen.findByRole('button', { name: 'Choose board' }));
+    const form = within(pane('Edit board'));
+    await user.selectOptions(form.getByLabelText('Connection'), jira.id);
+    await user.click(await form.findByRole('radio', { name: 'Billing' }));
+    await user.click(form.getByRole('button', { name: 'Set up webhook' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
+    expect(form.getByRole('radio', { name: 'Billing' })).toBeChecked();
+  });
+
+  it('BR-19: a refused save shows the count and View runs in progress, and keeps the picks', async () => {
+    const { user } = await open();
+    server.use(refusal(2));
+    const form = await edit(user, 'repository');
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(form.getByRole('button', { name: 'Save repository' }));
+    expect(
+      await form.findByText('2 runs are still in progress. Wait for them to finish or stop them, then try again.'),
+    ).toBeInTheDocument();
+    expect(form.getByRole('link', { name: 'View runs in progress' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${projectId}/runs`,
+    );
+    expect(form.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+  });
+
+  it('a failed save says so in the pane and keeps what was picked', async () => {
+    const { user } = await open();
+    scenarios.serverError('projects.update');
+    const form = await edit(user, 'repository');
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(form.getByRole('button', { name: 'Save repository' }));
+    expect(await form.findByText('Could not save. Your choice is kept; try again.')).toBeInTheDocument();
+    expect(form.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+  });
+
+  it('BR-18: Remove from project asks to confirm, then only that side is removed', async () => {
+    const sent = captureWrites();
+    const { user } = await open(() => {
+      seeded()();
+      noRunsInProgress();
+    });
+    const form = await edit(user, 'board');
+    await user.click(form.getByRole('button', { name: 'Remove from project' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the board from this project?' });
+    expect(within(dialog).getByText(/The connection stays on Connections\./)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(
+      await screen.findByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
+    ).toBeInTheDocument();
+    expect(block('Repository').getByText('harbor-labs/invoicer-api')).toBeInTheDocument();
+    expect(sent[0]?.body).toEqual({ board: null });
+  });
+
+  it('BR-19: a refused removal shows the count in the confirm', async () => {
+    const { user } = await open();
+    server.use(refusal(3));
+    const form = await edit(user, 'board');
+    await user.click(form.getByRole('button', { name: 'Remove from project' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the board from this project?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(await within(dialog).findByRole('link', { name: 'View runs in progress' })).toBeInTheDocument();
+    // Cancelling the confirm leaves no refusal behind in the pane: nothing there was refused.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(form.queryByRole('link', { name: 'View runs in progress' })).toBeNull();
+  });
+
+  it('Escape closes the pane, and unsaved changes ask before they are dropped', async () => {
+    const sent = captureWrites();
+    const { user } = await open();
+    await edit(user, 'board');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    const form = await edit(user, 'repository');
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.keyboard('{Escape}');
+    const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(pane('Edit repository')).toBeInTheDocument();
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
+    );
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('BR-14: the page and the side menu mark say the same', async () => {
+    await open(() => {
+      seeded()();
+      projectRow().boardHealth = 'needs_reconnect';
+    });
+    const text = "Tickets aren't picked up. Reconnect Jira. Comments in the repository still work.";
+    const page = within(screen.getByRole('region', { name: 'Repository and board' }));
+    expect(page.getByText(text)).toBeInTheDocument();
+    const menuNav = within(screen.getByRole('navigation', { name: 'Project menu' }));
+    const item = menuNav.getByRole('link', { name: 'Repository and board' });
+    await waitFor(() => expect(item).toHaveAccessibleDescription(text));
+    expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${projectId}/desk/connections?reconnect=${jira.id}`,
+    );
+  });
+
+  it('#672: the board block keeps the stored board name when the board list fails', async () => {
     const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
-    Object.assign(projectRow(), { boardPath: boardId, boardName: 'Delivery board' });
     server.use(
       http.get('*/api/projects/:projectId/connections/:connectionId/boards', () =>
         HttpResponse.json({ title: 'Bad gateway' }, { status: 502 }),
       ),
     );
-    await openPage('Repository and board');
-    const board = screen.getByRole('heading', { level: 2, name: 'Board' }).closest('section');
-    await waitFor(() => expect(board).toHaveTextContent('Delivery board'));
-    expect(board).not.toHaveTextContent(boardId);
-  });
-
-  it('BR-51: pick the plugin, pick the repository, save, and the summary shows it', async () => {
-    const sent = captureWrites();
-    const { user, panel } = await openPanel(seeded('code'));
-    expect(within(panel).getByText('No repository set. Runs cannot start.')).toBeInTheDocument();
-    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), github.id);
-    await user.click(await within(panel).findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
-    await user.click(within(panel).getByRole('button', { name: 'Save repository' }));
-    await waitFor(() => expect(within(panel).queryByRole('button', { name: 'Save repository' })).toBeNull());
-    expect(within(panel).getByText('harbor-labs/invoicer-web', { selector: '.mono' })).toBeInTheDocument();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({
-      method: 'PATCH',
-      path: projectPath,
-      body: { repository: { connectionId: github.id, path: 'harbor-labs/invoicer-web' } },
-    });
-  });
-
-  it('BR-52: pick the plugin, pick the board, save, and the summary shows it', async () => {
-    const sent = captureWrites();
-    const { user, panel } = await openPanel(seeded('board'));
-    expect(
-      within(panel).getByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
-    ).toBeInTheDocument();
-    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), jira.id);
-    await user.click(await within(panel).findByRole('radio', { name: 'Billing' }));
-    await user.click(within(panel).getByRole('button', { name: 'Save board' }));
-    await waitFor(() => expect(within(panel).queryByRole('button', { name: 'Save board' })).toBeNull());
-    expect(within(panel).getByText('Billing', { exact: true })).toBeInTheDocument();
-    expect(sent[0]?.body).toEqual({ board: { connectionId: jira.id, path: 'BILL' } });
-  });
-
-  it('BR-53: Save stays off until a pick, and a plugin change empties the choice', async () => {
-    const { user, panel } = await openPanel(seeded('board'));
-    const save = () => within(panel).getByRole('button', { name: 'Save board' });
-    expect(save()).toBeDisabled();
-    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), jira.id);
-    expect(save()).toBeDisabled();
-    await user.click(await within(panel).findByRole('radio', { name: 'Acme product board' }));
-    expect(save()).toBeEnabled();
-    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), github.id);
-    expect(save()).toBeDisabled();
-    expect(within(panel).queryByRole('radio', { name: 'Acme product board' })).toBeNull();
-  });
-
-  it('BR-20: a 409 shows the Banner in the section, keeps the picker open and Save enabled', async () => {
-    const { user, panel } = await openPanel(seeded());
-    server.use(refusal(2));
-    await user.click(within(panel).getAllByRole('button', { name: 'Change' })[0] as HTMLElement);
-    await user.click(await within(panel).findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
-    await user.click(within(panel).getByRole('button', { name: 'Save repository' }));
-    expect(
-      await within(panel).findByText(
-        '2 runs are still in progress. Wait for them to finish or stop them, then try again.',
-      ),
-    ).toBeInTheDocument();
-    expect(within(panel).getByRole('link', { name: 'View runs in progress' })).toHaveAttribute(
-      'href',
-      `/o/alice/p/${projectId}/runs`,
-    );
-    expect(within(panel).getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
-    expect(within(panel).getByRole('button', { name: 'Save repository' })).toBeEnabled();
-  });
-
-  it('BR-48: Clear asks to confirm, then the section is not set and the other stays', async () => {
-    const sent = captureWrites();
-    const { user, panel } = await openPanel(() => {
+    await open(() => {
       seeded()();
-      noRunsInProgress();
+      Object.assign(projectRow(), { boardPath: boardId, boardName: 'Delivery board' });
     });
-    await user.click(within(panel).getAllByRole('button', { name: 'Clear' })[1] as HTMLElement);
-    const dialog = await screen.findByRole('dialog', { name: 'Clear the board?' });
-    expect(within(dialog).getByText('The connection stays on Connections.')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Clear' }));
-    expect(
-      await within(panel).findByText('Optional. Choose one if jobs are described somewhere else, like Jira or Trello.'),
-    ).toBeInTheDocument();
-    expect(within(panel).getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
-    expect(sent[0]?.body).toEqual({ board: null });
+    expect(block('Board').getByText('Delivery board')).toBeInTheDocument();
   });
 
   it('BR-54: a 403 on the connections list shows the no-access view', async () => {

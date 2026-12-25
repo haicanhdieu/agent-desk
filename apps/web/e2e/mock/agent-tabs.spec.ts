@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { ProjectConnectionDto, ProviderDto, WebhookReadyDto } from '@agentdesk/contracts';
-import { ids } from '../../src/mocks/dto/ids';
 import { triggerSideFixtures } from '../../src/mocks/dto/projects';
 import { providerFixtures } from '../../src/mocks/dto/providers';
 import {
@@ -18,7 +17,7 @@ import {
   seedAgents,
   seedOnboarding,
   seedProjectSpace,
-  seedShell,
+  setProjectConnectionsScenario,
 } from './mock';
 
 /*
@@ -40,8 +39,7 @@ const connectionsPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 /** The page heading of Connections, where the old Agents destination now lives. */
 const connectionsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Connections', exact: true });
 const limitsField = (page: Page) => page.getByLabel('Run time limit', { exact: true });
-const webhook = (page: Page) =>
-  page.getByRole('radiogroup', { name: 'Board trigger mode' }).getByRole('radio', { name: 'Webhook' });
+const boardBlock = (page: Page) => page.getByRole('region', { name: 'Board settings', exact: true });
 const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 const addConnector = (page: Page) => page.getByRole('button', { name: 'Add connector' });
 const idleField = (page: Page) => page.getByLabel('End idle runs after');
@@ -82,7 +80,7 @@ test.describe('BR-55: the Project menu destinations', () => {
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
     await expect(agentPanel(page, 'Repository and board')).toBeVisible();
     await expect(limitsField(page)).toHaveCount(0);
-    await expect(webhook(page)).toBeVisible();
+    await expect(boardBlock(page)).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
@@ -95,14 +93,14 @@ test.describe('BR-55: the Project menu destinations', () => {
       'A command in a comment on either one can start a run.',
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Repository and board' })).toHaveCount(0);
-    await expect(webhook(page)).toBeVisible();
+    await expect(boardBlock(page)).toBeVisible();
     await expect(connectionsHeading(page)).toHaveCount(0);
     await expect(limitsField(page)).toHaveCount(0);
 
     await openAgentDestination(page, 'Limits');
     await expect(currentProjectItem(page)).toHaveText('Limits');
     await expect(limitsField(page)).toBeVisible();
-    await expect(webhook(page)).toHaveCount(0);
+    await expect(boardBlock(page)).toHaveCount(0);
     await expect(connectionsHeading(page)).toHaveCount(0);
 
     await openAgentDestination(page, 'Delete project');
@@ -112,7 +110,7 @@ test.describe('BR-55: the Project menu destinations', () => {
 
     await openAgentDestination(page, 'Repository and board');
     await expect(currentProjectItem(page)).toHaveText('Repository and board');
-    await expect(webhook(page)).toBeVisible();
+    await expect(boardBlock(page)).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
   });
 });
@@ -265,7 +263,7 @@ test.describe('BR-59: per-destination errors', () => {
     await expect(list.getByText('Agents could not be loaded.')).toBeVisible({ timeout: 15_000 });
     await expect(list.getByRole('button', { name: 'Retry' })).toBeVisible();
     await openAgentDestination(page, 'Repository and board');
-    await expect(webhook(page)).toBeVisible();
+    await expect(boardBlock(page)).toBeVisible();
     await openAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
   });
@@ -294,20 +292,20 @@ test.describe('BR-59: per-destination errors', () => {
 });
 
 test.describe('BR-60: links land on the right destination', () => {
-  const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
-
-  test('TC-60.1: "Connection details" opens Repository and board', async ({ page }) => {
-    await page.goto(docsRuns);
-    await page.getByRole('link', { name: 'Connection details' }).click();
+  test('TC-60.1: "Open Repository and board" on Runs, Ignored opens Repository and board', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-needs-reconnect');
+    await page.goto(`${projectBase}/runs?filter=ignored`);
+    await page.getByRole('link', { name: 'Open Repository and board' }).click();
     await expectAgentDestination(page, 'Repository and board');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
   });
 
-  test('TC-60.2: "Switch to polling" on the runs page opens Repository and board', async ({ page }) => {
-    await page.goto(docsRuns);
-    await page.getByRole('link', { name: 'Switch to polling' }).click();
+  test('TC-60.2: "Open Repository and board" on the runs page opens Repository and board', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'webhook-not-ready');
+    await page.goto(`${projectBase}/runs`);
+    await page.getByRole('link', { name: 'Open Repository and board' }).click();
     await expectAgentDestination(page, 'Repository and board');
-    await expect(webhook(page)).toBeVisible();
+    await expect(boardBlock(page)).toBeVisible();
   });
 
   test('TC-60.3: "Switch to polling" in the projects-list row saves Polling and the warning goes (trigger mode TC-11.2)', async ({
@@ -369,16 +367,25 @@ test.describe('BR-60: links land on the right destination', () => {
 });
 
 /*
- * Trigger mode per side (ADR-0106): what the Repository and board tab offers per
- * side, from what the project connection and the provider catalog say. The stock mock serves one mode per side, so each
- * case states the answers it needs.
+ * Trigger mode per side (ADR-0106): what the Edit pane of each side offers, from what the project connection and the
+ * provider catalog say. The stock mock serves one mode per side, so each case states the answers it needs.
  */
 const connectionTab = `${agentPage}?tab=github`;
 const CONNECTION_PATH = '^/api/projects/[^/]+/connection$';
 const PROJECT_PATH = '^/api/projects/[^/]+$';
-const sideGroup = (page: Page, name: 'Repository trigger mode' | 'Board trigger mode') =>
-  page.getByRole('region', { name: 'Repository and board' }).getByRole('radiogroup', { name });
-const tabPanel = (page: Page) => page.getByRole('region', { name: 'Repository and board' });
+const tabPanel = (page: Page) => page.getByRole('region', { name: 'Repository and board', exact: true });
+type Side = 'Repository' | 'Board';
+const sideBlock = (page: Page, side: Side) => page.getByRole('region', { name: `${side} settings`, exact: true });
+
+/** Opens the Edit pane of one side. */
+async function editSide(page: Page, side: Side) {
+  await sideBlock(page, side)
+    .getByRole('button', { name: `Edit ${side.toLowerCase()}` })
+    .click();
+  const pane = page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` });
+  await expect(pane).toBeVisible();
+  return pane;
+}
 
 function sideFixture(name: string): ProjectConnectionDto {
   const found: ProjectConnectionDto | undefined = triggerSideFixtures[name];
@@ -386,10 +393,10 @@ function sideFixture(name: string): ProjectConnectionDto {
   return found;
 }
 
-/** A side that cannot carry a hook: Polling only, with the reason the webhook is not ready. */
+/** A side that cannot carry a hook yet: on Polling, with the reason the webhook is not ready. */
 function pollingOnlyBecause(reason: NonNullable<WebhookReadyDto['reason']>): ProjectConnectionDto {
   const base = sideFixture('pollingOnly');
-  return { ...base, webhookReady: { ready: false, reason } };
+  return { ...base, modes: ['webhook', 'polling'], webhookReady: { ready: false, reason } };
 }
 
 /** The provider catalog with a tip and a guide on each provider, `docsUrl` left out for those named in `noGuide`. */
@@ -423,37 +430,42 @@ async function mergeIntoAnswer(page: Page, path: string, fields: Record<string, 
   );
 }
 
+/** One GitHub connection on both sides, saved on Polling, with the connection read answering `connection`. */
+async function openPolling(page: Page, connection: ProjectConnectionDto): Promise<void> {
+  await setProjectConnectionsScenario(page, 'same-connection');
+  await mergeIntoAnswer(page, PROJECT_PATH, { triggerMode: 'polling', codeTriggerMode: 'polling' });
+  await answerJson(page, [{ path: CONNECTION_PATH, body: connection }]);
+  await page.goto(connectionTab);
+}
+
 test.describe('BR-4: Polling only when no hook is possible', () => {
-  test('TC-4.2: a side whose webhook is not configured shows Polling as text with the reason and the fix', async ({
+  test('TC-4.2: a side whose webhook is not configured has Webhook off, with the reason and the fix', async ({
     page,
   }) => {
-    await answerJson(page, [{ path: CONNECTION_PATH, body: pollingOnlyBecause('not_configured') }]);
-    await page.goto(connectionTab);
+    await openPolling(page, pollingOnlyBecause('not_configured'));
 
-    // One shared connection: each section says it.
-    await expect(tabPanel(page).getByText('Polling', { exact: true })).toHaveCount(2);
-    await expect(tabPanel(page).getByRole('radio', { name: 'Webhook' })).toHaveCount(0);
-    await expect(
-      tabPanel(page).getByText(
-        'Webhook is not available for this connection: the webhook is not configured for this connection.',
-      ),
-    ).toHaveCount(2);
-    await expect(tabPanel(page).getByText('Configure it from the connection menu, or use Polling.')).toHaveCount(2);
+    // One shared connection: each pane says it.
+    for (const side of ['Repository', 'Board'] as const) {
+      const pane = await editSide(page, side);
+      await expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeDisabled();
+      await expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+      await expect(pane.getByText('Not set up for GitHub yet.')).toBeVisible();
+      await expect(pane.getByRole('button', { name: 'Set up webhook' })).toBeVisible();
+      await pane.getByRole('button', { name: 'Cancel' }).click();
+    }
   });
 
-  test('TC-4.3: a side on a deployment whose app-level delivery is not ready is Polling only and says to ask the operator', async ({
+  test('TC-4.3: a side on a deployment whose app-level delivery is not ready says to ask the operator', async ({
     page,
   }) => {
-    await answerJson(page, [{ path: CONNECTION_PATH, body: pollingOnlyBecause('deployment_not_ready') }]);
-    await page.goto(connectionTab);
+    await openPolling(page, pollingOnlyBecause('deployment_not_ready'));
 
-    await expect(tabPanel(page).getByRole('radio', { name: 'Webhook' })).toHaveCount(0);
+    const pane = await editSide(page, 'Board');
+    await expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeDisabled();
     await expect(
-      tabPanel(page).getByText(
-        'Webhook is not available for this connection: webhooks are not set up on this deployment.',
-      ),
-    ).toHaveCount(2);
-    await expect(tabPanel(page).getByText('Ask your operator to set them up, or use Polling.')).toHaveCount(2);
+      pane.getByText('Webhooks are not set up on this deployment. Ask your operator, or use Polling.'),
+    ).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Set up webhook' })).toHaveCount(0);
   });
 
   test('TC-4.4: a side that can carry a hook offers Webhook and Polling and shows no unavailable line', async ({
@@ -462,131 +474,74 @@ test.describe('BR-4: Polling only when no hook is possible', () => {
     await answerJson(page, [{ path: CONNECTION_PATH, body: sideFixture('mixed') }]);
     await page.goto(connectionTab);
 
-    const board = sideGroup(page, 'Board trigger mode');
-    await expect(board.getByRole('radio', { name: 'Webhook' })).toBeVisible();
-    await expect(board.getByRole('radio', { name: 'Polling' })).toBeVisible();
-    await expect(tabPanel(page).getByText(/Webhook is not available for this connection/)).toHaveCount(0);
+    const pane = await editSide(page, 'Board');
+    await expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeEnabled();
+    await expect(pane.getByRole('radio', { name: /^Polling/ })).toBeEnabled();
+    await expect(pane.getByText(/Webhook is not available for this connection/)).toHaveCount(0);
+  });
+
+  test('a plugin that sends no webhooks offers Polling only and says why', async ({ page }) => {
+    await answerJson(page, [
+      { path: '^/api/providers$', body: providerFixtures.map((p) => ({ ...p, intake: ['polling'] })) },
+    ]);
+    await openPolling(page, sideFixture('pollingOnly'));
+
+    const pane = await editSide(page, 'Board');
+    await expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+    await expect(pane.getByRole('radio', { name: /^Webhook/ })).toHaveCount(0);
+    await expect(
+      pane.getByText('Webhook is not available for this connection: GitHub does not send webhooks.'),
+    ).toBeVisible();
   });
 });
 
 test.describe('BR-9: the plugin tip and the Setup guide link', () => {
-  // A mixed project on two providers: the repository on GitHub, the board on Jira.
-  async function openMixedOnTwoProviders(page: Page, noGuide: string[] = []): Promise<void> {
-    await seedShell(page, 'webhookMixed');
-    await mergeIntoAnswer(page, PROJECT_PATH, { boardProvider: 'jira' });
-    await answerJson(page, [
-      { path: '^/api/providers$', body: catalogWithTips(noGuide) },
-      { path: CONNECTION_PATH, body: sideFixture('mixed') },
-    ]);
+  // The repository is on GitHub, the board on Jira.
+  async function openOnTwoProviders(page: Page, noGuide: string[] = []): Promise<void> {
+    await setProjectConnectionsScenario(page, 'github-and-jira');
+    await answerJson(page, [{ path: '^/api/providers$', body: catalogWithTips(noGuide) }]);
     await page.goto(connectionTab);
-    await expect(sideGroup(page, 'Board trigger mode')).toBeVisible();
   }
 
   test('TC-9.1: each side shows its own provider tip and a Setup guide link that opens in a new tab', async ({
     page,
   }) => {
-    await openMixedOnTwoProviders(page);
+    await openOnTwoProviders(page);
 
-    // Each tip and link sits in its own side's section: GitHub on the Repository, Jira on the Board.
-    const sectionOf = (name: 'Repository' | 'Board') =>
-      tabPanel(page)
-        .locator('section')
-        .filter({ has: page.getByRole('heading', { name, level: 2, exact: true }) })
-        .last();
     for (const [side, provider, id] of [
       ['Repository', 'GitHub', 'github'],
       ['Board', 'Jira', 'jira'],
     ] as const) {
-      const section = sectionOf(side);
-      await expect(section.getByText(`Tip of ${provider}: allow webhooks in its settings.`)).toHaveCount(0);
-      await section.getByRole('button', { name: 'About trigger modes' }).hover();
-      await expect(section.getByText(`Tip of ${provider}: allow webhooks in its settings.`)).toBeVisible();
-      const link = section.locator(`a[href="https://docs.example.test/${id}/webhooks"]`);
-      await expect(link).toHaveText('Setup guide');
+      const pane = await editSide(page, side);
+      await expect(pane.getByText(`Tip of ${provider}: allow webhooks in its settings.`)).toBeVisible();
+      const link = pane.getByRole('link', { name: 'Setup guide' });
+      await expect(link).toHaveAttribute('href', `https://docs.example.test/${id}/webhooks`);
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-
-      // The pointer can travel from the (i) onto the link without the card closing on the way.
-      // The Board card sits at the foot of the page: bring the link into the viewport first, or the pointer would
-      // travel to a point off screen and leave the card. A few steps keep the trip inside the card's 200 ms grace.
-      await link.scrollIntoViewIfNeeded();
-      const box = await link.boundingBox();
-      if (!box) throw new Error('the Setup guide link has no box');
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
-      await expect(link).toBeVisible();
-      await page.mouse.move(0, 0);
-      await expect(link).toHaveCount(0);
+      await pane.getByRole('button', { name: 'Cancel' }).click();
     }
   });
 
   test('TC-9.3: a provider with no docsUrl shows its tip and no Setup guide link', async ({ page }) => {
-    await openMixedOnTwoProviders(page, ['jira']);
-    const tips = tabPanel(page).getByRole('button', { name: 'About trigger modes' });
+    await openOnTwoProviders(page, ['jira']);
 
-    // The Board (Jira) card has the tip and no link; the Repository (GitHub) card still has its link.
-    await tips.last().hover();
-    await expect(page.getByText('Tip of Jira: allow webhooks in its settings.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Setup guide' })).toHaveCount(0);
-    await tips.first().hover();
-    await expect(page.locator('a[href="https://docs.example.test/github/webhooks"]')).toHaveCount(1);
-  });
-
-  test('TC-9.4: keyboard focus on the (i) opens the card, Tab reaches Setup guide, and the card stays while the mouse is away', async ({
-    page,
-  }) => {
-    await openMixedOnTwoProviders(page);
-    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
-    await tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first().focus();
-    await expect(tabPanel(page).getByText(tipText)).toBeVisible();
-
-    await page.keyboard.press('Tab');
-    const link = page.locator('a[href="https://docs.example.test/github/webhooks"]');
-    await expect(link).toBeFocused();
-
-    // The pointer enters and leaves the card while focus is inside it: the card (and the focused link) stays.
-    await link.hover();
-    await page.mouse.move(0, 0);
-    await page.waitForTimeout(500);
-    await expect(link).toBeVisible();
-    await expect(link).toBeFocused();
-  });
-
-  test('TC-9.5: Escape closes a card that hover opened', async ({ page }) => {
-    await openMixedOnTwoProviders(page);
-    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
-    await tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first().hover();
-    await expect(tabPanel(page).getByText(tipText)).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(tabPanel(page).getByText(tipText)).toHaveCount(0);
-  });
-
-  test('TC-9.6: Escape from the Setup guide link closes the card and returns focus to the (i)', async ({ page }) => {
-    await openMixedOnTwoProviders(page);
-    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
-    const info = tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first();
-    await info.focus();
-    await page.keyboard.press('Tab');
-    await expect(page.locator('a[href="https://docs.example.test/github/webhooks"]')).toBeFocused();
-
-    await page.keyboard.press('Escape');
-
-    await expect(tabPanel(page).getByText(tipText)).toHaveCount(0);
-    await expect(info).toBeFocused();
+    const pane = await editSide(page, 'Board');
+    await expect(pane.getByText('Tip of Jira: allow webhooks in its settings.')).toBeVisible();
+    await expect(pane.getByRole('link', { name: 'Setup guide' })).toHaveCount(0);
   });
 });
 
 test.describe('the Repository and board tab: loading and error', () => {
-  test('shows a loading state for each side while the provider catalog is read, then the sides', async ({ page }) => {
+  test('shows a loading state while the provider catalog is read, then both sides', async ({ page }) => {
     await answerRequest(page, { method: 'GET', path: '^/api/providers$', times: 1, hold: true });
     await page.goto(connectionTab);
 
-    await expect(page.getByLabel('Loading the repository connection')).toBeVisible();
-    await expect(page.getByLabel('Loading the board connection')).toBeVisible();
+    await expect(tabPanel(page).getByRole('status', { name: 'Loading the connection' })).toBeVisible();
 
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
-    await expect(page.getByLabel('Loading the board connection')).toHaveCount(0);
-    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toHaveCount(2);
+    await expect(tabPanel(page).getByRole('status', { name: 'Loading the connection' })).toHaveCount(0);
+    await expect(sideBlock(page, 'Repository')).toBeVisible();
+    await expect(sideBlock(page, 'Board')).toBeVisible();
   });
 
   test('shows "Could not load the connection. Try again." with Retry, and Retry brings the sides back', async ({
@@ -603,6 +558,7 @@ test.describe('the Repository and board tab: loading and error', () => {
 
     await expect(page.getByText('Could not load the connection. Try again.')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toHaveCount(2);
+    await expect(sideBlock(page, 'Repository')).toBeVisible();
+    await expect(sideBlock(page, 'Board')).toBeVisible();
   });
 });

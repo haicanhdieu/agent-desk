@@ -439,7 +439,12 @@ export function seedUninstalledProvider(): void {
   if (!have) mockDb.state.connections.push({ ...connectionShowcase.trelloUnavailable, orgId });
   // The invoicer-api project keeps its runs and has its board on that connection.
   const project = mockDb.state.projects.find((p) => p.id === ids.project.invoicerApi);
-  if (project) Object.assign(project, { boardProvider: TRELLO, boardHealth: 'unavailable' });
+  if (project)
+    Object.assign(project, {
+      boardProvider: TRELLO,
+      boardConnectionId: connectionShowcase.trelloUnavailable.id,
+      boardHealth: 'unavailable',
+    });
 }
 
 /** sessionStorage key the mocked e2e specs seed before the first load (e2e/mock/mock.ts `setUninstalledProvider`). */

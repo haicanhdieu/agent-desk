@@ -1,18 +1,10 @@
-import type {
-  CreateRuleRequest,
-  Page,
-  RuleDto,
-  SideTarget,
-  UpdateProjectRequest,
-  UpdateRuleRequest,
-} from '@agentdesk/contracts';
+import type { CreateRuleRequest, Page, RuleDto, UpdateProjectRequest, UpdateRuleRequest } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { toastFromError } from '@/app/boundaries';
 import { useToast } from '@/ds';
 import { api } from '../api';
-import { runsInProgressOf } from '../connections/mutations';
 import { projectConnectionsKey } from '../connections/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { markProjectDeleted, projectsListKey, projectsQueries, unmarkProjectDeleted } from '../projects/queries';
@@ -205,10 +197,6 @@ export function useRunNow(org: string, projectId: string) {
 
 // Project settings on the Agent & settings page.
 
-/**
- * Saves the trigger mode (and poll interval). Changes run one after another (a mutation scope per project), so the
- * last pick is the last write. On success the project is written into the cache and the connection status refetches.
- */
 export interface SaveTriggerInput {
   side: 'board' | 'code';
   mode: TriggerMode;
@@ -226,50 +214,15 @@ export function triggerBodyOf(
   return { triggerMode: input.mode, ...(seconds !== undefined && { pollIntervalSeconds: seconds }) };
 }
 
-export function useSaveTrigger(org: string, projectId: string) {
+/**
+ * Saves one side of "Repository and board" with one PATCH: the choice and the trigger mode together, or the removal. No
+ * optimistic update: the page keeps the saved values until the server answers. Saves run one after another.
+ */
+export function useSaveProjectSide(org: string, projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    scope: { id: `project-trigger:${projectId}` },
-    mutationFn: (input: SaveTriggerInput) => api.projects.update({ params: { projectId }, body: triggerBodyOf(input) }),
-    onSuccess: async (saved) => {
-      qc.setQueryData(projectsQueries.detail(org, projectId).queryKey, saved);
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey }),
-        qc.invalidateQueries({ queryKey: projectsListKey(org) }),
-      ]);
-    },
-  });
-}
-
-export interface SaveSideInput {
-  side: 'code' | 'board';
-  /** The repository or board to point the side at; `null` clears it. */
-  target: SideTarget | null;
-}
-
-/** The PATCH body of one side: `repository` for the code side, `board` for the board side. */
-export function sideBodyOf({ side, target }: SaveSideInput): Pick<UpdateProjectRequest, 'repository' | 'board'> {
-  return side === 'code' ? { repository: target } : { board: target };
-}
-
-/**
- * Sets, switches or clears the project's repository or board. No optimistic update: the sections show what the server
- * kept. A 409 for runs in progress is not an error to toast; `refusals` holds the count for the side that was refused,
- * until its next try. The caller moves focus once `save` resolves to `true`.
- */
-export function useSaveSide(org: string, projectId: string) {
-  const qc = useQueryClient();
-  const [refusals, setRefusals] = useState<Partial<Record<SaveSideInput['side'], number>>>({});
-  const forgetRefusal = (side: SaveSideInput['side']) =>
-    setRefusals((prev) => {
-      const next = { ...prev };
-      delete next[side];
-      return next;
-    });
-  const mutation = useMutation({
     scope: { id: `project-side:${projectId}` },
-    mutationFn: (input: SaveSideInput) => api.projects.update({ params: { projectId }, body: sideBodyOf(input) }),
-    onMutate: ({ side }) => forgetRefusal(side),
+    mutationFn: (body: UpdateProjectRequest) => api.projects.update({ params: { projectId }, body }),
     onSuccess: async (saved) => {
       qc.setQueryData(projectsQueries.detail(org, projectId).queryKey, saved);
       await Promise.all([
@@ -278,32 +231,28 @@ export function useSaveSide(org: string, projectId: string) {
         qc.invalidateQueries({ queryKey: projectConnectionsKey(org, projectId) }),
       ]);
     },
-    onError: (e, { side }) => {
-      const runsInProgress = runsInProgressOf(e);
-      if (runsInProgress !== undefined) setRefusals((prev) => ({ ...prev, [side]: runsInProgress }));
-    },
   });
-  return { mutation, refusals, forgetRefusal };
 }
 
 /**
- * Check now: asks the API for a poll, then waits for its result to show in the connection status (kept fresh in the
- * cache meanwhile). Resolves with the connection after the poll; rejects with the API's refusal (paused, backing off)
- * or a `CheckNowTimeout`.
+ * Check now: asks the API for a poll of one side, then waits for its result to show in the connection status. Resolves
+ * with that side's state after the poll (as the connection's own `polling`); rejects with the API's refusal (paused,
+ * backing off) or a `CheckNowTimeout`.
  */
 export function useCheckNow(org: string, projectId: string) {
   const qc = useQueryClient();
   const connection = projectsQueries.connection(org, projectId);
   return useMutation({
-    mutationFn: async () => {
+    mutationFn: async (side: 'code' | 'board') => {
+      const read = async () => {
+        const now = await qc.fetchQuery({ ...connection, staleTime: 0 });
+        const state = side === 'code' && now.code ? now.code : now;
+        return { ...now, mode: state.mode, polling: state.polling };
+      };
       // The baseline is the server's current value, not the cache's: a scheduled poll may have run since the page loaded.
-      const current = await qc.fetchQuery({ ...connection, staleTime: 0 });
-      const before = current.polling?.lastCheckedAt ?? null;
-      await api.projects.pollNow({ params: { projectId } });
-      // The board side on Webhook (the repository side is the one polling) shows no poll result
-      // on the board's own state: answer with the connection as it reads now instead of waiting for it.
-      if (current.mode === 'webhook') return qc.fetchQuery({ ...connection, staleTime: 0 });
-      return waitForPoll(() => qc.fetchQuery({ ...connection, staleTime: 0 }), before);
+      const before = (await read()).polling?.lastCheckedAt ?? null;
+      await api.projects.pollNow({ params: { projectId }, query: { side } });
+      return waitForPoll(read, before);
     },
     // A refusal usually means the status changed under the page: show the current one.
     onError: () => qc.invalidateQueries({ queryKey: connection.queryKey }),

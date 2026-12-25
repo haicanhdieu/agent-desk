@@ -145,6 +145,18 @@ async function goToRepoBoard(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
 }
 
+/** Edit board, Remove from project: the confirm. */
+async function pressRemoveBoard(page: Page): Promise<Locator> {
+  await section(page, 'Board').getByRole('button', { name: 'Edit board' }).click();
+  await page
+    .getByRole('complementary', { name: 'Edit board' })
+    .getByRole('button', { name: 'Remove from project' })
+    .click();
+  const confirm = page.getByRole('dialog', { name: 'Remove the board from this project?' });
+  await expect(confirm).toBeVisible();
+  return confirm;
+}
+
 async function openDisconnect(page: Page, row: Locator, name = 'GitHub'): Promise<Locator> {
   await row.getByRole('button', { name: `Actions for ${name} connection` }).click();
   await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
@@ -1224,8 +1236,12 @@ test.describe('BR-32: webhook note on Disconnect', () => {
     await openConnections(page);
     // The mock project starts on Webhook; its repository is put on Polling first, from its own section.
     await goToRepoBoard(page);
-    await section(page, 'Repository').getByRole('radio', { name: 'Polling' }).check();
-    await expect(section(page, 'Repository').getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await section(page, 'Repository').getByRole('button', { name: 'Edit repository' }).click();
+    const pane = page.getByRole('complementary', { name: 'Edit repository' });
+    await pane.getByRole('radio', { name: 'Polling' }).check();
+    await pane.getByRole('button', { name: 'Save repository' }).click();
+    await expect(pane).toHaveCount(0);
+    await expect(section(page, 'Repository').getByText(/^Polling every /)).toBeVisible();
     await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
     const dialog = await openDisconnect(page, rowOf(page));
 
@@ -1243,7 +1259,7 @@ test.describe('BR-36: no people mapped yet', () => {
     await expect(rowOf(page).getByText('No people mapped yet')).toBeVisible();
 
     await goToRepoBoard(page);
-    await expect(section(page, 'Repository').getByText('No people mapped yet')).toBeVisible();
+    await expect(section(page, 'Repository').getByText('Nobody at GitHub is matched yet.')).toBeVisible();
   });
 
   test('TC-36.2: a connection with at least one mapping does not say so', async ({ page }) => {
@@ -1295,15 +1311,14 @@ test.describe('BR-45: one connection for both sections', () => {
   });
 });
 
-test.describe('BR-48: Clear keeps the connection', () => {
-  test('TC-48.3: after the board is cleared its connection stays and is Not used', async ({ page }) => {
+test.describe('BR-48: Remove from project keeps the connection', () => {
+  test('TC-48.3: after the board is removed its connection stays and is Not used', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'github-and-jira');
     await openConnections(page);
     await goToRepoBoard(page);
-    await section(page, 'Board').getByRole('button', { name: 'Clear' }).click();
-    const confirm = page.getByRole('dialog', { name: 'Clear the board?' });
-    await expect(confirm.getByText('The connection stays on Connections.')).toBeVisible();
-    await confirm.getByRole('button', { name: 'Clear', exact: true }).click();
+    const confirm = await pressRemoveBoard(page);
+    await expect(confirm.getByText(/The connection stays on Connections\./)).toBeVisible();
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(
       section(page, 'Board').getByText(
         'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
@@ -1431,22 +1446,19 @@ test.describe('BR-36: Reconnect warns that new credentials remove the webhook', 
   });
 });
 
-test.describe('BR-37: clearing the board names the webhook that stays', () => {
+test.describe('BR-37: removing the board names the webhook that stays', () => {
   const NOTE = 'The webhook stays at Trello. Remove it with Configure webhook on Connections.';
 
-  async function pressClear(page: Page): Promise<Locator> {
+  async function pressRemove(page: Page): Promise<Locator> {
     await openConnections(page);
     await goToRepoBoard(page);
-    await section(page, 'Board').getByRole('button', { name: 'Clear' }).click();
-    const confirm = page.getByRole('dialog', { name: 'Clear the board?' });
-    await expect(confirm).toBeVisible();
-    return confirm;
+    return pressRemoveBoard(page);
   }
 
   test('TC-37.1: with a webhook on the current board, the confirmation includes the note', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'managed-board');
     await useManagedWebhook(page, { status: 'active' });
-    const confirm = await pressClear(page);
+    const confirm = await pressRemove(page);
 
     await expect(confirm.getByText(NOTE)).toBeVisible();
   });
@@ -1454,16 +1466,16 @@ test.describe('BR-37: clearing the board names the webhook that stays', () => {
   test('TC-37.2: with no webhook, the confirmation has no such note', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'managed-board');
     await useManagedWebhook(page, { status: 'none' });
-    const confirm = await pressClear(page);
+    const confirm = await pressRemove(page);
 
-    await expect(confirm.getByText('The connection stays on Connections.')).toBeVisible();
+    await expect(confirm.getByText(/The connection stays on Connections\./)).toBeVisible();
     await expect(confirm.getByText(NOTE)).toHaveCount(0);
   });
 
   test('TC-37.3: Cancel leaves the board picked', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'managed-board');
     await useManagedWebhook(page, { status: 'active' });
-    const confirm = await pressClear(page);
+    const confirm = await pressRemove(page);
     await confirm.getByRole('button', { name: 'Cancel' }).click();
 
     await expect(confirm).toHaveCount(0);
@@ -1796,9 +1808,10 @@ test.describe('BR-4: saving a secret', () => {
 
     // Ready: the Repository and board page has no warning and offers Webhook.
     await goToRepoBoard(page);
-    await expect(page.getByText(/^No webhook on /)).toHaveCount(0);
+    await expect(page.getByText(/^Webhook is not set up for /)).toHaveCount(0);
+    await section(page, 'Board').getByRole('button', { name: 'Edit board' }).click();
     await expect(
-      page.getByRole('radiogroup', { name: 'Board trigger mode' }).getByRole('radio', { name: 'Webhook' }),
+      page.getByRole('complementary', { name: 'Edit board' }).getByRole('radio', { name: 'Webhook' }),
     ).toBeEnabled();
   });
 

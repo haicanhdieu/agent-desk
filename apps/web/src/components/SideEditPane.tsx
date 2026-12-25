@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { AppLink, Banner, Button, Icon } from '@/ds';
 import { disconnectCopy, repositoryBoardCopy as copy } from '@/mocks/connection';
 import { SidePane } from '@/components/SidePane';
@@ -39,6 +40,24 @@ export function SideEditPane({
   onClose,
   onRemove,
 }: SideEditPaneProps) {
+  const mark = useRef<HTMLSpanElement>(null);
+  // Focus goes to the pane when it opens; the screen gives it back to the block that opened it.
+  useEffect(() => {
+    const pane = mark.current?.closest('aside');
+    if (!pane) return;
+    pane.tabIndex = -1;
+    pane.focus();
+  }, [side]);
+  useEffect(() => {
+    // Capture phase: a dialog above the pane is still open here, and Escape is then its own.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
+      onClose();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
   return (
     <SidePane
       title={copy[side].edit}
@@ -63,6 +82,7 @@ export function SideEditPane({
         </div>
       }
     >
+      <span ref={mark} hidden />
       {refusal && (
         <Banner
           tone="err"
@@ -82,11 +102,14 @@ export function SideEditPane({
           {error}
         </Banner>
       )}
-      <SidePicker {...picker} />
-      <span className="muted">
-        {copy.pane.notHere} <AppLink href={connectionsHref}>{copy.openConnections}</AppLink>
-      </span>
-      <TriggerModeSetting {...trigger} variant="choices" />
+      {/* A pick made while a save is in flight would be lost when the pane closes. */}
+      <fieldset disabled={saving} style={{ display: 'contents' }}>
+        <SidePicker {...picker} />
+        <span className="muted">
+          {copy.pane.notHere} <AppLink href={connectionsHref}>{copy.openConnections}</AppLink>
+        </span>
+        <TriggerModeSetting {...trigger} variant="choices" />
+      </fieldset>
       {notes.map((note) => (
         <p key={note} className="muted">
           {note}

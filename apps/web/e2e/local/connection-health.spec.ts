@@ -22,6 +22,7 @@ import {
   fakeBoardExternalId,
   finishFakeAuthorize,
   inviteAndSignIn,
+  isProjectPatch,
   listConnections,
   mapProviderUser,
   newProviderUser,
@@ -29,13 +30,16 @@ import {
   openAgent,
   providerNameOf,
   readAgent,
+  repositoryBoard,
   restoreConnection,
   revokeConnection,
   saveCredential,
   seedOrgLimits,
+  sideBlock,
   transcriptOf,
   waitForSideRegistration,
   waitForStatus,
+  type BoardSide,
 } from './helpers';
 
 /*
@@ -249,7 +253,6 @@ async function waitForHealth(
 // ---- Trigger mode per side: the health of a Webhook side and the way back to Polling ----
 
 type Mode = 'webhook' | 'polling';
-type Side = 'Repository' | 'Board';
 const SIDE_REPO = 'dev/demo';
 const SIDE_BOARD = 'dev/demo-2';
 
@@ -320,16 +323,12 @@ async function failBoardHook(p: SideProject): Promise<void> {
   await waitForSideRegistration(page, p.id, 'board', 'skipped');
 }
 
-const sectionOf = (page: Page, side: Side): Locator =>
-  page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: side, level: 2, exact: true }) })
-    .last();
-const modeGroup = (page: Page, side: Side): Locator =>
-  sectionOf(page, side).getByRole('radiogroup', { name: `${side} trigger mode`, exact: true });
-// The Desk warning of a Webhook side whose hook is gone (project-scoped connections BR-41).
-const WARNING = (provider: string): string => `${provider}: hook is not working`;
-const CHECKING = 'Checking the webhook…';
+// The page's warning of a Webhook side whose hook is gone (project-scoped connections BR-41).
+const WARNING = (provider: string): string => `Webhook is not set up for ${provider} yet.`;
+const usePolling = (page: Page): Locator =>
+  sideBlock(page, 'Board').getByRole('button', { name: 'Use Polling, every 10 min', exact: true });
+const shownMode = (page: Page, side: BoardSide, mode: 'Webhook' | 'Polling every 10 min'): Locator =>
+  sideBlock(page, side).getByText(mode, { exact: true });
 
 async function openSides(p: SideProject): Promise<Page> {
   const { admin, slug } = w();
@@ -341,23 +340,17 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
   // A failure here must not skip the cases that follow: each builds its own connections and project.
   test.describe.configure({ mode: 'default' });
 
-  test('TC-10.1: a saved Webhook board without a hook shows a warning with the reason and Switch to polling', async () => {
+  test('TC-10.1: a saved Webhook board without a hook shows a warning with Set up webhook and Use Polling', async () => {
     const p = await sideProject('polling', 'webhook');
     await failBoardHook(p);
     const page = await openSides(p);
-    const board = sectionOf(page, 'Board');
+    const board = sideBlock(page, 'Board');
 
-    await expect(board.getByText(WARNING(await providerNameOf(page, 'fake-board')))).toBeVisible();
-    await expect(board.getByText('Comments on this board do not start runs.')).toBeVisible();
-    // The reason (the webhook is gone, so the connection is not configured), worded for the board, sits in its warning.
-    await expect(board).toContainText('the webhook is not configured for this connection');
-    await expect(board.getByRole('button', { name: 'Switch to polling', exact: true })).toBeVisible();
-    await expect(modeGroup(page, 'Board').getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(board.getByText('Last event', { exact: true })).toBeVisible();
-    await expect(board.getByText('none yet', { exact: true })).toBeVisible();
+    await expect(board).toContainText(WARNING(await providerNameOf(page, 'fake-board')));
+    await expect(repositoryBoard(page).getByText('Commands on the board may not arrive.')).toBeVisible();
+    await expect(board.getByRole('button', { name: 'Set up webhook', exact: true })).toBeVisible();
+    await expect(usePolling(page)).toBeVisible();
+    await expect(shownMode(page, 'Board', 'Webhook')).toBeVisible();
   });
 
   test('TC-10.2: the Projects list shows Board: no webhook on the provider with a Switch to polling link', async () => {
@@ -372,42 +365,26 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     await expect(row.getByRole('button', { name: `Switch to polling for ${p.name}` })).toBeVisible();
   });
 
-  test('TC-11.1: Switch to polling in the Board section saves Polling at once and the Repository stays on Webhook', async () => {
+  test('TC-11.1: Use Polling on the Board block saves Polling at once and the Repository stays on Webhook', async () => {
     const p = await sideProject('webhook', 'webhook');
     await failBoardHook(p);
     const page = await openSides(p);
     const provider = await providerNameOf(page, 'fake-board');
-    await expect(sectionOf(page, 'Board').getByText(WARNING(provider))).toBeVisible();
+    await expect(sideBlock(page, 'Board')).toContainText(WARNING(provider));
 
-    const answered = page.waitForResponse(
-      (r) => r.request().method() === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname),
-    );
-    await sectionOf(page, 'Board').getByRole('button', { name: 'Switch to polling', exact: true }).click();
+    const answered = page.waitForResponse(isProjectPatch);
+    await usePolling(page).click();
     expect((await answered).status(), 'the switch is saved without a confirm').toBe(200);
 
-    const polling = (): Locator => modeGroup(page, 'Board').getByRole('radio', { name: 'Polling', exact: true });
-    await expect(polling()).toHaveAttribute('aria-checked', 'true');
-    await expect(sectionOf(page, 'Board').getByText(WARNING(provider))).toHaveCount(0);
+    await expect(shownMode(page, 'Board', 'Polling every 10 min')).toBeVisible();
+    await expect(sideBlock(page, 'Board')).not.toContainText(WARNING(provider));
     await expect(
-      sectionOf(page, 'Board')
-        .getByRole('radiogroup', { name: 'Check every', exact: true })
-        .getByRole('radio', { name: '10 min' }),
-    ).toHaveAttribute('aria-checked', 'true');
-    await expect
-      .poll(() => modeGroup(page, 'Board').evaluate((el) => el.contains(document.activeElement)), {
-        message: 'focus is on the Board mode control',
-      })
-      .toBe(true);
-    await expect(modeGroup(page, 'Repository').getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    // "Last checked" and the next check show right after the switch, with no poll run yet.
-    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toBeVisible();
-    // A Polling side also names when the next poll is due.
-    const nextCheck = sectionOf(page, 'Board').getByText('Next check', { exact: true });
-    await expect(nextCheck).toBeVisible();
-    await expect(sectionOf(page, 'Board')).toContainText(/Next check\s*in .+/);
+      sideBlock(page, 'Board').getByRole('button', { name: 'Edit board', exact: true }),
+      'focus moves to the Edit button of the Board',
+    ).toBeFocused();
+    await expect(shownMode(page, 'Repository', 'Webhook')).toBeVisible();
+    // The last and the next check show right after the switch, with no poll run yet.
+    await expect(sideBlock(page, 'Board').getByText(/Last checked .+ · next in .+/)).toBeVisible();
 
     // Check now right after the switch must poll at once, although the switch set "Last checked" a moment ago.
     const checkedAt = async (): Promise<string | null> => {
@@ -417,9 +394,9 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     const switchedAt = await checkedAt();
     expect(switchedAt, 'the switch set a last-checked time').not.toBeNull();
     const polled = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().endsWith(`/api/projects/${p.id}/connection/poll`),
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/projects/${p.id}/connection/poll`,
     );
-    await page.getByRole('button', { name: 'Check now', exact: true }).click();
+    await sideBlock(page, 'Board').getByRole('button', { name: 'Check now', exact: true }).click();
     expect((await polled).status(), 'Check now is accepted right after the switch').toBe(202);
     await expect
       .poll(async () => Date.parse((await checkedAt()) ?? '') > Date.parse(switchedAt ?? ''), {
@@ -429,12 +406,9 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
       .toBe(true);
 
     await page.reload();
-    await expect(polling()).toHaveAttribute('aria-checked', 'true');
-    await expect(sectionOf(page, 'Board').getByText(WARNING(provider))).toHaveCount(0);
-    await expect(modeGroup(page, 'Repository').getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await expect(shownMode(page, 'Board', 'Polling every 10 min')).toBeVisible();
+    await expect(sideBlock(page, 'Board')).not.toContainText(WARNING(provider));
+    await expect(shownMode(page, 'Repository', 'Webhook')).toBeVisible();
   });
 
   test('TC-11.2: Switch to polling in the project row makes the side Polling and clears the warning on the list', async () => {
@@ -463,20 +437,13 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     await expect(projectRow(admin.page, p.id)).not.toContainText(/no webhook on/i);
   });
 
-  // TC-29.1 and TC-29.3 also expect "Checking the webhook…" while the check runs. The webhook-check workflow answers
-  // within a few hundred milliseconds and the fake provider has no way to hold it open (a rate limit writes a failed
-  // row, which is no longer "checking"), so a page load never catches it (tried: eight reconnect and reload rounds).
-  // That state is proved at the lower layer: the mock e2e of the Desk (`e2e/mock/agent-tabs.spec.ts`) and
-  // `TriggerModeSetting`'s stories. These local cases prove what the reconnect leaves behind.
-  test('TC-29.1: after a reconnect the Board side shows the warning with the new reason and Switch to polling', async () => {
+  test('TC-29.1: after a reconnect the Board side still shows the warning and Use Polling', async () => {
     const p = await sideProject('polling', 'webhook');
     await failBoardHook(p);
     const page = await openSides(p);
-    const board = sectionOf(page, 'Board');
 
-    await expect(board.getByText(WARNING(await providerNameOf(page, 'fake-board')))).toBeVisible();
-    await expect(board.getByText(CHECKING)).toHaveCount(0);
-    await expect(board.getByRole('button', { name: 'Switch to polling', exact: true })).toBeVisible();
+    await expect(sideBlock(page, 'Board')).toContainText(WARNING(await providerNameOf(page, 'fake-board')));
+    await expect(usePolling(page)).toBeVisible();
   });
 
   test('TC-29.2: reconnecting after the hook can be added again clears the warning and leaves one hook', async () => {
@@ -485,7 +452,7 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     const { admin } = w();
     const page = await openSides(p);
     const provider = await providerNameOf(page, 'fake-board');
-    await expect(sectionOf(page, 'Board').getByText(WARNING(provider))).toBeVisible();
+    await expect(sideBlock(page, 'Board')).toContainText(WARNING(provider));
 
     // The hook can be added again: the managed webhook is created anew (one hook, the board stays on Webhook).
     await createManagedWebhook(admin.page, p.id, { id: p.boardId });
@@ -493,13 +460,10 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     await waitForSideRegistration(admin.page, p.id, 'board', 'registered');
 
     await page.reload();
-    const board = sectionOf(page, 'Board');
-    await expect(board.getByText(WARNING(provider))).toHaveCount(0);
-    await expect(modeGroup(page, 'Board').getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(board.getByText('none yet', { exact: true })).toBeVisible();
+    const board = sideBlock(page, 'Board');
+    await expect(shownMode(page, 'Board', 'Webhook')).toBeVisible();
+    await expect(board).not.toContainText(WARNING(provider));
+    await expect(board.getByText('No comment yet. Write one to test it.')).toBeVisible();
     const managed = (await readWebhookConfiguration(admin.page, p.id, { id: p.boardId })).managed?.webhooks ?? [];
     expect(
       managed.map((h) => h.board.path),
@@ -516,13 +480,10 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     await waitForSideRegistration(admin.page, p.id, 'board', 'registered');
     const page = await openSides(p);
 
-    await expect(modeGroup(page, 'Repository').getByRole('radio', { name: 'Polling', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(sectionOf(page, 'Repository').getByText(CHECKING)).toHaveCount(0);
-    await expect(sectionOf(page, 'Repository').getByText(/No webhook on/)).toHaveCount(0);
-    await expect(sectionOf(page, 'Board').getByText(/No webhook on/)).toHaveCount(0);
+    await expect(shownMode(page, 'Repository', 'Polling every 10 min')).toBeVisible();
+    await expect(shownMode(page, 'Board', 'Webhook')).toBeVisible();
+    await expect(sideBlock(page, 'Repository')).not.toContainText('Webhook is not set up');
+    await expect(sideBlock(page, 'Board')).not.toContainText('Webhook is not set up');
   });
 });
 

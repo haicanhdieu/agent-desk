@@ -44,6 +44,8 @@ export interface TriggerModeSettingProps {
   provider?: string;
   /** `choices`, webhook not ready: opens the webhook setup; absent when the person may not set it up. */
   onSetUpWebhook?(): void;
+  /** `choices`: something to know before picking Webhook, said next to it. */
+  webhookNote?: string;
 }
 
 const switcher = { display: 'flex', alignItems: 'center', gap: 8 } as const;
@@ -86,6 +88,7 @@ export function TriggerModeSetting({
   variant = 'switch',
   provider = '',
   onSetUpWebhook,
+  webhookNote,
 }: TriggerModeSettingProps) {
   const ids = { error: useId(), reason: useId(), tip: useId(), name: useId() };
   const notReady = webhookReady !== undefined && !webhookReady.ready;
@@ -127,6 +130,7 @@ export function TriggerModeSetting({
             description={m === 'webhook' ? pane.webhookHelp(provider) : pane.pollingHelp(provider)}
           />
         ))}
+        {webhookNote && <span className={styles.triggerHelp}>{webhookNote}</span>}
         {notReady &&
           (webhookReady.reason === 'deployment_not_ready' ? (
             // Setup cannot fix this one: say who can, and offer no button.

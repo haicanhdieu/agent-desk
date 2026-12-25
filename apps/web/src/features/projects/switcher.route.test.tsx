@@ -10,14 +10,6 @@ import { applyShellScenario } from '@/mocks/msw/shellScenarios';
 import { renderRoute } from '@/test/renderRoute';
 
 const base = `/o/alice/p/${ids.project.invoicerApi}`;
-/** The Board section's trigger: a shared connection also repeats the switch under Repository. */
-const boardTrigger = () => {
-  // The mode fieldset sits in a span beside the (i); the interval fieldset is its sibling in the same trigger block.
-  const found = screen.getByRole('radiogroup', { name: 'Board trigger mode' }).closest('fieldset')
-    ?.parentElement?.parentElement;
-  if (!found) throw new Error('no board trigger controls');
-  return within(found);
-};
 const switcher = () => screen.getByRole('button', { name: /^Switch project/ });
 
 // The switcher's list is one request for the whole set (100 rows). Opening the menu focuses its "All projects" link,
@@ -355,20 +347,26 @@ describe('switching project from Connections and settings (BR-68)', () => {
     server.use(http.patch(`*/api/projects/${P1}`, () => new Promise<Response>(() => undefined)));
     const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
-    await screen.findByRole('radiogroup', { name: 'Board trigger mode' });
-    expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toBeChecked();
-    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
-    expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toBeChecked();
-    expect(boardTrigger().getByRole('radio', { name: '5 min' })).toBeChecked();
+    const editBoard = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Edit board' }));
+      return within(await screen.findByRole('complementary', { name: 'Edit board' }));
+    };
+    let pane = await editBoard();
+    expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeChecked();
+    await user.click(pane.getByRole('radio', { name: /^Polling/ }));
+    expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+    expect(pane.getByRole('combobox', { name: 'Check every' })).toHaveValue('5 min');
 
     await switchTo(router, at(P2, 'connections'));
     await connectionsHeading();
     expect(selectedItem()).toEqual(['Connections']);
     await user.click(menuLink('Repository and board'));
 
-    await screen.findByRole('radiogroup', { name: 'Board trigger mode' });
-    expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toBeChecked();
-    expect(boardTrigger().getByRole('radio', { name: '30 min' })).toBeChecked();
+    await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
+    expect(screen.queryByRole('complementary', { name: 'Edit board' })).toBeNull();
+    pane = await editBoard();
+    expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+    expect(pane.getByRole('combobox', { name: 'Check every' })).toHaveValue('30 min');
   });
 });
 

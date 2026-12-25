@@ -1,3 +1,4 @@
+import type { BoardStatus, BoardStatusKind } from '../projects/map';
 import { type Access, type ConnectionHealth } from '@agentdesk/contracts';
 import type { RepoBlockProps, SubNavGroup, SubNavItem, SubNavMarker } from '@/components';
 import { projectPaths, deskRightsOf } from '../desk/frame';
@@ -71,8 +72,8 @@ export function orgMenu(i: {
 export interface ProjectSetupState {
   codeHealth: ConnectionHealth;
   boardHealth: ConnectionHealth;
-  repoChosen: boolean;
-  boardChosen: boolean;
+  /** What "Repository and board" says now; absent while it is not known. */
+  boardStatus?: BoardStatus;
   /** A side whose connection was removed from the org: it has no health to report. */
   codeConnectionMissing?: boolean;
   boardConnectionMissing?: boolean;
@@ -92,16 +93,25 @@ function connectionsMarker(s: ProjectSetupState): SubNavMarker | undefined {
   return undefined;
 }
 
+/** The page's own status, shortened for the menu: no marker while it says nothing is wrong. */
+const STATUS_MARK: Record<BoardStatusKind, string | undefined> = {
+  not_set_up: 'Not chosen',
+  no_repository: 'Not chosen',
+  reconnect: 'Needs reconnect',
+  unavailable: 'Unavailable',
+  webhook_not_set_up: 'Webhook',
+  nobody_matched: 'Match people',
+  paused: 'Delayed',
+  check_failed: 'Delayed',
+  waiting_comment: undefined,
+  first_check: undefined,
+  working: undefined,
+};
+
 function repoBoardMarker(s: ProjectSetupState): SubNavMarker | undefined {
-  const missing =
-    !s.repoChosen && !s.boardChosen
-      ? 'Repository and board'
-      : !s.repoChosen
-        ? 'Repository'
-        : !s.boardChosen
-          ? 'Board'
-          : undefined;
-  return missing === undefined ? undefined : { tone: 'warn', text: 'Not chosen', label: `${missing} not chosen` };
+  const status = s.boardStatus;
+  const text = status && STATUS_MARK[status.kind];
+  return status && text ? { tone: 'warn', text, label: status.text } : undefined;
 }
 
 function runnersMarker(s: ProjectSetupState): SubNavMarker | undefined {
