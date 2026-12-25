@@ -432,7 +432,15 @@ test('TC-9.1: an admin picks one fake connection for both the repository and the
 
   await open(projectId);
   await chooseSide(page, 'Repository', REPO_RADIO, connection.id);
-  await chooseSide(page, 'Board', REPO_RADIO, connection.id);
+  // The old case's "defaults to" clause went with the setup step removed by #461: the Board picker starts empty.
+  await sideBlock(page, 'Board').getByRole('button', { name: 'Choose board', exact: true }).click();
+  const board = sidePane(page, 'Board');
+  const picker = board.getByRole('combobox', { name: 'Connection', exact: true });
+  await expect(picker).toHaveValue('');
+  await picker.selectOption(connection.id);
+  await board.getByRole('radiogroup', { name: 'Board' }).getByRole('radio', { name: REPO_RADIO }).check();
+  expect((await saveSidePane(page, 'Board')).status()).toBe(200);
+  await expect(board).toHaveCount(0);
 
   for (const side of ['Repository', 'Board'] as const) {
     await expect(sideBlock(page, side)).toContainText(provider);
