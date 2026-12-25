@@ -1325,11 +1325,11 @@ export class ProjectsService {
       // different ones: a delivery on either side then shows that it works.
       const setup = provider?.manifest.webhookSetup;
       const perRepository = setup?.issuedSecret !== undefined || setup?.managed !== undefined;
-      let sharedLast: Date | null | undefined;
+      let sharedLast: Date | undefined;
       if (shared && (!perRepository || row.repoPath === row.boardPath)) {
         const other = await this.lastDelivery(tx, row, side === 'code' ? 'board' : 'code');
         const found = [last?.at, other?.at].filter((at): at is Date => at !== undefined);
-        sharedLast = found.length === 0 ? null : new Date(Math.max(...found.map((at) => at.getTime())));
+        sharedLast = found.length === 0 ? undefined : new Date(Math.max(...found.map((at) => at.getTime())));
       }
       return {
         mode: setting.mode,
@@ -1338,7 +1338,7 @@ export class ProjectsService {
         webhook: {
           lastEventAt: last?.at.toISOString() ?? null,
           lastEventAction: last?.action ?? null,
-          ...(sharedLast !== undefined && { sharedLastEventAt: sharedLast?.toISOString() ?? null }),
+          ...(sharedLast && { sharedLastEventAt: sharedLast.toISOString() }),
         },
         polling: null,
       };

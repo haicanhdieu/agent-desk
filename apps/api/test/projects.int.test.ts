@@ -3210,7 +3210,7 @@ describe('connection health and Check now per side', () => {
     const { id } = await single('webhook');
     expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(200);
     await noChoiceTime(id);
-    expect((await readDto(id)).webhook?.sharedLastEventAt).toBeNull();
+    expect((await readDto(id)).webhook?.sharedLastEventAt).toBeUndefined();
     await event(id, `board-${id}`, 'board', '2026-01-02T00:00:00Z', 'edited');
     const dto = await readDto(id);
     expect(dto.webhook).toMatchObject({

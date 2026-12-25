@@ -158,9 +158,9 @@ const SideWebhookDto = z.object({
   lastEventAction: z.string().nullable(),
   /**
    * Present when both sides use one webhook (one connection, and for per-repository hooks one repository): the newest
-   * delivery of either side, which shows that the hook works for both.
+   * delivery of either side, which shows that the hook works for both. Left out until it has delivered.
    */
-  sharedLastEventAt: Timestamp.nullable().optional(),
+  sharedLastEventAt: Timestamp.optional(),
 });
 const SidePollingDto = z.object({
   intervalSeconds: PollInterval,
