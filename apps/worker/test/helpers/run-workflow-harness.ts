@@ -5,7 +5,7 @@ import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { createTimeSkippingTestEnv } from './temporal-env';
 import { Worker } from '@temporalio/worker';
 import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activity';
-import type { WorkflowHandle } from '@temporalio/client';
+import { WorkflowNotFoundError, type WorkflowHandle } from '@temporalio/client';
 import {
   QUERY,
   TASK_QUEUE,
@@ -432,7 +432,29 @@ export function newRun(
   return s;
 }
 
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Waits until a gate that has run out of time is closed. With no run left, the test server skips to the next thing due,
+ * which is the end of the gate's own 10-year limit, and closes the gate a moment after the clock has moved. A slot
+ * request that lands in that moment is lost with it, and its run waits for a grant for good. Nothing in production skips
+ * time, and the gate has no limit there.
+ */
+async function expiredGateClosed(): Promise<void> {
+  await waitFor(async () => {
+    try {
+      const gate = await env.client.workflow.getHandle(resourceGateWorkflowId).describe();
+      // The clock stands still between tests, so a gate far from its limit stays far from it.
+      return gate.status.name !== 'RUNNING' || (await env.currentTimeMs()) - gate.startTime.getTime() < 365 * DAY_MS;
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) return true;
+      throw err;
+    }
+  }, 'the expired gate to close');
+}
+
 export async function start(s: Script): Promise<WorkflowHandle> {
+  await expiredGateClosed();
   return env.client.workflow.start(WORKFLOW.run, {
     taskQueue: TASK_QUEUE,
     workflowId: runWorkflowId(s.ctx.runId),
