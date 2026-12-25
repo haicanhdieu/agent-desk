@@ -59,9 +59,11 @@ function runMatches(q: string): SQL {
  * Query plan (EXPLAIN ANALYZE, local Postgres, one project of 30,000 runs / 15,000 tickets, measured when this was
  * added): the CTEs run once per statement (the `in (...)` is an uncorrelated, hashed subquery), so the count and the
  * page statement each took roughly 25-125 ms; the page statement stops early once 25 rows match, while a query
- * matching nothing reads every run of the project. The cost is linear in the project's run count. No btree or GIN
- * index can serve `strpos(lower(..))`, so none is added: a trigram index needs the pg_trgm extension, which is a
- * human decision to take only if a real project outgrows this.
+ * matching nothing reads every run of the project. The cost is linear in the project's run count while the CTEs are
+ * joined with equalities Postgres can hash: a lateral lookup scans the un-indexed `snap` once per link (about 1.2 s
+ * against 10 ms for `edges` at 3,000 links / 15,000 tickets). No btree or GIN index can serve `strpos(lower(..))`, so
+ * none is added: a trigram index needs the pg_trgm extension, which is a human decision to take only if a real
+ * project outgrows this.
  */
 /**
  * The side a run's ticket is on, in SQL (`sideOfRun`): on a shared connection the older pull request runs on the board
@@ -105,15 +107,12 @@ function matchingGroupRefs(projectId: string, q: string, shared: boolean): SQL {
       select pr_ref, issue_ref from (${openedEdges(projectId)}) o
     ),
     edges as (
-      select p.side as pr_side, links.pr_ref, coalesce(i.side, p.side) as issue_side, links.issue_ref
+      select p.side as pr_side, links.pr_ref, coalesce(own.side, other.side, p.side) as issue_side, links.issue_ref
       from links
       join snap p on p.ticket_ref = links.pr_ref and p.ticket_kind = 'pr'
-      left join lateral (
-        select s.side from snap s
-        where s.ticket_ref = links.issue_ref and s.ticket_kind = 'issue'
-        order by (s.side = p.side) desc
-        limit 1
-      ) i on true
+      -- Two plain joins, at most one row each (there are two sides): a lateral over the CTE scans it once per link.
+      left join snap own on own.ticket_ref = links.issue_ref and own.ticket_kind = 'issue' and own.side = p.side
+      left join snap other on other.ticket_ref = links.issue_ref and other.ticket_kind = 'issue' and other.side <> p.side
     )
     select side, ticket_ref from hits
     union select issue_side, issue_ref from edges where (pr_side, pr_ref) in (select side, ticket_ref from hits)
