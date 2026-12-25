@@ -166,4 +166,44 @@ describe('SidePicker', () => {
     expect(screen.getByText('Trello is unavailable')).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
+
+  const many = (count: number): SidePickerProps['items'] => ({
+    state: 'ready',
+    list: Array.from({ length: count }, (_, i) => ({ path: `org/repo-${i + 1}`, label: `org/repo-${i + 1}` })),
+  });
+  const search = () => screen.getByRole('searchbox', { name: 'Search repositories' });
+
+  it('a list of 8 items has no search box', () => {
+    render(<SidePicker {...props({ items: many(8) })} />);
+    expect(screen.getAllByRole('radio')).toHaveLength(8);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('a list of 9 items has a search box', () => {
+    render(<SidePicker {...props({ items: many(9) })} />);
+    expect(search()).toBeInTheDocument();
+  });
+
+  it('the search filters the list, ignoring case', async () => {
+    render(<SidePicker {...props({ items: many(9) })} />);
+    await userEvent.type(search(), 'REPO-9');
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: 'org/repo-9' })).toBeInTheDocument();
+  });
+
+  it('a search with no match says so and lists nothing', async () => {
+    render(<SidePicker {...props({ items: many(9) })} />);
+    await userEvent.type(search(), 'zzz');
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByText('Nothing matches your search.')).toBeInTheDocument();
+  });
+
+  it('the search box and the no-match line are outside the radio group', async () => {
+    render(<SidePicker {...props({ items: many(9) })} />);
+    const group = () => screen.queryByRole('radiogroup', { name: 'Repository' });
+    expect(group()).not.toContainElement(search());
+    await userEvent.type(search(), 'zzz');
+    const none = screen.getByText('Nothing matches your search.');
+    expect(group()?.contains(none) ?? false).toBe(false);
+  });
 });

@@ -10,7 +10,7 @@ export interface SideEditPaneProps {
   side: 'code' | 'board';
   connectionsHref: string;
   picker: SidePickerProps;
-  trigger: Omit<TriggerModeSettingProps, 'variant'>;
+  trigger: TriggerModeSettingProps;
   /** Shown before Save: the shared-connection hint, or what happens to an old webhook. */
   notes?: string[];
   /** Save failed; what was picked is kept. */
@@ -110,7 +110,7 @@ export function SideEditPane({
         <span className="muted">
           {copy.pane.notHere} <AppLink href={connectionsHref}>{copy.openConnections}</AppLink>
         </span>
-        <TriggerModeSetting {...trigger} variant="choices" />
+        <TriggerModeSetting {...trigger} />
       </fieldset>
       {notes.map((note) => (
         <p key={note} className="muted">

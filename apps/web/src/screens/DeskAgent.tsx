@@ -88,7 +88,7 @@ export function DeskAgent({
             <RepositoryBoardPanel {...repositoryBoard} lead={lead} />
           </div>
         </div>
-        {pane && <SideEditPane {...pane} />}
+        {pane && <SideEditPane key={pane.side} {...pane} />}
         <RepositoryBoardDialogs {...repositoryBoard} />
       </main>
     );

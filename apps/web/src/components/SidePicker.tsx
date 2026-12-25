@@ -105,7 +105,7 @@ export function SidePicker({
         </Banner>
       )}
       {working && items.state === 'ready' && items.list.length > 0 && (
-        <div role="radiogroup" aria-label={copy.label} className={styles.choices}>
+        <>
           {searchable && (
             <SearchInput
               aria-label={repositoryBoardCopy.search[side]}
@@ -115,18 +115,23 @@ export function SidePicker({
               onClear={() => setQuery('')}
             />
           )}
-          {shown.length === 0 && <span className="muted">{repositoryBoardCopy.search.none}</span>}
-          {shown.map((item) => (
-            <RadioCard
-              key={item.path}
-              type="radio"
-              name={`${side}-pick`}
-              checked={item.path === value.path}
-              onChange={() => onPathChange(item.path)}
-              title={<span className="mono">{item.label}</span>}
-            />
-          ))}
-        </div>
+          {shown.length === 0 ? (
+            <span className="muted">{repositoryBoardCopy.search.none}</span>
+          ) : (
+            <div role="radiogroup" aria-label={copy.label} className={styles.choices}>
+              {shown.map((item) => (
+                <RadioCard
+                  key={item.path}
+                  type="radio"
+                  name={`${side}-pick`}
+                  checked={item.path === value.path}
+                  onChange={() => onPathChange(item.path)}
+                  title={<span className="mono">{item.label}</span>}
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

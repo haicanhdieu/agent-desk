@@ -11,7 +11,7 @@ import { vi } from 'vitest';
 import { toModelList, type PaginationProps } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { projectResourceFixtures } from '@/mocks/dto/resources';
-import { page } from '@/mocks/repositoryBoard';
+import { boardPane, manyBoards, boardPicker, page, repositoryPane } from '@/mocks/repositoryBoard';
 
 const skillNames = skills.map((s) => s.name);
 
@@ -574,6 +574,16 @@ const limitsValues = {
 const base = { frame: deskFrame, limits: limitsValues, repositoryBoard: page() };
 
 describe('DeskAgent', () => {
+  it("a switch of sides empties the Edit pane's search", async () => {
+    const items = { state: 'ready', list: manyBoards } as const;
+    const board = boardPane({ picker: boardPicker({ items }) });
+    const code = repositoryPane({ picker: { ...repositoryPane().picker, items } });
+    const { rerender } = render(<DeskAgent {...base} repositoryBoard={page({ pane: board })} />);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search boards' }), 'Docs');
+    rerender(<DeskAgent {...base} repositoryBoard={page({ pane: code })} />);
+    expect(screen.getByRole('searchbox', { name: 'Search repositories' })).toHaveValue('');
+  });
+
   const panels = ['Repository and board', 'Limits', 'Danger zone'];
   const panelOf = () => screen.getByRole('heading', { level: 1 }).closest('header')!.nextElementSibling as HTMLElement;
 

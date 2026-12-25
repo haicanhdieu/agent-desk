@@ -565,7 +565,6 @@ export const boardStories = {
   PlatformSystemPromptRestoreRestoring: { title: systemPrompt, exportName: 'PlatformSystemPromptRestoreRestoring' },
   PlatformSystemPromptRestoreError: { title: systemPrompt, exportName: 'PlatformSystemPromptRestoreError' },
   PlatformSystemPromptRestored: { title: systemPrompt, exportName: 'PlatformSystemPromptRestored' },
-  // Trigger mode per side (#434).
   // Trigger mode per side (#434): setup step 1 mode groups, SetupReady and the compact status boards.
   SetupReadyMixed: { title: setup, exportName: 'SetupReadyMixed' },
   ProjectsWebhookMissing: { title: entry, exportName: 'ProjectsWebhookMissing' },

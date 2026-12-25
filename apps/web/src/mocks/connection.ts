@@ -15,7 +15,7 @@ export type WebhookReasonKey =
 
 // Trigger mode (webhook or polling) and connection status. Every user-facing string for this
 // lives here so it is easy to keep in step with design/archived-prototype (Setup1, Setup1Polling,
-// Setup1PollingOk, SetupReady, Projects, RunsProblems, DeskAgentGitHub) and the PRD.
+// Setup1PollingOk, SetupReady, Projects, RunsProblems) and the PRD.
 
 export const pollIntervals: PollInterval[] = ['5 min', '10 min', '15 min', '30 min'];
 /** The minimum is also the default. */
@@ -52,7 +52,6 @@ export const connectionCopy = {
     webhook: { title: 'Webhook', description: defaultProviderCopy.webhookDescription },
     polling: { title: 'Polling', description: 'Works without a public URL. Runs start up to one interval later.' },
   } satisfies Record<TriggerMode, { title: string; description: string }>,
-  intervalLabel: 'Check every',
   reconnectTitle: defaultProviderCopy.reconnectTitle,
   reconnectBody: defaultProviderCopy.reconnectBody,
   reconnectAction: defaultProviderCopy.reconnectAction,
@@ -87,10 +86,6 @@ export const connectionCopy = {
     rateLimited: (minutes: number) => `rate limited, retry in ${minutes} min`,
   },
   menuWarning: { webhook: 'webhooks', polling: 'polling' } satisfies Record<TriggerMode, string>,
-
-  // Project settings (Desk, Agent & settings).
-  triggerModeTerm: 'Trigger mode',
-  triggerModeHelp: 'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
 
   // Actions.
   switchToPolling: 'Switch to polling',
@@ -162,17 +157,12 @@ export function webhookReasonCopy(
 /** The per-side copy of the Repository and board tab. */
 export const triggerSideCopy = {
   unavailable: (reason: string) => `Webhook is not available for this connection: ${reason}.`,
-  settingUp: 'Setting up the webhook…',
   setupGuide: 'Setup guide',
-  // The (i) beside the mode control (its name says why Webhook is off, when it is), and the shared-connection hint.
-  modeTipLabel: 'About trigger modes',
-  webhookTipLabel: 'Why is Webhook off?',
   webhookTip: {
     not_configured:
       "Webhook is not ready. Configure it from the connection's menu on the Connections page: Configure webhook.",
     deployment_not_ready: 'Webhooks are not set up on this deployment. Ask your operator, or use Polling.',
   } satisfies Record<WebhookNotReady, string>,
-  sharedConnectionHint: 'Repository and board share this connection, so the change applies to both.',
   webhookNotConfiguredError: 'Webhook is not configured for this connection yet. Configure it first, or use Polling.',
   pollingReadOnly: (interval: PollInterval) => `Polling · check every ${interval}`,
   webhookReadOnly: 'Webhook',
