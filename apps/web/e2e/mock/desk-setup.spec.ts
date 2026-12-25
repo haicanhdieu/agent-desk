@@ -33,6 +33,13 @@ test('save a setup script version, test it, and see the result after the workspa
   await page.getByRole('button', { name: 'View log' }).click();
   await expect(page.getByText('Setup passed', { exact: true })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Setup phases' })).toContainText('3 installed');
+
+  // The sidebar of the log keeps This test and Plugins, with no Limits section (#683).
+  const panel = page.getByRole('complementary', { name: 'Test result' });
+  await expect(panel.getByText('This test', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Plugins', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Limits', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('Private package feeds need a secret')).toHaveCount(0);
 });
 
 test('find marks matches in the setup log and Copy all puts the log on the clipboard', async ({ page, context }) => {
