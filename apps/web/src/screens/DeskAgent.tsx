@@ -116,6 +116,8 @@ export function DeskAgent({
           )}
         </div>
       </div>
+      {/* Picks stay while another destination is shown, so leaving from here asks too. */}
+      <RepositoryBoardDialogs discard={repositoryBoard?.discard} />
     </main>
   );
 }

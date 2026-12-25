@@ -273,6 +273,20 @@ describe('Repository and board destination, trigger mode per side', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("Use Polling with that side's pane open moves the pane to Polling, so Cancel asks nothing", async () => {
+    serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: sideDto() }));
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const board = await sideBlock('Board');
+    await user.click(screen.getByRole('button', { name: 'Edit board' }));
+    const form = within(screen.getByRole('complementary', { name: 'Edit board' }));
+    expect(form.getByRole('radio', { name: /^Webhook/ })).toBeChecked();
+    await user.click(await board.findByRole('button', { name: 'Use Polling, every 10 min' }));
+    await waitFor(() => expect(form.getByRole('radio', { name: /^Polling/ })).toBeChecked());
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
   it('BR-21: a reader without project:update sees no Edit and no fix button that changes the project', async () => {
     const access = tenantAccessFixtures.admin;
     server.use(

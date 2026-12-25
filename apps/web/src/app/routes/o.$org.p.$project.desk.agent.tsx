@@ -1,7 +1,7 @@
 import type { ProjectConnectionItemDto, ProjectDto, ProviderDto, WebhookReadyDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Navigate, redirect } from '@tanstack/react-router';
+import { createFileRoute, Navigate, redirect, useBlocker } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
@@ -351,8 +351,12 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
   const switchToPolling = (side: TriggerSide) => {
     if (save.isPending) return;
     save.mutate(triggerBodyOf({ side, mode: 'polling', interval: pollIntervalLabel(600) }), {
-      // The button is gone after the save: focus moves to the block's Edit button.
-      onSuccess: () => setFocusRequest({ side }),
+      onSuccess: () => {
+        // An open pane of this side follows, or Cancel would ask about a mode nobody picked.
+        setEditing((prev) => (prev?.side === side ? { ...prev, mode: 'polling', intervalSeconds: 600 } : prev));
+        // The button is gone after the save: focus moves to the block's Edit button.
+        setFocusRequest({ side });
+      },
       onError: (e) => toast.show(toastFromError(e)),
     });
   };
@@ -488,6 +492,29 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
     };
   };
 
+  // Leaving this page (not switching between its destinations, which keeps the picks) asks the same question.
+  const leaving = useBlocker({
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname,
+    disabled: !dirty,
+    withResolver: true,
+  });
+  const discard: RepositoryBoardProps['discard'] =
+    leaving.status === 'blocked'
+      ? {
+          onKeep: leaving.reset,
+          onDiscard: () => {
+            leaving.proceed();
+            close();
+          },
+        }
+      : discarding && {
+          onKeep: () => setDiscarding(undefined),
+          onDiscard: () => {
+            setDiscarding(undefined);
+            discarding.go();
+          },
+        };
+
   // A refusal (403) or another project's address (404) is the route's no-access or not-found page, not a state here.
   const error = connections.error ?? providers.error;
   if (error instanceof ApiError && (error.status === 403 || error.status === 404)) throw error;
@@ -510,15 +537,7 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
     board: blockOf('board'),
     ...(editing && { pane: paneOf(editing) }),
     ...(editing && removing && { remove: removeOf(editing.side) }),
-    ...(discarding && {
-      discard: {
-        onKeep: () => setDiscarding(undefined),
-        onDiscard: () => {
-          setDiscarding(undefined);
-          discarding.go();
-        },
-      },
-    }),
+    ...(discard && { discard }),
   };
   const webhookProvider = providerList.find((p) => p.id === connectionList.find((c) => c.id === webhookFor)?.provider);
   const dialog = webhookFor !== undefined && (
@@ -573,7 +592,8 @@ function DeskAgentPage() {
     deleting.current = true;
     remove.mutate(projectId, {
       onSuccess: async () => {
-        await navigate({ to: '/o/$org/projects', params: { org } });
+        // The project is gone: nothing left in the pane is worth asking about.
+        await navigate({ to: '/o/$org/projects', params: { org }, ignoreBlocker: true });
         forgetProject(qc, org, projectId);
       },
       onError: (e) => toast.show(toastFromError(e)),

@@ -768,6 +768,56 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     expect(sent).toEqual([]);
   });
 
+  it('leaving the page with unsaved picks asks first: Keep editing stays, Discard leaves', async () => {
+    const sent = captureWrites();
+    const { user, router } = await open();
+    const form = await edit(user, 'repository');
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(form.getByRole('link', { name: 'Open Connections' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(router.state.location.pathname).toBe(agentPage);
+    expect(form.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+
+    await user.click(form.getByRole('link', { name: 'Open Connections' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${projectId}/desk/connections`));
+    expect(sent).toEqual([]);
+  });
+
+  it('unsaved picks held behind another destination are still asked about on leaving', async () => {
+    const { user, router } = await open();
+    const form = await edit(user, 'repository');
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(menuLink('Limits'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => {
+      void router.navigate({ to: '/o/$org/projects', params: { org: 'alice' } });
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/o/alice/projects'));
+  });
+
+  it('deleting the project never asks about picks left in the pane', async () => {
+    const { user, router } = await open(() => {
+      seeded()();
+      noRunsInProgress();
+    });
+    const form = await edit(user, 'repository');
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(menuLink('Delete project'));
+    await user.click(await screen.findByRole('button', { name: 'Delete project' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Delete project' })).getByRole('button', { name: 'Delete project' }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/o/alice/projects'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('BR-14: the page and the side menu mark say the same', async () => {
     await open(() => {
       seeded()();

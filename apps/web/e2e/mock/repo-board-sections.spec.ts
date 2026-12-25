@@ -972,3 +972,23 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     await expect(saveButton(opened, 'Board')).toBeDisabled();
   });
 });
+
+test.describe('Unsaved changes ask before they are dropped', () => {
+  test('leaving the page with unsaved picks asks first: Keep editing stays, Discard leaves', async ({ page }) => {
+    await open(page, 'github-and-jira');
+    const patches = patchesOf(page);
+    const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+    const leave = opened.getByRole('link', { name: 'Open Connections' });
+    const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
+
+    await leave.click();
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(/desk\/agent\?tab=github/);
+    await expect(choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+
+    await leave.click();
+    await dialog.getByRole('button', { name: 'Discard' }).click();
+    await expect(page).toHaveURL(/desk\/connections/);
+    expect(patches).toEqual([]);
+  });
+});
