@@ -1646,6 +1646,8 @@ test.describe('The project switcher', () => {
       await pane.getByRole('button', { name: 'Save board' }).click();
 
       await switchTo(page, 'invoicer-web');
+      // The pick is not saved, so leaving the page asks first.
+      await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
