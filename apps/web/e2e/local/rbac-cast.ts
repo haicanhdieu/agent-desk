@@ -222,7 +222,8 @@ async function setUpProject(
 /**
  * A project of the caller on its own fake connection: made bare (`body` holds the trigger modes), connected to the fake
  * provider through the API, then its repository and its board are set to `repoPath` on that connection. A project owns
- * its connections, so every project gets a connection of its own.
+ * its connections, so every project gets a connection of its own. Each side has its own trigger mode, and the specs post
+ * comments on both, so `triggerMode` alone is the mode of both sides; name `codeTriggerMode` for a different repository one.
  */
 export async function createFakeProject(
   who: Pick<Actor, 'api'>,
@@ -234,7 +235,8 @@ export async function createFakeProject(
   },
   headers?: Record<string, string>,
 ): Promise<ProjectDto> {
-  const { repoPath, ...create } = body;
+  const { repoPath, ...rest } = body;
+  const create = { ...rest, codeTriggerMode: rest.codeTriggerMode ?? rest.triggerMode };
   const extra = headers ? { headers } : {};
   const made = ProjectDto.parse(
     await ok(await who.api.post('/api/projects', { data: create, ...extra }), 201, `create project ${repoPath}`),

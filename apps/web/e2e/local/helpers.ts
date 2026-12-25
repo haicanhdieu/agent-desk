@@ -734,11 +734,14 @@ async function startWizard(page: Page): Promise<string> {
     board: { connection, path: REPO },
   });
   await openAgentStepOfNewProject(page, handle, projectId);
-  // A new project polls by default; the specs built on this wizard deliver webhooks, so its one connection is saved Webhook,
-  // which the API accepts only once the connection's webhook is configured (BR-11).
+  // A new project polls by default; the specs built on this wizard deliver webhooks for both sides (each has its own mode),
+  // so the repository and the board are saved Webhook, which the API accepts only once the connection's webhook is
+  // configured (BR-11).
   await configureFakeWebhook(page.request, projectId, connection);
   await ok(
-    await page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: 'webhook' } }),
+    await page.request.patch(`/api/projects/${projectId}`, {
+      data: { triggerMode: 'webhook', codeTriggerMode: 'webhook' },
+    }),
     200,
     'save the wizard project as Webhook',
   );
@@ -1692,12 +1695,15 @@ export async function createProjectWith(
     board?: { path: string; fields?: Partial<Record<'site' | 'email' | 'apiKey', string>> };
   },
 ): Promise<{ projectId: string; code: ConnectionDto; board: ConnectionDto; boardHookId: string | null }> {
-  // No default mode: a side left out is Polling (the API default). A webhook delivery needs its side saved Webhook here.
+  // A side left out is Polling (the API default); a webhook delivery needs its side saved Webhook here. Without a `board`
+  // the one `fake` connection serves both sides, and `triggerMode` alone is then the mode of both.
   // A `fake-board` board cannot be saved as Webhook before its managed webhook exists (BR-11: the API answers
   // webhook_not_configured), so that side is created on Polling, gets its hook, then moves to Webhook.
   const hookFirst = opts.board !== undefined && opts.triggerMode === 'webhook';
-  const { triggerMode: wantedBoardMode, ...rest } = opts;
-  const { projectId } = await createBareProject(page, hookFirst ? rest : opts);
+  const modes =
+    !opts.board && opts.triggerMode && !opts.codeTriggerMode ? { ...opts, codeTriggerMode: opts.triggerMode } : opts;
+  const { triggerMode: wantedBoardMode, ...rest } = modes;
+  const { projectId } = await createBareProject(page, hookFirst ? rest : modes);
   const code = await connectFake(page, projectId, opts.connect?.method ?? 'app', opts.connect?.account ?? 1);
   // The connection that serves the board: the `fake-board` one when asked for, else the `fake` one serves both.
   const board = opts.board ? await connectFakeBoard(page, projectId, opts.board.fields) : code;
