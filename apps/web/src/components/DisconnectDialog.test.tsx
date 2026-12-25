@@ -51,12 +51,12 @@ describe('DisconnectDialog', () => {
       expect(screen.queryByText(REMOVES)).toBeNull();
     });
 
-    it('clear says the webhook stays, only with a managed webhook', () => {
-      const clear = { mode: 'clear', side: 'board', variant: 'clear', provider: 'Acme Board' } as const;
-      const { rerender } = render(<DisconnectDialog {...props({ ...clear, managedWebhook: true })} />);
+    it('remove says the webhook stays, only with a managed webhook', () => {
+      const remove = { mode: 'remove', side: 'board', variant: 'clear', provider: 'Acme Board' } as const;
+      const { rerender } = render(<DisconnectDialog {...props({ ...remove, managedWebhook: true })} />);
       expect(screen.getByText(STAYS)).toBeInTheDocument();
       expect(screen.queryByText(REMOVES)).toBeNull();
-      rerender(<DisconnectDialog {...props(clear)} />);
+      rerender(<DisconnectDialog {...props(remove)} />);
       expect(screen.queryByText(STAYS)).toBeNull();
     });
 
@@ -65,18 +65,6 @@ describe('DisconnectDialog', () => {
       expect(screen.queryByText('Checking whether this connection uses a webhook…')).toBeNull();
       expect(screen.getByRole('button', { name: 'Disconnect' })).toBeEnabled();
     });
-  });
-
-  it('Clear the repository: its own title, body and button; the connection stays', () => {
-    render(<DisconnectDialog {...props({ mode: 'clear', side: 'code' })} />);
-    expect(screen.getByRole('dialog', { name: 'Clear the repository?' })).toBeInTheDocument();
-    expect(screen.getByText('The connection stays on Connections.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
-  });
-
-  it('Clear the board', () => {
-    render(<DisconnectDialog {...props({ mode: 'clear', side: 'board' })} />);
-    expect(screen.getByRole('dialog', { name: 'Clear the board?' })).toBeInTheDocument();
   });
 
   it('confirms and cancels', async () => {

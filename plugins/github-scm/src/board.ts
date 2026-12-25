@@ -52,6 +52,7 @@ const CommentList = z.array(
   z.object({
     id: z.number(),
     issue_url: z.string(),
+    html_url: z.string().nullable().optional(),
     user: z.object({ login: z.string(), id: z.number(), type: z.string().optional() }).nullable(),
     created_at: z.string(),
     updated_at: z.string(),
@@ -76,6 +77,13 @@ const RepoList = z.array(
   z.object({ full_name: z.string(), open_issues_count: z.number().int().nullable().optional() }),
 );
 const InstallationRepos = z.object({ repositories: RepoList });
+
+/** Issues and pull requests share the comment feed: the comment's own link tells them apart. */
+function commentTicketKind(url: string | null | undefined): TicketEvent['ticketKind'] {
+  const path = /\/(issues|pull)\/\d+#issuecomment-/.exec(url ?? '')?.[1];
+  if (path === undefined) return undefined;
+  return path === 'pull' ? 'pr' : 'issue';
+}
 
 function ticketNumber(ref: string): number {
   const n = parseGithubRef(ref);
@@ -151,12 +159,14 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
             if (Date.parse(c.created_at) < Date.parse(cursor.since)) continue;
             const ticket = parseGithubRef(c.issue_url.slice(c.issue_url.lastIndexOf('/') + 1));
             if (ticket === null) continue;
+            const ticketKind = commentTicketKind(c.html_url);
             events.push({
               deliveryId: `poll-${c.id}`,
               commentId: String(c.id),
               externalId: ctx.externalId,
               path: boardPath,
               ticketRef: formatGithubRef(ticket),
+              ...(ticketKind ? { ticketKind } : {}),
               body: c.body ?? '',
               author: c.user?.login ?? 'ghost',
               ...authorIdOf(c.user),

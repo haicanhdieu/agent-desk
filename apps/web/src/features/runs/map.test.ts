@@ -1,6 +1,6 @@
-import type { IgnoredEventDto, LinkedTicketDto, ProjectConnectionDto, RunDto, RunListItem } from '@agentdesk/contracts';
+import type { IgnoredEventDto, LinkedTicketDto, RunDto, RunListItem } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
-import type { ConnectionStatus, TicketGroup } from '@/mocks/types';
+import type { TicketGroup } from '@/mocks/types';
 import { providerFixtures } from '@/mocks/dto/providers';
 import { queuedRunFixtures, runFixtures } from '@/mocks/dto/runs';
 import {
@@ -19,7 +19,7 @@ import {
   startOfLocalDay,
   ticketRunCounts,
   toIgnored,
-  toConnectionWarning,
+  toBoardWarning,
   todaySummary,
   toRunSummary,
   withPrState,
@@ -165,6 +165,7 @@ describe('toRunSummary', () => {
     expect(s.ticket).toEqual({
       kind: 'issue',
       number: 142,
+      side: 'board',
       title: 'Export invoices as CSV from the billing page',
       labels: [{ name: 'user-story', color: '#7c8fd8' }],
       href: 'https://github.com/harbor-labs/invoicer-api/issues/142',
@@ -455,6 +456,7 @@ describe('groupByTicket, linked tickets', () => {
     title: `${kind} ${number} title`,
     url: `https://github.com/acme/invoicer-api/${kind === 'pr' ? 'pull' : 'issues'}/${number}`,
     labels: [{ name: 'user-story', color: '0e8a16' }],
+    ticketSide: 'board' as const,
     ticketRunCount,
     ...over,
   });
@@ -484,6 +486,7 @@ describe('groupByTicket, linked tickets', () => {
       kind: 'issue',
       number: 142,
       title: 'issue 142 title',
+      side: 'board',
       labels: [{ name: 'user-story', color: '#0e8a16' }],
       href: 'https://github.com/acme/invoicer-api/issues/142',
     });
@@ -589,12 +592,13 @@ describe('listRefsOf, a group led by a ticket with no run on the page', () => {
       ticketProvider: 'fake',
       changeRequest: null,
     });
-    const linkedIssue = {
+    const linkedIssue: LinkedTicketDto = {
       ref: '#12',
-      kind: 'issue' as const,
+      kind: 'issue',
       title: 'issue 12 title',
       url: 'https://fake.example.com/i/12',
       labels: [],
+      ticketSide: 'board',
       ticketRunCount: 1,
     };
     const [group] = groupByTicket([toRunSummary(pr, now)], 10, undefined, new Map([[62, [linkedIssue]]]));
@@ -608,7 +612,15 @@ describe('listRefsOf, a group led by a ticket with no run on the page', () => {
 
 describe('linkedTicketsByRun', () => {
   it('maps each run number to its linked tickets', () => {
-    const e = { ref: '#1', kind: 'issue' as const, title: 't', url: '', labels: [], ticketRunCount: 1 };
+    const e: LinkedTicketDto = {
+      ref: '#1',
+      kind: 'issue',
+      title: 't',
+      url: '',
+      labels: [],
+      ticketSide: 'board',
+      ticketRunCount: 1,
+    };
     const item = (number: number, linkedTickets: LinkedTicketDto[]): RunListItem => ({
       ...run({ number }),
       ticketRunCount: 1,
@@ -651,6 +663,46 @@ describe('ticketRunCounts', () => {
     const counts = ticketRunCounts([item(1, 5, 3), item(2, 5, 3), item(3, 6, 1)]);
     expect(counts.get(`${base.ticket?.kind}:5`)).toBe(3);
     expect(counts.get(`${base.ticket?.kind}:6`)).toBe(1);
+  });
+});
+
+describe('Runs keys a ticket by its side too', () => {
+  const sided = (number: number, side: 'board' | 'code', ref: string, ticketRunCount: number): RunListItem => ({
+    ...run({ number, ticketSide: side, ticket: base.ticket && { ...base.ticket, kind: 'issue', ref } }),
+    ticketRunCount,
+    linkedTickets: [],
+  });
+
+  it('a board ticket and a repository issue with the same number are two groups, each with its own count', () => {
+    const items = [sided(2, 'code', '#5', 1), sided(1, 'board', 'PROJ-5', 3)];
+    const groups = groupByTicket(
+      items.map((i) => toRunSummary(i, now)),
+      10,
+      ticketRunCounts(items),
+    );
+    expect(groups.map((g) => [g.runs.map((r) => r.id), g.runsUsed])).toEqual([
+      [[2], 1],
+      [[1], 3],
+    ]);
+    const { groupRefsOf } = listRefsOf(items, providerFixtures);
+    expect(groups.map((g) => groupRefsOf(g).ticketRef)).toEqual(['#5', 'PROJ-5']);
+  });
+
+  it("a PR run is led by the linked issue of that issue's side", () => {
+    const summary = toRunSummary(
+      run({ number: 3, ticketSide: 'code', ticket: base.ticket && { ...base.ticket, kind: 'pr', ref: '#7' } }),
+      now,
+    );
+    const linked: LinkedTicketDto = {
+      ref: '#5',
+      kind: 'issue',
+      title: 't',
+      url: '',
+      labels: [],
+      ticketSide: 'code',
+      ticketRunCount: 1,
+    };
+    expect(groupKeyOf(summary, [linked])).toBe(groupKeyOf(toRunSummary(sided(2, 'code', '#5', 1), now), []));
   });
 });
 
@@ -982,92 +1034,26 @@ describe('toRunSummary, usage', () => {
   });
 });
 
-describe('toConnectionWarning links (BR-60)', () => {
-  const agentHref = '/o/alice/p/p1/desk/agent';
-  const silent: ConnectionStatus = { mode: 'webhook', tone: 'err', text: 'No webhooks' };
-  const silentDto: ProjectConnectionDto = {
-    mode: 'webhook',
-    modes: ['webhook'],
-    webhookReady: { ready: true, reason: null },
-    code: null,
-    webhook: { lastEventAt: null, lastEventAction: null },
-    polling: null,
-  };
-  const failing: ConnectionStatus = { mode: 'polling', tone: 'err', text: 'Polling failed' };
-  const failingDto: ProjectConnectionDto = {
-    mode: 'polling',
-    modes: ['polling'],
-    webhookReady: { ready: true, reason: null },
-    code: null,
-    webhook: null,
-    polling: { intervalSeconds: 300, lastCheckedAt: null, lastError: 'x', pausedReason: null, nextPollAt: null },
-  };
+describe('toBoardWarning: the Runs banner says what Repository and board says (BR-14)', () => {
+  const failing = { kind: 'check_failed', tone: 'warn', text: 'Commands on the board are delayed.' } as const;
 
-  const jiraProviders = providerFixtures.map((p) =>
-    p.id === 'jira' ? { ...p, webhookTip: 'Needs a site admin to allow webhooks.' } : p,
-  );
-  const sides = { codeProvider: 'github', boardProvider: 'jira' } as const;
-
-  it('silent webhook banner names the provider from the catalog and uses its tip', () => {
-    const w = toConnectionWarning(silent, silentDto, agentHref, now, jiraProviders, sides);
-    const jira = jiraProviders.find((p) => p.id === 'jira')?.displayName ?? '';
-    expect(w?.title).toBe(`No webhooks from ${jira} yet`);
-    expect(w?.body).toBe(
-      'Comments posted since then have not started runs. Needs a site admin to allow webhooks. Or switch this board to polling, which needs no public URL.',
-    );
+  it('takes the status line and links to the page', () => {
+    const w = toBoardWarning(failing, '/o/alice/p/p1/desk/agent?tab=github');
+    expect(w?.title).toBe(failing.text);
+    expect(w?.actions).toEqual([{ label: 'Open Repository and board', href: '/o/alice/p/p1/desk/agent?tab=github' }]);
   });
 
-  it('no tip: the tip sentence is left out', () => {
-    const noTip = providerFixtures.map((p) => (p.id === 'jira' ? { ...p, webhookTip: null } : p));
-    const w = toConnectionWarning(silent, silentDto, agentHref, now, noTip, sides);
-    expect(w?.body).toBe(
-      'Comments posted since then have not started runs. Or switch this board to polling, which needs no public URL.',
-    );
+  it("keeps the status line's tone, so the banner and the page agree", () => {
+    expect(toBoardWarning(failing, undefined)?.tone).toBe('warn');
+    expect(toBoardWarning({ kind: 'no_repository', tone: 'err', text: 'x' }, undefined)?.tone).toBe('err');
   });
 
-  it('names no GitHub and no relay in a Jira banner', () => {
-    const texts = [silent, failing].map((s, i) => {
-      const w = toConnectionWarning(s, i === 0 ? silentDto : failingDto, agentHref, now, jiraProviders, sides);
-      return `${w?.title} ${w?.body}`;
-    });
-    for (const t of texts) expect(t).not.toMatch(/github|relay/i);
+  it('gives no link to a reader who may not open the page', () => {
+    expect(toBoardWarning(failing, undefined)?.actions).toEqual([]);
   });
 
-  it('mixed project: the banner is for the failing code side', () => {
-    const mixedDto: ProjectConnectionDto = {
-      ...failingDto,
-      code: {
-        mode: 'webhook',
-        modes: ['webhook'],
-        webhookReady: { ready: true, reason: null },
-        webhook: { lastEventAt: null, lastEventAction: null },
-        polling: null,
-      },
-    };
-    const w = toConnectionWarning({ ...silent, side: 'code' }, mixedDto, agentHref, now, providerFixtures, sides);
-    expect(w?.title).toBe('No webhooks from GitHub yet');
-    expect(w?.body).toContain('switch this repository to polling');
-  });
-
-  it('a silent webhook: Switch to polling and Connection details open the GitHub connection tab', () => {
-    const w = toConnectionWarning(silent, silentDto, agentHref, now, providerFixtures, sides);
-    expect(w?.actions.filter((a) => a.href).map((a) => [a.label, a.href])).toEqual([
-      ['Switch to polling', `${agentHref}?tab=github`],
-      ['Connection details', `${agentHref}?tab=github`],
-    ]);
-  });
-
-  it('failing polling: Connection details opens the GitHub connection tab', () => {
-    const w = toConnectionWarning(failing, failingDto, agentHref, now, providerFixtures, sides);
-    expect(w?.actions.filter((a) => a.href).map((a) => [a.label, a.href])).toEqual([
-      ['Connection details', `${agentHref}?tab=github`],
-    ]);
-  });
-
-  it('without the Desk page, no action links there', () => {
-    expect(
-      toConnectionWarning(silent, silentDto, undefined, now, providerFixtures, sides)?.actions.some((a) => a.href),
-    ).toBe(false);
+  it('is absent while nothing is wrong', () => {
+    expect(toBoardWarning({ kind: 'working', tone: 'ok', text: 'Working.' }, '/x')).toBeUndefined();
   });
 });
 

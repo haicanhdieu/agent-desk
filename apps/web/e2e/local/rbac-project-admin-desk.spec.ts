@@ -15,10 +15,14 @@ import {
   ok,
   openAgent,
   openAgentPane,
+  openSidePane,
+  paneMode,
   providerNameOf,
   readAgent,
   readWebhookConfiguration,
+  saveSidePane,
   setProjectSides,
+  sideBlock,
   waitForSideRegistration,
 } from './helpers';
 import { REPO_NEW, buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
@@ -185,17 +189,16 @@ test('TC-22.3 A changes the setup script of the default runner of P1, saves it, 
 
 test('TC-22.4 A changes the trigger mode of P1 to Polling, and Polling shows after a reload', async () => {
   const { a, o, p1, slug } = cast;
-  const mode = (): ReturnType<Page['getByRole']> =>
-    a.page.getByRole('radiogroup', { name: 'Board trigger mode', exact: true }).getByRole('radio', { name: 'Polling' });
+  const shown = (mode: string) => sideBlock(a.page, 'Board').getByText(mode, { exact: true });
   try {
     await openAgent(a.page, slug, p1, 'github');
-    await expect(mode()).toHaveAttribute('aria-checked', 'false');
-    const saved = answerTo(a.page, 'PATCH', projectPath);
-    await mode().click();
-    expect((await saved).status(), 'the trigger mode save is accepted').toBe(200);
+    await expect(shown('Webhook')).toBeVisible();
+    await openSidePane(a.page, 'Board');
+    await paneMode(a.page, 'Board', 'Polling').check();
+    expect((await saveSidePane(a.page, 'Board')).status(), 'the trigger mode save is accepted').toBe(200);
 
     await openAgent(a.page, slug, p1, 'github');
-    await expect(mode()).toHaveAttribute('aria-checked', 'true');
+    await expect(shown('Polling every 10 min')).toBeVisible();
   } finally {
     await quietly(() => o.api.patch(`/api/projects/${p1}`, { data: { triggerMode: 'webhook' } }));
   }
@@ -320,7 +323,8 @@ test('TC-12.3 a member opens the Desk agent tab of P1 and it is not reachable', 
   const { b, slug, p1 } = cast;
   await b.page.goto(deskAgentUrl(slug, p1));
   await expect(b.page.getByText("You don't have access")).toBeVisible({ timeout: 30_000 });
-  await expect(b.page.getByRole('radiogroup', { name: /trigger mode$/i })).toHaveCount(0);
+  await expect(sideBlock(b.page, 'Repository')).toHaveCount(0);
+  await expect(sideBlock(b.page, 'Board')).toHaveCount(0);
 });
 
 test('TC-12.4 a member sees the no-webhook warning on the Projects list and no Switch to polling link', async () => {

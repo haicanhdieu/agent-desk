@@ -75,6 +75,7 @@ const github: ProviderDto = {
         },
       ],
       actsAsPerson: false,
+      personCredential: true,
     },
   ],
   intake: ['webhook', 'polling'],

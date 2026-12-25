@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
 import { ids } from '../../src/mocks/dto/ids';
-import { triggerSideFixtures } from '../../src/mocks/dto/projects';
+import { userMappingFixtures } from '../../src/mocks/dto/userMappings';
 import {
   INVOICER_API,
   ORG,
@@ -13,14 +13,14 @@ import {
 } from './mock';
 
 /*
- * The Repository and Board sections of the project's Repository and board page, mocked (BR-6, BR-17, BR-18, BR-19,
- * BR-20, BR-32, BR-42, BR-43, BR-46, BR-47, BR-48, BR-50, BR-51, BR-52, BR-53). The mock API holds the state of
- * one page load, so a case that changes a section stays on the page (a reload starts the scenario again). The scenarios
- * are in src/mocks/msw/connections.ts: `repository-only`, `board-only`, `same-connection`, `github-and-jira`,
- * `plugin-without-repositories`, `repository-needs-reconnect`, `board-needs-reconnect`, `webhook-ready`,
- * `webhook-not-ready` and `no-plugin`; the shell scenarios `webhookNotReadyPolling`, `webhookMissing` and `webhookReady`
- * (src/mocks/msw/shellScenarios.ts) cover the trigger switcher (BR-8 to BR-14, BR-23). A project with runs in progress is seeded with `statuses: { running: n }`, so the
- * mock API refuses the change itself, as the API does.
+ * The Repository and Board blocks of the project's Repository and board page, and the Edit pane of each side, mocked
+ * (BR-6, BR-8 to BR-20, BR-23, BR-32, BR-42, BR-43, BR-46, BR-47, BR-48, BR-50, BR-51, BR-52, BR-53). The mock API
+ * holds the state of one page load, so a case that changes a side stays on the page (a reload starts the scenario
+ * again). The scenarios are in src/mocks/msw/connections.ts: `repository-only`, `board-only`, `same-connection`,
+ * `github-and-jira`, `plugin-without-repositories`, `repository-needs-reconnect`, `board-needs-reconnect`,
+ * `webhook-ready`, `webhook-not-ready`, `gitlab-bot` and `no-plugin`; the shell scenario `webhookMissing`
+ * (src/mocks/msw/shellScenarios.ts) covers a saved Webhook that is not ready. A project with runs in progress is seeded
+ * with `statuses: { running: n }`, so the mock API refuses the change itself, as the API does.
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
@@ -36,6 +36,8 @@ const NO_RUNS_IN_PROGRESS = { runs: { total: 3 } };
 const runsInProgress = (n: number) => ({ runs: { total: n + 2, statuses: { running: n } } });
 
 const refusal = (n: number) => `${n} runs are still in progress. Wait for them to finish or stop them, then try again.`;
+const BOARD_OPTIONAL = 'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.';
+const REPOSITORY_REQUIRED = 'Runs need a repository. Every run starts from a checkout of it.';
 
 /** The first save is refused for runs in progress (the API's 409), the next goes on to the mock API. */
 const refuseOnce = (page: Page, n: number) =>
@@ -53,40 +55,78 @@ const refuseOnce = (page: Page, n: number) =>
   });
 
 type Scenario = Parameters<typeof setProjectConnectionsScenario>[1];
+type Side = 'Repository' | 'Board';
 
-const section = (page: Page, name: 'Repository' | 'Board'): Locator =>
-  page
-    .getByRole('main')
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { level: 2, name, exact: true }) });
-
-const plugin = (sec: Locator): Locator => sec.getByLabel('Connected plugin');
-const triggerMode = (page: Page, side: 'Repository' | 'Board'): Locator =>
-  page.getByRole('radiogroup', { name: `${side} trigger mode` });
+const panel = (page: Page): Locator => page.getByRole('region', { name: 'Repository and board', exact: true });
+const block = (page: Page, side: Side): Locator => page.getByRole('region', { name: `${side} settings`, exact: true });
+const pane = (page: Page, side: Side): Locator =>
+  page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` });
+const connectionSelect = (edit: Locator): Locator => edit.getByLabel('Connection', { exact: true });
+const choices = (edit: Locator, side: Side): Locator => edit.getByRole('radiogroup', { name: side, exact: true });
+const mode = (edit: Locator, name: 'Webhook' | 'Polling'): Locator =>
+  edit.getByRole('radio', { name: new RegExp(`^${name}`) });
+const saveButton = (edit: Locator, side: Side): Locator =>
+  edit.getByRole('button', { name: `Save ${side.toLowerCase()}` });
 
 async function open(page: Page, scenario: Scenario, lists: Parameters<typeof seedLists>[1] = NO_RUNS_IN_PROGRESS) {
   await setProjectConnectionsScenario(page, scenario);
   await seedLists(page, lists);
   await page.goto(REPO_BOARD);
-  await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Board', level: 2, exact: true })).toBeVisible();
+  await expect(block(page, 'Repository')).toBeVisible();
+  await expect(block(page, 'Board')).toBeVisible();
 }
 
-async function clear(page: Page, side: 'Repository' | 'Board'): Promise<Locator> {
-  await section(page, side).getByRole('button', { name: 'Clear' }).click();
-  const dialog = page.getByRole('dialog', {
-    name: side === 'Repository' ? 'Clear the repository?' : 'Clear the board?',
-  });
+/** Opens the Edit pane of a side that has a choice. */
+async function edit(page: Page, side: Side): Promise<Locator> {
+  await block(page, side)
+    .getByRole('button', { name: `Edit ${side.toLowerCase()}` })
+    .click();
+  const opened = pane(page, side);
+  await expect(opened).toBeVisible();
+  return opened;
+}
+
+/** Opens the Edit pane of a side with nothing chosen. */
+async function choose(page: Page, side: Side): Promise<Locator> {
+  await block(page, side)
+    .getByRole('button', { name: `Choose ${side.toLowerCase()}` })
+    .click();
+  const opened = pane(page, side);
+  await expect(opened).toBeVisible();
+  return opened;
+}
+
+/** The pane of a set side, with another repository or board of the same connection picked from the list. */
+async function change(page: Page, side: Side, path: string): Promise<Locator> {
+  const opened = await edit(page, side);
+  await choices(opened, side).getByRole('radio', { name: path }).check();
+  return opened;
+}
+
+/** "Remove from project" in the side's pane, up to its confirm. */
+async function askRemove(page: Page, side: Side): Promise<Locator> {
+  const opened = await edit(page, side);
+  await opened.getByRole('button', { name: 'Remove from project' }).click();
+  const dialog = page.getByRole('dialog', { name: `Remove the ${side.toLowerCase()} from this project?` });
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
-/** Change on a set section, then the repository or board of the same plugin picked from the list. */
-async function change(page: Page, side: 'Repository' | 'Board', path: string): Promise<Locator> {
-  const sec = section(page, side);
-  await sec.getByRole('button', { name: 'Change' }).click();
-  await sec.getByRole('radiogroup', { name: side, exact: true }).getByRole('radio', { name: path }).check();
-  return sec;
+async function remove(page: Page, side: Side): Promise<void> {
+  const dialog = await askRemove(page, side);
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pane(page, side)).toHaveCount(0);
+}
+
+/** Every PATCH of the project that leaves the page, as its parsed body. */
+function patchesOf(page: Page): unknown[] {
+  const sent: unknown[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'PATCH' && new URL(req.url()).pathname === `/api/projects/${INVOICER_API}`)
+      sent.push(req.postDataJSON());
+  });
+  return sent;
 }
 
 const repo = (repoPath: string) => ({
@@ -119,36 +159,11 @@ async function twoPlugins(page: Page): Promise<void> {
   ]);
   await seedLists(page, NO_RUNS_IN_PROGRESS);
   await page.goto(REPO_BOARD);
-  await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
+  await expect(block(page, 'Repository').getByText(REPOSITORY_REQUIRED)).toBeVisible();
 }
 
-test.describe('#482: the panel uses the page width and the trigger mode options stay on one line', () => {
-  test('#482: Repository and Board sections are wider than the old 620 px cap and each trigger mode option is one line', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await open(page, 'same-connection');
-
-    for (const side of ['Repository', 'Board'] as const) {
-      const box = await section(page, side).boundingBox();
-      expect(box?.width ?? 0, `${side} section width`).toBeGreaterThan(700);
-
-      const options = triggerMode(page, side).getByRole('radio');
-      expect(await options.count()).toBeGreaterThanOrEqual(2);
-      for (const option of await options.all()) {
-        const lines = await option.evaluate((el) => {
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size;
-        });
-        expect(lines, `${side} option "${await option.innerText()}" line count`).toBe(1);
-      }
-    }
-  });
-});
-
-test.describe('BR-6: each section shows its own state', () => {
-  test('TC-6.1: with no connected plugin both sections say to connect one first, with Open Connections', async ({
+test.describe('BR-6: each side shows its own state', () => {
+  test('TC-6.1: with no connected plugin both blocks say to connect one first, with Open Connections', async ({
     page,
   }) => {
     await open(page, 'no-plugin');
@@ -157,219 +172,275 @@ test.describe('BR-6: each section shows its own state', () => {
       ['Repository', 'Connect a repository plugin first.'],
       ['Board', 'Connect a board plugin first.'],
     ] as const) {
-      const sec = section(page, side);
-      await expect(sec.getByText(text)).toBeVisible();
-      await expect(sec.getByRole('link', { name: 'Open Connections' })).toBeVisible();
+      await expect(block(page, side).getByText(text)).toBeVisible();
+      await expect(block(page, side).getByRole('link', { name: 'Open Connections' })).toBeVisible();
     }
   });
 
-  test('TC-6.2: plugins connected and neither section set shows both not-set texts, each with its picker', async ({
+  test('TC-6.2: plugins connected and neither side set shows both not-set texts, each with its Choose button', async ({
     page,
   }) => {
     await open(page, 'plugin-without-repositories');
 
-    await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
-    await expect(plugin(section(page, 'Repository'))).toBeVisible();
-    await expect(plugin(section(page, 'Board'))).toBeVisible();
+    await expect(block(page, 'Repository').getByText(REPOSITORY_REQUIRED)).toBeVisible();
+    await expect(block(page, 'Board').getByText(BOARD_OPTIONAL)).toBeVisible();
+    await expect(block(page, 'Repository').getByRole('button', { name: 'Choose repository' })).toBeVisible();
+    await expect(block(page, 'Board').getByRole('button', { name: 'Choose board' })).toBeVisible();
   });
 
-  test('TC-6.3: a repository with no board shows the repository summary and the trigger mode in Repository only', async ({
+  test('TC-6.3: a repository with no board shows the repository and its trigger mode in Repository only', async ({
     page,
   }) => {
     await open(page, 'repository-only');
 
-    const repository = section(page, 'Repository');
-    await expect(repository).toContainText('GitHub');
-    await expect(repository).toContainText('harbor-labs');
+    const repository = block(page, 'Repository');
+    await expect(repository).toContainText('GitHub · harbor-labs');
     await expect(repository).toContainText('harbor-labs/invoicer-api');
-    await expect(repository.getByRole('button', { name: 'Change' })).toBeVisible();
-    await expect(repository.getByRole('button', { name: 'Clear' })).toBeVisible();
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
-    await expect(repository.getByRole('radiogroup', { name: 'Repository trigger mode' })).toBeVisible();
-    await expect(section(page, 'Board').getByRole('radiogroup', { name: /trigger mode/ })).toHaveCount(0);
+    await expect(repository.getByRole('button', { name: 'Edit repository' })).toBeVisible();
+    await expect(repository.getByText('Trigger mode for issue and pull request comments')).toBeVisible();
+    await expect(block(page, 'Board').getByText(BOARD_OPTIONAL)).toBeVisible();
+    await expect(block(page, 'Board').getByText(/Trigger mode/)).toHaveCount(0);
   });
 
-  test('TC-6.4: a board with no repository shows the board summary and the trigger mode in Board only', async ({
-    page,
-  }) => {
+  test('TC-6.4: a board with no repository shows the board and its trigger mode in Board only', async ({ page }) => {
     await open(page, 'github-and-jira');
     // GitHub (a repository plugin) stays connected, so the empty Repository reads "not set", not "connect first".
-    const dialog = await clear(page, 'Repository');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
+    await remove(page, 'Repository');
 
-    await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
-    const board = section(page, 'Board');
+    await expect(block(page, 'Repository').getByText(REPOSITORY_REQUIRED)).toBeVisible();
+    await expect(panel(page).getByText("Runs can't start. Choose a repository.")).toBeVisible();
+    const board = block(page, 'Board');
     await expect(board).toContainText('Jira');
     await expect(board).toContainText('Acme product board');
-    await expect(board.getByRole('radiogroup', { name: 'Board trigger mode' })).toBeVisible();
-    await expect(section(page, 'Repository').getByRole('radiogroup', { name: /trigger mode/ })).toHaveCount(0);
+    await expect(board.getByText('Trigger mode for ticket comments')).toBeVisible();
+    await expect(block(page, 'Repository').getByText(/Trigger mode/)).toHaveCount(0);
   });
 
-  test('TC-6.5: one connection for both sections shows the same plugin and account in both', async ({ page }) => {
+  test('TC-6.5: one connection for both sides shows the same plugin and account in both', async ({ page }) => {
     await open(page, 'same-connection');
 
     for (const side of ['Repository', 'Board'] as const) {
-      await expect(section(page, side)).toContainText('GitHub');
-      await expect(section(page, side)).toContainText('harbor-labs');
+      await expect(block(page, side)).toContainText('GitHub · harbor-labs');
     }
   });
 
   test('TC-6.6: a GitHub repository and a Jira board show each its own plugin, account and path', async ({ page }) => {
     await open(page, 'github-and-jira');
 
-    const repository = section(page, 'Repository');
-    await expect(repository).toContainText('GitHub');
-    await expect(repository).toContainText('harbor-labs/invoicer-api');
-    const board = section(page, 'Board');
-    await expect(board).toContainText('Jira');
-    await expect(board).toContainText('Acme product board');
+    await expect(block(page, 'Repository')).toContainText('GitHub');
+    await expect(block(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
+    await expect(block(page, 'Board')).toContainText('Jira');
+    await expect(block(page, 'Board')).toContainText('Acme product board');
   });
 
-  test('TC-6.7: a repository connection that needs reconnect shows so, and the working board shows working', async ({
+  test('TC-6.7: a repository connection that needs reconnect shows so, and the working board shows Connected', async ({
     page,
   }) => {
     await open(page, 'repository-needs-reconnect');
 
-    await expect(section(page, 'Repository')).toContainText('Needs reconnect');
-    await expect(section(page, 'Board')).toContainText('Working');
-    await expect(section(page, 'Board')).not.toContainText('Needs reconnect');
+    await expect(block(page, 'Repository')).toContainText('Needs reconnect');
+    await expect(block(page, 'Board')).toContainText('Connected');
+    await expect(block(page, 'Board')).not.toContainText('Needs reconnect');
   });
 
-  test('TC-6.8: a Webhook board on a connection that is not ready shows the warning in Board only', async ({
-    page,
-  }) => {
+  test('TC-6.8: the webhook warning shows only on a side on Webhook', async ({ page }) => {
     await open(page, 'webhook-not-ready');
+    const warning = 'Webhook is not set up for GitHub yet.';
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(block(page, side).getByText(warning)).toBeVisible();
+    }
 
-    await expect(section(page, 'Board').getByText('GitHub: hook is not working')).toBeVisible();
-    await expect(section(page, 'Repository').getByText(/hook is not working/)).toHaveCount(0);
+    await block(page, 'Repository').getByRole('button', { name: 'Use Polling, every 10 min' }).click();
+
+    await expect(block(page, 'Repository').getByText(warning)).toHaveCount(0);
+    await expect(block(page, 'Board').getByText(warning)).toBeVisible();
   });
 });
 
-test.describe('BR-17: the picker offers only the plugins of the section type', () => {
+test.describe('BR-17: the pane offers only the plugins of the side type', () => {
   test('TC-17.1: Repository offers the both-type plugin only; Board offers it and the board-only plugin', async ({
     page,
   }) => {
     await open(page, 'github-and-jira');
 
-    const repository = section(page, 'Repository');
-    await repository.getByRole('button', { name: 'Change' }).click();
-    await expect(plugin(repository).locator('option')).toHaveCount(1);
-    await expect(plugin(repository).locator('option')).toContainText(['GitHub']);
+    const repository = await edit(page, 'Repository');
+    await expect(connectionSelect(repository).locator('option')).toHaveCount(1);
+    await expect(connectionSelect(repository).locator('option')).toContainText(['GitHub']);
+    await repository.getByRole('button', { name: 'Cancel' }).click();
 
-    const board = section(page, 'Board');
-    await board.getByRole('button', { name: 'Change' }).click();
-    await expect(plugin(board).locator('option')).toHaveCount(2);
-    await expect(plugin(board).locator('option').filter({ hasText: 'GitHub' })).toHaveCount(1);
-    await expect(plugin(board).locator('option').filter({ hasText: 'Jira' })).toHaveCount(1);
+    const options = connectionSelect(await edit(page, 'Board')).locator('option');
+    await expect(options).toHaveCount(2);
+    await expect(options.filter({ hasText: 'GitHub' })).toHaveCount(1);
+    await expect(options.filter({ hasText: 'Jira' })).toHaveCount(1);
   });
 
-  test('TC-17.2: with only a board-only plugin Repository says to connect one and has no picker; Board offers it', async ({
+  test('TC-17.2: with only a board-only plugin Repository says to connect one and offers no choice; Board offers it', async ({
     page,
   }) => {
     await open(page, 'board-only');
 
-    const repository = section(page, 'Repository');
+    const repository = block(page, 'Repository');
     await expect(repository.getByText('Connect a repository plugin first.')).toBeVisible();
-    await expect(plugin(repository)).toHaveCount(0);
-    const board = section(page, 'Board');
-    await board.getByRole('button', { name: 'Change' }).click();
-    await expect(plugin(board).locator('option').filter({ hasText: 'Jira' })).toHaveCount(1);
+    await expect(repository.getByRole('button', { name: /Choose|Edit/ })).toHaveCount(0);
+    const board = await edit(page, 'Board');
+    await expect(connectionSelect(board).locator('option').filter({ hasText: 'Jira' })).toHaveCount(1);
   });
 });
 
-test.describe('#672: the board summary', () => {
+test.describe('#672: the board block', () => {
   test('#672: keeps the stored board name when the board list cannot be read', async ({ page }) => {
     await answerJson(page, [
       { path: `/connections/${items.jiraBoardOnly.id}/boards$`, status: 502, body: { title: 'Bad gateway' } },
     ]);
     await open(page, 'github-and-jira');
-    await expect(section(page, 'Board')).toContainText('Acme product board');
+    await expect(block(page, 'Board')).toContainText('Acme product board');
   });
 });
 
 test.describe('BR-18: switching the board', () => {
   test('TC-18.1: another board of the same connection shows after Save board', async ({ page }) => {
     await open(page, 'same-connection');
-    const sec = await change(page, 'Board', 'invoicer-web issues');
-    await sec.getByRole('button', { name: 'Save board' }).click();
+    const opened = await change(page, 'Board', 'invoicer-web issues');
+    await saveButton(opened, 'Board').click();
 
-    await expect(sec.getByText('invoicer-web issues', { exact: true })).toBeVisible();
-    await expect(sec).toContainText('GitHub');
-    await expect(sec).toContainText('harbor-labs');
-    await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
+    await expect(pane(page, 'Board')).toHaveCount(0);
+    const board = block(page, 'Board');
+    await expect(board.getByText('invoicer-web issues', { exact: true })).toBeVisible();
+    await expect(board).toContainText('GitHub · harbor-labs');
   });
 
   test('TC-18.2: a board of another connection shows its plugin, account and board after Save board', async ({
     page,
   }) => {
     await open(page, 'github-and-jira');
-    const sec = section(page, 'Board');
-    await sec.getByRole('button', { name: 'Change' }).click();
-    await plugin(sec).selectOption(items.githubRepositoryOnly.id);
-    await sec
-      .getByRole('radiogroup', { name: 'Board', exact: true })
-      .getByRole('radio', { name: 'invoicer-web issues' })
-      .check();
-    await sec.getByRole('button', { name: 'Save board' }).click();
+    const opened = await edit(page, 'Board');
+    await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
+    await choices(opened, 'Board').getByRole('radio', { name: 'invoicer-web issues' }).check();
+    await saveButton(opened, 'Board').click();
 
-    await expect(sec.getByText('invoicer-web issues', { exact: true })).toBeVisible();
-    await expect(sec).toContainText('GitHub');
-    await expect(sec).not.toContainText('Jira');
+    const board = block(page, 'Board');
+    await expect(board.getByText('invoicer-web issues', { exact: true })).toBeVisible();
+    await expect(board).toContainText('GitHub');
+    await expect(board).not.toContainText('Jira');
   });
 });
 
 test.describe('BR-19: switching the repository', () => {
   test('TC-19.1: another repository of the connection shows after Save repository', async ({ page }) => {
     await open(page, 'same-connection');
-    const sec = await change(page, 'Repository', 'harbor-labs/invoicer-web');
-    await sec.getByRole('button', { name: 'Save repository' }).click();
+    const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+    await saveButton(opened, 'Repository').click();
 
-    await expect(sec.getByText('harbor-labs/invoicer-web')).toBeVisible();
-    await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
+    await expect(pane(page, 'Repository')).toHaveCount(0);
+    await expect(block(page, 'Repository').getByText('harbor-labs/invoicer-web')).toBeVisible();
   });
 });
 
-test.describe('BR-20: a switch or Clear is refused while runs are in progress', () => {
-  test('TC-20.1: a refused repository switch shows the Banner, keeps the picker and its choice, and Save stays on', async ({
+test.describe('BR-15: one Save of the pane', () => {
+  test('a new board and a new trigger mode go in one request', async ({ page }) => {
+    const sent = patchesOf(page);
+    await open(page, 'webhook-ready');
+    const opened = await change(page, 'Board', 'invoicer-web issues');
+    await mode(opened, 'Polling').check();
+    expect(sent).toHaveLength(0);
+
+    await saveButton(opened, 'Board').click();
+
+    await expect(pane(page, 'Board')).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      board: { connectionId: items.githubBoth.id, path: 'harbor-labs/invoicer-web' },
+      triggerMode: 'polling',
+    });
+  });
+
+  test('BR-13: while a save is in flight Save and Cancel are off, and one request goes', async ({ page }) => {
+    const sent = patchesOf(page);
+    await answerRequest(page, { method: 'PATCH', path: `/api/projects/${INVOICER_API}$`, times: 1, hold: true });
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Board');
+    await mode(opened, 'Polling').check();
+    await saveButton(opened, 'Board').click();
+
+    await expect(opened.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    await expect(opened.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await expect(pane(page, 'Board')).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+test.describe('BR-16: leaving the pane with unsaved picks asks first', () => {
+  test('Escape on a clean pane closes it and focus goes back to Edit', async ({ page }) => {
+    await open(page, 'same-connection');
+    await edit(page, 'Repository');
+
+    await page.keyboard.press('Escape');
+
+    await expect(pane(page, 'Repository')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
+    await expect(block(page, 'Repository').getByRole('button', { name: 'Edit repository' })).toBeFocused();
+  });
+
+  test('Escape with unsaved picks asks; Keep editing keeps them, Discard drops them and saves nothing', async ({
+    page,
+  }) => {
+    const sent = patchesOf(page);
+    await open(page, 'same-connection');
+    const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+    const picked = choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-web' });
+    const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(picked).toBeChecked();
+
+    await opened.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Discard' }).click();
+
+    await expect(pane(page, 'Repository')).toHaveCount(0);
+    await expect(block(page, 'Repository').getByText('harbor-labs/invoicer-api')).toBeVisible();
+    expect(sent).toHaveLength(0);
+  });
+});
+
+test.describe('BR-20: a switch or Remove is refused while runs are in progress', () => {
+  test('TC-20.1: a refused repository switch shows the Banner, keeps the pane and its choice, and Save stays on', async ({
     page,
   }) => {
     await open(page, 'same-connection', runsInProgress(2));
-    const sec = await change(page, 'Repository', 'harbor-labs/invoicer-web');
-    await sec.getByRole('button', { name: 'Save repository' }).click();
+    const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+    await saveButton(opened, 'Repository').click();
 
-    await expect(sec.getByText(refusal(2))).toBeVisible();
-    await expect(sec.getByRole('link', { name: 'View runs in progress' })).toBeVisible();
-    await expect(
-      sec
-        .getByRole('radiogroup', { name: 'Repository', exact: true })
-        .getByRole('radio', { name: 'harbor-labs/invoicer-web' }),
-    ).toBeChecked();
-    await expect(sec.getByRole('button', { name: 'Save repository' })).toBeEnabled();
+    await expect(opened.getByText(refusal(2))).toBeVisible();
+    await expect(opened.getByRole('link', { name: 'View runs in progress' })).toBeVisible();
+    await expect(choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+    await expect(saveButton(opened, 'Repository')).toBeEnabled();
   });
 
-  test('TC-20.2: a refused board switch shows the Banner in the Board section and keeps the picker', async ({
-    page,
-  }) => {
+  test('TC-20.2: a refused board switch shows the Banner in the Board pane and keeps it open', async ({ page }) => {
     await open(page, 'same-connection', runsInProgress(1));
-    const sec = await change(page, 'Board', 'invoicer-web issues');
-    await sec.getByRole('button', { name: 'Save board' }).click();
+    const opened = await change(page, 'Board', 'invoicer-web issues');
+    await saveButton(opened, 'Board').click();
 
-    await expect(sec.getByText(refusal(1))).toBeVisible();
-    await expect(sec.getByRole('radiogroup', { name: 'Board', exact: true })).toBeVisible();
-    await expect(section(page, 'Repository').getByText(/runs are still in progress/)).toHaveCount(0);
+    await expect(opened.getByText(refusal(1))).toBeVisible();
+    await expect(choices(opened, 'Board')).toBeVisible();
+    await expect(block(page, 'Repository').getByText(/runs are still in progress/)).toHaveCount(0);
   });
 
-  test('TC-20.3: a refused Clear shows the Banner inside the confirm, the dialog stays and the section stays set', async ({
+  test('TC-20.3: a refused Remove shows the Banner inside the confirm, which stays, and the side stays set', async ({
     page,
   }) => {
     await open(page, 'same-connection', runsInProgress(2));
-    const dialog = await clear(page, 'Repository');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
+    const dialog = await askRemove(page, 'Repository');
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
 
     await expect(dialog.getByText(refusal(2))).toBeVisible();
     await expect(dialog).toBeVisible();
-    await expect(section(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
+    await expect(block(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
   });
 
   test('TC-20.5: after a refused switch, Save again succeeds, shows the new repository and the Banner is gone', async ({
@@ -377,227 +448,157 @@ test.describe('BR-20: a switch or Clear is refused while runs are in progress', 
   }) => {
     await refuseOnce(page, 2);
     await open(page, 'same-connection');
-    const sec = await change(page, 'Repository', 'harbor-labs/invoicer-web');
-    await sec.getByRole('button', { name: 'Save repository' }).click();
-    await expect(sec.getByText(refusal(2))).toBeVisible();
+    const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+    await saveButton(opened, 'Repository').click();
+    await expect(opened.getByText(refusal(2))).toBeVisible();
 
-    await sec.getByRole('button', { name: 'Save repository' }).click();
+    await saveButton(opened, 'Repository').click();
 
-    await expect(sec.getByText(refusal(2))).toHaveCount(0);
-    await expect(sec).toContainText('harbor-labs/invoicer-web');
-    await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
+    await expect(pane(page, 'Repository')).toHaveCount(0);
+    await expect(page.getByText(refusal(2))).toHaveCount(0);
+    await expect(block(page, 'Repository')).toContainText('harbor-labs/invoicer-web');
   });
 });
 
-test.describe('BR-32: the webhook row carries the old-webhook help', () => {
-  test('TC-32.1: a section in Webhook mode shows that Agent Desk cannot remove old webhooks', async ({ page }) => {
+test.describe('BR-32: leaving a webhook says what happens to it', () => {
+  test('TC-32.1: a webhook the other side uses is kept; the last one is said to be deleted by hand', async ({
+    page,
+  }) => {
     await open(page, 'webhook-ready');
 
+    const repository = await edit(page, 'Repository');
+    await mode(repository, 'Polling').check();
+    await expect(repository.getByText('Keep the webhook at GitHub, because the board still uses it.')).toBeVisible();
+    await saveButton(repository, 'Repository').click();
+    await expect(pane(page, 'Repository')).toHaveCount(0);
+
+    const board = await edit(page, 'Board');
+    await mode(board, 'Polling').check();
     await expect(
-      page.getByText(
-        "Agent Desk cannot remove old webhooks at the provider. Delete the old webhook in the provider's settings.",
-      ),
+      board.getByText("Agent Desk cannot remove old webhooks at GitHub. Delete the old webhook in GitHub's settings."),
     ).toBeVisible();
   });
 });
 
-const modeOf = (page: Page, side: 'Repository' | 'Board', mode: 'Webhook' | 'Polling'): Locator =>
-  triggerMode(page, side).getByRole('radio', { name: mode });
-const whyOff = (page: Page, side: 'Repository' | 'Board'): Locator =>
-  section(page, side).getByRole('button', { name: 'Why is Webhook off?' });
-const TIP = "Webhook is not ready. Configure it from the connection's menu on the Connections page: Configure webhook.";
-const tip = (page: Page): Locator => page.getByRole('status').filter({ hasText: TIP });
+test.describe('BR-8: a connection that is not ready turns Webhook off on both sides', () => {
+  test('BR-8: each pane shows Webhook off with Set up webhook, and Polling checked', async ({ page }) => {
+    // GitLab's webhook is set up by hand: both sides poll and neither is ready.
+    await open(page, 'gitlab-bot');
 
-/** Opens the Repository and board page of a shell scenario (no project connections scenario). */
+    for (const side of ['Repository', 'Board'] as const) {
+      const opened = await edit(page, side);
+      await expect(mode(opened, 'Webhook')).toBeDisabled();
+      await expect(mode(opened, 'Polling')).toBeEnabled();
+      await expect(mode(opened, 'Polling')).toBeChecked();
+      await expect(opened.getByText('Not set up for GitLab yet.')).toBeVisible();
+      await expect(opened.getByRole('button', { name: 'Set up webhook' })).toBeVisible();
+      await opened.getByRole('button', { name: 'Cancel' }).click();
+    }
+  });
+
+  test('BR-8: another polling interval can be saved while Webhook stays off', async ({ page }) => {
+    await open(page, 'gitlab-bot');
+    const opened = await edit(page, 'Board');
+    await opened.getByLabel('Check every').selectOption('30 min');
+    await saveButton(opened, 'Board').click();
+
+    await expect(block(page, 'Board').getByText('Polling every 30 min')).toBeVisible();
+  });
+
+  test('BR-9: Set up webhook opens the setup, and Escape closes the setup only', async ({ page }) => {
+    await open(page, 'gitlab-bot');
+    const opened = await edit(page, 'Board');
+    await opened.getByRole('button', { name: 'Set up webhook' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(opened).toBeVisible();
+  });
+});
+
+/** Opens the page in a shell scenario (no project connections scenario). */
 async function openShell(page: Page, scenario: Parameters<typeof seedShell>[1]): Promise<void> {
   await seedShell(page, scenario);
   await seedLists(page, NO_RUNS_IN_PROGRESS);
   await page.goto(REPO_BOARD);
-  await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Board', level: 2, exact: true })).toBeVisible();
+  await expect(block(page, 'Repository')).toBeVisible();
+  await expect(block(page, 'Board')).toBeVisible();
 }
-
-/** The answer of a project whose Repository and Board are on two connections, with the same readiness on both. */
-const notReady = { ready: false, reason: 'not_configured' } as const;
-async function answerTwoConnections(page: Page, ready: boolean): Promise<void> {
-  const fixtures = triggerSideFixtures;
-  const base = fixtures['lastFailure'];
-  if (!base) throw new Error('no per-side fixture named lastFailure');
-  const webhookReady = ready ? { ready: true, reason: null } : notReady;
-  const side = { ...base, webhookReady };
-  // Both sides read the same state; the code side carries no `code` of its own.
-  const { code, ...sideOnly } = side;
-  await answerJson(page, [
-    {
-      path: '^/api/projects/[^/]+/connection$',
-      body: { ...sideOnly, code: code ?? sideOnly },
-    },
-  ]);
-}
-
-test.describe('BR-8: a connection that is not ready turns Webhook off on both sections', () => {
-  test('BR-8: the switcher shows on Repository and Board with Webhook disabled, an (i) beside it, and Polling selectable', async ({
-    page,
-  }) => {
-    await seedShell(page, 'webhookMixed');
-    await answerTwoConnections(page, false);
-    await seedLists(page, NO_RUNS_IN_PROGRESS);
-    await page.goto(REPO_BOARD);
-
-    for (const side of ['Repository', 'Board'] as const) {
-      await expect(triggerMode(page, side)).toBeVisible();
-      await expect(modeOf(page, side, 'Webhook')).toBeDisabled();
-      await expect(modeOf(page, side, 'Polling')).toBeEnabled();
-      await expect(modeOf(page, side, 'Polling')).toBeChecked();
-      await expect(whyOff(page, side)).toBeVisible();
-    }
-  });
-
-  test('BR-8: Polling can be picked and saved while Webhook stays off', async ({ page }) => {
-    await openShell(page, 'webhookNotReadyPolling');
-    await modeOf(page, 'Board', 'Polling').click();
-
-    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
-    await expect(modeOf(page, 'Board', 'Webhook')).toBeDisabled();
-  });
-});
-
-test.describe('BR-9: the (i) explains how to set up the webhook', () => {
-  test('BR-9: hovering the (i) shows the tip that points to Configure webhook', async ({ page }) => {
-    await openShell(page, 'webhookNotReadyPolling');
-    await whyOff(page, 'Board').hover();
-
-    await expect(tip(page)).toBeVisible();
-  });
-
-  test('BR-9: keyboard focus on the (i) shows the tip, and Escape closes it', async ({ page }) => {
-    await openShell(page, 'webhookNotReadyPolling');
-    await whyOff(page, 'Board').focus();
-    await expect(tip(page)).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(tip(page)).toHaveCount(0);
-    await expect(whyOff(page, 'Board')).toBeFocused();
-  });
-
-  test('BR-9: a tap on the (i) shows the tip', async ({ page }) => {
-    await openShell(page, 'webhookNotReadyPolling');
-    await whyOff(page, 'Board').click();
-
-    await expect(tip(page)).toBeVisible();
-  });
-});
 
 test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not ready', () => {
-  test('BR-10: the switcher still shows, the warning names the reason, and Polling can be picked', async ({ page }) => {
+  test('BR-10: the block warns, and Polling can be picked in the pane and saved', async ({ page }) => {
     await openShell(page, 'webhookMissing');
+    const board = block(page, 'Board');
+    await expect(board.getByText('Webhook is not set up for GitHub yet.')).toBeVisible();
 
-    await expect(triggerMode(page, 'Board')).toBeVisible();
-    await expect(modeOf(page, 'Board', 'Webhook')).toBeChecked();
-    await expect(modeOf(page, 'Board', 'Webhook')).toBeDisabled();
-    await expect(section(page, 'Board').getByText('GitHub: hook is not working')).toBeVisible();
-    await expect(section(page, 'Board').getByText(/Comments on this board do not start runs\./)).toBeVisible();
+    const opened = await edit(page, 'Board');
+    await expect(mode(opened, 'Webhook')).toBeChecked();
+    await mode(opened, 'Polling').check();
+    await expect(mode(opened, 'Webhook')).toBeDisabled();
+    await saveButton(opened, 'Board').click();
 
-    await modeOf(page, 'Board', 'Polling').click();
-    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
-    await expect(section(page, 'Board').getByText(/hook is not working/)).toHaveCount(0);
+    await expect(board.getByText(/^Polling every/)).toBeVisible();
+    await expect(board.getByText('Webhook is not set up for GitHub yet.')).toHaveCount(0);
   });
 
-  test('BR-14: Switch to polling saves Polling and clears the warning', async ({ page }) => {
+  test('BR-14: Use Polling saves Polling, clears the warning and leaves focus on Edit', async ({ page }) => {
     await openShell(page, 'webhookMissing');
-    const board = section(page, 'Board');
-    await board.getByRole('button', { name: 'Switch to polling' }).click();
+    const board = block(page, 'Board');
+    await board.getByRole('button', { name: 'Use Polling, every 10 min' }).click();
 
-    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
-    await expect(board.getByText(/hook is not working/)).toHaveCount(0);
-    await expect(board.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
+    await expect(board.getByText('Polling every 10 min')).toBeVisible();
+    await expect(board.getByText('Webhook is not set up for GitHub yet.')).toHaveCount(0);
+    await expect(board.getByRole('button', { name: 'Use Polling, every 10 min' })).toHaveCount(0);
+    await expect(board.getByRole('button', { name: 'Edit board' })).toBeFocused();
   });
 });
 
 test.describe('BR-11: a ready connection offers both modes', () => {
-  test('BR-11: Webhook and Polling are both enabled on both sections, with no "why off" (i) and no warning', async ({
-    page,
-  }) => {
-    await seedShell(page, 'webhookMixed');
-    await answerTwoConnections(page, true);
-    await seedLists(page, NO_RUNS_IN_PROGRESS);
-    await page.goto(REPO_BOARD);
+  test('BR-11: Webhook and Polling are both enabled in both panes, with no warning', async ({ page }) => {
+    await open(page, 'webhook-ready');
+    await expect(panel(page).getByText(/Webhook is not set up/)).toHaveCount(0);
 
     for (const side of ['Repository', 'Board'] as const) {
-      await expect(modeOf(page, side, 'Webhook')).toBeEnabled();
-      await expect(modeOf(page, side, 'Polling')).toBeEnabled();
-      await expect(whyOff(page, side)).toHaveCount(0);
+      const opened = await edit(page, side);
+      await expect(mode(opened, 'Webhook')).toBeEnabled();
+      await expect(mode(opened, 'Polling')).toBeEnabled();
+      await expect(opened.getByText(/Not set up for/)).toHaveCount(0);
+      await opened.getByRole('button', { name: 'Cancel' }).click();
     }
-    await expect(page.getByText(/hook is not working/)).toHaveCount(0);
   });
 });
 
-const about = (page: Page, side: 'Repository' | 'Board'): Locator =>
-  section(page, side).getByRole('button', { name: 'About trigger modes' });
-
-test.describe('BR-13: a connection shared by both sections', () => {
-  const HINT = 'Repository and board share this connection, so the change applies to both.';
-
-  async function pickMovesBoth(page: Page, picked: 'Repository' | 'Board'): Promise<void> {
+test.describe('BR-13: a connection shared by both sides', () => {
+  async function pickMovesOne(page: Page, picked: Side): Promise<void> {
     await open(page, 'webhook-ready');
-
-    for (const side of ['Repository', 'Board'] as const) {
-      await expect(section(page, side).getByText(HINT)).toHaveCount(0);
-      await about(page, side).hover();
-      await expect(section(page, side).getByRole('status').getByText(HINT)).toBeVisible();
-      await page.mouse.move(0, 0);
-      await expect(modeOf(page, side, 'Webhook')).toBeChecked();
-    }
-    const menu = page.getByRole('navigation', { name: 'Project menu' });
-    await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
-
-    await modeOf(page, picked, 'Polling').click();
-
-    for (const side of ['Repository', 'Board'] as const) {
-      await expect(modeOf(page, side, 'Polling')).toBeChecked();
-    }
-    // The saved setting reached the Repository side too.
-    // The side menu keeps the status text in the tooltip of the connected dot.
+    const other = picked === 'Board' ? 'Repository' : 'Board';
+    const opened = await edit(page, picked);
     await expect(
-      menu.getByRole('region', { name: 'Repository' }).getByRole('img', { name: 'Connected' }),
-    ).toHaveAttribute('title', /Polling every/);
+      opened.getByText(
+        `The ${other.toLowerCase()} uses this connection too. The webhook is set up once for both, but this trigger mode is only for the ${picked.toLowerCase()}.`,
+      ),
+    ).toBeVisible();
+
+    await mode(opened, 'Polling').check();
+    await saveButton(opened, picked).click();
+
+    await expect(block(page, picked).getByText(/^Polling every/)).toBeVisible();
+    await expect(block(page, other).getByText('Webhook', { exact: true })).toBeVisible();
   }
 
   // Literal titles: the e2e gate looks a case up by its title, so it cannot find one built in a loop.
-  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Repository moves both', async ({
-    page,
-  }) => {
-    await pickMovesBoth(page, 'Repository');
+  test('BR-9: on a shared connection a pick on Repository leaves the Board mode as it is', async ({ page }) => {
+    await pickMovesOne(page, 'Repository');
   });
 
-  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Board moves both', async ({
-    page,
-  }) => {
-    await pickMovesBoth(page, 'Board');
-  });
-
-  test('BR-13: while a mode save is in flight the switcher is disabled and the (i) still opens its tip', async ({
-    page,
-  }) => {
-    // Both sections start on Polling with a ready connection; picking Webhook turns the controls off while it saves.
-    await seedShell(page, 'webhookMixed');
-    await answerTwoConnections(page, true);
-    await seedLists(page, NO_RUNS_IN_PROGRESS);
-    await answerRequest(page, { method: 'PATCH', path: `/api/projects/${INVOICER_API}$`, times: 1, hold: true });
-    await page.goto(REPO_BOARD);
-    await modeOf(page, 'Board', 'Webhook').click();
-
-    await expect(modeOf(page, 'Board', 'Webhook')).toBeDisabled();
-    await expect(modeOf(page, 'Board', 'Polling')).toBeDisabled();
-    await about(page, 'Board').hover();
-    await expect(section(page, 'Board').getByRole('status').filter({ hasText: 'Webhook' })).toBeVisible();
-
-    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
-    await expect(modeOf(page, 'Board', 'Webhook')).toBeEnabled();
+  test('BR-9: on a shared connection a pick on Board leaves the Repository mode as it is', async ({ page }) => {
+    await pickMovesOne(page, 'Board');
   });
 });
 
-test.describe('BR-23: a reader without connection:create sees the state and cannot change it', () => {
+test.describe('BR-23: a reader who may only view sees the state and cannot change it', () => {
   const READ_PERMISSIONS = ['project:read', 'run:read', 'agent:read', 'connection:read', 'setup:read'] as const;
 
   async function signInReadOnly(page: Page): Promise<void> {
@@ -619,54 +620,72 @@ test.describe('BR-23: a reader without connection:create sees the state and cann
     ]);
   }
 
-  test('BR-23: a not-ready connection reads as text with "Webhook is not ready.", no control, no dialog link', async ({
-    page,
-  }) => {
-    await signInReadOnly(page);
-    await openShell(page, 'webhookMissing');
+  /** No Edit or Choose, and no button or link that fixes a problem. */
+  async function expectNoControls(page: Page): Promise<void> {
+    await expect(
+      panel(page).getByRole('button', { name: /^(Edit|Choose|Set up webhook|Use Polling|Check now)/ }),
+    ).toHaveCount(0);
+    await expect(panel(page).getByRole('link', { name: /^(Reconnect|Match people|Open Connections)$/ })).toHaveCount(0);
+    await expect(page.getByRole('radio')).toHaveCount(0);
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  }
 
-    const board = section(page, 'Board');
+  test('BR-23: a webhook that is not ready is said, with who to ask and no fix button', async ({ page }) => {
+    await signInReadOnly(page);
+    await open(page, 'webhook-not-ready');
+
+    const board = block(page, 'Board');
     await expect(board.getByText('Webhook', { exact: true })).toBeVisible();
-    await expect(board.getByText('Webhook is not ready.')).toBeVisible();
-    await expect(page.getByRole('radiogroup')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
-    await expect(page.getByText('Configure webhook')).toHaveCount(0);
+    await expect(board.getByText(/^Webhook is not set up for GitHub yet\. .+/)).toBeVisible();
+    await expectNoControls(page);
   });
 
-  test('BR-23: a ready connection reads as text without the not-ready line', async ({ page }) => {
+  test('BR-23: a connection that needs reconnect has no Reconnect link', async ({ page }) => {
     await signInReadOnly(page);
-    await openShell(page, 'webhookReady');
+    await open(page, 'repository-needs-reconnect');
 
-    await expect(section(page, 'Board').getByText('Webhook', { exact: true })).toBeVisible();
-    await expect(page.getByText('Webhook is not ready.')).toHaveCount(0);
-    await expect(page.getByRole('radiogroup')).toHaveCount(0);
+    await expect(block(page, 'Repository')).toContainText('Needs reconnect');
+    await expectNoControls(page);
+  });
+
+  test('BR-23: a ready connection reads as text with no warning', async ({ page }) => {
+    await signInReadOnly(page);
+    await open(page, 'webhook-ready');
+
+    await expect(block(page, 'Board').getByText('Webhook', { exact: true })).toBeVisible();
+    await expect(panel(page).getByText(/Webhook is not set up/)).toHaveCount(0);
+    await expectNoControls(page);
   });
 });
 
 test.describe('BR-42: a repository with no board', () => {
-  test('TC-42.1: Board says no board is set, Repository is set, and the Runs page shows the no-board notice', async ({
-    page,
-  }) => {
+  test('TC-42.1: Board is optional, Repository is set, and the Runs page raises no board warning', async ({ page }) => {
+    // A matched person, so the Runs page has nothing else to warn about.
+    await answerJson(page, [
+      {
+        path: `/connections/${items.githubRepositoryOnly.id}/user-mappings$`,
+        body: { items: userMappingFixtures.slice(0, 1), total: 1, page: 1, pageSize: 1 },
+      },
+    ]);
     await open(page, 'repository-only');
 
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
-    await expect(section(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
+    await expect(block(page, 'Board').getByText(BOARD_OPTIONAL)).toBeVisible();
+    await expect(block(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
 
     await page.goto(`${BASE}/runs`);
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-    await expect(page.getByText('No board set. No tickets will be picked up.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Open Connections' })).toBeVisible();
+    await expect(page.getByText('No board set. No tickets will be picked up.')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open Repository and board' })).toHaveCount(0);
   });
 });
 
 test.describe('BR-43: a board with no repository', () => {
-  test('TC-43.1: Repository says no repository is set and Board shows its summary', async ({ page }) => {
+  test('TC-43.1: Repository asks for one and Board still shows its choice', async ({ page }) => {
     await open(page, 'github-and-jira');
-    const dialog = await clear(page, 'Repository');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
+    await remove(page, 'Repository');
 
-    await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
-    await expect(section(page, 'Board')).toContainText('Acme product board');
+    await expect(block(page, 'Repository').getByText(REPOSITORY_REQUIRED)).toBeVisible();
+    await expect(block(page, 'Board')).toContainText('Acme product board');
   });
 });
 
@@ -674,116 +693,116 @@ test.describe('BR-46: only the side whose connection needs reconnect is affected
   test('TC-46.1: the repository works and the board needs reconnect', async ({ page }) => {
     await open(page, 'board-needs-reconnect');
 
-    await expect(section(page, 'Repository')).toContainText('Working');
-    await expect(section(page, 'Board')).toContainText('Needs reconnect');
+    await expect(block(page, 'Repository')).toContainText('Connected');
+    await expect(block(page, 'Repository').getByRole('link', { name: 'Reconnect' })).toHaveCount(0);
+    await expect(block(page, 'Board')).toContainText('Needs reconnect');
+    await expect(block(page, 'Board').getByRole('link', { name: 'Reconnect' })).toBeVisible();
   });
 
   test('TC-46.2: the repository needs reconnect and the board works', async ({ page }) => {
     await open(page, 'repository-needs-reconnect');
 
-    await expect(section(page, 'Repository')).toContainText('Needs reconnect');
-    await expect(section(page, 'Board')).toContainText('Working');
+    await expect(block(page, 'Repository')).toContainText('Needs reconnect');
+    await expect(block(page, 'Repository').getByRole('link', { name: 'Reconnect' })).toBeVisible();
+    await expect(block(page, 'Board')).toContainText('Connected');
   });
 });
 
 test.describe('BR-47: connecting an empty side is not blocked', () => {
-  test('TC-47.1: with runs in progress, picking a plugin and a board for an empty Board section saves it', async ({
-    page,
-  }) => {
+  test('TC-47.1: with runs in progress, picking a plugin and a board for an empty Board saves it', async ({ page }) => {
     await open(page, 'repository-only', runsInProgress(2));
-    const sec = section(page, 'Board');
-    await plugin(sec).selectOption(items.githubRepositoryOnly.id);
-    await sec
-      .getByRole('radiogroup', { name: 'Board', exact: true })
-      .getByRole('radio', { name: 'invoicer-api issues' })
-      .check();
-    await sec.getByRole('button', { name: 'Save board' }).click();
+    const opened = await choose(page, 'Board');
+    await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
+    await choices(opened, 'Board').getByRole('radio', { name: 'invoicer-api issues' }).check();
+    await saveButton(opened, 'Board').click();
 
-    await expect(sec.getByText('invoicer-api issues', { exact: true })).toBeVisible();
-    await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
+    await expect(block(page, 'Board').getByText('invoicer-api issues', { exact: true })).toBeVisible();
     await expect(page.getByText(/runs are still in progress/)).toHaveCount(0);
   });
 });
 
-test.describe('BR-48: Clear empties one section only', () => {
-  test('TC-48.1: Clear on Board asks "Clear the board?", empties it, keeps Repository and drops the board trigger row', async ({
+test.describe('BR-48: Remove empties one side only', () => {
+  test('TC-48.1: Remove on Board asks first, empties it, keeps Repository and drops the board trigger mode', async ({
     page,
   }) => {
     await open(page, 'github-and-jira');
-    await expect(triggerMode(page, 'Board')).toBeVisible();
-    const dialog = await clear(page, 'Board');
-    await expect(dialog.getByText('The connection stays on Connections.')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(block(page, 'Board').getByText('Trigger mode for ticket comments')).toBeVisible();
+    const dialog = await askRemove(page, 'Board');
+    await expect(
+      dialog.getByText('New comments on the board stop starting runs. The connection stays on Connections.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
 
-    await expect(section(page, 'Board').getByText('No board set. No tickets will be picked up.')).toBeVisible();
-    await expect(section(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
-    await expect(triggerMode(page, 'Board')).toHaveCount(0);
+    await expect(block(page, 'Board').getByText(BOARD_OPTIONAL)).toBeVisible();
+    await expect(block(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
+    await expect(block(page, 'Board').getByText(/Trigger mode/)).toHaveCount(0);
   });
 
-  test('TC-48.2: Clear on Repository asks "Clear the repository?" and empties it', async ({ page }) => {
+  test('TC-48.2: Remove on Repository asks first and empties it', async ({ page }) => {
     await open(page, 'github-and-jira');
-    const dialog = await clear(page, 'Repository');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
+    const dialog = await askRemove(page, 'Repository');
+    await expect(
+      dialog.getByText("Runs can't start until you choose a repository. The connection stays on Connections."),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
 
-    await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
+    await expect(block(page, 'Repository').getByText(REPOSITORY_REQUIRED)).toBeVisible();
   });
 
-  test('TC-48.4: after Clear the same plugin and a board set the board again with no credentials asked', async ({
+  test('TC-48.4: after Remove the same plugin and a board set the board again with no credentials asked', async ({
     page,
   }) => {
     await open(page, 'github-and-jira');
-    const dialog = await clear(page, 'Board');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
-    const sec = section(page, 'Board');
-    await expect(sec.getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await remove(page, 'Board');
 
-    await plugin(sec).selectOption(items.jiraBoardOnly.id);
-    await sec
-      .getByRole('radiogroup', { name: 'Board', exact: true })
-      .getByRole('radio', { name: 'Acme product board' })
-      .check();
-    await sec.getByRole('button', { name: 'Save board' }).click();
+    const opened = await choose(page, 'Board');
+    await connectionSelect(opened).selectOption(items.jiraBoardOnly.id);
+    await choices(opened, 'Board').getByRole('radio', { name: 'Acme product board' }).check();
+    await saveButton(opened, 'Board').click();
 
-    await expect(sec).toContainText('Jira');
-    await expect(sec).toContainText('Acme product board');
+    await expect(block(page, 'Board')).toContainText('Jira');
+    await expect(block(page, 'Board')).toContainText('Acme product board');
     await expect(page.getByLabel('API token')).toHaveCount(0);
   });
 
-  test('TC-48.5: a refused Clear shows the refusal Banner in the confirm', async ({ page }) => {
+  test('TC-48.5: a refused Remove of the board shows the refusal in the confirm and keeps the board', async ({
+    page,
+  }) => {
     await open(page, 'github-and-jira', runsInProgress(2));
-    const dialog = await clear(page, 'Board');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
+    const dialog = await askRemove(page, 'Board');
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
 
     await expect(dialog.getByText(refusal(2))).toBeVisible();
-    await expect(section(page, 'Board')).toContainText('Acme product board');
+    await expect(block(page, 'Board')).toContainText('Acme product board');
   });
 
-  test('TC-48.6: Cancel closes the confirm and the section stays set', async ({ page }) => {
+  test('TC-48.6: Cancel closes the confirm, keeps the pane and the side stays set', async ({ page }) => {
     await open(page, 'github-and-jira');
-    const dialog = await clear(page, 'Board');
+    const dialog = await askRemove(page, 'Board');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
     await expect(dialog).toHaveCount(0);
-    await expect(section(page, 'Board')).toContainText('Acme product board');
+    await expect(pane(page, 'Board')).toBeVisible();
+    await expect(block(page, 'Board')).toContainText('Acme product board');
   });
 });
 
-test.describe('BR-50: no plugin of the section type is connected', () => {
-  test('TC-50.1: Repository says to connect a repository plugin, has no picker, and Open Connections opens Connections', async ({
+test.describe('BR-50: no plugin of the side type is connected', () => {
+  test('TC-50.1: Repository says to connect a repository plugin, and Open Connections opens Connections', async ({
     page,
   }) => {
     await open(page, 'board-only');
 
-    const sec = section(page, 'Repository');
-    await expect(sec.getByText('Connect a repository plugin first.')).toBeVisible();
-    await expect(plugin(sec)).toHaveCount(0);
-    await sec.getByRole('link', { name: 'Open Connections' }).click();
+    const repository = block(page, 'Repository');
+    await expect(repository.getByText('Connect a repository plugin first.')).toBeVisible();
+    await expect(repository.getByRole('button', { name: 'Choose repository' })).toHaveCount(0);
+    await repository.getByRole('link', { name: 'Open Connections' }).click();
 
     await expect(page).toHaveURL(new RegExp(`${BASE}/desk/connections$`));
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   });
 
-  test('TC-50.2: Board says to connect a board plugin with Open Connections and no picker', async ({ page }) => {
+  test('TC-50.2: Board says to connect a board plugin with Open Connections and no choice', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'repository-only');
     await answerJson(page, [
       {
@@ -794,10 +813,10 @@ test.describe('BR-50: no plugin of the section type is connected', () => {
     await seedLists(page, NO_RUNS_IN_PROGRESS);
     await page.goto(REPO_BOARD);
 
-    const sec = section(page, 'Board');
-    await expect(sec.getByText('Connect a board plugin first.')).toBeVisible();
-    await expect(sec.getByRole('link', { name: 'Open Connections' })).toBeVisible();
-    await expect(plugin(sec)).toHaveCount(0);
+    const board = block(page, 'Board');
+    await expect(board.getByText('Connect a board plugin first.')).toBeVisible();
+    await expect(board.getByRole('link', { name: 'Open Connections' })).toBeVisible();
+    await expect(board.getByRole('button', { name: 'Choose board' })).toHaveCount(0);
   });
 });
 
@@ -806,23 +825,17 @@ test.describe('BR-51: picking and saving the repository', () => {
     page,
   }) => {
     await open(page, 'same-connection');
-    const dialog = await clear(page, 'Repository');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
-    const sec = section(page, 'Repository');
-    await expect(sec.getByText('No repository set. Runs cannot start.')).toBeVisible();
+    await remove(page, 'Repository');
 
-    await plugin(sec).selectOption(items.githubBoth.id);
-    await sec
-      .getByRole('radiogroup', { name: 'Repository', exact: true })
-      .getByRole('radio', { name: 'harbor-labs/invoicer-api' })
-      .check();
-    await sec.getByRole('button', { name: 'Save repository' }).click();
+    const opened = await choose(page, 'Repository');
+    await connectionSelect(opened).selectOption(items.githubBoth.id);
+    await choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-api', exact: true }).check();
+    await saveButton(opened, 'Repository').click();
 
-    await expect(sec).toContainText('GitHub');
-    await expect(sec).toContainText('harbor-labs');
-    await expect(sec.getByText('harbor-labs/invoicer-api')).toBeVisible();
-    await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
-    await expect(sec.getByRole('button', { name: 'Clear' })).toBeVisible();
+    const repository = block(page, 'Repository');
+    await expect(repository).toContainText('GitHub · harbor-labs');
+    await expect(repository.getByText('harbor-labs/invoicer-api', { exact: true })).toBeVisible();
+    await expect(repository.getByRole('button', { name: 'Edit repository' })).toBeVisible();
   });
 
   test('TC-51.2: the repository list shows loading, then an error, then "No repositories found" with its hint', async ({
@@ -832,14 +845,14 @@ test.describe('BR-51: picking and saving the repository', () => {
     // Loading: the list request is held until released.
     await answerRequest(page, { method: 'GET', path: repos, times: 1, hold: true });
     await open(page, 'plugin-without-repositories');
-    const sec = section(page, 'Repository');
-    await plugin(sec).selectOption(items.githubNotUsed.id);
-    await expect(sec.getByRole('status', { name: 'Loading repositories' })).toBeVisible();
+    const opened = await choose(page, 'Repository');
+    await connectionSelect(opened).selectOption(items.githubNotUsed.id);
+    await expect(opened.getByRole('status', { name: 'Loading repositories' })).toBeVisible();
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
     // Empty: the connection lists nothing.
-    await expect(sec.getByText('No repositories found')).toBeVisible();
+    await expect(opened.getByText('No repositories found')).toBeVisible();
     await expect(
-      sec.getByText(
+      opened.getByText(
         'This plugin has no repository this project can use. Check what the connection can access, then try again.',
       ),
     ).toBeVisible();
@@ -847,50 +860,44 @@ test.describe('BR-51: picking and saving the repository', () => {
     // Error: every request for the list fails.
     const failing = await page.context().newPage();
     await answerRequest(failing, { method: 'GET', path: repos, times: 50 });
-    await setProjectConnectionsScenario(failing, 'plugin-without-repositories');
-    await seedLists(failing, NO_RUNS_IN_PROGRESS);
-    await failing.goto(REPO_BOARD);
-    await plugin(section(failing, 'Repository')).selectOption(items.githubNotUsed.id);
-    await expect(section(failing, 'Repository').getByText('Could not load repositories')).toBeVisible();
+    await open(failing, 'plugin-without-repositories');
+    const other = await choose(failing, 'Repository');
+    await connectionSelect(other).selectOption(items.githubNotUsed.id);
+    await expect(other.getByText('Could not load repositories')).toBeVisible();
   });
 
   test('TC-51.3: with a plugin and no repository picked Save repository stays off', async ({ page }) => {
     await open(page, 'plugin-without-repositories');
-    const sec = section(page, 'Repository');
-    await plugin(sec).selectOption(items.githubNotUsed.id);
+    const opened = await choose(page, 'Repository');
+    await connectionSelect(opened).selectOption(items.githubNotUsed.id);
 
-    await expect(sec.getByRole('button', { name: 'Save repository' })).toBeDisabled();
+    await expect(saveButton(opened, 'Repository')).toBeDisabled();
   });
 });
 
 test.describe('BR-52: picking and saving the board', () => {
   test('TC-52.1: a plugin, a board from its list and Save board show plugin, account and board', async ({ page }) => {
     await open(page, 'same-connection');
-    const dialog = await clear(page, 'Board');
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
-    const sec = section(page, 'Board');
-    await expect(sec.getByText('No board set. No tickets will be picked up.')).toBeVisible();
+    await remove(page, 'Board');
 
-    await plugin(sec).selectOption(items.githubBoth.id);
-    await sec
-      .getByRole('radiogroup', { name: 'Board', exact: true })
-      .getByRole('radio', { name: 'invoicer-web issues' })
-      .check();
-    await sec.getByRole('button', { name: 'Save board' }).click();
+    const opened = await choose(page, 'Board');
+    await connectionSelect(opened).selectOption(items.githubBoth.id);
+    await choices(opened, 'Board').getByRole('radio', { name: 'invoicer-web issues' }).check();
+    await saveButton(opened, 'Board').click();
 
-    await expect(sec).toContainText('GitHub');
-    await expect(sec).toContainText('harbor-labs');
-    await expect(sec.getByText('invoicer-web issues', { exact: true })).toBeVisible();
+    const board = block(page, 'Board');
+    await expect(board).toContainText('GitHub · harbor-labs');
+    await expect(board.getByText('invoicer-web issues', { exact: true })).toBeVisible();
   });
 
   test('TC-52.2: a connection with no boards shows "No boards found" with its hint', async ({ page }) => {
     await open(page, 'plugin-without-repositories');
-    const sec = section(page, 'Board');
-    await plugin(sec).selectOption(items.githubNotUsed.id);
+    const opened = await choose(page, 'Board');
+    await connectionSelect(opened).selectOption(items.githubNotUsed.id);
 
-    await expect(sec.getByText('No boards found')).toBeVisible();
+    await expect(opened.getByText('No boards found')).toBeVisible();
     await expect(
-      sec.getByText(
+      opened.getByText(
         'This plugin has no board this project can use. Check what the connection can access, then try again.',
       ),
     ).toBeVisible();
@@ -898,7 +905,7 @@ test.describe('BR-52: picking and saving the board', () => {
 });
 
 test.describe('#495: a board shows its name, not its id', () => {
-  test('#495: the Board summary and the Board picker show the board name when its path is an id', async ({ page }) => {
+  test('#495: the Board block and the Board pane show the board name when its path is an id', async ({ page }) => {
     const connection = items.githubBoth;
     const boardId = 'harbor-labs/invoicer-api';
     await answerJson(page, [
@@ -909,12 +916,11 @@ test.describe('#495: a board shows its name, not its id', () => {
     ]);
     await open(page, 'same-connection');
 
-    const sec = section(page, 'Board');
-    await expect(sec.getByText('Sprint board', { exact: true })).toBeVisible();
-    await expect(sec.getByText(boardId)).toHaveCount(0);
+    const board = block(page, 'Board');
+    await expect(board.getByText('Sprint board', { exact: true })).toBeVisible();
+    await expect(board.getByText(boardId)).toHaveCount(0);
 
-    await sec.getByRole('button', { name: 'Change' }).click();
-    const list = sec.getByRole('radiogroup', { name: 'Board', exact: true });
+    const list = choices(await edit(page, 'Board'), 'Board');
     await expect(list.getByRole('radio', { name: 'Sprint board' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'Other board' })).toBeVisible();
   });
@@ -925,50 +931,112 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     page,
   }) => {
     await twoPlugins(page);
-    const sec = section(page, 'Repository');
-    await plugin(sec).selectOption(items.githubBoth.id);
-    const list = sec.getByRole('radiogroup', { name: 'Repository', exact: true });
+    const opened = await choose(page, 'Repository');
+    await connectionSelect(opened).selectOption(items.githubBoth.id);
+    const list = choices(opened, 'Repository');
     await list.getByRole('radio', { name: 'first-org/api' }).check();
-    await expect(sec.getByRole('button', { name: 'Save repository' })).toBeEnabled();
+    await expect(saveButton(opened, 'Repository')).toBeEnabled();
 
-    await plugin(sec).selectOption(items.githubRepositoryOnly.id);
+    await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
 
     await expect(list.getByRole('radio', { name: 'first-org/api' })).toHaveCount(0);
     await expect(list.getByRole('radio', { name: 'second-org/infra' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'second-org/infra' })).not.toBeChecked();
-    await expect(sec.getByRole('button', { name: 'Save repository' })).toBeDisabled();
+    await expect(saveButton(opened, 'Repository')).toBeDisabled();
   });
 
   test('TC-53.2: after the change a repository of the new list turns Save repository on', async ({ page }) => {
     await twoPlugins(page);
-    const sec = section(page, 'Repository');
-    await plugin(sec).selectOption(items.githubBoth.id);
-    await sec
-      .getByRole('radiogroup', { name: 'Repository', exact: true })
-      .getByRole('radio', { name: 'first-org/api' })
-      .check();
-    await plugin(sec).selectOption(items.githubRepositoryOnly.id);
-    await sec
-      .getByRole('radiogroup', { name: 'Repository', exact: true })
-      .getByRole('radio', { name: 'second-org/infra' })
-      .check();
+    const opened = await choose(page, 'Repository');
+    await connectionSelect(opened).selectOption(items.githubBoth.id);
+    await choices(opened, 'Repository').getByRole('radio', { name: 'first-org/api' }).check();
+    await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
+    await choices(opened, 'Repository').getByRole('radio', { name: 'second-org/infra' }).check();
 
-    await expect(sec.getByRole('button', { name: 'Save repository' })).toBeEnabled();
+    await expect(saveButton(opened, 'Repository')).toBeEnabled();
   });
 
   test('TC-53.3: another plugin in Board clears the board choice and turns Save board off', async ({ page }) => {
     await twoPlugins(page);
-    const sec = section(page, 'Board');
-    await plugin(sec).selectOption(items.githubBoth.id);
-    const list = sec.getByRole('radiogroup', { name: 'Board', exact: true });
+    const opened = await choose(page, 'Board');
+    await connectionSelect(opened).selectOption(items.githubBoth.id);
+    const list = choices(opened, 'Board');
     await list.getByRole('radio', { name: 'First board' }).check();
-    await expect(sec.getByRole('button', { name: 'Save board' })).toBeEnabled();
+    await expect(saveButton(opened, 'Board')).toBeEnabled();
 
-    await plugin(sec).selectOption(items.githubRepositoryOnly.id);
+    await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
 
     await expect(list.getByRole('radio', { name: 'First board' })).toHaveCount(0);
     await expect(list.getByRole('radio', { name: 'Second board' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'Second board' })).not.toBeChecked();
-    await expect(sec.getByRole('button', { name: 'Save board' })).toBeDisabled();
+    await expect(saveButton(opened, 'Board')).toBeDisabled();
+  });
+});
+
+test.describe('Unsaved changes ask before they are dropped', () => {
+  test('leaving the page with unsaved picks asks first: Keep editing stays, Discard leaves', async ({ page }) => {
+    await open(page, 'github-and-jira');
+    const patches = patchesOf(page);
+    const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+    const leave = opened.getByRole('link', { name: 'Open Connections' });
+    const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
+
+    await leave.click();
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(/desk\/agent\?tab=github/);
+    await expect(choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+
+    await leave.click();
+    await dialog.getByRole('button', { name: 'Discard' }).click();
+    await expect(page).toHaveURL(/desk\/connections/);
+    expect(patches).toEqual([]);
+  });
+});
+
+test.describe('#482: the page uses the page width', () => {
+  test('#482: the Repository and Board blocks are wider than the old 620 px cap', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, 'same-connection');
+
+    for (const side of ['Repository', 'Board'] as const) {
+      const box = await block(page, side).boundingBox();
+      expect(box?.width ?? 0, `${side} block width`).toBeGreaterThan(700);
+    }
+  });
+});
+
+test.describe('BR-16: going back to the saved connection', () => {
+  test('BR-16: the saved trigger mode returns with the saved connection, so nothing is left to save', async ({
+    page,
+  }) => {
+    // Jira cannot take Webhook yet, so picking it in the pane picks Polling.
+    await answerJson(page, [
+      { path: `/api/projects/${INVOICER_API}/connections$`, body: [GITHUB, items.jiraBoardOnly] },
+    ]);
+    await open(page, 'webhook-ready');
+    const board = await edit(page, 'Board');
+    await expect(mode(board, 'Webhook')).toBeChecked();
+
+    await connectionSelect(board).selectOption(items.jiraBoardOnly.id);
+    await expect(mode(board, 'Polling')).toBeChecked();
+    await connectionSelect(board).selectOption(GITHUB.id);
+    await expect(mode(board, 'Webhook')).toBeChecked();
+    await choices(board, 'Board').getByRole('radio', { name: 'invoicer-api issues' }).check();
+    await expect(saveButton(board, 'Board')).toBeDisabled();
+  });
+});
+
+test.describe('BR-17: per-repository webhooks of two repositories', () => {
+  test('BR-17: leaving Webhook on one does not say the other side still uses that webhook', async ({ page }) => {
+    await open(page, 'gitlab-two-repos-webhook');
+    const repository = await edit(page, 'Repository');
+    await mode(repository, 'Polling').check();
+
+    await expect(
+      repository.getByText(
+        "Agent Desk cannot remove old webhooks at GitLab. Delete the old webhook in GitLab's settings.",
+      ),
+    ).toBeVisible();
+    await expect(repository.getByText(/Keep the webhook/)).toHaveCount(0);
   });
 });

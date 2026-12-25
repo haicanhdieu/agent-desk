@@ -187,6 +187,8 @@ export const LinkedTicketDto = z.object({
   title: z.string(),
   url: z.string(),
   labels: TicketDto.shape.labels,
+  /** Which side the ticket is on: a ref is only unique within a side. */
+  ticketSide: TicketSide,
   /** Runs this ticket has had in the project, all statuses. */
   ticketRunCount: z.number().int().min(1),
 });

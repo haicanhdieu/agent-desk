@@ -1,5 +1,5 @@
 import { RunListFilter, can } from '@agentdesk/contracts';
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { z } from 'zod';
@@ -21,7 +21,8 @@ import { useToast } from '@/ds';
 import { useAccess } from '@/features/access/guards';
 import { providersQuery } from '@/features/connections/queries';
 import { useFinishRun } from '@/features/runs/mutations';
-import { projectNoticesOf } from '@/features/projects/map';
+import { useBoardReads } from '@/features/chrome/useShellData';
+import { boardStatusOf, projectNoticesOf } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
 import {
   groupByTicket,
@@ -31,10 +32,9 @@ import {
   capacityOf,
   prRefsOf,
   repoUrlOf,
-  sideNoticesOf,
   startOfLocalDay,
   ticketRunCounts,
-  toConnectionWarning,
+  toBoardWarning,
   toIgnored,
   todaySummary,
   toRunSummary,
@@ -82,6 +82,33 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/')({
   component: RunsRoute,
 });
 
+/** The status of "Repository and board" and the page's address for who may open it; the same decision as the page. */
+function useBoardNotice(
+  org: string,
+  projectId: string,
+  { dto, connectionDto, paths }: ReturnType<typeof useProjectPage>,
+) {
+  const access = useAccess(org);
+  const providers = useQuery(providersQuery(org));
+  const reads = useBoardReads(org, projectId, { project: dto, access });
+  const status =
+    providers.data === undefined
+      ? undefined
+      : boardStatusOf({
+          project: dto,
+          connection: connectionDto,
+          providers: providers.data,
+          connections: reads.connections.data,
+          mappingCounts: reads.mappingCounts,
+        });
+  const target = { projectId };
+  const href =
+    access !== undefined && can(access, 'agent:read', target) && can(access, 'connection:read', target)
+      ? paths.repositoryAndBoard
+      : undefined;
+  return { access, providers, status, href };
+}
+
 /** What both views share: the project page, and the numbers (chips, Today, CPU and RAM) from the server. */
 function useRunsCommon(org: string, projectId: string, q: string | undefined, now: Date) {
   const page = useProjectPage(org, projectId, now);
@@ -123,9 +150,7 @@ function RunsRoute() {
 }
 
 function IgnoredView({ org, projectId, q, now }: { org: string; projectId: string; q: string | undefined; now: Date }) {
-  const queryClient = useQueryClient();
   const { page, common } = useRunsCommon(org, projectId, q, now);
-  const providers = useQuery(providersQuery(org));
   const navigate = useNavigate({ from: Route.fullPath });
   const current = pageOfSearch(Route.useSearch());
   const [pageSize] = usePageSize();
@@ -146,18 +171,9 @@ function IgnoredView({ org, projectId, q, now }: { org: string; projectId: strin
   const ignored = ignoredPage.items.map((i) => toIgnored(i, repoUrl));
   // Real rows have kind issue and send nothing; a row that is already a PR gets its state.
   const prStates = usePrStates(org, projectId, prRefsOf(ignored.map((i) => i.ticket)));
-  const recheck = () => void queryClient.invalidateQueries(projectsQueries.connection(org, projectId));
-  const warning = toConnectionWarning(
-    page.connection,
-    page.connectionDto,
-    page.desk.agent ? page.paths.agent : undefined,
-    now,
-    providers.data ?? [],
-    page.dto,
-  );
-  const warnings: RunsProblemsWarning[] = warning
-    ? [{ ...warning, actions: warning.actions.map((a) => (a.href ? a : { ...a, onClick: recheck })) }]
-    : [];
+  const board = useBoardNotice(org, projectId, page);
+  const warning = board.status && toBoardWarning(board.status, board.href);
+  const warnings: RunsProblemsWarning[] = warning ? [warning] : [];
   return (
     <RunsProblems
       {...common}
@@ -252,16 +268,22 @@ function ListView({
     );
   };
 
-  // Sides that are not set and connections that need a person or lost their plugin; "Open Connections" (the project's
-  // Connections page) only for who may connect on this project (`connection:create`, project level).
-  const providers = useQuery(providersQuery(org));
-  const notices = providers.isPending ? undefined : (
+  // What "Repository and board" says is wrong, and the connections that were removed; "Open Connections" (the
+  // project's Connections page) only for who may connect on this project (`connection:create`, project level).
+  const board = useBoardNotice(org, projectId, page);
+  const { providers } = board;
+  // A removed connection is the project's own fact: its notice does not wait for the providers (a failed read of them
+  // only drops the status line, and names the provider from its id).
+  const notices = (
     <ProjectNotices
-      {...projectNoticesOf(dto, providers.data ?? [])}
-      notices={sideNoticesOf(dto)}
+      {...(board.status !== undefined &&
+        board.status.tone !== 'ok' && { status: { text: board.status.text, href: board.href } })}
+      needsReconnect={[]}
+      unavailable={[]}
+      missing={projectNoticesOf(dto, providers.data ?? []).missing}
       {...(access !== undefined &&
         can(access, 'connection:create', { projectId }) && {
-          connectionsHref: `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}/desk/connections`,
+          connectionsHref: paths.connections,
         })}
     />
   );

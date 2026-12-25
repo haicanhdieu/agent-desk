@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
-import type { ConnectionHealth } from '@agentdesk/contracts';
 import { fn, userEvent, within } from 'storybook/test';
 import {
   AddProjectMemberDialog,
@@ -17,16 +16,9 @@ import {
 } from '@/components';
 import { ruleAgentWarning, type RuleAgentOption } from '@/components/RuleSentence';
 import type { ProjectMemberRowView, Rule } from '@/mocks/types';
-import { triggerSideCopy, webhookReasonCopy } from '@/mocks/connection';
-import type { SectionView, SideTriggerView } from './DeskAgentPanels';
-import type { SidePickerProps } from '@/components/SidePicker';
-import { projectConnectionItems } from '@/mocks/dto/connections';
-import { projectBoardLists, projectRepoLists } from '@/mocks/dto/boards';
-import { providerFixtures } from '@/mocks/dto/providers';
+import { page as repositoryBoardPage } from '@/mocks/repositoryBoard';
 import type { DeskFrameData } from './DeskFrame';
 import {
-  connectionCopy,
-  connections,
   deskFrame as plainDeskFrame,
   inviteProjectOptions,
   inviteRoleOptions,
@@ -92,7 +84,7 @@ import { DeskRules as DeskRulesScreen, RulePane } from './DeskRules';
 import { DeskSkills as DeskSkillsScreen, type DeskSkillsProps } from './DeskSkills';
 import { toModelList } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
-import { StatusIcon, Toast, ToastRegion } from '@/ds';
+import { Toast, ToastRegion } from '@/ds';
 import { ProjectShellFrame } from './projectShellFrame';
 import { viewport } from './viewports';
 import { resourceAuditRows } from '@/mocks/audit';
@@ -909,37 +901,6 @@ export const DeskSpawnerAgentWarning: Story = {
   ),
 };
 
-const ok = <StatusIcon status="succeeded" size={12} />;
-
-const github = (last: { term: string; text: string }) => [
-  {
-    term: 'App installation',
-    value: (
-      <span className="row" style={{ gap: 6 }}>
-        {ok}harbor-labs, 1 repository
-      </span>
-    ),
-  },
-  { term: 'Repository', value: <span className="mono">harbor-labs/invoicer-api</span> },
-  {
-    term: last.term,
-    value: (
-      <span className="row" style={{ gap: 6 }}>
-        {ok}
-        {last.text}
-      </span>
-    ),
-  },
-  {
-    term: 'Default branch',
-    value: (
-      <>
-        <span className="mono">main</span> <span className="faint">protected, bot can commit skills</span>
-      </>
-    ),
-  },
-];
-
 const agentLimits: AgentLimits = {
   timeoutMinutes: 30,
   pausedKeepMinutes: 1440,
@@ -949,361 +910,17 @@ const agentLimits: AgentLimits = {
   maxRunsPerTicket: 10,
   autoResumeMax: 5,
 };
-const agentGithub = github({
-  term: connectionCopy.lastEventTerm,
-  text: 'issue_comment, 2 min ago, accepted (webhook)',
-});
-const pollingGithub = github({ term: connectionCopy.lastCheckedTerm, text: '20s ago, no new comments (polling)' });
-
 const noop = () => undefined;
 
-/** An Agent & settings board: the Repository and board destination unless the board says otherwise. One 1440x900 artboard; the panel scrolls. */
+/** An Agent & settings board. One 1440x900 artboard; the panel scrolls. */
 const agentBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   render: () => (
     <AgentShell crumb={agentDestinationTitle(props.tab)}>
-      <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} {...props} />
+      <DeskAgentScreen frame={deskFrame} limits={agentLimits} {...props} />
     </AgentShell>
   ),
   play,
-});
-
-// GitHub connection
-const githubBoard = (name: string, props: Partial<DeskAgentProps>): Story =>
-  agentBoard(name, { tab: 'github', ...props });
-export const DeskAgentGitHub: Story = githubBoard('GitHub connection', {});
-export const DeskAgentGitHubPolling: Story = githubBoard('GitHub connection, polling', {
-  connection: connections.pollingOk,
-  github: pollingGithub,
-});
-export const DeskAgentGitHubCheckingNow: Story = githubBoard('GitHub connection, checking now', {
-  connection: connections.pollingOk,
-  checkingNow: true,
-  github: pollingGithub,
-});
-export const DeskAgentGitHubCheckRefused: Story = githubBoard('GitHub connection, check refused', {
-  connection: connections.pollingRevoked,
-  checkNowError: "Polling is paused: the connection's token was revoked. Reconnect it, then check again.",
-  github: github({ term: connectionCopy.lastCheckedTerm, text: '2 hours ago (polling)' }),
-});
-export const DeskAgentGitHubTriggerError: Story = githubBoard('GitHub connection, saving the trigger mode failed', {
-  triggerError: 'Internal server error',
-});
-export const DeskAgentGitHubLoading: Story = githubBoard('GitHub connection, loading', { githubState: 'loading' });
-export const DeskAgentGitHubError: Story = githubBoard('GitHub connection, could not load', {
-  githubState: 'error',
-  githubError: { requestId: 'req_01JDE7Q3M9KT' },
-});
-
-// Repository and board: a Repository section and a Board section, each its own state.
-const sectionsHref = '/o/harbor-labs/p/invoicer-api/desk/connections';
-const inProgress = { runsInProgress: 2, runsHref: '/o/harbor-labs/p/invoicer-api/runs' };
-const { githubBoth, githubNeedsReconnect, jiraBoardOnly } = projectConnectionItems;
-const everyConnection = [githubBoth, githubNeedsReconnect, jiraBoardOnly];
-const repoItems = (projectRepoLists[githubBoth.id] ?? []).map((r) => ({ path: r.repoPath, label: r.repoPath }));
-const boardItems = (projectBoardLists[jiraBoardOnly.id] ?? []).map((b) => ({ path: b.path, label: b.name }));
-const REPO_PATH = 'harbor-labs/invoicer-api';
-
-const sidePicker = (side: 'code' | 'board', over: Partial<SidePickerProps> = {}): SidePickerProps => ({
-  side,
-  connections: everyConnection,
-  providers: providerFixtures,
-  value: { connectionId: null, path: null },
-  items: { state: 'idle', list: [] },
-  onConnectionChange: noop,
-  onPathChange: noop,
-  ...over,
-});
-const notSet = (side: 'code' | 'board', over: Partial<SectionView> = {}): SectionView => ({
-  state: 'not_set',
-  picker: sidePicker(side),
-  saving: false,
-  mappingCount: 0,
-  ...over,
-});
-const connectFirst = (side: 'code' | 'board'): SectionView => ({
-  ...notSet(side),
-  state: 'connect_first',
-  picker: sidePicker(side, { connections: [] }),
-});
-/** The repository on GitHub, with its picker preselected (what Change opens). */
-const repositorySet = (over: Partial<SectionView> = {}): SectionView => ({
-  state: 'set',
-  summary: { provider: 'GitHub', account: 'harbor-labs', path: REPO_PATH, health: 'working' },
-  picker: sidePicker('code', {
-    value: { connectionId: githubBoth.id, path: REPO_PATH },
-    items: { state: 'ready', list: repoItems },
-  }),
-  saving: false,
-  mappingCount: 3,
-  ...over,
-});
-/** The board on Jira (the default), or on the same GitHub connection as the repository. */
-const boardSet = (over: Partial<SectionView> = {}, same = false): SectionView => ({
-  state: 'set',
-  summary: same
-    ? { provider: 'GitHub', account: 'harbor-labs', path: REPO_PATH, health: 'working' }
-    : { provider: 'Jira', account: 'harbor-labs.atlassian.net', path: 'ACME', health: 'working' },
-  picker: sidePicker('board', {
-    value: same ? { connectionId: githubBoth.id, path: REPO_PATH } : { connectionId: jiraBoardOnly.id, path: 'ACME' },
-    items: { state: 'ready', list: same ? repoItems : boardItems },
-  }),
-  saving: false,
-  mappingCount: 3,
-  ...over,
-});
-
-type SectionsPanel = NonNullable<DeskAgentProps['connectionPanel']>;
-const sectionsPanel = (parts: Partial<SectionsPanel> = {}): SectionsPanel => ({
-  repository: repositorySet(),
-  board: boardSet(),
-  sameConnection: false,
-  connectionsHref: sectionsHref,
-  onSave: noop,
-  onClear: noop,
-  onSwitchToPolling: noop,
-  onTriggerSave: noop,
-  ...parts,
-});
-const sectionsBoard = (
-  name: string,
-  panel: Partial<SectionsPanel> = {},
-  deskProps: Partial<DeskAgentProps> = {},
-): Story => ({
-  name,
-  render: () => (
-    <AgentShell crumb="Repository and board">
-      <DeskAgentScreen
-        frame={deskFrame}
-        limits={agentLimits}
-        tab="github"
-        connectionPanel={sectionsPanel(panel)}
-        {...deskProps}
-      />
-    </AgentShell>
-  ),
-});
-
-const connectionBoard = (name: string, boardHealth: ConnectionHealth): Story =>
-  sectionsBoard(name, {
-    board: boardSet({
-      summary: { provider: 'Jira', account: 'harbor-labs.atlassian.net', path: 'ACME', health: boardHealth },
-    }),
-  });
-export const DeskAgentConnection: Story = connectionBoard('Repository and board, both working', 'working');
-export const DeskAgentConnectionNeedsReconnect: Story = connectionBoard(
-  'Repository and board, the board needs reconnect',
-  'needs_reconnect',
-);
-export const DeskAgentConnectionUnavailable: Story = connectionBoard(
-  'Repository and board, the board plugin is unavailable',
-  'unavailable',
-);
-
-// Every state of a section: no plugin, the picker, the summary, Change, Clear and the refusals.
-export const DeskAgentConnectionNoPlugins: Story = sectionsBoard('Repository and board, no plugin connected', {
-  repository: connectFirst('code'),
-  board: connectFirst('board'),
-});
-export const DeskAgentConnectionNotSet: Story = sectionsBoard('Repository and board, plugins connected, nothing set', {
-  repository: notSet('code'),
-  board: notSet('board'),
-});
-export const DeskAgentConnectionPickerSelected: Story = sectionsBoard('Repository and board, a repository picked', {
-  repository: notSet('code', {
-    picker: sidePicker('code', {
-      value: { connectionId: githubBoth.id, path: REPO_PATH },
-      items: { state: 'ready', list: repoItems },
-    }),
-  }),
-  board: notSet('board'),
-});
-export const DeskAgentConnectionPickerLoading: Story = sectionsBoard('Repository and board, the repositories load', {
-  repository: notSet('code', {
-    picker: sidePicker('code', {
-      value: { connectionId: githubBoth.id, path: null },
-      items: { state: 'loading', list: [] },
-    }),
-  }),
-  board: notSet('board'),
-});
-export const DeskAgentConnectionPickerError: Story = sectionsBoard(
-  'Repository and board, the repositories did not load',
-  {
-    repository: notSet('code', {
-      picker: sidePicker('code', {
-        value: { connectionId: githubBoth.id, path: null },
-        items: { state: 'error', list: [] },
-      }),
-    }),
-    board: notSet('board'),
-  },
-);
-export const DeskAgentConnectionPickerEmpty: Story = sectionsBoard('Repository and board, no repositories found', {
-  repository: notSet('code', {
-    picker: sidePicker('code', {
-      value: { connectionId: githubBoth.id, path: null },
-      items: { state: 'ready', list: [] },
-    }),
-  }),
-  board: notSet('board'),
-});
-export const DeskAgentConnectionPickerNeedsReconnect: Story = sectionsBoard(
-  'Repository and board, the picked plugin needs reconnect',
-  {
-    repository: notSet('code', {
-      picker: sidePicker('code', { value: { connectionId: githubNeedsReconnect.id, path: null } }),
-    }),
-    board: notSet('board'),
-  },
-);
-export const DeskAgentConnectionRepositoryOnly: Story = sectionsBoard('Repository and board, repository only', {
-  repository: repositorySet(),
-  board: notSet('board'),
-});
-export const DeskAgentConnectionBoardOnly: Story = sectionsBoard('Repository and board, board only', {
-  repository: notSet('code'),
-  board: boardSet(),
-});
-/** The board summary shows the board's name; its path is only the fallback when the provider gives no name. */
-export const DeskAgentConnectionBoardNamed: Story = sectionsBoard('Repository and board, board shown by its name', {
-  repository: notSet('code'),
-  board: boardSet({
-    summary: {
-      provider: 'Jira',
-      account: 'harbor-labs.atlassian.net',
-      path: 'ACME',
-      name: 'Acme product board',
-      health: 'working',
-    },
-  }),
-});
-export const DeskAgentConnectionChanging: Story = sectionsBoard('Repository and board, changing the repository', {
-  initialChanging: ['code'],
-});
-export const DeskAgentConnectionSaving: Story = sectionsBoard('Repository and board, saving the repository', {
-  initialChanging: ['code'],
-  repository: repositorySet({ saving: true }),
-});
-export const DeskAgentConnectionSaveRefused: Story = sectionsBoard(
-  'Repository and board, the change is refused: runs are in progress',
-  { initialChanging: ['code'], repository: repositorySet({ refusal: inProgress }) },
-);
-export const DeskAgentConnectionClearConfirm: Story = sectionsBoard('Repository and board, clear the repository?', {
-  initialClearing: 'code',
-});
-export const DeskAgentConnectionClearBoardConfirm: Story = sectionsBoard('Repository and board, clear the board?', {
-  initialClearing: 'board',
-});
-export const DeskAgentConnectionClearing: Story = sectionsBoard('Repository and board, clearing the repository', {
-  initialClearing: 'code',
-  repository: repositorySet({ clearing: true }),
-});
-export const DeskAgentConnectionClearRefused: Story = sectionsBoard(
-  'Repository and board, clear refused: runs are in progress',
-  { initialClearing: 'code', repository: repositorySet({ refusal: inProgress }) },
-);
-
-// Trigger mode per side (#434): one row for a same-connection project, a row per side for a mixed one, and every
-// state of the hook. Reasons and fixes come from `webhookReasonCopy`.
-const sideTrigger = (over: Partial<SideTriggerView> = {}): SideTriggerView => ({
-  mode: 'webhook',
-  interval: '5 min',
-  modes: ['webhook', 'polling'],
-  webhookReady: { ready: true, reason: null },
-  lastEvent: 'comment, 2 min ago, accepted (webhook)',
-  readOnly: false,
-  ...over,
-});
-const pollingSide = (over: Partial<SideTriggerView> = {}): SideTriggerView =>
-  sideTrigger({
-    mode: 'polling',
-    interval: '10 min',
-    lastEvent: undefined,
-    lastChecked: '20s ago, no new comments (polling)',
-    ...over,
-  });
-const TIP =
-  "Webhooks need admin rights on the repository. For the project's App, set its webhook up from Configure webhook on the connection.";
-const GUIDE = 'https://docs.example.test/webhooks';
-const denied = webhookReasonCopy('no_permission', 'board', 'Jira');
-
-export const DeskAgentConnectionWebhookNotWorking: Story = sectionsBoard(
-  'Repository and board, the hook is not working: Switch to polling',
-  {
-    board: boardSet({
-      webhook: { reason: 'GitHub refused the hook' },
-      trigger: sideTrigger({
-        webhookReady: { ready: false, reason: 'deployment_not_ready' },
-        lastEvent: undefined,
-      }),
-    }),
-  },
-);
-
-const sideBoard = (
-  name: string,
-  parts: {
-    same?: boolean;
-    code?: SideTriggerView;
-    board?: SideTriggerView;
-    panel?: Partial<SectionsPanel>;
-    deskProps?: Partial<DeskAgentProps>;
-  } = {},
-): Story => {
-  const same = parts.same ?? parts.code === undefined;
-  return sectionsBoard(
-    name,
-    {
-      sameConnection: same,
-      repository: repositorySet(
-        same ? { trigger: parts.board ?? sideTrigger() } : parts.code ? { trigger: parts.code } : {},
-      ),
-      board: boardSet({ trigger: parts.board ?? sideTrigger() }, same),
-      ...parts.panel,
-    },
-    parts.deskProps,
-  );
-};
-
-export const DeskAgentConnectionSame: Story = sideBoard('Repository and board, one trigger mode for both', {});
-export const DeskAgentConnectionMixed: Story = sideBoard('Repository and board, a trigger mode per side', {
-  code: pollingSide({ nextCheck: 'in 9 min' }),
-  board: sideTrigger(),
-});
-export const DeskAgentConnectionSettingUp: Story = sideBoard('Repository and board, setting up the webhook', {
-  board: sideTrigger({ saving: true, lastEvent: undefined }),
-});
-const noSecret = webhookReasonCopy('secret_missing', 'repository', 'GitHub');
-export const DeskAgentConnectionWebhookUnavailable: Story = sideBoard('Repository and board, webhook not available', {
-  code: pollingSide({
-    modes: ['polling'],
-    unavailable: { reason: noSecret.reason, fix: noSecret.fix },
-    tip: TIP,
-    docsUrl: GUIDE,
-  }),
-  board: sideTrigger(),
-});
-export const DeskAgentConnectionWebhookMissing: Story = sideBoard('Repository and board, saved webhook has no hook', {
-  board: sideTrigger({
-    webhookReady: { ready: false, reason: 'not_configured' },
-    lastEvent: undefined,
-    tip: TIP,
-    docsUrl: GUIDE,
-    warning: {
-      title: triggerSideCopy.warningTitle('Jira'),
-      body: triggerSideCopy.warningBody('board', denied.reason, denied.fix, TIP),
-    },
-  }),
-});
-export const DeskAgentConnectionSaveError: Story = sideBoard('Repository and board, saving the trigger mode failed', {
-  board: sideTrigger({ error: 'Internal server error' }),
-});
-export const DeskAgentConnectionLoading: Story = sideBoard('Repository and board, loading', {
-  deskProps: { githubState: 'loading' },
-});
-export const DeskAgentConnectionError: Story = sideBoard('Repository and board, could not load', {
-  deskProps: { githubState: 'error', githubError: { requestId: 'req_01JDE7Q3M9KT' } },
 });
 
 // Limits
@@ -2334,7 +1951,7 @@ export const DeskAgentSideMenu: Story = deskShellStory({
   name: 'Agent & settings, side menu',
   render: () => (
     <ProjectShellFrame page="repoBoard" fill crumbs={[{ label: 'Repository and board' }]}>
-      <DeskAgentScreen frame={deskFrame} tab="github" limits={agentLimits} github={agentGithub} />
+      <DeskAgentScreen frame={deskFrame} tab="github" limits={agentLimits} repositoryBoard={repositoryBoardPage()} />
     </ProjectShellFrame>
   ),
 });
@@ -2438,8 +2055,7 @@ export const DeskSkillsPhone: Story = {
   render: () => <DeskSkillsScreen {...skillsProps} />,
 };
 
-// BR-65: Agent & settings at 390x844 (phone boards). The GitHub connection rows stack, and Limits is one column with
-// Save limits pinned. The real shell frame draws the bar and the menu.
+// BR-65: Agent & settings at 390x844 (phone boards). Limits is one column with Save limits pinned. The real shell frame draws the bar and the menu.
 const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   decorators: deskPhoneArtboard(
@@ -2447,17 +2063,10 @@ const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['
     agentDestinationTitle(props.tab),
   ),
   globals: viewport(390, 844),
-  render: () => <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} {...props} />,
+  render: () => <DeskAgentScreen frame={deskFrame} limits={agentLimits} {...props} />,
   play,
 });
 
-export const DeskAgentGitHubPhone: Story = agentPhone('Phone: GitHub connection, rows stacked', {
-  tab: 'github',
-});
-export const DeskAgentConnectionNotSetPhone: Story = agentPhone('Phone: Repository and board, nothing set', {
-  tab: 'github',
-  connectionPanel: sectionsPanel({ repository: notSet('code'), board: notSet('board') }),
-});
 export const DeskAgentLimitsPhone: Story = agentPhone('Phone: limits, one column with Save limits pinned', {
   tab: 'limits',
 });

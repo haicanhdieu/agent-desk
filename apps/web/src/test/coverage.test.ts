@@ -10,6 +10,8 @@ const canvas = JSON.parse(
 // connect-with-credentials modal with a pane; the sign-in redesign (login provider plugins design, "Visual design")
 // drops the "Proof of concept." footer and the sample pane, so these boards have no story.
 // The merged Connections page replaces the Agents destination (list, add, edit, delete and phone boards).
+// The redesigned Repository and board page (#688) replaces the GitHub connection and two-section boards
+// (`DeskAgentGitHub*`, `DeskAgentConnection*`); its states are in `repositoryBoard.stories.tsx`.
 const RETIRED_BOARDS = new Set([
   'ProjectConnectionsConnecting',
   'SignInProofOfConcept',
@@ -52,6 +54,42 @@ const RETIRED_BOARDS = new Set([
   'DeskAgentEditPhone',
   'DeskAgentRowMenuPhone',
   'DeskAgentDeletePhone',
+  'DeskAgentGitHub',
+  'DeskAgentGitHubPolling',
+  'DeskAgentGitHubCheckingNow',
+  'DeskAgentGitHubCheckRefused',
+  'DeskAgentGitHubTriggerError',
+  'DeskAgentGitHubLoading',
+  'DeskAgentGitHubError',
+  'DeskAgentGitHubPhone',
+  'DeskAgentConnection',
+  'DeskAgentConnectionNeedsReconnect',
+  'DeskAgentConnectionUnavailable',
+  'DeskAgentConnectionSame',
+  'DeskAgentConnectionMixed',
+  'DeskAgentConnectionSettingUp',
+  'DeskAgentConnectionWebhookUnavailable',
+  'DeskAgentConnectionWebhookMissing',
+  'DeskAgentConnectionSaveError',
+  'DeskAgentConnectionLoading',
+  'DeskAgentConnectionError',
+  'DeskAgentConnectionNoPlugins',
+  'DeskAgentConnectionNotSet',
+  'DeskAgentConnectionNotSetPhone',
+  'DeskAgentConnectionPickerSelected',
+  'DeskAgentConnectionPickerLoading',
+  'DeskAgentConnectionPickerError',
+  'DeskAgentConnectionPickerEmpty',
+  'DeskAgentConnectionPickerNeedsReconnect',
+  'DeskAgentConnectionRepositoryOnly',
+  'DeskAgentConnectionBoardOnly',
+  'DeskAgentConnectionChanging',
+  'DeskAgentConnectionSaving',
+  'DeskAgentConnectionSaveRefused',
+  'DeskAgentConnectionClearConfirm',
+  'DeskAgentConnectionClearBoardConfirm',
+  'DeskAgentConnectionClearing',
+  'DeskAgentConnectionClearRefused',
 ]);
 const order = canvas.order.map((f) => f.replace(/\.dc\.html$/, '')).filter((board) => !RETIRED_BOARDS.has(board));
 
@@ -68,8 +106,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 641 boards of canvas.json that are not retired, in order', () => {
-    expect(order).toHaveLength(641);
+  it('lists exactly the 605 boards of canvas.json that are not retired, in order', () => {
+    expect(order).toHaveLength(605);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -228,27 +266,8 @@ describe('Connections boards (project connections)', () => {
   });
 });
 
-describe('Repository and board section, notice and name-only wizard boards (project connections)', () => {
+describe('Runs notice, projects notice and name-only wizard boards (project connections)', () => {
   const boards = [
-    ...[
-      'NoPlugins',
-      'NotSet',
-      'NotSetPhone',
-      'PickerSelected',
-      'PickerLoading',
-      'PickerError',
-      'PickerEmpty',
-      'PickerNeedsReconnect',
-      'RepositoryOnly',
-      'BoardOnly',
-      'Changing',
-      'Saving',
-      'SaveRefused',
-      'ClearConfirm',
-      'ClearBoardConfirm',
-      'Clearing',
-      'ClearRefused',
-    ].map((s) => `DeskAgentConnection${s}`),
     'RunsNoRepository',
     'RunsNoRepositoryMember',
     'RunsNoBoard',
@@ -259,8 +278,8 @@ describe('Repository and board section, notice and name-only wizard boards (proj
     'Setup1NameOnly',
   ];
 
-  it('registers the 25 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(25);
+  it('registers the 8 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(8);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });
@@ -318,16 +337,15 @@ describe('Provider users boards (provider user mapping)', () => {
   });
 });
 
-describe('repository and board setup, project health and desk panel boards (multi-provider projects)', () => {
+describe('project health boards (multi-provider projects)', () => {
   const boards = [
     ...['', 'Reconnect', 'Unavailable'].map((s) => `RunsSideMenuBoard${s}`),
     'RunsConnectionNeedsReconnect',
     'RunsProviderUnavailable',
-    ...['', 'NeedsReconnect', 'Unavailable'].map((s) => `DeskAgentConnection${s}`),
   ];
 
-  it('registers the 8 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(8);
+  it('registers the 5 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(5);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });
@@ -440,7 +458,7 @@ describe('connection missing, provider users menu and sign-in only boards (provi
 
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(17);
+    expect(modules).toHaveLength(18);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

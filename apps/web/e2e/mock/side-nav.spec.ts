@@ -44,15 +44,22 @@ import {
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
-/** The Board section: a shared connection repeats the trigger switch under Repository, so queries name one side. */
-const boardSection = (page: Page) =>
-  page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Board', exact: true }) });
+/** One side's block of the page. */
+const sideBlock = (page: Page, side: 'Repository' | 'Board') => page.getByRole('region', { name: `${side} settings` });
+
+/** Opens one side's Edit pane, where the trigger mode is chosen and saved. */
+async function editSide(page: Page, side: 'Repository' | 'Board') {
+  await sideBlock(page, side)
+    .getByRole('button', { name: `Edit ${side.toLowerCase()}` })
+    .click();
+  return page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` });
+}
 
 async function openGithubTab(page: Page, project: string) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/o/${ORG}/p/${project}/desk/agent?tab=github`);
   const connection = page.getByRole('region', { name: 'Repository and board' });
-  await expect(connection.getByText('Trigger mode', { exact: true })).toHaveCount(2);
+  await expect(connection.getByText(/^Trigger mode for /)).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
   return connection;
 }
@@ -61,22 +68,21 @@ test('TC-44.2: a webhook-mode project shows no "Send test ping", "Manage install
   page,
 }) => {
   const connection = await openGithubTab(page, INVOICER_API);
-  await expect(boardSection(page).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+  await expect(sideBlock(page, 'Board').getByText('Webhook', { exact: true })).toBeVisible();
   await expect(page.getByText('Send test ping')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Manage installation' })).toHaveCount(0);
   await expect(page.getByText('Manage installation')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0);
-  // No empty action row is drawn where the buttons were: the only buttons are the sections' own Change and Clear,
-  // plus the trigger mode (i) tips ("About trigger modes", #470), which are not action buttons.
-  await expect(connection.getByRole('button', { name: /^(?!(Change|Clear|About trigger modes)$)/ })).toHaveCount(0);
+  // No empty action row is drawn where the buttons were: the only buttons are the two blocks' own Edit.
+  await expect(connection.getByRole('button', { name: /^(?!(Edit repository|Edit board)$)/ })).toHaveCount(0);
 });
 
 test('TC-44.4: a polling-mode project shows "Check now" but no "Send test ping" or "Manage installation"', async ({
   page,
 }) => {
-  const connection = await openGithubTab(page, ids.project.invoicerWeb);
-  await expect(boardSection(page).getByRole('radio', { name: 'Polling' })).toBeChecked();
-  await expect(connection.getByRole('button', { name: 'Check now' })).toBeVisible();
+  await openGithubTab(page, ids.project.invoicerWeb);
+  await expect(sideBlock(page, 'Board').getByText(/^Polling every /)).toBeVisible();
+  await expect(sideBlock(page, 'Board').getByRole('button', { name: 'Check now' })).toBeVisible();
   await expect(page.getByText('Send test ping')).toHaveCount(0);
   await expect(page.getByText('Manage installation')).toHaveCount(0);
 });
@@ -1633,19 +1639,24 @@ test.describe('The project switcher', () => {
       await answerRequest(page, { method: 'PATCH', path: `^/api/projects/${P1}$`, times: 1, hold: true });
       await seedShell(page, 'distinctProjects');
       await page.goto(`${deskUrl('agent')}?tab=github`);
-      await expect(boardSection(page).getByRole('radio', { name: 'Webhook' })).toBeChecked();
-      await boardSection(page).getByRole('radio', { name: 'Polling' }).click();
-      await expect(boardSection(page).getByRole('radio', { name: 'Polling' })).toBeChecked();
-      await expect(boardSection(page).getByRole('radio', { name: '5 min', exact: true })).toBeChecked();
+      let pane = await editSide(page, 'Board');
+      await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeChecked();
+      await pane.getByRole('radio', { name: 'Polling' }).check();
+      await expect(pane.getByLabel('Check every')).toHaveValue('5 min');
+      await pane.getByRole('button', { name: 'Save board' }).click();
 
       await switchTo(page, 'invoicer-web');
+      // The pick is not saved, so leaving the page asks first.
+      await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
       await openAgentDestination(page, 'Repository and board');
-      await expect(boardSection(page).getByRole('radio', { name: 'Polling' })).toBeChecked();
-      await expect(boardSection(page).getByRole('radio', { name: '30 min', exact: true })).toBeChecked();
-      await expect(boardSection(page).getByRole('radio', { name: '5 min', exact: true })).not.toBeChecked();
+      await expect(page.getByRole('complementary', { name: 'Edit board' })).toHaveCount(0);
+      await expect(sideBlock(page, 'Board').getByText('Polling every 30 min')).toBeVisible();
+      pane = await editSide(page, 'Board');
+      await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
+      await expect(pane.getByLabel('Check every')).toHaveValue('30 min');
     });
 
     test('TC-68.6: a token typed in the add pane on P1 is gone on P2 and shows nowhere', async ({ page }) => {
@@ -2035,16 +2046,13 @@ test.describe('BR-41: the run page header', () => {
     );
   });
 
-  test('TC-41.4: "Connection details" and "Switch to polling" open the Repository and board destination', async ({
+  test('TC-41.4: "Open Repository and board" on a warning opens the Repository and board destination', async ({
     page,
   }) => {
-    const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
-    await page.goto(docsRuns);
-    await page.getByRole('link', { name: 'Connection details' }).click();
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expectAgentDestination(page, 'Repository and board');
-    await page.goto(docsRuns);
-    await page.getByRole('link', { name: 'Switch to polling' }).click();
+    await seedShell(page, 'webhookMissing');
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ignored`);
+    await expect(page.getByText(/^Commands on the (board|repository) may not arrive\.$/).first()).toBeVisible();
+    await page.getByRole('link', { name: 'Open Repository and board' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
     await expectAgentDestination(page, 'Repository and board');
   });

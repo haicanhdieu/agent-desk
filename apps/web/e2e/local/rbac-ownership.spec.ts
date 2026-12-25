@@ -385,17 +385,21 @@ test.describe("BR-49: a member cannot control another member's run", () => {
   });
 });
 
+const BOTH_POLLING = {
+  triggerMode: 'polling',
+  codeTriggerMode: 'polling',
+  pollIntervalSeconds: 1800,
+  codePollIntervalSeconds: 1800,
+};
+const BOTH_WEBHOOK = { triggerMode: 'webhook', codeTriggerMode: 'webhook' };
+
 /**
  * The Given of BR-68: O switches P1 to polling (every 30 minutes; a tick can still land on a wall-clock :00/:30, so each case switches P1 back to webhook mode, which
  * deletes the schedule), then B's
  * mapped provider user comments `/rbac-run` on a new P1 ticket with `deliver: 'poll'`; the comment is queued, not polled.
  */
 async function queuePolledComment(c: Cast): Promise<void> {
-  await ok(
-    await c.o.api.patch(`/api/projects/${c.p1}`, { data: { triggerMode: 'polling', pollIntervalSeconds: 1800 } }),
-    200,
-    'switch P1 to polling',
-  );
+  await ok(await c.o.api.patch(`/api/projects/${c.p1}`, { data: BOTH_POLLING }), 200, 'switch P1 to polling');
   const ticketNumber = randomInt(100_000, 1_000_000_000);
   await ok(
     await c.b.api.post('/dev/fake/tickets', {
@@ -428,7 +432,7 @@ async function queuePolledComment(c: Cast): Promise<void> {
 
 /** Switches P1 back to webhook mode (deletes `poll-<P1>`); a failure here must not mask the case's own result. */
 async function restoreWebhook(c: Cast): Promise<void> {
-  await c.o.api.patch(`/api/projects/${c.p1}`, { data: { triggerMode: 'webhook' } }).catch(() => null);
+  await c.o.api.patch(`/api/projects/${c.p1}`, { data: BOTH_WEBHOOK }).catch(() => null);
 }
 
 test.describe('BR-68: poll now', () => {

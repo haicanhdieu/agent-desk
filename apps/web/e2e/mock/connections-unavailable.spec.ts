@@ -34,7 +34,11 @@ test('TC-6.4: an uninstalled provider shows Unavailable without Reconnect, its p
   await expect(pane.getByRole('radio', { name: 'Trello', exact: true })).toHaveCount(0);
 
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
-  await expect(page.getByText('Trello is unavailable')).toBeVisible();
+  await expect(
+    page
+      .getByRole('main')
+      .getByText("Tickets aren't picked up. Trello is unavailable. Comments in the repository still work."),
+  ).toBeVisible();
   // The project's runs are still listed (any run: the list now holds more runs than the first page shows).
   await expect(page.getByRole('link', { name: /^Run \d+$/ }).first()).toBeVisible();
 });

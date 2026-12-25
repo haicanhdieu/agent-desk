@@ -24,6 +24,11 @@ export const missingMessage = (provider: string, kind: MissingConnection['kind']
 export type ProjectNoticeKind = 'no_repository' | 'no_board' | 'git_access';
 
 export interface ProjectNoticesProps {
+  /**
+   * What "Repository and board" says is wrong. `href` is that page, for people who may open it; without it the banner
+   * says who to ask.
+   */
+  status?: { text: string; href?: string | undefined };
   /** Providers of this project's connections that no longer accept them. */
   needsReconnect: readonly ProviderDto[];
   /** Providers of this project's connections whose plugin is no longer installed. */
@@ -41,6 +46,7 @@ export interface ProjectNoticesProps {
 
 /** The banners above a project's runs: a side is not set, a connection needs reconnecting, or its provider is gone. */
 export function ProjectNotices({
+  status,
   needsReconnect,
   unavailable,
   missing = [],
@@ -55,6 +61,24 @@ export function ProjectNotices({
   const ask = connectionsHref === undefined && <span> {projectNoticeCopy.askAdmin}</span>;
   return (
     <>
+      {status && (
+        <Banner
+          tone="warn"
+          icon={<Icon name="warning" size={16} />}
+          title={status.text}
+          live="polite"
+          actions={
+            status.href !== undefined && (
+              <Button size="sm" href={status.href}>
+                {projectNoticeCopy.openRepositoryAndBoard}
+              </Button>
+            )
+          }
+        >
+          {projectNoticeCopy.commandsMissed}
+          {status.href === undefined && <span> {projectNoticeCopy.askAdmin}</span>}
+        </Banner>
+      )}
       {notices.map((kind) => (
         <Banner
           key={`notice-${kind}`}

@@ -19,7 +19,7 @@ export interface SetupReadyProps {
   summary: { term: string; value: ReactNode }[];
   /**
    * One row per side, in place of the "Trigger" row of `summary` (appended when `summary` has none): "Trigger" when
-   * one connection serves both, else "Repository trigger" and "Board trigger".
+   * there is one side only, else "Repository trigger" and "Board trigger".
    */
   triggers?: { label: 'Trigger' | 'Repository trigger' | 'Board trigger'; value: string }[];
   /**

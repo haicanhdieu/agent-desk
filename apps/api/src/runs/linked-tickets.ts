@@ -1,9 +1,20 @@
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { runs, type Tx } from '@agentdesk/db';
-import { TicketKind, type LinkedTicketDto, type TicketDto } from '@agentdesk/contracts';
+import { TicketKind, TicketSide, type LinkedTicketDto, type TicketDto } from '@agentdesk/contracts';
 
 type RunRow = typeof runs.$inferSelect;
+
+/**
+ * The side a run's ticket is on: a ref is only unique within a side. On a shared connection, pull request runs made
+ * before the side rule are on the board side and belong to the repository (as `runsOfSide` counts them).
+ */
+export function sideOfRun(run: { ticketSide: string; ticketKind: string | null }, shared: boolean): TicketSide {
+  return shared && run.ticketKind === 'pr' ? 'code' : TicketSide.parse(run.ticketSide);
+}
+
+/** Identity of a ticket within a project. */
+export const sideKey = (side: TicketSide, ref: string): string => `${side}:${ref}`;
 
 /** The issue links of each PR: for the page's PR refs, and for PRs whose links overlap the page's issue refs or
  *  the refs of the page PRs' links (one statement, CTE + distinct on). */
@@ -37,6 +48,7 @@ export const compareRefs = (a: string, b: string): number => a.localeCompare(b, 
 /** Newest run snapshot per ref (distinct on (ticket_ref) … order by ticket_ref, queued_at desc, id desc). */
 export interface TicketSnapshot {
   ref: string;
+  side: TicketSide;
   kind: TicketKind;
   title: string;
   url: string;
@@ -122,27 +134,40 @@ export async function newestLinks(
   }));
 }
 
-export async function newestSnapshots(tx: Tx, projectId: string, refs: string[]): Promise<Map<string, TicketSnapshot>> {
+/** The newest snapshot of each ticket with one of these refs, by `sideKey`. */
+export async function newestSnapshots(
+  tx: Tx,
+  projectId: string,
+  refs: string[],
+  shared: boolean,
+): Promise<Map<string, TicketSnapshot>> {
   const out = new Map<string, TicketSnapshot>();
   const unique = [...new Set(refs)];
   if (unique.length === 0) return out;
   const found = await tx
-    .selectDistinctOn([runs.ticketRef], {
+    .selectDistinctOn([runs.ticketRef, runs.ticketSide, runs.ticketKind], {
+      id: runs.id,
+      queuedAt: runs.queuedAt,
       ref: runs.ticketRef,
-      kind: runs.ticketKind,
+      ticketSide: runs.ticketSide,
+      ticketKind: runs.ticketKind,
       title: runs.ticketTitle,
       url: runs.ticketUrl,
       labels: runs.ticketLabels,
     })
     .from(runs)
     .where(and(eq(runs.projectId, projectId), inArray(runs.ticketRef, unique)))
-    .orderBy(runs.ticketRef, desc(runs.queuedAt), desc(runs.id));
+    .orderBy(runs.ticketRef, runs.ticketSide, runs.ticketKind, desc(runs.queuedAt), desc(runs.id));
+  // Newest last, so that it wins where two stored rows are one ticket.
+  found.sort((a, b) => a.queuedAt.getTime() - b.queuedAt.getTime() || a.id.localeCompare(b.id));
   for (const f of found) {
     // The IN filter leaves only runs with a ticket; the columns are nullable for ticketless runs.
-    if (f.ref === null || f.kind === null) continue;
-    out.set(f.ref, {
+    if (f.ref === null || f.ticketKind === null) continue;
+    const side = sideOfRun(f, shared);
+    out.set(sideKey(side, f.ref), {
       ref: f.ref,
-      kind: TicketKind.parse(f.kind),
+      side,
+      kind: TicketKind.parse(f.ticketKind),
       title: f.title ?? '',
       url: f.url ?? '',
       labels: f.labels,
@@ -152,16 +177,18 @@ export async function newestSnapshots(tx: Tx, projectId: string, refs: string[])
 }
 
 /** Pure: each page row's linkedTickets by the contract rules (Global Constraints). Refs with count 0 or no
- *  snapshot are dropped; a ref whose snapshot kind is 'pr' is never a lead. */
+ *  snapshot are dropped; a ref whose snapshot kind is 'pr' is never a lead. `counts` and `snapshots` are by
+ *  `sideKey`. A link names a ref only: its issue is looked for where the PR's repository keeps issues first. */
 export function assembleLinkedTickets(
-  rows: Pick<RunRow, 'id' | 'ticketRef' | 'ticketKind' | 'linkedIssueRefs'>[],
+  rows: Pick<RunRow, 'id' | 'ticketRef' | 'ticketKind' | 'ticketSide' | 'linkedIssueRefs'>[],
   links: NewestLink[],
   counts: ReadonlyMap<string, number>,
   snapshots: ReadonlyMap<string, TicketSnapshot>,
+  project: { shared: boolean; boardIsRepository: boolean },
 ): Map<string, LinkedTicketDto[]> {
-  const entry = (ref: string): LinkedTicketDto | null => {
-    const s = snapshots.get(ref);
-    const n = counts.get(ref) ?? 0;
+  const entry = (key: string): LinkedTicketDto | null => {
+    const s = snapshots.get(key);
+    const n = counts.get(key) ?? 0;
     if (!s || n < 1) return null;
     return {
       ref: s.ref,
@@ -169,30 +196,41 @@ export function assembleLinkedTickets(
       title: s.title,
       url: s.url,
       labels: s.labels,
+      ticketSide: s.side,
       ticketRunCount: n,
     };
   };
-  const present = (refs: string[]): LinkedTicketDto[] => refs.flatMap((r) => entry(r) ?? []);
+  const present = (keys: string[]): LinkedTicketDto[] => keys.flatMap((k) => entry(k) ?? []);
+  const refOf = (key: string): string => snapshots.get(key)?.ref ?? '';
+  const byRef = (a: string, b: string): number => compareRefs(refOf(a), refOf(b));
+
+  /** The key of the issue a PR on `prSide` means by `ref`; undefined when no side has it with runs. */
+  const issueKey = (ref: string, prSide: TicketSide): string | undefined => {
+    const own: TicketSide = prSide === 'board' || project.boardIsRepository ? 'board' : 'code';
+    return [own, own === 'board' ? ('code' as const) : ('board' as const)]
+      .map((side) => sideKey(side, ref))
+      .find((k) => snapshots.get(k)?.kind === 'issue' && (counts.get(k) ?? 0) > 0);
+  };
 
   // The lead issue of each PR: the first issue (natural ref order) with runs among its newest link's refs.
   const leadByPr = new Map<string, string>();
   const prsByLead = new Map<string, string[]>();
+  const openedPrs = new Set<string>();
   for (const link of links) {
-    const lead = link.refs
-      .flatMap((r) => {
-        const s = snapshots.get(r);
-        return s && s.kind === 'issue' && (counts.get(r) ?? 0) > 0 ? [s] : [];
-      })
-      .sort((a, b) => compareRefs(a.ref, b.ref))[0];
-    if (!lead || !entry(link.ref)) continue;
-    leadByPr.set(link.ref, lead.ref);
-    prsByLead.set(lead.ref, [...(prsByLead.get(lead.ref) ?? []), link.ref]);
+    for (const prSide of TicketSide.options) {
+      const pr = sideKey(prSide, link.ref);
+      if (snapshots.get(pr)?.kind !== 'pr' || !entry(pr)) continue;
+      if (link.opened) openedPrs.add(pr);
+      const lead = link.refs.flatMap((r) => issueKey(r, prSide) ?? []).sort(byRef)[0];
+      if (lead === undefined) continue;
+      leadByPr.set(pr, lead);
+      prsByLead.set(lead, [...(prsByLead.get(lead) ?? []), pr]);
+    }
   }
-  for (const [lead, prRefs] of prsByLead) {
-    prsByLead.set(lead, prRefs.sort(compareRefs));
+  for (const [lead, prs] of prsByLead) {
+    prsByLead.set(lead, prs.sort(byRef));
   }
 
-  const openedPrs = new Set(links.filter((l) => l.opened).map((l) => l.ref));
   const out = new Map<string, LinkedTicketDto[]>();
   for (const row of rows) {
     // A ticketless run (a schedule or Run now run) links to nothing.
@@ -200,16 +238,17 @@ export function assembleLinkedTickets(
       out.set(row.id, []);
       continue;
     }
+    const own = sideKey(sideOfRun(row, project.shared), row.ticketRef);
     if (row.ticketKind === 'pr') {
       // A provider link counts only for a run that froze one; an opened link counts for every run of the PR.
-      const linked = row.linkedIssueRefs.length > 0 || openedPrs.has(row.ticketRef);
-      const lead = linked ? leadByPr.get(row.ticketRef) : undefined;
+      const linked = row.linkedIssueRefs.length > 0 || openedPrs.has(own);
+      const lead = linked ? leadByPr.get(own) : undefined;
       out.set(
         row.id,
-        lead === undefined ? [] : present([lead, ...(prsByLead.get(lead) ?? []).filter((r) => r !== row.ticketRef)]),
+        lead === undefined ? [] : present([lead, ...(prsByLead.get(lead) ?? []).filter((k) => k !== own)]),
       );
     } else {
-      out.set(row.id, present(prsByLead.get(row.ticketRef) ?? []));
+      out.set(row.id, present(prsByLead.get(own) ?? []));
     }
   }
   return out;

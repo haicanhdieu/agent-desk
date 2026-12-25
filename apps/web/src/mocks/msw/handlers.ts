@@ -586,26 +586,26 @@ function toProjectDto(row: ProjectRow): ProjectDto {
 
 function connectionDto(row: ProjectRow): ProjectConnectionDto {
   const trig = db().triggers[row.id] ?? defaultTriggerState();
-  const mixed = row.codeConnectionId !== row.boardConnectionId;
   return {
     mode: row.triggerMode,
     modes: ['webhook', 'polling'],
     webhookReady: webhookReadyOf(row.boardConnectionId),
     webhook: row.triggerMode === 'webhook' ? trig.webhook : null,
     polling: row.triggerMode === 'polling' ? { intervalSeconds: row.pollIntervalSeconds, ...trig.polling } : null,
-    // The code side has its own mode and interval when the repository sits on another connection than the board.
-    code: mixed
-      ? {
-          mode: row.codeTriggerMode,
-          modes: ['webhook', 'polling'],
-          webhookReady: webhookReadyOf(row.codeConnectionId),
-          webhook: row.codeTriggerMode === 'webhook' ? trig.webhook : null,
-          polling:
-            row.codeTriggerMode === 'polling'
-              ? { intervalSeconds: row.codePollIntervalSeconds, ...trig.polling }
-              : null,
-        }
-      : null,
+    // The repository side has its own mode and interval, also on one connection with the board.
+    code:
+      row.codeConnectionId !== null
+        ? {
+            mode: row.codeTriggerMode,
+            modes: ['webhook', 'polling'],
+            webhookReady: webhookReadyOf(row.codeConnectionId),
+            webhook: row.codeTriggerMode === 'webhook' ? trig.webhook : null,
+            polling:
+              row.codeTriggerMode === 'polling'
+                ? { intervalSeconds: row.codePollIntervalSeconds, ...trig.polling }
+                : null,
+          }
+        : null,
   };
 }
 
@@ -723,7 +723,9 @@ const withTicketRunCount = (
     linkedTickets: linkedTicketsFor(run, projectRuns),
     // A run with no ticket counts only itself (the contract's minimum is 1).
     ticketRunCount:
-      run.ticket === null ? 1 : projectRuns.filter((r) => r.ticket !== null && r.ticket.ref === run.ticket?.ref).length,
+      run.ticket === null
+        ? 1
+        : projectRuns.filter((r) => r.ticketSide === run.ticketSide && r.ticket?.ref === run.ticket?.ref).length,
   };
 };
 
@@ -1677,8 +1679,8 @@ const impl: Impl = {
       codeConnectionMissing: false,
       triggerMode: body.triggerMode ?? 'polling',
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
-      codeTriggerMode: body.codeTriggerMode ?? body.triggerMode ?? 'polling',
-      codePollIntervalSeconds: body.codePollIntervalSeconds ?? body.pollIntervalSeconds ?? 300,
+      codeTriggerMode: body.codeTriggerMode ?? 'polling',
+      codePollIntervalSeconds: body.codePollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
       runnerSize: null,
       defaultRunnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
@@ -1826,13 +1828,15 @@ const impl: Impl = {
     return null;
   },
   'projects.connection': ({ params }) => connectionDto(projectRow(params.projectId)),
-  'projects.pollNow': ({ params }) => {
+  'projects.pollNow': ({ params, query }) => {
     const row = projectRow(params.projectId);
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     const reason = trig.polling.pausedReason;
     // As the API: Agent Desk registers nothing at the provider, so with no side polling there is nothing to check (409).
-    const mixed = row.codeConnectionId !== row.boardConnectionId;
-    const modes = mixed ? [row.triggerMode, row.codeTriggerMode] : [row.triggerMode];
+    const modes = [
+      ...(query.side !== 'code' && row.boardConnectionId !== null ? [row.triggerMode] : []),
+      ...(query.side !== 'board' && row.codeConnectionId !== null ? [row.codeTriggerMode] : []),
+    ];
     if (!modes.includes('polling')) {
       throw new Problem({
         status: 409,

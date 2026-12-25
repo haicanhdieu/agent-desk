@@ -19,6 +19,7 @@ import {
   asPlatformAdmin,
   listConnections,
   createOrg,
+  createManagedWebhook,
   createProjectWith,
   deleteFakeManagedHook,
   fakeBoardExternalId,
@@ -26,6 +27,11 @@ import {
   mapProviderUser,
   newProviderUser,
   ok,
+  openSidePane,
+  paneInterval,
+  paneMode,
+  saveSidePane,
+  sideBlock,
   openAgent,
   podLogLines,
   postFakeComment,
@@ -36,15 +42,17 @@ import {
   readWebhookConfiguration,
   seedOrgLimits,
   seedProjectLimits,
+  setProjectSides,
   setRunnerSize,
   waitForSideRegistration,
+  type BoardSide,
 } from './helpers';
-import { REPO_P1 } from './rbac-cast';
+import { REPO_P1, REPO_P2 } from './rbac-cast';
 
 /*
  * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (ADR-0106:
  * BR-19 TC-19.1 and TC-19.2, plus the mixed-project cases kept from the multi-provider
- * set: BR-12 mixed, BR-17, BR-34, BR-35). A comment starts a run only when its author's provider user id is mapped, on
+ * set: BR-12 mixed, BR-17, BR-34, and BR-3 and BR-6 of the repository and board redesign). A comment starts a run only when its author's provider user id is mapped, on
  * the connection the event came from, to a user who holds run:create on the project. The board and the code host are two
  * connections, so a person is mapped on each separately (an admin maps; the owner does it here). Comments come in
  * through the dev fake endpoints with an explicit author login and provider user id. The Profile "link your account"
@@ -336,9 +344,9 @@ test.describe('BR-34: a comment on a change request starts a run', () => {
   });
 });
 
-test.describe('BR-35: a code-host issue comment in a mixed project starts nothing', () => {
-  test('TC-35.1: a mapped member with run:create comments a command on an issue of the fake repo, no run starts and nothing is posted', async () => {
-    const { owner, memCode, projectId } = world;
+test.describe('BR-6: a command on a repository issue of a mixed project starts a run and gets its result there', () => {
+  test('BR-3, BR-6 (TC-35.1 turned round): a mapped member comments a command on an issue of the fake repo, a run starts and its result is posted on the issue', async () => {
+    const { owner, mem, memCode, projectId } = world;
     const number = randomInt(100_000, 1_000_000_000);
     await ok(
       await owner.page.request.post('/dev/fake/tickets', {
@@ -352,15 +360,26 @@ test.describe('BR-35: a code-host issue comment in a mixed project starts nothin
       side: 'code',
       repoPath: REPO_P1,
       ticketRef: String(number),
-      body: TRIGGER,
+      body: `${TRIGGER} --fake-exit-ok`,
       authorHandle: memCode.login,
       authorId: memCode.id,
       projectId,
     });
-    expect(res.outcome, 'the intake outcome').toBe('ignored_target');
-    expect(res.runId, 'no run id').toBeUndefined();
-    expect((await listRunIds()).length, 'no run started').toBe(runsBefore);
-    expect(await postedOn(REPO_P1, String(number)), 'nothing is posted').toEqual([]);
+    expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
+    const runId = res.runId ?? '';
+    started.push(runId);
+    expect((await listRunIds()).length, 'one run started').toBe(runsBefore + 1);
+    const run = await runOf(mem.page, runId);
+    expect(run.ownerUserId, 'the run is owned by the member').toBe(mem.userId);
+    expect(run.ticketSide, 'the run belongs to the repository').toBe('code');
+    for (const line of [STARTED, /^Agent Desk run #\d+ finished: \*\*succeeded\*\*/]) {
+      await expect
+        .poll(async () => (await postedOn(REPO_P1, String(number))).some((t) => line.test(t)), {
+          message: `${line.source} is posted on the issue`,
+          timeout: 120_000,
+        })
+        .toBe(true);
+    }
   });
 });
 
@@ -409,7 +428,6 @@ async function makeRunnable(page: Page, orgId: string, projectId: string): Promi
 // ---- Trigger mode per side: a project whose repository and board are on different connections ----
 
 type Mode = 'webhook' | 'polling';
-type Side = 'Repository' | 'Board';
 
 interface Mixed {
   id: string;
@@ -482,19 +500,15 @@ async function openDesk(p: Mixed): Promise<Page> {
   return world.owner.page;
 }
 
-/** The Repository or Board section of Repository and board (the last match is the inner one, not the tab's own box). */
-const sectionOf = (page: Page, side: Side): Locator =>
-  page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: side, level: 2, exact: true }) })
-    .last();
-const modeGroup = (section: Locator, side: Side): Locator =>
-  section.getByRole('radiogroup', { name: `${side} trigger mode`, exact: true });
-const intervalGroup = (section: Locator): Locator =>
-  section.getByRole('radiogroup', { name: 'Check every', exact: true });
-const checkNow = (page: Page): Locator => page.getByRole('button', { name: 'Check now', exact: true });
-const isProjectPatch = (r: { url(): string; request(): { method(): string } }): boolean =>
-  r.request().method() === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname);
+const checkNow = (page: Page, side: BoardSide): Locator =>
+  sideBlock(page, side).getByRole('button', { name: 'Check now', exact: true });
+
+/** Sets how often a side polls in its Edit pane, saves, and waits for the answer. */
+async function saveInterval(page: Page, side: BoardSide, interval: string): Promise<number> {
+  await openSidePane(page, side);
+  await paneInterval(page, side).selectOption(interval);
+  return (await saveSidePane(page, side)).status();
+}
 
 async function runsOf(projectId: string): Promise<string[]> {
   const body = z
@@ -517,14 +531,16 @@ async function auditIds(projectId: string): Promise<AuditEntryDto[]> {
 }
 
 test.describe('BR-2: a row per side for a mixed project', () => {
-  test('TC-2.1: a project on two connections shows a Trigger mode row and a Check every in Repository and in Board', async () => {
+  test('TC-2.1: a project on two connections offers a Trigger mode and a Check every for Repository and for Board', async () => {
     const p = await mixedProject({ board: 'polling', code: 'polling' });
     const page = await openDesk(p);
 
     for (const side of ['Repository', 'Board'] as const) {
-      const section = sectionOf(page, side);
-      await expect(modeGroup(section, side)).toBeVisible();
-      await expect(intervalGroup(section)).toHaveCount(1);
+      const pane = await openSidePane(page, side);
+      await expect(paneMode(page, side, 'Polling')).toBeVisible();
+      await expect(paneInterval(page, side)).toHaveCount(1);
+      await pane.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(pane).toHaveCount(0);
     }
   });
 
@@ -532,15 +548,11 @@ test.describe('BR-2: a row per side for a mixed project', () => {
     const p = await mixedProject({ board: 'polling', code: 'polling' });
     const page = await openDesk(p);
 
-    const answered = page.waitForResponse(isProjectPatch);
-    await intervalGroup(sectionOf(page, 'Repository')).getByRole('radio', { name: '30 min', exact: true }).click();
-    expect((await answered).status(), 'the interval save is accepted').toBe(200);
+    expect(await saveInterval(page, 'Repository', '30 min'), 'the interval save is accepted').toBe(200);
 
     await page.reload();
-    const radio = (side: Side, name: string): Locator =>
-      intervalGroup(sectionOf(page, side)).getByRole('radio', { name, exact: true });
-    await expect(radio('Repository', '30 min')).toHaveAttribute('aria-checked', 'true');
-    await expect(radio('Board', '10 min')).toHaveAttribute('aria-checked', 'true');
+    await expect(sideBlock(page, 'Repository').getByText('Polling every 30 min', { exact: true })).toBeVisible();
+    await expect(sideBlock(page, 'Board').getByText('Polling every 10 min', { exact: true })).toBeVisible();
   });
 });
 
@@ -551,8 +563,8 @@ test.describe('BR-10: the warning of a saved Webhook side without a hook, per si
     const page = await openDesk(p);
     const boardName = await providerNameOf(page, 'fake-board');
 
-    await expect(sectionOf(page, 'Board').getByText(`${boardName}: hook is not working`)).toBeVisible();
-    await expect(sectionOf(page, 'Repository').getByText(/hook is not working/)).toHaveCount(0);
+    await expect(sideBlock(page, 'Board')).toContainText(`Webhook is not set up for ${boardName} yet.`);
+    await expect(sideBlock(page, 'Repository')).not.toContainText('Webhook is not set up');
   });
 });
 
@@ -576,11 +588,12 @@ test.describe('BR-17: a Webhook side is never polled', () => {
     expect(posted.outcome, 'the comment is stored for a poll').toBe('queued_for_poll');
     const page = await openDesk(p);
 
-    await checkNow(page).click();
-    await expect(sectionOf(page, 'Repository').getByText('Last checked', { exact: true })).toBeVisible({
+    await expect(checkNow(page, 'Board')).toHaveCount(0);
+    await checkNow(page, 'Repository').click();
+    await expect(sideBlock(page, 'Repository').getByText(/Last checked /)).toBeVisible({
       timeout: 60_000,
     });
-    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toHaveCount(0);
+    await expect(sideBlock(page, 'Board').getByText(/Last checked /)).toHaveCount(0);
     expect(await runsOf(p.id), 'the poll did not read the Webhook side').toEqual([]);
   });
 });
@@ -592,16 +605,16 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     const page = await openDesk(p);
     const boardName = await providerNameOf(page, 'fake-board');
 
-    await checkNow(page).click();
-    const repository = sectionOf(page, 'Repository');
-    await expect(repository.getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await checkNow(page, 'Repository').click();
+    const repository = sideBlock(page, 'Repository');
+    await expect(repository.getByText(/Last checked /)).toBeVisible({ timeout: 60_000 });
     // The poll found nothing to act on: no comment was posted, so it started no run.
     expect(await runsOf(p.id), 'no new comments, so no run').toEqual([]);
-    await expect(repository.getByText(/hook is not working|Needs reconnect|Polling failed/)).toHaveCount(0);
-    await expect(sectionOf(page, 'Board').getByText(`${boardName}: hook is not working`)).toBeVisible();
+    await expect(repository.getByText(/Webhook is not set up|Needs reconnect|The last check failed/)).toHaveCount(0);
+    await expect(sideBlock(page, 'Board')).toContainText(`Webhook is not set up for ${boardName} yet.`);
   });
 
-  test('TC-19.2: a revoked repository connection shows in the Repository section and the Board shows Last event', async () => {
+  test('TC-19.2: a revoked repository connection shows in the Repository section and the Board shows its Webhook activity', async () => {
     const p = await mixedProject({ board: 'webhook', code: 'polling' });
     await revokeConnection(world.owner.page, p.codeExternalId);
     // The Polling side learns of the revoke when it next polls: Check now is that poll (its answer is not the case here).
@@ -609,11 +622,11 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     await waitForNeedsReconnect(p.id, p.code.id);
     const page = await openDesk(p);
 
-    await expect(sectionOf(page, 'Repository')).toContainText('Needs reconnect');
-    const board = sectionOf(page, 'Board');
-    await expect(board.getByText('Last event', { exact: true })).toBeVisible();
+    await expect(sideBlock(page, 'Repository')).toContainText('Needs reconnect');
+    const board = sideBlock(page, 'Board');
+    await expect(board.getByText('No comment yet. Write one to test it.')).toBeVisible();
     await expect(board).not.toContainText('Needs reconnect');
-    await expect(board.getByText(/hook is not working/)).toHaveCount(0);
+    await expect(board).not.toContainText('Webhook is not set up');
   });
 
   test('TC-19.3: the Projects list names the failing side and the provider', async () => {
@@ -630,17 +643,16 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
 });
 
 test.describe('BR-20: Check now polls only the Polling sides', () => {
-  test('TC-20.1: one Check now with its caption updates only the Repository Last checked', async () => {
+  test('TC-20.1: the one Check now, on the Repository, updates only the Repository Last checked', async () => {
     const p = await mixedProject({ board: 'webhook', code: 'polling' });
     const page = await openDesk(p);
 
-    await expect(checkNow(page)).toHaveCount(1);
-    await expect(page.getByText('Checks only the sides on Polling.')).toBeVisible();
-    await checkNow(page).click();
-    await expect(sectionOf(page, 'Repository').getByText('Last checked', { exact: true })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Check now', exact: true })).toHaveCount(1);
+    await checkNow(page, 'Repository').click();
+    await expect(sideBlock(page, 'Repository').getByText(/Last checked /)).toBeVisible({
       timeout: 60_000,
     });
-    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toHaveCount(0);
+    await expect(sideBlock(page, 'Board').getByText(/Last checked /)).toHaveCount(0);
   });
 });
 
@@ -650,9 +662,7 @@ test.describe('BR-21: the audit log names the side, the old and the new value', 
     const before = new Set((await auditIds(p.id)).map((e) => e.id));
     const page = await openDesk(p);
 
-    const answered = page.waitForResponse(isProjectPatch);
-    await intervalGroup(sectionOf(page, 'Repository')).getByRole('radio', { name: '30 min', exact: true }).click();
-    expect((await answered).status(), 'the interval save is accepted').toBe(200);
+    expect(await saveInterval(page, 'Repository', '30 min'), 'the interval save is accepted').toBe(200);
 
     const changes = (await auditIds(p.id)).filter((e) => !before.has(e.id)).flatMap((e) => e.changes);
     expect(changes).toContainEqual({ field: 'codePollIntervalSeconds', from: '600', to: '1800' });
@@ -701,3 +711,282 @@ test.describe('BR-19: the run owner authors the commits, from the code connectio
 // TC-19.3 (neither a usable mapping nor a usable name and email: the bot) is not proved here: a dev login always gives
 // the user a valid name and email, and `/auth/update-user` is not an allowed path, so the stack cannot make them unusable.
 // The lowest layer that proves it is packages/core/test/run-author.test.ts (resolveRunAuthor).
+
+/** A project on a `fake` connection of its own that serves both sides (repository and board are `dev/demo`). */
+async function sharedProject(
+  mode: Mode,
+  account = accountNo(),
+): Promise<{ id: string; code: ConnectionDto; account: number }> {
+  const { projectId, code } = await createProjectWith(world.owner.page, {
+    connect: { method: 'app', account },
+    repo: REPO_P1,
+    triggerMode: mode,
+    codeTriggerMode: mode,
+  });
+  return { id: projectId, code, account };
+}
+
+/** A new ticket of `kind` on the fake host at `repoPath`. */
+async function addTicket(repoPath: string, number: number, kind: 'issue' | 'pr', title: string): Promise<void> {
+  await ok(
+    await world.owner.page.request.post('/dev/fake/tickets', { data: { repoPath, number, kind, title } }),
+    201,
+    'fake ticket',
+  );
+}
+
+const ticketNumber = (): number => randomInt(100_000, 1_000_000_000);
+
+test.describe('BR-6, BR-14: one connection for both sides', () => {
+  test('BR-6: a webhook delivery heard on the board side ends the wait for a first comment on the repository too', async () => {
+    const p = await sharedProject('webhook');
+    await openAgent(world.owner.page, world.slug, p.id, 'github');
+    const page = world.owner.page;
+    const noComment = 'No comment yet. Write one to test it.';
+    await expect(sideBlock(page, 'Repository')).toContainText(noComment);
+
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx shared delivery ${TAG}`);
+    await postFakeComment(page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: 'just a comment',
+      authorHandle: 'someone',
+      projectId: p.id,
+    });
+    await page.reload();
+
+    await expect(sideBlock(page, 'Board')).toBeVisible();
+    await expect(sideBlock(page, 'Repository')).toBeVisible();
+    await expect(sideBlock(page, 'Board')).not.toContainText(noComment);
+    await expect(sideBlock(page, 'Repository')).not.toContainText(noComment);
+  });
+
+  test('BR-14: a rate limit of the board poll shows on the repository block too', async () => {
+    const p = await sharedProject('polling');
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      // The fake provider never limits a poll: the board cursor is put in the state the worker would leave.
+      await client.query(
+        `INSERT INTO poll_cursors (project_id, side, org_id, since, last_polled_at, next_poll_at, paused_reason)
+         VALUES ($1, 'board', $2, now() - interval '1 hour', now(), now() + interval '1 hour', 'rate_limited')
+         ON CONFLICT (project_id, side) DO UPDATE SET since = excluded.since, last_polled_at = excluded.last_polled_at,
+           next_poll_at = excluded.next_poll_at, paused_reason = excluded.paused_reason`,
+        [p.id, world.orgId],
+      );
+    } finally {
+      await client.end();
+    }
+    await openAgent(world.owner.page, world.slug, p.id, 'github');
+
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(sideBlock(world.owner.page, side)).toContainText(/is limiting requests/);
+    }
+  });
+
+  test('BR-6, BR-17: a personal token has a webhook per repository, so one repository does not vouch for another', async () => {
+    const page = world.owner.page;
+    const { projectId, code } = await createProjectWith(page, {
+      connect: { method: 'token' },
+      repo: REPO_P1,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
+    });
+    const boardRepo = 'dev/demo-3';
+    for (const data of [{ board: { connectionId: code.id, path: boardRepo } }, { triggerMode: 'webhook' }]) {
+      await ok(await page.request.patch(`/api/projects/${projectId}`, { data }), 200, 'board on another repository');
+    }
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx token delivery ${TAG}`);
+    await postFakeComment(page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: 'just a comment',
+      authorHandle: 'someone',
+      projectId,
+    });
+    await openAgent(page, world.slug, projectId, 'github');
+
+    const noComment = 'No comment yet. Write one to test it.';
+    await expect(sideBlock(page, 'Board')).toContainText(noComment);
+    await expect(sideBlock(page, 'Repository')).not.toContainText(noComment);
+
+    const pane = await openSidePane(page, 'Board');
+    await paneMode(page, 'Board', 'Polling').check();
+    await expect(pane).toContainText("Delete the old webhook in Fake's settings.");
+    await expect(pane).not.toContainText('Keep the webhook');
+  });
+
+  test('BR-13: a personal token on two repositories is told each repository needs its own webhook', async () => {
+    const page = world.owner.page;
+    const { projectId, code } = await createProjectWith(page, {
+      connect: { method: 'token' },
+      repo: REPO_P1,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
+    });
+    for (const data of [{ board: { connectionId: code.id, path: 'dev/demo-3' } }, { triggerMode: 'webhook' }]) {
+      await ok(await page.request.patch(`/api/projects/${projectId}`, { data }), 200, 'board on another repository');
+    }
+    await openAgent(page, world.slug, projectId, 'github');
+
+    const pane = await openSidePane(page, 'Board');
+    const note =
+      'The repository uses this connection too. Each repository needs its own webhook, and this trigger mode is only for the board.';
+    await expect(pane).toContainText(note);
+    await expect(pane).not.toContainText('set up once for both');
+
+    await paneMode(page, 'Board', 'Polling').check();
+    await expect(pane).toContainText("Delete the old webhook in Fake's settings.");
+    await expect(pane).toContainText(note);
+  });
+
+  test('BR-14: a check whose saved position is later than the check still shows as Last checked', async () => {
+    const p = await sharedProject('polling');
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      // What a poll leaves when a comment arrives while it runs, or the provider's clock is ahead.
+      await client.query(
+        `INSERT INTO poll_cursors (project_id, side, org_id, since, last_polled_at)
+         VALUES ($1, 'board', $2, now() + interval '1 hour', now())
+         ON CONFLICT (project_id, side) DO UPDATE SET since = excluded.since, last_polled_at = excluded.last_polled_at`,
+        [p.id, world.orgId],
+      );
+    } finally {
+      await client.end();
+    }
+    await openAgent(world.owner.page, world.slug, p.id, 'github');
+
+    await expect(sideBlock(world.owner.page, 'Board').getByText(/Last checked /)).toBeVisible();
+  });
+});
+
+test.describe('BR-3: the side rule when the board moves or two projects share a repository', () => {
+  test('BR-3: an issue command posted before the board moved onto the repository still starts its run', async () => {
+    const { owner, mem } = world;
+    const p = await mixedProject({ board: 'polling', code: 'polling', runnable: true });
+    const commenter = await mapPerson(owner, p.id, p.code.id, mem);
+    await openAgent(owner.page, world.slug, p.id, 'github');
+    await checkNow(owner.page, 'Repository').click();
+    await expect(sideBlock(owner.page, 'Repository').getByText(/Last checked /)).toBeVisible({ timeout: 60_000 });
+
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx before the move ${TAG}`);
+    await postFakeComment(owner.page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: `${TRIGGER} --fake-exit-ok`,
+      authorHandle: commenter.login,
+      authorId: commenter.id,
+      projectId: p.id,
+      deliver: 'poll',
+    });
+    await setProjectSides(owner.page, p.id, { board: { connection: p.code, path: REPO_P1 } });
+
+    await expect.poll(async () => (await runsOf(p.id)).length, { timeout: 90_000 }).toBe(1);
+    started.push(...(await runsOf(p.id)));
+  });
+
+  test('BR-3: one issue command reaches the project that uses the repository as its board and the one that does not', async () => {
+    const { owner, mem } = world;
+    const asBoard = await sharedProject('webhook');
+    const email = `mx-${TAG}-two@board.test`;
+    const other = await createProjectWith(owner.page, {
+      connect: { method: 'app', account: asBoard.account },
+      repo: REPO_P1,
+      board: { path: REPO_P2, fields: { email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` } },
+      triggerMode: 'polling',
+      codeTriggerMode: 'webhook',
+    });
+    await makeRunnable(owner.page, world.orgId, asBoard.id);
+    await makeRunnable(owner.page, world.orgId, other.projectId);
+    const { providerUserId, providerLogin } = newProviderUser();
+    for (const [projectId, connectionId] of [
+      [asBoard.id, asBoard.code.id],
+      [other.projectId, other.code.id],
+    ] as const) {
+      await mapProviderUser(owner.page.request, {
+        projectId,
+        connectionId,
+        providerUserId,
+        login: providerLogin,
+        userId: mem.userId,
+      });
+    }
+
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx two projects ${TAG}`);
+    await postFakeComment(owner.page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: `${TRIGGER} --fake-exit-ok`,
+      authorHandle: providerLogin,
+      authorId: providerUserId,
+      projectId: asBoard.id,
+    });
+
+    for (const projectId of [asBoard.id, other.projectId]) {
+      await expect.poll(async () => (await runsOf(projectId)).length, { timeout: 60_000 }).toBe(1);
+      started.push(...(await runsOf(projectId)));
+    }
+  });
+});
+
+test.describe('BR-4: a board ticket and a repository issue with the same ref', () => {
+  test('BR-4: the search and the run chain keep the two apart', async () => {
+    const { owner, mem } = world;
+    const account = accountNo();
+    const email = `mx-${TAG}-ref@board.test`;
+    const { projectId, code, board } = await createProjectWith(owner.page, {
+      connect: { method: 'app', account },
+      repo: REPO_P1,
+      board: { path: REPO_P2, fields: { email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` } },
+      triggerMode: 'polling',
+      codeTriggerMode: 'webhook',
+    });
+    await createManagedWebhook(owner.page, projectId, board);
+    await ok(
+      await owner.page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: 'webhook' } }),
+      200,
+      'set the board to Webhook',
+    );
+    await makeRunnable(owner.page, world.orgId, projectId);
+    const onBoard = await mapPerson(owner, projectId, board.id, mem);
+    const onCode = await mapPerson(owner, projectId, code.id, mem);
+
+    const number = ticketNumber();
+    const comment = async (side: 'board' | 'code', title: string, as: Commenter): Promise<RunDto> => {
+      const repoPath = side === 'board' ? REPO_P2 : REPO_P1;
+      await addTicket(repoPath, number, 'issue', title);
+      const res = await postFakeComment(owner.page.request, {
+        side,
+        repoPath,
+        ticketRef: String(number),
+        body: `${TRIGGER} --fake-exit-ok`,
+        authorHandle: as.login,
+        authorId: as.id,
+        projectId,
+      });
+      expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
+      started.push(res.runId ?? '');
+      return runOf(mem.page, res.runId ?? '');
+    };
+    const boardRun = await comment('board', `zebra board ticket ${TAG}`, onBoard);
+    const codeRun = await comment('code', `walrus repository issue ${TAG}`, onCode);
+    expect(boardRun.ticket?.ref, 'both sides use one ref').toBe(codeRun.ticket?.ref);
+
+    const res = await owner.page.request.get(`/api/projects/${projectId}/runs?filter=all&q=zebra`);
+    const found = z.object({ items: z.array(z.object({ id: z.string() })) }).parse(await ok(res, 200, 'run search'));
+    expect(found.items.map((r) => r.id)).toEqual([boardRun.id]);
+
+    await owner.page.goto(`/o/${world.slug}/p/${projectId}/runs/${boardRun.number}`);
+    await expect(owner.page.getByText('Chain on this ticket')).toBeVisible({ timeout: 30_000 });
+    await expect(owner.page.locator(`a[href$="/p/${projectId}/runs/${codeRun.number}"]`)).toHaveCount(0);
+  });
+});

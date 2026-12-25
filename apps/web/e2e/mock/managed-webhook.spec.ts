@@ -69,8 +69,19 @@ async function goToRepoBoard(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
 }
 
+const boardBlock = (page: Page): Locator => page.getByRole('region', { name: 'Board settings' });
+/** The board's saved trigger mode, as its block shows it. */
 const boardMode = (page: Page, mode: 'Webhook' | 'Polling'): Locator =>
-  page.getByRole('radiogroup', { name: 'Board trigger mode' }).getByRole('radio', { name: mode });
+  mode === 'Webhook'
+    ? boardBlock(page).getByText('Webhook', { exact: true })
+    : boardBlock(page).getByText(/^Polling every /);
+const NOT_SET_UP = /^Webhook is not set up for .+ yet\.$/;
+
+/** The board's Edit pane, where the modes are picked. */
+async function editBoard(page: Page): Promise<Locator> {
+  await boardBlock(page).getByRole('button', { name: 'Edit board' }).click();
+  return page.getByRole('complementary', { name: 'Edit board' });
+}
 
 /** A plugin card of the Available list (the mock catalog has a manual and a managed Trello). */
 async function openConnect(page: Page, name = 'Trello'): Promise<Locator> {
@@ -163,16 +174,16 @@ test.describe('BR-3: valid values connect and create no webhook', () => {
     await expect(toast(page, 'Connected Trello.')).toBeVisible();
 
     await goToRepoBoard(page);
-    const picker = page
-      .getByRole('main')
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { level: 2, name: 'Board', exact: true }) });
-    await picker.getByLabel('Connected plugin').selectOption({ index: 1 });
+    await boardBlock(page).getByRole('button', { name: 'Choose board' }).click();
+    const picker = page.getByRole('complementary', { name: 'Edit board' });
+    await picker.getByLabel('Connection').selectOption({ index: 1 });
     const boards = picker.getByRole('radiogroup', { name: 'Board', exact: true });
     await expect(boards.getByRole('radio', { name: 'Roadmap' })).toBeVisible();
     await expect(boards.getByRole('radio', { name: 'Backlog' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
+    // The picked connection is not saved, so leaving the page asks first.
+    await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
     const hook = await openWebhook(page);
     await expect(hook.getByText('Not created', { exact: true })).toBeVisible();
   });
@@ -359,16 +370,20 @@ test.describe('BR-10: Create keeps the mode', () => {
     await expect(dialog.getByText('Active on Trello', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Polling')).toBeChecked();
-    await expect(boardMode(page, 'Webhook')).toBeEnabled();
+    await expect(boardMode(page, 'Polling')).toBeVisible();
+    const pane = await editBoard(page);
+    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeEnabled();
   });
 
   test('TC-10.3: with no webhook created Webhook is not selectable', async ({ page }) => {
     await seed(page, {});
     await openConnections(page);
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Polling')).toBeChecked();
-    await expect(boardMode(page, 'Webhook')).toBeDisabled();
+    await expect(boardMode(page, 'Polling')).toBeVisible();
+    const pane = await editBoard(page);
+    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeDisabled();
   });
 
   test('TC-10.4: a webhook another admin created first shows one Active webhook', async ({ page }) => {
@@ -401,7 +416,7 @@ test.describe('BR-12: Remove with confirm and cancel', () => {
     await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Polling')).toBeChecked();
+    await expect(boardMode(page, 'Polling')).toBeVisible();
   });
 
   test('TC-12.3: Cancel on the confirmation keeps Active and the Webhook mode', async ({ page }) => {
@@ -412,7 +427,7 @@ test.describe('BR-12: Remove with confirm and cancel', () => {
     await expect(page.getByText(/^Webhook removed/)).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Webhook')).toBeChecked();
+    await expect(boardMode(page, 'Webhook')).toBeVisible();
   });
 
   test('TC-12.4: Escape on the confirmation deletes nothing', async ({ page }) => {
@@ -435,25 +450,30 @@ test.describe('BR-13: a webhook deleted in Trello', () => {
     await expect(again.getByRole('button', { name: 'Create webhook' })).toBeVisible();
   });
 
-  test('TC-13.2: a Webhook board shows the Switch to polling warning and keeps its mode', async ({ page }) => {
+  test('TC-13.2: a Webhook board shows the not-set-up problem with Use Polling and keeps its mode', async ({
+    page,
+  }) => {
     const dialog = await openDialog(page, { status: 'gone' }, 'managed-board-webhook-mode');
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     const again = await openWebhook(page);
     await expect(again.getByText('Not created', { exact: true })).toBeVisible();
     await again.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(page.getByRole('button', { name: 'Switch to polling' })).toBeVisible();
-    await expect(boardMode(page, 'Webhook')).toBeChecked();
+    await expect(boardBlock(page).getByText(NOT_SET_UP)).toBeVisible();
+    await expect(boardBlock(page).getByRole('button', { name: 'Use Polling, every 10 min' })).toBeVisible();
+    await expect(boardMode(page, 'Webhook')).toBeVisible();
   });
 
-  test('TC-13.3: a Polling board shows no Switch to polling warning', async ({ page }) => {
+  test('TC-13.3: a Polling board shows no not-set-up problem', async ({ page }) => {
     const dialog = await openDialog(page, { status: 'gone' });
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     const again = await openWebhook(page);
     await expect(again.getByText('Not created', { exact: true })).toBeVisible();
     await again.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
+    await expect(boardMode(page, 'Polling')).toBeVisible();
+    await expect(page.getByText(NOT_SET_UP)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Use Polling, every 10 min' })).toHaveCount(0);
   });
 });
 
@@ -484,7 +504,7 @@ test.describe('BR-15: a webhook left on an old board', () => {
     await expect(dialog.getByText('Active on Trello', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Webhook')).toBeChecked();
+    await expect(boardMode(page, 'Webhook')).toBeVisible();
   });
 
   test('TC-15.4: Create for the new board keeps the old board row', async ({ page }) => {
@@ -723,7 +743,7 @@ test.describe('Add pane BR-14: Reconnect', () => {
     await expect(hook.getByText(/signing secret is not set/)).toHaveCount(0);
     await hook.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Polling')).toBeChecked();
+    await expect(boardMode(page, 'Polling')).toBeVisible();
   });
 });
 
@@ -786,7 +806,7 @@ test.describe('BR-29: Remove fails', () => {
     await expect(dialog.getByText('Active on Trello', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Webhook')).toBeChecked();
+    await expect(boardMode(page, 'Webhook')).toBeVisible();
   });
 
   test('TC-29.2: Remove again succeeds', async ({ page }) => {
@@ -840,14 +860,14 @@ test.describe('BR-35: Remove on a webhook already deleted in Trello', () => {
     await expect(page.getByText(/^Webhook removed/)).toHaveCount(0);
   });
 
-  test('TC-35.2: the Webhook mode is unchanged and Switch to polling shows', async ({ page }) => {
+  test('TC-35.2: the Webhook mode is unchanged and Use Polling shows', async ({ page }) => {
     const dialog = await openDialog(page, { status: 'gone' }, 'managed-board-webhook-mode');
     await removeCurrent(dialog);
     await expect(dialog.getByText(NOTICE)).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Webhook')).toBeChecked();
-    await expect(page.getByRole('button', { name: 'Switch to polling' })).toBeVisible();
+    await expect(boardMode(page, 'Webhook')).toBeVisible();
+    await expect(boardBlock(page).getByRole('button', { name: 'Use Polling, every 10 min' })).toBeVisible();
   });
 
   test('TC-35.3: on a Polling board the notice shows and the mode stays Polling', async ({ page }) => {
@@ -857,7 +877,7 @@ test.describe('BR-35: Remove on a webhook already deleted in Trello', () => {
     await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Polling')).toBeChecked();
+    await expect(boardMode(page, 'Polling')).toBeVisible();
   });
 
   test('TC-35.4: an old-board webhook already deleted shows the notice and its row goes', async ({ page }) => {
@@ -870,7 +890,7 @@ test.describe('BR-35: Remove on a webhook already deleted in Trello', () => {
     await expect(page.getByText(/^Webhook removed/)).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Polling')).toBeChecked();
+    await expect(boardMode(page, 'Polling')).toBeVisible();
   });
 });
 

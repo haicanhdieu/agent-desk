@@ -120,15 +120,10 @@ function ProjectsPage() {
     return toProject(dto, status, org, now);
   });
   const switchToPolling = useMutation({
-    mutationFn: (v: { id: string; side: TriggerSide; sameConnection: boolean }) =>
+    mutationFn: (v: { id: string; side: TriggerSide }) =>
       api.projects.update({
         params: { projectId: v.id },
-        body: triggerBodyOf({
-          side: v.side,
-          mode: 'polling',
-          interval: pollIntervalLabel(600),
-          sameConnection: v.sameConnection,
-        }),
+        body: triggerBodyOf({ side: v.side, mode: 'polling', interval: pollIntervalLabel(600) }),
       }),
     onSuccess: async (saved, v) => {
       qc.setQueryData(projectsQueries.detail(org, v.id).queryKey, saved);
@@ -174,12 +169,7 @@ function ProjectsPage() {
       onSwitchToPolling={(p) => {
         const dto = dtos.find((d) => d.id === p.id);
         if (dto === undefined || !can(access, 'project:update', { projectId: p.id })) return undefined;
-        return () =>
-          switchToPolling.mutate({
-            id: p.id,
-            side: failingSides.get(p.id) ?? 'board',
-            sameConnection: dto.codeConnectionId === dto.boardConnectionId,
-          });
+        return () => switchToPolling.mutate({ id: p.id, side: failingSides.get(p.id) ?? 'board' });
       }}
       pagination={pagination}
       {...(pending > 0 && { invitationsBanner: { count: pending, href: '/invitations' } })}

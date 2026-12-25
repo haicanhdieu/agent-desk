@@ -47,6 +47,8 @@ const methodBase = {
   id: z.string().min(1),
   label: z.string().min(1),
   description: z.string().min(1),
+  /** The method connects a person's own credential: its webhooks are added by hand, one per repository. */
+  personCredential: z.boolean().optional(),
   /** Plain text shown under the method's fields. */
   note: z.string().min(1).optional(),
 };

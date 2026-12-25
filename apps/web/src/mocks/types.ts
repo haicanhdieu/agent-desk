@@ -13,6 +13,8 @@ export type Label = { name: string; color: string };
 export type Ticket = {
   kind: TicketKind;
   number: number;
+  /** Which side the ticket is on, where it was read from the API. */
+  side?: 'board' | 'code';
   title: string;
   labels: Label[];
   state?: string;

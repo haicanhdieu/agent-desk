@@ -1,5 +1,5 @@
 import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
-import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
+import type { Ticket, TicketEvent, TicketKind } from '@agentdesk/plugin-sdk';
 import {
   agents,
   connections,
@@ -28,6 +28,7 @@ import { isDeskAuthor } from '../router/desk-author';
 import { parseCommand } from '../router/parse-command';
 import { parseReply } from '../router/parse-reply';
 import { routeReply } from './route-reply';
+import { commentSide, runsOfSide } from './comment-side';
 import type { DeliverReply } from './deliver-reply';
 import { isAuthorizedAuthor, routeEvent, type OwnerCheck, type RuleRow } from '../router/route-event';
 import { ConnectionUnavailableError } from '../providers/errors';
@@ -78,6 +79,8 @@ export interface OwnerNotice {
   side: TicketSide;
   project: ProjectContext;
   ticketRef: string;
+  /** A repository issue takes its notice through the plugin's board part, a change request through its code part. */
+  ticketKind?: TicketKind | undefined;
 }
 
 /** A project's paths and its two connections, read in the intake transaction. */
@@ -164,24 +167,33 @@ export function connectionProblem(
 }
 
 /**
- * In a mixed project (board and code on different connections) the code side serves change requests only: issues
- * live on the board, so a code-host issue event starts nothing (BR-35).
+ * Whether the repository's plugin reads and comments issues for this org: they go through its board part, so its board
+ * capability must be on and available, as `bind` sees it. Asked only for an event that may be a repository issue (true
+ * otherwise). Call it outside any transaction: it takes pool connections of its own.
  */
-function codeHostIssue(event: IntakeTicketEvent, p: ProjectContext): boolean {
-  return event.side === 'code' && codeIsNotTicketSource(p) && event.ticketKind === 'issue';
+export async function repositoryReadsIssues(
+  deps: Pick<IntakeDeps, 'db' | 'host'>,
+  event: { side: TicketSide; ticketKind?: TicketKind | undefined },
+  target: { orgId: string; projectId: string },
+): Promise<boolean> {
+  if (event.side !== 'code' || event.ticketKind === 'pr') return true;
+  const proj = await withOrg(deps.db, target.orgId, (tx) => loadProjectContext(tx, target.projectId));
+  if (!proj) return true;
+  const { provider } = await deps.host.bind(proj.code, { credential: false });
+  return provider?.capabilities.board === true && provider.runtime().board !== undefined;
 }
 
-/** Tickets live on the board: a project with no board, or a board on another connection, takes none from the code host. */
-function codeIsNotTicketSource(p: ProjectContext): boolean {
-  return p.board === null || p.board.id !== p.code.id;
-}
+const NO_ISSUES_DETAIL = "the repository's plugin cannot read issues";
 
-/** The ticket (board side) or change request (code side) through the connection of the event's side. */
+/**
+ * The ticket (board side), change request or repository issue (code side) through the connection of the event's side.
+ */
 export async function fetchBySide(
   deps: Pick<IntakeDeps, 'host'>,
   p: ProjectContext,
   side: TicketSide,
   ref: string,
+  kind?: TicketKind,
 ): Promise<Ticket> {
   if (side === 'board') {
     // A board event on a project with no board is dropped before any fetch (`takesEvent`).
@@ -190,6 +202,7 @@ export async function fetchBySide(
     return bound.board().getTicket({ boardPath: p.boardPath, ref });
   }
   const bound = await deps.host.bind(p.code);
+  if (kind === 'issue') return bound.board().getTicket({ boardPath: p.repoPath, ref });
   return bound.code().getChangeRequest({ repoPath: p.repoPath, ref });
 }
 
@@ -277,23 +290,26 @@ export async function processTicketEvent(
         (onlyOrgId === undefined || t.orgId === onlyOrgId) &&
         (onlyProjectId === undefined || t.projectId === onlyProjectId),
     );
-  let targets = known ? [known] : await resolveOn(event.side);
-  // A code host's plugin may report a change-request comment on the board side (GitHub does). In a mixed project the
-  // board is another provider, so nothing matches there: the same event belongs to the project's code side.
-  if (!known && targets.length === 0 && event.side === 'board' && event.ticketKind === 'pr') {
-    const onCode = await resolveOn('code');
+  let targets = (known ? [known] : await resolveOn(event.side)).map((target) => ({ target, event }));
+  // A code host's plugin may report a comment of the repository on the board side (GitHub does). A project whose board
+  // is elsewhere matches on its code side only, also while the repository is another project's board.
+  if (!known && event.side === 'board' && event.ticketKind !== undefined) {
+    const matched = new Set(targets.map((t) => t.target.projectId));
+    const onCode = (await resolveOn('code')).filter((t) => !matched.has(t.projectId));
     if (onCode.length > 0) {
-      event = { ...event, side: 'code' };
-      targets = onCode;
+      const repositoryEvent: IntakeTicketEvent = { ...event, side: 'code' };
+      // With no board match the whole delivery is the repository's.
+      if (targets.length === 0) event = repositoryEvent;
+      targets = [...targets, ...onCode.map((target) => ({ target, event: repositoryEvent }))];
     }
   }
   if (targets.length === 0) return recordUnknownProject(deps, event, channel);
 
   const results: IntakeResult[] = [];
   const failures: unknown[] = [];
-  for (const target of targets) {
+  for (const { target, event: seen } of targets) {
     try {
-      results.push(await processForProject(deps, event, channel, target));
+      results.push(await processForProject(deps, await onItsSide(deps, seen, target), channel, target));
     } catch (err) {
       failures.push(err);
       deps.log?.warn(
@@ -308,6 +324,19 @@ export async function processTicketEvent(
   return result;
 }
 
+/**
+ * The event on the side of this project it belongs to, decided before the delivery is recorded, so the side's trigger
+ * mode and the stored side agree.
+ */
+async function onItsSide(
+  deps: IntakeDeps,
+  event: IntakeTicketEvent,
+  target: { orgId: string; projectId: string },
+): Promise<IntakeTicketEvent> {
+  const proj = await withOrg(deps.db, target.orgId, (tx) => loadProjectContext(tx, target.projectId));
+  return proj ? { ...event, side: commentSide(event, proj) } : event;
+}
+
 async function processForProject(
   deps: IntakeDeps,
   event: IntakeTicketEvent,
@@ -316,8 +345,11 @@ async function processForProject(
 ): Promise<IntakeResult> {
   // A project with no repository, or a board event on a project with no board, records, fetches and posts nothing.
   if (!(await takesEvent(deps, event, target))) return { outcome: 'ignored_unknown_project' };
-  const prefetched = await prefetchTicket(deps, event, channel, target);
-  const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
+  const readsIssues = await repositoryReadsIssues(deps, event, target);
+  const prefetched = await prefetchTicket(deps, event, channel, target, readsIssues);
+  const routed = await withOrg(deps.db, target.orgId, (tx) =>
+    routeInTx(deps, tx, event, channel, target, prefetched, readsIssues),
+  );
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
   // A redelivery of a held or refused comment: settle its pending trigger now the intake transaction has committed.
   if (routed.resolve) {
@@ -394,6 +426,7 @@ export async function postOwnerNotice(
   notice: OwnerNotice,
 ): Promise<void> {
   const { project, ticketRef } = notice;
+  const issueOfRepository = notice.side === 'code' && notice.ticketKind === 'issue';
   const post = async (): Promise<void> => {
     if (notice.side === 'board') {
       // The owner notice goes to the board only when the project has one.
@@ -403,6 +436,10 @@ export async function postOwnerNotice(
       return;
     }
     const bound = await deps.host.bind(project.code);
+    if (issueOfRepository) {
+      await bound.board().comment({ boardPath: project.repoPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
+      return;
+    }
     await bound
       .code()
       .commentOnChangeRequest({ repoPath: project.repoPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
@@ -426,6 +463,7 @@ async function prefetchTicket(
   event: IntakeTicketEvent,
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
+  readsIssues: boolean,
 ): Promise<Prefetched | undefined> {
   const parsed = parseCommand(event.body);
   if (!parsed || !isAuthorizedAuthor(event, deps.botLogin)) return undefined;
@@ -471,7 +509,8 @@ async function prefetchTicket(
       return undefined;
     }
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
-    if (connectionProblem(deps.host, proj, event.side) !== null || codeHostIssue(event, proj)) return undefined;
+    if (connectionProblem(deps.host, proj, event.side) !== null) return undefined;
+    if (event.side === 'code' && event.ticketKind === 'issue' && !readsIssues) return undefined;
     // Judge the comment as `decideInTx` will: on a separate board a desk-flagged account is a person.
     const judged = personalBoardEvent(event, proj);
     if (!isAuthorizedAuthor(judged, deps.botLogin)) return undefined;
@@ -489,7 +528,7 @@ async function prefetchTicket(
   if (!pre) return undefined;
   try {
     const ticket = await withTimeout(
-      fetchBySide(deps, pre, event.side, event.ticketRef),
+      fetchBySide(deps, pre, event.side, event.ticketRef, event.ticketKind),
       deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS,
     );
     return { ok: true, ticket };
@@ -547,6 +586,7 @@ async function routeInTx(
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
   prefetched: Prefetched | undefined,
+  readsIssues: boolean,
 ): Promise<Routed> {
   const { orgId, projectId } = target;
   const [inserted] = await tx
@@ -572,7 +612,9 @@ async function routeInTx(
   const inboundId = inserted.id;
   try {
     // A savepoint: a routing failure must not take the already-written delivery row down with it.
-    return await tx.transaction((sp) => decideInTx(deps, sp, event, channel, target, inboundId, prefetched));
+    return await tx.transaction((sp) =>
+      decideInTx(deps, sp, event, channel, target, inboundId, prefetched, readsIssues),
+    );
   } catch (err) {
     const name = err instanceof Error ? err.name : 'UnknownError';
     deps.log?.warn({ deliveryId: event.deliveryId, projectId, err: name }, 'intake routing failed');
@@ -649,6 +691,7 @@ async function decideInTx(
   target: { orgId: string; projectId: string },
   inboundId: string,
   prefetched: Prefetched | undefined,
+  readsIssues: boolean,
 ): Promise<Routed> {
   const { orgId, projectId } = target;
   const finish = async (outcome: string, detail: string | null = null): Promise<IntakeResult> => {
@@ -671,11 +714,8 @@ async function decideInTx(
   // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
   const problem = connectionProblem(deps.host, proj, event.side);
   if (problem !== null) return finish('ignored_connection', problem);
-  if (codeHostIssue(event, proj)) {
-    return finish(
-      'ignored_target',
-      'a code-host issue is not a ticket here: this project keeps its tickets on the board',
-    );
+  if (event.side === 'code' && event.ticketKind === 'issue' && !readsIssues) {
+    return finish('ignored_target', NO_ISSUES_DETAIL);
   }
 
   // Serialise deliveries of the same comment: the loser waits here until the winner commits, then sees its run below
@@ -690,6 +730,7 @@ async function decideInTx(
       connectionId: sideConnectionId(proj, event),
       botLogin: deps.botLogin,
       now: deps.clock.now(),
+      onSide: runsOfSide(proj, event.side),
     });
     // The decision row keeps the mapped user, as for a command.
     if (routing.mappedUserId !== undefined) {
@@ -748,7 +789,10 @@ async function decideInTx(
       ? prefetched.ok
         ? Promise.resolve(prefetched.ticket)
         : Promise.reject(prefetched.err)
-      : withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS));
+      : withTimeout(
+          fetchBySide(deps, proj, event.side, event.ticketRef, event.ticketKind),
+          deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS,
+        ));
 
   const routed = await routeStoredEventInTx(deps, tx, {
     event,
@@ -756,6 +800,7 @@ async function decideInTx(
     target,
     inboundId,
     project: proj,
+    readsIssues,
     fetchTicket,
     // The owner is the mapped commenter (or, for the bot, the owner of the run that claimed the comment) and must hold run:create here.
     owner: async () => {
@@ -849,7 +894,10 @@ async function decideInTx(
     )
     .limit(1);
   if (earlier) return result;
-  return { ...result, notice: { side: event.side, project: proj, ticketRef: event.ticketRef } };
+  return {
+    ...result,
+    notice: { side: event.side, project: proj, ticketRef: event.ticketRef, ticketKind: event.ticketKind },
+  };
 }
 
 /** A bot command kept as a pending trigger: why it cannot start now, and the command the row stores. */
@@ -878,6 +926,8 @@ export interface StoredRouteInput {
   triggeredBy?: { login: string; externalId: string | null };
   /** The project context when the caller already read it. */
   project?: ProjectContext;
+  /** `repositoryReadsIssues` for the event, asked by the caller before its transaction. */
+  readsIssues: boolean;
   /** The ticket fetch when the caller already made it; else a bounded fetch when the router needs it. */
   fetchTicket?: () => Promise<Ticket>;
 }
@@ -902,11 +952,8 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   if (!proj) return { outcome: 'ignored_unknown_project', detail: 'project no longer exists' };
   const problem = connectionProblem(deps.host, proj, event.side);
   if (problem !== null) return { outcome: 'ignored_connection', detail: problem };
-  if (codeHostIssue(event, proj)) {
-    return {
-      outcome: 'ignored_target',
-      detail: 'a code-host issue is not a ticket here: this project keeps its tickets on the board',
-    };
+  if (event.side === 'code' && event.ticketKind === 'issue' && !i.readsIssues) {
+    return { outcome: 'ignored_target', detail: NO_ISSUES_DETAIL };
   }
   const finish = (outcome: string, detail: string | null = null): StoredRouteResult => ({ outcome, detail });
 
@@ -914,7 +961,10 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   const fetchTicket = (): Promise<Ticket> =>
     (fetched ??=
       i.fetchTicket?.() ??
-      withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS));
+      withTimeout(
+        fetchBySide(deps, proj, event.side, event.ticketRef, event.ticketKind),
+        deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS,
+      ));
   const fixedOwner = i.owner;
   const ownerCheck: () => Promise<OwnerCheck> =
     typeof fixedOwner === 'function'
@@ -926,7 +976,7 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   const onTicket = and(
     eq(runs.projectId, projectId),
     eq(runs.ticketRef, event.ticketRef),
-    eq(runs.ticketSide, event.side),
+    runsOfSide(proj, event.side),
   );
   const [counted] = await tx
     .select({ total: sql<number>`count(*)::int` })
@@ -963,12 +1013,9 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   }
   const kind = ticket?.kind ?? event.ticketKind;
   if (!kind) return finish('ignored_target', 'ticket kind unknown');
-  // The event did not say what it was and the fetched code-side item is not a change request (BR-35).
-  if (kind !== 'pr' && event.side === 'code' && codeIsNotTicketSource(proj)) {
-    return finish(
-      'ignored_target',
-      'a code-host issue is not a ticket here: this project keeps its tickets on the board',
-    );
+  // The event did not say what it was and the fetched item is a repository issue the plugin could not comment on.
+  if (kind === 'issue' && event.side === 'code' && !i.readsIssues) {
+    return finish('ignored_target', NO_ISSUES_DETAIL);
   }
   // The ref is the provider's own string (#12, !5); it is used as given, and a PR ref with no digit cannot name a checkout.
   if (kind === 'pr' && !/\d/.test(event.ticketRef)) return finish('ignored_target', 'pull request ref unknown');

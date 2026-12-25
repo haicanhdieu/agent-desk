@@ -1,43 +1,65 @@
+import type { ProjectConnectionItemDto, ProjectDto, ProviderDto, WebhookReadyDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import type { SideTarget } from '@agentdesk/contracts';
-import { useQueries, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Navigate, redirect } from '@tanstack/react-router';
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute, Navigate, redirect, useBlocker } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
 import { useNow } from '@/app/useNow';
+import type { DisconnectDialogProps } from '@/components/DisconnectDialog';
+import type { SideEditPaneProps } from '@/components/SideEditPane';
+import type { SidePickerProps } from '@/components/SidePicker';
+import { WebhookConfigDialog } from '@/components/WebhookConfigDialog';
 import { useToast } from '@/ds';
-import { capacityOf, limitsOf, useSaveLimits } from '@/features/desk/agent.form';
-import { checkNowMessage, failedPollMessage } from '@/features/desk/checkNow';
-import { requireProjectPermission, useCan } from '@/features/access/guards';
-import { projectPaths, useDeskFrame } from '@/features/desk/frame';
-import { forgetProject, useCheckNow, useDeleteProject, useSaveSide, useSaveTrigger } from '@/features/desk/mutations';
-import { projectResourcesQuery } from '@/features/desk/queries';
-import { runsInProgressOf } from '@/features/connections/mutations';
+import { requireProjectPermission, useAccess, useCan } from '@/features/access/guards';
+import { useBoardReads } from '@/features/chrome/useShellData';
+import {
+  createWebhookFailureOf,
+  runsInProgressOf,
+  useCreateWebhook,
+  useRemoveWebhook,
+  useSaveWebhookConfiguration,
+} from '@/features/connections/mutations';
 import {
   connectionBoardsQuery,
   connectionReposQuery,
-  projectConnectionsQuery,
+  projectConnectionsKey,
   providersQuery,
+  useWebhookConfiguration,
 } from '@/features/connections/queries';
-import { userMappingsQuery } from '@/features/connections/userMappings.queries';
+import { capacityOf, limitsOf, useSaveLimits } from '@/features/desk/agent.form';
+import { checkNowMessage, failedPollMessage } from '@/features/desk/checkNow';
+import { projectPaths, useDeskFrame } from '@/features/desk/frame';
 import {
-  connectionPanelOf,
+  forgetProject,
+  triggerBodyOf,
+  useCheckNow,
+  useDeleteProject,
+  useSaveProjectSide,
+} from '@/features/desk/mutations';
+import { projectResourcesQuery } from '@/features/desk/queries';
+import {
+  boardStatusOf,
+  oldWebhookNoteOf,
   pollIntervalLabel,
-  sectionViewOf,
+  sharedNoteOf,
+  sideBlockOf,
+  sideOf,
+  sidePatchOf,
+  sideStateOf,
   triggerSaveFailureOf,
-  type SideUiState,
+  webhookLeftBy,
+  webhookNoteOf,
+  webhookReadyForPick,
+  type BoardFacts,
+  type SidePick,
   type TriggerSide,
 } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
-import { triggerSideCopy } from '@/mocks/connection';
-import type { PollInterval, TriggerMode } from '@/mocks/types';
-import type { SidePickerProps } from '@/components/SidePicker';
+import { pollSeconds } from '@/features/setup/map';
+import { repositoryBoardCopy } from '@/mocks/connection';
 import { DeskAgent, type DeskAgentTab } from '@/screens';
-import type { SectionView } from '@/screens/DeskAgentPanels';
-
-/** A section's picker choice: the connection and the repository or board path, each null until picked. */
-type SideChoice = { connectionId: string | null; path: string | null };
+import type { RepositoryBoardProps } from '@/screens/RepositoryBoard';
 
 // The Agents destination is gone: an address without a known tab goes to Connections. `agent` is read only to carry an
 // old `?agent=<uuid>` link to `?edit=` and `?agent=new` to `?add=new`; any bad value falls back to none.
@@ -72,7 +94,464 @@ export const Route = createFileRoute('/o/$org/p/$project/desk/agent')({
   component: DeskAgentPage,
 });
 
-type Trigger = { mode: TriggerMode; interval: PollInterval };
+/** The pane's picks for one side. */
+type Editing = SidePick & { side: TriggerSide; intervalSeconds: PollSeconds };
+type PollSeconds = ReturnType<typeof pollSeconds>;
+
+const SIDE_TITLE = { code: repositoryBoardCopy.code.title, board: repositoryBoardCopy.board.title } as const;
+
+/** What the project has saved for one side; a side with nothing chosen starts empty in the pane. */
+function savedPick(project: ProjectDto, side: TriggerSide): Editing {
+  const own = sideOf(project, side);
+  return {
+    side,
+    connectionId: own.chosen ? own.connectionId : null,
+    path: own.chosen ? own.path : null,
+    mode: own.mode,
+    intervalSeconds: own.intervalSeconds,
+  };
+}
+
+/** Focus back to the block the pane came from: its Edit button, or its Choose button while nothing is chosen. */
+function focusBlock(side: TriggerSide): void {
+  document.querySelector<HTMLElement>(`section[aria-label="${SIDE_TITLE[side]} settings"] button`)?.focus();
+}
+
+/** Today's "Configure webhook" dialog, opened from the Edit pane or a block; what was picked in the pane is kept. */
+function WebhookSetup({
+  org,
+  projectId,
+  connectionId,
+  provider,
+  onClose,
+}: {
+  org: string;
+  projectId: string;
+  connectionId: string;
+  provider: ProviderDto | undefined;
+  onClose(): void;
+}) {
+  const toast = useToast();
+  const now = useNow();
+  const qc = useQueryClient();
+  const config = useWebhookConfiguration(org, projectId, connectionId);
+  const save = useSaveWebhookConfiguration(org, projectId);
+  const create = useCreateWebhook(org, projectId);
+  const remove = useRemoveWebhook(org, projectId);
+  const [alreadyDeleted, setAlreadyDeleted] = useState(false);
+  const writing = save.isPending || create.isPending || remove.isPending;
+  const managed = provider?.webhookSetup?.managed;
+  const name = provider?.displayName ?? '';
+  // What the provider reports now decides whether Webhook is ready: the page must not show an older answer.
+  const readAt = config.dataUpdatedAt;
+  useEffect(() => {
+    if (readAt === 0) return;
+    void qc.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey });
+    void qc.invalidateQueries({ queryKey: projectConnectionsKey(org, projectId) });
+  }, [readAt, qc, org, projectId]);
+  return (
+    <WebhookConfigDialog
+      open
+      provider={name}
+      config={config.data}
+      loading={config.isPending}
+      loadError={config.isError}
+      saving={save.isPending}
+      saveError={save.isError}
+      onSave={(secret) => {
+        if (writing) return;
+        save.mutate(
+          { connectionId, secret },
+          {
+            onSuccess: () => {
+              toast.show({ tone: 'ok', title: `Webhook configured for ${name}.` });
+              onClose();
+            },
+          },
+        );
+      }}
+      onClose={() => {
+        if (!writing) onClose();
+      }}
+      onRetry={() => void config.refetch()}
+      now={now}
+      // The provider's own data picks the managed flow, never its id.
+      {...(managed !== undefined && {
+        onCreate: () => {
+          if (writing) return;
+          remove.reset();
+          setAlreadyDeleted(false);
+          create.mutate({ connectionId }, { onSuccess: () => toast.show({ tone: 'ok', title: 'Webhook created.' }) });
+        },
+        onRemove: (webhookId: string) => {
+          if (writing) return;
+          const current = config.data?.managed?.webhooks.find((w) => w.id === webhookId)?.current === true;
+          create.reset();
+          setAlreadyDeleted(false);
+          remove.mutate(
+            { webhookId },
+            {
+              onSuccess: () =>
+                toast.show({
+                  tone: 'ok',
+                  title: current ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.',
+                }),
+              // Gone at the provider already: no error and no success toast; the status is read again on settle.
+              onError: (e) => setAlreadyDeleted(e instanceof ApiError && e.status === 404),
+            },
+          );
+        },
+        creating: create.isPending,
+        removing: remove.isPending,
+        alreadyDeleted,
+        removeError: remove.isError && !alreadyDeleted,
+        ...(create.isError && { createError: createWebhookFailureOf(create.error) }),
+        boardHref: projectPaths(org, projectId).repositoryAndBoard,
+        ...(managed.messages !== undefined && { messages: managed.messages }),
+      })}
+    />
+  );
+}
+
+/**
+ * "Check now" of one side: one check of that side at a time (the ref covers a second click before the pending state
+ * renders). Each side has its own, so a check of one never holds back the other.
+ */
+function useSideCheck(org: string, projectId: string, side: TriggerSide) {
+  const check = useCheckNow(org, projectId);
+  const running = useRef(false);
+  const [error, setError] = useState<string>();
+  const run = () => {
+    if (running.current) return;
+    running.current = true;
+    setError(undefined);
+    check.mutate(side, {
+      onSuccess: (after) => setError(failedPollMessage(after)),
+      onError: (e) => setError(checkNowMessage(e)),
+      onSettled: () => {
+        running.current = false;
+      },
+    });
+  };
+  return { run, error, checking: check.isPending };
+}
+
+/**
+ * "Repository and board": the two blocks, the Edit pane of one side with its one Save, the remove confirm and the
+ * webhook setup. `active` is false on the other destinations, which send none of these reads.
+ */
+function useRepositoryBoard(org: string, projectId: string, active: boolean) {
+  const toast = useToast();
+  const now = useNow();
+  const paths = projectPaths(org, projectId);
+  const access = useAccess(org);
+  const mayUpdateProject = useCan(org, 'project:update', { projectId });
+  const mayConnect = useCan(org, 'connection:create', { projectId });
+  const mayCheck = useCan(org, 'run:create', { projectId });
+  const { data: project } = useSuspenseQuery(projectsQueries.detail(org, projectId));
+  // Agent Desk registers nothing at the provider, so no side waits on one: the page never asks again on a timer.
+  const { data: connection } = useSuspenseQuery(projectsQueries.connection(org, projectId));
+  const providers = useQuery(providersQuery(org));
+  const reads = useBoardReads(org, projectId, {
+    project: active ? project : undefined,
+    access,
+    listAlways: true,
+  });
+  const { connections } = reads;
+  const connectionList = connections.data ?? [];
+  const providerList = providers.data ?? [];
+
+  const [editing, setEditing] = useState<Editing>();
+  // What to do if the person agrees to drop the pane's unsaved picks.
+  const [discarding, setDiscarding] = useState<{ go(): void }>();
+  const [removing, setRemoving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
+  const [refused, setRefused] = useState<number>();
+  const [webhookFor, setWebhookFor] = useState<string>();
+  // The block whose Edit button takes focus, once its pane or its "Use Polling" button is gone. A new object asks again.
+  const [focusRequest, setFocusRequest] = useState<{ side: TriggerSide }>();
+  useEffect(() => {
+    if (focusRequest) focusBlock(focusRequest.side);
+  }, [focusRequest]);
+
+  // A set board's block names the board: its path is an id for some providers, so read the list for the name.
+  const boardOwn = sideOf(project, 'board');
+  const savedBoardWorks = connectionList.some(
+    (c) => c.id === boardOwn.connectionId && c.capabilities.board && c.health === 'working',
+  );
+  const savedBoards = useQuery(
+    connectionBoardsQuery(org, projectId, boardOwn.connectionId ?? '', active && boardOwn.chosen && savedBoardWorks),
+  );
+  const boardName = savedBoards.data?.find((b) => b.path === project.boardPath)?.name || project.boardName;
+  const facts: BoardFacts = {
+    project: { ...project, boardName },
+    connection,
+    providers: providerList,
+    connections: connections.data,
+    mappingCounts: reads.mappingCounts,
+  };
+
+  // The pane lists the picked connection's repositories or boards, once it works.
+  const picked = connectionList.find((c) => c.id === editing?.connectionId);
+  const listable = active && editing !== undefined && picked?.capabilities[editing.side] === true;
+  const works = listable && picked?.health === 'working';
+  const repos = useQuery(connectionReposQuery(org, projectId, picked?.id ?? '', works && editing?.side === 'code'));
+  const boards = useQuery(connectionBoardsQuery(org, projectId, picked?.id ?? '', works && editing?.side === 'board'));
+
+  const save = useSaveProjectSide(org, projectId);
+
+  const forgetOutcome = () => {
+    setSaveError(undefined);
+    setRefused(undefined);
+  };
+  const change = (next: Partial<Editing>) => {
+    forgetOutcome();
+    setEditing((prev) => prev && { ...prev, ...next });
+  };
+  const close = () => {
+    if (editing) setFocusRequest({ side: editing.side });
+    setEditing(undefined);
+    setRemoving(false);
+    forgetOutcome();
+  };
+  const open = (side: TriggerSide) => {
+    setEditing(savedPick(project, side));
+    setRemoving(false);
+    forgetOutcome();
+  };
+  const saved = editing && savedPick(project, editing.side);
+  const moved = editing !== undefined && (editing.connectionId !== saved?.connectionId || editing.path !== saved.path);
+  const patch = editing && saved ? sidePatchOf(editing.side, saved, editing) : {};
+  const dirty = moved || Object.keys(patch).length > 0;
+  /** Runs `go` now, or after the person agrees to drop unsaved picks. */
+  const unlessDirty = (go: () => void) => (dirty ? setDiscarding({ go }) : go());
+
+  const failed = (e: unknown, side: TriggerSide) => {
+    const runs = runsInProgressOf(e);
+    if (runs !== undefined) setRefused(runs);
+    else setSaveError(triggerSaveFailureOf(e, side).error);
+  };
+  const submit = () => {
+    if (!editing || save.isPending) return;
+    forgetOutcome();
+    save.mutate(patch, { onSuccess: close, onError: (e) => failed(e, editing.side) });
+  };
+  const remove = () => {
+    if (!editing || save.isPending) return;
+    forgetOutcome();
+    save.mutate(editing.side === 'code' ? { repository: null } : { board: null }, {
+      onSuccess: close,
+      onError: (e) => {
+        const runs = runsInProgressOf(e);
+        if (runs !== undefined) setRefused(runs);
+        else toast.show(toastFromError(e));
+      },
+    });
+  };
+  const switchToPolling = (side: TriggerSide) => {
+    if (save.isPending) return;
+    save.mutate(triggerBodyOf({ side, mode: 'polling', interval: pollIntervalLabel(600) }), {
+      onSuccess: () => {
+        // An open pane of this side follows, or Cancel would ask about a mode nobody picked.
+        setEditing((prev) => (prev?.side === side ? { ...prev, mode: 'polling', intervalSeconds: 600 } : prev));
+        // The button is gone after the save: focus moves to the block's Edit button.
+        setFocusRequest({ side });
+      },
+      onError: (e) => toast.show(toastFromError(e)),
+    });
+  };
+
+  const checks = {
+    code: useSideCheck(org, projectId, 'code'),
+    board: useSideCheck(org, projectId, 'board'),
+  };
+
+  const blockOf = (side: TriggerSide) =>
+    sideBlockOf(facts, side, {
+      now,
+      canEdit: mayUpdateProject,
+      canConnect: mayConnect,
+      canCheck: mayCheck,
+      connectionsHref: paths.connections,
+      onEdit: () => unlessDirty(() => open(side)),
+      onSetUpWebhook: setWebhookFor,
+      onUsePolling: () => switchToPolling(side),
+      onCheckNow: checks[side].run,
+      checking: checks[side].checking,
+      checkError: checks[side].error,
+    });
+
+  const paneOf = (edit: Editing): SideEditPaneProps => {
+    const { side } = edit;
+    const provider = providerList.find((p) => p.id === picked?.provider);
+    const state = sideStateOf(connection, side);
+    const same = edit.connectionId === saved?.connectionId;
+    const takesWebhook = provider ? provider.intake.includes('webhook') : state.modes.includes('webhook');
+    const readyFor = (c: ProjectConnectionItemDto | undefined, isSaved: boolean): WebhookReadyDto =>
+      isSaved && sideOf(project, side).chosen
+        ? state.webhookReady
+        : c
+          ? webhookReadyForPick(c)
+          : { ready: true, reason: null };
+    const list =
+      side === 'code'
+        ? (repos.data ?? []).map((r) => ({ path: r.repoPath, label: r.repoPath }))
+        : (boards.data ?? []).map((b) => ({ path: b.path, label: b.name || b.path }));
+    const query = side === 'code' ? repos : boards;
+    const items: SidePickerProps['items'] = !works
+      ? { state: 'idle', list: [] }
+      : query.isPending
+        ? { state: 'loading', list: [] }
+        : query.isError
+          ? { state: 'error', list: [] }
+          : { state: 'ready', list };
+    const canSave = dirty && edit.connectionId !== null && edit.path !== null;
+    const notes = [sharedNoteOf(facts, side, edit), canSave ? oldWebhookNoteOf(facts, side, edit) : undefined].filter(
+      (note): note is string => note !== undefined,
+    );
+    const webhookNote = webhookNoteOf(project, providerList, side, edit);
+    return {
+      side,
+      connectionsHref: paths.connections,
+      picker: {
+        side,
+        connectionLabel: repositoryBoardCopy.pane.connection,
+        connections: connectionList,
+        providers: providerList,
+        value: { connectionId: edit.connectionId, path: edit.path },
+        items,
+        onConnectionChange: (id) => {
+          const next = connectionList.find((c) => c.id === id);
+          const nextProvider = providerList.find((p) => p.id === next?.provider);
+          const back = id === saved?.connectionId;
+          const webhook = nextProvider?.intake.includes('webhook') === true && readyFor(next, back).ready;
+          change({
+            connectionId: id === '' ? null : id,
+            path: null,
+            // A connection that cannot take Webhook picks Polling; the reason shows next to Webhook (BR-16). Going
+            // back to the saved connection brings its saved mode back, so Save moves nothing that was not picked.
+            ...(back && saved && { mode: saved.mode, intervalSeconds: saved.intervalSeconds }),
+            ...(!back && !webhook && { mode: 'polling' }),
+          });
+        },
+        onPathChange: (path) => change({ path: path === '' ? null : path }),
+      },
+      trigger: {
+        mode: edit.mode,
+        interval: pollIntervalLabel(edit.intervalSeconds),
+        provider: provider?.displayName ?? '',
+        modes: takesWebhook ? ['webhook', 'polling'] : ['polling'],
+        webhookReady: takesWebhook ? readyFor(picked, same) : { ready: true, reason: null },
+        ...(!takesWebhook && provider && { unavailable: { reason: `${provider.displayName} does not send webhooks` } }),
+        ...(provider && {
+          guide: {
+            ...(provider.webhookTip && { tip: provider.webhookTip }),
+            ...(provider.docsUrl && { href: provider.docsUrl }),
+          },
+        }),
+        ...(webhookNote !== undefined && { webhookNote }),
+        ...(mayConnect && picked && { onSetUpWebhook: () => setWebhookFor(picked.id) }),
+        onChange: (next) => change({ mode: next.mode, intervalSeconds: pollSeconds(next.interval) }),
+      },
+      notes,
+      ...(saveError !== undefined && { error: saveError }),
+      ...(refused !== undefined && { refusal: { runsInProgress: refused, runsHref: paths.runs } }),
+      saving: save.isPending,
+      canSave,
+      onSave: submit,
+      onClose: () => unlessDirty(close),
+      ...(sideOf(project, side).chosen && {
+        onRemove: () => {
+          forgetOutcome();
+          setRemoving(true);
+        },
+      }),
+    };
+  };
+
+  const removeOf = (side: TriggerSide): DisconnectDialogProps => {
+    const own = sideOf(project, side);
+    const provider = providerList.find((p) => p.id === own.provider);
+    // Never advise deleting a webhook the other side still uses.
+    const left = webhookLeftBy(facts, side);
+    return {
+      open: true,
+      mode: 'remove',
+      variant: 'clear',
+      side,
+      provider: provider?.displayName ?? own.provider ?? '',
+      serves: { code: side === 'code', board: side === 'board' },
+      webhookNote: left === 'manual',
+      ...(left === 'managed' && { managedWebhook: true }),
+      busy: save.isPending,
+      ...(refused !== undefined && { refusal: { runsInProgress: refused, runsHref: paths.runs } }),
+      onConfirm: remove,
+      onCancel: () => {
+        setRemoving(false);
+        setRefused(undefined);
+      },
+    };
+  };
+
+  // Leaving this page (not switching between its destinations, which keeps the picks) asks the same question.
+  const leaving = useBlocker({
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname,
+    disabled: !dirty,
+    withResolver: true,
+  });
+  const discard: RepositoryBoardProps['discard'] =
+    leaving.status === 'blocked'
+      ? {
+          onKeep: leaving.reset,
+          onDiscard: () => {
+            leaving.proceed();
+            close();
+          },
+        }
+      : discarding && {
+          onKeep: () => setDiscarding(undefined),
+          onDiscard: () => {
+            setDiscarding(undefined);
+            discarding.go();
+          },
+        };
+
+  // A refusal (403) or another project's address (404) is the route's no-access or not-found page, not a state here.
+  const error = connections.error ?? providers.error;
+  if (error instanceof ApiError && (error.status === 403 || error.status === 404)) throw error;
+
+  const status = boardStatusOf(facts);
+  const board: RepositoryBoardProps = {
+    state:
+      connections.isError || providers.isError
+        ? 'error'
+        : connections.isPending || providers.isPending
+          ? 'loading'
+          : 'ready',
+    ...(error instanceof ApiError && error.requestId !== undefined && { error: { requestId: error.requestId } }),
+    onRetry: () => {
+      if (connections.isError) void connections.refetch();
+      if (providers.isError) void providers.refetch();
+    },
+    status: { tone: status.tone, text: status.text, ignoredHref: `${paths.runs}?filter=ignored` },
+    repository: blockOf('code'),
+    board: blockOf('board'),
+    ...(editing && { pane: paneOf(editing) }),
+    ...(editing && removing && { remove: removeOf(editing.side) }),
+    ...(discard && { discard }),
+  };
+  const webhookProvider = providerList.find((p) => p.id === connectionList.find((c) => c.id === webhookFor)?.provider);
+  const dialog = webhookFor !== undefined && (
+    <WebhookSetup
+      org={org}
+      projectId={projectId}
+      connectionId={webhookFor}
+      provider={webhookProvider}
+      onClose={() => setWebhookFor(undefined)}
+    />
+  );
+  return { board, dialog };
+}
 
 function DeskAgentPage() {
   const { org, project: projectId } = Route.useParams();
@@ -85,8 +564,6 @@ function DeskAgentPage() {
   // Delete project is an org-level permission: a project admin never sees it (the API refuses it anyway).
   const mayDelete = useCan(org, 'project:delete');
   const { data: project } = useSuspenseQuery(projectsQueries.detail(org, projectId));
-  // Agent Desk registers nothing at the provider, so no side waits on one: the page never asks again on a timer.
-  const { data: connection } = useSuspenseQuery(projectsQueries.connection(org, projectId));
 
   // `?tab=danger` without `project:delete` and `?tab=github` without `connection:read` (the section reads the project's
   // connections) have no panel to show: they go to Connections like the old Agents address.
@@ -107,66 +584,7 @@ function DeskAgentPage() {
     onRetry: () => void resources.refetch(),
   });
 
-  // Trigger mode per side: the pick shows at once and is saved; while saves are in flight the latest pick shows, after a
-  // failure the saved mode shows again with the problem title, or what to do when Webhook is not configured (BR-12). Every save settles through its own
-  // promise; only the latest pick's outcome is shown, so an older save failing late never hides a newer pick.
-  const providerList = useQuery(providersQuery(org));
-  const saveTrigger = useSaveTrigger(org, projectId);
-  // Repository and board share one connection only when both sides are set on it.
-  const sameConnection = project.codeConnectionId !== null && project.codeConnectionId === project.boardConnectionId;
-  const triggerSeq = useRef<Record<TriggerSide, number>>({ board: 0, code: 0 });
-  const [sideUi, setSideUi] = useState<Partial<Record<TriggerSide, SideUiState>>>({});
-  const focusSide = useRef<TriggerSide | undefined>(undefined);
-  const saveSide = (side: TriggerSide, next: Trigger, focusAfter = false) => {
-    // A shared setting is tracked and saved as the board's, whichever switch was used, so both switches follow it.
-    const target: TriggerSide = sameConnection ? 'board' : side;
-    const n = ++triggerSeq.current[target];
-    // Webhook is checked against the connection on the server: its pick shows "Setting up the webhook…" until the save answers.
-    setSideUi((prev) => ({ ...prev, [target]: { pick: next, ...(next.mode === 'webhook' && { saving: true }) } }));
-    const settle = (e?: unknown) => {
-      if (n !== triggerSeq.current[target]) return;
-      if (e === undefined && focusAfter) focusSide.current = side;
-      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, target);
-      setSideUi((prev) => ({ ...prev, [target]: failure }));
-    };
-    void saveTrigger
-      .mutateAsync({ side: target, mode: next.mode, interval: next.interval, sameConnection })
-      .then(() => settle(), settle);
-  };
-  // "Switch to polling" saves Polling at once; its button is gone after the save, so focus moves to the side's mode control.
-  const onSwitchToPolling = (side: TriggerSide) =>
-    saveSide(side, { mode: 'polling', interval: pollIntervalLabel(600) }, true);
-  useEffect(() => {
-    const side = focusSide.current;
-    if (side === undefined) return;
-    // The side's own mode control, by its accessible name ("Board trigger mode"), never by its place on the page.
-    const name = side === 'code' ? triggerSideCopy.repositoryLabel : triggerSideCopy.boardLabel;
-    const group = Array.from(document.querySelectorAll<HTMLElement>('[role="radiogroup"]')).find(
-      (g) => g.getAttribute('aria-label') === name,
-    );
-    const radio =
-      group?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
-      group?.querySelector<HTMLElement>('[role="radio"]');
-    radio?.focus();
-    focusSide.current = undefined;
-  });
-
-  // Check now: one check at a time (the ref covers a second click before the pending state renders).
-  const check = useCheckNow(org, projectId);
-  const checking = useRef(false);
-  const [checkNowError, setCheckNowError] = useState<string>();
-  const onCheckNow = () => {
-    if (checking.current) return;
-    checking.current = true;
-    setCheckNowError(undefined);
-    check.mutate(undefined, {
-      onSuccess: (after) => setCheckNowError(failedPollMessage(after)),
-      onError: (e) => setCheckNowError(checkNowMessage(e)),
-      onSettled: () => {
-        checking.current = false;
-      },
-    });
-  };
+  const repositoryBoard = useRepositoryBoard(org, projectId, tab === 'github');
 
   const remove = useDeleteProject(org);
   const deleting = useRef(false);
@@ -175,7 +593,8 @@ function DeskAgentPage() {
     deleting.current = true;
     remove.mutate(projectId, {
       onSuccess: async () => {
-        await navigate({ to: '/o/$org/projects', params: { org } });
+        // The project is gone: nothing left in the pane is worth asking about.
+        await navigate({ to: '/o/$org/projects', params: { org }, ignoreBlocker: true });
         forgetProject(qc, org, projectId);
       },
       onError: (e) => toast.show(toastFromError(e)),
@@ -185,237 +604,26 @@ function DeskAgentPage() {
     });
   };
 
-  // The Repository and board panel names each side's provider from the catalog; its own state is the catalog's.
-  const providers = providerList;
-  const paths = projectPaths(org, projectId);
-  const mayMapUsers = useCan(org, 'connection-user-mapping:read', { projectId });
-  const onPanel = tab === 'github';
-  const connections = useQuery({ ...projectConnectionsQuery(org, projectId), enabled: onPanel });
-  const connectionList = connections.data ?? [];
-
-  // Each section's choice: until a person picks, it is what the project saved. Picking a plugin empties the path.
-  const saveSideTarget = useSaveSide(org, projectId);
-  const [picks, setPicks] = useState<Partial<Record<TriggerSide, SideChoice>>>({});
-  const [changing, setChanging] = useState<readonly TriggerSide[]>([]);
-  const savedChoice = (side: TriggerSide): SideChoice =>
-    side === 'code'
-      ? { connectionId: project.codeConnectionId, path: project.repoPath }
-      : { connectionId: project.boardConnectionId, path: project.boardPath };
-  const choiceOf = (side: TriggerSide): SideChoice => picks[side] ?? savedChoice(side);
-  const forgetPick = (side: TriggerSide) =>
-    setPicks((prev) => {
-      const next = { ...prev };
-      delete next[side];
-      return next;
-    });
-
-  // How many people each set side's connection maps: one small read each, only for a viewer who may open the mappings.
-  const setConnectionIds = [project.codeConnectionId, project.boardConnectionId].filter(
-    (id, i, all): id is string => id !== null && all.indexOf(id) === i,
-  );
-  const countable =
-    onPanel && mayMapUsers
-      ? setConnectionIds.filter((id) => connectionList.some((c) => c.id === id && c.health === 'working'))
-      : [];
-  const mappingReads = useQueries({
-    queries: countable.map((id) => ({
-      ...userMappingsQuery(org, projectId, id, { page: 1, pageSize: 1 }),
-      retry: false,
-    })),
-  });
-  const mappingCounts: Record<string, number> = {};
-  countable.forEach((id, i) => {
-    const total = mappingReads[i]?.data?.total;
-    if (total !== undefined) mappingCounts[id] = total;
-  });
-  const baseSectionOf = (side: TriggerSide) =>
-    sectionViewOf(project, connectionList, side, providers.data ?? [], mappingCounts, connection);
-
-  // The picker lists the chosen connection's repositories or boards, once it is open and the connection works.
-  const listable = (side: TriggerSide) => {
-    const connectionId = choiceOf(side).connectionId;
-    const offered = connectionList.find((c) => c.id === connectionId && c.capabilities[side]);
-    const open = baseSectionOf(side).state === 'not_set' || changing.includes(side);
-    return onPanel && open && offered?.health === 'working';
-  };
-  // A set board's summary names the board: its path is an id for some providers (Trello), so read the list for the name.
-  const savedBoardConnection = project.boardConnectionId ?? '';
-  const boardSaved = savedBoardConnection !== '' && baseSectionOf('board').state === 'set';
-  const boardSavedWorks = connectionList.some(
-    (c) => c.id === savedBoardConnection && c.capabilities.board && c.health === 'working',
-  );
-  const pickerBoardConnection = choiceOf('board').connectionId ?? '';
-  const readsPicker = listable('board');
-  const repos = useQuery(connectionReposQuery(org, projectId, choiceOf('code').connectionId ?? '', listable('code')));
-  // The saved connection's list names the summary even while the picker reads another connection (same key: one request).
-  const savedBoards = useQuery(
-    connectionBoardsQuery(org, projectId, savedBoardConnection, onPanel && boardSaved && boardSavedWorks),
-  );
-  const boards = useQuery(connectionBoardsQuery(org, projectId, pickerBoardConnection, readsPicker));
-  const savedBoardName = savedBoards.data?.find((b) => b.path === project.boardPath)?.name;
-  const boardName = savedBoardName ?? project.boardName;
-  const sectionOf = (side: TriggerSide) => {
-    const view = baseSectionOf(side);
-    if (side !== 'board' || view.summary === undefined || !boardName) return view;
-    return { ...view, summary: { ...view.summary, name: boardName } };
-  };
-  const itemsOf = (
-    side: TriggerSide,
-    query: { isPending: boolean; isError: boolean },
-    list: { path: string; label: string }[],
-  ): SidePickerProps['items'] => {
-    if (!listable(side)) return { state: 'idle', list: [] };
-    if (query.isPending) return { state: 'loading', list: [] };
-    return query.isError ? { state: 'error', list: [] } : { state: 'ready', list };
-  };
-  const itemsOfSide = {
-    code: itemsOf(
-      'code',
-      repos,
-      (repos.data ?? []).map((r) => ({ path: r.repoPath, label: r.repoPath })),
-    ),
-    board: itemsOf(
-      'board',
-      boards,
-      (boards.data ?? []).map((b) => ({ path: b.path, label: b.name || b.path })),
-    ),
-  };
-  const pickerOf = (side: TriggerSide): SidePickerProps => ({
-    side,
-    connections: connectionList,
-    providers: providers.data ?? [],
-    value: choiceOf(side),
-    items: itemsOfSide[side],
-    onConnectionChange: (id) =>
-      setPicks((prev) => ({ ...prev, [side]: { connectionId: id === '' ? null : id, path: null } })),
-    onPathChange: (path) =>
-      setPicks((prev) => ({
-        ...prev,
-        [side]: { connectionId: (prev[side] ?? savedChoice(side)).connectionId, path: path === '' ? null : path },
-      })),
-  });
-
-  // Save and Clear: no optimistic update. A 409 for runs in progress shows in the section; any other failure is a Toast.
-  // After a save that worked, focus goes to the section heading.
-  const focusSection = useRef<TriggerSide | undefined>(undefined);
-  const saveSideOf = (side: TriggerSide, target: SideTarget | null) =>
-    saveSideTarget.mutation.mutate(
-      { side, target },
-      {
-        onSuccess: () => {
-          forgetPick(side);
-          setChanging((prev) => prev.filter((s) => s !== side));
-          focusSection.current = side;
-        },
-        onError: (e) => {
-          if (runsInProgressOf(e) === undefined) toast.show(toastFromError(e));
-        },
-      },
-    );
-  useEffect(() => {
-    const side = focusSection.current;
-    if (side === undefined) return;
-    const title = side === 'code' ? 'Repository' : 'Board';
-    const heading = Array.from(document.querySelectorAll<HTMLElement>('h2, h3, h4')).find(
-      (h) => h.textContent === title,
-    );
-    if (heading === undefined) return;
-    heading.tabIndex = -1;
-    heading.focus();
-    focusSection.current = undefined;
-  });
-  const inFlight = saveSideTarget.mutation.isPending ? saveSideTarget.mutation.variables : undefined;
-  const forgetChange = (side: TriggerSide) => {
-    forgetPick(side);
-    saveSideTarget.forgetRefusal(side);
-  };
-
-  // A refusal (403) or another project's address (404) is the route's no-access or not-found page, not a state here.
-  if (connections.error instanceof ApiError && (connections.error.status === 403 || connections.error.status === 404)) {
-    throw connections.error;
-  }
-
-  const sectionPanel = (side: TriggerSide, base: SectionView): SectionView => {
-    const refused = saveSideTarget.refusals[side];
-    const mine = inFlight?.side === side ? inFlight : undefined;
-    return {
-      ...base,
-      ...sectionOf(side),
-      picker: pickerOf(side),
-      saving: mine !== undefined && mine.target !== null,
-      ...(mine?.target === null && { clearing: true }),
-      ...(refused !== undefined && { refusal: { runsInProgress: refused, runsHref: paths.runs } }),
-    };
-  };
-  const panelBase = connectionPanelOf(
-    project,
-    providers.data ?? [],
-    undefined,
-    {
-      project,
-      connection,
-      canEdit: mayUpdateProject,
-      now,
-      sides: sideUi,
-    },
-    project,
-  );
-  const connectionsFailed = connections.isError;
-  const connectionPanel = {
-    ...panelBase,
-    repository: sectionPanel('code', panelBase.repository),
-    board: sectionPanel('board', panelBase.board),
-    state: connectionsFailed
-      ? ('error' as const)
-      : connections.isPending && onPanel
-        ? ('loading' as const)
-        : ('ready' as const),
-    ...(connections.error instanceof ApiError &&
-      connections.error.requestId !== undefined && { error: { requestId: connections.error.requestId } }),
-    onRetry: () => void connections.refetch(),
-    connectionsHref: paths.connections,
-    onSave: saveSideOf,
-    onClear: (side: TriggerSide) => saveSideOf(side, null),
-    onChangeStart: (side: TriggerSide) => {
-      forgetChange(side);
-      setChanging((prev) => (prev.includes(side) ? prev : [...prev, side]));
-    },
-    onChangeCancel: (side: TriggerSide) => {
-      forgetChange(side);
-      setChanging((prev) => prev.filter((s) => s !== side));
-    },
-    onTriggerSave: (side: TriggerSide, next: Trigger) => saveSide(side, next),
-    onSwitchToPolling,
-  };
-  const githubState = providers.isPending ? 'loading' : providers.isError ? 'error' : 'ready';
-
   if (tab === undefined) {
     return <Navigate to="/o/$org/p/$project/desk/connections" params={{ org, project: projectId }} replace />;
   }
 
   return (
-    <DeskAgent
-      frame={frame}
-      tab={tab}
-      limits={limitsOf(project)}
-      capacity={capacity}
-      limitsReadOnly={!mayUpdateProject}
-      connectionPanel={connectionPanel}
-      githubState={githubState}
-      githubError={
-        providers.error instanceof ApiError && providers.error.requestId !== undefined
-          ? { requestId: providers.error.requestId }
-          : undefined
-      }
-      onRetryGithub={() => void providers.refetch()}
-      onCheckNow={onCheckNow}
-      checkingNow={check.isPending}
-      checkNowError={checkNowError}
-      onSaveLimits={(next) => void limits.save(next)}
-      limitsErrors={limits.errors}
-      limitsError={limits.formError}
-      savingLimits={limits.saving}
-      onDeleteProject={mayDelete ? onDeleteProject : undefined}
-    />
+    <>
+      <DeskAgent
+        frame={frame}
+        tab={tab}
+        limits={limitsOf(project)}
+        capacity={capacity}
+        limitsReadOnly={!mayUpdateProject}
+        repositoryBoard={repositoryBoard.board}
+        onSaveLimits={(next) => void limits.save(next)}
+        limitsErrors={limits.errors}
+        limitsError={limits.formError}
+        savingLimits={limits.saving}
+        onDeleteProject={mayDelete ? onDeleteProject : undefined}
+      />
+      {tab === 'github' && repositoryBoard.dialog}
+    </>
   );
 }
