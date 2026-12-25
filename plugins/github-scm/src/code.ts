@@ -302,6 +302,10 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       return pr.head.repo !== null && pr.head.repo.id === pr.base.repo.id ? 'same_repo' : 'fork';
     },
     commentOnChangeRequest: (ctx, { repoPath, ref, text }) => board.comment(ctx, { boardPath: repoPath, ref, text }),
-    pollChangeRequestEvents: (ctx, { repoPath, cursor }) => board.pollEvents(ctx, { boardPath: repoPath, cursor }),
+    async pollChangeRequestEvents(ctx, { repoPath, cursor, issues }) {
+      const res = await board.pollEvents(ctx, { boardPath: repoPath, cursor });
+      if (issues || res.kind !== 'events') return res;
+      return { ...res, events: res.events.filter((e) => e.ticketKind !== 'issue') };
+    },
   };
 }

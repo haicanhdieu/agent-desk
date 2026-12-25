@@ -428,11 +428,6 @@
   padding: 24px 40px;
   overflow: hidden;
 }
-.deskActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .actionsEnd {
   display: flex;
   justify-content: flex-end;
@@ -949,11 +944,6 @@
   gap: 8px;
   min-width: 0;
 }
-.agentLoading {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .limitsFields {
   margin: 0;
   padding: 0;
@@ -1220,13 +1210,6 @@
   }
   .limitsGrid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .githubRows dl {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px 0;
-  }
-  .githubRows dl dd {
-    margin-bottom: 12px;
   }
   .dangerCol > div {
     flex-direction: column;

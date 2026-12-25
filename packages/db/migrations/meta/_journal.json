@@ -645,6 +645,13 @@
       "when": 1798118796656,
       "tag": "0092_projects_board_name",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1798216067375,
+      "tag": "0093_side_trigger_modes",
+      "breakpoints": true
     }
   ]
 }

@@ -2023,6 +2023,65 @@ describe('runs list linkedTickets', () => {
     (await items(pid, query)).find((i) => i.id === id)?.linkedTickets;
   const refs = (l: { ref: string }[] | undefined) => l?.map((x) => x.ref);
 
+  it('counts and snapshots a ticket by its side: the same ref on the board and in the repository are two tickets', async () => {
+    const pid = (
+      await seedProjectWithConnections(t.db, {
+        orgId,
+        code: { provider: 'fake', path: 'dev/side-code' },
+        board: { provider: 'fake', path: 'dev/side-board' },
+      })
+    ).projectId;
+    const repo = await issue(pid, 5, { ticketSide: 'code', ticketTitle: 'Repository issue' });
+    const boardRun = await issue(pid, 5, { ticketSide: 'board', ticketTitle: 'Board ticket' });
+    // Newer than the board ticket's only run, so a ref-only snapshot or count would mix them.
+    await issue(pid, 5, { ticketSide: 'board', ticketTitle: 'Board ticket' });
+    const onPr = await pr(pid, 8, ['5'], { ticketSide: 'code' });
+    const list = await items(pid);
+    const of = (id: string) => list.find((i) => i.id === id);
+    expect(of(repo.id)?.ticketRunCount).toBe(1);
+    expect(of(boardRun.id)?.ticketRunCount).toBe(2);
+    expect(of(onPr.id)?.linkedTickets).toMatchObject([
+      { ref: '#5', ticketSide: 'code', title: 'Repository issue', ticketRunCount: 1 },
+    ]);
+    expect(refs(of(repo.id)?.linkedTickets)).toEqual(['#8']);
+    expect(of(boardRun.id)?.linkedTickets).toEqual([]);
+  });
+
+  it('search matches a ticket by its side and ref: the board ticket of the same number is not pulled in', async () => {
+    const pid = (
+      await seedProjectWithConnections(t.db, {
+        orgId,
+        code: { provider: 'fake', path: 'dev/search-code' },
+        board: { provider: 'fake', path: 'dev/search-board' },
+      })
+    ).projectId;
+    const repo = await issue(pid, 5, { ticketSide: 'code', ticketTitle: 'Quokka report' });
+    const boardRun = await issue(pid, 5, { ticketSide: 'board', ticketTitle: 'Wombat story' });
+    const onPr = await pr(pid, 8, ['5'], { ticketSide: 'code', ticketTitle: 'Numbat change' });
+    const ids = async (q: string) => (await items(pid, `?q=${q}`)).map((i) => i.id).sort();
+    expect(await ids('quokka')).toEqual([repo.id, onPr.id].sort());
+    expect(await ids('wombat')).toEqual([boardRun.id]);
+    expect(await ids('numbat')).toEqual([repo.id, onPr.id].sort());
+  });
+
+  it("on one shared connection, a pull request's older board-side runs are the repository's", async () => {
+    const pid = (
+      await seedProjectWithConnections(t.db, {
+        orgId,
+        code: { provider: 'fake', path: 'dev/shared-side' },
+        board: { provider: 'fake', path: 'dev/shared-side' },
+        sameConnection: true,
+      })
+    ).projectId;
+    await pr(pid, 9, [], { ticketSide: 'board' });
+    await pr(pid, 9, [], { ticketSide: 'code' });
+    const list = await items(pid);
+    expect(list.map((i) => [i.ticketSide, i.ticketRunCount])).toEqual([
+      ['code', 2],
+      ['code', 2],
+    ]);
+  });
+
   it('a PR run linked to an issue with runs lists the lead issue, and the issue run lists the PR', async () => {
     const pid = await newProject();
     const i = await issue(pid, 142);
@@ -2034,6 +2093,7 @@ describe('runs list linkedTickets', () => {
         title: 'Issue 142',
         url: 'https://example.test/issues/142',
         labels: [],
+        ticketSide: 'board',
         ticketRunCount: 1,
       },
     ]);
@@ -2044,6 +2104,7 @@ describe('runs list linkedTickets', () => {
         title: 'PR 148',
         url: 'https://example.test/pull/148',
         labels: [],
+        ticketSide: 'board',
         ticketRunCount: 1,
       },
     ]);
@@ -2067,6 +2128,7 @@ describe('runs list linkedTickets', () => {
         title: 'New',
         url: 'https://example.test/issues/142',
         labels: [{ name: 'bug', color: 'd73a4a' }],
+        ticketSide: 'board',
         ticketRunCount: 2,
       },
     ]);

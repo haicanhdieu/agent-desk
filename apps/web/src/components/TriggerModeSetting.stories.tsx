@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
 import type { PollInterval, TriggerMode } from '@/mocks';
 import { webhookReasonCopy } from '@/mocks/connection';
 import { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
@@ -20,21 +19,13 @@ const meta = {
   title: 'Components/TriggerModeSetting',
   component: TriggerModeSetting,
   parameters: { layout: 'padded' },
-  args: { label: 'Board trigger mode', mode: 'polling', interval: '5 min', modes: ['webhook', 'polling'] },
+  args: { mode: 'polling', interval: '5 min', modes: ['webhook', 'polling'], provider: 'Jira' },
   render: (args) => <Demo {...args} />,
 } satisfies Meta<typeof TriggerModeSetting>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-/** The (i) open: mode help, shared-connection hint, provider tip and Setup guide link. */
-export const TipOpen: Story = {
-  args: { shared: true, guide: { tip: 'Webhooks need admin rights on the repository.', href: GUIDE } },
-  decorators: [(S) => <div style={{ minHeight: 220 }}>{<S />}</div>],
-  play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'About trigger modes' }));
-  },
-};
 export const SettingUp: Story = { args: { mode: 'webhook', state: 'setting_up' } };
 export const Unavailable: Story = {
   args: {
@@ -47,22 +38,20 @@ export const Unavailable: Story = {
   },
 };
 
-/** The saved mode is Webhook but only Polling is offered: the switcher still shows the saved mode. */
+/** The saved mode is Webhook but only Polling is offered: the saved mode still shows. */
 export const SavedWebhookOnlyPollingOffered: Story = { args: { mode: 'webhook', modes: ['polling'] } };
 /** BR-11: the connection's webhook is ready: both options are enabled. */
 export const WebhookReady: Story = { args: { webhookReady: { ready: true, reason: null } } };
-/** BR-8, BR-9: not ready: Webhook is off with an (i) that says how to set it up; Polling can be picked. */
-export const WebhookNotReady: Story = { args: { webhookReady: { ready: false, reason: 'not_configured' } } };
+/** BR-8, BR-9: not ready: Webhook is off with a line and a button to set it up; Polling can be picked. */
+export const WebhookNotReady: Story = {
+  args: { webhookReady: { ready: false, reason: 'not_configured' }, onSetUpWebhook: () => undefined },
+};
 export const WebhookNotReadyOnThisDeployment: Story = {
   args: { webhookReady: { ready: false, reason: 'deployment_not_ready' } },
 };
-/** BR-10: saved as Webhook but not ready: the switcher still shows, and Polling can be picked. */
+/** BR-10: saved as Webhook but not ready: both options show, and Polling can be picked. */
 export const SavedWebhookNotReady: Story = {
   args: { mode: 'webhook', webhookReady: { ready: false, reason: 'not_configured' } },
-};
-/** BR-13: the repository and the board share this connection, so both switchers move together. */
-export const SharedConnection: Story = {
-  args: { webhookReady: { ready: true, reason: null }, shared: true },
 };
 /** BR-23: a member without the permission to change it sees the state as text. */
 export const ReadOnlyNotReady: Story = {

@@ -93,7 +93,7 @@ describe('readySidesOf', () => {
   });
   const intervals = { pollIntervalSeconds: 300, codePollIntervalSeconds: 600 } as const;
 
-  it('is null when one connection serves both sides', () => {
+  it('is null when the project has no repository side', () => {
     expect(readySidesOf(intervals, { ...side({}), code: null }, now)).toBeNull();
   });
 

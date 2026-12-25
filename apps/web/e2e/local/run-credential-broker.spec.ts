@@ -155,8 +155,7 @@ test.afterAll(async () => {
 });
 
 /**
- * A run started from the code side: the project keeps its tickets on the board, so a code-host issue is no
- * ticket (BR-35); the trigger is a comment on a change request of R (BR-34). Its comment carries `flags`.
+ * A run started from the code side by a comment on a change request of R (BR-34). Its comment carries `flags`.
  */
 async function startCodeRun(flags: string): Promise<{ runId: string; ticketRef: string }> {
   const { page, projectId, codeAuthor } = world;

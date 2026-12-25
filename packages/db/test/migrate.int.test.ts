@@ -167,22 +167,21 @@ describe('migration 0060: trigger mode per side and webhook targets', () => {
     expect(rows).toEqual([{ trigger_mode: 'polling', code_trigger_mode: 'polling' }]);
   });
 
-  it('same-connection project with different code mode violates projects_one_trigger_per_connection_check', async () => {
-    const err = await owner<{ conname: string }>(
-      orgA,
-      `select conname from pg_constraint where conname = 'projects_one_trigger_per_connection_check'`,
-    );
-    expect(err).toHaveLength(1);
-    const c = await ownedConn(orgA, 'a4');
-    const failed = await code(
-      owner(
+  it('a same-connection project accepts a different code mode (the check is dropped)', async () => {
+    expect(
+      await owner(
         orgA,
-        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, trigger_mode, code_trigger_mode)
-         values ($1, 'same', 'same', $2, $2, 'webhook', 'polling')`,
-        [orgA, c],
+        `select conname from pg_constraint where conname = 'projects_one_trigger_per_connection_check'`,
       ),
+    ).toHaveLength(0);
+    const c = await ownedConn(orgA, 'a4');
+    const rows = await owner<{ trigger_mode: string; code_trigger_mode: string }>(
+      orgA,
+      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, trigger_mode, code_trigger_mode)
+       values ($1, 'same', 'same', $2, $2, 'webhook', 'polling') returning trigger_mode, code_trigger_mode`,
+      [orgA, c],
     );
-    expect(failed).toBe('23514');
+    expect(rows).toEqual([{ trigger_mode: 'webhook', code_trigger_mode: 'polling' }]);
   });
 
   it('mixed project accepts different modes', async () => {
@@ -5216,5 +5215,126 @@ describe('migrations 0088 to 0091: secret modes, org secret policies, delivered 
       (r) => r.rows,
     );
     expect(after).toEqual([{ delivered_secrets: [{ name: 'A', mode: 'gateway' }] }]);
+  });
+});
+
+describe('migration 0093: each side has its own trigger mode', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgA = randomUUID();
+  const orgB = randomUUID();
+  const ids = { shared: '', stale: '', mixed: '', webhook: '', b: '' };
+  const since = '2026-01-02T03:04:05.000Z';
+  const owner = async <T extends pg.QueryResultRow>(org: string, sql: string, params: unknown[] = []): Promise<T[]> => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [org]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  };
+  /** A project whose repository and board are on one connection, or (not `shared`) on two. */
+  const project = async (org: string, name: string, mode: string, shared = true) => {
+    const id =
+      (
+        await owner<{ id: string }>(
+          org,
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+           values ($1, $2, '', null, null) returning id`,
+          [org, name],
+        )
+      )[0]?.id ?? '';
+    const conn = async (externalId: string) =>
+      (
+        await owner<{ id: string }>(
+          org,
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":true}', $2, 'acct', $3) returning id`,
+          [org, externalId, id],
+        )
+      )[0]?.id ?? '';
+    const board = await conn(name);
+    const code = shared ? board : await conn(`${name}-code`);
+    await owner(
+      org,
+      `update projects set repo_path = $2, board_path = $2, code_connection_id = $3, board_connection_id = $4,
+         trigger_mode = $5, code_trigger_mode = $5 where id = $1`,
+      [id, name, code, board, mode],
+    );
+    return id;
+  };
+  const cursor = (org: string, id: string, side: string, at: string, etag: string, paused: string | null) =>
+    owner(
+      org,
+      `insert into poll_cursors (project_id, org_id, side, since, etag, last_polled_at, paused_reason)
+       values ($1, $2, $3, $4, $5, $4, $6)`,
+      [id, org, side, at, etag, paused],
+    );
+  const codeCursor = (org: string, id: string) =>
+    owner<{ since: Date; etag: string | null; last_polled_at: Date | null; paused_reason: string | null }>(
+      org,
+      `select since, etag, last_polled_at, paused_reason from poll_cursors where project_id = $1 and side = 'code'`,
+      [id],
+    );
+  const backfilled = { since: new Date(since), etag: null, last_polled_at: null, paused_reason: null };
+
+  beforeAll(async () => {
+    old = await startPgAt('0092_projects_board_name');
+    for (const id of [orgA, orgB]) {
+      await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+        id,
+      ]);
+    }
+    ids.shared = await project(orgA, 'shared', 'polling');
+    ids.stale = await project(orgA, 'stale', 'polling');
+    ids.mixed = await project(orgA, 'mixed', 'polling', false);
+    ids.webhook = await project(orgA, 'webhook', 'webhook');
+    ids.b = await project(orgB, 'b', 'polling');
+    for (const [org, id] of [
+      [orgA, ids.shared],
+      [orgA, ids.stale],
+      [orgA, ids.mixed],
+      [orgA, ids.webhook],
+      [orgB, ids.b],
+    ] as const) {
+      await cursor(org, id, 'board', since, 'board-etag', null);
+    }
+    await cursor(orgA, ids.stale, 'code', '2025-01-01T00:00:00.000Z', 'old-etag', 'token_revoked');
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('BR-10: a shared project on Polling gets a code cursor at the board since, without its etag, in every org', async () => {
+    expect(await codeCursor(orgA, ids.shared)).toEqual([backfilled]);
+    expect(await codeCursor(orgB, ids.b)).toEqual([backfilled]);
+  });
+
+  it('BR-10: a stale code cursor of a shared project restarts at the board since', async () => {
+    expect(await codeCursor(orgA, ids.stale)).toEqual([backfilled]);
+  });
+
+  it('BR-10: a project on two connections and a shared Webhook project get no code cursor', async () => {
+    expect(await codeCursor(orgA, ids.mixed)).toEqual([]);
+    expect(await codeCursor(orgA, ids.webhook)).toEqual([]);
+  });
+
+  it('BR-10: keeps every project on its modes, with no choice time', async () => {
+    const rows = await owner<{ name: string; trigger_mode: string; code_trigger_mode: string; chosen: boolean }>(
+      orgA,
+      `select name, trigger_mode, code_trigger_mode, (board_chosen_at is not null or code_chosen_at is not null) as chosen
+       from projects where id in ($1, $2) order by name`,
+      [ids.shared, ids.webhook],
+    );
+    expect(rows).toEqual([
+      { name: 'shared', trigger_mode: 'polling', code_trigger_mode: 'polling', chosen: false },
+      { name: 'webhook', trigger_mode: 'webhook', code_trigger_mode: 'webhook', chosen: false },
+    ]);
   });
 });

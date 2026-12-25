@@ -5,17 +5,17 @@ import {
   type ProjectDto,
   type ProviderDto,
   type TriggerSideDto,
+  type UpdateProjectRequest,
   type WebhookReadyDto,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import type { ProjectMenuProps, RepoBlockProps } from '@/components';
-import { triggerSideCopy, webhookReasonCopy, type SideNoun } from '@/mocks/connection';
+import { projectNoticeCopy, repositoryBoardCopy, triggerSideCopy } from '@/mocks/connection';
 import type { MissingConnection } from '@/components/ProjectNotices';
 import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/mocks/types';
-import type { SidePickerProps } from '@/components/SidePicker';
-import type { ConnectionPanelProps, SectionView, SideTriggerView } from '@/screens/DeskAgentPanels';
+import type { BlockAction, BlockProblem, SideBlockProps } from '@/components/SideBlock';
 import { relativeTime, timeLeft } from '../relativeTime';
-import { repoUrlOf } from '../runs/map';
+import { clockTime, repoUrlOf } from '../runs/map';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A webhook project that has heard nothing for this long is probably misconfigured. */
@@ -52,6 +52,14 @@ export type TriggerSide = 'board' | 'code';
  */
 export function webhookSideNeedsWarning(ready: WebhookReadyDto): boolean {
   return !ready.ready;
+}
+
+/** When a side's webhook last delivered: on a shared hook a delivery on either side shows that it works. */
+function heardAt(hook: ProjectConnectionDto['webhook'] | undefined): string | null {
+  const own = hook?.lastEventAt ?? null;
+  const shared = hook?.sharedLastEventAt ?? null;
+  if (own === null || shared === null) return own ?? shared;
+  return Date.parse(own) >= Date.parse(shared) ? own : shared;
 }
 
 export function toConnectionStatus(
@@ -100,7 +108,7 @@ export function toConnectionStatus(
     return { mode: 'webhook', tone: 'warn', text: `No webhook on ${providerName ?? 'the provider'}` };
   }
   // With no event yet, the project's age stands in for "time since the last event".
-  const since = dto.webhook?.lastEventAt ?? project.createdAt;
+  const since = heardAt(dto.webhook) ?? project.createdAt;
   if (now.getTime() - new Date(since).getTime() >= WEBHOOK_SILENT_MS) {
     return { mode: 'webhook', tone: 'warn', text: 'No webhooks for 2 days' };
   }
@@ -111,7 +119,7 @@ const TONE_RANK = { ok: 0, warn: 1, err: 2, off: 0 } as const;
 const SIDE_PREFIX = { board: 'Board: ', code: 'Repository: ' } as const;
 
 /**
- * The worse of the two sides' statuses, for the compact surfaces. In a mixed project (the connection has a code side)
+ * The worse of the two sides' statuses, for the compact surfaces. With a repository (the connection has a code side)
  * a status that is not ok names its side ("Board: ", "Repository: "); with one side nothing is added and `side` is null.
  */
 export function worseSideStatus(
@@ -249,218 +257,427 @@ export function repoSideStatus(health: ConnectionHealth, working: RepoBlockProps
   return working;
 }
 
-/** The Repository and board panel: both sides with their connection, health, and the board's last event line. */
-export function connectionPanelOf(
-  dto: ProjectSides,
-  providers: readonly ProviderDto[],
-  _lastEvent?: string,
-  triggers?: PanelTriggerInput,
-  removed: Partial<Pick<ProjectDto, 'boardConnectionMissing' | 'codeConnectionMissing'>> = {},
-): Pick<ConnectionPanelProps, 'repository' | 'board' | 'sameConnection'> {
-  // Placeholder until this reads the project's own connections: each side is `set` while the project row names a
-  // connection, and `not_set` otherwise. The pickers are inert and nobody is flagged as unmapped.
-  const sameConnection = triggers
-    ? triggers.project.codeConnectionId === triggers.project.boardConnectionId
-    : undefined;
-  const view = (side: TriggerSide) => (triggers ? sideTriggerOf(side, dto, providers, triggers) : undefined);
-  const codeTrigger = view('code');
-  const boardTrigger = view('board');
-  const picker = (side: TriggerSide): SidePickerProps => ({
-    side,
-    connections: [],
-    providers: [...providers],
-    value: { connectionId: null, path: null },
-    items: { state: 'idle', list: [] },
-    onConnectionChange: () => undefined,
-    onPathChange: () => undefined,
-  });
-  const section = (
-    side: TriggerSide,
-    provider: string | null,
-    account: string | null,
-    path: string | null,
-    health: ConnectionHealth,
-    gone: boolean | undefined,
-    trigger: SideTriggerView | undefined,
-  ): SectionView => {
-    const set = provider !== null && path !== null && path !== '' && gone !== true;
-    return {
-      state: set ? 'set' : 'not_set',
-      ...(set && {
-        summary: { provider: providerDisplayName(provider, providers), account: account ?? '', path, health },
-      }),
-      picker: picker(side),
-      saving: false,
-      mappingCount: 1,
-      ...(set && trigger && { trigger }),
-    };
-  };
+/** What the status of "Repository and board" is decided from. */
+export interface BoardFacts {
+  project: ProjectDto;
+  connection: ProjectConnectionDto;
+  providers: readonly ProviderDto[];
+  /** The project's connections; absent while not read (or for a reader without `connection:read`). */
+  connections?: readonly ProjectConnectionItemDto[] | undefined;
+  /** How many people each connection maps; a connection it does not list is not called unmatched. */
+  mappingCounts?: Readonly<Record<string, number>> | undefined;
+}
+
+const NOUN = { board: 'board', code: 'repository' } as const satisfies Record<TriggerSide, string>;
+const OTHER = { board: 'code', code: 'board' } as const satisfies Record<TriggerSide, TriggerSide>;
+
+/** One side of the project row. A side is chosen while it names a connection that still exists and a path. */
+export function sideOf(project: ProjectDto, side: TriggerSide) {
+  const code = side === 'code';
+  const connectionId = code ? project.codeConnectionId : project.boardConnectionId;
+  const path = code ? project.repoPath : project.boardPath;
+  const missing = code ? project.codeConnectionMissing : project.boardConnectionMissing;
   return {
-    ...(sameConnection !== undefined && { sameConnection }),
-    repository: section(
-      'code',
-      dto.codeProvider,
-      dto.codeAccountName,
-      dto.repoPath,
-      dto.codeHealth,
-      removed.codeConnectionMissing,
-      codeTrigger,
-    ),
-    board: section(
-      'board',
-      dto.boardProvider,
-      dto.boardAccountName,
-      dto.boardPath,
-      dto.boardHealth,
-      removed.boardConnectionMissing,
-      boardTrigger,
-    ),
+    chosen: connectionId !== null && path !== null && path !== '' && !missing,
+    connectionId,
+    path,
+    provider: code ? project.codeProvider : project.boardProvider,
+    account: code ? project.codeAccountName : project.boardAccountName,
+    health: code ? project.codeHealth : project.boardHealth,
+    mode: code ? project.codeTriggerMode : project.triggerMode,
+    intervalSeconds: code ? project.codePollIntervalSeconds : project.pollIntervalSeconds,
   };
+}
+
+/** What the server says about one side. A project with no repository has no code side: the board's covers it. */
+export function sideStateOf(connection: ProjectConnectionDto, side: TriggerSide): TriggerSideDto {
+  return side === 'code' && connection.code ? connection.code : connection;
+}
+
+/** Whether both sides are chosen on one connection. */
+function sharesConnection(project: ProjectDto): boolean {
+  const code = sideOf(project, 'code');
+  const board = sideOf(project, 'board');
+  return code.chosen && board.chosen && code.connectionId === board.connectionId;
+}
+
+const nameOfSide = (facts: BoardFacts, side: TriggerSide): string => {
+  const { provider } = sideOf(facts.project, side);
+  return provider === null ? 'the provider' : providerDisplayName(provider, facts.providers);
+};
+
+/** The problems of one side, in the order of the States table. */
+export type SideProblemKind =
+  'reconnect' | 'unavailable' | 'webhook_not_set_up' | 'nobody_matched' | 'paused' | 'check_failed';
+
+const PROBLEM_ORDER: readonly SideProblemKind[] = [
+  'reconnect',
+  'unavailable',
+  'webhook_not_set_up',
+  'nobody_matched',
+  'paused',
+  'check_failed',
+];
+
+export function sideProblemsOf(facts: BoardFacts, side: TriggerSide): SideProblemKind[] {
+  const own = sideOf(facts.project, side);
+  if (!own.chosen || own.connectionId === null) return [];
+  const state = sideStateOf(facts.connection, side);
+  const paused = state.mode === 'polling' ? state.polling?.pausedReason : undefined;
+  const found = new Set<SideProblemKind>();
+  // A problem of the connection itself shows once on a shared connection, on Repository (BR-13).
+  if (side === 'code' || !sharesConnection(facts.project)) {
+    if (own.health === 'needs_reconnect' || paused === 'token_revoked') found.add('reconnect');
+    if (own.health === 'unavailable') found.add('unavailable');
+    if (facts.mappingCounts?.[own.connectionId] === 0) found.add('nobody_matched');
+  }
+  if (own.health === 'working') {
+    if (state.mode === 'webhook' && !state.webhookReady.ready) found.add('webhook_not_set_up');
+    if (paused === 'rate_limited') found.add('paused');
+    else if (state.mode === 'polling' && paused !== 'token_revoked' && (paused || state.polling?.lastError))
+      found.add('check_failed');
+  }
+  return PROBLEM_ORDER.filter((kind) => found.has(kind));
+}
+
+export type BoardStatusKind =
+  SideProblemKind | 'not_set_up' | 'no_repository' | 'waiting_comment' | 'first_check' | 'working';
+
+export interface BoardStatus {
+  kind: BoardStatusKind;
+  tone: 'ok' | 'warn' | 'err';
+  text: string;
+}
+
+function problemStatus(facts: BoardFacts, kind: SideProblemKind, side: TriggerSide): BoardStatus {
+  const copy = repositoryBoardCopy.status;
+  const name = nameOfSide(facts, side);
+  const at = (tone: 'warn' | 'err', text: string) => ({ kind, tone, text });
+  switch (kind) {
+    case 'reconnect':
+      return at('err', side === 'code' ? copy.repositoryReconnect(name) : copy.boardReconnect(name));
+    case 'unavailable':
+      return at('err', side === 'code' ? copy.repositoryUnavailable(name) : copy.unavailable(name));
+    case 'webhook_not_set_up':
+      return at('warn', copy.webhookNotSetUp(NOUN[side]));
+    case 'nobody_matched':
+      return at('warn', copy.nobodyMatched(name));
+    case 'paused':
+    case 'check_failed':
+      return at('warn', copy.delayed(NOUN[side]));
+  }
 }
 
 /**
- * One section of Repository and board from the project row and the project's connections: `set` while the project
- * names a connection and a path, `connect_first` while no connection of the project offers this side, else `not_set`.
- * The summary names the connection the project points at (its health is the connection's own). `mappingCounts` holds
- * how many people each connection maps; a connection it does not list shows no "No people mapped yet" hint.
+ * The one decision of what "Repository and board" says: the first state that applies (BR-14). The page, the side menu
+ * mark and the Runs banner all use it.
  */
-export function sectionViewOf(
-  project: ProjectDto,
-  connections: readonly ProjectConnectionItemDto[],
-  side: TriggerSide,
-  providers: readonly ProviderDto[] = [],
-  mappingCounts: Readonly<Record<string, number>> = {},
-  trigger?: ProjectConnectionDto,
-): Omit<SectionView, 'picker' | 'saving'> {
-  const connectionId = side === 'code' ? project.codeConnectionId : project.boardConnectionId;
-  const path = side === 'code' ? project.repoPath : project.boardPath;
-  const mappingCount = connectionId === null ? 1 : (mappingCounts[connectionId] ?? 1);
-  if (connectionId !== null && path !== null && path !== '') {
-    const connection = connections.find((c) => c.id === connectionId);
-    // The project row carries what the API read from the connection; the list fills what the row leaves null.
-    const provider = (side === 'code' ? project.codeProvider : project.boardProvider) ?? connection?.provider ?? null;
-    const providerName = provider === null ? '' : providerDisplayName(provider, providers);
-    // One connection for both sides has one Trigger mode row, on the board: its webhook state shows once, there.
-    const sharedHook = side === 'code' && project.codeConnectionId === project.boardConnectionId;
-    const webhook = sharedHook ? undefined : sectionWebhookOf(side, trigger, providerName);
-    // The desk manages this provider's webhook and the side has one: Clear leaves it at the provider (BR-37).
-    const managedWebhook =
-      providers.find((p) => p.id === provider)?.webhookSetup?.managed !== undefined &&
-      trigger !== undefined &&
-      (side === 'code' && trigger.code ? trigger.code : trigger).webhookReady.ready;
-    return {
-      state: 'set',
-      ...(managedWebhook && { managedWebhook }),
-      summary: {
-        provider: providerName,
-        account:
-          (side === 'code' ? project.codeAccountName : project.boardAccountName) ?? connection?.accountName ?? '',
-        path,
-        health: side === 'code' ? project.codeHealth : project.boardHealth,
-      },
-      mappingCount,
-      ...(webhook !== undefined && { webhook }),
-    };
+export function boardStatusOf(facts: BoardFacts): BoardStatus {
+  const copy = repositoryBoardCopy.status;
+  const code = sideOf(facts.project, 'code');
+  const board = sideOf(facts.project, 'board');
+  if (
+    !code.chosen &&
+    !board.chosen &&
+    facts.connections?.some((c) => c.capabilities.code || c.capabilities.board) === false
+  )
+    return { kind: 'not_set_up', tone: 'warn', text: copy.notSetUp };
+  if (!code.chosen) return { kind: 'no_repository', tone: 'err', text: copy.noRepository };
+
+  const sides = ['code', 'board'] as const;
+  const problems = sides.flatMap((side) => sideProblemsOf(facts, side).map((kind) => ({ kind, side })));
+  // Stable: within one kind the repository comes first.
+  problems.sort((a, b) => PROBLEM_ORDER.indexOf(a.kind) - PROBLEM_ORDER.indexOf(b.kind));
+  const [first] = problems;
+  if (first) return problemStatus(facts, first.kind, first.side);
+
+  const chosen = sides.filter((side) => sideOf(facts.project, side).chosen);
+  const silent = chosen.find((side) => {
+    const state = sideStateOf(facts.connection, side);
+    return state.mode === 'webhook' && !heardAt(state.webhook);
+  });
+  if (silent) return { kind: 'waiting_comment', tone: 'ok', text: copy.waitingComment(NOUN[silent]) };
+  const unchecked = chosen.find((side) => {
+    const state = sideStateOf(facts.connection, side);
+    return state.mode === 'polling' && !state.polling?.lastCheckedAt;
+  });
+  if (unchecked) {
+    const interval = pollIntervalLabel(sideOf(facts.project, unchecked).intervalSeconds);
+    return { kind: 'first_check', tone: 'ok', text: copy.firstCheck(interval) };
   }
-  return { state: connections.some((c) => c.capabilities[side]) ? 'not_set' : 'connect_first', mappingCount: 1 };
+  return { kind: 'working', tone: 'ok', text: copy.working };
 }
 
-/** A saved Webhook side: still registering, or with no working hook (the provider's reason, worded). */
-function sectionWebhookOf(
-  side: TriggerSide,
-  connection: ProjectConnectionDto | undefined,
-  providerName: string,
-): SectionView['webhook'] {
-  if (connection === undefined) return undefined;
-  // A mixed project whose API answer lacks the code side reads it as the board's (as sideTriggerOf does).
-  const sideDto: TriggerSideDto = side === 'code' && connection.code ? connection.code : connection;
-  if (sideDto.mode !== 'webhook') return undefined;
-  const { ready, reason } = sideDto.webhookReady;
-  if (ready) return undefined;
-  const copy = webhookReasonCopy(reason ?? 'not_configured', SIDE_NOUN[side], providerName || 'the provider');
-  return { reason: copy.reason };
+/** The label of a side's trigger mode, following the side rule (BR-12). */
+export function commentsLabelOf(project: ProjectDto, side: TriggerSide, providers: readonly ProviderDto[]): string {
+  if (side === 'board') return 'ticket comments';
+  const noun = (
+    providers.find((p) => p.id === project.codeProvider)?.changeRequestLabel ?? 'Change request'
+  ).toLowerCase();
+  const boardIsRepository =
+    sideOf(project, 'board').chosen &&
+    project.boardProvider === project.codeProvider &&
+    project.boardPath === project.repoPath;
+  return boardIsRepository ? `${noun} comments` : `issue and ${noun} comments`;
 }
 
-/** What the route knows about one side while it saves: the pick shown, the save in flight, the problem to show. */
-export interface SideUiState {
-  pick?: { mode: TriggerMode; interval: PollInterval };
-  saving?: boolean;
-  error?: string;
-}
-
-export interface PanelTriggerInput {
-  project: Pick<
-    ProjectDto,
-    | 'codeConnectionId'
-    | 'boardConnectionId'
-    | 'triggerMode'
-    | 'pollIntervalSeconds'
-    | 'codeTriggerMode'
-    | 'codePollIntervalSeconds'
-  >;
-  connection: ProjectConnectionDto;
-  /** The session holds `project:update`; without it the modes are text. */
-  canEdit: boolean;
+export interface SideBlockInput {
   now: Date;
-  sides?: Partial<Record<TriggerSide, SideUiState>>;
+  /** `project:update`. */
+  canEdit: boolean;
+  /** `connection:create`. */
+  canConnect: boolean;
+  /** `run:create`. */
+  canCheck: boolean;
+  /** The project's Connections page. */
+  connectionsHref: string;
+  onEdit(): void;
+  onSetUpWebhook(connectionId: string): void;
+  onUsePolling(): void;
+  onCheckNow(): void;
+  checking?: boolean;
+  checkError?: string | undefined;
 }
 
-const SIDE_NOUN = { board: 'board', code: 'repository' } as const satisfies Record<TriggerSide, SideNoun>;
-
-/** The Trigger mode view of one side, worded for the panel (Repository and board tab). */
-function sideTriggerOf(
-  side: TriggerSide,
-  dto: ProjectSides,
-  providers: readonly ProviderDto[],
-  input: PanelTriggerInput,
-): SideTriggerView {
-  const { project, connection, now } = input;
-  // A shared connection has one setting, saved on the board: both sides read it and keep their own wording.
-  const source: TriggerSide = project.codeConnectionId === project.boardConnectionId ? 'board' : side;
-  // A mixed project whose API answer lacks the code side reads it as the board's.
-  const sideDto: TriggerSideDto = source === 'code' && connection.code ? connection.code : connection;
-  const intervalSeconds = source === 'code' ? project.codePollIntervalSeconds : project.pollIntervalSeconds;
-  const providerId = side === 'code' ? dto.codeProvider : dto.boardProvider;
-  const provider = providers.find((p) => p.id === providerId);
-  const providerName = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);
-  const noun = SIDE_NOUN[side];
-  const ui = input.sides?.[source];
-  const { webhookReady } = sideDto;
-  const copy = webhookReady.reason ? webhookReasonCopy(webhookReady.reason, noun, providerName) : undefined;
-  const mode = ui?.pick?.mode ?? sideDto.mode;
-  const tip = provider?.webhookTip ?? undefined;
-  const lastEventAt = sideDto.webhook?.lastEventAt;
-  const lastCheckedAt = sideDto.polling?.lastCheckedAt;
-  const nextPollAt = sideDto.polling?.nextPollAt;
-  return {
-    mode,
-    interval: ui?.pick?.interval ?? pollIntervalLabel(intervalSeconds),
-    modes: sideDto.modes,
-    webhookReady,
-    // Why Webhook is not offered at all (the plugin takes none, or the deployment cannot): the line under the control.
-    ...(copy && !sideDto.modes.includes('webhook') && { unavailable: { reason: copy.reason, fix: copy.fix } }),
-    ...(sideDto.mode === 'webhook' &&
-      webhookSideNeedsWarning(webhookReady) &&
-      copy && {
-        warning: {
-          title: triggerSideCopy.warningTitle(providerName),
-          body: triggerSideCopy.warningBody(noun, copy.reason, copy.fix, tip),
+function problemOf(facts: BoardFacts, side: TriggerSide, kind: SideProblemKind, input: SideBlockInput): BlockProblem {
+  const copy = repositoryBoardCopy;
+  const own = sideOf(facts.project, side);
+  const state = sideStateOf(facts.connection, side);
+  const name = nameOfSide(facts, side);
+  const connectionId = own.connectionId ?? '';
+  const nextPollAt = state.polling?.nextPollAt;
+  const warn = (text: string, actions: BlockAction[]): BlockProblem =>
+    // Nothing this reader can press: say who can fix it.
+    actions.length > 0
+      ? { tone: 'warn', text, actions }
+      : { tone: 'warn', text: `${text} ${projectNoticeCopy.askAdmin}` };
+  switch (kind) {
+    case 'reconnect':
+      return warn(
+        copy.noLongerAccepts(name),
+        input.canConnect
+          ? [
+              {
+                label: copy.reconnect,
+                primary: true,
+                href: `${input.connectionsHref}?reconnect=${encodeURIComponent(connectionId)}`,
+              },
+            ]
+          : [],
+      );
+    case 'unavailable':
+      return { tone: 'off', text: copy.notInstalled(name) };
+    case 'webhook_not_set_up': {
+      const deployment = state.webhookReady.reason === 'deployment_not_ready';
+      return warn(deployment ? triggerSideCopy.webhookTip.deployment_not_ready : copy.webhookNotSetUp(name), [
+        ...(input.canConnect && !deployment
+          ? [{ label: copy.setUpWebhook, primary: true, onClick: () => input.onSetUpWebhook(connectionId) }]
+          : []),
+        ...(input.canEdit ? [{ label: copy.usePolling('10 min'), onClick: input.onUsePolling }] : []),
+      ]);
+    }
+    case 'nobody_matched':
+      // Counted only for a reader who may open the mappings.
+      return warn(copy.status.nobodyMatched(name), [
+        {
+          label: copy.matchPeople,
+          primary: true,
+          href: `${input.connectionsHref}/${encodeURIComponent(connectionId)}/people`,
         },
-      }),
-    ...(lastEventAt && {
-      lastEvent: `${sideDto.webhook?.lastEventAction ?? 'event'}, ${relativeTime(lastEventAt, now)} (webhook)`,
-    }),
-    ...(lastCheckedAt && { lastChecked: `${relativeTime(lastCheckedAt, now)} (polling)` }),
-    ...(nextPollAt && !sideDto.polling?.pausedReason && { nextCheck: `in ${timeLeft(nextPollAt, now)}` }),
-    ...(tip && { tip }),
-    ...(provider?.docsUrl && { docsUrl: provider.docsUrl }),
-    readOnly: !input.canEdit,
-    ...(ui?.saving && { saving: true }),
-    ...(ui?.error && { error: ui.error }),
+      ]);
+    case 'paused':
+      return { tone: 'warn', text: copy.paused(name, nextPollAt ? clockTime(nextPollAt) : 'the next check') };
+    case 'check_failed':
+      return {
+        tone: 'warn',
+        text: copy.checkFailed(nextPollAt ? timeLeft(nextPollAt, input.now) : pollIntervalLabel(own.intervalSeconds)),
+      };
+  }
+}
+
+/** One block of "Repository and board": the choice, its trigger mode and its problems with their fixes (BR-11). */
+export function sideBlockOf(facts: BoardFacts, side: TriggerSide, input: SideBlockInput): SideBlockProps {
+  const copy = repositoryBoardCopy;
+  const own = sideOf(facts.project, side);
+  const base = { title: copy[side].title, description: copy[side].description };
+
+  if (!own.chosen) {
+    const connectFirst = facts.connections !== undefined && !facts.connections.some((c) => c.capabilities[side]);
+    const action: BlockAction | undefined = connectFirst
+      ? input.canConnect
+        ? { label: copy.openConnections, primary: true, href: input.connectionsHref }
+        : undefined
+      : input.canEdit
+        ? { label: copy[side].choose, ...(side === 'code' && { primary: true }), onClick: input.onEdit }
+        : undefined;
+    const text = connectFirst ? copy[side].connectFirst : side === 'code' ? copy.code.required : copy.board.optional;
+    const ask = action === undefined && (side === 'code' || connectFirst) ? ` ${projectNoticeCopy.askAdmin}` : '';
+    return { ...base, empty: { text: `${text}${ask}`, ...(action && { action }) } };
+  }
+
+  const state = sideStateOf(facts.connection, side);
+  const polling = state.mode === 'polling' ? state.polling : null;
+  const lastEventAt = state.webhook?.lastEventAt;
+  const activity =
+    state.mode === 'webhook'
+      ? lastEventAt
+        ? `Last comment ${relativeTime(lastEventAt, input.now)}`
+        : // A shared hook that already delivered needs no test comment.
+          state.webhookReady.ready && !heardAt(state.webhook)
+          ? copy.noCommentYet
+          : undefined
+      : polling?.lastCheckedAt
+        ? [
+            `Last checked ${relativeTime(polling.lastCheckedAt, input.now)}`,
+            polling.nextPollAt && !polling.pausedReason ? `next in ${timeLeft(polling.nextPollAt, input.now)}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : undefined;
+  const interval = pollIntervalLabel(own.intervalSeconds);
+  const problems = sideProblemsOf(facts, side).map((kind) => problemOf(facts, side, kind, input));
+  return {
+    ...base,
+    choice: {
+      name: (side === 'board' ? facts.project.boardName : null) || (own.path ?? ''),
+      provider: nameOfSide(facts, side),
+      account: own.account ?? facts.connections?.find((c) => c.id === own.connectionId)?.accountName ?? '',
+      health: own.health,
+    },
+    trigger: {
+      label: copy.triggerLabel(commentsLabelOf(facts.project, side, facts.providers)),
+      mode: state.mode === 'webhook' ? copy.webhook : copy.polling(interval),
+      ...(activity && { activity }),
+      ...(state.mode === 'polling' &&
+        input.canCheck &&
+        own.health === 'working' && {
+          checkNow: {
+            label: input.checking ? copy.checking : copy.checkNow,
+            ...(input.checking && { busy: true }),
+            ...(input.checkError !== undefined && { error: input.checkError }),
+            onClick: input.onCheckNow,
+          },
+        }),
+    },
+    ...(problems.length > 0 && { problems }),
+    ...(input.canEdit && { onEdit: input.onEdit }),
   };
 }
 
-const SAVE_FAILED = 'Something went wrong. Try again.';
+/** What a side's Edit pane holds. */
+export interface SidePick {
+  connectionId: string | null;
+  path: string | null;
+  mode: TriggerMode;
+}
+
+/** Whether a connection picked in the pane can take Webhook now. */
+export function webhookReadyForPick(connection: Pick<ProjectConnectionItemDto, 'webhook'>): WebhookReadyDto {
+  if (!connection.webhook.available) return { ready: false, reason: 'deployment_not_ready' };
+  return connection.webhook.configured ? { ready: true, reason: null } : { ready: false, reason: 'not_configured' };
+}
+
+/**
+ * Whether each repository on this connection has its own webhook: the provider makes it or issues its secret, or a
+ * person's own credential has it added by hand. Another repository's is then another hook.
+ */
+function hookPerRepository(facts: BoardFacts, providerId: string | null, connectionId: string | null): boolean {
+  const provider = facts.providers.find((p) => p.id === providerId);
+  const methodId = facts.connections?.find((c) => c.id === connectionId)?.method?.id;
+  const setup = provider?.webhookSetup;
+  return (
+    setup?.managed !== undefined ||
+    setup?.issuedSecret !== undefined ||
+    provider?.connect.find((m) => m.id === methodId)?.personCredential === true
+  );
+}
+
+/**
+ * The webhook that stays at the provider when a side leaves it: `managed` (Agent Desk made it, so it exists whatever the
+ * mode), `manual` (made by hand for a side on Webhook), `shared` (the other side still uses it), or none.
+ */
+export function webhookLeftBy(facts: BoardFacts, side: TriggerSide): 'managed' | 'manual' | 'shared' | undefined {
+  const own = sideOf(facts.project, side);
+  if (!own.chosen) return undefined;
+  const state = sideStateOf(facts.connection, side);
+  const setup = facts.providers.find((p) => p.id === own.provider)?.webhookSetup;
+  const managed = setup?.managed !== undefined;
+  const perRepository = hookPerRepository(facts, own.provider, own.connectionId);
+  if (!state.webhookReady.ready || (!managed && state.mode !== 'webhook')) return undefined;
+  const other = sideOf(facts.project, OTHER[side]);
+  if (
+    other.chosen &&
+    other.connectionId === own.connectionId &&
+    (!perRepository || other.path === own.path) &&
+    sideStateOf(facts.connection, OTHER[side]).mode === 'webhook'
+  )
+    return 'shared';
+  return managed ? 'managed' : 'manual';
+}
+
+/** The note shown before a Save that leaves a webhook behind at the provider (BR-17). */
+export function oldWebhookNoteOf(facts: BoardFacts, side: TriggerSide, next: SidePick): string | undefined {
+  const own = sideOf(facts.project, side);
+  const left = webhookLeftBy(facts, side);
+  if (left === undefined) return undefined;
+  // The same choice keeps its webhook in use, unless a hand-made one is given up for Polling.
+  const moved = next.connectionId !== own.connectionId || next.path !== own.path;
+  if (!moved && (next.mode === 'webhook' || next.mode === own.mode)) return undefined;
+  const name = nameOfSide(facts, side);
+  if (left === 'shared') return repositoryBoardCopy.keepWebhook(name, NOUN[OTHER[side]]);
+  return left === 'managed' ? repositoryBoardCopy.managedWebhook(name) : repositoryBoardCopy.oldWebhook(name);
+}
+
+/** Said in the pane when the picked connection also serves the other side. */
+export function sharedNoteOf(
+  facts: BoardFacts,
+  side: TriggerSide,
+  pick: Pick<SidePick, 'connectionId' | 'path'>,
+): string | undefined {
+  const other = sideOf(facts.project, OTHER[side]);
+  if (!other.chosen || other.connectionId !== pick.connectionId) return undefined;
+  const own = other.path !== pick.path && hookPerRepository(facts, other.provider, other.connectionId);
+  return repositoryBoardCopy[own ? 'sharedPerRepository' : 'shared'](NOUN[OTHER[side]], NOUN[side]);
+}
+
+/**
+ * Said next to Webhook when the provider issues each webhook's secret and both sides use one connection for different
+ * repositories: a connection holds one secret, so only one of them can use Webhook.
+ */
+export function webhookNoteOf(
+  project: ProjectDto,
+  providers: readonly ProviderDto[],
+  side: TriggerSide,
+  pick: Pick<SidePick, 'connectionId' | 'path'>,
+): string | undefined {
+  const other = sideOf(project, OTHER[side]);
+  if (!other.chosen || other.connectionId !== pick.connectionId || other.path === pick.path) return undefined;
+  const provider = providers.find((p) => p.id === other.provider);
+  return provider?.webhookSetup?.issuedSecret ? repositoryBoardCopy.oneSecret(provider.displayName) : undefined;
+}
+
+/** The one PATCH of a pane's Save: what changed of the choice and the trigger mode, together (BR-15). */
+export function sidePatchOf(
+  side: TriggerSide,
+  saved: SidePick & { intervalSeconds: 300 | 600 | 900 | 1800 },
+  next: SidePick & { intervalSeconds: 300 | 600 | 900 | 1800 },
+): UpdateProjectRequest {
+  const moved = next.connectionId !== saved.connectionId || next.path !== saved.path;
+  const changed =
+    next.mode !== saved.mode || (next.mode === 'polling' && next.intervalSeconds !== saved.intervalSeconds);
+  const target =
+    moved && next.connectionId !== null && next.path !== null
+      ? { connectionId: next.connectionId, path: next.path }
+      : undefined;
+  const code = side === 'code';
+  return {
+    ...(target && (code ? { repository: target } : { board: target })),
+    ...((moved || changed) && (code ? { codeTriggerMode: next.mode } : { triggerMode: next.mode })),
+    ...((moved || changed) &&
+      next.mode === 'polling' &&
+      (code ? { codePollIntervalSeconds: next.intervalSeconds } : { pollIntervalSeconds: next.intervalSeconds })),
+  };
+}
 
 /** The webhook reason a refused save carries at `pointer`: the API sends it as `reason` (older answers put it in `detail`). */
 export function refusedReasonOf(e: ApiError, pointer: string): unknown {
@@ -473,10 +690,10 @@ export function refusedReasonOf(e: ApiError, pointer: string): unknown {
  * What a failed save of one side shows: a 400 whose problem pointer names this side and whose reason is a
  * webhook reason becomes the reason block ("Could not set up the webhook: …"); anything else shows the problem title.
  */
-export function triggerSaveFailureOf(e: unknown, side: TriggerSide): Pick<SideUiState, 'error'> {
+export function triggerSaveFailureOf(e: unknown, side: TriggerSide): { error: string } {
   // A network or server failure reads as the generic text (TC-27.8); a 4xx keeps its problem title.
   if (!(e instanceof ApiError) || e.type === 'network' || e.status === 0 || e.status >= 500)
-    return { error: SAVE_FAILED };
+    return { error: repositoryBoardCopy.saveFailed };
   const pointer = side === 'board' ? '/triggerMode' : '/codeTriggerMode';
   // Webhook on a connection that is not ready (BR-12): the error line says what to do.
   if (refusedReasonOf(e, pointer) === 'webhook_not_configured') {

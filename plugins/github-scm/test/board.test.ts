@@ -148,6 +148,26 @@ describe('board polling', () => {
     expect(poll?.headers.authorization).toBe(INSTALL_AUTH);
   });
 
+  it("names the ticket kind from the comment's link", async () => {
+    const comment = (id: number, path: string): unknown => ({
+      id,
+      issue_url: `${API}/repos/acme/widgets/issues/${id}`,
+      html_url: `https://github.com/acme/widgets/${path}/${id}#issuecomment-${id}`,
+      user: { login: 'bob', id: 12 },
+      created_at: '2026-11-12T10:05:00Z',
+      updated_at: '2026-11-12T10:05:00Z',
+      author_association: 'MEMBER',
+      body: '/fix',
+    });
+    const t = spied([
+      mint,
+      { method: 'GET', url: commentsUrl, status: 200, body: [comment(5, 'pull'), comment(6, 'issues')] },
+    ]);
+    const result = await boardOf(t.fetch).pollEvents(appConn, { boardPath: 'acme/widgets', cursor });
+    if (result.kind !== 'events') throw new Error('expected events');
+    expect(result.events.map((e) => e.ticketKind)).toEqual(['pr', 'issue']);
+  });
+
   it('keeps the etag while nothing moved the cursor', async () => {
     const t = spied([mint, { method: 'GET', url: commentsUrl, status: 200, body: [], headers: { etag: '"abc"' } }]);
     const result = await boardOf(t.fetch).pollEvents(appConn, { boardPath: 'acme/widgets', cursor });

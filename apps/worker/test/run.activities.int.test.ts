@@ -3493,6 +3493,15 @@ describe('run activities on the plugin host', () => {
     expect(seen.boardComments).toEqual([]);
   });
 
+  it('a run from a repository issue posts on that issue through the code connection (BR-6)', async () => {
+    const runId = await seedSplitRun('code', '12');
+    await asOwner((c) => c.query(`update runs set ticket_kind = 'issue' where id = $1`, [runId]));
+    const ctx = await ctxFor(runId);
+    await createRunActivities(deps()).postComment(ctx, 'finish', { status: 'succeeded' });
+    expect(seen.boardComments).toEqual([{ connectionId: codeConnection, boardPath: 'dev/demo', ref: '12' }]);
+    expect(seen.changeRequestComments).toEqual([]);
+  });
+
   it('a pushed branch fills change_request_url with the https URL', async () => {
     const runId = await seedSplitRun('board', 'FB-2');
     const ctx = await ctxFor(runId);

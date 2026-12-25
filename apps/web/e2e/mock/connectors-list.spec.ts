@@ -969,10 +969,8 @@ test.describe('BR-19: in-app links', () => {
   });
 
   /*
-   * The run page's own health buttons (Connection details, Switch to polling) stay on the Repository and board tab by
-   * decision (R5), so this case follows the Open Connections action of a connection notice. The mock gives the project
-   * notice its state from the project's own health fields, which no seeder sets to needs-reconnect; the missing-board
-   * notice is the one the mock can show, and it carries the same Open Connections action. Only the landing is asserted.
+   * A health warning on the Runs page points at Repository and board, so this case follows the Open Connections action of
+   * a connection notice. The removed-board notice is one the mock can show. Only the landing is asserted.
    */
   test('TC-19.6: the Open Connections action of a connection notice lands on Connections', async ({ page }) => {
     await seedProjectConnectionMissing(page, 'board');

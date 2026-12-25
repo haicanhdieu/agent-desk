@@ -201,7 +201,15 @@ export interface CodePart {
     ctx: ConnectionContext,
     i: { repoPath: string; ref: string; text: string },
   ): Promise<{ commentId: string }>;
-  pollChangeRequestEvents(ctx: ConnectionContext, i: { repoPath: string; cursor: PollCursor }): Promise<PollResult>;
+  /**
+   * New comments on the repository's change requests since the cursor. With `issues`, comments on the repository's
+   * issues too (the host asks when the board is somewhere else or not set). Each event names its `ticketKind`. A plugin
+   * that keeps two positions puts the second one in the cursor's `etag`.
+   */
+  pollChangeRequestEvents(
+    ctx: ConnectionContext,
+    i: { repoPath: string; cursor: PollCursor; issues?: boolean },
+  ): Promise<PollResult>;
   runnerTools: RunnerTool[];
 }
 

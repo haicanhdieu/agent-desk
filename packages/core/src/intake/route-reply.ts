@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { runs, type Tx } from '@agentdesk/db';
 import { can, type RunReply } from '@agentdesk/contracts';
 import type { IntakeTicketEvent } from './process-ticket-event';
@@ -28,7 +28,15 @@ const ignore = (outcome: string, detail: string): ReplyRouting => ({ outcome, de
  */
 export async function routeReply(
   tx: Tx,
-  input: { event: IntakeTicketEvent; projectId: string; connectionId: string; botLogin: string; now: Date },
+  input: {
+    event: IntakeTicketEvent;
+    projectId: string;
+    connectionId: string;
+    botLogin: string;
+    now: Date;
+    /** The runs of the reply's side (`runsOfSide`). */
+    onSide: SQL | undefined;
+  },
 ): Promise<ReplyRouting> {
   const { event, projectId, connectionId, botLogin } = input;
   const parsed = parseReply(event.body);
@@ -55,7 +63,7 @@ export async function routeReply(
         eq(runs.projectId, projectId),
         eq(runs.ticketRef, event.ticketRef),
         // A ref is only unique within a side: a board ticket and a change request can share one.
-        eq(runs.ticketSide, event.side),
+        input.onSide,
         or(
           and(eq(runs.status, 'idle'), or(isNull(runs.idleSince), lt(runs.idleSince, commentAt))),
           and(

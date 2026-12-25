@@ -439,7 +439,12 @@ export function seedUninstalledProvider(): void {
   if (!have) mockDb.state.connections.push({ ...connectionShowcase.trelloUnavailable, orgId });
   // The invoicer-api project keeps its runs and has its board on that connection.
   const project = mockDb.state.projects.find((p) => p.id === ids.project.invoicerApi);
-  if (project) Object.assign(project, { boardProvider: TRELLO, boardHealth: 'unavailable' });
+  if (project)
+    Object.assign(project, {
+      boardProvider: TRELLO,
+      boardConnectionId: connectionShowcase.trelloUnavailable.id,
+      boardHealth: 'unavailable',
+    });
 }
 
 /** sessionStorage key the mocked e2e specs seed before the first load (e2e/mock/mock.ts `setUninstalledProvider`). */
@@ -507,6 +512,7 @@ export const StoredProjectConnectionsScenario = z.enum([
   'managed-board-needs-reconnect',
   'gitlab-bot',
   'gitlab-webhook-saved',
+  'gitlab-two-repos-webhook',
   'jira-webhook',
   'jira-webhook-saved',
 ]) satisfies z.ZodType<ProjectConnectionsScenario>;
@@ -856,6 +862,7 @@ export type ProjectConnectionsScenario =
   | 'managed-board-needs-reconnect'
   | 'gitlab-bot'
   | 'gitlab-webhook-saved'
+  | 'gitlab-two-repos-webhook'
   | 'jira-webhook'
   | 'jira-webhook-saved';
 
@@ -986,6 +993,12 @@ const projectScenarios: Record<
     code: [gitlabBotWebhookSaved, 'harbor-labs/invoicer-api'],
     board: [gitlabBotWebhookSaved, 'harbor-labs/invoicer-api'],
   },
+  // Two GitLab projects on one connection, both on Webhook: GitLab keeps one webhook per project.
+  'gitlab-two-repos-webhook': {
+    connections: [gitlabBotWebhookSaved],
+    code: [gitlabBotWebhookSaved, 'harbor-labs/invoicer-api'],
+    board: [gitlabBotWebhookSaved, 'harbor-labs/roadmap'],
+  },
   'jira-webhook': { connections: [jiraWebhookNew], board: [jiraWebhookNew, 'ACME'] },
   'jira-webhook-saved': { connections: [jiraWebhookSaved], board: [jiraWebhookSaved, 'ACME'] },
 };
@@ -1019,6 +1032,10 @@ export function applyProjectConnectionsScenario(
   if (name === 'webhook-ready' || name === 'webhook-not-ready') {
     Object.assign(project, { triggerMode: 'webhook', codeTriggerMode: 'webhook' });
     webhookMock.notConfigured = name === 'webhook-not-ready';
+  }
+  if (name === 'gitlab-two-repos-webhook') {
+    Object.assign(project, { triggerMode: 'webhook', codeTriggerMode: 'webhook' });
+    webhookMock.notConfigured = false;
   }
   if (name === 'gitlab-bot' || name === 'gitlab-webhook-saved') {
     // Both sides start on Polling; the webhook is set up by hand, so it is not ready until a signing token is saved.

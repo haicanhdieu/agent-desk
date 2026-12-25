@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { connections, deskFrame, pausedRules, rules, scheduledRules, skills } from '@/mocks';
+import { deskFrame, pausedRules, rules, scheduledRules, skills } from '@/mocks';
 import { useState, type ReactElement } from 'react';
 import { DeskSkills } from './DeskSkills';
 import { ProjectShellFrame } from './projectShellFrame';
@@ -11,13 +11,9 @@ import { vi } from 'vitest';
 import { toModelList, type PaginationProps } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { projectResourceFixtures } from '@/mocks/dto/resources';
-import { projectConnectionItems } from '@/mocks/dto/connections';
-import { providerFixtures } from '@/mocks/dto/providers';
-import type { SidePickerProps } from '@/components/SidePicker';
-import type { SectionView } from './DeskAgentPanels';
+import { boardPane, manyBoards, boardPicker, page, repositoryPane } from '@/mocks/repositoryBoard';
 
 const skillNames = skills.map((s) => s.name);
-const github = [{ term: 'Repository', value: 'harbor-labs/invoicer-api' }];
 
 describe('DeskSkills', () => {
   it('has exactly one main and the editor for the active skill', () => {
@@ -575,9 +571,19 @@ const limitsValues = {
   maxRunsPerTicket: 10,
   autoResumeMax: 5,
 };
-const base = { frame: deskFrame, limits: limitsValues, github };
+const base = { frame: deskFrame, limits: limitsValues, repositoryBoard: page() };
 
 describe('DeskAgent', () => {
+  it("a switch of sides empties the Edit pane's search", async () => {
+    const items = { state: 'ready', list: manyBoards } as const;
+    const board = boardPane({ picker: boardPicker({ items }) });
+    const code = repositoryPane({ picker: { ...repositoryPane().picker, items } });
+    const { rerender } = render(<DeskAgent {...base} repositoryBoard={page({ pane: board })} />);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search boards' }), 'Docs');
+    rerender(<DeskAgent {...base} repositoryBoard={page({ pane: code })} />);
+    expect(screen.getByRole('searchbox', { name: 'Search repositories' })).toHaveValue('');
+  });
+
   const panels = ['Repository and board', 'Limits', 'Danger zone'];
   const panelOf = () => screen.getByRole('heading', { level: 1 }).closest('header')!.nextElementSibling as HTMLElement;
 
@@ -594,11 +600,11 @@ describe('DeskAgent', () => {
   it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
     render(<DeskAgent {...base} tab="github" />);
     const header = screen.getByRole('heading', { level: 1, name: 'Repository and board' }).closest('header')!;
-    expect(header).toContainElement(screen.getByText('Where commands come from and where agents write.'));
+    expect(header).toContainElement(screen.getByText('A command in a comment on either one can start a run.'));
     expect(screen.queryByRole('heading', { level: 2, name: 'Repository and board' })).toBeNull();
-    // The connection details still follow it, inside the destination's scroll area.
-    const area = screen.getByRole('region', { name: 'Repository connection' });
-    expect(area).toContainElement(screen.getByText('Repository'));
+    // The two blocks still follow it, inside the destination's scroll area.
+    const area = screen.getByRole('region', { name: 'Repository and board' });
+    expect(area).toContainElement(screen.getByRole('heading', { name: 'Repository' }));
   });
 
   it('#365: Limits keeps its description in the page header, without the Project-wide badge or a section heading', () => {
@@ -644,16 +650,13 @@ describe('DeskAgent', () => {
   });
 
   /** Each destination's one scrolling region; the page header names the destination (#365 dropped the section headings). */
-  // The older GitHub panel (no `connectionPanel`) still names its own region "Repository connection".
-  const regionOf = (name: string) => (name === 'Repository and board' ? 'Repository connection' : name);
-
   it.each(panels)('shows only the %s panel when that destination is selected', (name) => {
     const tab = { 'Repository and board': 'github', Limits: 'limits', 'Danger zone': 'danger' }[name];
     render(<DeskAgent {...base} tab={tab as 'github' | 'limits' | 'danger'} onDeleteProject={vi.fn()} />);
     expect(screen.getByRole('heading', { level: 1, name })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: regionOf(name) })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name })).toBeInTheDocument();
     for (const other of panels) {
-      if (other !== name) expect(screen.queryByRole('region', { name: regionOf(other) })).toBeNull();
+      if (other !== name) expect(screen.queryByRole('region', { name: other })).toBeNull();
     }
   });
 
@@ -673,274 +676,6 @@ describe('DeskAgent', () => {
     rerender(<DeskAgent {...base} tab="github" />);
     rerender(<DeskAgent {...base} tab="limits" />);
     expect(screen.getByLabelText('End idle runs after')).toHaveValue(String(base.limits.idleEndMinutes));
-  });
-
-  describe('Repository and board tab', () => {
-    const open = (extra: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
-      render(<DeskAgent {...base} tab="github" {...extra} />);
-
-    it('is a named focusable region', () => {
-      open();
-      expect(screen.getByRole('region', { name: 'Repository connection' })).toHaveAttribute('tabindex', '0');
-    });
-
-    it('adds a Trigger mode row after Repository, webhook by default', () => {
-      const { container } = open({ github: [...github, { term: 'Last event', value: 'x' }] });
-      const terms = [...container.querySelectorAll('dt')].map((d) => d.textContent);
-      expect(terms.slice(0, 3)).toEqual(['Repository', 'Trigger mode', 'Last event']);
-      expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true');
-      expect(screen.queryByRole('radiogroup', { name: 'Check every' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Send test ping' })).toBeNull();
-      expect(screen.queryByRole('link', { name: /Manage installation/ })).toBeNull();
-    });
-
-    it('switching to polling shows the interval and reports the change', async () => {
-      const onTriggerChange = vi.fn();
-      open({ onTriggerChange });
-      await userEvent.click(screen.getByRole('radio', { name: 'Polling' }));
-      expect(onTriggerChange).toHaveBeenLastCalledWith({ mode: 'polling', interval: '5 min' });
-      const interval = screen.getByRole('radiogroup', { name: 'Check every' });
-      await userEvent.click(within(interval).getByRole('radio', { name: '30 min' }));
-      expect(onTriggerChange).toHaveBeenLastCalledWith({ mode: 'polling', interval: '30 min' });
-      expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument();
-    });
-
-    it('Check now reports the click; while checking it is disabled; a failure shows under it', async () => {
-      const onCheckNow = vi.fn();
-      const props = { connection: connections.pollingRevoked, onCheckNow };
-      const { rerender } = open(props);
-      await userEvent.click(screen.getByRole('button', { name: 'Check now' }));
-      expect(onCheckNow).toHaveBeenCalledTimes(1);
-      rerender(<DeskAgent {...base} tab="github" {...props} checkingNow />);
-      expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
-      rerender(
-        <DeskAgent {...base} tab="github" {...props} checkNowError="Polling is paused: the token was revoked." />,
-      );
-      expect(screen.getByRole('alert')).toHaveTextContent('Polling is paused: the token was revoked.');
-      expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled();
-    });
-
-    it('a polling project starts in polling mode', () => {
-      open({ connection: connections.pollingRevoked });
-      expect(screen.getByRole('radio', { name: 'Polling' })).toHaveAttribute('aria-checked', 'true');
-    });
-
-    it('a controlled trigger shows the given mode with its error', () => {
-      open({ trigger: { mode: 'polling', interval: '15 min' }, triggerError: 'Internal server error' });
-      expect(screen.getByRole('radio', { name: 'Polling' })).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByRole('radio', { name: '15 min' })).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByText('Internal server error')).toBeInTheDocument();
-    });
-
-    it('loading shows a busy status and no rows; an error shows Retry', async () => {
-      const onRetry = vi.fn();
-      const { rerender } = open({ githubState: 'loading' });
-      expect(screen.getByRole('status', { name: 'Loading the connection' })).toHaveAttribute('aria-busy', 'true');
-      expect(screen.queryByRole('radio', { name: 'Webhook' })).toBeNull();
-      rerender(
-        <DeskAgent
-          {...base}
-          tab="github"
-          githubState="error"
-          githubError={{ requestId: 'req_1' }}
-          onRetryGithub={onRetry}
-        />,
-      );
-      expect(screen.getByRole('alert')).toHaveTextContent('Could not load the connection. Try again.');
-      expect(screen.getByRole('alert')).toHaveTextContent('req_1');
-      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-      expect(onRetry).toHaveBeenCalledOnce();
-    });
-  });
-
-  describe('Repository and board sections', () => {
-    const { githubBoth, jiraBoardOnly } = projectConnectionItems;
-    const pickerOf = (side: 'code' | 'board', over: Partial<SidePickerProps> = {}): SidePickerProps => ({
-      side,
-      connections: [githubBoth, jiraBoardOnly],
-      providers: providerFixtures,
-      value: { connectionId: null, path: null },
-      items: { state: 'idle', list: [] },
-      onConnectionChange: vi.fn(),
-      onPathChange: vi.fn(),
-      ...over,
-    });
-    const notSet = (side: 'code' | 'board', over: Partial<SectionView> = {}): SectionView => ({
-      state: 'not_set',
-      picker: pickerOf(side),
-      saving: false,
-      mappingCount: 0,
-      ...over,
-    });
-    const set = (side: 'code' | 'board', provider: string, account: string, path: string): SectionView => ({
-      state: 'set',
-      summary: { provider, account, path, health: 'working' },
-      picker: pickerOf(side, { value: { connectionId: githubBoth.id, path } }),
-      saving: false,
-      mappingCount: 3,
-    });
-    const panel = (over: Partial<NonNullable<React.ComponentProps<typeof DeskAgent>['connectionPanel']>> = {}) => ({
-      repository: notSet('code'),
-      board: notSet('board'),
-      sameConnection: false,
-      connectionsHref: '/o/harbor-labs/p/invoicer-api/desk/connections',
-      onSave: vi.fn(),
-      onClear: vi.fn(),
-      onSwitchToPolling: vi.fn(),
-      onRegisterAgain: vi.fn(),
-      ...over,
-    });
-    const open = (connectionPanel = panel()) =>
-      render(<DeskAgent {...base} tab="github" connectionPanel={connectionPanel} />);
-    const section = (name: string) => screen.getByRole('heading', { level: 2, name }).closest('section')!;
-
-    it.each([
-      ['repository only', 'set', 'not_set'],
-      ['board only', 'not_set', 'set'],
-      ['the same plugin for both', 'set', 'set'],
-      ['a different plugin for each', 'set', 'set'],
-      ['neither', 'not_set', 'not_set'],
-    ] as const)('BR-6: %s shows each section in its own state', (_name, repository, board) => {
-      const view = (side: 'code' | 'board', state: 'set' | 'not_set') =>
-        state === 'set'
-          ? set(
-              side,
-              side === 'code' ? 'GitHub' : _name === 'a different plugin for each' ? 'Jira' : 'GitHub',
-              'harbor-labs',
-              'x/y',
-            )
-          : notSet(side);
-      open(panel({ repository: view('code', repository), board: view('board', board) }));
-      const repo = within(section('Repository'));
-      const brd = within(section('Board'));
-      if (repository === 'set') expect(repo.getByRole('button', { name: 'Change' })).toBeInTheDocument();
-      else expect(repo.getByText('No repository set. Runs cannot start.')).toBeInTheDocument();
-      if (board === 'set') expect(brd.getByRole('button', { name: 'Change' })).toBeInTheDocument();
-      else expect(brd.getByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
-    });
-
-    it('BR-50: connect first says so with Open Connections and no picker', () => {
-      open(panel({ repository: { ...notSet('code'), state: 'connect_first' } }));
-      const repo = within(section('Repository'));
-      expect(repo.getByText('Connect a repository plugin first.')).toBeInTheDocument();
-      expect(repo.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
-        'href',
-        '/o/harbor-labs/p/invoicer-api/desk/connections',
-      );
-      expect(repo.queryByLabelText('Connected plugin')).toBeNull();
-      expect(repo.queryByRole('button', { name: 'Save repository' })).toBeNull();
-    });
-
-    it('BR-48: Clear asks first, then reports the clear', async () => {
-      const onClear = vi.fn();
-      open(panel({ repository: set('code', 'GitHub', 'harbor-labs', 'harbor-labs/invoicer-api'), onClear }));
-      await userEvent.click(within(section('Repository')).getByRole('button', { name: 'Clear' }));
-      const dialog = screen.getByRole('dialog', { name: 'Clear the repository?' });
-      expect(onClear).not.toHaveBeenCalled();
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
-      expect(onClear).toHaveBeenCalledWith('code');
-    });
-
-    it('BR-20: a refused save keeps the picker open with the choice and says why', () => {
-      const chosen = pickerOf('code', {
-        value: { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' },
-        items: { state: 'ready', list: [{ path: 'harbor-labs/invoicer-api', label: 'harbor-labs/invoicer-api' }] },
-      });
-      open(
-        panel({
-          repository: {
-            ...set('code', 'GitHub', 'harbor-labs', 'harbor-labs/old'),
-            picker: chosen,
-            refusal: { runsInProgress: 2, runsHref: '/o/harbor-labs/p/invoicer-api/runs' },
-          },
-        }),
-      );
-      // The refusal opens the picker again with the choice kept; Save is on.
-      const repo = within(section('Repository'));
-      expect(repo.getByRole('alert')).toHaveTextContent(
-        '2 runs are still in progress. Wait for them to finish or stop them, then try again.',
-      );
-      expect(repo.getByRole('link', { name: 'View runs in progress' })).toBeInTheDocument();
-      expect(repo.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeChecked();
-      expect(repo.getByRole('button', { name: 'Save repository' })).toBeEnabled();
-    });
-
-    it('BR-53: Save stays off until a repository is picked', () => {
-      open(panel());
-      expect(within(section('Repository')).getByRole('button', { name: 'Save repository' })).toBeDisabled();
-    });
-
-    it('BR-41: a webhook that is not working says so and offers Switch to polling', async () => {
-      const onSwitchToPolling = vi.fn();
-      open(
-        panel({
-          board: { ...set('board', 'Jira', 'harbor-labs', 'ACME'), webhook: { reason: 'GitHub refused the hook' } },
-          onSwitchToPolling,
-        }),
-      );
-      const brd = within(section('Board'));
-      expect(brd.getByText('Jira: hook is not working')).toBeInTheDocument();
-      expect(brd.getByText(/Comments on this board do not start runs\./)).toBeInTheDocument();
-      expect(brd.getByText(/GitHub refused the hook/)).toBeInTheDocument();
-      expect(brd.queryByRole('button', { name: 'Register again' })).toBeNull();
-      await userEvent.click(brd.getByRole('button', { name: 'Switch to polling' }));
-      expect(onSwitchToPolling).toHaveBeenCalledWith('board');
-    });
-
-    it('BR-41: a read-only view of a hook that is not working shows the warning and no action buttons', () => {
-      open(
-        panel({
-          board: {
-            ...set('board', 'Jira', 'harbor-labs', 'ACME'),
-            webhook: { reason: 'GitHub refused the hook' },
-            trigger: {
-              mode: 'webhook',
-              interval: '5 min',
-              modes: ['webhook', 'polling'],
-              webhookReady: { ready: false, reason: 'deployment_not_ready' },
-              readOnly: true,
-            },
-          },
-        }),
-      );
-      const brd = within(section('Board'));
-      expect(brd.getByText('Jira: hook is not working')).toBeInTheDocument();
-      expect(brd.getByText(/GitHub refused the hook/)).toBeInTheDocument();
-      expect(brd.queryByRole('button', { name: 'Register again' })).toBeNull();
-      expect(brd.queryByRole('button', { name: 'Switch to polling' })).toBeNull();
-    });
-
-    it('BR-36: a section with nobody mapped says "No people mapped yet"', () => {
-      open(
-        panel({
-          repository: { ...set('code', 'GitHub', 'harbor-labs', 'harbor-labs/invoicer-api'), mappingCount: 0 },
-          board: set('board', 'Jira', 'harbor-labs', 'ACME'),
-        }),
-      );
-      expect(within(section('Repository')).getByText('No people mapped yet')).toBeInTheDocument();
-      expect(within(section('Board')).queryByText('No people mapped yet')).toBeNull();
-    });
-
-    it('Change opens the picker on a set section; Cancel closes it again', async () => {
-      open(panel({ repository: set('code', 'GitHub', 'harbor-labs', 'harbor-labs/invoicer-api') }));
-      const repo = within(section('Repository'));
-      expect(repo.queryByLabelText('Connected plugin')).toBeNull();
-      await userEvent.click(repo.getByRole('button', { name: 'Change' }));
-      expect(repo.getByLabelText('Connected plugin')).toBeInTheDocument();
-      await userEvent.click(repo.getByRole('button', { name: 'Cancel' }));
-      expect(repo.queryByLabelText('Connected plugin')).toBeNull();
-    });
-
-    it('Save reports the picked repository', async () => {
-      const onSave = vi.fn();
-      const picker = pickerOf('code', {
-        value: { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' },
-        items: { state: 'ready', list: [{ path: 'harbor-labs/invoicer-api', label: 'harbor-labs/invoicer-api' }] },
-      });
-      open(panel({ repository: notSet('code', { picker }), onSave }));
-      await userEvent.click(within(section('Repository')).getByRole('button', { name: 'Save repository' }));
-      expect(onSave).toHaveBeenCalledWith('code', { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' });
-    });
   });
 
   describe('Limits tab', () => {
@@ -1257,8 +992,6 @@ describe('DeskAgent and DeskRules in the shell', () => {
     );
   const menu = 'Project menu';
   const column = () => screen.getByRole('heading', { level: 1 }).closest('header')!.parentElement!;
-  const actionRow = () =>
-    screen.getByRole('region', { name: 'Repository connection' }).querySelector('[class*="deskActions"]');
   const titles = { github: 'Repository and board', limits: 'Limits', danger: 'Danger zone' };
 
   it.each(['github', 'limits', 'danger'] as const)(
@@ -1271,7 +1004,7 @@ describe('DeskAgent and DeskRules in the shell', () => {
       expect(screen.queryByRole('tablist')).toBeNull();
       const panel = header.nextElementSibling as HTMLElement;
       const scroll = within(panel).getAllByRole('region', {
-        name: /^(Repository connection|Limits|Danger zone)$/,
+        name: /^(Repository and board|Limits|Danger zone)$/,
       })[0]!;
       expect(scroll.contains(header)).toBe(false);
       expect(scroll.firstElementChild).toContainElement(screen.getByText(warning.title));
@@ -1285,26 +1018,6 @@ describe('DeskAgent and DeskRules in the shell', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     expect(screen.getAllByRole('heading', { name: 'Repository and board' })).toHaveLength(1);
-  });
-
-  it('BR-44: the GitHub tab has no Send test ping, Manage installation or empty action row', () => {
-    agentInShell({ tab: 'github' });
-    expect(screen.getByText('Trigger mode')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Send test ping' })).toBeNull();
-    expect(screen.queryByRole('link', { name: /Manage installation/ })).toBeNull();
-    expect(actionRow()).toBeNull();
-  });
-
-  it('BR-44: polling keeps Check now', () => {
-    agentInShell({ tab: 'github', connection: connections.pollingRevoked });
-    expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument();
-  });
-
-  it('BR-44: webhooks have no button and no action row outside the shell either', () => {
-    render(<DeskAgent {...base} tab="github" />);
-    expect(screen.queryByRole('button', { name: 'Send test ping' })).toBeNull();
-    expect(screen.queryByRole('link', { name: /Manage installation/ })).toBeNull();
-    expect(actionRow()).toBeNull();
   });
 
   it('Spawners: one h1 with the help line and New spawner in the header, the warning first in the scroll area', () => {

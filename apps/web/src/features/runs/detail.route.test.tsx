@@ -1065,6 +1065,22 @@ describe('run detail, runs of the same ticket', () => {
     return { queries, stop: () => server.events.removeListener('request:start', listener) };
   }
 
+  it("BR-4: a repository issue's run with the same ref is no step of a board ticket's chain", async () => {
+    const open = dbRun(61);
+    const twin = (number: number, ticketSide: 'code' | 'board') => ({
+      ...open,
+      ticketSide,
+      id: ids.run(1, number),
+      number,
+    });
+    mockDb.state.runs = [...mockDb.state.runs, twin(200, 'board'), twin(201, 'code')];
+    await renderRoute(`${base}/runs/61`);
+    await screen.findByText('Chain on this ticket');
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.some((h) => h.endsWith('/runs/200'))).toBe(true);
+    expect(hrefs.some((h) => h.endsWith('/runs/201'))).toBe(false);
+  });
+
   it.each([21, 50])('a ticket with %i runs lists all of them with one pageSize=100 request', async (count) => {
     seedChain(count);
     const capture = captureListQueries();
@@ -1341,14 +1357,15 @@ describe('run detail route, in the app shell', () => {
     );
   });
 
-  it('BR-41: "Connection details" and "Switch to polling" keep the GitHub connection target', async () => {
+  it('BR-41: the Runs warning links to the Repository and board page', async () => {
     const docs = `/o/alice/p/${ids.project.docsSite}`;
-    await renderRoute(`${docs}/runs?filter=ignored`);
-    expect(await screen.findByRole('link', { name: 'Connection details' })).toHaveAttribute(
-      'href',
-      `${docs}/desk/agent?tab=github`,
-    );
-    expect(screen.getByRole('link', { name: 'Switch to polling' })).toHaveAttribute(
+    await renderRoute(`${docs}/runs?filter=ignored`, {
+      scenario: () => {
+        const row = mockDb.state.projects.find((p) => p.id === ids.project.docsSite);
+        if (row) row.codeHealth = 'needs_reconnect';
+      },
+    });
+    expect(await screen.findByRole('link', { name: 'Open Repository and board' })).toHaveAttribute(
       'href',
       `${docs}/desk/agent?tab=github`,
     );

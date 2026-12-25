@@ -15,7 +15,7 @@ export type WebhookReasonKey =
 
 // Trigger mode (webhook or polling) and connection status. Every user-facing string for this
 // lives here so it is easy to keep in step with design/archived-prototype (Setup1, Setup1Polling,
-// Setup1PollingOk, SetupReady, Projects, RunsProblems, DeskAgentGitHub) and the PRD.
+// Setup1PollingOk, SetupReady, Projects, RunsProblems) and the PRD.
 
 export const pollIntervals: PollInterval[] = ['5 min', '10 min', '15 min', '30 min'];
 /** The minimum is also the default. */
@@ -52,7 +52,6 @@ export const connectionCopy = {
     webhook: { title: 'Webhook', description: defaultProviderCopy.webhookDescription },
     polling: { title: 'Polling', description: 'Works without a public URL. Runs start up to one interval later.' },
   } satisfies Record<TriggerMode, { title: string; description: string }>,
-  intervalLabel: 'Check every',
   reconnectTitle: defaultProviderCopy.reconnectTitle,
   reconnectBody: defaultProviderCopy.reconnectBody,
   reconnectAction: defaultProviderCopy.reconnectAction,
@@ -87,13 +86,6 @@ export const connectionCopy = {
     rateLimited: (minutes: number) => `rate limited, retry in ${minutes} min`,
   },
   menuWarning: { webhook: 'webhooks', polling: 'polling' } satisfies Record<TriggerMode, string>,
-
-  // Project settings (Desk, Agent & settings).
-  triggerModeTerm: 'Trigger mode',
-  triggerModeHelp: 'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
-  lastEventTerm: 'Last event',
-  lastCheckedTerm: 'Last checked',
-  nextCheckTerm: 'Next check',
 
   // Actions.
   switchToPolling: 'Switch to polling',
@@ -164,34 +156,14 @@ export function webhookReasonCopy(
 
 /** The per-side copy of the Repository and board tab. */
 export const triggerSideCopy = {
-  repositoryLabel: 'Repository trigger mode',
-  boardLabel: 'Board trigger mode',
-  sameConnectionHelp:
-    'Covers the repository and the board. Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
-  modeHelp:
-    'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later. Only the chosen mode starts runs.',
   unavailable: (reason: string) => `Webhook is not available for this connection: ${reason}.`,
-  settingUp: 'Setting up the webhook…',
-  warningTitle: (provider: string) => `No webhook on ${provider}`,
-  warningBody: (noun: SideNoun, reason: string, fix: string, tip?: string) =>
-    [`Comments on this ${noun} do not start runs.`, `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, fix, tip]
-      .filter(Boolean)
-      .join(' '),
   setupGuide: 'Setup guide',
-  // The (i) beside the mode control (its name says why Webhook is off, when it is), and the shared-connection hint.
-  modeTipLabel: 'About trigger modes',
-  webhookTipLabel: 'Why is Webhook off?',
   webhookTip: {
     not_configured:
       "Webhook is not ready. Configure it from the connection's menu on the Connections page: Configure webhook.",
     deployment_not_ready: 'Webhooks are not set up on this deployment. Ask your operator, or use Polling.',
   } satisfies Record<WebhookNotReady, string>,
-  sharedConnectionHint: 'Repository and board share this connection, so the change applies to both.',
   webhookNotConfiguredError: 'Webhook is not configured for this connection yet. Configure it first, or use Polling.',
-  checkNowCaption: 'Checks only the sides on Polling.',
-  lastEventNone: 'none yet',
-  loading: { repository: 'Loading the repository connection', board: 'Loading the board connection' },
-  loadError: 'Could not load the connection. Try again.',
   pollingReadOnly: (interval: PollInterval) => `Polling · check every ${interval}`,
   webhookReadOnly: 'Webhook',
   webhookNotReady: 'Webhook is not ready.',
@@ -278,11 +250,9 @@ export function usedForLabel(usedBy: { code: boolean; board: boolean }): string 
   return 'Not used';
 }
 
-/** The copy of the Disconnect and Clear confirm dialogs. */
+/** The copy of the Disconnect confirm dialog. */
 export const disconnectCopy = {
   disconnectTitle: (provider: string) => `Disconnect ${provider}?`,
-  clearTitle: { code: 'Clear the repository?', board: 'Clear the board?' },
-  clearBody: 'The connection stays on Connections.',
   body: (serves: { code: boolean; board: boolean }) => {
     if (serves.code && serves.board) return "It serves this project's repository and board. Both will be cleared.";
     if (serves.code) return "It serves this project's repository. It will be cleared.";
@@ -301,6 +271,8 @@ export const disconnectCopy = {
 /** Notices on a project's runs about its repository and board. */
 export const projectNoticeCopy = {
   askAdmin: 'Ask an admin of this project to fix it.',
+  openRepositoryAndBoard: 'Open Repository and board',
+  commandsMissed: 'Commands may not start runs until this is fixed.',
   no_repository: { title: 'No repository connected', body: 'No repository set. Runs cannot start.' },
   no_board: { title: 'No board connected', body: 'No board set. No tickets will be picked up.' },
   git_access: {
@@ -313,4 +285,103 @@ export const projectNoticeCopy = {
 export const sidePickerCopy = {
   code: { noun: 'repository', plural: 'repositories', label: 'Repository', empty: 'No repositories found' },
   board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found' },
+} as const;
+
+/** The copy of the redesigned "Repository and board" page: two blocks, a status line and one Edit pane per side. */
+export const repositoryBoardCopy = {
+  pageTitle: 'Repository and board',
+  meta: 'A command in a comment on either one can start a run.',
+  ignoredLead: "A command didn't start a run?",
+  ignoredLink: 'See ignored commands',
+  code: {
+    title: 'Repository',
+    description: 'the skills, code and tools agents use',
+    choose: 'Choose repository',
+    required: 'Runs need a repository. Every run starts from a checkout of it.',
+    connectFirst: 'Connect a repository plugin first.',
+    edit: 'Edit repository',
+    save: 'Save repository',
+  },
+  board: {
+    title: 'Board',
+    description: 'where people and agents describe the job',
+    choose: 'Choose board',
+    optional: 'Optional. Choose one if jobs are described somewhere else, like Jira or Trello.',
+    connectFirst: 'Connect a board plugin first.',
+    edit: 'Edit board',
+    save: 'Save board',
+  },
+  edit: 'Edit',
+  openConnections: 'Open Connections',
+  health: { working: 'Connected', needs_reconnect: 'Needs reconnect', unavailable: 'Unavailable' },
+  triggerLabel: (comments: string) => `Trigger mode for ${comments}`,
+  webhook: 'Webhook',
+  polling: (interval: PollInterval) => `Polling every ${interval}`,
+  checkNow: 'Check now',
+  checking: 'Checking…',
+  checkRefused: (provider: string, at: string) => `${provider} is limiting requests. You can check again after ${at}.`,
+  noCommentYet: 'No comment yet. Write one to test it.',
+  reconnect: 'Reconnect',
+  noLongerAccepts: (provider: string) => `${provider} no longer accepts this connection.`,
+  notInstalled: (provider: string) =>
+    `${provider} is not installed on this deployment. Ask your operator to add it back.`,
+  webhookNotSetUp: (provider: string) => `Webhook is not set up for ${provider} yet.`,
+  setUpWebhook: 'Set up webhook',
+  usePolling: (interval: PollInterval) => `Use Polling, every ${interval}`,
+  matchPeople: 'Match people',
+  paused: (provider: string, at: string) => `Paused: ${provider} is limiting requests. Checks start again at ${at}.`,
+  checkFailed: (wait: string) => `The last check failed. Agent Desk tries again in ${wait}.`,
+  status: {
+    notSetUp: 'Not set up yet. Connect a plugin first.',
+    noRepository: "Runs can't start. Choose a repository.",
+    repositoryReconnect: (provider: string) => `Runs can't start. Reconnect ${provider}.`,
+    boardReconnect: (provider: string) =>
+      `Tickets aren't picked up. Reconnect ${provider}. Comments in the repository still work.`,
+    unavailable: (provider: string) =>
+      `Tickets aren't picked up. ${provider} is unavailable. Comments in the repository still work.`,
+    repositoryUnavailable: (provider: string) => `Runs can't start. ${provider} is unavailable.`,
+    webhookNotSetUp: (side: 'board' | 'repository') => `Commands on the ${side} may not arrive.`,
+    nobodyMatched: (provider: string) => `Nobody at ${provider} is matched yet.`,
+    delayed: (side: 'board' | 'repository') => `Commands on the ${side} are delayed. Polling starts again by itself.`,
+    waitingComment: (side: 'board' | 'repository') => `Ready. Waiting for the first comment on the ${side}.`,
+    firstCheck: (interval: PollInterval) => `Ready. First check within ${interval}.`,
+    working: 'Working. New comments reach Agent Desk.',
+  },
+  pane: {
+    connection: 'Connection',
+    notHere: 'Not here?',
+    triggerTitle: 'Trigger mode',
+    triggerHint: 'how Agent Desk notices new comments here',
+    webhookHelp: (provider: string) => `${provider} tells Agent Desk in seconds.`,
+    pollingHelp: (provider: string) => `Agent Desk asks ${provider} for new comments. No setup.`,
+    notSetUp: (provider: string) => `Not set up for ${provider} yet.`,
+    checkEvery: 'Check every',
+    remove: 'Remove from project',
+    cancel: 'Cancel',
+    saving: 'Saving…',
+  },
+  search: { code: 'Search repositories', board: 'Search boards', none: 'Nothing matches your search.' },
+  shared: (other: 'board' | 'repository', own: 'board' | 'repository') =>
+    `The ${other} uses this connection too. The webhook is set up once for both, but this trigger mode is only for the ${own}.`,
+  sharedPerRepository: (other: 'board' | 'repository', own: 'board' | 'repository') =>
+    `The ${other} uses this connection too. Each repository needs its own webhook, and this trigger mode is only for the ${own}.`,
+  oldWebhook: (provider: string) =>
+    `Agent Desk cannot remove old webhooks at ${provider}. Delete the old webhook in ${provider}'s settings.`,
+  keepWebhook: (provider: string, other: 'board' | 'repository') =>
+    `Keep the webhook at ${provider}, because the ${other} still uses it.`,
+  managedWebhook: (provider: string) =>
+    `The webhook stays at ${provider}. Remove it with Configure webhook on Connections.`,
+  oneSecret: (provider: string) =>
+    `${provider} gives each webhook its own secret and a connection holds one, so only one side of this connection can use Webhook.`,
+  saveFailed: 'Could not save. Your choice is kept; try again.',
+  discard: { title: 'Discard changes?', body: 'What you picked is not saved.', keep: 'Keep editing', drop: 'Discard' },
+  remove: {
+    title: { code: 'Remove the repository from this project?', board: 'Remove the board from this project?' },
+    body: {
+      code: "Runs can't start until you choose a repository. The connection stays on Connections.",
+      board: 'New comments on the board stop starting runs. The connection stays on Connections.',
+    },
+    confirm: 'Remove',
+    busy: 'Removing…',
+  },
 } as const;

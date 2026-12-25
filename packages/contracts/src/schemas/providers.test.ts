@@ -90,6 +90,18 @@ describe('ProviderDto', () => {
     expect(ProviderDto.safeParse(badSetup).success).toBe(false);
   });
 
+  it("keeps a connect method's person-credential flag", () => {
+    const method = {
+      id: 'pat',
+      kind: 'redirect',
+      label: 'T',
+      description: 'd',
+      actsAsPerson: false,
+      personCredential: true,
+    };
+    expect(ProviderDto.parse({ ...base, id: 'github', connect: [method] }).connect[0]?.personCredential).toBe(true);
+  });
+
   it('rejects an unknown field type, a missing capabilities block and a bad id', () => {
     const badField = {
       ...base,

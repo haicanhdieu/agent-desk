@@ -317,18 +317,22 @@ async function awaitNewRunOn(who: Actor, projectId: string, ticketNumber: number
   return runOf(who.page, id);
 }
 
+const BOTH_POLLING = {
+  triggerMode: 'polling',
+  codeTriggerMode: 'polling',
+  pollIntervalSeconds: 1800,
+  codePollIntervalSeconds: 1800,
+};
+const BOTH_WEBHOOK = { triggerMode: 'webhook', codeTriggerMode: 'webhook' };
+
 /** O switches P1 to polling (30 minutes: a tick can still land on a wall-clock :00/:30, so every case switches back). */
 async function switchP1ToPolling(c: Cast): Promise<void> {
-  await ok(
-    await c.o.api.patch(`/api/projects/${c.p1}`, { data: { triggerMode: 'polling', pollIntervalSeconds: 1800 } }),
-    200,
-    'switch P1 to polling',
-  );
+  await ok(await c.o.api.patch(`/api/projects/${c.p1}`, { data: BOTH_POLLING }), 200, 'switch P1 to polling');
 }
 
 /** Switches P1 back to webhook mode (deletes `poll-<P1>`); a failure here must not mask the case's own result. */
 async function restoreWebhook(c: Cast): Promise<void> {
-  await c.o.api.patch(`/api/projects/${c.p1}`, { data: { triggerMode: 'webhook' } }).catch(() => null);
+  await c.o.api.patch(`/api/projects/${c.p1}`, { data: BOTH_WEBHOOK }).catch(() => null);
 }
 
 /** Asks for a poll now as O (the route behind the poll Schedule's trigger); the queued comments are read by the poller. */

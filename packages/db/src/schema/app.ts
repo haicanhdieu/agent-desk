@@ -144,6 +144,9 @@ export const projects = pgTable(
     /** Trigger mode of the code side (change request comments). */
     codeTriggerMode: text('code_trigger_mode').notNull().default('polling'),
     codePollIntervalSeconds: integer('code_poll_interval_seconds').notNull().default(600),
+    /** When the board, or the repository, was last picked; its last comment counts from then on. Null: always. */
+    boardChosenAt: ts('board_chosen_at'),
+    codeChosenAt: ts('code_chosen_at'),
     maxConcurrentRuns: integer('max_concurrent_runs').notNull().default(2),
     maxRunsPerTicket: integer('max_runs_per_ticket').notNull().default(5),
     setupStep: text('setup_step').notNull().default('agent'),
@@ -172,11 +175,6 @@ export const projects = pgTable(
     check('projects_poll_interval_check', sql`${t.pollIntervalSeconds} in (300,600,900,1800)`),
     check('projects_code_trigger_mode_check', sql`${t.codeTriggerMode} in ('webhook','polling')`),
     check('projects_code_poll_interval_check', sql`${t.codePollIntervalSeconds} in (300,600,900,1800)`),
-    // One connection serves both sides of a project, so both sides take the same mode.
-    check(
-      'projects_one_trigger_per_connection_check',
-      sql`${t.codeConnectionId} <> ${t.boardConnectionId} or ${t.triggerMode} = ${t.codeTriggerMode}`,
-    ),
     check('projects_code_side_check', sql`(${t.codeConnectionId} is null) = (${t.repoPath} = '')`),
     check('projects_board_side_check', sql`(${t.boardConnectionId} is null) = (${t.boardPath} = '')`),
     check('projects_setup_step_check', sql`${t.setupStep} in ('agent','setup','skills','rules','ready')`),

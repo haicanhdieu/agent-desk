@@ -78,7 +78,7 @@ import {
   PluginSettingDto,
   UpdatePluginSettingRequest,
 } from './schemas/plugins';
-import { ProviderId } from './enums';
+import { ProviderId, TicketSide } from './enums';
 import {
   CreateProjectRequest,
   IgnoredEventDto,
@@ -341,11 +341,13 @@ export const routes = {
      * saving the side as Webhook, on the side's own mode) and answers 202; nothing is polled for it.
      * 409 (problem `detail` says why) when the provider refuses the registration (its reason is in `detail`), when no
      * side is polling and no hook needs registering, polling is paused, or it is backing off.
+     * With `side`, only that side is checked and refused; without it, every polling side.
      */
     pollNow: {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
       params: projectParams,
+      query: z.object({ side: TicketSide.optional() }),
       response: empty,
     },
     ignored: {

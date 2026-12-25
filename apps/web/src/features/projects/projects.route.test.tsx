@@ -36,6 +36,10 @@ describe('projects route', () => {
   });
 
   it('TC-11.2: "Switch to polling" in a silent webhook project row saves Polling and the warning goes', async () => {
+    // Only the board is silent: the repository side has its own mode, which the board's switch leaves alone.
+    const docsSite = mockDb.state.projects.find((p) => p.name === 'docs-site');
+    if (!docsSite) throw new Error('docs-site missing');
+    docsSite.codeTriggerMode = 'polling';
     await renderRoute('/o/alice/projects');
     const button = await screen.findByRole('button', { name: 'Switch to polling for docs-site' });
     await userEvent.click(button);

@@ -252,7 +252,11 @@ test.describe('BR-6: a removed provider plugin', () => {
       await expect(added.getByRole('radio', { name: 'Fake Board', exact: true })).toHaveCount(0);
 
       await page.goto(projectUrl(saved.slug, saved.projectId));
-      await expect(page.getByText('Fake-board is unavailable')).toBeVisible();
+      await expect(
+        page
+          .getByRole('main')
+          .getByText("Tickets aren't picked up. Fake-board is unavailable. Comments in the repository still work."),
+      ).toBeVisible();
       expect(await runIds(page, saved.projectId)).toContain(saved.runId);
     } finally {
       await ctx.close().catch(() => null);
@@ -345,7 +349,7 @@ test.describe('BR-6: a removed provider plugin', () => {
 
       await page.goto(projectUrl(saved.slug, saved.projectId));
       await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-      await expect(page.getByText(/is unavailable$/)).toHaveCount(0);
+      await expect(page.getByRole('main').getByText(/is unavailable/)).toHaveCount(0);
     } finally {
       await ctx.close().catch(() => null);
       await rm(STATE, { force: true });

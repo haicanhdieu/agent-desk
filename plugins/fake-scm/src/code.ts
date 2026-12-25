@@ -315,9 +315,9 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
       return { commentId: await store.postBotComment(repoPath, await store.canonicalRef(repoPath, ref), text) };
     },
 
-    async pollChangeRequestEvents(ctx, { repoPath, cursor }) {
+    async pollChangeRequestEvents(ctx, { repoPath, cursor, issues }) {
       await store.assertActive(ctx.externalId);
-      const all = await newComments(store, repoPath, cursor.since, true);
+      const all = await newComments(store, repoPath, cursor.since, issues ? 'any' : true);
       const since = all.reduce((m, c) => (c.createdAt > m ? c.createdAt : m), cursor.since);
       return { kind: 'events', events: await toEvents(store, ctx, all), cursor: { since, etag: null } };
     },

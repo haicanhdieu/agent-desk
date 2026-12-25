@@ -2,7 +2,7 @@ import { can, type AgentActivity, type RunListItem } from '@agentdesk/contracts'
 import { ApiError } from '@agentdesk/contracts/client';
 import { useInfiniteQuery, useQuery, useSuspenseQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
-import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
 import { WHOLE_SET } from '@/app/pagination';
@@ -107,7 +107,11 @@ function RunDetailRoute() {
     ...runsQueries.list(org, projectId, { filter: 'all', ticket: dto.ticket?.ref, ...WHOLE_SET }),
     enabled: dto.ticket !== null,
   });
-  const ticketRunItems = ticketRuns?.items ?? NO_RUNS;
+  // The list filter takes a ref alone: a repository issue and a board ticket may share one, so keep this run's side.
+  const ticketRunItems = useMemo(
+    () => ticketRuns?.items.filter((r) => r.ticketSide === dto.ticketSide) ?? NO_RUNS,
+    [ticketRuns, dto.ticketSide],
+  );
   // The PR's live state: a separate, non-blocking request in the component (never the loader); neutral until it lands.
   // The ticket's linked tickets come with this run's entry in the list; their PRs are asked for too.
   const linkedTickets = ticketRunItems.find((r) => r.id === dto.id)?.linkedTickets ?? [];
