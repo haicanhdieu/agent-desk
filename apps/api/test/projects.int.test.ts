@@ -3190,19 +3190,21 @@ describe('connection health and Check now per side', () => {
     expect((await readDto(id)).webhook).toEqual(none);
     expect((await readDto(id)).code?.webhook).toEqual(none);
 
-    const later = new Date(Date.now() + 60_000).toISOString();
+    const later = new Date().toISOString();
     await event(id, `after-board-${id}`, 'board', later, 'edited');
     await event(id, `after-code-${id}`, 'code', later, 'pushed');
     expect((await readDto(id)).webhook).toEqual({ lastEventAt: later, lastEventAction: 'edited' });
 
     // Another repository on the same connection: its own comments only; the board keeps its last one.
+    const codeChosenAt = async (): Promise<number> => {
+      const res = await asOrg(aliceOrg, 'select code_chosen_at from projects where id = $1', [id]);
+      return new Date(res.rows[0]?.['code_chosen_at']).getTime();
+    };
     await asOrg(aliceOrg, "update projects set code_chosen_at = now() - interval '1 day' where id = $1", [id]);
+    const dayOld = await codeChosenAt();
     const moved = await patch(id, { repository: { connectionId: codeConn.id, path: `dev/demo-${(repoSeq += 1)}` } });
     expect(moved.statusCode, moved.body).toBe(200);
-    await asOrg(aliceOrg, 'update projects set code_chosen_at = $2 where id = $1', [
-      id,
-      new Date(Date.now() + 120_000).toISOString(),
-    ]);
+    expect(await codeChosenAt()).toBeGreaterThan(dayOld);
     const dto = await readDto(id);
     expect(dto.code?.webhook).toEqual(none);
     expect(dto.webhook).toEqual({ lastEventAt: later, lastEventAction: 'edited' });

@@ -253,11 +253,15 @@ async function hooksOf(conn: { externalId: string }): Promise<string[]> {
   return body.parse(await ok(res, 200, 'fake hooks')).hooks.map((h) => h.path);
 }
 
-async function newIssue(): Promise<number> {
+function newIssue(): Promise<number> {
+  return newTicket('issue');
+}
+
+async function newTicket(kind: 'issue' | 'pr'): Promise<number> {
   const number = randomInt(100_000, 1_000_000_000);
   await ok(
     await w().page.request.post('/dev/fake/tickets', {
-      data: { repoPath: REPO, number, kind: 'issue', title: `tm issue ${number}`, labels: [] },
+      data: { repoPath: REPO, number, kind, title: `tm ${kind} ${number}`, labels: [] },
     }),
     201,
     'fake ticket',
@@ -627,9 +631,10 @@ test.describe('Redesign BR-9: each side of one connection has its own trigger mo
     expect(saved.codeTriggerMode, 'the repository side').toBe('polling');
   });
 
-  test('BR-5: with both sides polling one repository, one issue comment starts one run', async () => {
+  // A pull request comment: both sides' polls read it, while an issue comment is seen by the board's alone.
+  test('BR-5: with both sides polling one repository, one pull request comment starts one run', async () => {
     const p = await projectOn({ runnable: true });
-    const ticket = await newIssue();
+    const ticket = await newTicket('pr');
     await storeComment(p.conn, ticket);
 
     const res = await w().page.request.post(`/api/projects/${p.id}/connection/poll`);
