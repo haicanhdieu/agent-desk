@@ -101,6 +101,21 @@ describe('codex hook: recorded spike events map to the Claude hook statuses', ()
     expect(await lines()).toEqual([`agentdesk: state needs_input declared ${b64('Which branch?')}`]);
   });
 
+  it("ignores Codex's side thread (no transcript): the declaration stays and nothing is printed or blocked", async () => {
+    // The thread-title request runs in a session of its own that shares the state dir with the main one.
+    const side = { session_id: 'side-thread', transcript_path: null };
+    await send('UserPromptSubmit');
+    await declare('done', 'All finished');
+    expect((await send('UserPromptSubmit', side)).status).toBe(0);
+    expect((await send('Stop', side)).stdout).toBe('');
+    expect((await send('Stop', { ...side, stop_hook_active: true })).stdout).toBe('');
+    await send('Stop');
+    expect(await lines()).toEqual([
+      'agentdesk: state working',
+      `agentdesk: state done declared ${b64('All finished')}`,
+    ]);
+  });
+
   it('Stop with nothing declared blocks once with the declare-first reason and prints no status', async () => {
     const r = await send('Stop');
     expect(r.status).toBe(0);

@@ -561,14 +561,14 @@ describe('RunnerSetupScript tabs and Environment', () => {
     ).toBeInTheDocument();
   });
 
-  it('rewords the Limits banner of a test', () => {
+  it('keeps This test and Plugins in the test sidebar, with no Limits section', () => {
     render(<RunnerSetupScript {...props} test={runningTest} />);
-    expect(screen.getByText('Private package feeds need a secret')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Add it on the Environment tab. Setup has no private network yet, so only feeds reachable from the internet work.',
-      ),
-    ).toBeInTheDocument();
+    const panel = within(screen.getByRole('complementary', { name: 'Test result' }));
+    expect(panel.getByText('This test', { exact: true })).toBeInTheDocument();
+    expect(panel.getByText('Plugins', { exact: true })).toBeInTheDocument();
+    expect(panel.queryByText('Limits', { exact: true })).not.toBeInTheDocument();
+    expect(panel.queryByText('Private package feeds need a secret')).not.toBeInTheDocument();
+    expect(panel.queryByText(/Setup has no private network yet/)).not.toBeInTheDocument();
   });
 
   it('shows both groups with intro, help texts and the visibility note', () => {

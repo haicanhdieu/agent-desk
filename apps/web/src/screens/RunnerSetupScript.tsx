@@ -449,12 +449,6 @@ export function RunnerSetupScript({
                 {...(test.pluginsNote !== undefined && { emptyNote: test.pluginsNote })}
               />
             </Section>
-            <Section title="Limits">
-              <Banner tone="warn" icon={<Icon name="warning" size={15} />} title="Private package feeds need a secret">
-                Add it on the Environment tab. Setup has no private network yet, so only feeds reachable from the
-                internet work.
-              </Banner>
-            </Section>
           </>
         ) : (
           <>
