@@ -488,7 +488,9 @@ describe('the install callback (BR-13, review focus)', () => {
       { orgId: c.orgId, userId: await userIdOf(t, 'cn-state-o'), projectId: c.p1 },
       new Date(Date.now() - 3600_000),
     );
-    for (const s of [`${payload}.${sig.slice(0, -2)}AA`, `${forged}.${sig}`, 'garbage', '', expired]) {
+    // Another first character always means other bytes. The last ones do not: a random signature can already end that way.
+    const tampered = `${sig.startsWith('A') ? 'B' : 'A'}${sig.slice(1)}`;
+    for (const s of [`${payload}.${tampered}`, `${forged}.${sig}`, 'garbage', '', expired]) {
       const cb = await api('GET', `/api/connections/fake/callback?state=${encodeURIComponent(s)}`, c.owner);
       expect(cb.statusCode, `state ${s}`).toBe(400);
     }

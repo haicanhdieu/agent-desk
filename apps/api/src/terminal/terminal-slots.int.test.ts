@@ -44,9 +44,19 @@ describe('TerminalSlots', () => {
   it('a lease that was never renewed expires after its window and frees the slot', async () => {
     const org = randomUUID();
     const key = `run:${randomUUID()}`;
-    for (let i = 0; i < CAP; i += 1) expect(await take(replicaA, org, key, 150)).toBe(true);
+    for (let i = 0; i < CAP; i += 1) expect(await take(replicaA, org, key)).toBe(true);
     expect(await take(replicaB, org, key)).toBe(false);
-    await sleep(250);
+    // The window is the asked one, on the database clock. The time then passes in the rows, not in the test: a slow
+    // machine must not let a short window end before the check above.
+    const rows = await withOrg(dbA, org, (tx) =>
+      tx.execute(
+        sql`select distinct extract(epoch from expires_at - created_at)::float8 * 1000 as ms from terminal_leases`,
+      ),
+    );
+    expect(rows.rows).toEqual([{ ms: LONG }]);
+    await withOrg(dbA, org, (tx) =>
+      tx.execute(sql`update terminal_leases set expires_at = expires_at - make_interval(secs => ${LONG / 1000 + 1})`),
+    );
     expect(await take(replicaB, org, key)).toBe(true);
   });
 

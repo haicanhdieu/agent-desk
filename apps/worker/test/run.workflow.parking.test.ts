@@ -19,6 +19,7 @@ import {
   expectFinishOnce,
   startHarness,
   stopHarness,
+  cancelRun,
 } from './helpers/run-workflow-harness';
 
 beforeAll(startHarness, 240_000);
@@ -58,7 +59,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'postComment:finish')).toBe(0);
       expect(statuses(s)).toEqual(['starting', 'running']);
       expect((await state(h)).phase).toBe('parked');
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
     });
 
@@ -111,7 +112,7 @@ describe('RunWorkflow', () => {
       expect((await state(h)).phase).toBe('parked');
       expect(count(s, 'endKeptSession:dropped')).toBe(0);
       expect(count(s, 'deleteRunVolume')).toBe(0);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -135,7 +136,7 @@ describe('RunWorkflow', () => {
 
     it('cancel on a parked needs_input run ends it as cancelled and deletes the volume', async () => {
       const { s, h } = await parkedRun('needs_input');
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
       expect(s.statuses.at(-1)).toMatchObject({ status: 'cancelled', session: null });
       expect(count(s, 'deleteRunVolume')).toBe(1);
@@ -144,7 +145,7 @@ describe('RunWorkflow', () => {
 
     it('cancel on a parked done run changes nothing', async () => {
       const { s, h } = await parkedRun('done');
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await sleepReal(300);
       expect((await state(h)).phase).toBe('parked');
       expect(statuses(s)).toEqual(['starting', 'running']);
@@ -187,7 +188,7 @@ describe('RunWorkflow', () => {
       expect(statuses(s)).toEqual(['starting', 'running']);
       expect((await state(h)).terminalAttached).toBe(0);
       expect(count(s, 'parkRun:needs_input')).toBe(1);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
