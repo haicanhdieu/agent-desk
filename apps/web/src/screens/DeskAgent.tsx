@@ -16,6 +16,9 @@ import {
   type AgentLimits,
   type LimitField,
 } from './DeskAgentPanels';
+import { RepositoryBoardDialogs, RepositoryBoardPanel, type RepositoryBoardProps } from '@/screens/RepositoryBoard';
+import { SideEditPane } from '@/components/SideEditPane';
+import { repositoryBoardCopy } from '@/mocks/connection';
 
 export type { AgentLimits, LimitField };
 
@@ -33,6 +36,8 @@ export interface DeskAgentProps {
     ConnectionPanelProps,
     'state' | 'error' | 'onRetry' | 'onCheckNow' | 'checkingNow' | 'checkNowError' | 'lead'
   >;
+  /** The redesigned "Repository and board" page; with it `connectionPanel` and `github` are not drawn. */
+  repositoryBoard?: RepositoryBoardProps;
   /** The GitHub panel could not load, or is loading. */
   githubState?: 'ready' | 'loading' | 'error';
   githubError?: { requestId?: string };
@@ -91,6 +96,7 @@ export function DeskAgent({
   tab,
   github,
   connectionPanel,
+  repositoryBoard,
   githubState,
   githubError,
   onRetryGithub,
@@ -127,6 +133,21 @@ export function DeskAgent({
 
   const withConnectionPanel = active === 'github' && connectionPanel !== undefined;
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
+  if (active === 'github' && repositoryBoard !== undefined) {
+    const { pane } = repositoryBoard;
+    return (
+      <main id="main" className={styles.shellSplitMain} data-pane-open={pane !== undefined || undefined}>
+        <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
+          <PageHeader title={repositoryBoardCopy.pageTitle} meta={destinationMeta(repositoryBoardCopy.meta)} />
+          <div className={styles.agentPanel}>
+            <RepositoryBoardPanel {...repositoryBoard} lead={lead} />
+          </div>
+        </div>
+        {pane && <SideEditPane {...pane} />}
+        <RepositoryBoardDialogs {...repositoryBoard} />
+      </main>
+    );
+  }
   // The shell draws the bar and the menu: one main holding the column (header and panel).
   return (
     <main id="main" className={styles.shellSplitMain}>

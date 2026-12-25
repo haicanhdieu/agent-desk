@@ -1,6 +1,6 @@
 import type { ConnectionHealth } from '@agentdesk/contracts';
 import { Banner, Button, Icon, InlineStatus, Skeleton } from '@/ds';
-import { repositoryBoardCopy as copy } from '../mocks/connection';
+import { repositoryBoardCopy as copy } from '@/mocks/connection';
 import styles from './SideBlock.module.css';
 
 export interface BlockAction {
@@ -57,7 +57,16 @@ function Action({ action }: { action: BlockAction }) {
 }
 
 /** One side of "Repository and board": what is chosen, how comments are noticed, and each problem with its fix. */
-export function SideBlock({ title, description, state = 'ready', choice, empty, trigger, problems, onEdit }: SideBlockProps) {
+export function SideBlock({
+  title,
+  description,
+  state = 'ready',
+  choice,
+  empty,
+  trigger,
+  problems,
+  onEdit,
+}: SideBlockProps) {
   return (
     <section className={styles.block} aria-label={`${title} settings`}>
       <div className={styles.part}>
@@ -108,7 +117,9 @@ export function SideBlock({ title, description, state = 'ready', choice, empty, 
               tone={problem.tone}
               icon={<Icon name={problem.tone === 'off' ? 'info' : 'warning'} size={16} />}
               actionsPlacement="below"
-              actions={problem.actions?.map((action) => <Action key={action.label} action={action} />)}
+              actions={problem.actions?.map((action) => (
+                <Action key={action.label} action={action} />
+              ))}
             >
               {problem.text}
             </Banner>

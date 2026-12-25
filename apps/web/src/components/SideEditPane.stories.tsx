@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { SideEditPane } from './SideEditPane';
-import { boardPane, notSetUp, repositoryPane } from '../mocks/repositoryBoard';
+import { SideEditPane } from '@/components/SideEditPane';
+import { boardPane, notSetUp, repositoryPane } from '@/mocks/repositoryBoard';
 
 const meta = {
-  title: 'Next/repository-board-redesign/Components/SideEditPane',
+  title: 'Components/SideEditPane',
   component: SideEditPane,
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof SideEditPane>;

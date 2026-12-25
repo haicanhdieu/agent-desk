@@ -55,3 +55,15 @@ export const ClearBusy: Story = { args: { mode: 'clear', side: 'code', busy: tru
 export const ClearRefused: Story = {
   args: { mode: 'clear', side: 'code', refusal: { runsInProgress: 1, runsHref: '/o/harbor-labs/p/invoicer/runs' } },
 };
+
+export const RemoveBoard: Story = {
+  args: {
+    open: true,
+    mode: 'remove',
+    side: 'board',
+    provider: 'Jira',
+    serves: { code: false, board: true },
+    webhookNote: false,
+    busy: false,
+  },
+};

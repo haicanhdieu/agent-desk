@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { AppLink, Banner, Button, Dialog, Icon, Skeleton } from '@/ds';
-import { repositoryBoardCopy as copy } from '../mocks/connection';
-import { DisconnectDialog, type DisconnectDialogProps } from '../components/DisconnectDialog';
-import { SideBlock, type SideBlockProps } from '../components/SideBlock';
-import type { SideEditPaneProps } from '../components/SideEditPane';
-import styles from '@/screens/Screens.module.css';
+import { repositoryBoardCopy as copy } from '@/mocks/connection';
+import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
+import { SideBlock, type SideBlockProps } from '@/components/SideBlock';
+import type { SideEditPaneProps } from '@/components/SideEditPane';
+import styles from './Screens.module.css';
 
 /** The first problem that applies (the caller decides which). */
 export interface RepositoryBoardStatus {

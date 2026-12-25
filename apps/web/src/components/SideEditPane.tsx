@@ -1,8 +1,8 @@
 import { AppLink, Banner, Button, Icon } from '@/ds';
-import { disconnectCopy, repositoryBoardCopy as copy } from '../mocks/connection';
+import { disconnectCopy, repositoryBoardCopy as copy } from '@/mocks/connection';
 import { SidePane } from '@/components/SidePane';
-import { SidePicker, type SidePickerProps } from './SidePicker';
-import { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
+import { SidePicker, type SidePickerProps } from '@/components/SidePicker';
+import { TriggerModeSetting, type TriggerModeSettingProps } from '@/components/TriggerModeSetting';
 import styles from './SideBlock.module.css';
 
 export interface SideEditPaneProps {

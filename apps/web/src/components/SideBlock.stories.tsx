@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { SideBlock } from './SideBlock';
-import { action, boardBlock, emptyBlock, repositoryBlock } from '../mocks/repositoryBoard';
-import { repositoryBoardCopy as copy } from '../mocks/connection';
+import { SideBlock } from '@/components/SideBlock';
+import { action, boardBlock, emptyBlock, repositoryBlock } from '@/mocks/repositoryBoard';
+import { repositoryBoardCopy as copy } from '@/mocks/connection';
 
-const meta = { title: 'Next/repository-board-redesign/Components/SideBlock', component: SideBlock } satisfies Meta<typeof SideBlock>;
+const meta = { title: 'Components/SideBlock', component: SideBlock } satisfies Meta<typeof SideBlock>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 

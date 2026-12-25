@@ -70,3 +70,17 @@ export const ReadOnlyNotReady: Story = {
 };
 export const ReadOnly: Story = { args: { interval: '10 min', readOnly: true } };
 export const Error: Story = { args: { error: 'Could not switch to polling. Try again.' } };
+
+export const Choices: Story = {
+  args: { mode: 'polling', interval: '10 min', variant: 'choices', provider: 'Jira' },
+};
+export const ChoicesNotSetUp: Story = {
+  args: {
+    mode: 'polling',
+    interval: '10 min',
+    variant: 'choices',
+    provider: 'Jira',
+    webhookReady: { ready: false, reason: 'not_configured' },
+    onSetUpWebhook: () => undefined,
+  },
+};

@@ -1,16 +1,19 @@
 import { Banner, Button, Dialog, Icon } from '@/ds';
-import { disconnectCopy } from '@/mocks/connection';
+import { disconnectCopy, repositoryBoardCopy } from '@/mocks/connection';
 import styles from './ConnectPane.module.css';
 
 export interface DisconnectDialogProps {
   open: boolean;
-  /** `disconnect`: remove a connection (Connections page). `clear`: clear one section (Repository and board). */
-  mode: 'disconnect' | 'clear';
+  /**
+   * `disconnect`: remove a connection (Connections page). `clear`: clear one section (Repository and board).
+   * `remove`: "Remove from project" in a side's Edit pane.
+   */
+  mode: 'disconnect' | 'clear' | 'remove';
   /** The provider's display name. */
   provider: string;
   /** The sections the connection serves; `disconnect` names them. */
   serves: { code: boolean; board: boolean };
-  /** The section a `clear` clears. */
+  /** The section a `clear` or `remove` clears. */
   side?: 'code' | 'board';
   /** A section that will be cleared is in Webhook mode: the old webhook stays at the provider. */
   webhookNote: boolean;
@@ -53,12 +56,18 @@ export function DisconnectDialog({
   onConfirm,
   onCancel,
 }: DisconnectDialogProps) {
+  const removing = mode === 'remove';
   const clear = mode === 'clear';
   const noteClear = (variant ?? mode) === 'clear';
   const check = managedWebhook ? undefined : webhookCheck;
-  const title = clear ? disconnectCopy.clearTitle[side ?? 'code'] : disconnectCopy.disconnectTitle(provider);
-  const confirm = clear ? 'Clear' : 'Disconnect';
-  const busyLabel = clear ? 'Clearing…' : 'Disconnecting…';
+  const target = side ?? 'code';
+  const title = removing
+    ? repositoryBoardCopy.remove.title[target]
+    : clear
+      ? disconnectCopy.clearTitle[target]
+      : disconnectCopy.disconnectTitle(provider);
+  const confirm = removing ? repositoryBoardCopy.remove.confirm : clear ? 'Clear' : 'Disconnect';
+  const busyLabel = removing ? repositoryBoardCopy.remove.busy : clear ? 'Clearing…' : 'Disconnecting…';
   return (
     <Dialog
       open={open}
@@ -95,7 +104,13 @@ export function DisconnectDialog({
             {disconnectCopy.refusal(refusal.runsInProgress)}
           </Banner>
         )}
-        <p className={styles.text}>{clear ? disconnectCopy.clearBody : disconnectCopy.body(serves)}</p>
+        <p className={styles.text}>
+          {removing
+            ? repositoryBoardCopy.remove.body[target]
+            : clear
+              ? disconnectCopy.clearBody
+              : disconnectCopy.body(serves)}
+        </p>
         {check === 'checking' && <p className={styles.note}>{disconnectCopy.webhookChecking}</p>}
         {check === 'failed' && (
           <Banner tone="err" icon={<Icon name="warning" size={16} />} live="assertive">

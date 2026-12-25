@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { DeskAgent } from './DeskAgent';
-import type { RepositoryBoardProps } from './RepositoryBoard';
+import { DeskAgent } from '@/screens/DeskAgent';
+import type { RepositoryBoardProps } from '@/screens/RepositoryBoard';
 import { ProjectShellFrame } from '@/screens/projectShellFrame';
 import { viewport } from '@/screens/viewports';
 import { deskFrame, runnerSetupWarnings } from '@/mocks';
-import { repositoryBoardCopy as copy } from '../mocks/connection';
+import { repositoryBoardCopy as copy } from '@/mocks/connection';
 import {
   action,
   boardBlock,
@@ -20,9 +20,9 @@ import {
   repositoryPane,
   runsHref,
   status,
-} from '../mocks/repositoryBoard';
+} from '@/mocks/repositoryBoard';
 
-const meta = { title: 'Next/repository-board-redesign/Screens/RepositoryBoard', parameters: { layout: 'fullscreen' } } satisfies Meta;
+const meta = { title: 'Screens/RepositoryBoard', parameters: { layout: 'fullscreen' } } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
 

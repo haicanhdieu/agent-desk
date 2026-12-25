@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import type { WebhookReadyDto } from '@agentdesk/contracts';
-import { AppLink, Icon, InlineStatus, SegmentedControl } from '@/ds';
-import { connectionCopy as c, pollIntervals, triggerSideCopy as t } from '@/mocks/connection';
+import { AppLink, Button, Field, Icon, InlineStatus, RadioCard, SegmentedControl, Select } from '@/ds';
+import { connectionCopy as c, pollIntervals, repositoryBoardCopy, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { InfoTip } from './InfoTip';
 import styles from './Composites.module.css';
@@ -38,6 +38,12 @@ export interface TriggerModeSettingProps {
   help?: string;
   /** Shown under the control, e.g. when saving the change failed. */
   error?: string;
+  /** `choices` (the Edit pane): two visible options, each with its help. */
+  variant?: 'switch' | 'choices';
+  /** The provider's display name, named in the `choices` help. */
+  provider?: string;
+  /** `choices`, webhook not ready: opens the webhook setup; absent when the person may not set it up. */
+  onSetUpWebhook?(): void;
 }
 
 const switcher = { display: 'flex', alignItems: 'center', gap: 8 } as const;
@@ -77,8 +83,11 @@ export function TriggerModeSetting({
   guide,
   help = c.triggerModeHelp,
   error,
+  variant = 'switch',
+  provider = '',
+  onSetUpWebhook,
 }: TriggerModeSettingProps) {
-  const ids = { error: useId(), reason: useId(), tip: useId() };
+  const ids = { error: useId(), reason: useId(), tip: useId(), name: useId() };
   const notReady = webhookReady !== undefined && !webhookReady.ready;
   const tipText = t.webhookTip[webhookReady?.reason ?? 'not_configured'];
   const described = [unavailable && ids.reason, error && ids.error].filter(Boolean).join(' ');
@@ -97,6 +106,75 @@ export function TriggerModeSetting({
         <span>{mode === 'polling' ? t.pollingReadOnly(interval) : t.webhookReadOnly}</span>
         {notReady && <span className={`muted ${styles.triggerHelp}`}>{t.webhookNotReady}</span>}
       </div>
+    );
+  }
+
+  if (variant === 'choices') {
+    const pane = repositoryBoardCopy.pane;
+    return (
+      <fieldset disabled={busy} style={noBorder} className={styles.triggerMode} {...aria}>
+        <legend>{pane.triggerTitle}</legend>
+        <span className={`muted ${styles.triggerHelp}`}>{pane.triggerHint}</span>
+        {shownModes.map((m) => (
+          <RadioCard
+            key={m}
+            type="radio"
+            name={ids.name}
+            checked={mode === m}
+            disabled={m === 'webhook' && notReady && mode !== 'webhook'}
+            onChange={() => onChange?.({ mode: m, interval })}
+            title={modeText(m)}
+            description={m === 'webhook' ? pane.webhookHelp(provider) : pane.pollingHelp(provider)}
+          />
+        ))}
+        {notReady &&
+          (webhookReady.reason === 'deployment_not_ready' ? (
+            // Setup cannot fix this one: say who can, and offer no button.
+            <span className={styles.triggerHelp}>{tipText}</span>
+          ) : (
+            <span className={styles.triggerHelp}>
+              {pane.notSetUp(provider)}{' '}
+              {onSetUpWebhook && (
+                <Button size="sm" onClick={onSetUpWebhook}>
+                  {repositoryBoardCopy.setUpWebhook}
+                </Button>
+              )}
+            </span>
+          ))}
+        {unavailable && (
+          <span id={ids.reason} className={styles.triggerHelp}>
+            <ProblemLines problem={unavailable} lead={t.unavailable(unavailable.reason)} />
+          </span>
+        )}
+        {mode === 'polling' && (
+          <Field label={pane.checkEvery}>
+            {({ id, describedBy }) => (
+              <Select
+                id={id}
+                aria-describedby={describedBy}
+                value={interval}
+                onChange={(e) => {
+                  const next = pollIntervals.find((i) => i === e.target.value);
+                  if (next) onChange?.({ mode, interval: next });
+                }}
+              >
+                {pollIntervals.map((i) => (
+                  <option key={i} value={i}>
+                    {i}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
+        {guide?.tip && <span className={`muted ${styles.triggerHelp}`}>{guide.tip}</span>}
+        <Guide href={guide?.href} />
+        {error && (
+          <span id={ids.error} className={styles.triggerError}>
+            {error}
+          </span>
+        )}
+      </fieldset>
     );
   }
 
