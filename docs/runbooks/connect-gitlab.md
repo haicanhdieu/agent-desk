@@ -78,8 +78,8 @@ A comment starts a run only when its author is mapped to an Agent Desk user.
 
 ## 6. Verify a run starts
 
-1. Polling check: on the project's **Repository and board** page (`https://<your-agent-desk-host>/o/<your-org-slug>/p/<project-id>/desk/agent?tab=github`) choose **Polling** with the shortest interval. As a mapped GitLab user, post a comment that starts a run on an issue or merge request of a throwaway GitLab project. The run starts on the next poll.
-2. Webhook check: complete **Configure webhook** (below), switch the side to **Webhook** on the same **Repository and board** page, then post a comment as a mapped user: the run starts at once. With an unmapped user nothing starts.
+1. Polling check: on the project's **Repository and board** page (`https://<your-agent-desk-host>/o/<your-org-slug>/p/<project-id>/desk/agent?tab=github`) select **Edit** on the Repository block, choose **Polling** with the shortest interval and **Save repository**. As a mapped GitLab user, post a comment that starts a run on an issue or merge request of a throwaway GitLab project. The run starts on the next poll.
+2. Webhook check: complete **Configure webhook** (below), select **Edit** on that side of the same **Repository and board** page, choose **Webhook** and save (each side has its own trigger mode), then post a comment as a mapped user: the run starts at once. With an unmapped user nothing starts.
 
 ## Webhooks and polling
 
@@ -96,7 +96,7 @@ You create the webhook by hand. Agent Desk creates and checks no hook at GitLab 
 
 What Agent Desk checks: each delivery carries `webhook-id`, `webhook-timestamp` and `webhook-signature` headers. Agent Desk verifies the signature with the signing token in constant time and refuses a timestamp more than 300 seconds off. A delivery with no or a wrong signature gets 401 and nothing is recorded. The `webhook-id` is the delivery id, so a retry is not counted twice.
 
-- **Ready:** the connection counts as webhook-ready once the dialog is saved. Until then **Webhook** is disabled on the Repository and Board sections (hover the (i) for the steps) and **Polling** is available.
+- **Ready:** the connection counts as webhook-ready once the dialog is saved. Until then **Webhook** is disabled in each side's Edit pane on **Repository and board**, which says it is not set up and offers **Set up webhook**; **Polling** is available.
 - **Internal notes warning:** with **Confidential comments** ticked, a `/command` in an internal note written by a mapped Developer can start a run, and Agent Desk's reply is an ordinary comment that everyone who can see the issue or merge request can read; the finish reply can carry the end of the run output. Polling reads internal notes too. Confidential comments are also what delivers comments on confidential issues.
 - **Reach:** GitLab must be able to reach `https://<your-agent-desk-host>`. On a self-managed GitLab, requests to local network addresses are blocked by default. If Agent Desk is on one, an administrator must go to **Admin** > **Settings** > **Network**, expand **Outbound requests**, and select **Allow requests to the local network from webhooks and integrations** ([webhook security](https://docs.gitlab.com/security/webhooks/)). If the hook still cannot reach Agent Desk, use **Polling**.
 

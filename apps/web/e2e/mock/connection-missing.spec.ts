@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   INVOICER_API,
+  answerJson,
   ORG,
   seedOnboarding,
   seedProjectConnectionMissing,
@@ -55,39 +56,49 @@ test.describe('BR-27: OAuth connections removed', () => {
 });
 
 /*
- * Project connections (issue 458): a side of the project that is not set shows a notice on the Runs page. Org is Acme
- * (the onboarding scenarios); the project's sides come from the project connections scenario: `repository-only` has no
- * board, `board-only` has no repository.
+ * The Runs page shows the status line of the "Repository and board" page: a missing repository stops every run, while a
+ * missing board is no problem (comments in the repository still start runs). Org is Acme (the onboarding scenarios); the
+ * project's sides come from the project connections scenario: `repository-only` has no board, `board-only` has no
+ * repository.
  */
 const ACME_RUNS = `/o/acme/p/${INVOICER_API}/runs`;
-const ACME_CONNECTIONS = `/o/acme/p/${INVOICER_API}/desk/connections`;
+const ACME_PAGE = `/o/acme/p/${INVOICER_API}/desk/agent?tab=github`;
 const NO_BOARD = 'No board set. No tickets will be picked up.';
-const NO_REPOSITORY = 'No repository set. Runs cannot start.';
-const ASK_ADMIN = 'Ask an admin of this project to fix it.';
+const NO_REPOSITORY = "Runs can't start. Choose a repository.";
 
 test.describe('BR-42: a repository with no board', () => {
-  test('TC-42.2: a viewer sees the no-board notice with the ask-an-admin line and no Open Connections', async ({
-    page,
-  }) => {
+  test('TC-42.2: a viewer of a project with no board sees no warning about it', async ({ page }) => {
     await seedOnboarding(page, 'viewer');
     await setProjectConnectionsScenario(page, 'repository-only');
     await page.goto(ACME_RUNS);
 
-    await expect(page.getByText('No board connected')).toBeVisible();
-    await expect(page.getByText(NO_BOARD)).toBeVisible();
-    await expect(page.getByText(ASK_ADMIN)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+    await expect(page.getByText('No board connected')).toHaveCount(0);
+    await expect(page.getByText(NO_BOARD)).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Open Connections' })).toHaveCount(0);
   });
 });
 
 test.describe('BR-43: a board with no repository', () => {
-  test('TC-43.3: a project admin sees the no-repository notice with Open Connections', async ({ page }) => {
+  test('TC-43.3: a project admin sees that runs cannot start, with a link to Repository and board', async ({
+    page,
+  }) => {
     await seedOnboarding(page, 'projectAdmin');
     await setProjectConnectionsScenario(page, 'board-only');
     await page.goto(ACME_RUNS);
 
-    await expect(page.getByText('No repository connected', { exact: true })).toBeVisible();
-    await expect(page.getByText(NO_REPOSITORY)).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Open Connections' })).toHaveAttribute('href', ACME_CONNECTIONS);
+    await expect(page.getByRole('main').getByText(NO_REPOSITORY)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open Repository and board' })).toHaveAttribute('href', ACME_PAGE);
+  });
+});
+
+test.describe('BR-27: the notice does not depend on the providers', () => {
+  test('TC-27.1: a failed providers read leaves the not-connected notice on Runs', async ({ page }) => {
+    await seedProjectConnectionMissing(page, 'board');
+    await answerJson(page, [{ path: '/api/providers$', status: 500, body: { title: 'Internal Server Error' } }]);
+    await page.goto(RUNS);
+
+    await expect(page.getByText(/is not connected/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: 'Open Connections' })).toBeVisible();
   });
 });

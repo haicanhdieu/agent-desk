@@ -56,7 +56,6 @@ const groupsFor = (providerName: string): { heading: string; items: { board: Boa
       { board: 'DeskSkills', label: 'Skills and Markdown editor' },
       { board: 'DeskSkillDelete', label: 'Delete skill confirmation' },
       { board: 'DeskRulesAgent', label: 'Routing rules, list and edit' },
-      { board: 'DeskAgentConnection', label: 'Agent and settings, Repository and board tab' },
     ],
   },
 ];

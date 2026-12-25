@@ -26,6 +26,7 @@ import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE, FINAL_RUN_STATUSES } from '@agentdesk
 import {
   copyRoleTemplates,
   createPluginHost,
+  FakePluginAvailability,
   createProviderRegistry,
   isUniqueViolation,
   adoptPendingTrigger,
@@ -42,6 +43,7 @@ import {
   sweepOutbox,
   type DeliverReply,
   type IntakeDeps,
+  type PluginAvailability,
   type IntakeTicketEvent as TicketEvent,
   type SpawnerFiringDeps,
   type SpawnerFiringInput,
@@ -244,10 +246,15 @@ const ticket = (n: number): Ticket => ({
 });
 
 /** A real plugin host over one stub `fake` provider whose board and code parts are the given doubles. */
-function makeHost(parts: { board: BoardPart; code: CodePart }, installed = true) {
+function makeHost(
+  parts: { board?: BoardPart; code: CodePart },
+  installed = true,
+  /** `boardOff` leaves the board capability off while the runtime still has the part. */
+  off: { boardOff?: boolean; availability?: PluginAvailability } = {},
+) {
   const runtime: Partial<ProviderRuntime> = { board: parts.board, code: parts.code };
   const registry = createProviderRegistry({
-    enabled: installed ? ['fake-code', 'fake-board'] : [],
+    enabled: installed ? ['fake-code', ...(off.boardOff ? [] : ['fake-board'])] : [],
     packages: [stubProviderPackage({ id: 'fake', runtime })],
     deps: () => ({
       config: {},
@@ -264,13 +271,14 @@ function makeHost(parts: { board: BoardPart; code: CodePart }, installed = true)
     registry,
     clock: { now: () => new Date('2026-11-12T00:00:00Z') },
     log: { warn: () => undefined },
+    ...(off.availability ? { availability: off.availability } : {}),
   });
 }
 
 function harness(
   over: Partial<IntakeDeps> = {},
   getTicketImpl?: (ref: string) => Promise<Ticket>,
-  opts: { installed?: boolean } = {},
+  opts: { installed?: boolean; noBoardPart?: boolean; boardOff?: boolean; availability?: PluginAvailability } = {},
 ) {
   const impl = getTicketImpl ?? (async (r: string) => ticket(Number(r)));
   const getTicket = vi.fn(async (_ctx: unknown, i: { boardPath: string; ref: string }) => impl(i.ref));
@@ -288,7 +296,7 @@ function harness(
     commentOnChangeRequest,
     checkoutRef: (t: { kind: string; ref: string }) => (t.kind === 'pr' ? `refs/pull/${t.ref}/head` : 'main'),
   } as unknown as CodePart;
-  const host = makeHost({ board, code }, opts.installed ?? true);
+  const host = makeHost(opts.noBoardPart ? { code } : { board, code }, opts.installed ?? true, opts);
   const startRun = vi.fn(async (_orgId: string, _runId: string) => {});
   const deliverReply = vi.fn<DeliverReply>(async () => 'delivered');
   const deps: IntakeDeps = {
@@ -1152,7 +1160,8 @@ describe('processTicketEvent: a project with a side not set', () => {
   it.each(['repository', 'board'] as const)(
     'a delivery for a project with no %s starts no run, replies nothing and records nothing',
     async (missing) => {
-      const s = await seed();
+      // Without a board, only a comment of a board elsewhere has nowhere to go: a repository issue starts a run (BR-3).
+      const s = await seed({ separateCode: missing === 'board' });
       await withOrg(db, s.orgId, (tx) =>
         tx
           .update(projects)
@@ -1322,8 +1331,9 @@ describe('processTicketEvent: run owner', () => {
         .where(eq(connections.externalId, s.externalId));
       await tx.delete(providerUserMappings).where(eq(providerUserMappings.connectionId, board!.id));
     });
-    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
-    const onBoard = eventFor(s, { ticketRef: '8', ticketKind: 'pr' });
+    const h = harness();
+    // An issue: the board is that repository, so it belongs to the board (BR-4); a pull request would not (BR-2).
+    const onBoard = eventFor(s, { ticketRef: '8', ticketKind: 'issue' });
     expect(await processTicketEvent(h.deps, onBoard, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
     const onCode = eventFor(s, { side: 'code', externalId: s.codeExternalId, ticketRef: '8', ticketKind: 'pr' });
     expect((await processTicketEvent(h.deps, onCode, 'webhook')).outcome).toBe('run_created');
@@ -2421,10 +2431,10 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
 
   it('a board comment creates a run with ticket_side board and the checkout ref from the code plugin', async () => {
     const s = await seed();
-    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
-    const r = await processTicketEvent(h.deps, eventFor(s, { ticketRef: '8', ticketKind: 'pr' }), 'webhook');
+    const h = harness();
+    const r = await processTicketEvent(h.deps, eventFor(s, { ticketRef: '8' }), 'webhook');
     expect(r.outcome).toBe('run_created');
-    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board', checkoutRef: 'refs/pull/8/head' }]);
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board', checkoutRef: 'main' }]);
     expect(h.getTicket).toHaveBeenCalledWith(expect.anything(), { boardPath: s.repoPath, ref: '8' });
     expect(h.getChangeRequest).not.toHaveBeenCalled();
   });
@@ -2476,19 +2486,25 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
     expect(h.startRun).toHaveBeenCalledTimes(1);
   });
 
-  it('a code-side issue event on a repository-only project starts nothing: it has no board', async () => {
-    const s = await seed();
-    await withOrg(db, s.orgId, (tx) =>
-      tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, s.projectId)),
-    );
-    const h = harness();
-    const r = await processTicketEvent(h.deps, codeEvent(s, { ticketKind: 'issue' }), 'webhook');
-    expect(r.outcome).toBe('ignored_target');
-    expect(await runsOf(s)).toHaveLength(0);
-    expect(h.getTicket).not.toHaveBeenCalled();
-    expect(h.getChangeRequest).not.toHaveBeenCalled();
-    expect(h.startRun).not.toHaveBeenCalled();
-  });
+  it.each(['webhook', 'poll'] as const)(
+    'BR-3: an issue command on a repository-only project starts a run on the repository side, by %s',
+    async (channel) => {
+      const s = await seed();
+      await withOrg(db, s.orgId, (tx) =>
+        tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, s.projectId)),
+      );
+      const h = harness();
+      // A code host reports an issue comment on the board side; with no board, it belongs to the repository.
+      const known = channel === 'poll' ? { orgId: s.orgId, projectId: s.projectId } : undefined;
+      const e = eventFor(s, channel === 'poll' ? { side: 'code' } : {});
+      const r = await processTicketEvent(h.deps, e, channel, known);
+      expect(r.outcome).toBe('run_created');
+      expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ticketKind: 'issue', checkoutRef: 'main' }]);
+      expect(await inboundOf(s)).toMatchObject([{ side: 'code' }]);
+      expect(h.getTicket).toHaveBeenCalledWith(expect.anything(), { boardPath: s.repoPath, ref: '7' });
+      expect(h.getChangeRequest).not.toHaveBeenCalled();
+    },
+  );
 
   it('a board event on a repository-only project records nothing and calls nothing (BR-42)', async () => {
     const s = await seed();
@@ -2600,28 +2616,202 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
     expect(h.getTicket).not.toHaveBeenCalled();
   });
 
-  it('a code-host issue comment in a mixed project creates nothing (BR-35)', async () => {
-    const s = await seed({ separateCode: true });
-    const h = harness();
-    const r = await processTicketEvent(
-      h.deps,
-      codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' }),
-      'webhook',
+  /** A project whose board is a place other than the repository, on a connection of its own. */
+  const boardElsewhere = async (over: Parameters<typeof seed>[0] = {}) => {
+    const s = await seed({ separateCode: true, ...over });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ boardPath: `acme/board-${s.projectId}` })
+        .where(eq(projects.id, s.projectId)),
     );
-    expect(r.outcome).toBe('ignored_target');
+    return s;
+  };
+  const known = (s: Seed) => ({ orgId: s.orgId, projectId: s.projectId });
+
+  it('BR-3: an issue command by webhook with the board elsewhere starts a run on the repository side', async () => {
+    const s = await boardElsewhere();
+    const h = harness();
+    // As a code host reports it: side board, through the code connection.
+    const e = eventFor(s, { externalId: s.codeExternalId, ticketRef: '9' });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ticketKind: 'issue', checkoutRef: 'main' }]);
+    expect(h.getTicket).toHaveBeenCalledExactlyOnceWith(expect.anything(), { boardPath: s.repoPath, ref: '9' });
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it('BR-3: two projects on one repository each get an issue command: one as its board, one as its repository', async () => {
+    const boarded = await seed();
+    const other = await seed({ like: boarded });
+    await withOrg(db, other.orgId, (tx) =>
+      tx.update(projects).set({ boardPath: 'acme/elsewhere' }).where(eq(projects.id, other.projectId)),
+    );
+    const h = harness();
+    // As a code host reports it, on the board side: it matches the first project's board only.
+    expect((await processTicketEvent(h.deps, eventFor(boarded), 'webhook')).outcome).toBe('run_created');
+    expect(await runsOf(boarded)).toMatchObject([{ ticketSide: 'board' }]);
+    expect(await runsOf(other)).toMatchObject([{ ticketSide: 'code', ticketKind: 'issue' }]);
+  });
+
+  it('BR-3: an issue command by polling with the board elsewhere starts a run on the repository side', async () => {
+    const s = await boardElsewhere();
+    const h = harness();
+    const e = codeEvent(s, { externalId: s.codeExternalId, ticketRef: '9', ticketKind: 'issue' });
+    expect((await processTicketEvent(h.deps, e, 'poll', known(s))).outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ticketKind: 'issue', triggerSource: 'polling' }]);
+    expect(h.getTicket).toHaveBeenCalledExactlyOnceWith(expect.anything(), { boardPath: s.repoPath, ref: '9' });
+  });
+
+  it('BR-3: a repository-side event whose fetched kind is an issue starts a run', async () => {
+    const s = await boardElsewhere();
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'issue' }));
+    const e = codeEvent(s, { externalId: s.codeExternalId });
+    delete e.ticketKind;
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ticketKind: 'issue' }]);
+  });
+
+  it('BR-5: an issue comment that arrives by webhook and by polling starts one run', async () => {
+    const s = await boardElsewhere();
+    const h = harness();
+    const e = eventFor(s, { externalId: s.codeExternalId, ticketRef: '9' });
+    await processTicketEvent(h.deps, e, 'webhook');
+    const again = { ...e, side: 'code' as const, deliveryId: `poll-${e.commentId}` };
+    expect((await processTicketEvent(h.deps, again, 'poll', known(s))).outcome).toBe('duplicate_comment');
+    expect(await runsOf(s)).toHaveLength(1);
+  });
+
+  it('BR-4: an issue of the repository that is the board belongs to the board, whose trigger mode applies', async () => {
+    // Two connections to one repository: their modes can differ.
+    const s = await seed({ separateCode: true });
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ codeTriggerMode: 'polling' }).where(eq(projects.id, s.projectId)),
+    );
+    const h = harness();
+    const e = codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' });
+    const r = await processTicketEvent(h.deps, e, 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board', ticketKind: 'issue' }]);
+    expect(h.getTicket).toHaveBeenCalled();
+  });
+
+  it.each(['webhook', 'poll'] as const)(
+    'BR-2: a pull request comment on a shared connection belongs to the repository, by %s',
+    async (channel) => {
+      const s = await seed();
+      const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+      const e = eventFor(s, { ticketRef: '8', ticketKind: 'pr' });
+      const r = await processTicketEvent(h.deps, e, channel, channel === 'poll' ? known(s) : undefined);
+      expect(r.outcome).toBe('run_created');
+      expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', checkoutRef: 'refs/pull/8/head' }]);
+      expect(h.getChangeRequest).toHaveBeenCalledWith(expect.anything(), { repoPath: s.repoPath, ref: '8' });
+      expect(h.getTicket).not.toHaveBeenCalled();
+    },
+  );
+
+  it('BR-2: the repository trigger mode, not the board one, decides about a pull request comment', async () => {
+    const s = await seed({ separateCode: true });
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ triggerMode: 'polling' }).where(eq(projects.id, s.projectId)),
+    );
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, eventFor(s, { ticketRef: '8', ticketKind: 'pr' }), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await inboundOf(s)).toMatchObject([{ side: 'code' }]);
+  });
+
+  it('BR-8: an issue command is ignored_target when the repository plugin cannot read issues', async () => {
+    const s = await boardElsewhere();
+    const h = harness({}, undefined, { noBoardPart: true });
+    const e = codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' });
+    expect((await processTicketEvent(h.deps, e, 'poll', known(s))).outcome).toBe('ignored_target');
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.getChangeRequest).not.toHaveBeenCalled();
     expect(h.startRun).not.toHaveBeenCalled();
   });
 
-  it('a code-side event whose fetched kind is an issue in a mixed project creates nothing (BR-35)', async () => {
-    const s = await seed({ separateCode: true });
-    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'issue' }));
-    const e = codeEvent(s, { externalId: s.codeExternalId });
-    delete e.ticketKind;
-    const r = await processTicketEvent(h.deps, e, 'webhook');
-    expect(r.outcome).toBe('ignored_target');
+  it.each([
+    ['the deployment leaves the board capability off', async () => ({ boardOff: true })],
+    [
+      'the org disabled the board capability',
+      async (orgId: string) => {
+        const availability = new FakePluginAvailability();
+        await availability.setOrg(orgId, 'fake-board', false, 'admin');
+        return { availability };
+      },
+    ],
+  ])('BR-8: an issue command is ignored_target when %s', async (_name, off) => {
+    const s = await boardElsewhere();
+    // As connected with the board off: the connection itself claims no board, so it stays healthy.
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(connections)
+        .set({ capabilities: { code: true, board: false } })
+        .where(eq(connections.externalId, s.codeExternalId)),
+    );
+    const h = harness({}, undefined, await off(s.orgId));
+    const e = codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' });
+    expect((await processTicketEvent(h.deps, e, 'poll', known(s))).outcome).toBe('ignored_target');
     expect(await runsOf(s)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an untrusted author', { authorTrusted: false }, 'ignored_unauthorized'],
+    ['an unmapped author', { authorId: 'nobody', author: 'nobody' }, 'ignored_owner_unlinked'],
+  ])('BR-7: %s starts nothing from a repository issue', async (_name, over, outcome) => {
+    const s = await boardElsewhere();
+    const h = harness();
+    const e = codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue', ...over });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe(outcome);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('BR-7: a commenter without run:create starts nothing from a repository issue', async () => {
+    const s = await boardElsewhere({ role: 'viewer' });
+    const h = harness();
+    const e = codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  /** A run a pull request comment created before the side rule: on the board side of a shared connection. */
+  const oldPrRun = (s: Seed, status: 'idle' | 'succeeded') =>
+    withOrg(db, s.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'code-review',
+          ticketRef: '8',
+          ticketKind: 'pr',
+          ticketSide: 'board',
+          checkoutRef: 'refs/pull/8/head',
+          triggerSource: 'webhook',
+          status,
+          ...(status === 'idle' ? { idleSince: new Date('2026-11-11T00:00:00Z') } : {}),
+          ownerUserId: s.ownerId,
+        })
+        .returning({ id: runs.id });
+      return r!.id;
+    });
+
+  it('a /reply on a pull request reaches an older board-side run of a shared connection', async () => {
+    const s = await seed();
+    const runId = await oldPrRun(s, 'idle');
+    const h = harness();
+    const e = replyEvent(eventFor(s, { ticketRef: '8', ticketKind: 'pr' }), 'Use Postgres');
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'reply_delivered', runId });
+  });
+
+  it('the runs-per-ticket limit counts older board-side pull request runs of a shared connection', async () => {
+    const s = await seed({ maxRunsPerTicket: 1 });
+    await oldPrRun(s, 'succeeded');
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, codeEvent(s), 'webhook');
+    expect(r.outcome).toBe('ignored_max_runs');
   });
 
   it('a same-connection project still handles issues and pull requests as today (BR-28)', async () => {
@@ -2663,7 +2853,7 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
       const board = replyEvent(eventFor(s), 'Use Postgres');
       expect((await processTicketEvent(h.deps, board, 'webhook')).outcome).toBe('ignored_reply_no_run');
       expect(h.deliverReply).not.toHaveBeenCalled();
-      const code = replyEvent(eventFor(s, { side: 'code' }), 'Use Postgres');
+      const code = replyEvent(eventFor(s, { side: 'code', ticketKind: 'pr' }), 'Use Postgres');
       expect((await processTicketEvent(h.deps, code, 'webhook')).outcome).toBe('reply_delivered');
       expect(h.deliverReply).toHaveBeenCalledExactlyOnceWith(
         s.orgId,
@@ -2734,6 +2924,23 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
         text: OWNER_UNDETECTED_NOTICE,
       });
       expect(h.comment).not.toHaveBeenCalled();
+    });
+
+    it('comments on the repository issue through the code connection when the board is elsewhere', async () => {
+      const s = await boardElsewhere();
+      const h = harness();
+      const e = botTriggerEvent(
+        codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' }),
+        '2026-11-12T00:00:00Z',
+      );
+      await claimedTwice(s, '8', e);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        boardPath: s.repoPath,
+        ref: '8',
+        text: OWNER_UNDETECTED_NOTICE,
+      });
+      expect(h.commentOnChangeRequest).not.toHaveBeenCalled();
     });
   });
 });
@@ -2988,6 +3195,52 @@ describe('pending trigger', () => {
     expect(await rowOf(s, t.id)).toMatchObject({ status: 'started', runId: run?.id });
     expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
     expect(h.startRun).toHaveBeenCalledWith(s.orgId, run?.id);
+  });
+
+  /** A held command on issue 7 of the repository, the board somewhere else (BR-3). */
+  const heldRepositoryIssue = async () => {
+    const s = await seed({ separateCode: true });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ boardPath: `acme/board-${s.projectId}` })
+        .where(eq(projects.id, s.projectId)),
+    );
+    const e = botTriggerEvent(
+      eventFor(s, { side: 'code', externalId: s.codeExternalId, ticketKind: 'issue' }),
+      '2026-11-12T00:00:00Z',
+    );
+    const id = await seedPendingTrigger(db, {
+      orgId: s.orgId,
+      projectId: s.projectId,
+      inboundEventId: null,
+      event: e,
+      channel: 'poll',
+      status: 'waiting',
+    });
+    return { s, e, ref: { orgId: s.orgId, projectId: s.projectId, pendingTriggerId: id } };
+  };
+
+  it('a claimed held command on a repository issue reads the issue of the repository', async () => {
+    const { s, e, ref } = await heldRepositoryIssue();
+    const h = harness();
+    await claim(s, await claimerRun(s), e.commentId);
+    expect((await resolvePendingTrigger(h.deps, ref)).outcome).toBe('started');
+    expect(h.getTicket).toHaveBeenCalledExactlyOnceWith(expect.anything(), { boardPath: s.repoPath, ref: '7' });
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it('a refused held command on a repository issue posts its notice through the board part', async () => {
+    const { s, e, ref } = await heldRepositoryIssue();
+    const h = harness();
+    await claim(s, await claimerRun(s, null), e.commentId);
+    expect((await resolvePendingTrigger(h.deps, ref)).outcome).toBe('refused_unlinked');
+    expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      boardPath: s.repoPath,
+      ref: '7',
+      text: OWNER_UNDETECTED_NOTICE,
+    });
+    expect(h.commentOnChangeRequest).not.toHaveBeenCalled();
   });
 
   it('BR-5: a waiting trigger whose hold is over is refused once by the sweep, with one notice and no owner by time', async () => {

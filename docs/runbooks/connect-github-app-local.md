@@ -35,7 +35,7 @@ Never commit the key or paste it into issues, PRs or agent prompts ([security.md
 
 ## 3. Use it
 
-1. In the project's **Repository and board** page, pick the GitHub connection, then the test repo.
+1. In the project's **Repository and board** page, select **Choose repository** (or **Edit** on the Repository block), pick the GitHub connection and the test repo, then **Save repository**.
 2. Create the project in **Polling** mode, at the minimum interval.
 3. Comment `/code-review` on an issue or PR in that repo. The run starts on the next poll.
 
@@ -89,4 +89,4 @@ A new GitHub connection starts with the webhook **not ready**, and Agent Desk ne
 
 1. On **Connections**, open the `...` menu of the GitHub connection and choose **Configure webhook** (needs `connection:create`).
 2. Copy the **Webhook URL**, the **Content type** (`application/json`: GitHub defaults to form encoding, which Agent Desk drops without an error) and the events shown into the App's webhook settings at GitHub, and set the same secret there (type one of at least 16 characters, or select **Generate**, then **Copy**). Select **Save**.
-3. The connection is now ready and **Webhook** can be picked on the Repository and Board sections. Saving a new secret replaces the old one, so update GitHub too.
+3. The connection is now ready and **Webhook** can be picked: on **Repository and board**, select **Edit** on the Repository or Board block. Each side has its own trigger mode. Saving a new secret replaces the old one, so update GitHub too.

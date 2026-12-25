@@ -53,7 +53,7 @@ function watchRequests(page: Page): string[] {
 
 /*
  * Trigger mode per side, BR-13: a role that reads the agent but cannot update the project sees the modes as text and
- * has no Switch to polling. No built-in role is in that state, so the session's access answer is replaced by a role
+ * has no Use Polling. No built-in role is in that state, so the session's access answer is replaced by a role
  * that holds the read permissions (plus `project:update` for the contrast case).
  */
 const CONNECTION_TAB = `/o/${ORG}/p/${P1}/desk/agent?tab=github`;
@@ -79,6 +79,10 @@ async function signInWith(page: Page, extra: readonly string[]): Promise<void> {
 }
 
 const connectionTab = (page: Page) => page.getByRole('region', { name: 'Repository and board' });
+const sideBlock = (page: Page, side: 'Repository' | 'Board') => page.getByRole('region', { name: `${side} settings` });
+// A reader cannot set the webhook up, so the problem says who can.
+const NOT_SET_UP = /^Webhook is not set up for GitHub yet\. Ask an admin of this project to fix it\.$/;
+const USE_POLLING = 'Use Polling, every 10 min';
 
 /** The connection answer of a project whose sides can use both modes (the stock mock lists only the saved mode). */
 async function answerSides(page: Page, fixture: 'mixed' | 'webhookMissing'): Promise<void> {
@@ -94,13 +98,14 @@ test.describe('BR-13: read-only for a reader without project:update', () => {
     await signInWith(page, []);
     await page.goto(CONNECTION_TAB);
 
-    await expect(connectionTab(page).getByText('Polling · check every 10 min')).toBeVisible();
+    await expect(connectionTab(page).getByText('Polling every 10 min')).toBeVisible();
     await expect(connectionTab(page).getByText('Webhook', { exact: true })).toBeVisible();
     await expect(connectionTab(page).getByRole('radiogroup')).toHaveCount(0);
     await expect(connectionTab(page).getByRole('radio')).toHaveCount(0);
+    await expect(connectionTab(page).getByRole('button', { name: /^Edit / })).toHaveCount(0);
   });
 
-  test('TC-13.2: a Webhook side with the warning reads Webhook, shows the warning and has no Switch to polling', async ({
+  test('TC-13.2: a Webhook side with the warning reads Webhook, shows the warning and has no Use Polling', async ({
     page,
   }) => {
     await seedShell(page, 'webhookMissing');
@@ -109,18 +114,20 @@ test.describe('BR-13: read-only for a reader without project:update', () => {
     await page.goto(CONNECTION_TAB);
 
     await expect(connectionTab(page).getByText('Webhook', { exact: true })).toHaveCount(2);
-    await expect(connectionTab(page).getByText(/hook is not working/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
+    await expect(sideBlock(page, 'Board').getByText(NOT_SET_UP)).toBeVisible();
+    await expect(page.getByRole('button', { name: USE_POLLING })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Set up webhook' })).toHaveCount(0);
+    await expect(connectionTab(page).getByRole('button', { name: /^Edit / })).toHaveCount(0);
   });
 
-  test('TC-13.3: a role with project:update has the mode controls and Switch to polling', async ({ page }) => {
+  test('TC-13.3: a role with project:update has Edit and Use Polling', async ({ page }) => {
     await seedShell(page, 'webhookMissing');
     await answerSides(page, 'webhookMissing');
     await signInWith(page, ['project:update']);
     await page.goto(CONNECTION_TAB);
 
-    await expect(connectionTab(page).getByRole('radiogroup', { name: 'Board trigger mode' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Switch to polling' })).toBeVisible();
+    await expect(sideBlock(page, 'Board').getByRole('button', { name: 'Edit board' })).toBeVisible();
+    await expect(sideBlock(page, 'Board').getByRole('button', { name: USE_POLLING })).toBeVisible();
   });
 });
 
@@ -338,8 +345,10 @@ test.describe('BR-24: an org admin acts on any project', () => {
       .getByRole('main')
       .locator('section')
       .filter({ has: page.getByRole('heading', { level: 2, name: 'Repository', exact: true }) });
-    await expect(repository.getByRole('button', { name: 'Change' })).toBeVisible();
-    await expect(repository.getByRole('button', { name: 'Clear' })).toBeVisible();
+    await repository.getByRole('button', { name: 'Edit repository' }).click();
+    await expect(
+      page.getByRole('complementary', { name: 'Edit repository' }).getByRole('button', { name: 'Remove from project' }),
+    ).toBeVisible();
   });
 
   test('TC-24.2: an admin of P1 opens its Connections page and gets the not-found view on P2', async ({ page }) => {
@@ -510,18 +519,29 @@ test.describe('BR-55: the project menu entries follow the role', () => {
 });
 
 test.describe('BR-55: a marker on the menu item that fixes a setup problem', () => {
-  test('TC-55.4: a project with no board marks Repository and board, and only that item', async ({ page }) => {
-    await openWith(page, 'orgAdmin', 'repository-only', RUNS);
+  test('TC-55.4: a project with no repository marks Repository and board, and only that item', async ({ page }) => {
+    await openWith(page, 'orgAdmin', 'board-only', RUNS);
     const configure = projectNav(page).getByRole('list', { name: 'Configure' });
-    await expect(configure.getByRole('link', { name: /^Repository and board/ })).toContainText('Board not chosen');
-    await expect(configure.getByRole('link', { name: /^Connections/ })).not.toContainText('not chosen');
+    const repoBoard = configure.getByRole('link', { name: 'Repository and board', exact: true });
+    await expect(repoBoard.getByTitle('Not chosen')).toBeVisible();
+    await expect(repoBoard).toHaveAccessibleDescription("Runs can't start. Choose a repository.");
+    await expect(configure.getByRole('link', { name: /^Connections/ }).getByTitle('Not chosen')).toHaveCount(0);
     await expect(configure.getByRole('link', { name: /^Runners/ })).not.toContainText('Check setup');
+  });
+
+  test('TC-55.4: a project with no board marks nothing: the board is optional', async ({ page }) => {
+    await openWith(page, 'orgAdmin', 'repository-only', RUNS);
+    const repoBoard = projectNav(page).getByRole('link', { name: 'Repository and board', exact: true });
+    await expect(repoBoard).toBeVisible();
+    await expect(repoBoard.getByTitle(/Not chosen|No board/)).toHaveCount(0);
   });
 });
 
 const GIT_ACCESS = 'Git access needs reconnecting';
 const ASK_ADMIN = 'Ask an admin of this project to fix it.';
-const RECONNECT = 'GitHub no longer accepts this connection. Reconnect it to keep runs starting.';
+const RECONNECT = "Runs can't start. Reconnect GitHub.";
+const COMMANDS_MISSED = /Commands may not start runs until this is fixed\./;
+const repoBoardLink = (page: Page) => page.getByRole('link', { name: 'Open Repository and board' });
 const openConnectionsLink = (page: Page) => page.getByRole('link', { name: 'Open Connections' });
 
 test.describe('BR-27: Git access on a run that is still going', () => {
@@ -583,8 +603,10 @@ test.describe('BR-57: Open Connections only for who may connect', () => {
   ] as const) {
     test(`${tc}: a ${role} sees the reconnect notice with the ask-an-admin line and no link`, async ({ page }) => {
       await openWith(page, role, 'repository-needs-reconnect', RUNS);
-      await expect(page.getByText(RECONNECT)).toBeVisible();
+      await expect(page.getByRole('main').getByText(RECONNECT)).toBeVisible();
+      await expect(page.getByText(COMMANDS_MISSED)).toBeVisible();
       await expect(page.getByText(ASK_ADMIN)).toBeVisible();
+      await expect(repoBoardLink(page)).toHaveCount(0);
       await expect(openConnectionsLink(page)).toHaveCount(0);
       // Check now is not on the Runs page today: the notice does not add it for a role that may not connect.
       await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0);
@@ -592,26 +614,26 @@ test.describe('BR-57: Open Connections only for who may connect', () => {
   }
 
   // The panel half of TC-57.1 ("Check now still shows where it shows today"): the loop above is the case's Given
-  // (needs reconnect, member, Runs page); this one signs in with project:update, the role that sees the Repository and
-  // board panel, and has no needs-reconnect scenario.
-  test('TC-57.1 (panel half): Check now still shows on the Repository and board panel for a role with project:update', async ({
+  // (needs reconnect, member, Runs page); this one signs in with project:update and run:create (what the poll route
+  // asks for), and has no needs-reconnect scenario.
+  test('TC-57.1 (panel half): Check now still shows on the Repository and board panel for a role that may poll', async ({
     page,
   }) => {
     await seedShell(page, 'webhookMixed');
     await answerSides(page, 'mixed');
-    await signInWith(page, ['project:update']);
+    await signInWith(page, ['project:update', 'run:create']);
     await page.goto(CONNECTION_TAB);
-    await expect(connectionTab(page).getByRole('button', { name: 'Check now' })).toBeVisible();
+    await expect(sideBlock(page, 'Repository').getByRole('button', { name: 'Check now' })).toBeVisible();
   });
 
-  test('TC-57.3: a project admin presses Open Connections and lands on the project Connections page', async ({
+  test('TC-57.3: a project admin presses Open Repository and board and finds Reconnect on the repository', async ({
     page,
   }) => {
     await openWith(page, 'projectAdmin', 'repository-needs-reconnect', RUNS);
-    await expect(page.getByText(RECONNECT)).toBeVisible();
-    await openConnectionsLink(page).click();
-    await expect(page).toHaveURL(new RegExp(`/o/${ACME}/p/${P1}/desk/connections$`));
-    await expect(connectionsHeading(page)).toBeVisible();
+    await expect(page.getByRole('main').getByText(RECONNECT)).toBeVisible();
+    await repoBoardLink(page).click();
+    await expect(page).toHaveURL(new RegExp(`/o/${ACME}/p/${P1}/desk/agent\\?tab=github$`));
+    await expect(sideBlock(page, 'Repository').getByRole('link', { name: 'Reconnect' })).toBeVisible();
   });
 
   test('TC-57.4: a member sees the run-page notice with no link', async ({ page }) => {

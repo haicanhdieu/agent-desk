@@ -8,6 +8,7 @@ import {
   isOrgSuspended,
   loadProjectContext,
   postOwnerNotice,
+  repositoryReadsIssues,
   routeStoredEventInTx,
   sideConnectionId,
   withTimeout,
@@ -127,7 +128,10 @@ const resolvable = (row: Row): boolean =>
 
 /** Reads the ticket the way intake does: bounded, and any failure is the caller's to handle. */
 function fetchStored(deps: PendingTriggerDeps, proj: ProjectContext, event: IntakeTicketEvent): Promise<Ticket> {
-  return withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS);
+  return withTimeout(
+    fetchBySide(deps, proj, event.side, event.ticketRef, event.ticketKind),
+    deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS,
+  );
 }
 
 /**
@@ -176,12 +180,14 @@ export async function resolvePendingTrigger(
     if (!row || !resolvable(row)) return undefined;
     const proj = await loadProjectContext(tx, projectId);
     if (!proj || (row.side === 'board' && !proj.board)) return undefined;
+    const at = eventOf(row, proj);
     // A suspended org starts nothing, so its ticket is not fetched (the transaction below settles the row).
-    if (await isOrgSuspended(tx, orgId)) return { proj: undefined, event: undefined };
+    if (await isOrgSuspended(tx, orgId)) return { at, proj: undefined, event: undefined };
     const verdict = await verdictOf(tx, deps, row, proj);
-    return verdict.kind === 'start' ? { proj, event: eventOf(row, proj) } : { proj: undefined, event: undefined };
+    return verdict.kind === 'start' ? { at, proj, event: at } : { at, proj: undefined, event: undefined };
   });
   if (!pre) return { outcome: 'unchanged' };
+  const readsIssues = await repositoryReadsIssues(deps, pre.at, ref);
   let prefetched: Ticket | undefined;
   if (pre.proj && pre.event) {
     try {
@@ -227,6 +233,7 @@ export async function resolvePendingTrigger(
           inboundId: row.inboundEventId,
           owner: { userId: verdict.userId, originRunId: verdict.originRunId },
           project: proj,
+          readsIssues,
           ...(prefetched ? { fetchTicket: () => Promise.resolve(prefetched) } : {}),
         });
         if (routed.outcome !== 'run_created' || routed.runId === undefined) {
@@ -249,7 +256,8 @@ export async function resolvePendingTrigger(
 
       const refuse = (reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted', detail: string) =>
         settleRefused(tx, row, reason, reason, detail);
-      const notice: OwnerNotice = { side: eventOf(row, proj).side, project: proj, ticketRef: row.ticketRef };
+      const { side, ticketKind } = eventOf(row, proj);
+      const notice: OwnerNotice = { side, project: proj, ticketRef: row.ticketRef, ticketKind };
       if (verdict.kind === 'unlinked') {
         await refuse('ignored_owner_unlinked', verdict.detail);
         return { outcome: 'refused_unlinked', notice };
@@ -326,6 +334,7 @@ export async function adoptPendingTrigger(
   });
   if (pre.kind === 'not_found') return { kind: 'not_found' };
   if (pre.kind === 'busy') return { kind: 'conflict', detail: stateDetail(pre.row) };
+  const readsIssues = await repositoryReadsIssues(deps, pre.event, ref);
   let prefetched: Ticket;
   try {
     prefetched = await fetchStored(deps, pre.proj, pre.event);
@@ -359,6 +368,7 @@ export async function adoptPendingTrigger(
       source: 'manual',
       triggeredBy: { login: i.login, externalId: null },
       project: proj,
+      readsIssues,
       fetchTicket: () => Promise.resolve(prefetched),
     });
     if (routed.outcome !== 'run_created' || routed.runId === undefined) {

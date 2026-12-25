@@ -185,7 +185,11 @@ export function Runs({
               {grouped
                 ? shown.flatMap((g) => [
                     <TicketGroupRow
-                      key={g.ticket ? `g${g.ticket.kind}:${g.ticket.number}` : `s${g.ruleName ?? ''}`}
+                      key={
+                        g.ticket
+                          ? `g${g.ticket.side ?? ''}:${g.ticket.kind}:${g.ticket.number}`
+                          : `s${g.ruleName ?? ''}`
+                      }
                       group={g}
                       colSpan={columns.length}
                       {...groupRefsOf?.(g)}

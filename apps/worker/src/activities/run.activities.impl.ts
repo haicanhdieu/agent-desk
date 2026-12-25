@@ -1636,8 +1636,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const text = commentText(ctx, d, kind, fd, secrets);
     let commentId: string;
     try {
-      // The result goes where the ticket came from: the board connection, or the change request on the code one.
-      if (d.ticketSide === 'code') {
+      // The result goes where the ticket came from: the board connection, or on the code one the change request or the
+      // repository issue (through that plugin's board part).
+      if (d.ticketSide === 'code' && d.ticketKind === 'issue') {
+        const connection = await codeConnectionOf(ctx.orgId, d);
+        ({ commentId } = await connection.board().comment({ boardPath: d.repoPath, ref: ticketRef, text }));
+      } else if (d.ticketSide === 'code') {
         const code = await codeOf(ctx.orgId, d);
         ({ commentId } = await code.commentOnChangeRequest({ repoPath: d.repoPath, ref: ticketRef, text }));
       } else {

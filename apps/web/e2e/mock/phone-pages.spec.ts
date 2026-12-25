@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { agentListId, ids } from '../../src/mocks/dto/ids';
+import { agentListId } from '../../src/mocks/dto/ids';
 import { INVITATIONS_MOCK_NOW } from '../../src/mocks/dto/invitations';
 import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import { FOREIGN } from '../../src/mocks/msw/shellScenarios';
@@ -804,14 +804,12 @@ test.describe('BR-65: the run page at 390', () => {
     await expect(page).toHaveURL(new RegExp(`/desk/connections\\?edit=${agentListId(1)}$`));
     await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
 
-    // "Connection details" and "Switch to polling" on a project's Runs, Ignored.
-    const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
-    for (const name of ['Connection details', 'Switch to polling']) {
-      await page.goto(docsRuns);
-      await page.getByRole('link', { name }).tap();
-      await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-      await expectAgentDestination(page, 'Repository and board');
-    }
+    // "Open Repository and board" on a project's Runs, Ignored, when the status is not fine.
+    await seedShell(page, 'webhookMissing');
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ignored`);
+    await page.getByRole('link', { name: 'Open Repository and board' }).tap();
+    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
+    await expectAgentDestination(page, 'Repository and board');
   });
 });
 

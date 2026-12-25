@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
-import { Banner, Field, Icon, RadioCard, Select, Skeleton } from '@/ds';
-import { sidePickerCopy } from '@/mocks/connection';
+import { Banner, Field, Icon, RadioCard, SearchInput, Select, Skeleton } from '@/ds';
+import { repositoryBoardCopy, sidePickerCopy } from '@/mocks/connection';
 import styles from './ConnectPane.module.css';
 import { needsReconnectMessage, unavailableMessage } from './ProjectNotices';
 
@@ -16,7 +17,12 @@ export interface SidePickerProps {
   items: { state: 'idle' | 'loading' | 'error' | 'ready'; list: readonly { path: string; label: string }[] };
   onConnectionChange: (connectionId: string) => void;
   onPathChange: (path: string) => void;
+  /** The name of the connection select. */
+  connectionLabel?: string;
 }
+
+/** A list of this length or more (more than 8 items) gets a search box. */
+const SEARCH_FROM = 9;
 
 const nameOf = (id: string, providers: readonly ProviderDto[]) =>
   providers.find((p) => p.id === id)?.displayName ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
@@ -33,15 +39,20 @@ export function SidePicker({
   items,
   onConnectionChange,
   onPathChange,
+  connectionLabel = 'Connected plugin',
 }: SidePickerProps) {
+  const [query, setQuery] = useState('');
   const copy = sidePickerCopy[side];
   const offered = connections.filter((c) => c.capabilities[side]);
   const connection = offered.find((c) => c.id === value.connectionId);
   const name = connection ? nameOf(connection.provider, providers) : '';
   const working = connection?.health === 'working';
+  const searchable = items.list.length >= SEARCH_FROM;
+  const wanted = query.trim().toLowerCase();
+  const shown = searchable && wanted ? items.list.filter((i) => i.label.toLowerCase().includes(wanted)) : items.list;
   return (
     <div className={styles.body}>
-      <Field label="Connected plugin">
+      <Field label={connectionLabel}>
         {({ id, describedBy }) => (
           <Select
             id={id}
@@ -50,6 +61,7 @@ export function SidePicker({
             onChange={(e) => {
               onConnectionChange(e.target.value);
               onPathChange('');
+              setQuery('');
             }}
           >
             {value.connectionId === null && <option value="" />}
@@ -93,18 +105,33 @@ export function SidePicker({
         </Banner>
       )}
       {working && items.state === 'ready' && items.list.length > 0 && (
-        <div role="radiogroup" aria-label={copy.label} className={styles.choices}>
-          {items.list.map((item) => (
-            <RadioCard
-              key={item.path}
-              type="radio"
-              name={`${side}-pick`}
-              checked={item.path === value.path}
-              onChange={() => onPathChange(item.path)}
-              title={<span className="mono">{item.label}</span>}
+        <>
+          {searchable && (
+            <SearchInput
+              aria-label={repositoryBoardCopy.search[side]}
+              placeholder={repositoryBoardCopy.search[side]}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onClear={() => setQuery('')}
             />
-          ))}
-        </div>
+          )}
+          {shown.length === 0 ? (
+            <span className="muted">{repositoryBoardCopy.search.none}</span>
+          ) : (
+            <div role="radiogroup" aria-label={copy.label} className={styles.choices}>
+              {shown.map((item) => (
+                <RadioCard
+                  key={item.path}
+                  type="radio"
+                  name={`${side}-pick`}
+                  checked={item.path === value.path}
+                  onChange={() => onPathChange(item.path)}
+                  title={<span className="mono">{item.label}</span>}
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

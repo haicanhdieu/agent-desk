@@ -153,8 +153,9 @@ describe('form error props', () => {
 
   it('TriggerModeSetting shows its error as the group description', () => {
     render(<TriggerModeSetting mode="webhook" interval="5 min" error="Could not switch" />);
-    expect(screen.getByText('Could not switch')).toBeInTheDocument();
-    expect(screen.getAllByRole('radiogroup')[0]).toHaveAttribute('aria-invalid', 'true');
+    const group = screen.getByRole('group', { name: 'Trigger mode' });
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAccessibleDescription('Could not switch');
   });
 
   it('SecretField marks the token input invalid with its error', () => {

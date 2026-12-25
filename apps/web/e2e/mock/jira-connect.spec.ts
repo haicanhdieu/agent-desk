@@ -303,16 +303,15 @@ test.describe('Jira BR-8: a valid connect', () => {
   async function expectProjectsPickable(page: Page): Promise<void> {
     await page.getByRole('link', { name: 'Repository and board' }).click();
     await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
-    const board = page
-      .getByRole('main')
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { level: 2, name: 'Board', exact: true }) });
-    await board.getByLabel('Connected plugin').selectOption({ label: 'Jira · your-team.atlassian.net' });
+    await page.getByRole('region', { name: 'Board settings' }).getByRole('button', { name: 'Choose board' }).click();
+    const board = page.getByRole('complementary', { name: 'Edit board' });
+    await board.getByLabel('Connection').selectOption({ label: 'Jira · your-team.atlassian.net' });
     const picker = board.getByRole('radiogroup', { name: 'Board', exact: true });
     await expect(picker.getByRole('radio', { name: /Acme product board/ })).toBeVisible();
     await expect(picker.getByRole('radio', { name: /Billing/ })).toBeVisible();
     // No mode was chosen by the connect: nothing is set on Webhook.
-    await expect(page.getByRole('radio', { name: 'Webhook', checked: true })).toHaveCount(0);
+    await expect(board.getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await expect(board.getByRole('radio', { name: 'Webhook', checked: true })).toHaveCount(0);
   }
 
   test('TC-8.1: the row is Working, the Jira projects are pickable, no webhook and no Webhook mode', async ({
@@ -350,12 +349,9 @@ test.describe('Jira BR-10 and BR-17: the Configure webhook dialog', () => {
     await expect(dialog.getByText(/Administer Jira/)).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.goto(AGENT_CONNECTION_TAB);
-    const board = page
-      .getByRole('region', { name: 'Repository and board' })
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'Board', level: 2, exact: true }) })
-      .last();
-    await board.getByRole('button', { name: 'Why is Webhook off?' }).hover();
+    await page.getByRole('region', { name: 'Board settings' }).getByRole('button', { name: 'Edit board' }).click();
+    const board = page.getByRole('complementary', { name: 'Edit board' });
+    await expect(board.getByRole('radio', { name: 'Webhook' })).toBeDisabled();
     await expect(board.getByText(JIRA_WEBHOOK_TIP)).toBeVisible();
     await expect(board.getByRole('link', { name: 'Setup guide' })).toHaveAttribute('href', JIRA_RUNBOOK);
   });

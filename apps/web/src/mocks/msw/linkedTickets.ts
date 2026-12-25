@@ -53,6 +53,8 @@ export function linkedTicketsFor(run: MockRun, projectRuns: readonly MockRun[]):
     const latest = newest(ref);
     if (!latest) return [];
     const { title, url, labels, kind } = latest.ticket;
-    return [{ ref, kind, title, url, labels, ticketRunCount: byRef.get(ref)?.length ?? 0 }];
+    return [
+      { ref, kind, title, url, labels, ticketSide: latest.ticketSide, ticketRunCount: byRef.get(ref)?.length ?? 0 },
+    ];
   });
 }

@@ -476,6 +476,46 @@ describe('change requests', () => {
     expect(result.kind).toBe('events');
     if (result.kind === 'events') expect(result.events.map((e) => e.ticketRef)).toEqual(['#5', '#5']);
   });
+
+  const linked = (id: number, number: number, path: 'issues' | 'pull'): unknown => ({
+    id,
+    issue_url: `${API}/repos/acme/widgets/issues/${number}`,
+    html_url: `https://github.com/acme/widgets/${path}/${number}#issuecomment-${id}`,
+    user: { login: 'bob', id: 12 },
+    created_at: '2026-11-12T10:05:00Z',
+    updated_at: '2026-11-12T10:05:00Z',
+    author_association: 'MEMBER',
+    body: '/fix',
+  });
+
+  it.each([
+    [
+      true,
+      [
+        ['#5', 'pr'],
+        ['#6', 'issue'],
+      ],
+    ],
+    [false, [['#5', 'pr']]],
+  ])('pollChangeRequestEvents with issues %s names each kind', async (issues, expected) => {
+    const t = spied([
+      mint,
+      {
+        method: 'GET',
+        url: /^https:\/\/api\.github\.com\/repos\/acme\/widgets\/issues\/comments\?/,
+        status: 200,
+        body: [linked(1, 5, 'pull'), linked(2, 6, 'issues')],
+      },
+    ]);
+    const result = await codeOf(t.fetch).pollChangeRequestEvents(appConn, {
+      repoPath: 'acme/widgets',
+      cursor: { since: '2026-11-12T10:00:00.000Z', etag: null },
+      issues,
+    });
+    if (result.kind !== 'events') throw new Error('expected events');
+    expect(result.events.map((e) => [e.ticketRef, e.ticketKind])).toEqual(expected);
+    expect(result.cursor.since).toBe('2026-11-12T10:05:00Z');
+  });
 });
 
 /** The hook's rules, in small: a link shape captures from the text, a json shape takes `field` of an object that has `whenKey`. */

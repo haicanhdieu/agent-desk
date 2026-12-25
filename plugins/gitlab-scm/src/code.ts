@@ -9,6 +9,7 @@ import {
   type RepoInfo,
   type TicketEvent,
 } from '@agentdesk/plugin-sdk';
+import { createBoardPart } from './board';
 import { projectSegment, type GitlabClient } from './client';
 import { gitlabPodAccess } from './pod-access';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
@@ -21,6 +22,8 @@ const MR_REF = /^!([1-9]\d{0,9})$/;
 const MAX_REF = 2147483647;
 /** What a stored token is worth to a run when the credential names no expiry: the host asks again after this. */
 const STORED_TOKEN_TTL_MS = 3_600_000;
+/** The longest poll interval a project can pick. */
+const MAX_POLL_INTERVAL_MS = 30 * 60_000;
 /** The bot user GitLab creates for a group access token. */
 const GROUP_TOKEN_USER = /^group_\d+_bot/;
 const MAX_MERGE_REQUESTS = 100;
@@ -98,6 +101,7 @@ function stateOf(mr: { state: string; draft?: boolean | undefined }): PrState | 
 
 export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart {
   const skills = createSkillStore(deps, client);
+  const board = createBoardPart(client);
   const unreadable = (): PluginError => new PluginError('unavailable', { reason: 'repo_file_unreadable' });
   const host = new URL(client.config.baseUrl).hostname;
   /** A URL built from a repo path, which is untrusted: a path that is no project path is a rejected promise. */
@@ -124,6 +128,7 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
     return client.parse(MergeRequest, res.data);
   }
 
+  /** New notes on merge requests since the position. */
   async function pollNotes(
     ctx: ConnectionContext,
     repoPath: string,
@@ -184,6 +189,17 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       createdAt: note.created_at,
     }));
     return { kind: 'events', events, cursor: { since, etag: null } };
+  }
+
+  /** New notes on issues, from their own position. */
+  async function pollIssueNotes(
+    ctx: ConnectionContext,
+    repoPath: string,
+    since: string,
+  ): Promise<{ since: string; events: TicketEvent[] }> {
+    const res = await board.pollEvents(ctx, { boardPath: repoPath, cursor: { since, etag: null } });
+    if (res.kind !== 'events') return { since, events: [] };
+    return { since: res.cursor.since, events: res.events.map((e) => ({ ...e, ticketKind: 'issue' })) };
   }
 
   return {
@@ -351,9 +367,31 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       return { commentId: String(client.parse(CreatedNote, res.data).id) };
     },
 
-    async pollChangeRequestEvents(ctx, { repoPath, cursor }) {
+    async pollChangeRequestEvents(ctx, { repoPath, cursor, issues }) {
       try {
-        return await pollNotes(ctx, repoPath, cursor);
+        const merged = await pollNotes(ctx, repoPath, cursor);
+        if (!issues || merged.kind !== 'events') return merged;
+        // The etag holds the issues' position; one another host left there is no time and is dropped.
+        const saved = z.iso.datetime({ offset: true }).safeParse(cursor.etag);
+        // With none saved the issues are asked for the first time: `since` is the merge requests' position, which a quiet
+        // repository leaves weeks behind, and every old command read from there would start a run. So the first read
+        // goes at most the longest poll interval back. Known gap: if it first succeeds more than 30 minutes after the
+        // side starts polling, the board moves off the repository, or the upgrade, issue commands older than that
+        // window are never read; merge request commands are not affected (ADR-0106).
+        const earliest = new Date(deps.now().getTime() - MAX_POLL_INTERVAL_MS).toISOString();
+        const from = saved.success ? saved.data : later(earliest, cursor.since);
+        const own = await pollIssueNotes(ctx, repoPath, from).catch((e: unknown) => {
+          // A refused issue list (a project with issues turned off) is the issues' own result: the merge request
+          // events are kept and the issues are asked again from the same position next time.
+          if (!(e instanceof PluginError) || (e.upstreamStatus !== 403 && e.upstreamStatus !== 404)) throw e;
+          deps.log.warn({ upstreamStatus: e.upstreamStatus }, 'gitlab issues not read');
+          return { since: from, events: [] };
+        });
+        return {
+          kind: 'events',
+          events: [...merged.events, ...own.events],
+          cursor: { since: merged.cursor.since, etag: own.since },
+        };
       } catch (e) {
         // A project the credential can no longer see means the access is gone.
         if (e instanceof PluginError && e.code === 'not_found' && e.upstreamStatus === 404) {

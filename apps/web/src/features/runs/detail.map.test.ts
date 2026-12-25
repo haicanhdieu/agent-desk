@@ -1296,6 +1296,7 @@ describe('toRunDetail, linked pull request', () => {
     title: `${kind} ${number} title`,
     url: `https://github.com/acme/app/${kind === 'pr' ? 'pull' : 'issues'}/${number}`,
     labels: [],
+    ticketSide: 'board',
     ticketRunCount: 1,
     ...over,
   });

@@ -165,7 +165,7 @@ describe('dev fake routes on the fake plugin package', () => {
     expect(res.json()).toMatchObject({ outcome: expect.any(String) });
   });
 
-  it('a fake code-host issue comment in a mixed project is ignored as a wrong target, not an unknown project', async () => {
+  it('a fake code-host issue comment in a mixed project starts a run on the repository side (BR-3)', async () => {
     const ticket = await post('/dev/fake/tickets', {
       repoPath: 'dev/demo',
       number: 14,
@@ -173,18 +173,26 @@ describe('dev fake routes on the fake plugin package', () => {
       title: 'Code-host issue',
     });
     expect(ticket.statusCode).toBe(201);
+    const mapped = await post(`/api/projects/${projectId}/connections/${codeConnectionId}/user-mappings`, {
+      providerUserId: ALICE_PROVIDER_USER,
+      userId: await userIdOf(t, 'alice'),
+    });
+    expect(mapped.statusCode, mapped.body).toBe(201);
     const res = await post('/dev/fake/comments', {
       provider: 'fake',
       repoPath: 'dev/demo',
       ticketNumber: 14,
       body: '/fix please',
       author: 'alice',
+      authorId: ALICE_PROVIDER_USER,
       deliver: 'webhook',
       projectId,
     });
     expect(res.statusCode, res.body).toBe(201);
-    expect(res.json()).toMatchObject({ outcome: 'ignored_target' });
-    expect((res.json() as { runId?: string }).runId).toBeUndefined();
+    const body = res.json() as { outcome: string; runId: string };
+    expect(body.outcome).toBe('run_created');
+    const [row] = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.id, body.runId)));
+    expect(row).toMatchObject({ ticketSide: 'code', ticketKind: 'issue', ticketTitle: 'Code-host issue' });
   });
 
   it('a webhook on a pull request that the plugin reports on the board side still finds the mixed project through its code connection', async () => {

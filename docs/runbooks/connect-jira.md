@@ -44,8 +44,8 @@ Do this on a throwaway site, not a real company site. Agent Desk will post comme
    - A message for the whole form, "Jira would not let this account in": the account lacks permission or is locked (HTTP 403 or CAPTCHA). Sign in to Jira once in a browser, then try again.
    - A message that Jira did not answer: try again later; this is not a refused token.
 
-3. Pick this connection as the project's **board**. You should see the Jira projects of the test site, with open ticket counts. [code: `board.ts` `listBoards`]
-4. Set the project's trigger to **Polling**. Post a comment on `QA-1`. The comment is read on the next poll. Each poll re-reads the last 5 minutes and follows Jira's result pages (up to 10 pages of 50 issues), so a comment is not missed; a comment seen twice starts one run. If Jira rate-limits (HTTP 429, or 503 with a `Retry-After`), polling pauses until the time Jira named, plus a few seconds, and then continues. [code: `board.ts` `pollEvents`; `apps/web/src/screens/Setup1.tsx:89`] Until the commenter is mapped (next section) the comment is recorded and ignored; no run starts.
+3. On the project's **Repository and board** page, select **Choose board** (or **Edit** on the Board block), pick this connection as the project's **board**, then **Save board**. You should see the Jira projects of the test site, with open ticket counts. [code: `board.ts` `listBoards`]
+4. In the Board block's Edit pane, set the trigger mode to **Polling** and save. Post a comment on `QA-1`. The comment is read on the next poll. Each poll re-reads the last 5 minutes and follows Jira's result pages (up to 10 pages of 50 issues), so a comment is not missed; a comment seen twice starts one run. If Jira rate-limits (HTTP 429, or 503 with a `Retry-After`), polling pauses until the time Jira named, plus a few seconds, and then continues. [code: `board.ts` `pollEvents`; `apps/web/src/screens/Setup1.tsx:89`] Until the commenter is mapped (next section) the comment is recorded and ignored; no run starts.
 
 ### Map provider users
 
@@ -62,7 +62,7 @@ Agent Desk creates no webhook in Jira ([ADR-0106](../adr/0106-ticket-intake-and-
 
 1. Open the `...` menu of the Jira connection and choose **Configure webhook** (needs `connection:create`).
 2. Copy the **Webhook URL** into a webhook in Jira's settings (the Administer Jira permission is needed), tick only the event shown (**Comment created**), optionally narrow it with the JQL filter shown (`project = <KEY>`), and use the same secret there (type your own, or **Generate** then **Copy**). Select **Save**.
-3. The connection is ready and **Webhook** can be picked on the project's board side. The trigger mode stays **Polling** until you pick Webhook.
+3. The connection is ready and **Webhook** can be picked: on **Repository and board**, select **Edit** on the Board block. The trigger mode stays **Polling** until you pick Webhook and save.
 4. Jira signs each delivery with the secret (`X-Hub-Signature: sha256=...`). A delivery with a wrong or missing signature starts no run.
 
 Connecting Jira again with a new email or token (**Reconnect**) keeps the saved secret and the trigger mode, so the webhook in Jira keeps working. Disconnecting removes the connection even if Jira is unreachable; Agent Desk cannot remove the webhook it never created, so delete it in Jira.
@@ -76,8 +76,8 @@ Connecting Jira again with a new email or token (**Reconnect**) keeps the saved 
 | Connection shows needs reconnect       | Token refused (401). Create a new API token and connect again                                                                      |
 | Connection shows unavailable           | Jira answered 403, a CAPTCHA lockout or 503. It returns to working when Jira answers again; for a lockout, sign in to Jira once    |
 | Polling paused, "rate limited"         | Jira asked for a wait (429, or 503 with `Retry-After`). Polling resumes by itself after that time                                  |
-| Comments are not seen quickly          | Set the project to **Polling** and wait for the next poll                                                                          |
-| Webhook is disabled on the project     | The webhook is not ready: open **Configure webhook** on the connection and save it (see "Webhook (optional)"). Polling still works |
+| Comments are not seen quickly          | Set that side to **Polling** and wait for the next poll, or select **Check now** on its block                                      |
+| Webhook is disabled in the Edit pane   | The webhook is not ready: open **Configure webhook** on the connection and save it (see "Webhook (optional)"). Polling still works |
 | A Jira comment starts no run           | The commenter's Atlassian account is not mapped (see "Map provider users"), or the mapped user lacks `run:create` on the project   |
 | Provider users list is empty or errors | The token's account lacks "Browse users and groups"; enter the account id by hand                                                  |
 

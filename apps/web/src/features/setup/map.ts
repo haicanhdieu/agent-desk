@@ -70,8 +70,8 @@ const READY_SIDES = [
 ] as const;
 
 /**
- * SetupReady for a project whose repository and board use different connections: a trigger row and a listening part
- * per side. Null when one connection serves both (the single Trigger row and line stay).
+ * SetupReady for a project with a repository: a trigger row and a listening part per side, each with its own trigger
+ * mode. Null without a code side (the single Trigger row and line stay).
  */
 export function readySidesOf(
   intervals: { pollIntervalSeconds: PollSeconds; codePollIntervalSeconds: PollSeconds },

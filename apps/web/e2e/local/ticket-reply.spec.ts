@@ -29,6 +29,14 @@ test.beforeAll(async ({ request }) => {
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
 });
 
+const BOTH_POLLING = {
+  triggerMode: 'polling',
+  codeTriggerMode: 'polling',
+  pollIntervalSeconds: 1800,
+  codePollIntervalSeconds: 1800,
+};
+const BOTH_WEBHOOK = { triggerMode: 'webhook', codeTriggerMode: 'webhook' };
+
 const podPane = (runId: string): Promise<string> =>
   readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/pane`, 'utf8').catch(() => '');
 
@@ -135,7 +143,7 @@ test('TC-2.1 and TC-13.3: the owner answers with /reply: the agent gets the text
 test('TC-2.2: a reply that reaches intake through the poll channel only is delivered once', async ({ page }) => {
   const r = await waitingRun(page);
   await page.request.patch(`/api/projects/${r.projectId}`, {
-    data: { triggerMode: 'polling', pollIntervalSeconds: 1800 },
+    data: BOTH_POLLING,
   });
   try {
     const queued = await post(page, {
@@ -152,7 +160,7 @@ test('TC-2.2: a reply that reaches intake through the poll channel only is deliv
     await expect.poll(() => podPane(r.runId), { timeout: 60_000 }).toContain('Use Postgres');
     expect((await podPane(r.runId)).split('Use Postgres').length - 1).toBe(1);
   } finally {
-    await page.request.patch(`/api/projects/${r.projectId}`, { data: { triggerMode: 'webhook' } }).catch(() => null);
+    await page.request.patch(`/api/projects/${r.projectId}`, { data: BOTH_WEBHOOK }).catch(() => null);
     await cancel(page, r.runId);
   }
 });

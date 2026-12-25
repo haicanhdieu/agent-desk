@@ -734,11 +734,14 @@ async function startWizard(page: Page): Promise<string> {
     board: { connection, path: REPO },
   });
   await openAgentStepOfNewProject(page, handle, projectId);
-  // A new project polls by default; the specs built on this wizard deliver webhooks, so its one connection is saved Webhook,
-  // which the API accepts only once the connection's webhook is configured (BR-11).
+  // A new project polls by default; the specs built on this wizard deliver webhooks for both sides (each has its own mode),
+  // so the repository and the board are saved Webhook, which the API accepts only once the connection's webhook is
+  // configured (BR-11).
   await configureFakeWebhook(page.request, projectId, connection);
   await ok(
-    await page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: 'webhook' } }),
+    await page.request.patch(`/api/projects/${projectId}`, {
+      data: { triggerMode: 'webhook', codeTriggerMode: 'webhook' },
+    }),
     200,
     'save the wizard project as Webhook',
   );
@@ -1376,6 +1379,42 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
+// ---- "Repository and board": one block and one Edit pane per side ----
+
+export type BoardSide = 'Repository' | 'Board';
+
+/** The content of "Repository and board" (the side menu repeats the status text, so status assertions start here). */
+export const repositoryBoard = (page: Page) => page.getByRole('region', { name: 'Repository and board', exact: true });
+export const sideBlock = (page: Page, side: BoardSide) =>
+  page.getByRole('region', { name: `${side} settings`, exact: true });
+export const sidePane = (page: Page, side: BoardSide) =>
+  page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}`, exact: true });
+/** A trigger mode choice in a side's open pane. */
+export const paneMode = (page: Page, side: BoardSide, mode: 'Webhook' | 'Polling') =>
+  sidePane(page, side).getByRole('radio', { name: mode, exact: true });
+export const paneInterval = (page: Page, side: BoardSide) =>
+  sidePane(page, side).getByRole('combobox', { name: 'Check every', exact: true });
+export const isProjectPatch = (r: { url(): string; request(): { method(): string } }) =>
+  r.request().method() === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname);
+
+/** Opens the Edit pane of a side that has a choice. */
+export async function openSidePane(page: Page, side: BoardSide): Promise<Locator> {
+  await sideBlock(page, side)
+    .getByRole('button', { name: `Edit ${side.toLowerCase()}`, exact: true })
+    .click();
+  await expect(sidePane(page, side)).toBeVisible();
+  return sidePane(page, side);
+}
+
+/** Presses the pane's one Save and returns the answer to its PATCH. */
+export async function saveSidePane(page: Page, side: BoardSide) {
+  const answered = page.waitForResponse(isProjectPatch);
+  await sidePane(page, side)
+    .getByRole('button', { name: `Save ${side.toLowerCase()}`, exact: true })
+    .click();
+  return answered;
+}
+
 /** The Edit agent pane of one agent, opened by its address (`?agent=<id>`) once the model picker has its whole list. */
 export async function openAgentPane(page: Page, handle: string, projectId: string, agentId: string) {
   await page.goto(`${connectionsUrl(handle, projectId)}?edit=${agentId}`);
@@ -1656,12 +1695,15 @@ export async function createProjectWith(
     board?: { path: string; fields?: Partial<Record<'site' | 'email' | 'apiKey', string>> };
   },
 ): Promise<{ projectId: string; code: ConnectionDto; board: ConnectionDto; boardHookId: string | null }> {
-  // No default mode: a side left out is Polling (the API default). A webhook delivery needs its side saved Webhook here.
+  // A side left out is Polling (the API default); a webhook delivery needs its side saved Webhook here. Without a `board`
+  // the one `fake` connection serves both sides, and `triggerMode` alone is then the mode of both.
   // A `fake-board` board cannot be saved as Webhook before its managed webhook exists (BR-11: the API answers
   // webhook_not_configured), so that side is created on Polling, gets its hook, then moves to Webhook.
   const hookFirst = opts.board !== undefined && opts.triggerMode === 'webhook';
-  const { triggerMode: wantedBoardMode, ...rest } = opts;
-  const { projectId } = await createBareProject(page, hookFirst ? rest : opts);
+  const modes =
+    !opts.board && opts.triggerMode && !opts.codeTriggerMode ? { ...opts, codeTriggerMode: opts.triggerMode } : opts;
+  const { triggerMode: wantedBoardMode, ...rest } = modes;
+  const { projectId } = await createBareProject(page, hookFirst ? rest : modes);
   const code = await connectFake(page, projectId, opts.connect?.method ?? 'app', opts.connect?.account ?? 1);
   // The connection that serves the board: the `fake-board` one when asked for, else the `fake` one serves both.
   const board = opts.board ? await connectFakeBoard(page, projectId, opts.board.fields) : code;

@@ -6,6 +6,7 @@ import {
   type PageQuery,
   type ProjectConnectionDto,
   type ProjectDto,
+  type TicketSide,
   type UpdateProjectRequest,
 } from '@agentdesk/contracts';
 import { CurrentAccess, type RequestAuthz } from '../access/current-access';
@@ -18,6 +19,7 @@ const ListQuery = new ZodPipe(routes.projects.list.query);
 const IdParam = new ZodPipe(routes.projects.get.params);
 const CreateBody = new ZodPipe(routes.projects.create.body);
 const UpdateBody = new ZodPipe(routes.projects.update.body);
+const PollQuery = new ZodPipe(routes.projects.pollNow.query);
 
 @Controller()
 export class ProjectsController {
@@ -64,8 +66,12 @@ export class ProjectsController {
 
   @Post(routePath(routes.projects.pollNow))
   @HttpCode(202)
-  async pollNow(@CurrentOrg() org: OrgContext, @Param(IdParam) p: { projectId: string }): Promise<null> {
-    await this.service.pollNow(org, p.projectId);
+  async pollNow(
+    @CurrentOrg() org: OrgContext,
+    @Param(IdParam) p: { projectId: string },
+    @Query(PollQuery) q: { side?: TicketSide },
+  ): Promise<null> {
+    await this.service.pollNow(org, p.projectId, q.side);
     return null;
   }
 }

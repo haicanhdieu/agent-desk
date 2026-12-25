@@ -3,28 +3,20 @@ import {
   type IgnoredEventDto,
   type LinkedTicketDto,
   type PrState,
-  type ProjectConnectionDto,
   type ProjectDto,
   type ProviderDto,
   type RunListItem,
   type RunStatsDto,
+  type TicketSide,
 } from '@agentdesk/contracts';
-import { providerDisplayName } from '../projects/map';
+import type { BoardStatus } from '../projects/map';
 import type { TicketKind, TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunRowRefs } from '@/components/RunRow';
 import type { ProjectNoticeKind } from '@/components/ProjectNotices';
 import { waitNote } from '@/screens/RunDetail';
-import { connectionCopy } from '@/mocks/connection';
-import type {
-  ConnectionStatus,
-  ConnectionWarning,
-  IgnoredCommand,
-  Label,
-  RunSummary,
-  Ticket,
-  TicketGroup,
-} from '@/mocks/types';
-import { relativeTime, timeLeft } from '../relativeTime';
+import { projectNoticeCopy } from '@/mocks/connection';
+import type { ConnectionWarning, IgnoredCommand, Label, RunSummary, Ticket, TicketGroup } from '@/mocks/types';
+import { timeLeft } from '../relativeTime';
 import type { RunCore } from './queries';
 import { toUsageCell } from './usage.map';
 
@@ -190,6 +182,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
         : {
             kind: ticket.kind,
             number: numberOfRef(ticket.ref),
+            side: dto.ticketSide,
             title: ticket.title,
             labels: ticket.labels.map((l): Label => ({ name: l.name, color: labelColor(l.color) })),
             href: safeHref(ticket.url),
@@ -215,17 +208,22 @@ export const numberOfRef = (ref: string): number => {
   return m?.[1] === undefined ? 0 : Number(m[1]);
 };
 
-/** Identity of a ticket within a project (an issue and a PR can share a number on some hosts). */
-export const ticketKey = (t: { kind: string; number: number }): string => `${t.kind}:${t.number}`;
+/**
+ * Identity of a ticket within a project: an issue and a PR can share a number on some hosts, and so can a board ticket
+ * and a repository's. A ticket with no side is the board's.
+ */
+export const ticketKey = (t: { kind: string; number: number; side?: TicketSide | undefined }): string =>
+  `${t.side === 'code' ? 'code:' : ''}${t.kind}:${t.number}`;
 
-/** `ticketKey` of a ticket the API sent: its kind and the ref's number. */
-const refKey = (t: { kind: TicketKind; ref: string }): string =>
-  ticketKey({ kind: t.kind, number: numberOfRef(t.ref) });
+/** `ticketKey` of a linked ticket the API sent: its side, kind and the ref's number. */
+const refKey = (t: { kind: TicketKind; ref: string; ticketSide: TicketSide }): string =>
+  ticketKey({ kind: t.kind, number: numberOfRef(t.ref), side: t.ticketSide });
 
 /** Runs each ticket has had, by ticket key, as the server counted them (`ticketRunCount`, all statuses). */
 export function ticketRunCounts(items: RunListItem[]): Map<string, number> {
   const used = new Map<string, number>();
-  for (const r of items) if (r.ticket !== null) used.set(refKey(r.ticket), r.ticketRunCount);
+  for (const r of items)
+    if (r.ticket !== null) used.set(refKey({ ...r.ticket, ticketSide: r.ticketSide }), r.ticketRunCount);
   return used;
 }
 
@@ -234,6 +232,7 @@ export function linkedTicketOf(entry: LinkedTicketDto): Ticket {
   return {
     kind: entry.kind,
     number: numberOfRef(entry.ref),
+    side: entry.ticketSide,
     title: entry.title,
     labels: entry.labels.map((l) => ({ name: l.name, color: labelColor(l.color) })),
     href: safeHref(entry.url),
@@ -301,7 +300,7 @@ export function listRefsOf(
     groupRefsOf: (group) => {
       const head = group.ticket;
       if (head === null) return {};
-      const lead = group.runs.find((r) => r.ticket?.kind === head.kind && r.ticket.number === head.number);
+      const lead = group.runs.find((r) => r.ticket !== null && ticketKey(r.ticket) === ticketKey(head));
       const refs = lead && refsOfNumber(lead.id);
       return refs ? { ticketRef: refs.ticketRef, ticketProvider: refs.ticketProvider } : {};
     },
@@ -326,8 +325,8 @@ export function groupKeyOf(run: Pick<RunSummary, 'ticket' | 'ruleName'>, linked:
   // A ticketless run groups by the spawner name it was started with (BR-39).
   if (run.ticket === null) return `spawner:${run.ruleName ?? ''}`;
   if (run.ticket.kind !== 'pr') return ticketKey(run.ticket);
-  const issues = linked.filter((t) => t.kind === 'issue').map((t) => numberOfRef(t.ref));
-  return issues.length > 0 ? ticketKey({ kind: 'issue', number: Math.min(...issues) }) : ticketKey(run.ticket);
+  const [first] = linked.filter((t) => t.kind === 'issue').sort((a, b) => numberOfRef(a.ref) - numberOfRef(b.ref));
+  return first ? refKey(first) : ticketKey(run.ticket);
 }
 
 const kindLabel = (kind: TicketKind) => (kind === 'pr' ? 'PR' : 'Issue');
@@ -419,9 +418,6 @@ export function groupByTicket(
   const newest = (g: TicketGroup) => Math.max(...g.runs.map((r) => r.id));
   return [...groups, ...spawnerGroups].sort((a, b) => newest(b) - newest(a));
 }
-
-const sameLocalDay = (a: Date, b: Date) =>
-  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /** Local midnight of `now`'s day as an ISO timestamp: the `since` of `runs.stats`. */
 export const startOfLocalDay = (now: Date): string =>
@@ -531,66 +527,18 @@ export const repoUrlOf = (repoPath: string | null): string | null =>
     ? null
     : `https://github.com/${repoPath.split('/').map(encodeURIComponent).join('/')}`;
 
-/** "since 11:42" today, else "since yesterday" / "since 10 Nov". */
-const since = (iso: string, now: Date) => (sameLocalDay(new Date(iso), now) ? clockTime(iso) : relativeTime(iso, now));
-
 /**
- * The banner above the runs list when commands may be missed: a silent webhook (status tone `warn`) or failing
- * polling (`err`). Healthy connections give none. Actions without an `href` are wired by the route (re-check).
- * `agentHref` is the Desk agent page; without it (the caller may not open the Desk, issue 216) the actions that link
- * there are left out.
+ * The banner above the ignored commands when something is wrong: the status line of "Repository and board", so the two
+ * never disagree (BR-14). `pageHref` is that page; without it (the caller may not open it, issue 216) there is no link.
  */
-export function toConnectionWarning(
-  status: ConnectionStatus & { side?: 'board' | 'code' | null },
-  dto: ProjectConnectionDto,
-  agentHref: string | undefined,
-  now: Date,
-  providers: readonly ProviderDto[] = [],
-  project?: Pick<ProjectDto, 'codeProvider' | 'boardProvider'>,
-): ConnectionWarning | undefined {
+export function toBoardWarning(status: BoardStatus, pageHref: string | undefined): ConnectionWarning | undefined {
   if (status.tone === 'ok') return undefined;
-  const details = agentHref
-    ? [{ label: connectionCopy.connectionDetails, href: `${agentHref}?tab=github`, variant: 'ghost' as const }]
-    : [];
-  // The side that is failing: the code side only when the status names it and the project has one.
-  const codeSide = status.side === 'code' && dto.code !== null;
-  const sideDto = codeSide && dto.code ? dto.code : dto;
-  const providerId = codeSide ? project?.codeProvider : project?.boardProvider;
-  const provider = providerId ? providers.find((p) => p.id === providerId) : undefined;
-  const providerName = providerId ? providerDisplayName(providerId, providers) : 'the provider';
-  if (status.mode === 'webhook') {
-    const last = sideDto.webhook?.lastEventAt;
-    const tip = provider?.webhookTip ? `${provider.webhookTip} ` : '';
-    return {
-      tone: 'err',
-      icon: 'warning',
-      title: last
-        ? `No webhooks from ${providerName} since ${since(last, now)}`
-        : `No webhooks from ${providerName} yet`,
-      body: `Comments posted since then have not started runs. ${tip}Or switch this ${codeSide ? 'repository' : 'board'} to polling, which needs no public URL.`,
-      actions: [
-        ...(agentHref
-          ? [{ label: connectionCopy.switchToPolling, href: `${agentHref}?tab=github`, variant: 'primary' as const }]
-          : []),
-        { label: connectionCopy.checkAgain, icon: 'refresh' as const },
-        ...details,
-      ],
-    };
-  }
-  const lastChecked = sideDto.polling?.lastCheckedAt;
-  const revoked = sideDto.polling?.pausedReason === 'token_revoked';
   return {
-    tone: 'err',
+    tone: status.tone,
     icon: 'warning',
     title: status.text,
-    body: [
-      lastChecked ? `The last good check was at ${since(lastChecked, now)}.` : '',
-      connectionCopy.pollingFailedBody,
-      revoked ? `Reconnect ${providerName} or give it access to this ${codeSide ? 'repository' : 'board'} again.` : '',
-    ]
-      .filter(Boolean)
-      .join(' '),
-    actions: [{ label: connectionCopy.retryNow, icon: 'refresh' as const }, ...details],
+    body: projectNoticeCopy.commandsMissed,
+    actions: pageHref ? [{ label: projectNoticeCopy.openRepositoryAndBoard, href: pageHref }] : [],
   };
 }
 

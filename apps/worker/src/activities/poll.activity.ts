@@ -3,6 +3,7 @@ import { Provider, type TicketSide } from '@agentdesk/contracts';
 import {
   ProviderReauthRequiredError,
   ProviderUnavailableError,
+  boardIsRepository,
   processTicketEvent,
   makeDeliverReply,
   runPodConfigFrom,
@@ -32,6 +33,13 @@ export interface PollInput {
    * back-off or rate-limit window and a revoked token still hold the side back.
    */
   manual?: boolean;
+  /** A Check now of one side: only that side is polled. Absent: as the tick. */
+  side?: TicketSide;
+  /**
+   * The final repository poll after the board moved onto the repository: it reads the issues once more, which the ticks
+   * from now on leave to the board.
+   */
+  withIssues?: boolean;
 }
 
 /** What one tick did. Pauses are carried out by the workflow (activities `pausePollSchedule`). */
@@ -104,11 +112,16 @@ interface Loaded {
   };
   /** The board side's cursor; absent when this call does not poll the board. */
   board?: { provider: Provider; cursor: PollCursorRow };
-  /** Only a mixed project (board and code on different connections) polls the code connection, when this call polls it. */
+  /** The repository side's cursor, also on one shared connection; absent when this call does not poll it. */
   code?: { provider: Provider; cursor: PollCursorRow };
+  /**
+   * The board is the repository: its pull request comments belong to the repository side, and no other poll than the
+   * board's reads the repository's issues.
+   */
+  boardIsRepository: boolean;
 }
 
-/** Which of a project's connections a cursor polls: tickets on the board, or change-request comments on the code host. */
+/** Which of a project's connections a cursor polls: tickets on the board, or comments of the repository. */
 type PollSide = 'board' | 'code';
 type PollCursorRow = typeof pollCursors.$inferSelect;
 
@@ -140,17 +153,15 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
           )[0]?.provider;
     // A side that is not set (null connection) is never polled; a connection that is gone has nothing to poll either.
     const boardProvider = await providerOf(row.boardConnectionId);
-    const mixed = row.codeConnectionId !== row.boardConnectionId;
-    const codeProvider = mixed ? await providerOf(row.codeConnectionId) : undefined;
+    const codeProvider = await providerOf(row.codeConnectionId);
     const available: PollSide[] = [
       ...(boardProvider !== undefined ? (['board'] as const) : []),
-      ...(mixed && codeProvider !== undefined ? (['code'] as const) : []),
+      ...(codeProvider !== undefined ? (['code'] as const) : []),
     ];
-    // The schedule polls the sides in Polling mode; a final poll polls the named sides. A project with one connection
-    // has one mode and its board poll covers both sides, so there either side names the board.
+    // The schedule polls the sides in Polling mode; a final poll polls the named sides.
     const sides = available.filter((side) =>
       input.finalSides
-        ? input.finalSides.includes(side) || (!mixed && input.finalSides.length > 0)
+        ? input.finalSides.includes(side)
         : (side === 'board' ? row.triggerMode : row.codeTriggerMode) === 'polling',
     );
     if (sides.length === 0) return NO_RUNNABLE_PROJECT;
@@ -162,7 +173,16 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
     const cursorRows = await tx.select().from(pollCursors).where(eq(pollCursors.projectId, input.projectId));
     const boardCursor = sides.includes('board') ? cursorRows.find((c) => c.side === 'board') : undefined;
     const codeCursor = sides.includes('code') ? cursorRows.find((c) => c.side === 'code') : undefined;
+    const sameRepository =
+      codeProvider !== undefined &&
+      boardIsRepository({
+        board: boardProvider === undefined ? null : { provider: boardProvider },
+        code: { provider: codeProvider },
+        repoPath: row.repoPath,
+        boardPath: row.boardPath === '' ? row.repoPath : row.boardPath,
+      });
     return {
+      boardIsRepository: sameRepository,
       project: {
         boardConnectionId: row.boardConnectionId,
         codeConnectionId: row.codeConnectionId,
@@ -194,11 +214,11 @@ const patchCursor = (
       .where(and(eq(pollCursors.projectId, input.projectId), eq(pollCursors.side, side))),
   );
 
-/** One tick of one side: the board's tickets, or (mixed projects) the code connection's change-request comments. */
+/** One tick of one side: the board's tickets, or the repository's comments. */
 async function pollSide(
   deps: PollDeps,
   input: PollInput,
-  project: Loaded['project'],
+  { project, boardIsRepository: sameRepository }: Loaded,
   side: PollSide,
   cursor: PollCursorRow,
   provider: Provider,
@@ -224,7 +244,11 @@ async function pollSide(
     result =
       side === 'board'
         ? await bound.board().pollEvents({ boardPath: project.boardPath, cursor: since })
-        : await bound.code().pollChangeRequestEvents({ repoPath: project.repoPath, cursor: since });
+        : await bound.code().pollChangeRequestEvents({
+            repoPath: project.repoPath,
+            cursor: since,
+            issues: !sameRepository || input.withIssues === true,
+          });
   } catch (err) {
     if (err instanceof ProviderReauthRequiredError) {
       await patchCursor(
@@ -264,12 +288,11 @@ async function pollSide(
         deliverReply: makeDeliverReply(deps.starter, log),
       };
       try {
-        // One connection hosts both sides: its board poll also reads pull request comments, which belong to the code
-        // side, as a webhook delivery of the same comment reports them (a run is found by ticket ref and side).
-        const oneConnection = project.codeConnectionId === project.boardConnectionId;
         for (const event of result.events) {
-          const eventSide: PollSide = side === 'board' && oneConnection && event.ticketKind === 'pr' ? 'code' : side;
-          await processTicketEvent(intake, { ...event, provider, side: eventSide }, 'poll', input);
+          // A board that is the repository reads its pull requests too: they are the repository side's (BR-2), which
+          // reads them itself or takes them by webhook, so its own mode decides.
+          if (side === 'board' && sameRepository && event.ticketKind === 'pr') continue;
+          await processTicketEvent(intake, { ...event, provider, side }, 'poll', input);
         }
       } catch {
         return failBackoff();
@@ -323,11 +346,13 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
   }
   const { project } = loaded;
   const run = async (side: PollSide, cursor: PollCursorRow, provider: Provider, intervalSeconds: number) => {
+    // A Check now of the other side leaves this one alone.
+    if (input.side !== undefined && input.side !== side) return 'skipped' as const;
     // A revoked side is not held back by its interval: its tick keeps answering with the pause.
     if (!final && !input.manual && cursor.pausedReason !== 'token_revoked' && !isDue(cursor, intervalSeconds, now)) {
       return 'skipped' as const;
     }
-    const outcome = await pollSide(deps, input, project, side, cursor, provider, now, final);
+    const outcome = await pollSide(deps, input, loaded, side, cursor, provider, now, final);
     if (final && isPause(outcome)) {
       deps.log?.warn('final poll was paused by the provider', { side });
       return 'ok' as const;
@@ -337,10 +362,14 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
   const boardOutcome = loaded.board
     ? await run('board', loaded.board.cursor, loaded.board.provider, project.pollIntervalSeconds)
     : undefined;
-  // A board whose connection needs a reconnect has paused only itself: the repository side is its own connection and
-  // keeps taking pull request commands (BR-46). Any other board pause (a rate limit) holds the whole tick.
+  // A board whose own connection needs a reconnect has paused only itself: the repository side is another connection
+  // and keeps taking pull request commands (BR-46). Any other board pause holds the whole tick: a rate limit, or a
+  // reconnect of the one connection both sides use.
   const boardNeedsReconnect =
-    typeof boardOutcome === 'object' && 'pause' in boardOutcome && boardOutcome.pause === 'token_revoked';
+    typeof boardOutcome === 'object' &&
+    'pause' in boardOutcome &&
+    boardOutcome.pause === 'token_revoked' &&
+    project.boardConnectionId !== project.codeConnectionId;
   // The code side keeps its own cursor, back-off and rate-limit window. When the board is polled too, the code outcome
   // never pauses the schedule: the board keeps ticking while the code host is limited or failing. When it is the only
   // polled side, its pause is the schedule's pause.
@@ -418,19 +447,35 @@ export async function pausePollSchedule(deps: PollDeps, input: PausePollInput): 
 }
 
 /**
- * Rate limit lifted: unpause the Schedule and clear the rate-limit pause. Re-reads the cursor first: a later rate
+ * Rate limit lifted: unpause the Schedule and clear the rate-limit pause. Re-reads the cursor of the side whose pause
+ * holds the Schedule first (the board's while the board is polled, else the repository's): a later rate
  * limit may have moved `next_poll_at` (sleep again), and a `token_revoked` pause or a deleted project is left alone.
  */
 export async function resumePollSchedule(deps: PollDeps, input: ResumePollInput): Promise<ResumeResult> {
   const now = deps.clock.now();
   const cursor = await withOrg(deps.db, input.orgId, async (tx) => {
-    // The schedule belongs to the board side; the code side (mixed projects) never pauses it.
-    const onBoard = and(eq(pollCursors.projectId, input.projectId), eq(pollCursors.side, 'board'));
-    const row = (await tx.select().from(pollCursors).where(onBoard))[0];
+    const [project] = await tx
+      .select({
+        boardConnectionId: projects.boardConnectionId,
+        codeConnectionId: projects.codeConnectionId,
+        triggerMode: projects.triggerMode,
+      })
+      .from(projects)
+      .where(eq(projects.id, input.projectId))
+      .limit(1);
+    if (!project) return undefined;
+    // While the board is polled only its pause holds the Schedule; without it, the repository side's does.
+    const boardPolled =
+      project.boardConnectionId !== null && project.codeConnectionId !== null && project.triggerMode === 'polling';
+    const onSide = and(
+      eq(pollCursors.projectId, input.projectId),
+      eq(pollCursors.side, boardPolled ? 'board' : 'code'),
+    );
+    const row = (await tx.select().from(pollCursors).where(onSide))[0];
     if (!row) return undefined;
     if (row.pausedReason === 'rate_limited' && row.nextPollAt && row.nextPollAt > now) return row;
     if (row.pausedReason === 'rate_limited') {
-      await tx.update(pollCursors).set({ pausedReason: null, nextPollAt: null }).where(onBoard);
+      await tx.update(pollCursors).set({ pausedReason: null, nextPollAt: null }).where(onSide);
     }
     return row;
   });

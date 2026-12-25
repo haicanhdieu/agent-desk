@@ -2214,7 +2214,15 @@ describe('runs.list linkedTickets follow the API rules', () => {
     const i2 = mk('issue', 5, 1);
     const pr = mk('pr', 10, 2, [5]);
     expect(linkedTicketsFor(pr, [i1, i2, pr])).toEqual([
-      { ref: '5', kind: 'issue', title: 'issue 5', url: i2.ticket?.url ?? '', labels: [], ticketRunCount: 2 },
+      {
+        ref: '5',
+        kind: 'issue',
+        title: 'issue 5',
+        url: i2.ticket?.url ?? '',
+        labels: [],
+        ticketSide: i2.ticketSide,
+        ticketRunCount: 2,
+      },
     ]);
   });
 
