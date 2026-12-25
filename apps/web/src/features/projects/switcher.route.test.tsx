@@ -1,5 +1,4 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { projectsListKey } from '@/features/projects/queries';
 import { ids } from '@/mocks/dto/ids';
@@ -343,8 +342,6 @@ describe('switching project from Connections and settings (BR-68)', () => {
   });
 
   it("an unsaved trigger pick of P1 on Repository and board shows P2's saved choice, not the pick", async () => {
-    // P1's trigger save is held: the pick shows at once and stays until the save settles.
-    server.use(http.patch(`*/api/projects/${P1}`, () => new Promise<Response>(() => undefined)));
     const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
     const editBoard = async () => {
@@ -357,7 +354,12 @@ describe('switching project from Connections and settings (BR-68)', () => {
     expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
     expect(pane.getByRole('combobox', { name: 'Check every' })).toHaveValue('5 min');
 
-    await switchTo(router, at(P2, 'connections'));
+    // The pick is not saved, so leaving asks first. The navigation settles only once the question is answered.
+    await act(async () => {
+      void router.navigate({ to: at(P2, 'connections') });
+    });
+    const ask = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    await user.click(within(ask).getByRole('button', { name: 'Discard' }));
     await connectionsHeading();
     expect(selectedItem()).toEqual(['Connections']);
     await user.click(menuLink('Repository and board'));
