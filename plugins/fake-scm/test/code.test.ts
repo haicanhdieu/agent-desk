@@ -382,6 +382,19 @@ describe('fake code part: change requests', () => {
       [commentId, '#5', 'pr', 'dev/demo'],
     ]);
   });
+
+  it('polls the comments on issues too when the host asks for them', async () => {
+    await store.addTicket({ repoPath: 'dev/demo', number: 6, kind: 'issue', title: 'I', labels: [] });
+    const since = new Date(t).toISOString();
+    await store.addComment({ repoPath: 'dev/demo', ticketRef: '#6', body: '/fix', author: 'me' });
+    const res = await code.pollChangeRequestEvents(ctx, {
+      repoPath: 'dev/demo',
+      cursor: { since, etag: null },
+      issues: true,
+    });
+    if (res.kind !== 'events') throw new Error('expected events');
+    expect(res.events.map((e) => [e.ticketRef, e.ticketKind])).toEqual([['#6', 'issue']]);
+  });
 });
 
 describe('fake code part: revoked connection', () => {

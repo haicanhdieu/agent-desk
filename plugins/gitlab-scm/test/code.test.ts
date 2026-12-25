@@ -385,6 +385,46 @@ describe('GitLab code part', () => {
       ],
     });
   });
+
+  const oneNote = (id: number, at: string): unknown => [
+    { id, body: '/fix', author: { id: 7, username: 'ada' }, created_at: at, updated_at: at, system: false },
+  ];
+  const get = (url: RegExp, body: unknown): RecordedExchange => ({ method: 'GET', url, status: 200, body });
+  const withIssues = (): RecordedExchange[] => [
+    get(/\/merge_requests\?/, []),
+    get(/\/issues\?/, [{ iid: 3, updated_at: '2026-11-12T08:00:00Z' }]),
+    get(/\/issues\/3\/notes\?/, oneNote(11, '2026-11-12T08:00:00Z')),
+    get(/members\/all\?/, [{ id: 7, access_level: 30 }]),
+  ];
+
+  it.each([
+    ['none saved', null, '2026-11-12T00%3A00%3A00Z'],
+    ['one saved', '2026-11-12T07:00:00Z', '2026-11-12T07%3A00%3A00Z'],
+    ['an etag that is no time', 'W/"abc"', '2026-11-12T00%3A00%3A00Z'],
+  ])('pollChangeRequestEvents reads issues from their own position: %s', async (_name, etag, after) => {
+    const { code, calls } = setup(withIssues());
+    const res = await code.pollChangeRequestEvents(ctx, {
+      repoPath: 'acme/widgets',
+      cursor: { since: '2026-11-12T00:00:00Z', etag },
+      issues: true,
+    });
+    expect(res).toMatchObject({
+      kind: 'events',
+      cursor: { since: '2026-11-12T00:00:00Z', etag: '2026-11-12T08:00:00Z' },
+      events: [{ commentId: '11', ticketRef: '#3', ticketKind: 'issue', authorTrusted: true }],
+    });
+    expect(calls.find((c) => /\/issues\?/.test(c))).toContain(`updated_after=${after}`);
+  });
+
+  it('pollChangeRequestEvents reads no issues and drops their position when not asked', async () => {
+    const { code, calls } = setup([get(/\/merge_requests\?/, [])]);
+    const res = await code.pollChangeRequestEvents(ctx, {
+      repoPath: 'acme/widgets',
+      cursor: { since: '2026-11-12T00:00:00Z', etag: '2026-11-12T07:00:00Z' },
+    });
+    expect(res).toEqual({ kind: 'events', events: [], cursor: { since: '2026-11-12T00:00:00Z', etag: null } });
+    expect(calls.filter((c) => /\/issues/.test(c))).toEqual([]);
+  });
 });
 
 /** The hook's rules, in small: a link shape captures from the text, a json shape takes `field` of an object that has `whenKey`. */

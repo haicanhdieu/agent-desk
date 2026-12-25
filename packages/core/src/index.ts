@@ -29,6 +29,7 @@ export {
   type IntakeResult,
   type IntakeTicketEvent,
 } from './intake/process-ticket-event';
+export { boardIsRepository } from './intake/comment-side';
 export * from './intake/pending-trigger';
 export * from './intake/start-run';
 export * from './intake/process-spawner-firing';

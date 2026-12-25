@@ -3,6 +3,7 @@ import { Provider, type TicketSide } from '@agentdesk/contracts';
 import {
   ProviderReauthRequiredError,
   ProviderUnavailableError,
+  boardIsRepository,
   processTicketEvent,
   makeDeliverReply,
   runPodConfigFrom,
@@ -106,9 +107,11 @@ interface Loaded {
   board?: { provider: Provider; cursor: PollCursorRow };
   /** Only a mixed project (board and code on different connections) polls the code connection, when this call polls it. */
   code?: { provider: Provider; cursor: PollCursorRow };
+  /** The code poll reads repository issues too: the board is not this repository, so no other poll reads them. */
+  codeIssues: boolean;
 }
 
-/** Which of a project's connections a cursor polls: tickets on the board, or change-request comments on the code host. */
+/** Which of a project's connections a cursor polls: tickets on the board, or comments of the repository. */
 type PollSide = 'board' | 'code';
 type PollCursorRow = typeof pollCursors.$inferSelect;
 
@@ -162,7 +165,16 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
     const cursorRows = await tx.select().from(pollCursors).where(eq(pollCursors.projectId, input.projectId));
     const boardCursor = sides.includes('board') ? cursorRows.find((c) => c.side === 'board') : undefined;
     const codeCursor = sides.includes('code') ? cursorRows.find((c) => c.side === 'code') : undefined;
+    const codeIssues =
+      codeProvider !== undefined &&
+      !boardIsRepository({
+        board: boardProvider === undefined ? null : { provider: boardProvider },
+        code: { provider: codeProvider },
+        repoPath: row.repoPath,
+        boardPath: row.boardPath === '' ? row.repoPath : row.boardPath,
+      });
     return {
+      codeIssues,
       project: {
         boardConnectionId: row.boardConnectionId,
         codeConnectionId: row.codeConnectionId,
@@ -194,7 +206,7 @@ const patchCursor = (
       .where(and(eq(pollCursors.projectId, input.projectId), eq(pollCursors.side, side))),
   );
 
-/** One tick of one side: the board's tickets, or (mixed projects) the code connection's change-request comments. */
+/** One tick of one side: the board's tickets, or (mixed projects) the repository's comments. */
 async function pollSide(
   deps: PollDeps,
   input: PollInput,
@@ -202,6 +214,8 @@ async function pollSide(
   side: PollSide,
   cursor: PollCursorRow,
   provider: Provider,
+  /** The code side reads repository issues too. */
+  issues: boolean,
   now: Date,
   /** A final poll: the schedule's back-off and rate-limit window do not hold it back. */
   force = false,
@@ -224,7 +238,7 @@ async function pollSide(
     result =
       side === 'board'
         ? await bound.board().pollEvents({ boardPath: project.boardPath, cursor: since })
-        : await bound.code().pollChangeRequestEvents({ repoPath: project.repoPath, cursor: since });
+        : await bound.code().pollChangeRequestEvents({ repoPath: project.repoPath, cursor: since, issues });
   } catch (err) {
     if (err instanceof ProviderReauthRequiredError) {
       await patchCursor(
@@ -264,12 +278,9 @@ async function pollSide(
         deliverReply: makeDeliverReply(deps.starter, log),
       };
       try {
-        // One connection hosts both sides: its board poll also reads pull request comments, which belong to the code
-        // side, as a webhook delivery of the same comment reports them (a run is found by ticket ref and side).
-        const oneConnection = project.codeConnectionId === project.boardConnectionId;
+        // Intake puts each comment on the side it belongs to (a board that is the repository reads pull requests too).
         for (const event of result.events) {
-          const eventSide: PollSide = side === 'board' && oneConnection && event.ticketKind === 'pr' ? 'code' : side;
-          await processTicketEvent(intake, { ...event, provider, side: eventSide }, 'poll', input);
+          await processTicketEvent(intake, { ...event, provider, side }, 'poll', input);
         }
       } catch {
         return failBackoff();
@@ -327,7 +338,7 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
     if (!final && !input.manual && cursor.pausedReason !== 'token_revoked' && !isDue(cursor, intervalSeconds, now)) {
       return 'skipped' as const;
     }
-    const outcome = await pollSide(deps, input, project, side, cursor, provider, now, final);
+    const outcome = await pollSide(deps, input, project, side, cursor, provider, loaded.codeIssues, now, final);
     if (final && isPause(outcome)) {
       deps.log?.warn('final poll was paused by the provider', { side });
       return 'ok' as const;

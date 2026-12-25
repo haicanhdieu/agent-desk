@@ -9,6 +9,7 @@ import {
   type RepoInfo,
   type TicketEvent,
 } from '@agentdesk/plugin-sdk';
+import { createBoardPart } from './board';
 import { projectSegment, type GitlabClient } from './client';
 import { gitlabPodAccess } from './pod-access';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
@@ -98,6 +99,7 @@ function stateOf(mr: { state: string; draft?: boolean | undefined }): PrState | 
 
 export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart {
   const skills = createSkillStore(deps, client);
+  const board = createBoardPart(client);
   const unreadable = (): PluginError => new PluginError('unavailable', { reason: 'repo_file_unreadable' });
   const host = new URL(client.config.baseUrl).hostname;
   /** A URL built from a repo path, which is untrusted: a path that is no project path is a rejected promise. */
@@ -124,6 +126,7 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
     return client.parse(MergeRequest, res.data);
   }
 
+  /** New notes on merge requests since the position. */
   async function pollNotes(
     ctx: ConnectionContext,
     repoPath: string,
@@ -184,6 +187,17 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       createdAt: note.created_at,
     }));
     return { kind: 'events', events, cursor: { since, etag: null } };
+  }
+
+  /** New notes on issues, from their own position: it starts where the merge requests' was when first asked. */
+  async function pollIssueNotes(
+    ctx: ConnectionContext,
+    repoPath: string,
+    since: string,
+  ): Promise<{ since: string; events: TicketEvent[] }> {
+    const res = await board.pollEvents(ctx, { boardPath: repoPath, cursor: { since, etag: null } });
+    if (res.kind !== 'events') return { since, events: [] };
+    return { since: res.cursor.since, events: res.events.map((e) => ({ ...e, ticketKind: 'issue' })) };
   }
 
   return {
@@ -351,9 +365,18 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       return { commentId: String(client.parse(CreatedNote, res.data).id) };
     },
 
-    async pollChangeRequestEvents(ctx, { repoPath, cursor }) {
+    async pollChangeRequestEvents(ctx, { repoPath, cursor, issues }) {
       try {
-        return await pollNotes(ctx, repoPath, cursor);
+        const merged = await pollNotes(ctx, repoPath, cursor);
+        if (!issues || merged.kind !== 'events') return merged;
+        // The etag holds the issues' position; one another host left there is no time and is dropped.
+        const saved = z.iso.datetime({ offset: true }).safeParse(cursor.etag);
+        const own = await pollIssueNotes(ctx, repoPath, saved.success ? saved.data : cursor.since);
+        return {
+          kind: 'events',
+          events: [...merged.events, ...own.events],
+          cursor: { since: merged.cursor.since, etag: own.since },
+        };
       } catch (e) {
         // A project the credential can no longer see means the access is gone.
         if (e instanceof PluginError && e.code === 'not_found' && e.upstreamStatus === 404) {

@@ -91,7 +91,7 @@ const pollInputs: { boardPath: string; cursor: PollCursor }[] = [];
 let pollCalls = 0;
 /** The code connection's change-request poll (mixed projects): what it answers and what it was asked. */
 let codePollImpl: ((cursor: PollCursor) => Promise<PollResult>) | undefined;
-const codePollInputs: { repoPath: string; cursor: PollCursor }[] = [];
+const codePollInputs: { repoPath: string; cursor: PollCursor; issues?: boolean }[] = [];
 
 async function defaultPoll(boardPath: string, cursor: PollCursor): Promise<PollResult> {
   const fresh = boardComments
@@ -283,6 +283,29 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(codePollInputs[1]!.cursor.since).toBe(codeEvents[0]!.createdAt);
     expect(await runsOf(s)).toHaveLength(2);
+  });
+
+  it('BR-4: the repository poll does not ask for issues when the board is that repository', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs.map((i) => i.issues)).toEqual([false]);
+  });
+
+  it('BR-3: with the board elsewhere the repository poll asks for issues and an issue command starts a run', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ boardPath: `acme/board-${s.projectId}` })
+        .where(eq(projects.id, s.projectId)),
+    );
+    codePollImpl = codeFeed([{ ...codeComment(s, nowMs + 5000, '9'), ticketKind: 'issue' }]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs.map((i) => i.issues)).toEqual([true]);
+    const rs = await runsOf(s);
+    expect(rs.map((r) => [r.ticketSide, r.ticketRef, r.ticketKind])).toEqual([['code', '9', 'issue']]);
   });
 
   it('a project with one connection polls once and keeps a single cursor', async () => {

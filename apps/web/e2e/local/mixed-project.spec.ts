@@ -44,7 +44,7 @@ import { REPO_P1 } from './rbac-cast';
 /*
  * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (ADR-0106:
  * BR-19 TC-19.1 and TC-19.2, plus the mixed-project cases kept from the multi-provider
- * set: BR-12 mixed, BR-17, BR-34, BR-35). A comment starts a run only when its author's provider user id is mapped, on
+ * set: BR-12 mixed, BR-17, BR-34, and BR-3 and BR-6 of the repository and board redesign). A comment starts a run only when its author's provider user id is mapped, on
  * the connection the event came from, to a user who holds run:create on the project. The board and the code host are two
  * connections, so a person is mapped on each separately (an admin maps; the owner does it here). Comments come in
  * through the dev fake endpoints with an explicit author login and provider user id. The Profile "link your account"
@@ -336,9 +336,9 @@ test.describe('BR-34: a comment on a change request starts a run', () => {
   });
 });
 
-test.describe('BR-35: a code-host issue comment in a mixed project starts nothing', () => {
-  test('TC-35.1: a mapped member with run:create comments a command on an issue of the fake repo, no run starts and nothing is posted', async () => {
-    const { owner, memCode, projectId } = world;
+test.describe('BR-6: a command on a repository issue of a mixed project starts a run and gets its result there', () => {
+  test('BR-3, BR-6 (TC-35.1 turned round): a mapped member comments a command on an issue of the fake repo, a run starts and its result is posted on the issue', async () => {
+    const { owner, mem, memCode, projectId } = world;
     const number = randomInt(100_000, 1_000_000_000);
     await ok(
       await owner.page.request.post('/dev/fake/tickets', {
@@ -352,15 +352,26 @@ test.describe('BR-35: a code-host issue comment in a mixed project starts nothin
       side: 'code',
       repoPath: REPO_P1,
       ticketRef: String(number),
-      body: TRIGGER,
+      body: `${TRIGGER} --fake-exit-ok`,
       authorHandle: memCode.login,
       authorId: memCode.id,
       projectId,
     });
-    expect(res.outcome, 'the intake outcome').toBe('ignored_target');
-    expect(res.runId, 'no run id').toBeUndefined();
-    expect((await listRunIds()).length, 'no run started').toBe(runsBefore);
-    expect(await postedOn(REPO_P1, String(number)), 'nothing is posted').toEqual([]);
+    expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
+    const runId = res.runId ?? '';
+    started.push(runId);
+    expect((await listRunIds()).length, 'one run started').toBe(runsBefore + 1);
+    const run = await runOf(mem.page, runId);
+    expect(run.ownerUserId, 'the run is owned by the member').toBe(mem.userId);
+    expect(run.ticketSide, 'the run belongs to the repository').toBe('code');
+    for (const line of [STARTED, /^Agent Desk run #\d+ finished: \*\*succeeded\*\*/]) {
+      await expect
+        .poll(async () => (await postedOn(REPO_P1, String(number))).some((t) => line.test(t)), {
+          message: `${line.source} is posted on the issue`,
+          timeout: 120_000,
+        })
+        .toBe(true);
+    }
   });
 });
 

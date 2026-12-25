@@ -127,7 +127,10 @@ const resolvable = (row: Row): boolean =>
 
 /** Reads the ticket the way intake does: bounded, and any failure is the caller's to handle. */
 function fetchStored(deps: PendingTriggerDeps, proj: ProjectContext, event: IntakeTicketEvent): Promise<Ticket> {
-  return withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS);
+  return withTimeout(
+    fetchBySide(deps, proj, event.side, event.ticketRef, event.ticketKind),
+    deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS,
+  );
 }
 
 /**
@@ -249,7 +252,8 @@ export async function resolvePendingTrigger(
 
       const refuse = (reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted', detail: string) =>
         settleRefused(tx, row, reason, reason, detail);
-      const notice: OwnerNotice = { side: eventOf(row, proj).side, project: proj, ticketRef: row.ticketRef };
+      const { side, ticketKind } = eventOf(row, proj);
+      const notice: OwnerNotice = { side, project: proj, ticketRef: row.ticketRef, ticketKind };
       if (verdict.kind === 'unlinked') {
         await refuse('ignored_owner_unlinked', verdict.detail);
         return { outcome: 'refused_unlinked', notice };
