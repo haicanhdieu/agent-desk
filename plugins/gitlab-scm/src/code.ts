@@ -22,6 +22,8 @@ const MR_REF = /^!([1-9]\d{0,9})$/;
 const MAX_REF = 2147483647;
 /** What a stored token is worth to a run when the credential names no expiry: the host asks again after this. */
 const STORED_TOKEN_TTL_MS = 3_600_000;
+/** The longest poll interval a project can pick. */
+const MAX_POLL_INTERVAL_MS = 30 * 60_000;
 /** The bot user GitLab creates for a group access token. */
 const GROUP_TOKEN_USER = /^group_\d+_bot/;
 const MAX_MERGE_REQUESTS = 100;
@@ -189,7 +191,7 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
     return { kind: 'events', events, cursor: { since, etag: null } };
   }
 
-  /** New notes on issues, from their own position: it starts where the merge requests' was when first asked. */
+  /** New notes on issues, from their own position. */
   async function pollIssueNotes(
     ctx: ConnectionContext,
     repoPath: string,
@@ -371,7 +373,11 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
         if (!issues || merged.kind !== 'events') return merged;
         // The etag holds the issues' position; one another host left there is no time and is dropped.
         const saved = z.iso.datetime({ offset: true }).safeParse(cursor.etag);
-        const from = saved.success ? saved.data : cursor.since;
+        // With none saved the issues are asked for the first time: `since` is the merge requests' position, which a quiet
+        // repository leaves weeks behind, and every old command read from there would start a run. The longest poll
+        // interval back still covers what arrived since the side began to poll.
+        const earliest = new Date(deps.now().getTime() - MAX_POLL_INTERVAL_MS).toISOString();
+        const from = saved.success ? saved.data : later(earliest, cursor.since);
         const own = await pollIssueNotes(ctx, repoPath, from).catch((e: unknown) => {
           // A refused issue list (a project with issues turned off) is the issues' own result: the merge request
           // events are kept and the issues are asked again from the same position next time.

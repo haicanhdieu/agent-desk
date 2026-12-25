@@ -392,15 +392,16 @@ describe('GitLab code part', () => {
   const get = (url: RegExp, body: unknown): RecordedExchange => ({ method: 'GET', url, status: 200, body });
   const withIssues = (): RecordedExchange[] => [
     get(/\/merge_requests\?/, []),
-    get(/\/issues\?/, [{ iid: 3, updated_at: '2026-11-12T08:00:00Z' }]),
-    get(/\/issues\/3\/notes\?/, oneNote(11, '2026-11-12T08:00:00Z')),
+    get(/\/issues\?/, [{ iid: 3, updated_at: '2026-11-12T09:40:00Z' }]),
+    get(/\/issues\/3\/notes\?/, oneNote(11, '2026-11-12T09:40:00Z')),
     get(/members\/all\?/, [{ id: 7, access_level: 30 }]),
   ];
 
+  // The clock is at 10:00: a first read starts 30 minutes (the longest poll interval) before it, at the earliest.
   it.each([
-    ['none saved', null, '2026-11-12T00%3A00%3A00Z'],
+    ['none saved', null, '2026-11-12T09%3A30%3A00.000Z'],
     ['one saved', '2026-11-12T07:00:00Z', '2026-11-12T07%3A00%3A00Z'],
-    ['an etag that is no time', 'W/"abc"', '2026-11-12T00%3A00%3A00Z'],
+    ['an etag that is no time', 'W/"abc"', '2026-11-12T09%3A30%3A00.000Z'],
   ])('pollChangeRequestEvents reads issues from their own position: %s', async (_name, etag, after) => {
     const { code, calls } = setup(withIssues());
     const res = await code.pollChangeRequestEvents(ctx, {
@@ -410,11 +411,28 @@ describe('GitLab code part', () => {
     });
     expect(res).toMatchObject({
       kind: 'events',
-      cursor: { since: '2026-11-12T00:00:00Z', etag: '2026-11-12T08:00:00Z' },
+      cursor: { since: '2026-11-12T00:00:00Z', etag: '2026-11-12T09:40:00Z' },
       events: [{ commentId: '11', ticketRef: '#3', ticketKind: 'issue', authorTrusted: true }],
     });
     expect(calls.find((c) => /\/issues\?/.test(c))).toContain(`updated_after=${after}`);
   });
+
+  it.each([
+    ['an old since', '2026-10-01T00:00:00Z', '2026-11-12T09%3A30%3A00.000Z', '2026-11-12T09:30:00.000Z'],
+    ['a recent since', '2026-11-12T09:45:00Z', '2026-11-12T09%3A45%3A00Z', '2026-11-12T09:45:00Z'],
+  ])(
+    'pollChangeRequestEvents starts the issue position when issues are first asked for: %s',
+    async (_name, since, after, position) => {
+      const { code, calls } = setup([get(/\/merge_requests\?/, []), get(/\/issues\?/, [])]);
+      const res = await code.pollChangeRequestEvents(ctx, {
+        repoPath: 'acme/widgets',
+        cursor: { since, etag: null },
+        issues: true,
+      });
+      expect(calls.find((c) => /\/issues\?/.test(c))).toContain(`updated_after=${after}`);
+      expect(res).toMatchObject({ cursor: { since, etag: position } });
+    },
+  );
 
   it.each([403, 404])(
     'pollChangeRequestEvents keeps the merge request events when the issue list answers %i',
@@ -433,7 +451,7 @@ describe('GitLab code part', () => {
       expect(res).toMatchObject({
         kind: 'events',
         // The issues' position stays where this poll asked from, so nothing is skipped once they can be read.
-        cursor: { since: '2026-11-12T09:00:00Z', etag: '2026-11-12T00:00:00Z' },
+        cursor: { since: '2026-11-12T09:00:00Z', etag: '2026-11-12T09:30:00.000Z' },
         events: [{ commentId: '21', ticketKind: 'pr' }],
       });
     },
