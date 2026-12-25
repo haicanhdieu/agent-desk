@@ -40,5 +40,6 @@ export async function signOutAndRedirect(redirect?: string | null): Promise<void
     // Network failure: the cookie is still cleared server-side on expiry; carry on to the sign-in page.
   }
   queryClient.clear();
-  await router.navigate({ to: '/sign-in', search: back === undefined ? {} : { redirect: back } });
+  // The session is over, so a page holding unsaved edits must not hold this navigation.
+  await router.navigate({ to: '/sign-in', search: back === undefined ? {} : { redirect: back }, ignoreBlocker: true });
 }

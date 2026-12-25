@@ -787,6 +787,16 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     expect(sent).toEqual([]);
   });
 
+  it('a session that ends with unsaved picks goes to sign-in without asking', async () => {
+    const { user, router } = await open();
+    const form = await edit(user, 'repository');
+    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    server.use(http.patch(`*${projectPath}`, () => new HttpResponse(null, { status: 401 })));
+    await user.click(form.getByRole('button', { name: 'Save repository' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+  });
+
   it('unsaved picks held behind another destination are still asked about on leaving', async () => {
     const { user, router } = await open();
     const form = await edit(user, 'repository');
