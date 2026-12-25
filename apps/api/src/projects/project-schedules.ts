@@ -89,13 +89,14 @@ export class ProjectSchedules {
 
   /**
    * The one-off poll of a side that has just left Polling, so tickets that arrived since its last poll are not lost.
+   * `withIssues`: the last repository poll that still reads issues, after the board moved onto the repository.
    * The caller treats a failure as non-fatal.
    */
-  async startFinalPoll(orgId: string, projectId: string, side: TicketSide): Promise<void> {
+  async startFinalPoll(orgId: string, projectId: string, side: TicketSide, withIssues = false): Promise<void> {
     await this.client.workflow.start(WORKFLOW.pollOnce, {
       workflowId: pollFinalWorkflowId(projectId, side),
       taskQueue: TASK_QUEUE,
-      args: [{ orgId, projectId, finalSides: [side] }],
+      args: [{ orgId, projectId, finalSides: [side], ...(withIssues && { withIssues }) }],
     });
   }
 

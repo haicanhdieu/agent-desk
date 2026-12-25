@@ -1684,7 +1684,7 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
     const id = await mixedPollingProject();
     await asOrg(
       aliceOrg,
-      "update poll_cursors set last_polled_at = now() - interval '2 minutes' where project_id = $1 and side = 'board'",
+      "update poll_cursors set since = now() - interval '1 hour', last_polled_at = now() - interval '2 minutes' where project_id = $1 and side = 'board'",
       [id],
     );
     const res = await t.app.inject({
@@ -2160,6 +2160,22 @@ describe('trigger mode per side on save', () => {
     expect(t.temporal.callsOfKind('start').map((c) => c.workflowId)).toEqual([`poll-final-${id}-board`]);
     expect((await cursorsOf()).find((c) => c['side'] === 'code')).toEqual({ side: 'code', etag: 'code' });
     expect(t.temporal.callsOfKind('scheduleDelete')).toEqual([]);
+  });
+
+  it('moving the board onto a polled repository reads the repository issues once more', async () => {
+    const path = repo();
+    const made = await create({ codeConnectionId: connectionId, repoPath: path, boardPath: 'dev/demo' });
+    expect(made.statusCode, made.body).toBe(200);
+    const id = (made.json() as ProjectDto).id;
+    t.temporal.reset();
+    const own = (made.json() as ProjectDto).boardConnectionId;
+    const res = await patch(id, { board: { connectionId: own, path } });
+    expect(res.statusCode, res.body).toBe(200);
+    const starts = t.temporal.callsOfKind('start');
+    expect(starts.map((c) => c.workflowId)).toEqual([`poll-final-${id}-code`]);
+    expect(starts[0]?.args[1]).toMatchObject({
+      args: [{ orgId: aliceOrg, projectId: id, finalSides: ['code'], withIssues: true }],
+    });
   });
 
   it('saving Webhook on an app-level side makes no hook call and saves', async () => {
@@ -3171,15 +3187,62 @@ describe('connection health and Check now per side', () => {
     });
   });
 
-  // TC-11.1: right after Switch to polling the side shows "Last checked" and the next check, with no poll run yet.
-  it('a side just switched to Polling reads the switch as its last check and the next one an interval later', async () => {
+  // "Ready. First check within ..." (#688): the switch time is not a check, so nothing is shown as checked yet.
+  it('a side just switched to Polling has no last check yet and the next one an interval after the switch', async () => {
     const { id } = await mixed('webhook', 'webhook');
     const before = Date.now();
     expect((await patch(id, { triggerMode: 'polling' })).statusCode).toBe(200);
     const polling = (await readDto(id)).polling;
-    const checked = Date.parse(polling?.lastCheckedAt ?? '');
-    expect(checked).toBeGreaterThanOrEqual(before - 1000);
-    expect(Date.parse(polling?.nextPollAt ?? '')).toBe(checked + (polling?.intervalSeconds ?? 0) * 1000);
+    expect(polling?.lastCheckedAt).toBeNull();
+    const switched = Date.parse(polling?.nextPollAt ?? '') - (polling?.intervalSeconds ?? 0) * 1000;
+    expect(switched).toBeGreaterThanOrEqual(before - 1000);
+
+    // The first real check moves the last poll past `since`.
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set last_polled_at = since + interval '1 second' where project_id = $1 and side = 'board'",
+      [id],
+    );
+    expect((await readDto(id)).polling?.lastCheckedAt).not.toBeNull();
+  });
+
+  it('BR-9: one shared connection: a delivery on either side is reported as heard by both', async () => {
+    const { id } = await single('webhook');
+    expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(200);
+    await noChoiceTime(id);
+    expect((await readDto(id)).webhook?.sharedLastEventAt).toBeNull();
+    await event(id, `board-${id}`, 'board', '2026-01-02T00:00:00Z', 'edited');
+    const dto = await readDto(id);
+    expect(dto.webhook).toMatchObject({
+      lastEventAt: '2026-01-02T00:00:00.000Z',
+      sharedLastEventAt: '2026-01-02T00:00:00.000Z',
+    });
+    // The repository has no comment of its own, but the hook both sides share has delivered.
+    expect(dto.code?.webhook).toEqual({
+      lastEventAt: null,
+      lastEventAction: null,
+      sharedLastEventAt: '2026-01-02T00:00:00.000Z',
+    });
+  });
+
+  it('two connections report no shared delivery', async () => {
+    const { id } = await mixed('webhook', 'webhook');
+    await noChoiceTime(id);
+    await event(id, `board-${id}`, 'board', '2026-01-02T00:00:00Z', 'edited');
+    expect((await readDto(id)).code?.webhook).toEqual({ lastEventAt: null, lastEventAction: null });
+  });
+
+  it('BR-9: one shared connection: a rate limit of the board poll shows on the repository block too', async () => {
+    const { id } = await single('polling');
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set paused_reason = 'rate_limited', next_poll_at = $2 where project_id = $1 and side = 'board'",
+      [id, until],
+    );
+    const dto = await readDto(id);
+    expect(dto.polling).toMatchObject({ pausedReason: 'rate_limited', nextPollAt: until });
+    expect(dto.code?.polling).toMatchObject({ pausedReason: 'rate_limited', nextPollAt: until });
   });
 
   it('BR-9: the last comment of a side counts only from its current choice on', async () => {

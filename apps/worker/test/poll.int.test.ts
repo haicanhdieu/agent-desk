@@ -292,6 +292,16 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
     expect(codePollInputs.map((i) => i.issues)).toEqual([false]);
   });
 
+  it('the last repository poll after the board moved onto the repository still reads its issues', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    codePollImpl = codeFeed([{ ...codeComment(s, nowMs + 5000, '9'), ticketKind: 'issue' }]);
+    expect(await pollOnce(deps(), { ...s, finalSides: ['code'], withIssues: true })).toBe('ok');
+    expect(codePollInputs.map((i) => i.issues)).toEqual([true]);
+    // The issue belongs to the board now (BR-4), and it is read once.
+    expect((await runsOf(s)).map((r) => [r.ticketSide, r.ticketRef])).toEqual([['board', '9']]);
+  });
+
   it('BR-3: with the board elsewhere the repository poll asks for issues and an issue command starts a run', async () => {
     reset();
     const s = await seed({ mixed: true });

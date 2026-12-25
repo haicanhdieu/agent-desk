@@ -35,6 +35,11 @@ export interface PollInput {
   manual?: boolean;
   /** A Check now of one side: only that side is polled. Absent: as the tick. */
   side?: TicketSide;
+  /**
+   * The final repository poll after the board moved onto the repository: it reads the issues once more, which the ticks
+   * from now on leave to the board.
+   */
+  withIssues?: boolean;
 }
 
 /** What one tick did. Pauses are carried out by the workflow (activities `pausePollSchedule`). */
@@ -239,9 +244,11 @@ async function pollSide(
     result =
       side === 'board'
         ? await bound.board().pollEvents({ boardPath: project.boardPath, cursor: since })
-        : await bound
-            .code()
-            .pollChangeRequestEvents({ repoPath: project.repoPath, cursor: since, issues: !sameRepository });
+        : await bound.code().pollChangeRequestEvents({
+            repoPath: project.repoPath,
+            cursor: since,
+            issues: !sameRepository || input.withIssues === true,
+          });
   } catch (err) {
     if (err instanceof ProviderReauthRequiredError) {
       await patchCursor(

@@ -51,9 +51,10 @@ function runMatches(q: string): SQL {
 }
 
 /**
- * Refs of the tickets whose newest snapshot matches, and of the tickets linked to them by the newest link of each
+ * The `(side, ref)` of the tickets whose newest snapshot matches, and of the tickets linked to them by the newest link of each
  * PR or by the issue run that opened it (as `linkedTickets` shows them): a PR hit adds its issues and their other
- * PRs, an issue hit adds its PRs.
+ * PRs, an issue hit adds its PRs. A ref is only unique within a side, so a ticket is its side and ref; the issue a
+ * link names is looked for on its pull request's side first, as `assembleLinkedTickets` does.
  *
  * Query plan (EXPLAIN ANALYZE, local Postgres, one project of 30,000 runs / 15,000 tickets, measured when this was
  * added): the CTEs run once per statement (the `in (...)` is an uncorrelated, hashed subquery), so the count and the
@@ -62,16 +63,26 @@ function runMatches(q: string): SQL {
  * index can serve `strpos(lower(..))`, so none is added: a trigram index needs the pg_trgm extension, which is a
  * human decision to take only if a real project outgrows this.
  */
-function matchingGroupRefs(projectId: string, q: string): SQL {
+/**
+ * The side a run's ticket is on, in SQL (`sideOfRun`): on a shared connection the older pull request runs on the board
+ * side are the repository's.
+ */
+const sideSql = (shared: boolean): SQL =>
+  shared ? sql`case when runs.ticket_kind = 'pr' then 'code' else runs.ticket_side end` : sql`runs.ticket_side`;
+
+function matchingGroupRefs(projectId: string, q: string, shared: boolean): SQL {
   return sql`(
     with snap as (
-      select distinct on (ticket_ref) ticket_ref, ticket_title, ticket_labels
-      from runs
-      where project_id = ${projectId}
-      order by ticket_ref, queued_at desc, id desc
+      select distinct on (side, ticket_ref) side, ticket_ref, ticket_kind, ticket_title, ticket_labels
+      from (
+        select ${sideSql(shared)} as side, ticket_ref, ticket_kind, ticket_title, ticket_labels, queued_at, id
+        from runs
+        where project_id = ${projectId}
+      ) r
+      order by side, ticket_ref, queued_at desc, id desc
     ),
     hits as (
-      select s.ticket_ref from snap s
+      select s.side, s.ticket_ref from snap s
       where ${ticketMatches(
         {
           ref: sql`s.ticket_ref`,
@@ -81,7 +92,7 @@ function matchingGroupRefs(projectId: string, q: string): SQL {
         q,
       )}
     ),
-    edges as (
+    links as (
       select n.ticket_ref as pr_ref, l.issue_ref
       from (
         select distinct on (ticket_ref) ticket_ref, linked_issue_refs
@@ -92,17 +103,30 @@ function matchingGroupRefs(projectId: string, q: string): SQL {
       cross join lateral unnest(n.linked_issue_refs) as l(issue_ref)
       union
       select pr_ref, issue_ref from (${openedEdges(projectId)}) o
+    ),
+    edges as (
+      select p.side as pr_side, links.pr_ref, coalesce(i.side, p.side) as issue_side, links.issue_ref
+      from links
+      join snap p on p.ticket_ref = links.pr_ref and p.ticket_kind = 'pr'
+      left join lateral (
+        select s.side from snap s
+        where s.ticket_ref = links.issue_ref and s.ticket_kind = 'issue'
+        order by (s.side = p.side) desc
+        limit 1
+      ) i on true
     )
-    select ticket_ref from hits
-    union select issue_ref from edges where pr_ref in (select ticket_ref from hits)
-    union select pr_ref from edges where issue_ref in (select ticket_ref from hits)
-    union select sibling.pr_ref from edges mine join edges sibling on sibling.issue_ref = mine.issue_ref
-      where mine.pr_ref in (select ticket_ref from hits)
+    select side, ticket_ref from hits
+    union select issue_side, issue_ref from edges where (pr_side, pr_ref) in (select side, ticket_ref from hits)
+    union select pr_side, pr_ref from edges where (issue_side, issue_ref) in (select side, ticket_ref from hits)
+    union select sibling.pr_side, sibling.pr_ref
+      from edges mine
+      join edges sibling on sibling.issue_side = mine.issue_side and sibling.issue_ref = mine.issue_ref
+      where (mine.pr_side, mine.pr_ref) in (select side, ticket_ref from hits)
   )`;
 }
 
 /** The `where` piece for a Run list `q` in one project, or undefined when `q` is empty. */
-export function runSearchCondition(projectId: string, q: string | undefined): SQL | undefined {
+export function runSearchCondition(projectId: string, q: string | undefined, shared: boolean): SQL | undefined {
   const text = q?.trim();
   if (text === undefined || text === '') return undefined;
   return or(
@@ -115,6 +139,6 @@ export function runSearchCondition(projectId: string, q: string | undefined): SQ
       },
       text,
     ),
-    sql`${runs.ticketRef} in ${matchingGroupRefs(projectId, text)}`,
+    sql`(${sideSql(shared)}, ${runs.ticketRef}) in ${matchingGroupRefs(projectId, text, shared)}`,
   );
 }

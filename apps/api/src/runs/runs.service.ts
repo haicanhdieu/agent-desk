@@ -451,6 +451,21 @@ export class RunsService {
     return { byRunner, defaultOf };
   }
 
+  /** Whether the board is the repository on the repository's own connection (`sideOfRun`'s `shared`). */
+  private async isSharedConnection(tx: Tx, projectId: string): Promise<boolean> {
+    const [p] = await tx
+      .select({
+        boardConnectionId: projects.boardConnectionId,
+        codeConnectionId: projects.codeConnectionId,
+        boardPath: projects.boardPath,
+        repoPath: projects.repoPath,
+      })
+      .from(projects)
+      .innerJoin(connections, eq(connections.id, projects.codeConnectionId))
+      .where(eq(projects.id, projectId));
+    return p !== undefined && p.boardConnectionId === p.codeConnectionId && p.boardPath === p.repoPath;
+  }
+
   private async limitsFor(tx: Tx, rows: RunRow[]): Promise<Map<string, ProjectLimits>> {
     const out = new Map<string, ProjectLimits>();
     const ids = [...new Set(rows.map((r) => r.projectId))];
@@ -725,7 +740,7 @@ export class RunsService {
         eq(runs.projectId, projectId),
         this.statusIn(q.filter),
         q.ticket === undefined ? undefined : eq(runs.ticketRef, q.ticket),
-        runSearchCondition(projectId, q.q),
+        runSearchCondition(projectId, q.q, await this.isSharedConnection(tx, projectId)),
       );
       const { limit, offset } = pageWindow(q);
       const [counted] = await tx

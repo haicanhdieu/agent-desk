@@ -153,7 +153,15 @@ export const WEBHOOK_NOT_CONFIGURED = 'webhook_not_configured';
 export const WebhookReadyDto = z.object({ ready: z.boolean(), reason: WebhookNotReady.nullable() });
 export type WebhookReadyDto = z.infer<typeof WebhookReadyDto>;
 
-const SideWebhookDto = z.object({ lastEventAt: Timestamp.nullable(), lastEventAction: z.string().nullable() });
+const SideWebhookDto = z.object({
+  lastEventAt: Timestamp.nullable(),
+  lastEventAction: z.string().nullable(),
+  /**
+   * Present when both sides use one webhook (one connection, and for per-repository hooks one repository): the newest
+   * delivery of either side, which shows that the hook works for both.
+   */
+  sharedLastEventAt: Timestamp.nullable().optional(),
+});
 const SidePollingDto = z.object({
   intervalSeconds: PollInterval,
   lastCheckedAt: Timestamp.nullable(),

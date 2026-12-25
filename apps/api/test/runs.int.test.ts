@@ -2047,6 +2047,23 @@ describe('runs list linkedTickets', () => {
     expect(of(boardRun.id)?.linkedTickets).toEqual([]);
   });
 
+  it('search matches a ticket by its side and ref: the board ticket of the same number is not pulled in', async () => {
+    const pid = (
+      await seedProjectWithConnections(t.db, {
+        orgId,
+        code: { provider: 'fake', path: 'dev/search-code' },
+        board: { provider: 'fake', path: 'dev/search-board' },
+      })
+    ).projectId;
+    const repo = await issue(pid, 5, { ticketSide: 'code', ticketTitle: 'Quokka report' });
+    const boardRun = await issue(pid, 5, { ticketSide: 'board', ticketTitle: 'Wombat story' });
+    const onPr = await pr(pid, 8, ['5'], { ticketSide: 'code', ticketTitle: 'Numbat change' });
+    const ids = async (q: string) => (await items(pid, `?q=${q}`)).map((i) => i.id).sort();
+    expect(await ids('quokka')).toEqual([repo.id, onPr.id].sort());
+    expect(await ids('wombat')).toEqual([boardRun.id]);
+    expect(await ids('numbat')).toEqual([repo.id, onPr.id].sort());
+  });
+
   it("on one shared connection, a pull request's older board-side runs are the repository's", async () => {
     const pid = (
       await seedProjectWithConnections(t.db, {

@@ -43,6 +43,7 @@ import {
 import type { OrgContext } from '../auth/org-context';
 import {
   BUILTIN_AGENT_PACKAGES,
+  boardIsRepository,
   SIGNAL,
   browserRepoUrl,
   credentialSecretName,
@@ -987,7 +988,7 @@ export class ProjectsService {
     if (touchesSides) await this.assertNoRunBlocksSides(org.orgId, projectId, targets);
     // A side that moves to Webhook needs a ready connection (ADR-0106); a refusal writes nothing.
     if (touchesTrigger || touchesSides) await this.assertWebhookReadyForUpdate(org.orgId, projectId, body, targets);
-    const { before, after, ctx, changedSides } = await withOrg(this.db, org.orgId, async (tx) => {
+    const { before, after, ctx, changedSides, issuesMoved } = await withOrg(this.db, org.orgId, async (tx) => {
       // FOR UPDATE: the forward-only setupStep check below must not race a concurrent PATCH, and a run create (which
       // takes the same lock) cannot slip between the in-progress count and the side change.
       const before = await this.load(tx, projectId, true);
@@ -1116,7 +1117,15 @@ export class ProjectsService {
           .values({ projectId, side, orgId: org.orgId, ...restart })
           .onConflictDoUpdate({ target: [pollCursors.projectId, pollCursors.side], set: restart });
       }
-      return { before, after, changedSides, ctx: await this.contextOf(tx, [after]) };
+      // A board that moves onto the repository takes over its issues: the repository poll stops asking for them, so what
+      // was written since its last poll is read by one more repository poll (below).
+      const issuesMoved =
+        changedSides.includes('board') &&
+        !changedSides.includes('code') &&
+        polledBefore.includes('code') &&
+        !(await this.isBoardRepository(tx, before)) &&
+        (await this.isBoardRepository(tx, after));
+      return { before, after, changedSides, issuesMoved, ctx: await this.contextOf(tx, [after]) };
     });
     const dto = await this.dtoOf(after, ctx);
 
@@ -1128,10 +1137,10 @@ export class ProjectsService {
     const left = polledBefore.filter(
       (side) => !polledAfter.includes(side) && !changedSides.includes(side) && modeOf(after, side) !== 'polling',
     );
-    for (const side of left) {
+    for (const side of new Set<TicketSide>([...left, ...(issuesMoved ? (['code'] as const) : [])])) {
       await this.bestEffort(
         'start final poll',
-        () => this.schedules.startFinalPoll(org.orgId, projectId, side),
+        () => this.schedules.startFinalPoll(org.orgId, projectId, side, side === 'code' && issuesMoved),
         projectId,
       );
     }
@@ -1309,31 +1318,28 @@ export class ProjectsService {
     const provider = conn ? this.host.registry.get(conn.provider) : undefined;
     const modes = triggerModesOf({ intake: provider?.manifest.intake ?? [] });
     const webhookReady = webhookReadyFor(conn, provider);
+    const shared = row.codeConnectionId !== null && row.codeConnectionId === row.boardConnectionId;
     if (setting.mode === 'webhook') {
-      // Events from before the side was recorded have no side: they count for the board.
-      const sideFilter =
-        side === 'code'
-          ? eq(inboundEvents.side, 'code')
-          : or(isNull(inboundEvents.side), eq(inboundEvents.side, 'board'));
-      const chosenAt = side === 'code' ? row.codeChosenAt : row.boardChosenAt;
-      const [last] = await tx
-        .select({ at: inboundEvents.receivedAt, action: inboundEvents.action })
-        .from(inboundEvents)
-        .where(
-          and(
-            eq(inboundEvents.projectId, row.id),
-            eq(inboundEvents.channel, 'webhook'),
-            sideFilter,
-            chosenAt === null ? undefined : gte(inboundEvents.receivedAt, chosenAt),
-          ),
-        )
-        .orderBy(sql`${inboundEvents.receivedAt} desc`)
-        .limit(1);
+      const last = await this.lastDelivery(tx, row, side);
+      // One hook serves both sides of a shared connection, unless the provider keeps one per repository and they name
+      // different ones: a delivery on either side then shows that it works.
+      const setup = provider?.manifest.webhookSetup;
+      const perRepository = setup?.issuedSecret !== undefined || setup?.managed !== undefined;
+      let sharedLast: Date | null | undefined;
+      if (shared && (!perRepository || row.repoPath === row.boardPath)) {
+        const other = await this.lastDelivery(tx, row, side === 'code' ? 'board' : 'code');
+        const found = [last?.at, other?.at].filter((at): at is Date => at !== undefined);
+        sharedLast = found.length === 0 ? null : new Date(Math.max(...found.map((at) => at.getTime())));
+      }
       return {
         mode: setting.mode,
         modes,
         webhookReady,
-        webhook: { lastEventAt: last?.at.toISOString() ?? null, lastEventAction: last?.action ?? null },
+        webhook: {
+          lastEventAt: last?.at.toISOString() ?? null,
+          lastEventAction: last?.action ?? null,
+          ...(sharedLast !== undefined && { sharedLastEventAt: sharedLast?.toISOString() ?? null }),
+        },
         polling: null,
       };
     }
@@ -1343,8 +1349,20 @@ export class ProjectsService {
     // check. An estimate: the real tick is epoch-aligned and due at 0.9 of the interval, and it stays in the past while
     // the worker is down.
     const scheduled = cur?.lastPolledAt ? new Date(cur.lastPolledAt.getTime() + intervalSeconds * 1000) : null;
-    const window = cur?.nextPollAt ?? null;
+    // On a shared connection a rate limit of the board's poll holds the whole tick, the repository's too.
+    let held: Date | undefined;
+    if (side === 'code' && shared && row.triggerMode === 'polling') {
+      const [board] = await tx.select().from(pollCursors).where(sideCursor(row.id, 'board')).limit(1);
+      if (board?.pausedReason === 'rate_limited' && board.nextPollAt && board.nextPollAt > new Date()) {
+        held = board.nextPollAt;
+      }
+    }
+    const window = held ?? cur?.nextPollAt ?? null;
     const nextPollAt = window && (!scheduled || window > scheduled) ? window : scheduled;
+    // A switch stamps `since` and `lastPolledAt` with the same instant: nothing was checked until a poll moves the last
+    // poll past `since` (the worker's own due rule).
+    const checked =
+      cur?.lastPolledAt && !(cur.since && cur.lastPolledAt.getTime() <= cur.since.getTime()) ? cur.lastPolledAt : null;
     return {
       mode: setting.mode,
       modes,
@@ -1352,12 +1370,56 @@ export class ProjectsService {
       webhook: null,
       polling: {
         intervalSeconds,
-        lastCheckedAt: cur?.lastPolledAt?.toISOString() ?? null,
+        lastCheckedAt: checked?.toISOString() ?? null,
         lastError: cur?.lastError ?? null,
-        pausedReason: cur?.pausedReason ?? null,
+        pausedReason: held ? 'rate_limited' : (cur?.pausedReason ?? null),
         nextPollAt: nextPollAt?.toISOString() ?? null,
       },
     };
+  }
+
+  /** Whether the row's board is its repository itself (the side rule). */
+  private async isBoardRepository(tx: Tx, row: ProjectRow): Promise<boolean> {
+    if (row.boardConnectionId === null || row.codeConnectionId === null) return false;
+    const found = await tx
+      .select({ id: connections.id, provider: connections.provider })
+      .from(connections)
+      .where(inArray(connections.id, [row.boardConnectionId, row.codeConnectionId]));
+    const board = found.find((c) => c.id === row.boardConnectionId);
+    const code = found.find((c) => c.id === row.codeConnectionId);
+    return (
+      board !== undefined &&
+      code !== undefined &&
+      boardIsRepository({ board, code, repoPath: row.repoPath, boardPath: row.boardPath })
+    );
+  }
+
+  /** The newest webhook delivery of one side, counted from its current choice on. */
+  private async lastDelivery(
+    tx: Tx,
+    row: ProjectRow,
+    side: TicketSide,
+  ): Promise<{ at: Date; action: string | null } | undefined> {
+    // Events from before the side was recorded have no side: they count for the board.
+    const sideFilter =
+      side === 'code'
+        ? eq(inboundEvents.side, 'code')
+        : or(isNull(inboundEvents.side), eq(inboundEvents.side, 'board'));
+    const chosenAt = side === 'code' ? row.codeChosenAt : row.boardChosenAt;
+    const [last] = await tx
+      .select({ at: inboundEvents.receivedAt, action: inboundEvents.action })
+      .from(inboundEvents)
+      .where(
+        and(
+          eq(inboundEvents.projectId, row.id),
+          eq(inboundEvents.channel, 'webhook'),
+          sideFilter,
+          chosenAt === null ? undefined : gte(inboundEvents.receivedAt, chosenAt),
+        ),
+      )
+      .orderBy(sql`${inboundEvents.receivedAt} desc`)
+      .limit(1);
+    return last;
   }
 
   /**
