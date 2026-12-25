@@ -26,6 +26,7 @@ import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE, FINAL_RUN_STATUSES } from '@agentdesk
 import {
   copyRoleTemplates,
   createPluginHost,
+  FakePluginAvailability,
   createProviderRegistry,
   isUniqueViolation,
   adoptPendingTrigger,
@@ -42,6 +43,7 @@ import {
   sweepOutbox,
   type DeliverReply,
   type IntakeDeps,
+  type PluginAvailability,
   type IntakeTicketEvent as TicketEvent,
   type SpawnerFiringDeps,
   type SpawnerFiringInput,
@@ -244,10 +246,15 @@ const ticket = (n: number): Ticket => ({
 });
 
 /** A real plugin host over one stub `fake` provider whose board and code parts are the given doubles. */
-function makeHost(parts: { board?: BoardPart; code: CodePart }, installed = true) {
+function makeHost(
+  parts: { board?: BoardPart; code: CodePart },
+  installed = true,
+  /** `boardOff` leaves the board capability off while the runtime still has the part. */
+  off: { boardOff?: boolean; availability?: PluginAvailability } = {},
+) {
   const runtime: Partial<ProviderRuntime> = { board: parts.board, code: parts.code };
   const registry = createProviderRegistry({
-    enabled: installed ? ['fake-code', 'fake-board'] : [],
+    enabled: installed ? ['fake-code', ...(off.boardOff ? [] : ['fake-board'])] : [],
     packages: [stubProviderPackage({ id: 'fake', runtime })],
     deps: () => ({
       config: {},
@@ -264,13 +271,14 @@ function makeHost(parts: { board?: BoardPart; code: CodePart }, installed = true
     registry,
     clock: { now: () => new Date('2026-11-12T00:00:00Z') },
     log: { warn: () => undefined },
+    ...(off.availability ? { availability: off.availability } : {}),
   });
 }
 
 function harness(
   over: Partial<IntakeDeps> = {},
   getTicketImpl?: (ref: string) => Promise<Ticket>,
-  opts: { installed?: boolean; noBoardPart?: boolean } = {},
+  opts: { installed?: boolean; noBoardPart?: boolean; boardOff?: boolean; availability?: PluginAvailability } = {},
 ) {
   const impl = getTicketImpl ?? (async (r: string) => ticket(Number(r)));
   const getTicket = vi.fn(async (_ctx: unknown, i: { boardPath: string; ref: string }) => impl(i.ref));
@@ -288,7 +296,7 @@ function harness(
     commentOnChangeRequest,
     checkoutRef: (t: { kind: string; ref: string }) => (t.kind === 'pr' ? `refs/pull/${t.ref}/head` : 'main'),
   } as unknown as CodePart;
-  const host = makeHost(opts.noBoardPart ? { code } : { board, code }, opts.installed ?? true);
+  const host = makeHost(opts.noBoardPart ? { code } : { board, code }, opts.installed ?? true, opts);
   const startRun = vi.fn(async (_orgId: string, _runId: string) => {});
   const deliverReply = vi.fn<DeliverReply>(async () => 'delivered');
   const deps: IntakeDeps = {
@@ -2710,6 +2718,32 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
   });
 
   it.each([
+    ['the deployment leaves the board capability off', async () => ({ boardOff: true })],
+    [
+      'the org disabled the board capability',
+      async (orgId: string) => {
+        const availability = new FakePluginAvailability();
+        await availability.setOrg(orgId, 'fake-board', false, 'admin');
+        return { availability };
+      },
+    ],
+  ])('BR-8: an issue command is ignored_target when %s', async (_name, off) => {
+    const s = await boardElsewhere();
+    // As connected with the board off: the connection itself claims no board, so it stays healthy.
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(connections)
+        .set({ capabilities: { code: true, board: false } })
+        .where(eq(connections.externalId, s.codeExternalId)),
+    );
+    const h = harness({}, undefined, await off(s.orgId));
+    const e = codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' });
+    expect((await processTicketEvent(h.deps, e, 'poll', known(s))).outcome).toBe('ignored_target');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['an untrusted author', { authorTrusted: false }, 'ignored_unauthorized'],
     ['an unmapped author', { authorId: 'nobody', author: 'nobody' }, 'ignored_owner_unlinked'],
   ])('BR-7: %s starts nothing from a repository issue', async (_name, over, outcome) => {
@@ -3148,6 +3182,52 @@ describe('pending trigger', () => {
     expect(await rowOf(s, t.id)).toMatchObject({ status: 'started', runId: run?.id });
     expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
     expect(h.startRun).toHaveBeenCalledWith(s.orgId, run?.id);
+  });
+
+  /** A held command on issue 7 of the repository, the board somewhere else (BR-3). */
+  const heldRepositoryIssue = async () => {
+    const s = await seed({ separateCode: true });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ boardPath: `acme/board-${s.projectId}` })
+        .where(eq(projects.id, s.projectId)),
+    );
+    const e = botTriggerEvent(
+      eventFor(s, { side: 'code', externalId: s.codeExternalId, ticketKind: 'issue' }),
+      '2026-11-12T00:00:00Z',
+    );
+    const id = await seedPendingTrigger(db, {
+      orgId: s.orgId,
+      projectId: s.projectId,
+      inboundEventId: null,
+      event: e,
+      channel: 'poll',
+      status: 'waiting',
+    });
+    return { s, e, ref: { orgId: s.orgId, projectId: s.projectId, pendingTriggerId: id } };
+  };
+
+  it('a claimed held command on a repository issue reads the issue of the repository', async () => {
+    const { s, e, ref } = await heldRepositoryIssue();
+    const h = harness();
+    await claim(s, await claimerRun(s), e.commentId);
+    expect((await resolvePendingTrigger(h.deps, ref)).outcome).toBe('started');
+    expect(h.getTicket).toHaveBeenCalledExactlyOnceWith(expect.anything(), { boardPath: s.repoPath, ref: '7' });
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it('a refused held command on a repository issue posts its notice through the board part', async () => {
+    const { s, e, ref } = await heldRepositoryIssue();
+    const h = harness();
+    await claim(s, await claimerRun(s, null), e.commentId);
+    expect((await resolvePendingTrigger(h.deps, ref)).outcome).toBe('refused_unlinked');
+    expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      boardPath: s.repoPath,
+      ref: '7',
+      text: OWNER_UNDETECTED_NOTICE,
+    });
+    expect(h.commentOnChangeRequest).not.toHaveBeenCalled();
   });
 
   it('BR-5: a waiting trigger whose hold is over is refused once by the sweep, with one notice and no owner by time', async () => {

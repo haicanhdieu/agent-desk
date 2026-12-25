@@ -416,6 +416,29 @@ describe('GitLab code part', () => {
     expect(calls.find((c) => /\/issues\?/.test(c))).toContain(`updated_after=${after}`);
   });
 
+  it.each([403, 404])(
+    'pollChangeRequestEvents keeps the merge request events when the issue list answers %i',
+    async (status) => {
+      const { code } = setup([
+        get(/\/merge_requests\?/, [{ iid: 5, updated_at: '2026-11-12T09:00:00Z' }]),
+        get(/\/merge_requests\/5\/notes/, oneNote(21, '2026-11-12T09:00:00Z')),
+        get(/members\/all\?/, [{ id: 7, access_level: 30 }]),
+        { method: 'GET', url: /\/issues\?/, status, body: {} },
+      ]);
+      const res = await code.pollChangeRequestEvents(ctx, {
+        repoPath: 'acme/widgets',
+        cursor: { since: '2026-11-12T00:00:00Z', etag: null },
+        issues: true,
+      });
+      expect(res).toMatchObject({
+        kind: 'events',
+        // The issues' position stays where this poll asked from, so nothing is skipped once they can be read.
+        cursor: { since: '2026-11-12T09:00:00Z', etag: '2026-11-12T00:00:00Z' },
+        events: [{ commentId: '21', ticketKind: 'pr' }],
+      });
+    },
+  );
+
   it('pollChangeRequestEvents reads no issues and drops their position when not asked', async () => {
     const { code, calls } = setup([get(/\/merge_requests\?/, [])]);
     const res = await code.pollChangeRequestEvents(ctx, {

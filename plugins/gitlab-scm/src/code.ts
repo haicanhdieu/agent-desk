@@ -371,7 +371,14 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
         if (!issues || merged.kind !== 'events') return merged;
         // The etag holds the issues' position; one another host left there is no time and is dropped.
         const saved = z.iso.datetime({ offset: true }).safeParse(cursor.etag);
-        const own = await pollIssueNotes(ctx, repoPath, saved.success ? saved.data : cursor.since);
+        const from = saved.success ? saved.data : cursor.since;
+        const own = await pollIssueNotes(ctx, repoPath, from).catch((e: unknown) => {
+          // A refused issue list (a project with issues turned off) is the issues' own result: the merge request
+          // events are kept and the issues are asked again from the same position next time.
+          if (!(e instanceof PluginError) || (e.upstreamStatus !== 403 && e.upstreamStatus !== 404)) throw e;
+          deps.log.warn({ upstreamStatus: e.upstreamStatus }, 'gitlab issues not read');
+          return { since: from, events: [] };
+        });
         return {
           kind: 'events',
           events: [...merged.events, ...own.events],

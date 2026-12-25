@@ -166,9 +166,21 @@ export function connectionProblem(
   return health.includes('unavailable') ? 'unavailable' : null;
 }
 
-/** Repository issues are read and commented through the repository plugin's board part. */
-function cannotReadIssues(deps: Pick<IntakeDeps, 'host'>, p: ProjectContext): boolean {
-  return deps.host.registry.get(p.code.provider)?.runtime().board === undefined;
+/**
+ * Whether the repository's plugin reads and comments issues for this org: they go through its board part, so its board
+ * capability must be on and available, as `bind` sees it. Asked only for an event that may be a repository issue (true
+ * otherwise). Call it outside any transaction: it takes pool connections of its own.
+ */
+export async function repositoryReadsIssues(
+  deps: Pick<IntakeDeps, 'db' | 'host'>,
+  event: { side: TicketSide; ticketKind?: TicketKind | undefined },
+  target: { orgId: string; projectId: string },
+): Promise<boolean> {
+  if (event.side !== 'code' || event.ticketKind === 'pr') return true;
+  const proj = await withOrg(deps.db, target.orgId, (tx) => loadProjectContext(tx, target.projectId));
+  if (!proj) return true;
+  const { provider } = await deps.host.bind(proj.code, { credential: false });
+  return provider?.capabilities.board === true && provider.runtime().board !== undefined;
 }
 
 const NO_ISSUES_DETAIL = "the repository's plugin cannot read issues";
@@ -330,8 +342,11 @@ async function processForProject(
 ): Promise<IntakeResult> {
   // A project with no repository, or a board event on a project with no board, records, fetches and posts nothing.
   if (!(await takesEvent(deps, event, target))) return { outcome: 'ignored_unknown_project' };
-  const prefetched = await prefetchTicket(deps, event, channel, target);
-  const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
+  const readsIssues = await repositoryReadsIssues(deps, event, target);
+  const prefetched = await prefetchTicket(deps, event, channel, target, readsIssues);
+  const routed = await withOrg(deps.db, target.orgId, (tx) =>
+    routeInTx(deps, tx, event, channel, target, prefetched, readsIssues),
+  );
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
   // A redelivery of a held or refused comment: settle its pending trigger now the intake transaction has committed.
   if (routed.resolve) {
@@ -445,6 +460,7 @@ async function prefetchTicket(
   event: IntakeTicketEvent,
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
+  readsIssues: boolean,
 ): Promise<Prefetched | undefined> {
   const parsed = parseCommand(event.body);
   if (!parsed || !isAuthorizedAuthor(event, deps.botLogin)) return undefined;
@@ -491,7 +507,7 @@ async function prefetchTicket(
     }
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
     if (connectionProblem(deps.host, proj, event.side) !== null) return undefined;
-    if (event.side === 'code' && event.ticketKind === 'issue' && cannotReadIssues(deps, proj)) return undefined;
+    if (event.side === 'code' && event.ticketKind === 'issue' && !readsIssues) return undefined;
     // Judge the comment as `decideInTx` will: on a separate board a desk-flagged account is a person.
     const judged = personalBoardEvent(event, proj);
     if (!isAuthorizedAuthor(judged, deps.botLogin)) return undefined;
@@ -567,6 +583,7 @@ async function routeInTx(
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
   prefetched: Prefetched | undefined,
+  readsIssues: boolean,
 ): Promise<Routed> {
   const { orgId, projectId } = target;
   const [inserted] = await tx
@@ -592,7 +609,9 @@ async function routeInTx(
   const inboundId = inserted.id;
   try {
     // A savepoint: a routing failure must not take the already-written delivery row down with it.
-    return await tx.transaction((sp) => decideInTx(deps, sp, event, channel, target, inboundId, prefetched));
+    return await tx.transaction((sp) =>
+      decideInTx(deps, sp, event, channel, target, inboundId, prefetched, readsIssues),
+    );
   } catch (err) {
     const name = err instanceof Error ? err.name : 'UnknownError';
     deps.log?.warn({ deliveryId: event.deliveryId, projectId, err: name }, 'intake routing failed');
@@ -669,6 +688,7 @@ async function decideInTx(
   target: { orgId: string; projectId: string },
   inboundId: string,
   prefetched: Prefetched | undefined,
+  readsIssues: boolean,
 ): Promise<Routed> {
   const { orgId, projectId } = target;
   const finish = async (outcome: string, detail: string | null = null): Promise<IntakeResult> => {
@@ -691,7 +711,7 @@ async function decideInTx(
   // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
   const problem = connectionProblem(deps.host, proj, event.side);
   if (problem !== null) return finish('ignored_connection', problem);
-  if (event.side === 'code' && event.ticketKind === 'issue' && cannotReadIssues(deps, proj)) {
+  if (event.side === 'code' && event.ticketKind === 'issue' && !readsIssues) {
     return finish('ignored_target', NO_ISSUES_DETAIL);
   }
 
@@ -777,6 +797,7 @@ async function decideInTx(
     target,
     inboundId,
     project: proj,
+    readsIssues,
     fetchTicket,
     // The owner is the mapped commenter (or, for the bot, the owner of the run that claimed the comment) and must hold run:create here.
     owner: async () => {
@@ -902,6 +923,8 @@ export interface StoredRouteInput {
   triggeredBy?: { login: string; externalId: string | null };
   /** The project context when the caller already read it. */
   project?: ProjectContext;
+  /** `repositoryReadsIssues` for the event, asked by the caller before its transaction. */
+  readsIssues: boolean;
   /** The ticket fetch when the caller already made it; else a bounded fetch when the router needs it. */
   fetchTicket?: () => Promise<Ticket>;
 }
@@ -926,7 +949,7 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   if (!proj) return { outcome: 'ignored_unknown_project', detail: 'project no longer exists' };
   const problem = connectionProblem(deps.host, proj, event.side);
   if (problem !== null) return { outcome: 'ignored_connection', detail: problem };
-  if (event.side === 'code' && event.ticketKind === 'issue' && cannotReadIssues(deps, proj)) {
+  if (event.side === 'code' && event.ticketKind === 'issue' && !i.readsIssues) {
     return { outcome: 'ignored_target', detail: NO_ISSUES_DETAIL };
   }
   const finish = (outcome: string, detail: string | null = null): StoredRouteResult => ({ outcome, detail });
@@ -988,7 +1011,7 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   const kind = ticket?.kind ?? event.ticketKind;
   if (!kind) return finish('ignored_target', 'ticket kind unknown');
   // The event did not say what it was and the fetched item is a repository issue the plugin could not comment on.
-  if (kind === 'issue' && event.side === 'code' && cannotReadIssues(deps, proj)) {
+  if (kind === 'issue' && event.side === 'code' && !i.readsIssues) {
     return finish('ignored_target', NO_ISSUES_DETAIL);
   }
   // The ref is the provider's own string (#12, !5); it is used as given, and a PR ref with no digit cannot name a checkout.
