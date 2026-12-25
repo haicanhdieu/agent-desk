@@ -435,6 +435,37 @@ describe('desk agent route: Check now', () => {
     expect(asked).toEqual(['?side=board']);
   });
 
+  it('Check now on the board sends its poll while the repository check is still running', async () => {
+    pollingProject();
+    Object.assign(projectRow(), { codeTriggerMode: 'polling' });
+    const asked: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(pollPath, async ({ request }) => {
+        asked.push(new URL(request.url).search);
+        await gate;
+        const polling = mockDb.state.triggers[projectId]?.polling;
+        if (polling) polling.lastCheckedAt = new Date().toISOString();
+        return new HttpResponse(null, { status: 202 });
+      }),
+    );
+    const { user } = await openPage('Repository and board');
+    // Repository comes first on the page, then Board.
+    const [repository, board] = await screen.findAllByRole('button', { name: 'Check now' });
+    if (!repository || !board) throw new Error('both sides poll, so both have Check now');
+    await user.click(repository);
+    await waitFor(() => expect(asked).toEqual(['?side=code']));
+    await user.click(board);
+    await waitFor(() => expect(asked).toEqual(['?side=code', '?side=board']));
+    // Each side shows its own check running.
+    expect(screen.getAllByRole('button', { name: 'Checking…' })).toHaveLength(2);
+    release();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Check now' })).toHaveLength(2));
+  });
+
   it('a refused check shows the reason on the block and the button is usable again', async () => {
     pollingProject({ pausedReason: 'rate_limited' });
     const { user } = await openPage('Repository and board');

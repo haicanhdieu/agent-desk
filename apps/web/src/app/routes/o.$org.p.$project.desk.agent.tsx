@@ -213,24 +213,27 @@ function WebhookSetup({
   );
 }
 
-/** "Check now" of one side: one check at a time (the ref covers a second click before the pending state renders). */
-function useSideCheck(org: string, projectId: string) {
+/**
+ * "Check now" of one side: one check of that side at a time (the ref covers a second click before the pending state
+ * renders). Each side has its own, so a check of one never holds back the other.
+ */
+function useSideCheck(org: string, projectId: string, side: TriggerSide) {
   const check = useCheckNow(org, projectId);
   const running = useRef(false);
-  const [errors, setErrors] = useState<Partial<Record<TriggerSide, string>>>({});
-  const run = (side: TriggerSide) => {
+  const [error, setError] = useState<string>();
+  const run = () => {
     if (running.current) return;
     running.current = true;
-    setErrors({});
+    setError(undefined);
     check.mutate(side, {
-      onSuccess: (after) => setErrors({ [side]: failedPollMessage(after) }),
-      onError: (e) => setErrors({ [side]: checkNowMessage(e) }),
+      onSuccess: (after) => setError(failedPollMessage(after)),
+      onError: (e) => setError(checkNowMessage(e)),
       onSettled: () => {
         running.current = false;
       },
     });
   };
-  return { run, errors, checking: check.isPending ? check.variables : undefined };
+  return { run, error, checking: check.isPending };
 }
 
 /**
@@ -354,7 +357,10 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
     });
   };
 
-  const check = useSideCheck(org, projectId);
+  const checks = {
+    code: useSideCheck(org, projectId, 'code'),
+    board: useSideCheck(org, projectId, 'board'),
+  };
 
   const blockOf = (side: TriggerSide) =>
     sideBlockOf(facts, side, {
@@ -366,9 +372,9 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
       onEdit: () => unlessDirty(() => open(side)),
       onSetUpWebhook: setWebhookFor,
       onUsePolling: () => switchToPolling(side),
-      onCheckNow: () => check.run(side),
-      checking: check.checking === side,
-      checkError: check.errors[side],
+      onCheckNow: checks[side].run,
+      checking: checks[side].checking,
+      checkError: checks[side].error,
     });
 
   const paneOf = (edit: Editing): SideEditPaneProps => {
