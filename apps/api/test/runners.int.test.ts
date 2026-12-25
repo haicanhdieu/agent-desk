@@ -346,9 +346,23 @@ describe('runners duplicate', () => {
     expect(
       (await send('POST', `/api/projects/${p}/env-vars`, owner, { name: 'PLAIN_ONE', value: PLAIN })).statusCode,
     ).toBe(201);
+    // Rows go straight into the table with a stored mode: the env routes only learn modes in a later task.
     for (const name of ['SECRET_ONE', 'SECRET_TWO']) {
-      const res = await send('POST', `/api/projects/${p}/env-secrets`, owner, { name, value: `${SECRET}-${name}` });
-      expect(res.statusCode).toBe(201);
+      const id = randomUUID();
+      await t.secrets.put(projectEnvSecretName(orgA, id), { value: `${SECRET}-${name}` });
+      await withOrg(t.db, orgA, (tx) =>
+        tx.insert(projectEnvVars).values({
+          id,
+          orgId: orgA,
+          projectId: p,
+          runnerId: src.id,
+          name,
+          kind: 'secret',
+          mode: 'exposed',
+          sizeBytes: SECRET.length,
+          updatedBy: 'seed',
+        }),
+      );
     }
     expect((await putRunnerSize(t, owner, src.id, SIZE)).statusCode).toBe(200);
     await withOrg(t.db, orgA, (tx) =>
@@ -378,6 +392,100 @@ describe('runners duplicate', () => {
     );
 
   const envSecretNames = () => t.secrets.names().filter((n) => n.includes('-env-'));
+
+  const GATEWAY = {
+    hosts: ['api.example.com'],
+    attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+  };
+
+  /** Gives the source's secrets modes straight in the table (the env routes get modes in a later task). */
+  async function setModes(runnerId: string): Promise<void> {
+    const rows = await entriesOf(runnerId);
+    const modeOf: Record<string, 'exposed' | 'setup_only'> = { SECRET_ONE: 'exposed', SECRET_TWO: 'setup_only' };
+    for (const row of rows) {
+      const mode = modeOf[row.name];
+      if (row.kind !== 'secret' || mode === undefined) continue;
+      await withOrg(t.db, orgA, (tx) => tx.update(projectEnvVars).set({ mode }).where(eq(projectEnvVars.id, row.id)));
+    }
+  }
+
+  const modesOf = (runnerId: string) =>
+    withOrg(t.db, orgA, (tx) =>
+      tx
+        .select({ name: projectEnvVars.name, mode: projectEnvVars.mode, gateway: projectEnvVars.gateway })
+        .from(projectEnvVars)
+        .where(and(eq(projectEnvVars.runnerId, runnerId), eq(projectEnvVars.kind, 'secret'))),
+    );
+
+  it('BR-41: list and detail count only Exposed secrets in exposedSecrets', async () => {
+    const { p, src } = await seedSource();
+    await setModes(src.id);
+    const listed = (await listOf(p)).find((r) => r.id === src.id);
+    expect(listed).toMatchObject({ secrets: 2, exposedSecrets: 1 });
+    const detail = await send('GET', `/api/runners/${src.id}`, owner);
+    expect(detail.statusCode).toBe(200);
+    expect(expectContract('runners.get', detail)).toMatchObject({ secrets: 2, exposedSecrets: 1 });
+  });
+
+  it('BR-41: duplicate keeps each secret mode and gateway with its value', async () => {
+    const { p, src } = await seedSource();
+    await setModes(src.id);
+    const gw = (await entriesOf(src.id)).find((e) => e.name === 'SECRET_TWO');
+    await withOrg(t.db, orgA, (tx) =>
+      tx
+        .update(projectEnvVars)
+        .set({ mode: 'gateway', gateway: GATEWAY })
+        .where(eq(projectEnvVars.id, gw?.id ?? '')),
+    );
+    const dto = (await createRunner(t, owner, p, { name: 'Modes copy', sourceRunnerId: src.id })) as RunnerDto;
+    expect(dto).toMatchObject({ secrets: 2, exposedSecrets: 1 });
+    const byName = (rows: { name: string }[]) => [...rows].sort((a, b) => a.name.localeCompare(b.name));
+    expect(byName(await modesOf(dto.id))).toEqual(byName(await modesOf(src.id)));
+    expect((await modesOf(dto.id)).find((r) => r.name === 'SECRET_TWO')).toMatchObject({
+      mode: 'gateway',
+      gateway: GATEWAY,
+    });
+  });
+
+  it('BR-41: under Forbidden the duplicate of a runner with an Exposed secret is 201 and keeps it', async () => {
+    const { p, src } = await seedSource();
+    await setModes(src.id);
+    const put = await send('PUT', `/api/orgs/${orgA}/secret-policy`, owner, { policy: 'forbidden' });
+    expect(put.statusCode).toBe(200);
+    try {
+      const res = await send('POST', `/api/projects/${p}/runners`, owner, {
+        name: 'Forbidden copy',
+        sourceRunnerId: src.id,
+      });
+      expect(res.statusCode).toBe(201);
+      const dto = expectContract('runners.create', res) as RunnerDto;
+      expect(dto.exposedSecrets).toBeGreaterThan(0);
+      const copied = (await entriesOf(dto.id)).find((e) => e.name === 'SECRET_ONE');
+      expect(await t.secrets.get(projectEnvSecretName(orgA, copied?.id ?? ''))).toEqual({
+        value: `${SECRET}-SECRET_ONE`,
+      });
+    } finally {
+      await send('PUT', `/api/orgs/${orgA}/secret-policy`, owner, { policy: 'allowed' });
+    }
+  });
+
+  it('BR-41: under Owner only an admin who is not an owner duplicates a runner with an Exposed secret', async () => {
+    const { p, src } = await seedSource();
+    await setModes(src.id);
+    const admin = await inviteAndLogin(t, orgA, `rn-admin-${randomUUID().slice(0, 6)}`, 'admin', { type: 'org' });
+    const put = await send('PUT', `/api/orgs/${orgA}/secret-policy`, owner, { policy: 'owner_only' });
+    expect(put.statusCode).toBe(200);
+    try {
+      const res = await send('POST', `/api/projects/${p}/runners`, admin, {
+        name: 'Admin copy',
+        sourceRunnerId: src.id,
+      });
+      expect(res.statusCode).toBe(201);
+      expect((expectContract('runners.create', res) as RunnerDto).exposedSecrets).toBe(1);
+    } finally {
+      await send('PUT', `/api/orgs/${orgA}/secret-policy`, owner, { policy: 'allowed' });
+    }
+  });
 
   afterEach(() => {
     vi.restoreAllMocks();

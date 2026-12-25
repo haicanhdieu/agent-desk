@@ -259,7 +259,7 @@ export const SetupWorkspace: Story = {
       test={{
         state: 'passed',
         title: 'Test passed in 2m 41s',
-        detail: 'Clone, 2 plugins installed, 1 blocked, setup exited 0. The test workspace stays up 13 more minutes.',
+        detail: 'Clone, 2 plugins installed, 1 failed, setup exited 0. The test workspace stays up 13 more minutes.',
       }}
     />
   ),

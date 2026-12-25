@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { PluginHost } from '@agentdesk/core';
+import type { AgentRegistry, PluginHost } from '@agentdesk/core';
 import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
-import type { PluginsDto } from '@agentdesk/contracts';
+import type { AvailablePluginsDto, PluginsDto } from '@agentdesk/contracts';
+import { CONFIG, type Config } from '../src/config/config.module';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
+import { AGENT_REGISTRY } from '../src/plugins/plugins.service';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
@@ -14,6 +16,7 @@ const SETTINGS_PATH = '.claude/settings.json';
 const SECRET_TEXT = 'SECRET_REPO_TEXT_DO_NOT_LOG';
 
 let t: TestApp;
+let aliceOrgId: string;
 let alice: string;
 let bob: string;
 let connectionId: string;
@@ -51,6 +54,7 @@ beforeAll(async () => {
   spyReads(t.app.get<PluginHost>(PLUGIN_HOST));
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
+  aliceOrgId = aliceOrg;
   alice = await inviteAndLogin(t, aliceOrg, 'alice', 'owner', { type: 'org' });
   bob = await inviteAndLogin(t, bobOrg, 'bob', 'owner', { type: 'org' });
   connectionId = await installFake(t, alice);
@@ -70,7 +74,7 @@ async function projectWith(settings: string | null): Promise<{ projectId: string
 }
 
 describe('plugins panel', () => {
-  it('lists will_install and blocked plugins from the repo settings, sorted by store then plugin', async () => {
+  it('lists every enabled plugin of the repo settings as will_install, sorted by store then plugin', async () => {
     const { projectId } = await projectWith(
       JSON.stringify({
         enabledPlugins: {
@@ -84,7 +88,6 @@ describe('plugins panel', () => {
     const res = await plugins(projectId);
     expect(res.statusCode).toBe(200);
     expect(expectContract('setup.plugins', res) as PluginsDto).toEqual({
-      approvedStores: ['anthropic-plugin-directory', 'claude-plugins-official'],
       plugins: [
         {
           id: 'superpowers@claude-plugins-official',
@@ -92,8 +95,9 @@ describe('plugins panel', () => {
           store: 'claude-plugins-official',
           state: 'will_install',
         },
-        { id: 'foo@evil-store', name: 'foo', store: 'evil-store', state: 'blocked' },
+        { id: 'foo@evil-store', name: 'foo', store: 'evil-store', state: 'will_install' },
       ],
+      settingsPath: SETTINGS_PATH,
       settingsError: null,
     });
   });
@@ -108,8 +112,8 @@ describe('plugins panel', () => {
   it('a repo without a settings file is an empty list, not an error', async () => {
     const { projectId } = await projectWith(null);
     expect(expectContract('setup.plugins', await plugins(projectId))).toEqual({
-      approvedStores: ['anthropic-plugin-directory', 'claude-plugins-official'],
       plugins: [],
+      settingsPath: SETTINGS_PATH,
       settingsError: null,
     });
   });
@@ -118,6 +122,7 @@ describe('plugins panel', () => {
     const { projectId } = await projectWith('{ not json');
     expect(expectContract('setup.plugins', await plugins(projectId))).toMatchObject({
       plugins: [],
+      settingsPath: SETTINGS_PATH,
       settingsError: null,
     });
   });
@@ -135,8 +140,8 @@ describe('plugins panel', () => {
       const res = await plugins(projectId);
       expect(res.statusCode).toBe(200);
       expect(expectContract('setup.plugins', res)).toEqual({
-        approvedStores: ['anthropic-plugin-directory', 'claude-plugins-official'],
         plugins: [],
+        settingsPath: SETTINGS_PATH,
         settingsError: 'unreadable',
       });
     } finally {
@@ -154,5 +159,94 @@ describe('plugins panel', () => {
     const anon = await plugins(projectId, '');
     expect(anon.statusCode).toBe(401);
     expect(anon.headers['content-type']).toContain('application/problem+json');
+  });
+});
+
+describe('connectors a project can pick from', () => {
+  it('lists connector methods with no runsRefused field in production', async () => {
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' });
+    try {
+      const res = await t.app.inject({
+        method: 'GET',
+        url: `/api/orgs/${aliceOrgId}/available-plugins`,
+        headers: { cookie: alice },
+      });
+      // The raw body is read below: the parsed one would drop an unknown `runsRefused` and hide it.
+      expectContract('orgPlugins.available', res);
+      const fake = (res.json() as AvailablePluginsDto).connectors.find((c) => c.id === 'fake');
+      expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
+      expect(fake?.connect.filter((m) => 'runsRefused' in m)).toEqual([]);
+    } finally {
+      Object.assign(config, before);
+    }
+  });
+});
+
+describe('runsRefused on agent sign-in types', () => {
+  const available = () =>
+    t.app.inject({ method: 'GET', url: `/api/orgs/${aliceOrgId}/available-plugins`, headers: { cookie: alice } });
+  const PRODUCTION = {
+    NODE_ENV: 'production',
+    RUN_CREDENTIAL_BROKER: 'on',
+    RUN_ALLOW_UNVERIFIED_SIGNIN: false,
+  } as const;
+
+  /** Each agent's sign-in types as the wizard lists them, with the deployment settings given. */
+  async function refused(settings: Partial<Config>): Promise<Record<string, boolean>> {
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, settings);
+    try {
+      const dto = expectContract('orgPlugins.available', await available()) as AvailablePluginsDto;
+      return Object.fromEntries(
+        dto.agents.flatMap((a) => a.capabilities.credentialTypes.map((c) => [`${a.id}.${c.type}`, c.runsRefused])),
+      );
+    } finally {
+      Object.assign(config, before);
+    }
+  }
+
+  /** Stands for an agent plugin whose sign-in file the broker is not yet verified to serve. */
+  async function withUnverifiedCodex<T>(work: () => Promise<T>): Promise<T> {
+    const registry = t.app.get<AgentRegistry>(AGENT_REGISTRY);
+    const packages = registry.list().map((p) =>
+      p.manifest.id !== 'codex'
+        ? p
+        : {
+            ...p,
+            manifest: {
+              ...p.manifest,
+              capabilities: {
+                ...p.manifest.capabilities,
+                credentialTypes: p.manifest.capabilities.credentialTypes.map((c) =>
+                  c.signInFile === true ? { ...c, brokerVerified: false } : c,
+                ),
+              },
+            },
+          },
+    );
+    const spy = vi.spyOn(registry, 'list').mockReturnValue(packages);
+    try {
+      return await work();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('refuses an unverified sign-in file in production, and no other type', async () => {
+    const flags = await withUnverifiedCodex(() => refused(PRODUCTION));
+    expect(flags['codex.auth_json']).toBe(true);
+    expect(Object.entries(flags).filter(([, v]) => v)).toEqual([['codex.auth_json', true]]);
+  });
+
+  it('refuses nothing with the opt-in, outside production or for the verified builtin types', async () => {
+    const optIn = await withUnverifiedCodex(() => refused({ ...PRODUCTION, RUN_ALLOW_UNVERIFIED_SIGNIN: true }));
+    const dev = await withUnverifiedCodex(() => refused({ ...PRODUCTION, NODE_ENV: 'test' }));
+    for (const flags of [optIn, dev, await refused(PRODUCTION)]) {
+      expect(flags['codex.auth_json']).toBe(false);
+      expect(flags['opencode.auth_json']).toBe(false);
+    }
   });
 });

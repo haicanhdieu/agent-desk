@@ -50,6 +50,13 @@ People sign in through login methods that a platform admin adds in the app (plat
 
 On a new platform the first method is added in step 6.
 
+### Personal access tokens for runs (GitHub and GitLab)
+
+Runs and setup tests accept a repository (code) connection that holds a personal access token; there is no setting for it. **Security risk:** a run reads untrusted code and ticket text. With the broker on, the token stays out of the run pod, but while the run lives the agent can act with it, on the routes the broker allows, as the person who owns it ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). Prefer a credential that is not a person's:
+
+- **GitHub:** a GitHub App connection.
+- **GitLab:** **Bot account** with a service account token or a project access token ([connect-gitlab.md](connect-gitlab.md)).
+
 ### Jira and Trello (optional)
 
 Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS`, keeping the agent ids (`claude-agent,codex-agent,opencode-agent`), and restart the api and worker ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).

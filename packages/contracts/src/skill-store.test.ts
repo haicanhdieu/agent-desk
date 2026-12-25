@@ -48,7 +48,7 @@ describe('AgentPluginDto manifest fields', () => {
       skillFolder: '.vendor/skills',
       reservedEnvPrefixes: ['VENDOR_'],
       terminal: { themeRemap: 'dark' },
-      agentPlugins: { settingsPath: '.vendor/settings.json', defaultStores: ['https://example.com/store'] },
+      agentPlugins: { settingsPath: '.vendor/settings.json' },
     };
     expect(AgentPluginDto.parse(dto)).toMatchObject(dto);
   });

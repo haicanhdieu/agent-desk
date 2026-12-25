@@ -5,12 +5,31 @@ import { TicketKind, type LinkedTicketDto, type TicketDto } from '@agentdesk/con
 
 type RunRow = typeof runs.$inferSelect;
 
-/** The newest run with a non-empty link of each PR: for the page's PR refs, and for PRs whose newest link
- *  overlaps the page's issue refs or the refs of the page PRs' newest links (one statement, CTE + distinct on). */
+/** The issue links of each PR: for the page's PR refs, and for PRs whose links overlap the page's issue refs or
+ *  the refs of the page PRs' links (one statement, CTE + distinct on). */
 export interface NewestLink {
   ref: string;
+  /** The provider's links from the PR's newest run that has any, plus the issues whose runs opened the PR. */
   refs: string[];
+  /** An issue run of the project opened this PR: true for every run of the PR, whatever its own snapshot. */
+  opened: boolean;
 }
+
+/**
+ * The change requests issue runs of the project opened, as `(pr_ref, issue_ref)` over the PRs that have runs. Matched
+ * on the URL, not the ref: a ticket side may be another repository, where the same number is another change request.
+ * The results are bare refs, so two repositories of one project with the same `#n` still merge, as they do for the
+ * provider's links. The provider's closing links alone miss a PR that only mentions its issue (`Refs #n`).
+ * A filter narrows the join by ref (the `(project_id, ticket_ref)` index); without one it covers the whole project.
+ */
+export const openedEdges = (projectId: string, filter: { prRefs?: SQL; issueRefs?: SQL } = {}): SQL => sql`
+  select distinct pr.ticket_ref as pr_ref, issue.ticket_ref as issue_ref
+  from runs issue
+  join runs pr on pr.ticket_url = issue.change_request_url
+  where issue.project_id = ${projectId} and issue.ticket_kind = 'issue'
+    and pr.project_id = ${projectId} and pr.ticket_kind = 'pr'
+    ${filter.prRefs ? sql`and pr.ticket_ref = any(${filter.prRefs})` : sql``}
+    ${filter.issueRefs ? sql`and issue.ticket_ref = any(${filter.issueRefs})` : sql``}`;
 
 /** Refs in natural order, as the provider writes them: `#2` before `#10`, `FB-9` before `FB-10`. */
 export const compareRefs = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true });
@@ -28,6 +47,7 @@ const LinkRows = z.array(
   z.object({
     ticket_ref: z.string(),
     linked_issue_refs: z.array(z.string()),
+    opened: z.boolean(),
   }),
 );
 
@@ -49,7 +69,8 @@ export async function newestLinks(
   if (pagePrRefs.length === 0 && pageIssueRefs.length === 0) return [];
   const prs = textArray(pagePrRefs);
   const result = await tx.execute(sql`
-    with page_prs as (
+    with opened_page as (${openedEdges(projectId, { prRefs: prs })}),
+    page_prs as (
       select distinct on (ticket_ref) ticket_ref, linked_issue_refs
       from runs
       where project_id = ${projectId} and ticket_kind = 'pr' and cardinality(linked_issue_refs) > 0
@@ -62,12 +83,17 @@ export async function newestLinks(
         select unnest(linked_issue_refs) as r from page_prs
         union
         select unnest(${textArray(pageIssueRefs)}) as r
+        union
+        select issue_ref as r from opened_page
       ) u
     ),
+    opened_wanted as (${openedEdges(projectId, { issueRefs: sql`(select refs from wanted)::text[]` })}),
     candidates as (
       select distinct ticket_ref
       from runs
       where project_id = ${projectId} and ticket_kind = 'pr' and linked_issue_refs && (select refs from wanted)
+      union
+      select pr_ref from opened_wanted
     ),
     newest as (
       select distinct on (ticket_ref) ticket_ref, linked_issue_refs
@@ -75,14 +101,24 @@ export async function newestLinks(
       where project_id = ${projectId} and ticket_kind = 'pr' and cardinality(linked_issue_refs) > 0
         and ticket_ref in (select ticket_ref from candidates)
       order by ticket_ref, queued_at desc, id desc
+    ),
+    opened_candidates as (
+      ${openedEdges(projectId, { prRefs: sql`array(select ticket_ref from candidates union select unnest(${prs}))` })}
+    ),
+    edges as (
+      select ticket_ref, unnest(linked_issue_refs) as issue_ref, false as opened from newest
+      union all
+      select pr_ref, issue_ref, true from opened_candidates
     )
-    select ticket_ref, linked_issue_refs
-    from newest
-    where ticket_ref = any(${prs}) or linked_issue_refs && (select refs from wanted)
+    select ticket_ref, array_agg(distinct issue_ref) as linked_issue_refs, bool_or(opened) as opened
+    from edges
+    group by ticket_ref
+    having ticket_ref = any(${prs}) or array_agg(issue_ref) && (select refs from wanted)
   `);
   return LinkRows.parse(result.rows).map((r) => ({
     ref: r.ticket_ref,
     refs: r.linked_issue_refs,
+    opened: r.opened,
   }));
 }
 
@@ -156,6 +192,7 @@ export function assembleLinkedTickets(
     prsByLead.set(lead, prRefs.sort(compareRefs));
   }
 
+  const openedPrs = new Set(links.filter((l) => l.opened).map((l) => l.ref));
   const out = new Map<string, LinkedTicketDto[]>();
   for (const row of rows) {
     // A ticketless run (a schedule or Run now run) links to nothing.
@@ -164,7 +201,9 @@ export function assembleLinkedTickets(
       continue;
     }
     if (row.ticketKind === 'pr') {
-      const lead = row.linkedIssueRefs.length > 0 ? leadByPr.get(row.ticketRef) : undefined;
+      // A provider link counts only for a run that froze one; an opened link counts for every run of the PR.
+      const linked = row.linkedIssueRefs.length > 0 || openedPrs.has(row.ticketRef);
+      const lead = linked ? leadByPr.get(row.ticketRef) : undefined;
       out.set(
         row.id,
         lead === undefined ? [] : present([lead, ...(prsByLead.get(lead) ?? []).filter((r) => r !== row.ticketRef)]),

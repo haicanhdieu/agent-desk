@@ -116,7 +116,7 @@ const MEMBER_PERMISSIONS: PermissionLineDto[] = [
   ...ownOf(['run:update', 'run:cancel', 'terminal:attach']),
 ].sort(byPermission);
 
-/** The built-in `owner` role's permissions: all 42 tenant permissions with any, no platform one. */
+/** The built-in `owner` role's permissions: all 44 tenant permissions with any, no platform one. */
 const OWNER_PERMISSIONS: PermissionLineDto[] = anyOf([
   'project:create',
   'project:read',
@@ -157,6 +157,8 @@ const OWNER_PERMISSIONS: PermissionLineDto[] = anyOf([
   'resource-allocation:update',
   'plugin-setting:read',
   'plugin-setting:update',
+  'secret-policy:read',
+  'secret-policy:update',
   'connection-user-mapping:read',
   'connection-user-mapping:create',
   'connection-user-mapping:delete',

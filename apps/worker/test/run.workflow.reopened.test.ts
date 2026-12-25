@@ -14,6 +14,7 @@ import {
   waitPhase,
   startHarness,
   stopHarness,
+  cancelRun,
 } from './helpers/run-workflow-harness';
 
 beforeAll(startHarness, 240_000);
@@ -35,8 +36,10 @@ describe('RunWorkflow reopened session', () => {
   }
   /** Presses Reopen and waits until the reopened session is up. */
   async function reopen(s: Script, h: WorkflowHandle) {
+    // Count from before this reopen: an earlier reopen's Job would satisfy a fixed number at once.
+    const jobs = count(s, 'createRunSecretAndJob');
     expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
-    await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'reopen Job');
+    await waitFor(() => count(s, 'createRunSecretAndJob') > jobs, 'reopen Job');
     await h.signal(signals.sessionStarted);
     await waitFor(() => statuses(s).at(-1) === 'done', 'done after reopen');
   }
@@ -89,7 +92,7 @@ describe('RunWorkflow reopened session', () => {
 
   it('Cancel is ignored in a reopened session', async () => {
     const { s, h } = await live();
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     await sleepReal(300);
     expect((await state(h)).phase).toBe('agent_done');
     expect(statuses(s)).not.toContain('cancelled');
@@ -147,7 +150,7 @@ describe('RunWorkflow reopened session', () => {
   });
 
   it('the time limit in a reopened session re-parks as succeeded, never timed_out', async () => {
-    const { s, h } = await live({ timeoutSeconds: 5, resumeMinSeconds: 1 });
+    const { s, h } = await live({ timeoutSeconds: 5 });
     await reparked(s, h, 'time_limit');
     await h.signal(signals.dropSession);
     expect((await h.result()).status).toBe('succeeded');

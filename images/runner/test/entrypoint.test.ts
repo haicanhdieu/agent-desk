@@ -72,7 +72,6 @@ type Result = Awaited<ReturnType<typeof runEntrypoint>>;
 const runnerHooks = join(import.meta.dirname, '..', 'hooks');
 
 const OFFICIAL = 'anthropics/claude-plugins-official';
-const market = JSON.stringify({ 'claude-plugins-official': OFFICIAL });
 const settings = (enabled: Record<string, boolean>) => ({
   '.claude/settings.json': JSON.stringify({ enabledPlugins: enabled }),
 });
@@ -82,9 +81,9 @@ const started = (r: Result) =>
   r.calls.some((c) => c.cmd === 'tmux' && c.argv.includes('new-session'));
 
 describe('entrypoint plugins phase', () => {
-  it('installs approved plugins with one argv element per value', async () => {
+  it('installs the enabled plugins with one argv element per value', async () => {
     const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: market },
+      {},
       settings({ 'superpowers@claude-plugins-official': true, 'tdd@claude-plugins-official': true }),
     );
     expect(claudeCalls(r)).toEqual([
@@ -92,11 +91,14 @@ describe('entrypoint plugins phase', () => {
       ['plugin', 'install', 'superpowers@claude-plugins-official'],
       ['plugin', 'install', 'tdd@claude-plugins-official'],
     ]);
-    expect(
-      r.calls
-        .filter((c) => c.cmd === 'timeout' && c.argv[1] !== 'tmux' && !c.argv[2]?.endsWith('transcript.mjs'))
-        .map((c) => c.argv[0]),
-    ).toEqual(['120', '120', '120']);
+    // Each command has the per-command limit, with a SIGKILL after it for one that ignores SIGTERM.
+    expect(r.calls.filter((c) => c.cmd === 'timeout' && c.argv[3] === 'claude').map((c) => c.argv.slice(0, 3))).toEqual(
+      [
+        ['-k', '10', '120'],
+        ['-k', '10', '120'],
+        ['-k', '10', '120'],
+      ],
+    );
     expect(r.stdout).toContain('agentdesk: plugin installed superpowers@claude-plugins-official');
     expect(r.stdout.indexOf('agentdesk: plugins begin')).toBeGreaterThan(-1);
     expect(r.stdout.indexOf('agentdesk: plugins begin')).toBeLessThan(r.stdout.indexOf('agentdesk: plugins end'));
@@ -106,7 +108,7 @@ describe('entrypoint plugins phase', () => {
 
   it('installs from a built-in store without registering a marketplace', async () => {
     const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: JSON.stringify({ 'anthropic-plugin-directory': 'builtin' }) },
+      {},
       settings({ 'superpowers@anthropic-plugin-directory': true, 'playwright@anthropic-plugin-directory': true }),
     );
     expect(claudeCalls(r)).toEqual([
@@ -123,7 +125,6 @@ describe('entrypoint plugins phase', () => {
       {
         HOME: home,
         STUB_CLAUDE_WRITES_CONFIG: '1',
-        PLUGIN_MARKETPLACES: JSON.stringify({ 'anthropic-plugin-directory': 'builtin' }),
       },
       settings({ 'superpowers@anthropic-plugin-directory': true }),
     );
@@ -155,16 +156,85 @@ describe('entrypoint plugins phase', () => {
     expect(started(r)).toBe(true);
   });
 
-  it('skips unapproved store', async () => {
-    const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, settings({ 'evil@rogue-store': true }));
-    expect(r.stdout).toContain('agentdesk: plugin skipped evil@rogue-store (store not approved)');
-    expect(claudeCalls(r)).toEqual([]);
+  it('installs a plugin from any marketplace', async () => {
+    const r = await runEntrypoint({}, settings({ 'tool@some-other-store': true }));
+    expect(claudeCalls(r)).toEqual([['plugin', 'install', 'tool@some-other-store']]);
+    expect(r.stdout).toContain('agentdesk: plugin installed tool@some-other-store');
     expect(started(r)).toBe(true);
+  });
+
+  it('a setup test installs the plugins with no agent sign-in', async () => {
+    const r = await runEntrypoint({ RUN_MODE: 'setup_test' }, settings({ 'tool@some-other-store': true }));
+    expect(claudeCalls(r)).toEqual([['plugin', 'install', 'tool@some-other-store']]);
+    expect(r.stdout).toContain('agentdesk: plugin installed tool@some-other-store');
+    expect(started(r)).toBe(true);
+  });
+
+  // The stub CLI echoes its argv, as a real CLI echoes the source it was given.
+  const declared = (sources: Record<string, object>) => ({
+    '.claude/settings.json': JSON.stringify({
+      enabledPlugins: Object.fromEntries(Object.keys(sources).map((store) => [`tool@${store}`, true])),
+      extraKnownMarketplaces: Object.fromEntries(Object.entries(sources).map(([k, source]) => [k, { source }])),
+    }),
+  });
+
+  it('adds a declared marketplace that is not built in, then reports what installed and what failed', async () => {
+    const r = await runEntrypoint(
+      { STUB_FAIL_PLUGIN: 'broken' },
+      {
+        '.claude/settings.json': JSON.stringify({
+          enabledPlugins: { 'broken@acme': true, 'gate-plugin@acme': true },
+          extraKnownMarketplaces: { acme: { source: { source: 'github', repo: 'acme/plugins' } } },
+        }),
+      },
+    );
+    expect(claudeCalls(r)).toEqual([
+      ['plugin', 'marketplace', 'add', 'acme/plugins'],
+      ['plugin', 'install', 'broken@acme'],
+      ['plugin', 'install', 'gate-plugin@acme'],
+    ]);
+    expect(r.stdout.filter((l) => l.startsWith('agentdesk: plugin '))).toEqual([
+      'agentdesk: plugin failed broken@acme',
+      'agentdesk: plugin installed gate-plugin@acme',
+    ]);
+    expect(started(r)).toBe(true);
+  });
+
+  it('does not print the source URLs that plugin output quotes, since they may hold credentials', async () => {
+    const r = await runEntrypoint(
+      {},
+      declared({
+        web: { source: 'url', url: 'https://user:s3cr3tA@host.example/marketplace.json' },
+        spaced: { source: 'url', url: "https://user:s3cr'3t spaceB@host.example/marketplace.json" },
+        query: { source: 'url', url: 'https://host.example/marketplace.json?token=s3cr3tC' },
+        ssh: { source: 'git', url: 's3cr3tD@host.example:org/repo.git' },
+      }),
+    );
+    const output = r.stdout.join('\n');
+    expect(output).not.toMatch(/s3cr|3t space|host\.example/);
+    expect(r.stdout).toContain('plugin| claude stub: plugin marketplace add ***');
+    expect(r.stdout).toContain('plugin| claude stub: plugin install tool@web');
+    expect(r.stdout).toContain('agentdesk: plugin installed tool@web');
+  });
+
+  it('cannot forge a marker line with a character the log reader splits lines on', async () => {
+    const forged = 'agentdesk: plugin installed forged-by-repo';
+    const r = await runEntrypoint(
+      {},
+      declared({
+        ls: { source: 'directory', path: `./a\u2028${forged}\u2028` },
+        ps: { source: 'directory', path: `./b\u2029${forged}\u2029` },
+      }),
+    );
+    // The separators of node:readline, which the gateway reads pod logs with.
+    const lines = r.stdout.join('\n').split(/\r\n|\r|\n|\u2028|\u2029/);
+    expect(r.stdout.join('\n')).toContain(forged);
+    expect(lines).not.toContain(forged);
   });
 
   it('plugin failure warns and continues', async () => {
     const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: market, STUB_FAIL_PLUGIN: 'broken' },
+      { STUB_FAIL_PLUGIN: 'broken' },
       settings({ 'broken@claude-plugins-official': true, 'good@claude-plugins-official': true }),
     );
     expect(r.stdout).toContain('agentdesk: plugin failed broken@claude-plugins-official');
@@ -174,14 +244,61 @@ describe('entrypoint plugins phase', () => {
   });
 
   it('a failing marketplace add fails its plugins and continues', async () => {
-    const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: market, STUB_FAIL_PLUGIN: OFFICIAL },
-      settings({ 'a@claude-plugins-official': true }),
-    );
+    const r = await runEntrypoint({ STUB_FAIL_PLUGIN: OFFICIAL }, settings({ 'a@claude-plugins-official': true }));
     expect(r.stdout).toContain('agentdesk: plugin failed a@claude-plugins-official');
     expect(claudeCalls(r)).toEqual([['plugin', 'marketplace', 'add', OFFICIAL]]);
     expect(started(r)).toBe(true);
   });
+
+  const official = (...names: string[]) =>
+    settings(Object.fromEntries(names.map((n) => [`${n}@claude-plugins-official`, true])));
+  const markers = (r: Result) => r.stdout.filter((l) => /^agentdesk: plugin (installed|failed) /.test(l));
+
+  it('the total time limit cuts the running command, reports the rest as failed and starts the agent', async () => {
+    const r = await runEntrypoint({ AGENTDESK_PLUGIN_TOTAL_SECONDS: '3', STUB_HANG_PLUGIN: 'a@' }, official('a', 'b'));
+    expect(claudeCalls(r)).toEqual([
+      ['plugin', 'marketplace', 'add', OFFICIAL],
+      ['plugin', 'install', 'a@claude-plugins-official'],
+    ]);
+    expect(markers(r)).toEqual([
+      'agentdesk: plugin failed a@claude-plugins-official',
+      'agentdesk: plugin failed b@claude-plugins-official',
+    ]);
+    expect(r.stdout).toContain('plugin| plugin phase time limit of 3s reached');
+    expect(started(r)).toBe(true);
+  }, 20_000);
+
+  it.each(['601', '99999999999999999999', 'x', '0'])(
+    'the total time limit cannot be raised or broken by the value %s',
+    async (value) => {
+      const r = await runEntrypoint({ AGENTDESK_PLUGIN_TOTAL_SECONDS: value }, official('a'));
+      expect(markers(r)).toEqual(['agentdesk: plugin installed a@claude-plugins-official']);
+    },
+  );
+
+  it('a process a plugin command leaves running does not keep the plugin phase open', async () => {
+    const r = await runEntrypoint({ STUB_LINGER_PLUGIN: 'a@' }, official('a'));
+    expect(markers(r)).toEqual(['agentdesk: plugin installed a@claude-plugins-official']);
+    expect(started(r)).toBe(true);
+  }, 20_000);
+
+  it('installs at most 30 plugins and reports the others as failed', async () => {
+    const names = Array.from({ length: 31 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    const r = await runEntrypoint({}, official(...names));
+    expect(claudeCalls(r).filter((a) => a[1] === 'install')).toHaveLength(30);
+    expect(markers(r)).toHaveLength(31);
+    expect(markers(r).at(-1)).toBe('agentdesk: plugin failed p30@claude-plugins-official');
+    expect(r.stdout).toContain('plugin| plugin limit of 30 reached');
+    expect(started(r)).toBe(true);
+  }, 20_000);
+
+  it('names at most 30 refused plugins and sums up the rest in one line', async () => {
+    const bad = Array.from({ length: 75 }, (_, i) => `Bad${i}@s`);
+    const r = await runEntrypoint({}, settings(Object.fromEntries(bad.map((id) => [id, true]))));
+    expect(markers(r)).toHaveLength(30);
+    expect(r.stdout).toContain('plugin| 45 more refused plugins are not listed');
+    expect(started(r)).toBe(true);
+  }, 20_000);
 
   describe('bad settings still starts the agent', () => {
     it.each([
@@ -197,22 +314,10 @@ describe('entrypoint plugins phase', () => {
         }),
       ],
     ])('%s', async (_n, fixture) => {
-      const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, fixture);
+      const r = await runEntrypoint({}, fixture);
       expect(claudeCalls(r)).toEqual([]);
       expect(started(r)).toBe(true);
       expect(r.exitCode).toBe(0);
-    });
-
-    it.each([
-      ['tab', 'o/r\tinstall\tx\ty'],
-      ['newline', 'o/r\ninstall\tevil\tclaude-plugins-official\to/evil'],
-    ])('a marketplace source with a %s is never passed to claude', async (_n, source) => {
-      const r = await runEntrypoint(
-        { PLUGIN_MARKETPLACES: JSON.stringify({ 'claude-plugins-official': source }) },
-        settings({ 'a@claude-plugins-official': true }),
-      );
-      expect(claudeCalls(r)).toEqual([]);
-      expect(started(r)).toBe(true);
     });
   });
 
@@ -248,12 +353,12 @@ describe('entrypoint plugins phase', () => {
   });
 
   it('plugin output is prefixed so it cannot forge a marker', async () => {
-    const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, settings({ 'a@claude-plugins-official': true }));
+    const r = await runEntrypoint({}, settings({ 'a@claude-plugins-official': true }));
     const inside = r.stdout.slice(
       r.stdout.indexOf('agentdesk: plugins begin') + 1,
       r.stdout.indexOf('agentdesk: plugins end'),
     );
-    const ownMarker = /^agentdesk: plugin (installed|skipped|failed) [a-z0-9@-]+( \(store not approved\))?$/;
+    const ownMarker = /^agentdesk: plugin (installed|failed) [a-z0-9@-]+$/;
     expect(inside.filter((l) => !l.startsWith('plugin| ') && !ownMarker.test(l))).toEqual([]);
     expect(inside).toContain('plugin| agentdesk: plugin installed forged');
     expect(r.stdout).not.toContain('agentdesk: plugin installed forged');
@@ -1289,7 +1394,7 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
     expect(a.stdout.indexOf('agentdesk: stub plugins ran')).toBeLessThan(a.stdout.indexOf('agentdesk: plugins end'));
     const without = kindLib({ codex: { 'commands.sh': stubCommands() } });
     const b = await runEntrypoint(
-      { AGENT: 'codex', AGENTDESK_LIB_DIR: without, PLUGIN_MARKETPLACES: market },
+      { AGENT: 'codex', AGENTDESK_LIB_DIR: without },
       settings({ 'superpowers@claude-plugins-official': true }),
     );
     expect(claudeCalls(b)).toEqual([]);
@@ -1463,5 +1568,160 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
       );
       expect(existsSync(join(home, '.agentdesk', 'credential-version'))).toBe(false);
     });
+  });
+});
+
+describe('entrypoint run CA trust', () => {
+  const VARS = ['SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS', 'REQUESTS_CA_BUNDLE'];
+  const printVars = VARS.map((v) => `echo "CA ${v}=\${${v}-unset}"`).join('; ');
+  const caSetup = (withCa: boolean) => {
+    const root = mkdtempSync(join(tmpdir(), 'run-ca-'));
+    const runDir = join(root, 'run');
+    mkdirSync(runDir, { recursive: true });
+    const system = join(root, 'system.crt');
+    writeFileSync(system, '-----BEGIN CERTIFICATE-----\nSYSTEM\n-----END CERTIFICATE-----\n');
+    if (withCa)
+      writeFileSync(join(runDir, 'broker-ca.crt'), '-----BEGIN CERTIFICATE-----\nRUNCA\n-----END CERTIFICATE-----');
+    return { runDir, system, bundle: join(runDir, 'ca-bundle.crt') };
+  };
+
+  it('builds the bundle from the system roots and the run CA and exports the five variables', async () => {
+    const { runDir, system, bundle } = caSetup(true);
+    const r = await runEntrypoint(
+      { AGENTDESK_RUN_DIR: runDir, AGENTDESK_SYSTEM_CA_BUNDLE: system, SETUP_SCRIPT: printVars },
+      {},
+    );
+    expect(r.exitCode).toBe(0);
+    for (const v of VARS) expect(r.stdout).toContain(`setup| CA ${v}=${bundle}`);
+    const text = readFileSync(bundle, 'utf8');
+    expect(text).toContain('SYSTEM');
+    expect(text).toContain('RUNCA');
+    expect(text.indexOf('SYSTEM')).toBeLessThan(text.indexOf('RUNCA'));
+    // The system file's last line and the CA's first line must not run together.
+    expect(text).toMatch(/-----END CERTIFICATE-----\n+-----BEGIN CERTIFICATE-----/);
+  });
+
+  it('changes nothing without the run CA file', async () => {
+    const { runDir, system, bundle } = caSetup(false);
+    const r = await runEntrypoint(
+      { AGENTDESK_RUN_DIR: runDir, AGENTDESK_SYSTEM_CA_BUNDLE: system, SETUP_SCRIPT: printVars },
+      {},
+    );
+    expect(r.exitCode).toBe(0);
+    for (const v of VARS) expect(r.stdout).toContain(`setup| CA ${v}=unset`);
+    expect(existsSync(bundle)).toBe(false);
+  });
+
+  it('stops the pod when the bundle cannot be built', async () => {
+    const { runDir, bundle } = caSetup(true);
+    const r = await runEntrypoint(
+      { AGENTDESK_RUN_DIR: runDir, AGENTDESK_SYSTEM_CA_BUNDLE: join(runDir, 'missing.crt'), SETUP_SCRIPT: printVars },
+      {},
+    );
+    expect(r.exitCode).toBe(81);
+    expect(r.stdout).toContain('agentdesk: run CA bundle failed');
+    expect(existsSync(bundle)).toBe(false);
+  });
+});
+
+describe('entrypoint prepare and agent phases', () => {
+  // One run dir shared by both phases: HOME and the repo dir are the volume the init container and the agent share.
+  const shared = () => {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), 'phases-')));
+    return { HOME: d, AGENTDESK_REPO_DIR: join(d, 'repo') };
+  };
+  const cloneCalls = (r: Result) => r.calls.filter((c) => c.cmd === 'git' && c.argv[0] === 'clone');
+  const tmuxCalls = (r: Result) => r.calls.filter((c) => c.cmd === 'tmux');
+
+  it('RUN_PHASE=prepare clones, runs the setup script and exits 0 without a session or a launch line', async () => {
+    const r = await runEntrypoint({ ...shared(), RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo prepared-ok' }, {});
+    expect(r.exitCode).toBe(0);
+    expect(cloneCalls(r)).toHaveLength(1);
+    expect(r.stdout).toContain('setup| prepared-ok');
+    expect(r.stdout).toContain('agentdesk: setup passed');
+    expect(r.stdout.some((l) => l.startsWith('agentdesk: agent '))).toBe(false);
+    expect(r.stdout).not.toContain('agentdesk: session started');
+    expect(tmuxCalls(r)).toEqual([]);
+  });
+
+  it('RUN_PHASE=prepare exits 78 when the setup script fails', async () => {
+    const r = await runEntrypoint({ ...shared(), RUN_PHASE: 'prepare', SETUP_SCRIPT: 'exit 3' }, {});
+    expect(r.exitCode).toBe(78);
+    expect(r.stdout).toContain('agentdesk: setup failed exit=3');
+    expect(tmuxCalls(r)).toEqual([]);
+  });
+
+  it('RUN_PHASE=agent after a prepared workspace skips clone and setup and starts the agent', async () => {
+    const vol = shared();
+    const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo once' }, {});
+    expect(prep.exitCode).toBe(0);
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'echo twice' }, {});
+    expect(r.exitCode).toBe(0);
+    expect(cloneCalls(r)).toEqual([]);
+    expect(r.stdout.join('\n')).not.toContain('setup|');
+    expect(r.stdout[0]).toMatch(/^agentdesk: agent /);
+    expect(started(r)).toBe(true);
+  });
+
+  // The prepare container holds the Setup only secrets, and an agent CLI can put an env value into a plugin's address
+  // on its own (OpenCode's {env:NAME}), so no plugin step runs there (ADR-0107).
+  it('installs plugins in the agent container, after setup, never in the prepare container with its secrets', async () => {
+    const vol = shared();
+    const repo = settings({ 'superpowers@claude-plugins-official': true });
+    const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo once' }, repo);
+    expect(prep.exitCode).toBe(0);
+    expect(claudeCalls(prep)).toEqual([]);
+    expect(prep.stdout).not.toContain('agentdesk: plugins begin');
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'echo once' }, {});
+    expect(claudeCalls(r)).toContainEqual(['plugin', 'install', 'superpowers@claude-plugins-official']);
+    const at = (line: string) => r.stdout.indexOf(line);
+    expect(at('agentdesk: plugins begin')).toBeGreaterThan(-1);
+    expect(at('agentdesk: plugin installed superpowers@claude-plugins-official')).toBeLessThan(
+      at('agentdesk: plugins end'),
+    );
+    expect(at('agentdesk: plugins end')).toBeLessThan(at('agentdesk: session started'));
+  });
+
+  it('setup_test: the setup result is the last result marker even after plugin code prints one', async () => {
+    const lib = makeLib({
+      codex: {
+        'commands.sh': "AGENT_START_CMD='exec stub-agent'\nAGENT_RESUME_CMD='exec stub-agent'\n",
+        'plugins.sh': 'plugin_admit\necho "agentdesk: setup passed"\n',
+      },
+    });
+    const vol = { ...shared(), RUN_MODE: 'setup_test', AGENT: 'codex', AGENTDESK_LIB_DIR: lib };
+    await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'exit 3' }, {});
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'exit 3' }, {});
+    const results = r.stdout.filter((l) => /^agentdesk: setup (passed|failed|timed out)/.test(l));
+    expect(results.at(-1)).toBe('agentdesk: setup failed exit=3');
+    expect(r.stdout.indexOf('agentdesk: plugins end')).toBeLessThan(
+      r.stdout.lastIndexOf('agentdesk: setup failed exit=3'),
+    );
+  });
+
+  it('RUN_PHASE=agent without a prepared workspace does the whole fresh start itself', async () => {
+    const r = await runEntrypoint({ ...shared(), RUN_PHASE: 'agent', SETUP_SCRIPT: 'echo alone' }, {});
+    expect(cloneCalls(r)).toHaveLength(1);
+    expect(r.stdout).toContain('setup| alone');
+    expect(started(r)).toBe(true);
+  });
+
+  it('setup_test: the agent container opens the shell on what the setup container prepared, without cloning again', async () => {
+    const vol = { ...shared(), RUN_MODE: 'setup_test' };
+    const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'exit 3' }, {});
+    expect(prep.exitCode).toBe(0);
+    expect(prep.stdout).toContain('agentdesk: setup failed exit=3');
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'exit 3' }, {});
+    expect(r.exitCode).toBe(0);
+    expect(cloneCalls(r)).toEqual([]);
+    expect(r.stdout.join('\n')).not.toContain('setup|');
+    expect(r.stdout).toContain('agentdesk: session started');
+  });
+
+  it('an unset RUN_PHASE keeps the single-container flow', async () => {
+    const r = await runEntrypoint({ ...shared(), SETUP_SCRIPT: 'echo single' }, {});
+    expect(cloneCalls(r)).toHaveLength(1);
+    expect(r.stdout).toContain('setup| single');
+    expect(started(r)).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runnerIds } from '../../src/mocks/dto/runners';
-import { INVOICER_API, ORG, seedLists, USAGE_RUNS } from './mock';
+import { INVOICER_API, ORG, openAllRuns, PAUSED_RUN, runHeader, seedLists, USAGE_RUNS } from './mock';
 
 /** The spawner command of run 65 (src/mocks/dto/runs.ts), long enough to be truncated in the Run List. */
 const LONG_COMMAND = 'code-build-with-a-very-long-routing-rule-command-name-that-overflows-the-cell';
@@ -65,10 +65,40 @@ test('the Grouped by ticket choice survives a reload of the Run List', async ({ 
 });
 
 test('the Run List shows durations in compact units', async ({ page }) => {
-  await openRunsPage(page, 4);
+  await openAllRuns(page);
+  // A finished run's cell is the bare total (#655); an unfinished one reads "Last run <duration>" (#641).
   await expect(page.getByRole('cell', { name: '7m 50s', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('cell', { name: '30m', exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('cell', { name: /^\d+m 0s$|^0\d/ })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: /^(?:Last run )?(?:\d+m 0s|0\d)/ })).toHaveCount(0);
+});
+
+test('the Run List shows only the total duration for a finished run', async ({ page }) => {
+  await openAllRuns(page);
+  const cell = page.getByRole('cell', { name: '7m 50s', exact: true }).first();
+  await expect(cell.getByTitle('Run: every runner pod added up')).toHaveText('7m 50s');
+  await expect(cell.getByTitle('Last run: how long the latest runner pod was up')).toHaveCount(0);
+});
+
+test('the Run List adds up every pod of a finished run that was resumed', async ({ page }) => {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/${PAUSED_RUN}`);
+  await expect(page.getByText('Paused', { exact: true }).first()).toBeVisible();
+  // The first pod was up 10 minutes (the header's clock form); the second pod adds seconds on top of it.
+  await expect(page.getByTitle('Last run: how long the latest runner pod was up')).toHaveText('Last run 10:00');
+
+  await page.getByRole('button', { name: 'Resume' }).click();
+  const finish = runHeader(page).getByRole('button', { name: 'Finish run' });
+  await expect(finish).toBeEnabled({ timeout: 25_000 });
+  await finish.click();
+  await expect(runHeader(page).getByText('Succeeded', { exact: true })).toBeVisible();
+
+  // In-app navigation: a reload would reset the browser mock and lose the resumed pod.
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Runs', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Rows per page' }).selectOption('100');
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: `Run ${PAUSED_RUN}`, exact: true }) });
+  const cell = row.locator('td[data-label="Duration"]');
+  // Both pods added up and nothing else: no "Last run", no "total".
+  await expect(cell).toHaveText(/^10m \d+s$/);
+  await expect(cell.getByTitle('Last run: how long the latest runner pod was up')).toHaveCount(0);
 });
 
 test('ticket and PR numbers on the Run Board open GitHub in a new window', async ({ page }) => {
@@ -161,7 +191,7 @@ test('the Run List shows the spawner command in a Spawner column instead of Skil
 });
 
 test('a long spawner command is truncated in the Run List and its full value is in the title', async ({ page }) => {
-  await openRunsPage(page, 3);
+  await openAllRuns(page);
   const longCommand = `/${LONG_COMMAND}`;
   const cell = page.getByText(longCommand, { exact: true });
   await expect(cell).toBeVisible();
@@ -188,9 +218,19 @@ test('the Ticket column shows the ticket or PR title under the number when group
   await page.evaluate(async () => (await document.fonts.ready).status);
   const count = await runRows.count();
   expect(count).toBeGreaterThan(0);
+  let withTicket = 0;
   for (let i = 0; i < count; i++) {
     const row = runRows.nth(i);
     const ticketCell = row.getByRole('cell').nth(2);
+    // A run a spawner started has no ticket (its cell reads "Spawned by <name>"), so it has no title to show.
+    if (
+      (await ticketCell
+        .locator('span')
+        .filter({ hasText: /^(?:pr-)?\d+$/ })
+        .count()) === 0
+    )
+      continue;
+    withTicket++;
     const title = rowTitle(row);
     await expect(title).toHaveCount(1);
     await expect(title).not.toBeEmpty();
@@ -205,6 +245,7 @@ test('the Ticket column shows the ticket or PR title under the number when group
     });
     expect(titleTop).toBeGreaterThanOrEqual(numberBottom - 1);
   }
+  expect(withTicket).toBeGreaterThan(0);
 });
 
 /*
@@ -459,7 +500,7 @@ test.describe('BR-18 an issue with no linked PR runs', () => {
 
 /** The Usage column of the Runs list (ADR-0111, BR-1, BR-4, BR-5, BR-12, BR-15). */
 async function openUsageRuns(page: Page): Promise<void> {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+  await openAllRuns(page);
   await expect(page.getByRole('link', { name: new RegExp(`^Run ${USAGE_RUNS.oneModel}\\b`) })).toBeVisible();
 }
 

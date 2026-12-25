@@ -2,24 +2,40 @@ import { ApplicationFailure } from '@temporalio/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
+  BUILTIN_AGENT_PACKAGES,
+  PodAccessInvalidError,
   ProjectEnvClashError,
   REPO_URL_KEY,
   SetupLogTracker,
   WORKSPACE_TOKEN_KEY,
   buildSetupTestJob,
+  compileGrant,
+  createAgentRegistry,
+  createRunCa,
+  grantSecretName,
+  hashProxyKey,
+  newPlaceholder,
+  newProxyKey,
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
+  type AgentRegistry,
   type Clock,
   type Config,
+  type Grant,
+  type GrantReader,
+  type GrantWriter,
   type KubeGateway,
   type PluginHost,
   type SecretStore,
   MIN_SECRET_LENGTH,
 } from '@agentdesk/core';
-import { projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { agents, projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { agentPluginIdOf } from './run.activities.impl';
 import { guarded, safeError, secretValues, sleep } from './activity-utils';
-import { loadProjectEnv } from './project-env';
+import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
 import { appendSetupTestEvent, storeSetupLineEvent } from './setup-test-events';
 import type { SetupTestActivities, SetupTestRef, SetupTestResult } from './setup-test.activities';
@@ -29,8 +45,11 @@ export type SetupTestActivityConfig = Pick<
   | 'RUNNER_IMAGE'
   | 'BOT_NAME'
   | 'BOT_EMAIL'
-  | 'RUN_PLUGIN_MARKETPLACES'
   | 'RUN_SETUP_TIMEOUT_SECONDS'
+  | 'RUN_CREDENTIAL_BROKER'
+  | 'NODE_ENV'
+  | 'BROKER_PROXY_URL'
+  | 'PUBLIC_ORIGIN'
   | 'RUN_RECONNECT_WINDOW_SECONDS'
   | 'RUN_POD_CPU_REQUEST'
   | 'RUN_POD_CPU_LIMIT'
@@ -63,6 +82,12 @@ export interface SetupTestActivityDeps {
   clock: Clock;
   config: SetupTestActivityConfig;
   timing?: SetupTestActivityTiming;
+  /** The credential broker's grant store (ADR 0107); needed when `RUN_CREDENTIAL_BROKER` is on. */
+  grants?: GrantWriter;
+  /** Reads grants back, for redaction. */
+  grantReader?: GrantReader;
+  /** Names the runner kind of an agent; defaults to every built-in agent plugin. */
+  agents?: Pick<AgentRegistry, 'get'>;
 }
 
 const PENDING_LIMIT_MS = 2 * 60 * 1000;
@@ -107,6 +132,9 @@ export function secretsNamedBy(script: string, secrets: Record<string, string>):
   return Object.fromEntries(Object.entries(secrets).filter(([name]) => namedIn(script, name)));
 }
 
+/** A setup test's Job lives at most its setup timeout plus this (Pending, clone, plugins), as job-spec allows. */
+const BROKER_CA_MARGIN_SECONDS = 2000;
+
 const isLive = (status: string): boolean => status === 'queued' || status === 'running';
 
 export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTestActivities {
@@ -115,6 +143,37 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
   const pollMs = deps.timing?.pollMs ?? POLL_MS;
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
+
+  const agentRegistry =
+    deps.agents ??
+    createAgentRegistry({
+      enabled: BUILTIN_AGENT_PACKAGES.map((p) => agentPluginIdOf(p.manifest.id)),
+      packages: BUILTIN_AGENT_PACKAGES,
+      log: { warn: () => undefined },
+    });
+
+  /**
+   * The `AGENT` value a run of this agent kind would get, so the plugin step is the project agent's. Only the kind is
+   * taken: a test gets no model, address or credential. No agent (or no plugin for it) leaves the image's default.
+   */
+  function runnerKindOf(provider: string | null): string | undefined {
+    const agentPackage = provider === null ? undefined : agentRegistry.get(provider);
+    if (!agentPackage) return undefined;
+    const runtime = agentPackage.create({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => clock.now(),
+      publicOrigin: deps.config.PUBLIC_ORIGIN,
+      log: { warn: () => undefined },
+    });
+    const env = runtime.launchEnv({ model: '', effort: null, baseUrl: null, credentialType: null });
+    return env.find((e) => e.name === 'AGENT')?.value;
+  }
+
+  /** Removes the test's grant (a missing one is fine); the real token leaves the broker with the test. */
+  async function removeGrant(ref: SetupTestRef): Promise<void> {
+    await deps.grants?.remove(ref.orgId, 'setup-test', ref.setupTestId);
+  }
 
   // ---- createSetupTestJob
 
@@ -133,10 +192,12 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
           codeConnectionId: projects.codeConnectionId,
+          agentProvider: agents.provider,
         })
         .from(setupTests)
         .innerJoin(projects, eq(projects.id, setupTests.projectId))
         .leftJoin(runners, eq(runners.id, setupTests.runnerId))
+        .leftJoin(agents, and(eq(agents.projectId, projects.id), eq(agents.isDefault, true)))
         .where(eq(setupTests.id, ref.setupTestId));
       return r;
     });
@@ -152,10 +213,16 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     const name = setupTestJobName(ref.setupTestId);
     // Redaction list for any error below: the script is untrusted text and must not leak through one either.
     let known = script.length >= MIN_SECRET_LENGTH ? [script] : [];
+    // Gateway secrets the script names: a test never gets them, so its log says which (names only).
+    let excludedGateway: string[] = [];
     try {
       const connection = await deps.host.load(ref.orgId, row.codeConnectionId);
       if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
       const code = connection.code();
+      // A test only receives the secrets its script names, so only a named Exposed secret is refused (BR-19).
+      await refuseForbiddenExposed(db, { orgId: ref.orgId, projectId: row.projectId, runnerId: row.runnerId }, (n) =>
+        namedIn(script, n),
+      );
       // The token stays inside this activity: it goes into the test Secret and nowhere else (ruling R19).
       const { token } = await code.mintWorkspaceToken({ repoPath: row.repoPath });
       const repoUrl = await code.repoUrl({ repoPath: row.repoPath });
@@ -172,36 +239,116 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         projectId: row.projectId,
         runnerId: row.runnerId,
       });
-      known = [...known, ...secretValues(loadedEnv.secrets)];
-      // Only the project secrets the script names reach the pod; the rest stay in the store.
+      known = [...known, ...secretValues(loadedEnv.secrets), ...secretValues(loadedEnv.setupOnly)];
+      // Only the project secrets the script names reach the pod; the rest stay in the store. Gateway secrets never do.
       const projectEnv = { ...loadedEnv, secrets: secretsNamedBy(script, loadedEnv.secrets) };
+      const setupOnly = secretsNamedBy(script, loadedEnv.setupOnly);
+      excludedGateway = loadedEnv.gateway
+        .map((g) => g.name)
+        .filter((n) => namedIn(script, n))
+        .sort();
+      const setupOnlySecrets = Object.keys(setupOnly).map((n) => ({ name: n, key: setupOnlyKey(n) }));
+      const setupOnlyData = Object.fromEntries(setupOnlySecrets.map((e) => [e.key, setupOnly[e.name] ?? '']));
       const secretData: Record<string, string> = {
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
       };
+      // The credential broker (ADR 0107): the token goes into a grant the broker reads; the Secret and the pod hold a
+      // placeholder, the broker's address (with this test's proxy key) and the test's CA certificate.
+      let broker: { placeholderEnv: { name: string; value: string }[] } | undefined;
+      let brokerKeys: Record<string, string> = {};
+      let grant: Grant | undefined;
+      let grantKept = false;
+      if (deps.config.RUN_CREDENTIAL_BROKER === 'on') {
+        if (!deps.grants || !deps.grantReader) {
+          throw ApplicationFailure.nonRetryable('the credential broker is on, but this worker has no grant store');
+        }
+        const run = { repoPath: row.repoPath === '' ? null : row.repoPath, ticketRef: null, boardPath: null };
+        const access = await connection.codePodAccess({ run, workspaceToken: token }).catch((err: unknown) => {
+          if (!(err instanceof PodAccessInvalidError)) throw err;
+          throw ApplicationFailure.nonRetryable(
+            'the code plugin gave a malformed pod access declaration',
+            'PodAccessInvalid',
+          );
+        });
+        // With the broker on the real token never reaches the pod: a plugin with no pod access for this test (none
+        // declared, or no repository path) leaves only a placeholder that matches nothing (BR-40).
+        secretData[WORKSPACE_TOKEN_KEY] = newPlaceholder();
+        if (access !== null) {
+          const compiled = compileGrant({ parts: [{ partKey: 'code', access }], run });
+          known = [...known, ...secretValues(compiled.values)];
+          const proxyBase = deps.config.BROKER_PROXY_URL;
+          if (proxyBase === undefined) {
+            throw ApplicationFailure.nonRetryable('the credential broker is on, but BROKER_PROXY_URL is not set');
+          }
+          const grantName = grantSecretName(ref.orgId, 'setup-test', ref.setupTestId);
+          const proxyKey = newProxyKey();
+          const proxyUrl = new URL(proxyBase);
+          proxyUrl.username = grantName;
+          proxyUrl.password = proxyKey;
+          const ca = await createRunCa({
+            clock,
+            validForMs: (deps.config.RUN_SETUP_TIMEOUT_SECONDS + BROKER_CA_MARGIN_SECONDS) * 1000,
+          });
+          grant = {
+            version: 1,
+            orgId: ref.orgId,
+            projectId: row.projectId,
+            subject: 'setup-test',
+            subjectId: ref.setupTestId,
+            routes: compiled.routes,
+            values: compiled.values,
+            placeholders: compiled.placeholders,
+            proxyKeySha256: hashProxyKey(proxyKey),
+            ca,
+            createdAt: clock.now().toISOString(),
+          };
+          const [first] = access.env;
+          const credential =
+            (first && !('template' in first) ? first.credentialId : undefined) ?? access.credentials[0]?.id;
+          // A code part with no route for this test keeps a placeholder that matches nothing.
+          const tokenPlaceholder =
+            (credential === undefined ? undefined : compiled.placeholders[`code:${credential}`]) ?? newPlaceholder();
+          brokerKeys = {
+            [WORKSPACE_TOKEN_KEY]: tokenPlaceholder,
+            [BROKER_PROXY_URL_KEY]: proxyUrl.toString(),
+            [BROKER_CA_KEY]: ca.certPem,
+          };
+          Object.assign(secretData, brokerKeys);
+          broker = { placeholderEnv: [...compiled.env, ...compiled.vars] };
+          // A retry while this test's Job is already there keeps the grant and the Secret its pod was started with.
+          grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader.readFresh(grantName)) !== null;
+        }
+      }
       // A project secret must not overwrite a platform key of the test Secret.
       for (const key of Object.keys(projectEnv.secrets)) {
         if (Object.hasOwn(secretData, key)) throw new ProjectEnvClashError(key);
       }
       // Repo URL and workspace token only (plus project env): a setup test never gets the agent credential. It is not
       // refreshed; the test lives well under the token's hour.
-      await kube.ensureSecret(name, { ...projectEnv.secrets, ...secretData }, labels);
+      // Written before the Job exists.
+      if (grant && !grantKept) await deps.grants?.write(grant);
+      const projectSecretData = { ...projectEnv.secrets, ...setupOnlyData };
+      await kube.ensureSecret(name, { ...projectSecretData, ...secretData }, labels);
+      // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
+      if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
       // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
       // keys it lacks, so every secretKeyRef of the Job below finds its key. An existing value is never overwritten (a
       // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
       const existing = (await kube.readSecret(name)) ?? {};
       const missing = Object.fromEntries(
-        Object.entries(projectEnv.secrets).filter(([key]) => !Object.hasOwn(existing, key)),
+        Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
+      const agent = runnerKindOf(row.agentProvider);
       const job = buildSetupTestJob({
         setupTestId: ref.setupTestId,
         orgId: ref.orgId,
         projectId: row.projectId,
         image: deps.config.RUNNER_IMAGE,
         checkoutRef: row.defaultBranch,
+        ...(agent !== undefined ? { agent } : {}),
         script,
-        pluginMarketplaces: deps.config.RUN_PLUGIN_MARKETPLACES,
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,
@@ -215,18 +362,26 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             ? { cpuMillicores: row.reservedCpu, memoryMiB: row.reservedMemory }
             : (row.runnerSize ?? null),
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
+        ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
+        ...(broker ? { broker } : {}),
       });
       try {
         await kube.ensureJob(job);
       } catch (err) {
         // Do not leave a Secret with a live token behind; the next attempt recreates it with a fresh token.
         await kube.deleteSecret(name).catch(() => undefined);
+        if (grant && !grantKept) await removeGrant(ref).catch(() => undefined);
         throw err;
       }
     } catch (err) {
+      // Without this the test would only end, and the person would not learn why.
+      if (err instanceof ApplicationFailure && err.type === 'ExposedSecretsForbidden') {
+        await recordRefusal(ref, err.message);
+      }
       if (err instanceof ProjectEnvClashError) {
         // A name clash never clears by retrying. Only the variable name is in the message.
         await kube.deleteSecret(name).catch(() => undefined);
+        await removeGrant(ref).catch(() => undefined);
         throw ApplicationFailure.nonRetryable(
           `project env variable ${err.envName} clashes with a platform variable or another entry; rename it`,
           'ProjectEnvClash',
@@ -246,7 +401,38 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           type: 'status',
           payload: { status: 'running' },
         });
+        if (excludedGateway.length > 0) {
+          // Written before the log is followed; pod log lines are numbered from 1, so key 0 is free.
+          await storeSetupLineEvent(tx, ref.orgId, ref.setupTestId, 0, {
+            kind: 'setup_output',
+            text: `Setup tests do not get Gateway secrets, so these are not set here: ${excludedGateway.join(', ')}. A run sets a placeholder for each.`,
+            truncated: false,
+          });
+        }
       }
+    });
+  }
+
+  /** A refused test is failed, with the reason (variable names only) as its log. */
+  async function recordRefusal(ref: SetupTestRef, reason: string): Promise<void> {
+    await withOrg(db, ref.orgId, async (tx) => {
+      const moved = await tx
+        .update(setupTests)
+        .set({ status: 'failed', finishedAt: clock.now() })
+        .where(and(eq(setupTests.id, ref.setupTestId), inArray(setupTests.status, ['queued', 'running'])))
+        .returning({ id: setupTests.id });
+      if (moved.length === 0) return;
+      // No pod ran, so no log line can take key 0.
+      await storeSetupLineEvent(tx, ref.orgId, ref.setupTestId, 0, {
+        kind: 'setup_output',
+        text: reason,
+        truncated: false,
+      });
+      await appendSetupTestEvent(tx, ref.orgId, {
+        setupTestId: ref.setupTestId,
+        type: 'status',
+        payload: { status: 'failed' },
+      });
     });
   }
 
@@ -254,7 +440,13 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
 
   /** Values to redact from output; fails closed like the run path (a read error propagates, retryable). */
   async function redactionList(ref: SetupTestRef): Promise<string[]> {
-    return secretValues(await kube.readSecret(setupTestJobName(ref.setupTestId)));
+    const secret = await kube.readSecret(setupTestJobName(ref.setupTestId));
+    // The CA certificate is public. The real token of a broker test lives in its grant, not in the Secret.
+    const masked = Object.fromEntries(Object.entries(secret ?? {}).filter(([k]) => k !== BROKER_CA_KEY));
+    const grant = deps.grantReader
+      ? await deps.grantReader.read(grantSecretName(ref.orgId, 'setup-test', ref.setupTestId))
+      : null;
+    return [...new Set([...secretValues(masked), ...secretValues(grant?.values)])];
   }
 
   async function currentResult(ref: SetupTestRef): Promise<{ status: string; ended: boolean } | null> {
@@ -439,6 +631,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       }
     });
     const name = setupTestJobName(ref.setupTestId);
+    // The grant goes first: the broker stops serving the token before the pod is gone.
+    await removeGrant(ref);
     await kube.deleteJob(name);
     await kube.deleteSecret(name);
   }

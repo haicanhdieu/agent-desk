@@ -28,6 +28,7 @@ import {
   numberOfRef,
   safeHref,
   toRunSummary,
+  totalDuration,
   withPrState,
 } from './map';
 import type { CachedRunDetail, RunCore } from './queries';
@@ -378,7 +379,8 @@ function endNote(
   const took =
     (failedInSetup(run) && run.finishedAt
       ? formatDuration(Date.parse(run.finishedAt) - Date.parse(workStart(run, events)))
-      : duration(run, now)) ?? formatDuration(0);
+      : // The whole run: every pod added up (the last pod alone when there was one).
+        (totalDuration(run, now) ?? duration(run, now))) ?? formatDuration(0);
   const endedAt = run.finishedAt ? clockSeconds(run.finishedAt) : undefined;
   if (failedInSetup(run)) return setupEndNote(run, took, links);
   switch (run.status) {
@@ -649,10 +651,17 @@ export function toRunDetail(
 ): RunDetailData {
   const final = isFinal(run.status);
   const startIso = workStart(run, events);
-  // A paused run's clock stopped when its pod did.
+  // The clock is the latest runner pod's live time (#641): it stops when the pod does and restarts at zero with the
+  // next pod, so time with no pod is never in it (nor in the time-limit bar, which measures this pod only). A run that
+  // never started still counts from its queue time.
   const stoppedAt = final ? run.finishedAt : run.status === 'paused' ? run.pausedAt : null;
   const endMs = stoppedAt ? Date.parse(stoppedAt) : now.getTime();
-  const elapsedMs = endMs - Date.parse(startIso);
+  const elapsedMs =
+    run.startedAt === null
+      ? endMs - Date.parse(startIso)
+      : run.podStartedAt === null
+        ? run.lastPodSeconds * 1000
+        : Math.max(0, now.getTime() - Date.parse(run.podStartedAt));
   const lines = final || run.status === 'paused' ? scrollbackLines(events) : undefined;
   const lifecycle = events.flatMap((e) => {
     const text = e.type === 'lifecycle' ? textOf(e) : undefined;

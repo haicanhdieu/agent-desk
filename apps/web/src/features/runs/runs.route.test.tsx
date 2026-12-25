@@ -344,14 +344,15 @@ describe('runs route', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/o/alice/projects'));
   });
 
-  it('BR-1: the Project menu opens Spawners first in Configure, not Skills', async () => {
+  it('the Project menu opens Configure with Connections and keeps Spawners after Skills (dependency order)', async () => {
     await renderRoute(`${base}/runs`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
     const menu = screen.getByRole('navigation', { name: 'Project menu' });
     const labels = within(menu)
       .getAllByRole('link')
       .map((a) => a.textContent?.trim());
-    expect(labels.indexOf('Spawners')).toBe(labels.indexOf('Runs2 needs you') + 1);
+    expect(labels.indexOf('Connections')).toBe(labels.indexOf('Runs2 needs you') + 1);
+    expect(labels.indexOf('Spawners')).toBe(labels.indexOf('Skills') + 1);
     expect(within(menu).getByRole('link', { name: 'Spawners' })).toHaveAttribute('href', `${base}/desk/spawners`);
   });
 
@@ -1240,15 +1241,15 @@ describe('runs route, in the app shell', () => {
     expect(within(menu()).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/o/alice/projects');
   });
 
-  it('the repository block shows the repository, its branch and Open repository', async () => {
+  it('the repository block shows the repository, its branch and a repository link', async () => {
     const trigger = mockDb.state.triggers[projectId];
     if (!trigger) throw new Error('trigger missing');
     trigger.webhook = { lastEventAt: new Date().toISOString(), lastEventAction: null };
     await renderRoute(`${base}/runs`);
     const block = await within(menu()).findByRole('region', { name: 'Repository' });
-    expect(within(block).getByText('main')).toBeInTheDocument();
-    expect(await within(block).findByText('Connected')).toBeInTheDocument();
-    expect(within(block).getByRole('link', { name: 'Open repository' })).toHaveAttribute('target', '_blank');
+    expect(block).toHaveTextContent('branch main');
+    expect(await within(block).findByRole('img', { name: 'Connected' })).toBeInTheDocument();
+    expect(within(block).getByRole('link', { name: 'harbor-labs / invoicer-api' })).toHaveAttribute('target', '_blank');
   });
 
   it('the repository block omits the branch when the project has none', async () => {
@@ -1257,7 +1258,7 @@ describe('runs route, in the app shell', () => {
     row.defaultBranch = null;
     await renderRoute(`${base}/runs`);
     const block = await within(menu()).findByRole('region', { name: 'Repository' });
-    expect(within(block).queryByText('main')).not.toBeInTheDocument();
+    expect(block).not.toHaveTextContent('main');
   });
 
   it('the repository block shows the warning of a silent webhook', async () => {

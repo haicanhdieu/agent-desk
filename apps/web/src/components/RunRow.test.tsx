@@ -1,3 +1,4 @@
+import { FINAL_RUN_STATUSES } from '@agentdesk/contracts';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { runDetails, terminalByRun } from '@/mocks';
@@ -212,5 +213,39 @@ describe('TicketGroupRow with a provider ref', () => {
     const open = screen.getByRole('link', { name: 'Open in GitLab' });
     expect(open).toHaveAttribute('target', '_blank');
     expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+});
+
+describe('RunRow duration cell', () => {
+  it.each(['running', 'done', 'paused'] as const)(
+    'shows the last run and the whole run under it for a %s run',
+    (status) => {
+      inTable(
+        <RunRow run={{ ...run, status, duration: '7m 50s', totalDuration: '32m 50s' }} tree="none" href="/runs/70" />,
+      );
+      const cell = screen.getByText('7m 50s').closest('td');
+      expect(cell).toHaveTextContent('Last run 7m 50s32m 50s total');
+      expect(screen.getByText('32m 50s total')).toBeInTheDocument();
+    },
+  );
+
+  it.each(FINAL_RUN_STATUSES)('shows only the total duration, without the word total, for a %s run', (status) => {
+    inTable(
+      <RunRow run={{ ...run, status, duration: '7m 50s', totalDuration: '32m 50s' }} tree="none" href="/runs/70" />,
+    );
+    const total = screen.getByTitle('Run: every runner pod added up');
+    expect(total.closest('td')).toHaveTextContent(/^32m 50s$/);
+    // The primary (white, larger) style, not the muted second line.
+    expect(total).not.toHaveAttribute('class');
+  });
+
+  it('shows the one duration of a finished single-pod run as its total', () => {
+    inTable(<RunRow run={{ ...run, duration: '4m 51s' }} tree="none" href="/runs/70" />);
+    expect(screen.getByTitle('Run: every runner pod added up').closest('td')).toHaveTextContent(/^4m 51s$/);
+  });
+
+  it('shows one line for an unfinished run with a single pod', () => {
+    inTable(<RunRow run={{ ...run, status: 'running', duration: '4m 51s' }} tree="none" href="/runs/70" />);
+    expect(screen.queryByText(/total$/)).not.toBeInTheDocument();
   });
 });

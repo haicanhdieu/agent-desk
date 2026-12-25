@@ -106,6 +106,10 @@ try {
   process.exit(0);
 }
 if (!input || typeof input !== 'object' || Array.isArray(input)) process.exit(0);
+// Codex runs its side requests (the thread title) as throwaway threads that fire the same hooks and write no session
+// log: `transcript_path` is null. They are not the run: handled, they would clear the main turn's declaration, block
+// the side thread's Stop and report needs_input while the agent is still working.
+if (input.transcript_path === null) process.exit(0);
 
 // Hooks of one run can overlap: take the state lock (released at exit) so the read-then-rename of state.json and
 // activity-state.json cannot lose an update. Best effort: without the line builder module or past the wait, go on.
@@ -168,7 +172,7 @@ switch (input.hook_event_name) {
 // PreToolUse fires on every tool call: leave the disk alone when nothing changed.
 const next = snapshot();
 if (next !== initial) writeState(next);
-// After every tool: one `agentdesk: posted` line when the call posted exactly one comment (ids only, never output).
+// After every tool: one `agentdesk: posted` line when the call posted comments it can claim (ids and digests only, never output).
 if (input.hook_event_name === 'PostToolUse') {
   try {
     const { reportPostedComments } = await loadCommentClaims();

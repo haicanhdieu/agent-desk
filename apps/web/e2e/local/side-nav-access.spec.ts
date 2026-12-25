@@ -117,7 +117,7 @@ test.describe('BR-12: error pages keep the shell', () => {
     await expect(bar(page).getByRole('button', { name: /^Switch project, currently/ })).toBeVisible();
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: 'Runs' })).toBeVisible();
-    await expect(menu.getByRole('link', { name: 'Open repository' })).toBeVisible();
+    await expect(menu.getByRole('region', { name: 'Repository' }).getByRole('link').first()).toBeVisible();
     await expect(menu).toContainText('demo');
     await expect(current(menu)).toHaveCount(0);
   });

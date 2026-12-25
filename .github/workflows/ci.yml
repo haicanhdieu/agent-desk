@@ -284,6 +284,8 @@ jobs:
         run: bash scripts/smoke-app-images.sh web
       - name: Smoke runner
         run: bash scripts/smoke-app-images.sh runner
+      - name: Broker gate (the built worker and runner images against fake services)
+        run: bash scripts/smoke-broker.sh
 
   gate:
     name: gate / ci-passed

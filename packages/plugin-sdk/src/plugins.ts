@@ -46,9 +46,9 @@ export interface ConnectPart {
   }): Promise<CompletedConnection>;
   checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'>;
   /**
-   * Whether the connection's stored credential really is the connect method `methodId`. Used to repair a connection saved
-   * before its method was recorded. The host calls it only for redirect-style methods, so a token or form method
-   * implementation is not reached through the API. MUST verify the credential, never trust the caller; false when it cannot be confirmed.
+   * Whether the connection's stored credential really is the connect method `methodId`. The host does not call it at
+   * present. MUST verify the credential, never trust the caller; false when it cannot be confirmed. An outage throws
+   * `PluginError('unavailable')`, which is not a "no".
    */
   confirmMethod?(ctx: ConnectionContext, methodId: string): Promise<boolean>;
   refreshCredential?(ctx: ConnectionContext): Promise<{ credential: Credential; expiresAt: string | null }>;
@@ -95,10 +95,9 @@ export interface BoardPart {
   getTicket(ctx: ConnectionContext, i: { boardPath: string; ref: string }): Promise<Ticket>;
   comment(ctx: ConnectionContext, i: { boardPath: string; ref: string; text: string }): Promise<{ commentId: string }>;
   /**
-   * What the run pod needs to read the board itself: environment variables (names of upper-case letters, digits and
-   * underscores) built from the connection's credential, so the agent can read the ticket as it changes during the
-   * run. The host puts the values in the run Secret only. Return only what the board's own API needs, never a login
-   * or refresh secret; `{}` when the credential is incomplete. Omit it when the pod needs no board access.
+   * Ignored by the host: the pod gets nothing from it (a log line names a plugin that still defines it). The pod's
+   * board access is `podAccess` only, with the broker holding the values.
+   * @deprecated Use `podAccess`. Removed the release after.
    */
   podEnv?(ctx: ConnectionContext): Record<string, string>;
   /**
@@ -148,6 +147,7 @@ export interface CodePart {
    * to the broker only, never to the pod. Omit it, or return null, when the pod needs no extra access.
    */
   podAccess?(ctx: ConnectionContext, i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>;
+  /** @deprecated For pod use: the broker attaches the workspace token itself (`podAccess`). Removed the release after. */
   mintWorkspaceToken(ctx: ConnectionContext, i: { repoPath: string }): Promise<{ token: string; expiresAt: string }>;
   repoUrl(ctx: ConnectionContext, i: { repoPath: string }): Promise<string>;
   fileUrlBase(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<string | null>;

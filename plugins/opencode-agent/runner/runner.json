@@ -1,13 +1,13 @@
 {
   "install": {
     "package": "@opencode/cli",
-    "version": "2.4.4",
-    "sha256": "b4b3fafd9eda1cf5f2cb6567717280eb21d0126910ede61790501435838429a4",
+    "version": "2.6.7",
+    "sha256": "4a35578d6d0584ec3023aa4d98db3d40c0d14b27fc84aa6af01bccb54676e077",
     "bin": "opencode",
     "verify": [
       {
         "path": "lib/node_modules/@opencode/cli/node_modules/@opencode/cli-linux-arm64/bin/opencode",
-        "sha256": "e723c791a60d354708fffa446f2201548f0841fb62687dc30662bfdda44e761a"
+        "sha256": "1eeba81d810fff55f6cfbbacbeb566ee8b39c542b21650137000879294643634"
       }
     ]
   },
@@ -17,7 +17,8 @@
     "transcript": "transcript.mjs",
     "activity": "activity.mjs",
     "commands": "commands.sh",
-    "prepare": "prepare.sh"
+    "prepare": "prepare.sh",
+    "pluginsInstall": "plugins.sh"
   },
   "skillFolder": ".opencode/skills"
 }

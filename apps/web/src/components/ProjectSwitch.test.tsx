@@ -45,6 +45,31 @@ describe('ProjectSwitch menu', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading projects');
   });
 
+  it('calls onClose once when an open menu closes', async () => {
+    const onClose = vi.fn();
+    const user = setup({ ...ready, onClose });
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(button());
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(button());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onOpen once per opening, not again when the menu prop changes while open', async () => {
+    const onOpen = vi.fn();
+    const user = userEvent.setup();
+    // A new callback on every render, as the app's shell passes it.
+    const at = () => <ProjectSwitch project="invoicer-api" menu={{ status: 'ready', items, onOpen: () => onOpen() }} />;
+    const { rerender } = render(at());
+    await user.click(button());
+    rerender(at());
+    rerender(at());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    await user.click(button());
+    await user.click(button());
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
   it('click toggles the menu and aria-expanded', async () => {
     const user = setup(ready);
     expect(button()).toHaveAttribute('aria-expanded', 'false');

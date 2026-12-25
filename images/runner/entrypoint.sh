@@ -1,14 +1,15 @@
 #!/bin/bash
 # Runner entrypoint (ADR-0107). Env: REPO_CLONE_URL (holds a token), GH_TOKEN (same token, set by the
-# provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, PLUGIN_MARKETPLACES (JSON
-# {store: source}, optional), SETUP_SCRIPT (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test`
-# opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (a folder
+# provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, SETUP_SCRIPT
+# (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test` opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (a folder
 # under agents/ with a commands.sh, default claude), RESUME_NOTE (optional, resume only: untrusted ticket text; written to $HOME/.agentdesk/resume-note.txt and never put in a command line, the first prompt is a fixed frame that names the file),
 # AGENT_CREDENTIAL_FILE (optional secret, a pasted credentials file; only prepare.sh of the kind reads it, then it is unset),
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
 # address, only its origin is printed; resolved again at pod start and refused when non-public, exit 80), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
 # AGENTDESK_HOME_SKEL and AGENTDESK_RUN_DIR (default /run/agentdesk, the in-memory volume that holds the `stop` and
-# `agent-exit` files) are test seams. Untrusted values are only ever expanded as quoted values, never evaluated.
+# `agent-exit` files) are test seams. RUN_PHASE (optional; fresh start only): `prepare` clones, installs tools, runs the
+# setup script, marks the workspace prepared and exits (the job's setup init container); `agent` skips those steps when the
+# workspace is prepared, runs the plugins step (never `prepare`, which holds secrets) and starts the agent; unset is the single-container flow (and resume). Untrusted values are only ever expanded as quoted values, never evaluated.
 # No `set -x`: the clone URL is a secret.
 set -euo pipefail
 
@@ -16,6 +17,11 @@ REPO_DIR="${AGENTDESK_REPO_DIR:-/workspace/repo}"
 LIB_DIR="${AGENTDESK_LIB_DIR:-/usr/local/lib/agentdesk}"
 HOME_SKEL="${AGENTDESK_HOME_SKEL:-/usr/local/share/agentdesk/home-skel}"
 RUN_DIR="${AGENTDESK_RUN_DIR:-/run/agentdesk}"
+
+# The phase only means something on a fresh start; any other value is the single-container flow.
+run_phase="${RUN_PHASE:-}"
+case "$run_phase" in prepare | agent) ;; *) run_phase='' ;; esac
+if [ "${RUN_MODE:-}" = resume ]; then run_phase=''; fi
 
 # HOME may be on the per-run volume (empty on the first start): create it and fill in the baked files without
 # overwriting anything already there (a resumed run keeps its own settings and conversation).
@@ -62,6 +68,24 @@ if [ -n "$cg_cpus" ]; then
 fi
 unset cg_dir cg_a cg_b cg_cpus cg_mib cg_heap cg_workers cg_uv
 
+# The credential broker's run CA (ADR 0107): the job mounts the CA certificate at $RUN_DIR/broker-ca.crt. When it is
+# there, the system roots plus that CA become one bundle ($RUN_DIR/ca-bundle.crt), and the tools that read their own CA
+# setting are pointed at it, so TLS through the broker verifies. Nothing changes without the file. The paths are fixed
+# (AGENTDESK_SYSTEM_CA_BUNDLE is a test seam); no value from outside is used. A bundle that cannot be built ends the pod.
+if [ -s "$RUN_DIR/broker-ca.crt" ]; then
+  ca_bundle="$RUN_DIR/ca-bundle.crt"
+  if ! { cat -- "${AGENTDESK_SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}" &&
+    printf '\n' && cat -- "$RUN_DIR/broker-ca.crt" && printf '\n'; } > "$ca_bundle.tmp" 2> /dev/null ||
+    ! mv -f -- "$ca_bundle.tmp" "$ca_bundle" 2> /dev/null; then
+    rm -f -- "$ca_bundle.tmp" 2> /dev/null || true
+    echo 'agentdesk: run CA bundle failed'
+    exit 81
+  fi
+  export SSL_CERT_FILE="$ca_bundle" GIT_SSL_CAINFO="$ca_bundle" CURL_CA_BUNDLE="$ca_bundle" \
+    NODE_EXTRA_CA_CERTS="$ca_bundle" REQUESTS_CA_BUNDLE="$ca_bundle"
+  unset ca_bundle
+fi
+
 # The agent kind is a folder name under $LIB_DIR/agents/ (one folder per plugin runner dir, laid out by the Dockerfile):
 # the allowlist is "has agents/<kind>/commands.sh". The value must look like a folder name and is never used as a path
 # otherwise.
@@ -80,32 +104,32 @@ fi
 # ?, so a value cannot forge a marker line. The origin is scheme://host[:port] only: a value that does not have that
 # exact shape (userinfo, odd scheme, empty host) prints as default, so no credential reaches the log.
 if [ "${RUN_MODE:-}" != setup_test ]; then
-  launch_model="${AGENT_MODEL:-default}"
-  # A kind's commands.sh may define agent_launch_model (prints the model as the person chose it, without a prefix the
-  # runner adds for its own use).
-  if declare -F agent_launch_model > /dev/null; then launch_model="$(agent_launch_model)"; fi
-  [ -n "$launch_model" ] || launch_model=default
-  # AGENT_EFFORT is a closed-list level the worker validated; it is sanitised like the model all the same.
-  launch_effort="${AGENT_EFFORT:-default}"
-  launch_endpoint=default
   # A kind's commands.sh may define agent_endpoint (prints the address); otherwise AGENT_ENDPOINT_URL names it.
   endpoint_url="${AGENT_ENDPOINT_URL:-}"
   if declare -F agent_endpoint > /dev/null; then endpoint_url="$(agent_endpoint)"; fi
-  # With the credential proxy (ADR 0107) the agent's own address is the proxy on the pod's loopback: the address the
-  # proxy forwards to (AGENTDESK_AGENT_ENDPOINT, set only for a custom one) is what the line shows and the guard checks.
-  if [ -n "${AGENTDESK_CREDENTIAL_PROXY_PORT:-}" ]; then endpoint_url="${AGENTDESK_AGENT_ENDPOINT:-}"; fi
-  if [ -n "$endpoint_url" ] && [[ "$endpoint_url" == *://* ]]; then
-    endpoint_scheme="${endpoint_url%%://*}"
-    endpoint_rest="${endpoint_url#*://}"
-    endpoint_rest="${endpoint_rest%%[/?#]*}"
-    if [[ "$endpoint_scheme" =~ ^[A-Za-z][A-Za-z0-9+.-]*$ ]] &&
-      [[ "$endpoint_rest" =~ ^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$ ]]; then
-      launch_endpoint="$endpoint_scheme://$endpoint_rest"
+  # The line is for the container that starts the agent; the address check below runs in both containers.
+  if [ "$run_phase" != prepare ]; then
+    launch_model="${AGENT_MODEL:-default}"
+    # A kind's commands.sh may define agent_launch_model (prints the model as the person chose it, without a prefix the
+    # runner adds for its own use).
+    if declare -F agent_launch_model > /dev/null; then launch_model="$(agent_launch_model)"; fi
+    [ -n "$launch_model" ] || launch_model=default
+    # AGENT_EFFORT is a closed-list level the worker validated; it is sanitised like the model all the same.
+    launch_effort="${AGENT_EFFORT:-default}"
+    launch_endpoint=default
+    if [ -n "$endpoint_url" ] && [[ "$endpoint_url" == *://* ]]; then
+      endpoint_scheme="${endpoint_url%%://*}"
+      endpoint_rest="${endpoint_url#*://}"
+      endpoint_rest="${endpoint_rest%%[/?#]*}"
+      if [[ "$endpoint_scheme" =~ ^[A-Za-z][A-Za-z0-9+.-]*$ ]] &&
+        [[ "$endpoint_rest" =~ ^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$ ]]; then
+        launch_endpoint="$endpoint_scheme://$endpoint_rest"
+      fi
     fi
+    printf 'agentdesk: agent %s model %s effort %s endpoint %s\n' "$AGENT_DIR" "${launch_model//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
+      "${launch_effort//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
+      "${launch_endpoint//[!A-Za-z0-9._:\/@+\[\]-]/?}"
   fi
-  printf 'agentdesk: agent %s model %s effort %s endpoint %s\n' "$AGENT_DIR" "${launch_model//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
-    "${launch_effort//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
-    "${launch_endpoint//[!A-Za-z0-9._:\/@+\[\]-]/?}"
 
   # Pod-start check of the custom API address (all agents; fresh and resume): the name is resolved again here and the
   # agent is not started when it points at a private, loopback, link-local or other non-public address. The address goes
@@ -180,6 +204,105 @@ apply_git_identity() {
   echo "agentdesk: git identity $name $email"
 }
 
+# Plugins phase (ADR-0107): the kind's optional plugins.sh installs the agent's own plugins (Claude Code plugins for
+# claude). It is sourced here and needs LIB_DIR, REPO_DIR, run_plugin_cmd, plugin_timeout, plugin_admit and plugin_refused. The repo's settings are untrusted: the kind
+# validates them, passes values to its CLI only as separate argv elements, and a failure only warns. Plugin output is
+# prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line), and the addresses in
+# it are masked, since a source address may hold credentials.
+# prefix_lines PREFIX: copies stdin to stdout line by line (a final line without a newline is kept, CR is stripped),
+# each line starting with PREFIX, so piped command output cannot form a marker line. U+2028 and U+2029 become spaces:
+# the log reader (node:readline) ends a line at them too. (A process that writes to /proc/1/fd/1 directly bypasses the
+# prefix; the worker takes the last result marker, not the first.)
+prefix_lines() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line//$'\r'/}"
+    line="${line//$'\xe2\x80\xa8'/ }"
+    printf '%s%s\n' "$1" "${line//$'\xe2\x80\xa9'/ }"
+  done
+}
+
+# mask_addresses: replaces `scheme://…` and `user@host:path` with ***. A scheme address is masked through its last @, so
+# a password with a space or a quote goes too. LC_ALL=C: bytes that are not UTF-8 must not stop a match.
+mask_addresses() {
+  LC_ALL=C sed -E \
+    -e 's#[A-Za-z][A-Za-z0-9+.-]*://(.*@)?[^[:space:]]*#***#g' \
+    -e 's#[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^[:space:]]+#***#g'
+}
+
+# The phase's limits: each command gets 120 s, all of them together PLUGIN_TOTAL_SECONDS, and at most PLUGIN_MAX
+# plugins are installed. job-spec.ts allows for these in a setup test's deadline. AGENTDESK_PLUGIN_TOTAL_SECONDS (a test
+# seam) can only lower the total: it is used only when it is 1 to 3 digits and at most 600.
+PLUGIN_TOTAL_SECONDS=600
+case "${AGENTDESK_PLUGIN_TOTAL_SECONDS:-}" in
+  '' | *[!0-9]* | 0* | ????*) ;;
+  *) if [ "$AGENTDESK_PLUGIN_TOTAL_SECONDS" -le "$PLUGIN_TOTAL_SECONDS" ]; then PLUGIN_TOTAL_SECONDS="$AGENTDESK_PLUGIN_TOTAL_SECONDS"; fi ;;
+esac
+PLUGIN_MAX=30
+plugin_count=0
+plugin_refusals=0
+plugin_limit_told=0
+
+# plugin_refused ID: the marker line of a plugin that is not tried (refused by the selector, or over the limit). At most
+# PLUGIN_MAX are named, so a huge config cannot make thousands of lines and events; run_plugins sums up the rest.
+plugin_refused() {
+  plugin_refusals=$((plugin_refusals + 1))
+  if [ "$plugin_refusals" -le "$PLUGIN_MAX" ]; then echo "agentdesk: plugin failed $1"; fi
+}
+
+# plugin_admit: counts one plugin about to be installed; fails, with the reason (said once), once PLUGIN_MAX were.
+plugin_admit() {
+  if [ "$plugin_count" -ge "$PLUGIN_MAX" ]; then
+    if [ "$plugin_limit_told" = 0 ]; then echo "plugin| plugin limit of $PLUGIN_MAX reached"; fi
+    plugin_limit_told=1
+    return 1
+  fi
+  plugin_count=$((plugin_count + 1))
+}
+
+# plugin_timeout CMD...: runs CMD with the per-command limit, or what is left of the total one when that is less, and
+# returns 124 without running it when nothing is left. As in the setup phase, `set -m` makes `timeout` a process-group
+# leader, so whatever the command left running is killed with the group and cannot keep the phase's pipes open.
+plugin_timeout() {
+  local limit=$((plugin_deadline - SECONDS))
+  if [ "$limit" -le 0 ]; then
+    echo "plugin phase time limit of ${PLUGIN_TOTAL_SECONDS}s reached" >&2
+    return 124
+  fi
+  if [ "$limit" -gt 120 ]; then limit=120; fi
+  (
+    set -m
+    timeout -k 10 "$limit" "$@" </dev/null &
+    job=$!
+    wait "$job"
+    rc=$?
+    kill -KILL -- "-$job" 2>/dev/null
+    exit "$rc"
+  )
+}
+
+run_plugin_cmd() {
+  local rc
+  set +e
+  plugin_timeout "$@" </dev/null 2>&1 | mask_addresses | prefix_lines 'plugin| '
+  rc="${PIPESTATUS[0]}"
+  set -e
+  return "$rc"
+}
+
+run_plugins() {
+  echo 'agentdesk: plugins begin'
+  plugin_deadline=$((SECONDS + PLUGIN_TOTAL_SECONDS))
+  if [ -f "$LIB_DIR/agents/$AGENT_DIR/plugins.sh" ]; then
+    # shellcheck source=/dev/null
+    . "$LIB_DIR/agents/$AGENT_DIR/plugins.sh"
+  fi
+  if [ "$plugin_refusals" -gt "$PLUGIN_MAX" ]; then
+    echo "plugin| $((plugin_refusals - PLUGIN_MAX)) more refused plugins are not listed"
+  fi
+  echo 'agentdesk: plugins end'
+}
+
 if [ "${RUN_MODE:-}" = resume ]; then
   # Resume: the volume holds the repo, home and conversation. No clone, checkout, plugins or setup.
   if [ ! -f "$HOME/.agentdesk/session-started" ] || [ ! -d "$REPO_DIR/.git" ]; then
@@ -189,8 +312,61 @@ if [ "${RUN_MODE:-}" = resume ]; then
   cd "$REPO_DIR"
   apply_git_identity
   echo 'agentdesk: session resumed'
+elif [ "$run_phase" = agent ] && [ -f "$AGENTDESK_STATE_DIR/prepared" ] && [ -d "$REPO_DIR/.git" ]; then
+  # The init container already cloned, installed and ran the setup script on this volume.
+  cd "$REPO_DIR"
+  unset SETUP_SCRIPT
+  setup_result=''
+  { IFS= read -r setup_result < "$AGENTDESK_STATE_DIR/setup-result"; } 2> /dev/null || true
+  run_plugins
+  # Setup test only: plugin code can write a result marker straight to the container log, and the worker takes the last
+  # one, so the setup result (read before any plugin command) is printed again.
+  if [ "${RUN_MODE:-}" = setup_test ] && [ "$plugin_count" -gt 0 ] &&
+    [[ "$setup_result" =~ ^agentdesk:\ setup\ (passed|timed\ out|failed\ exit=[0-9]{1,3})$ ]]; then
+    echo "$setup_result"
+  fi
 else
-# Fresh start (not reindented to keep the diff small): clone, checkout, plugins, setup.
+  rm -f -- "$AGENTDESK_STATE_DIR/prepared" "$AGENTDESK_STATE_DIR/setup-result"
+# Fresh start (not reindented to keep the diff small): clone, checkout, plugins, setup. With a setup container the
+# plugins step is left to the agent container, after setup.
+# The rule that lets this pod reach the credential broker can be applied a moment after the pod starts, and the first
+# connection is refused until then. With a broker proxy set, wait until its port accepts a connection (about 30 s,
+# AGENTDESK_BROKER_WAIT_SECONDS and AGENTDESK_BROKER_WAIT_MAX_SECONDS, which only lowers the 300 s cap, are test seams)
+# before the clone, the first network step. Only host and port are used and printed, never the proxy's credentials. A proxy value that is not http(s)://[user:pass@]host[:port] is not waited for.
+broker_proxy="${HTTPS_PROXY:-${https_proxy:-}}"
+if [ -n "$broker_proxy" ]; then
+  broker_rest="${broker_proxy#*://}"
+  broker_rest="${broker_rest%%[/?#]*}"
+  broker_rest="${broker_rest##*@}"
+  broker_host="${broker_rest%%:*}"
+  broker_port=80
+  if [[ "$broker_proxy" == https://* ]]; then broker_port=443; fi
+  if [[ "$broker_rest" == *:* ]]; then broker_port="${broker_rest##*:}"; fi
+  if [[ "$broker_host" =~ ^[A-Za-z0-9._-]+$ && "$broker_port" =~ ^[0-9]{1,5}$ ]]; then
+    case "${AGENTDESK_BROKER_WAIT_SECONDS:-}" in
+      '' | *[!0-9]* | 0*) broker_wait=30 ;;
+      *) broker_wait="$AGENTDESK_BROKER_WAIT_SECONDS" ;;
+    esac
+    # Upper bound: 300 s. AGENTDESK_BROKER_WAIT_MAX_SECONDS (a test seam) can only lower it: it is used only when it is
+    # 1 to 3 digits and at most 300. A longer number string is clamped before any arithmetic can overflow.
+    broker_max=300
+    case "${AGENTDESK_BROKER_WAIT_MAX_SECONDS:-}" in
+      '' | *[!0-9]* | ????*) ;;
+      *) if [ "$AGENTDESK_BROKER_WAIT_MAX_SECONDS" -ge 1 ] && [ "$AGENTDESK_BROKER_WAIT_MAX_SECONDS" -le 300 ]; then broker_max=$((10#$AGENTDESK_BROKER_WAIT_MAX_SECONDS)); fi ;;
+    esac
+    if [ "${#broker_wait}" -gt 3 ] || [ "$broker_wait" -gt "$broker_max" ]; then broker_wait=$broker_max; fi
+    broker_began=$SECONDS
+    until timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$broker_host" "$broker_port" 2> /dev/null; do
+      if [ $((SECONDS - broker_began)) -ge "$broker_wait" ]; then
+        echo "agentdesk: broker unreachable at $broker_host:$broker_port after ${broker_wait}s"
+        exit 82
+      fi
+      sleep 0.25
+    done
+  fi
+  unset broker_rest broker_host broker_port broker_wait broker_max broker_began
+fi
+unset broker_proxy
 git clone --quiet -- "$REPO_CLONE_URL" "$REPO_DIR" 2>&1 | sed 's#://[^@/]*@#://***@#g' >&2
 cd "$REPO_DIR"
 apply_git_identity
@@ -208,35 +384,9 @@ else
   rm -f "$AGENTDESK_STATE_DIR/branches-baseline.tmp"
 fi
 
-# Plugins phase (ADR-0107): the kind's optional plugins.sh installs the agent's own plugins (Claude Code plugins for
-# claude). It is sourced here and needs LIB_DIR, REPO_DIR and run_plugin_cmd. The repo's settings are untrusted: the kind
-# validates them, passes values to its CLI only as separate argv elements, and a failure only warns. Plugin output is
-# prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line).
-# prefix_lines PREFIX: copies stdin to stdout line by line (a final line without a newline is kept, CR is stripped),
-# each line starting with PREFIX, so piped command output cannot form a marker line. (A process that writes to
-# /proc/1/fd/1 directly bypasses the prefix; the worker takes the last result marker, not the first.)
-prefix_lines() {
-  local line
-  while IFS= read -r line || [ -n "$line" ]; do
-    printf '%s%s\n' "$1" "${line//$'\r'/}"
-  done
-}
-
-run_plugin_cmd() {
-  local rc
-  set +e
-  timeout 120 "$@" </dev/null 2>&1 | prefix_lines 'plugin| '
-  rc="${PIPESTATUS[0]}"
-  set -e
-  return "$rc"
-}
-
-echo 'agentdesk: plugins begin'
-if [ -f "$LIB_DIR/agents/$AGENT_DIR/plugins.sh" ]; then
-  # shellcheck source=/dev/null
-  . "$LIB_DIR/agents/$AGENT_DIR/plugins.sh"
-fi
-echo 'agentdesk: plugins end'
+# Plugins phase (ADR-0107): see run_plugins. Not in the prepare container: it holds the Setup only secrets, and an
+# agent CLI can put an env value into a plugin address by itself. There the agent container installs them, after setup.
+if [ "$run_phase" != prepare ]; then run_plugins; fi
 
 # Runner tools phase (ADR 0107): CLI tools the connection plugins declare, installed into $HOME/.agentdesk/tools before
 # the agent runs. The installer prints only `agentdesk: tool <name> failed` (no URL, no tool output) and exits 86, which
@@ -280,14 +430,15 @@ if [ -n "${SETUP_SCRIPT:-}" ]; then
   set -e
   rm -f "$setup_file"
   if [ "$setup_rc" = 0 ]; then
-    echo 'agentdesk: setup passed'
+    setup_result='agentdesk: setup passed'
   elif [ "$setup_rc" = 124 ]; then
-    echo 'agentdesk: setup timed out'
+    setup_result='agentdesk: setup timed out'
     setup_failed=1
   else
-    echo "agentdesk: setup failed exit=$setup_rc"
+    setup_result="agentdesk: setup failed exit=$setup_rc"
     setup_failed=1
   fi
+  echo "$setup_result"
 else
   echo 'agentdesk: setup skipped (no script)'
 fi
@@ -300,13 +451,12 @@ fi
 
 fi
 
-# The credential proxy is a sidecar that starts before this container, but node may still be binding its port: wait
-# for it (at most 30 s) so the agent's first API call does not fail. A proxy that never comes up shows as API errors.
-if [ "${RUN_MODE:-}" != setup_test ] && [[ "${AGENTDESK_CREDENTIAL_PROXY_PORT:-}" =~ ^[0-9]{1,5}$ ]]; then
-  for _ in $(seq 1 60); do
-    if (exec 3<>"/dev/tcp/127.0.0.1/$AGENTDESK_CREDENTIAL_PROXY_PORT") 2> /dev/null; then break; fi
-    sleep 0.5
-  done
+# Prepare phase ends here: the workspace is marked prepared (on the volume the agent container shares) and the pod moves on.
+if [ "$run_phase" = prepare ]; then
+  mkdir -p "$AGENTDESK_STATE_DIR"
+  printf '%s\n' "${setup_result:-}" > "$AGENTDESK_STATE_DIR/setup-result"
+  : > "$AGENTDESK_STATE_DIR/prepared"
+  exit 0
 fi
 
 if [ "${RUN_MODE:-}" = setup_test ]; then

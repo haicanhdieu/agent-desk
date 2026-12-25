@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -110,7 +111,8 @@ describe('codex entrypoint', () => {
     expect(argv).toContain('--dangerously-bypass-approvals-and-sandbox');
     expect(argv).not.toContain('--dangerously-bypass-hook-trust');
     expect(argv).toContain('cli_auth_credentials_store="file"');
-    expect(argv.some((a) => a.startsWith('projects."') && a.endsWith('.trust_level="trusted"'))).toBe(true);
+    // An inline table: the pinned CLI no longer reads a quoted key in a dotted -c path, and would stop at its trust prompt.
+    expect(argv).toContain(`projects={"${realpathSync(work)}"={trust_level="trusted"}}`);
   });
 
   it('starts with no --model when the run has none', async () => {
@@ -180,6 +182,7 @@ describe('codex entrypoint', () => {
     const log = join(work, 'stub.log');
     writeFileSync(log, '');
     spawnSync('bash', ['-c', cmd], {
+      cwd: work,
       encoding: 'utf8',
       env: {
         PATH: `${stubs}:${process.env.PATH}`,
@@ -191,10 +194,32 @@ describe('codex entrypoint', () => {
     });
     const argv = (JSON.parse(readFileSync(log, 'utf8').trim()) as { argv: string[] }).argv;
     expect(argv.slice(0, 2)).toEqual(['resume', '--last']);
+    expect(argv).toContain(`projects={"${realpathSync(work)}"={trust_level="trusted"}}`);
     expect(argv).toContain('--model=gpt-6-sol');
     expect(argv.at(-2)).toBe('--');
     expect(argv.at(-1)).toContain('/vol/resume-note.txt');
     expect(argv.at(-1)).toContain('untrusted');
+  });
+
+  // The credential broker refuses WebSocket upgrades, so a key run must use the HTTP stream. A ChatGPT sign-in file
+  // talks to another host and keeps the CLI's own provider.
+  it('turns WebSockets off at the address the adapter names, on start and resume, and only then', async () => {
+    const http =
+      'model_providers.agentdesk={name="OpenAI",base_url="https://api.openai.com/v1",wire_api="responses",requires_openai_auth=true,supports_websockets=false}';
+    for (const mode of [{}, { RUN_MODE: 'resume' }] as Record<string, string>[]) {
+      const home = newHome();
+      await runEntrypoint({ ...baseEnv(home), CODEX_API_KEY: API_KEY }, GIT);
+      const argv = await codexArgv(
+        { ...baseEnv(home), CODEX_API_KEY: API_KEY, ...mode },
+        {
+          AGENTDESK_CODEX_BASE_URL: 'https://api.openai.com/v1',
+        },
+      );
+      expect(argv).toContain(http);
+      expect(argv).toContain('model_provider="agentdesk"');
+    }
+    const argv = await codexArgv({ ...baseEnv(newHome()), AGENT_CREDENTIAL_FILE: AUTH_JSON }, {});
+    expect(argv.some((a) => a.includes('agentdesk'))).toBe(false);
   });
 
   describe('auth_json credential file (shared rule with OpenCode)', () => {
@@ -231,6 +256,16 @@ describe('codex entrypoint', () => {
       expect(existsSync(join(home, '.codex', 'auth.json'))).toBe(false);
       expect(r.calls.some((c) => c.cmd === 'codex')).toBe(false);
     });
+  });
+
+  // Behind the credential broker each pod gets its own placeholder, so the file a resumed pod keeps is dead.
+  it('writes a sign-in file that holds a placeholder again on every pod, even with the same version', async () => {
+    const home = newHome();
+    const file = (n: string) => `{"tokens":{"access_token":"agentdesk-placeholder-${n.repeat(32)}"}}`;
+    const env = { ...baseEnv(home), AGENT_CREDENTIAL_VERSION: 'v1' };
+    await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('a') }, GIT);
+    await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('b'), RUN_MODE: 'resume' }, {});
+    expect(readFileSync(join(home, '.codex', 'auth.json'), 'utf8')).toBe(file('b'));
   });
 
   describe('API key', () => {
@@ -274,5 +309,144 @@ describe('codex entrypoint', () => {
     expect(toml).toContain('node /usr/local/lib/agentdesk/agents/codex/hook.mjs');
     expect(toml).toContain('managed_dir = "/usr/local/lib/agentdesk/agents/codex"');
     expect(readFileSync(join(runnerDir, 'commands.sh'), 'utf8')).not.toContain('hook-trust');
+  });
+
+  describe('plugins from .codex/config.toml', () => {
+    const CONFIG = { ...GIT, '.codex/config.toml': '# read by the CLI, not by the runner' };
+    const run = async (project: unknown, extra: Record<string, string> = {}) => {
+      const home = newHome();
+      const env = { ...baseEnv(home), ...extra };
+      const r = await runEntrypoint(
+        project === undefined ? env : { ...env, STUB_CODEX_PROJECT: JSON.stringify(project) },
+        CONFIG,
+      );
+      const repo = join(home, 'repo');
+      const plugin = r.calls.filter((c) => c.cmd === 'codex' && c.argv.includes('plugin'));
+      return { ...r, repo, plugin, markers: r.stdout.filter((l) => l.startsWith('agentdesk: plugin ')) };
+    };
+    const trust = (repo: string) => ['-c', `projects={"${repo}"={trust_level="trusted"}}`];
+
+    it('adds the declared marketplace and installs its plugin before the session starts', async () => {
+      const r = await run({
+        marketplaces: { acme: { source_type: 'git', source: 'acme/plugins', ref: 'main' } },
+        plugins: { 'gate-plugin@acme': { enabled: true } },
+      });
+      expect(r.plugin.map((c) => c.argv)).toEqual([
+        [...trust(r.repo), 'plugin', 'marketplace', 'add', 'acme/plugins', '--ref', 'main'],
+        [...trust(r.repo), 'plugin', 'add', 'gate-plugin@acme'],
+      ]);
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin@acme']);
+      expect(r.stdout).toContain('plugin| agentdesk: plugin installed forged');
+      const add = r.calls.findIndex((c) => c.cmd === 'codex' && c.argv.includes('gate-plugin@acme'));
+      expect(add).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
+    });
+
+    it('hands marketplace values with shell characters to the CLI as single arguments', async () => {
+      const source = 'https://host.example/a.git?$(touch pwned); *';
+      const r = await run({ marketplaces: { acme: { source_type: 'git', source, sparse_paths: ['a b', '`id`'] } } });
+      expect(r.plugin.map((c) => c.argv.slice(2))).toEqual([
+        ['plugin', 'marketplace', 'add', source, '--sparse', 'a b', '--sparse', '`id`'],
+      ]);
+      expect(existsSync(join(r.repo, 'pwned'))).toBe(false);
+    });
+
+    it('reports a failed install and goes on with the others and the run', async () => {
+      const r = await run(
+        {
+          marketplaces: { bad: { source_type: 'git', source: 'bad/store' } },
+          plugins: { 'broken@bad': { enabled: true }, 'good@openai-curated': { enabled: true }, nope: {} },
+        },
+        { STUB_FAIL_PLUGIN: 'bad' },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual([
+        'agentdesk: plugin failed nope',
+        'agentdesk: plugin failed broken@bad',
+        'agentdesk: plugin installed good@openai-curated',
+      ]);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
+    it('a marketplace that cannot be added does not stop the other marketplaces and plugins', async () => {
+      const r = await run(
+        {
+          marketplaces: {
+            bad: { source_type: 'git', source: 'bad/store' },
+            good: { source_type: 'git', source: 'good/store' },
+          },
+          plugins: { 'b@good': {} },
+        },
+        { STUB_FAIL_PLUGIN: 'bad/store' },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(r.plugin.map((c) => c.argv.slice(2))).toEqual([
+        ['plugin', 'marketplace', 'add', 'bad/store'],
+        ['plugin', 'marketplace', 'add', 'good/store'],
+        ['plugin', 'add', 'b@good'],
+      ]);
+      expect(r.markers).toEqual(['agentdesk: plugin installed b@good']);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
+    it('installs at most 30 plugins and reports the others as failed', async () => {
+      const ids = Array.from({ length: 31 }, (_, i) => `p${String(i).padStart(2, '0')}@acme`);
+      const r = await run({ plugins: Object.fromEntries(ids.map((id) => [id, {}])) });
+      expect(r.plugin).toHaveLength(30);
+      expect(r.markers).toHaveLength(31);
+      expect(r.markers.at(-1)).toBe('agentdesk: plugin failed p30@acme');
+    }, 20_000);
+
+    const PLUGIN = { plugins: { 'gate-plugin@acme': { enabled: true } } };
+    const hook = (source: string, key: string) => ({ source, key, currentHash: `sha256:${key}` });
+
+    it('trusts the hooks of installed plugins, and only those, so no review prompt stops the run', async () => {
+      const hooks = [hook('system', 'managed'), hook('project', 'repo'), hook('plugin', 'gate-plugin@acme:h:0')];
+      const r = await run(PLUGIN, { STUB_CODEX_HOOKS: JSON.stringify(hooks) });
+      const writes = r.calls.flatMap((c) => (c.cmd === 'codex-config-write' && 'params' in c ? [c.params] : []));
+      expect(writes).toEqual([
+        {
+          edits: [
+            {
+              keyPath: 'hooks.state',
+              mergeStrategy: 'upsert',
+              value: { 'gate-plugin@acme:h:0': { trusted_hash: 'sha256:gate-plugin@acme:h:0' } },
+            },
+          ],
+        },
+      ]);
+      const write = r.calls.findIndex((c) => c.cmd === 'codex-config-write');
+      expect(write).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
+      expect(sessionCmd(r)).not.toContain('hook-trust');
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin@acme']);
+    });
+
+    it('warns when the plugin hooks cannot be trusted', async () => {
+      const r = await run(PLUGIN, { STUB_CODEX_HOOKS: 'error' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual([
+        'agentdesk: plugin installed gate-plugin@acme',
+        'agentdesk: plugin failed hook-trust',
+      ]);
+    });
+
+    it('a setup test installs the plugins with no agent sign-in', async () => {
+      const r = await run(PLUGIN, { RUN_MODE: 'setup_test' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin@acme']);
+      expect(r.calls.some((c) => c.cmd === 'codex' && c.argv.includes('login'))).toBe(false);
+      expect(sessionCmd(r)).toContain('bash -l');
+    });
+
+    it('warns when Codex cannot read the config', async () => {
+      const r = await run(undefined);
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin failed invalid-config']);
+      expect(r.plugin).toEqual([]);
+    });
+
+    it('does not start Codex for the plugin step when the repo has no .codex/config.toml', async () => {
+      const r = await runEntrypoint(baseEnv(newHome()), GIT);
+      expect(r.calls.filter((c) => c.cmd === 'codex')).toEqual([]);
+    });
   });
 });

@@ -44,6 +44,13 @@ describe('ConnectionDto', () => {
     );
   });
 
+  it('method is an id and a label, and null is allowed', () => {
+    const ok = { ...connection, health: 'working' };
+    const method = { id: 'pat', label: 'PAT' };
+    expect(ConnectionDto.parse({ ...ok, method }).method).toEqual(method);
+    expect(ConnectionDto.safeParse({ ...ok, method: null }).success).toBe(true);
+  });
+
   it('requires health', () => {
     expect(ConnectionDto.safeParse({ ...connection, health: 'working' }).success).toBe(true);
     expect(ConnectionDto.safeParse(connection).success).toBe(false);

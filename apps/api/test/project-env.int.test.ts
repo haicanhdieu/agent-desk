@@ -99,7 +99,7 @@ describe('access (BR-2, BR-4)', () => {
     ['createVar', 'POST', varsUrl(id), { name: 'FOREIGN_NAME', value: 'x' }],
     ['updateVar', 'PUT', varsUrl(id, 'FOREIGN_NAME'), { value: 'y' }],
     ['removeVar', 'DELETE', varsUrl(id, 'FOREIGN_NAME'), undefined],
-    ['createSecret', 'POST', secretsUrl(id), { name: 'FOREIGN_NAME', value: 'foreign-secret' }],
+    ['createSecret', 'POST', secretsUrl(id), { name: 'FOREIGN_NAME', value: 'foreign-secret', mode: 'exposed' }],
     ['updateSecret', 'PUT', secretsUrl(id, 'FOREIGN_NAME'), { value: 'foreign-secret-2' }],
     ['removeSecret', 'DELETE', secretsUrl(id, 'FOREIGN_NAME'), undefined],
   ];
@@ -154,13 +154,21 @@ describe('access (BR-2, BR-4)', () => {
     await clear(a, a.p1);
     const secretWriter = await loginWithRole(t, a.orgId, 'pe-a-sw', await customRole(t, a.orgId, ['secret:update']));
     const varWriter = await loginWithRole(t, a.orgId, 'pe-a-vw', await customRole(t, a.orgId, ['setup:update']));
-    const created = await send(t, 'POST', secretsUrl(a.p1), secretWriter, { name: 'S1', value: 'secret-one' });
+    const created = await send(t, 'POST', secretsUrl(a.p1), secretWriter, {
+      name: 'S1',
+      value: 'secret-one',
+      mode: 'exposed',
+    });
     expect(created.statusCode).toBe(201);
     expect((await send(t, 'PUT', secretsUrl(a.p1, 'S1'), secretWriter, { value: 'secret-two' })).statusCode).toBe(200);
     expect((await send(t, 'POST', varsUrl(a.p1), secretWriter, { name: 'V1', value: '1' })).statusCode).toBe(403);
     expect((await send(t, 'GET', listUrl(a.p1, 'kind=secret'), secretWriter)).statusCode).toBe(403);
     const before = envSecretNames(a);
-    const denied = await send(t, 'POST', secretsUrl(a.p1), varWriter, { name: 'S2', value: 'secret-three' });
+    const denied = await send(t, 'POST', secretsUrl(a.p1), varWriter, {
+      name: 'S2',
+      value: 'secret-three',
+      mode: 'exposed',
+    });
     expect(denied.statusCode).toBe(403);
     expect((await send(t, 'PUT', secretsUrl(a.p1, 'S1'), varWriter, { value: 'secret-four' })).statusCode).toBe(403);
     expect((await send(t, 'DELETE', secretsUrl(a.p1, 'S1'), varWriter)).statusCode).toBe(403);
@@ -193,6 +201,8 @@ describe('variables', () => {
       name: 'FOO',
       kind: 'plain',
       value: 'first',
+      mode: null,
+      gateway: null,
       updatedAt: expect.any(String),
       updatedBy: 'pe-a-owner',
     });
@@ -406,12 +416,14 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('POST stores the value in a per-entry Secret and none in Postgres; the DTO carries value null', async () => {
     await clear(a, a.p1);
-    const res = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    const res = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     expect(res.statusCode).toBe(201);
     expect(expectContract('projectEnv.createSecret', res)).toEqual({
       name: 'TOKEN',
       kind: 'secret',
       value: null,
+      mode: 'exposed',
+      gateway: null,
       updatedAt: expect.any(String),
       updatedBy: 'pe-a-owner',
     });
@@ -427,7 +439,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('PUT replaces the Secret at the same id and stamps actor, time and size; a missing name is 404', async () => {
     await clear(a, a.p1);
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     const id = await entryId(a, a.p1, 'TOKEN');
     await withOrg(t.db, a.orgId, (tx) =>
       tx.execute(sql`update project_env_vars set updated_at = now() - interval '1 day' where project_id = ${a.p1}`),
@@ -446,7 +458,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('DELETE removes the row and the Secret (204); a missing name is 404', async () => {
     await clear(a, a.p1);
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     const id = await entryId(a, a.p1, 'TOKEN');
     expectContract('projectEnv.removeSecret', await send(t, 'DELETE', secretsUrl(a.p1, 'TOKEN'), a.owner));
     expect(await rows(a, a.p1)).toEqual([]);
@@ -456,22 +468,29 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('refuses 5 characters with 400 at /value and accepts 6, never echoing the value', async () => {
     await clear(a, a.p1);
-    const short = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: 'abcde' });
+    const short = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: 'abcde', mode: 'exposed' });
     expect(short.statusCode).toBe(400);
     expect(short.json<{ errors: { pointer: string }[] }>().errors.map((e) => e.pointer)).toEqual(['/value']);
     expect(short.body).not.toContain('abcde');
     expect(await rows(a, a.p1)).toEqual([]);
     expect(envSecretNames(a)).toEqual([]);
-    expect((await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: 'abcdef' })).statusCode).toBe(201);
+    expect(
+      (await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: 'abcdef', mode: 'exposed' }))
+        .statusCode,
+    ).toBe(201);
     expect((await send(t, 'PUT', secretsUrl(a.p1, 'TOKEN'), a.owner, { value: 'vwxyz' })).statusCode).toBe(400);
   });
 
   it('BR-14: a name used by the other kind is 409 and nothing is written; wrong-kind PUT or DELETE is 404', async () => {
     await clear(a, a.p1);
     await send(t, 'POST', varsUrl(a.p1), a.owner, { name: 'PLAIN_ONE', value: 'plain-value' });
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'SECRET_ONE', value: VALUE });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'SECRET_ONE', value: VALUE, mode: 'exposed' });
     const names = envSecretNames(a);
-    const dupSecret = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'PLAIN_ONE', value: 'other-secret' });
+    const dupSecret = await send(t, 'POST', secretsUrl(a.p1), a.owner, {
+      name: 'PLAIN_ONE',
+      value: 'other-secret',
+      mode: 'exposed',
+    });
     expect(dupSecret.statusCode).toBe(409);
     expect(dupSecret.json<{ errors: { pointer: string }[] }>().errors.map((e) => e.pointer)).toEqual(['/name']);
     expect((await send(t, 'POST', varsUrl(a.p1), a.owner, { name: 'SECRET_ONE', value: 'x' })).statusCode).toBe(409);
@@ -503,8 +522,8 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
     try {
       await send(t, 'POST', varsUrl(a.p1), a.owner, { name: 'TAKEN', value: 'v' });
       for (const [method, url, payload] of [
-        ['POST', secretsUrl(a.p1), { name: '1BAD', value: secretText }],
-        ['POST', secretsUrl(a.p1), { name: 'TAKEN', value: secretText }],
+        ['POST', secretsUrl(a.p1), { name: '1BAD', value: secretText, mode: 'exposed' }],
+        ['POST', secretsUrl(a.p1), { name: 'TAKEN', value: secretText, mode: 'exposed' }],
         ['PUT', secretsUrl(a.p1, 'MISSING'), { value: secretText }],
         ['PUT', secretsUrl(randomUUID(), 'MISSING'), { value: secretText }],
         ['PUT', secretsUrl(a.p1, 'TAKEN'), { value: secretText }],
@@ -512,11 +531,15 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
         bodies.push((await send(t, method, url, a.owner, payload)).body);
       }
       const spy = vi.spyOn(t.secrets, 'put').mockRejectedValueOnce(new Error(`boom ${secretText}`));
-      const failed = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'NEW_ONE', value: secretText });
+      const failed = await send(t, 'POST', secretsUrl(a.p1), a.owner, {
+        name: 'NEW_ONE',
+        value: secretText,
+        mode: 'exposed',
+      });
       spy.mockRestore();
       expect(failed.statusCode).toBe(500);
       bodies.push(failed.body);
-      await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'GOOD_ONE', value: secretText });
+      await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'GOOD_ONE', value: secretText, mode: 'exposed' });
     } finally {
       spies.forEach((s) => s.mockRestore());
     }
@@ -532,7 +555,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
     await send(t, 'POST', varsUrl(a.p1), a.owner, { name: 'KEEP', value: 'k' });
     const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const spy = vi.spyOn(t.secrets, 'put').mockRejectedValueOnce(new Error(`boom ${VALUE}`));
-    const res = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    const res = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     spy.mockRestore();
     const logged = JSON.stringify(errors.mock.calls);
     errors.mockRestore();
@@ -546,7 +569,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('a failing store put on update is a generic 500 and keeps the old Secret', async () => {
     await clear(a, a.p1);
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     const id = await entryId(a, a.p1, 'TOKEN');
     const spy = vi.spyOn(t.secrets, 'put').mockRejectedValueOnce(new Error(`boom ${VALUE}`));
     const res = await send(t, 'PUT', secretsUrl(a.p1, 'TOKEN'), a.owner, { value: 'new-secret-value' });
@@ -563,7 +586,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
     const slow = slowStore(t);
     const putCalls = vi.spyOn(t.secrets, 'put');
     try {
-      const pending = send(t, 'POST', secretsUrl(gone), a.owner, { name: 'ORPHAN', value: VALUE });
+      const pending = send(t, 'POST', secretsUrl(gone), a.owner, { name: 'ORPHAN', value: VALUE, mode: 'exposed' });
       await vi.waitFor(() => expect(putCalls).toHaveBeenCalled());
       await withOrg(t.db, a.orgId, (tx) => tx.execute(sql`delete from projects where id = ${gone}`));
       slow.release();
@@ -581,7 +604,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('remove with a rejecting store delete still removes the entry and logs only the error class', async () => {
     await clear(a, a.p1);
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     class StoreDownError extends Error {
       override name = 'StoreDownError';
     }
@@ -602,7 +625,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('BR-28: an update racing a remove and re-create under the same name is 404 and leaves no Secret for the old entry', async () => {
     await clear(a, a.p1);
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     const oldName = projectEnvSecretName(a.orgId, await entryId(a, a.p1, 'TOKEN'));
     const slow = slowStore(t);
     const putCalls = vi.spyOn(t.secrets, 'put');
@@ -614,6 +637,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
       const recreate = await send(t, 'POST', secretsUrl(a.p1), a.owner, {
         name: 'TOKEN',
         value: 'second-secret-value',
+        mode: 'exposed',
       });
       expect(recreate.statusCode).toBe(201);
       slow.release();
@@ -634,7 +658,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
     const connectionId = await installFake(t, a.owner);
     const gone = (await makeProject(t, a.owner, connectionId)).projectId;
     await clear(a, gone);
-    await send(t, 'POST', secretsUrl(gone), a.owner, { name: 'TOKEN', value: VALUE });
+    await send(t, 'POST', secretsUrl(gone), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     const slow = slowStore(t);
     const putCalls = vi.spyOn(t.secrets, 'put');
     try {
@@ -653,7 +677,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 
   it('BR-28: an update racing a remove is 404 and leaves no Secret for that entry', async () => {
     await clear(a, a.p1);
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOKEN', value: VALUE, mode: 'exposed' });
     const name = projectEnvSecretName(a.orgId, await entryId(a, a.p1, 'TOKEN'));
     const slow = slowStore(t);
     const putCalls = vi.spyOn(t.secrets, 'put');
@@ -678,8 +702,8 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
       await clear(a, a.p1);
       await withOrg(t.db, a.orgId, (tx) =>
         tx.execute(sql`
-          insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-          select ${a.orgId}::uuid, ${a.p1}::uuid, 'BIG_' || lpad(i::text, 2, '0'), 'secret', null, 8198, 'seed'
+          insert into project_env_vars (org_id, project_id, name, kind, value, mode, size_bytes, updated_by)
+          select ${a.orgId}::uuid, ${a.p1}::uuid, 'BIG_' || lpad(i::text, 2, '0'), 'secret', null, 'exposed', 8198, 'seed'
           from generate_series(1, 31) as i`),
       );
     }
@@ -687,19 +711,27 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
     it('31 secrets plus one more entry over the total is 409 for either kind, with no Secret written', async () => {
       await fillWithSecrets();
       const before = envSecretNames(a);
-      const secret = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'LAST', value: 'a'.repeat(8003) });
+      const secret = await send(t, 'POST', secretsUrl(a.p1), a.owner, {
+        name: 'LAST',
+        value: 'a'.repeat(8003),
+        mode: 'exposed',
+      });
       expect(secret.statusCode).toBe(409);
       const plain = await send(t, 'POST', varsUrl(a.p1), a.owner, { name: 'LAST', value: 'a'.repeat(8003) });
       expect(plain.statusCode).toBe(409);
       expect(envSecretNames(a)).toEqual(before);
       expect(await rows(a, a.p1)).toHaveLength(31);
-      const exact = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'LAST', value: 'a'.repeat(8002) });
+      const exact = await send(t, 'POST', secretsUrl(a.p1), a.owner, {
+        name: 'LAST',
+        value: 'a'.repeat(8002),
+        mode: 'exposed',
+      });
       expect(exact.statusCode).toBe(201);
     });
 
     it('an update over the total is 409 and keeps the old Secret; a racing add that loses the re-check deletes its Secret', async () => {
       await fillWithSecrets();
-      await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'LAST', value: 'a'.repeat(100) });
+      await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'LAST', value: 'a'.repeat(100), mode: 'exposed' });
       const id = await entryId(a, a.p1, 'LAST');
       const over = await send(t, 'PUT', secretsUrl(a.p1, 'LAST'), a.owner, { value: 'b'.repeat(8100) });
       expect(over.statusCode).toBe(409);
@@ -712,8 +744,8 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
       let res;
       try {
         const both = Promise.all([
-          send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'RACE_A', value: 'a'.repeat(4000) }),
-          send(t, 'POST', secretsUrl(a.p1), a.admin, { name: 'RACE_B', value: 'b'.repeat(4000) }),
+          send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'RACE_A', value: 'a'.repeat(4000), mode: 'exposed' }),
+          send(t, 'POST', secretsUrl(a.p1), a.admin, { name: 'RACE_B', value: 'b'.repeat(4000), mode: 'exposed' }),
         ]);
         await vi.waitFor(() => expect(putCalls).toHaveBeenCalledTimes(2));
         slow.release();
@@ -734,7 +766,7 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
     const slow = slowStore(t);
     const putCalls = vi.spyOn(t.secrets, 'put');
     try {
-      const pending = send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'SLOW', value: VALUE });
+      const pending = send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'SLOW', value: VALUE, mode: 'exposed' });
       await vi.waitFor(() => expect(putCalls).toHaveBeenCalled());
       const script = await send(t, 'PUT', `/api/projects/${a.p1}/setup-script`, a.owner, {
         body: 'echo lock',
@@ -790,7 +822,7 @@ describe('audit', () => {
     await clear(a, a.p1);
     const runnerId = await defaultRunnerId(t, a.orgId, a.p1);
     const before = await auditRows();
-    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'AUD_SEC', value: 'audit-secret-text' });
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'AUD_SEC', value: 'audit-secret-text', mode: 'exposed' });
     await send(t, 'PUT', secretsUrl(a.p1, 'AUD_SEC'), a.owner, { value: 'audit-secret-text-2' });
     await send(t, 'DELETE', secretsUrl(a.p1, 'AUD_SEC'), a.owner);
     const fresh = (await auditRows()).slice(before.length);
@@ -895,7 +927,11 @@ describe('env per runner (BR-20, BR-21, BR-54)', () => {
 
   it('secrets are per runner: the value is stored under the entry id and never returned', async () => {
     const ra = await createRunner(t, a.owner, a.p1, { name: 'env-secret-a' });
-    const res = await send(t, 'POST', rs(ra.id), a.owner, { name: 'TOKEN', value: 'runner-secret-value' });
+    const res = await send(t, 'POST', rs(ra.id), a.owner, {
+      name: 'TOKEN',
+      value: 'runner-secret-value',
+      mode: 'exposed',
+    });
     expect(res.statusCode).toBe(201);
     expect(res.body).not.toContain('runner-secret-value');
     const id = await entryId(a, a.p1, 'TOKEN');
@@ -939,16 +975,18 @@ describe('env per runner (BR-20, BR-21, BR-54)', () => {
     const secretWriter = await loginWithRole(t, a.orgId, 'pe-a-rsw', await customRole(t, a.orgId, ['secret:update']));
     const varWriter = await loginWithRole(t, a.orgId, 'pe-a-rvw', await customRole(t, a.orgId, ['setup:update']));
     // The secret writer can create, update and remove a secret, and is refused a variable.
-    expect((await send(t, 'POST', rs(ra.id), secretWriter, { name: 'SPLIT_S', value: 'secret-one' })).statusCode).toBe(
-      201,
-    );
+    expect(
+      (await send(t, 'POST', rs(ra.id), secretWriter, { name: 'SPLIT_S', value: 'secret-one', mode: 'exposed' }))
+        .statusCode,
+    ).toBe(201);
     expect((await send(t, 'PUT', rs(ra.id, 'SPLIT_S'), secretWriter, { value: 'secret-two' })).statusCode).toBe(200);
     expect((await send(t, 'POST', rv(ra.id), secretWriter, { name: 'SPLIT_V', value: '1' })).statusCode).toBe(403);
     // The variable writer is refused every secret write, and a refused write changes nothing.
     const before = envSecretNames(a);
-    expect((await send(t, 'POST', rs(ra.id), varWriter, { name: 'SPLIT_S2', value: 'secret-three' })).statusCode).toBe(
-      403,
-    );
+    expect(
+      (await send(t, 'POST', rs(ra.id), varWriter, { name: 'SPLIT_S2', value: 'secret-three', mode: 'exposed' }))
+        .statusCode,
+    ).toBe(403);
     expect((await send(t, 'PUT', rs(ra.id, 'SPLIT_S'), varWriter, { value: 'secret-four' })).statusCode).toBe(403);
     expect((await send(t, 'DELETE', rs(ra.id, 'SPLIT_S'), varWriter)).statusCode).toBe(403);
     expect(envSecretNames(a)).toEqual(before);
@@ -961,7 +999,9 @@ describe('env per runner (BR-20, BR-21, BR-54)', () => {
     const p2runner = await defaultRunnerId(t, a.orgId, a.p2);
     for (const who of [a.member, a.viewer]) {
       expect((await send(t, 'POST', rv(ra.id), who, { name: 'DENIED', value: 'x' })).statusCode).toBe(403);
-      expect((await send(t, 'POST', rs(ra.id), who, { name: 'DENIED', value: 'x' })).statusCode).toBe(403);
+      expect((await send(t, 'POST', rs(ra.id), who, { name: 'DENIED', value: 'x', mode: 'exposed' })).statusCode).toBe(
+        403,
+      );
     }
     expect((await send(t, 'GET', rl(ra.id), a.viewer)).statusCode).toBe(403);
     expect((await send(t, 'GET', rl(ra.id), a.p1admin)).statusCode).toBe(200);
@@ -971,5 +1011,266 @@ describe('env per runner (BR-20, BR-21, BR-54)', () => {
     expect((await send(t, 'GET', rl(randomUUID()), a.owner)).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: rl(ra.id) })).statusCode).toBe(401);
     expect(await names(a.owner, ra.id)).toEqual([]);
+  });
+});
+
+describe('secret modes on the env routes', () => {
+  const VALUE = 'mode-secret-value-1';
+  const gw = { hosts: ['api.example.com'], attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' } };
+  const policyUrl = (orgId: string) => `/api/orgs/${orgId}/secret-policy`;
+  const rs = (id: string, name?: string) => `/api/runners/${id}/env-secrets${name === undefined ? '' : `/${name}`}`;
+
+  async function withPolicy(policy: 'allowed' | 'owner_only' | 'forbidden', run: () => Promise<void>): Promise<void> {
+    expect((await send(t, 'PUT', policyUrl(a.orgId), a.owner, { policy })).statusCode).toBe(200);
+    try {
+      await run();
+    } finally {
+      await send(t, 'PUT', policyUrl(a.orgId), a.owner, { policy: 'allowed' });
+    }
+  }
+  const secretEntry = async (cookie: string, projectId: string, name: string): Promise<EnvEntryDto | undefined> =>
+    (await listAll(a, cookie, projectId, 'kind=secret&pageSize=100')).items.find((e) => e.name === name);
+  const pointers = (res: { json: <T>() => T }) =>
+    res.json<{ errors: { pointer: string }[] }>().errors.map((e) => e.pointer);
+  async function auditCount(): Promise<number> {
+    const r = await withOrg(t.db, a.orgId, (tx) =>
+      tx.execute(
+        sql`select count(*)::int as n from audit_log where action like '% runnerEnv.%' or action like '% projectEnv.%'`,
+      ),
+    );
+    return (r.rows[0] as { n: number }).n;
+  }
+
+  it('stores each mode on the runner and the project alias routes', async () => {
+    await clear(a, a.p1);
+    const r = await createRunner(t, a.owner, a.p1, { name: 'modes-create' });
+    const exposed = await send(t, 'POST', rs(r.id), a.owner, { name: 'EXP', value: VALUE, mode: 'exposed' });
+    expect(expectContract('runnerEnv.createSecret', exposed)).toMatchObject({ mode: 'exposed', gateway: null });
+    const setup = await send(t, 'POST', rs(r.id), a.owner, { name: 'SETUP', value: VALUE, mode: 'setup_only' });
+    expect(expectContract('runnerEnv.createSecret', setup)).toMatchObject({ mode: 'setup_only', gateway: null });
+    const gate = await send(t, 'POST', rs(r.id), a.owner, { name: 'GATE', value: VALUE, mode: 'gateway', gateway: gw });
+    expect(expectContract('runnerEnv.createSecret', gate)).toMatchObject({ mode: 'gateway', gateway: gw });
+    const alias = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'ALIAS', value: VALUE, mode: 'exposed' });
+    expect(expectContract('projectEnv.createSecret', alias)).toMatchObject({ mode: 'exposed', gateway: null });
+    const listed = await listAll(a, a.owner, a.p1, 'kind=secret&pageSize=100');
+    expect(listed.items.map((e) => [e.name, e.mode])).toEqual([['ALIAS', 'exposed']]);
+    const onRunner = (await send(t, 'GET', `/api/runners/${r.id}/env?kind=secret&pageSize=100`, a.owner)).json<
+      Page<EnvEntryDto>
+    >();
+    expect(onRunner.items.map((e) => [e.name, e.mode, e.gateway])).toEqual([
+      ['EXP', 'exposed', null],
+      ['GATE', 'gateway', gw],
+      ['SETUP', 'setup_only', null],
+    ]);
+    expect(JSON.stringify(onRunner)).not.toContain(VALUE);
+  });
+
+  it('a create with no mode is refused at /mode, on both routes, and stores nothing', async () => {
+    await clear(a, a.p1);
+    const r = await createRunner(t, a.owner, a.p1, { name: 'no-mode' });
+    for (const url of [secretsUrl(a.p1), rs(r.id)]) {
+      const res = await send(t, 'POST', url, a.owner, { name: 'BARE', value: VALUE });
+      expect(res.statusCode).toBe(400);
+      expect(pointers(res)).toEqual(['/mode']);
+      expect(res.body).not.toContain(VALUE);
+    }
+    expect(await rows(a, a.p1)).toEqual([]);
+  });
+
+  it('refuses a gateway create without its spec or with a bad host at the field', async () => {
+    await clear(a, a.p1);
+    const noSpec = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'G', value: VALUE, mode: 'gateway' });
+    expect(noSpec.statusCode).toBe(400);
+    expect(pointers(noSpec)).toEqual(['/gateway']);
+    const badHost = await send(t, 'POST', secretsUrl(a.p1), a.owner, {
+      name: 'G',
+      value: VALUE,
+      mode: 'gateway',
+      gateway: { ...gw, hosts: ['https://api.example.com'] },
+    });
+    expect(badHost.statusCode).toBe(400);
+    expect(pointers(badHost)).toEqual(['/gateway/hosts/0']);
+    const stray = await send(t, 'POST', secretsUrl(a.p1), a.owner, {
+      name: 'G',
+      value: VALUE,
+      mode: 'setup_only',
+      gateway: gw,
+    });
+    expect(stray.statusCode).toBe(400);
+    expect(await rows(a, a.p1)).toEqual([]);
+    expect(envSecretNames(a)).toEqual([]);
+  });
+
+  it('switching a lowercase name to Gateway is 400 at /mode, since a run could not use it', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'npm_token', value: VALUE, mode: 'exposed' });
+    const res = await send(t, 'PUT', secretsUrl(a.p1, 'npm_token'), a.owner, {
+      value: 'new-gateway-value-2',
+      mode: 'gateway',
+      gateway: gw,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(pointers(res)).toEqual(['/mode']);
+    expect(await secretEntry(a.owner, a.p1, 'npm_token')).toMatchObject({ mode: 'exposed' });
+    expect(res.body).not.toContain('new-gateway-value-2');
+  });
+
+  it('a value-only update over Gateway settings that cannot be read is 400 at /gateway, not a 500', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'OLD_GW', value: VALUE, mode: 'gateway', gateway: gw });
+    await withOrg(t.db, a.orgId, (tx) =>
+      tx.execute(sql`update project_env_vars set gateway = '{"hosts":[]}'::jsonb where name = 'OLD_GW'`),
+    );
+    const res = await send(t, 'PUT', secretsUrl(a.p1, 'OLD_GW'), a.owner, { value: 'new-gateway-value-2' });
+    expect(res.statusCode).toBe(400);
+    expect(pointers(res)).toEqual(['/gateway']);
+    const id = await entryId(a, a.p1, 'OLD_GW');
+    expect(await t.secrets.get(projectEnvSecretName(a.orgId, id))).toEqual({ value: VALUE });
+  });
+
+  it('Exposed to Gateway without a value is 400 at /value, changes nothing and writes no audit row; with a value it is 200', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOK', value: VALUE, mode: 'exposed' });
+    const id = await entryId(a, a.p1, 'TOK');
+    const audits = await auditCount();
+    const res = await send(t, 'PUT', secretsUrl(a.p1, 'TOK'), a.owner, { mode: 'gateway', gateway: gw });
+    expect(res.statusCode).toBe(400);
+    expect(pointers(res)).toEqual(['/value']);
+    expect(res.json<{ errors: { detail: string }[] }>().errors[0]?.detail).toBe('Enter a value.');
+    expect(await secretEntry(a.owner, a.p1, 'TOK')).toMatchObject({ mode: 'exposed', gateway: null });
+    expect(await t.secrets.get(projectEnvSecretName(a.orgId, id))).toEqual({ value: VALUE });
+    expect(await auditCount()).toBe(audits);
+    const ok = await send(t, 'PUT', secretsUrl(a.p1, 'TOK'), a.owner, {
+      value: 'new-gateway-value-2',
+      mode: 'gateway',
+      gateway: gw,
+    });
+    expect(expectContract('projectEnv.updateSecret', ok)).toMatchObject({ mode: 'gateway', gateway: gw });
+    expect(await t.secrets.get(projectEnvSecretName(a.orgId, id))).toEqual({ value: 'new-gateway-value-2' });
+    expect(await auditCount()).toBe(audits + 1);
+  });
+
+  it('Exposed to Setup only, and removing a host from a Gateway secret, need no value and keep the stored value', async () => {
+    await clear(a, a.p1);
+    const r = await createRunner(t, a.owner, a.p1, { name: 'modes-narrow' });
+    await send(t, 'POST', rs(r.id), a.owner, { name: 'EXP', value: VALUE, mode: 'exposed' });
+    const wide = { ...gw, hosts: ['a.example.com', 'b.example.com'] };
+    await send(t, 'POST', rs(r.id), a.owner, { name: 'GATE', value: VALUE, mode: 'gateway', gateway: wide });
+    const toSetup = await send(t, 'PUT', rs(r.id, 'EXP'), a.owner, { mode: 'setup_only' });
+    expect(expectContract('runnerEnv.updateSecret', toSetup)).toMatchObject({ mode: 'setup_only', gateway: null });
+    const narrow = await send(t, 'PUT', rs(r.id, 'GATE'), a.owner, {
+      mode: 'gateway',
+      gateway: { ...gw, hosts: ['a.example.com'] },
+    });
+    expect(expectContract('runnerEnv.updateSecret', narrow)).toMatchObject({ gateway: { hosts: ['a.example.com'] } });
+    const widen = await send(t, 'PUT', rs(r.id, 'GATE'), a.owner, { mode: 'gateway', gateway: wide });
+    expect(widen.statusCode).toBe(400);
+    expect(pointers(widen)).toEqual(['/value']);
+    for (const name of ['EXP', 'GATE']) {
+      const id = await withOrg(t.db, a.orgId, async (tx) => {
+        const x = await tx.execute(sql`select id from project_env_vars where runner_id = ${r.id} and name = ${name}`);
+        return (x.rows[0] as { id: string }).id;
+      });
+      expect(await t.secrets.get(projectEnvSecretName(a.orgId, id))).toEqual({ value: VALUE });
+    }
+  });
+
+  it('a mode or host change is audited as an update of the secret, never with a value', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'AUDM', value: VALUE, mode: 'exposed' });
+    const r = await withOrg(t.db, a.orgId, (tx) =>
+      tx.execute(sql`select count(*)::int as n from audit_log where action = 'PUT projectEnv.updateSecret'`),
+    );
+    const before = (r.rows[0] as { n: number }).n;
+    await send(t, 'PUT', secretsUrl(a.p1, 'AUDM'), a.owner, { mode: 'setup_only' });
+    const after = await withOrg(t.db, a.orgId, (tx) =>
+      tx.execute(
+        sql`select payload from audit_log where action = 'PUT projectEnv.updateSecret' order by at desc, id desc`,
+      ),
+    );
+    expect(after.rows.length).toBe(before + 1);
+    expect(JSON.stringify(after.rows[0])).not.toContain(VALUE);
+    expect(after.rows[0]).toMatchObject({ payload: { name: 'AUDM', kind: 'secret' } });
+  });
+
+  it('Forbidden refuses adding Exposed (create, and a switch) at /mode, even for the owner, but not the other modes', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'KEEP', value: VALUE, mode: 'setup_only' });
+    await withPolicy('forbidden', async () => {
+      const created = await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'NEW', value: VALUE, mode: 'exposed' });
+      expect(created.statusCode).toBe(409);
+      expect(pointers(created)).toEqual(['/mode']);
+      expect(created.body).not.toContain(VALUE);
+      expect(await secretEntry(a.owner, a.p1, 'NEW')).toBeUndefined();
+      expect(envSecretNames(a)).toHaveLength(1);
+      const sw = await send(t, 'PUT', secretsUrl(a.p1, 'KEEP'), a.owner, {
+        value: VALUE,
+        mode: 'exposed',
+      });
+      expect(sw.statusCode).toBe(409);
+      expect(pointers(sw)).toEqual(['/mode']);
+      expect(await secretEntry(a.owner, a.p1, 'KEEP')).toMatchObject({ mode: 'setup_only' });
+      expect(
+        (await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'OK', value: VALUE, mode: 'setup_only' })).statusCode,
+      ).toBe(201);
+    });
+  });
+
+  it('Owner only: a non-owner admin is refused at /mode on add and switch, the owner is allowed, and an admin can replace an Exposed value', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'EXPD', value: VALUE, mode: 'exposed' });
+    await send(t, 'POST', secretsUrl(a.p1), a.admin, { name: 'SETUP', value: VALUE, mode: 'setup_only' });
+    await withPolicy('owner_only', async () => {
+      const add = await send(t, 'POST', secretsUrl(a.p1), a.admin, { name: 'ADD', value: VALUE, mode: 'exposed' });
+      expect(add.statusCode).toBe(409);
+      expect(pointers(add)).toEqual(['/mode']);
+      const sw = await send(t, 'PUT', secretsUrl(a.p1, 'SETUP'), a.admin, {
+        value: VALUE,
+        mode: 'exposed',
+      });
+      expect(sw.statusCode).toBe(409);
+      expect(pointers(sw)).toEqual(['/mode']);
+      expect(await secretEntry(a.owner, a.p1, 'SETUP')).toMatchObject({ mode: 'setup_only' });
+      const replace = await send(t, 'PUT', secretsUrl(a.p1, 'EXPD'), a.admin, { value: 'replaced-by-admin-1' });
+      expect(replace.statusCode).toBe(200);
+      expect(
+        (await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'ADD', value: VALUE, mode: 'exposed' })).statusCode,
+      ).toBe(201);
+      expect(
+        (await send(t, 'PUT', secretsUrl(a.p1, 'SETUP'), a.owner, { value: VALUE, mode: 'exposed' })).statusCode,
+      ).toBe(200);
+    });
+  });
+
+  it('Forbidden still lets a value-only replace of an Exposed secret through', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'EXPD', value: VALUE, mode: 'exposed' });
+    await withPolicy('forbidden', async () => {
+      const res = await send(t, 'PUT', secretsUrl(a.p1, 'EXPD'), a.admin, { value: 'replaced-by-admin-1' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json<EnvEntryDto>().mode).toBe('exposed');
+    });
+  });
+
+  it('access: a member gets 403, an admin on P1 gets 404 on P2, another org gets 404, and nothing changes', async () => {
+    await clear(a, a.p1);
+    await clear(a, a.p2);
+    await send(t, 'POST', secretsUrl(a.p2), a.owner, { name: 'P2SEC', value: VALUE, mode: 'setup_only' });
+    const body = { value: 'changed-value-123', mode: 'gateway', gateway: gw };
+    expect((await send(t, 'PUT', secretsUrl(a.p2, 'P2SEC'), a.member, body)).statusCode).toBe(403);
+    expect(
+      (await send(t, 'POST', secretsUrl(a.p1), a.viewer, { name: 'X', value: VALUE, mode: 'setup_only' })).statusCode,
+    ).toBe(403);
+    const p1a = await send(t, 'PUT', secretsUrl(a.p2, 'P2SEC'), a.p1admin, body);
+    expect(p1a.statusCode).toBe(404);
+    const other = await send(t, 'PUT', secretsUrl(a.p2, 'P2SEC'), bobOrgOwner, body);
+    expect(other.statusCode).toBe(404);
+    expect(await secretEntry(a.owner, a.p2, 'P2SEC')).toMatchObject({ mode: 'setup_only', gateway: null });
+    const id = await entryId(a, a.p2, 'P2SEC');
+    expect(await t.secrets.get(projectEnvSecretName(a.orgId, id))).toEqual({ value: VALUE });
+    expect(
+      (await send(t, 'POST', secretsUrl(a.p1), a.p1admin, { name: 'P1SEC', value: VALUE, mode: 'setup_only' }))
+        .statusCode,
+    ).toBe(201);
   });
 });

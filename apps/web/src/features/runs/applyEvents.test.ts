@@ -228,6 +228,29 @@ describe('applyRunEvent', () => {
   });
 });
 
+describe('applyRunStatus, the project list', () => {
+  const listKey = projectsQueries.all(org).queryKey;
+  const withList = () => {
+    const qc = seeded();
+    qc.setQueryData(listKey, { items: [project()], page: 1, pageSize: 100, total: 1 });
+    return qc;
+  };
+
+  it('a change of the needs-you count marks the projects list (the switcher) stale', () => {
+    const qc = withList();
+    applyRunStatus(qc, org, projectId, status(61, 'idle', 20));
+    applyRunStatus(qc, org, projectId, status(61, 'running', 21));
+    expect(qc.getQueryState(listKey)?.isInvalidated).toBe(true);
+  });
+
+  it('a change that moves no count leaves the projects list alone', () => {
+    const qc = withList();
+    qc.setQueryData(runsQueries.detail(org, projectId, 61).queryKey, { ...run(61), status: 'running' });
+    applyRunStatus(qc, org, projectId, status(61, 'running', 20));
+    expect(qc.getQueryState(listKey)?.isInvalidated).toBe(false);
+  });
+});
+
 describe('applyRunStatus, agent state', () => {
   it('copies waitingOn and agentNote from the run stream event into the cached run', () => {
     const qc = seeded();
@@ -282,7 +305,6 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryData(L('active').queryKey)?.items.map((r) => r.status)).toEqual(['idle', 'idle']);
     // needs_you now holds 61 on the server, but the cached list lacks the row: it is invalidated.
     expect(qc.getQueryState(L('needs_you').queryKey)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(L('all').queryKey)?.isInvalidated).toBe(false);
 
     // Review Focus 3: 62 leaves needs_you. Its row stays (patched) until the refetch refills the page, and that
     // page is invalidated rather than shortened, because the page shifts and the total drops.
@@ -356,6 +378,49 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryState(stats)?.isInvalidated).toBe(true);
     // The stats stay in the cache (so the page keeps showing numbers while they refetch).
     expect(qc.getQueryData(stats)).toEqual(statsData);
+  });
+
+  it("a status change refetches the run detail: the pod times are the server's (#641)", () => {
+    const qc = seeded();
+    const detail = runsQueries.detail(org, projectId, 61).queryKey;
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
+    applyRunStatus(qc, org, projectId, status(61, 'paused'));
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(true);
+  });
+
+  it("a status change refetches the list pages that hold the row: the pod times are the server's (#641)", () => {
+    const qc = seeded();
+    const all = L('all').queryKey;
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(false);
+    applyRunStatus(qc, org, projectId, status(61, 'paused'));
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(true);
+  });
+
+  it('running to idle moves no pod time: neither the run detail nor its list page is refetched (#641)', () => {
+    const qc = seeded();
+    const detail = runsQueries.detail(org, projectId, 61).queryKey;
+    const all = L('all').queryKey;
+    // Put run 61 in `running` first, then clear the invalidation that change caused.
+    applyRunStatus(qc, org, projectId, status(61, 'running', 20));
+    qc.getQueryCache().find({ queryKey: detail, exact: true })?.setState({ isInvalidated: false });
+    qc.getQueryCache().find({ queryKey: all, exact: true })?.setState({ isInvalidated: false });
+    applyRunStatus(qc, org, projectId, status(61, 'idle', 21));
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(false);
+  });
+
+  it('a change that keeps the status does not refetch the list pages (#641)', () => {
+    const qc = seeded();
+    const all = L('all').queryKey;
+    applyRunStatus(qc, org, projectId, status(61, run(61).status));
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(false);
+  });
+
+  it('a change that keeps the status does not refetch the run detail (#641)', () => {
+    const qc = seeded();
+    const detail = runsQueries.detail(org, projectId, 61).queryKey;
+    applyRunStatus(qc, org, projectId, status(61, run(61).status));
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
   });
 
   it('moves the project counts once, however many streams deliver the change', () => {

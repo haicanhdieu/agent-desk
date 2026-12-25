@@ -20,7 +20,15 @@ describe('ProviderDto', () => {
       {
         ...base,
         id: 'github',
-        connect: [{ id: 'app', kind: 'redirect', label: 'GitHub App', description: 'd', actsAsPerson: true }],
+        connect: [
+          {
+            id: 'app',
+            kind: 'redirect',
+            label: 'GitHub App',
+            description: 'd',
+            actsAsPerson: true,
+          },
+        ],
       },
       { ...base, id: 'gitlab', changeRequestLabel: 'merge request' },
       { ...base, id: 'fake', logo: { viewBox: '0 0 24 24', paths: ['M0 0h24v24H0z'] } },
@@ -103,6 +111,24 @@ describe('ProviderDto', () => {
   });
 });
 
+describe('ProviderDto connect methods', () => {
+  const redirect = { id: 'app', kind: 'redirect', label: 'App', description: 'd', actsAsPerson: false };
+  const form = {
+    id: 'tok',
+    kind: 'form',
+    label: 'Token',
+    description: 'd',
+    actsAsPerson: false,
+    fields: [{ key: 't', label: 'T', type: 'secret' }],
+  };
+  const parse = (m: object) => ProviderDto.safeParse({ ...base, id: 'github', connect: [m] }).success;
+
+  it('parses both method kinds with no runs-refused flag', () => {
+    expect(parse(redirect)).toBe(true);
+    expect(parse(form)).toBe(true);
+  });
+});
+
 describe('ProviderDto webhook tip and docs link', () => {
   it('webhookTip non-empty when present, at most 200 chars, no markup', () => {
     const ok = (webhookTip: string | null) => ProviderDto.safeParse({ ...base, id: 'x1', webhookTip }).success;
@@ -164,6 +190,14 @@ describe('ProviderDto connect help and managed webhook', () => {
   it('parses a field with help and an https link that holds a field placeholder', () => {
     const field = { help: 'Find it here.', link: { label: 'Open', url: 'https://x.test/k?key={apiKey}' } };
     expect(ok(formMethod({}, field))).toBe(true);
+  });
+
+  it('parses more links and a method note, and refuses an http more link', () => {
+    expect(
+      ok(formMethod({ note: 'Install it first.' }, { moreLinks: [{ label: 'Docs', url: 'https://x.test/d' }] })),
+    ).toBe(true);
+    expect(ok(formMethod({}, { moreLinks: [{ label: 'Docs', url: 'http://x.test/d' }] }))).toBe(false);
+    expect(ok(formMethod({ note: '' }))).toBe(false);
   });
 
   it('refuses an http link and an empty help', () => {

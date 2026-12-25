@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const jiraManifest: ProviderManifest = {
   id: 'jira',
-  contractVersion: '2.4.0',
+  contractVersion: '2.9.0',
   displayName: 'Jira',
   // simple-icons 13.21.0 "jira" (https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/jira.svg), CC0.
   logo: {

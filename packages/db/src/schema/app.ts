@@ -130,6 +130,8 @@ export const projects = pgTable(
     repoPath: text('repo_path').notNull(),
     /** Where tickets live on the board connection (a repo path for GitHub, a project path for others). A trigger fills an empty value with `repo_path`. */
     boardPath: text('board_path').notNull().default(''),
+    /** The board's display name as its provider listed it; null when there is no board or it was never read. */
+    boardName: text('board_name'),
     /** The repository's default branch as the code host reported it at project creation; issue runs check it out. */
     defaultBranch: text('default_branch'),
     /** Null means no repository (and `repo_path` is ''). */
@@ -467,6 +469,8 @@ export const runs = pgTable(
     runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
     /** The runner's name when the run was queued; shown once the runner is deleted. Null on older runs. */
     runnerName: text('runner_name'),
+    /** The secrets delivered to the pod, `{ name, mode }` only, never values; the union across resumes. Null on older runs. */
+    deliveredSecrets: jsonb('delivered_secrets').$type<{ name: string; mode: string }[]>(),
     /**
      * The size the run was given. Intake writes it when the run is queued (the runner's size, or the RUN_POD_* limits when
      * the runner has none; null with no runner); the worker overwrites it with the size it reserves when the run starts.
@@ -543,6 +547,12 @@ export const runs = pgTable(
     agentNote: text('agent_note'),
     /** When the run was paused (its pod stopped, files and conversation kept). Null otherwise. */
     pausedAt: ts('paused_at'),
+    /** When the run's live pod started; null while no pod is up (queued, paused, final). */
+    podStartedAt: ts('pod_started_at'),
+    /** Seconds the run's earlier pods were up, summed; excludes the live pod and all time between pods. */
+    podSeconds: integer('pod_seconds').notNull().default(0),
+    /** Seconds the most recent stopped pod was up. */
+    lastPodSeconds: integer('last_pod_seconds').notNull().default(0),
     /** When the kept session (paused, or succeeded and kept) is discarded. Null when nothing is kept. */
     sessionExpiresAt: ts('session_expires_at'),
     /** When the live session is scheduled to end. Null when none is. */
@@ -756,6 +766,8 @@ export const runCommentClaims = pgTable(
       .notNull()
       .references(() => runs.id, { onDelete: 'cascade' }),
     commentId: text('comment_id').notNull(),
+    /** SHA-256 hex digests of the command words of the call that posted the comment; null for a single-post claim. */
+    commandDigests: text('command_digests').array(),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
   (t) => [
@@ -763,6 +775,14 @@ export const runCommentClaims = pgTable(
     index('run_comment_claims_project_comment_idx').on(t.projectId, t.commentId),
     index('run_comment_claims_org_idx').on(t.orgId),
     check('run_comment_claims_comment_id_check', sql`char_length(${t.commentId}) between 1 and 64`),
+    check(
+      'run_comment_claims_command_digests_size_check',
+      sql`${t.commandDigests} is null or cardinality(${t.commandDigests}) between 1 and 16`,
+    ),
+    check(
+      'run_comment_claims_command_digests_value_check',
+      sql`${t.commandDigests} is null or array_to_string(${t.commandDigests}, ',', '*') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$'`,
+    ),
     orgPolicy(),
   ],
 );
@@ -1023,6 +1043,10 @@ export const projectEnvVars = pgTable(
     kind: text('kind').notNull(),
     /** Plain values only. A secret row keeps null: its value lives in a per-entry Kubernetes Secret. */
     value: text('value'),
+    /** How a secret reaches the run: `gateway`, `setup_only` or `exposed`. Null for a plain variable. */
+    mode: text('mode').$type<'gateway' | 'setup_only' | 'exposed'>(),
+    /** The gateway spec (hosts and injection); non-null only for `mode = 'gateway'`. Validated by Zod at the API edge. */
+    gateway: jsonb('gateway').$type<unknown>(),
     sizeBytes: integer('size_bytes').notNull(),
     updatedBy: text('updated_by').notNull(),
     createdAt: ts('created_at').notNull().defaultNow(),
@@ -1040,6 +1064,11 @@ export const projectEnvVars = pgTable(
       sql`(${t.kind} = 'plain' and ${t.value} is not null and octet_length(${t.value}) <= 8192 and ${t.value} !~ '[\\r\\n]') or (${t.kind} = 'secret' and ${t.value} is null)`,
     ),
     check('project_env_vars_size_check', sql`${t.sizeBytes} between 1 and 8320`),
+    check(
+      'project_env_vars_mode_check',
+      sql`(${t.kind} = 'plain' and ${t.mode} is null) or (${t.kind} = 'secret' and coalesce(${t.mode} in ('gateway','setup_only','exposed'), false))`,
+    ),
+    check('project_env_vars_gateway_check', sql`(${t.gateway} is not null) = coalesce(${t.mode} = 'gateway', false)`),
     orgPolicy(),
   ],
 );
@@ -1085,6 +1114,27 @@ export const terminalLeases = pgTable(
     expiresAt: ts('expires_at').notNull(),
   },
   (t) => [index('terminal_leases_org_target_idx').on(t.orgId, t.targetKey), orgPolicy()],
+);
+
+/**
+ * One org's rule for Exposed runner secrets: `allowed`, `owner_only` or `forbidden`. No row means `allowed`.
+ * Its own table: better-auth owns `organization`. Forced RLS by org (no foreign key: `organization.id` is text).
+ */
+export const orgSecretPolicies = pgTable(
+  'org_secret_policies',
+  {
+    orgId: uuid('org_id').primaryKey(),
+    exposedSecrets: text('exposed_secrets').$type<'allowed' | 'owner_only' | 'forbidden'>().notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [
+    check(
+      'org_secret_policies_exposed_secrets_check',
+      sql`${t.exposedSecrets} in ('allowed','owner_only','forbidden')`,
+    ),
+    orgPolicy(),
+  ],
 );
 
 /** One org's on/off switch for a plugin (a missing row means enabled). Forced RLS by org. */

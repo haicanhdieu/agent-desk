@@ -30,9 +30,13 @@ const anyMenu = (page: Page): Locator => page.getByRole('navigation', { name: /m
 
 const runsUrl = `/o/${ORG}/p/${INVOICER_API}/runs`;
 
-/** The labels of the menu's links, with the needs-you badge text left off the Runs label. */
+/** The names of the menu's links (an icon-only link by its aria-label), with the needs-you badge text left off Runs. */
 async function labelsOf(nav: Locator): Promise<string[]> {
-  return (await nav.getByRole('link').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
+  return (
+    await nav
+      .getByRole('link')
+      .evaluateAll((links) => links.map((a) => a.getAttribute('aria-label') ?? a.textContent ?? ''))
+  ).map((t) => t.replace(/\d+ needs you$/, '').trim());
 }
 
 async function openDrawer(page: Page): Promise<Locator> {
@@ -139,16 +143,17 @@ test.describe('BR-61: drawer content and picking', () => {
     expect(desktop).toEqual([
       'All projects',
       'Runs',
-      'Spawners',
-      'Skills',
-      'Runners',
       'Connections',
       'Repository and board',
+      'Runners',
+      'Skills',
+      'Spawners',
       'Limits',
       'Members',
       'Audit log',
       'Delete project',
-      'Open repository',
+      'harbor-labs / invoicer-api',
+      'Same repository',
     ]);
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -174,10 +179,12 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     // Limits is for owners and admins only (#453), and a member holds no connection permission: no Configure item.
-    await expect.poll(() => labelsOf(nav)).toEqual(['All projects', 'Runs', 'Open repository']);
+    await expect
+      .poll(() => labelsOf(nav))
+      .toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'Same repository']);
     await expect(nav.getByRole('link', { name: /^Runs/ })).toHaveAccessibleName(/1 needs you/);
     await expect(nav.getByRole('region', { name: 'Repository' })).toBeVisible();
-    await expect(nav.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(nav.getByText('Administration', { exact: true })).toHaveCount(0);
   });
 
   test('the menu fills the full width of the drawer panel at a mobile width', async ({ page }) => {

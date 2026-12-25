@@ -3,6 +3,7 @@ import { orgPluginSettings, platformPluginSettings, withOrg, type Db } from '@ag
 import type { AgentPluginDto, AvailablePluginsDto, OrgPluginSettingDto, PluginSettingDto } from '@agentdesk/contracts';
 import {
   effectiveAvailability,
+  refusesUnverifiedSignIn,
   toProviderDto,
   type AgentRegistry,
   type PluginAvailability,
@@ -51,7 +52,11 @@ export class PluginsService {
     @Inject(PROVIDER_REGISTRY) private readonly providers: ProviderRegistry,
     @Inject(AGENT_REGISTRY) private readonly agents: AgentRegistry,
     @Inject(PLUGIN_AVAILABILITY) private readonly availability: PluginAvailability,
-    @Inject(CONFIG) private readonly config: Pick<Config, 'PLUGINS_DEFAULT_ENABLED' | 'PUBLIC_ORIGIN'>,
+    @Inject(CONFIG)
+    private readonly config: Pick<
+      Config,
+      'PLUGINS_DEFAULT_ENABLED' | 'PUBLIC_ORIGIN' | 'NODE_ENV' | 'RUN_CREDENTIAL_BROKER' | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
+    >,
     @Inject(DB) private readonly db: Db,
   ) {}
 
@@ -209,7 +214,14 @@ export class PluginsService {
         id: manifest.id,
         displayName: manifest.displayName,
         logo: manifest.logo,
-        capabilities: manifest.capabilities,
+        capabilities: {
+          ...manifest.capabilities,
+          credentialTypes: manifest.capabilities.credentialTypes.map((t) => ({
+            ...t,
+            // The worker refuses the same runs (ADR 0107): this only says so before one starts.
+            runsRefused: refusesUnverifiedSignIn(this.config) && t.signInFile === true && t.brokerVerified !== true,
+          })),
+        },
         skillFolder: manifest.skillFolder,
         reservedEnvPrefixes: manifest.reservedEnvPrefixes,
         ...(manifest.terminal ? { terminal: manifest.terminal } : {}),

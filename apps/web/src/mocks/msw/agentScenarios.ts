@@ -4,7 +4,8 @@ import { agentsFixture, manyAgents } from '../dto/agents';
 import { ids } from '../dto/ids';
 import { ruleFixtures } from '../dto/rules';
 import { mockDb } from './db';
-import { problemResponse, routeHandler } from './http';
+import { jsonResponse, problemResponse, routeHandler } from './http';
+import { availablePlugins } from './plugins';
 
 // Agent configuration scenarios (Agents tab of invoicer-api). Each one puts the project's agents in a known state and,
 // where it bends an answer, sets store state or returns handler overrides, like the onboarding and platform scenarios.
@@ -21,6 +22,12 @@ const AGENT_SCENARIOS = [
   'opencodeEndpointModels',
   'swapDeleteFails',
   'perAgentModels',
+  // A deployment that runs can't use the sign-in files on (BR-33): as is, with a plugin offering nothing else, with the
+  // Codex plugin off, and the same agents with the operator's opt-in.
+  'signInRefused',
+  'signInRefusedOnly',
+  'signInRefusedCodexOff',
+  'signInAllowed',
 ] as const;
 
 export type AgentScenario = (typeof AGENT_SCENARIOS)[number];
@@ -123,6 +130,10 @@ export function applyAgentScenario(name: AgentScenario): void {
       };
       mockDb.state.agentModelScenarios[idOf('Codex')] = { kind: 'live', ids: ['gpt-5-codex', 'gpt-5-mini'] };
       return;
+    case 'signInRefused':
+    case 'signInRefusedOnly':
+    case 'signInRefusedCodexOff':
+    case 'signInAllowed':
     case 'listError':
     case 'testRejected':
     case 'testUnreachable':
@@ -132,8 +143,33 @@ export function applyAgentScenario(name: AgentScenario): void {
   }
 }
 
+/** The plugin lists as a refusing deployment answers them. */
+function signInRefusedOverrides(name: AgentScenario): RequestHandler[] {
+  const refused = () => {
+    const { agents, connectors } = availablePlugins(ids.org.alice);
+    return {
+      connectors,
+      agents: agents
+        .filter((a) => !(name === 'signInRefusedCodexOff' && a.id === 'codex'))
+        .map((a) => {
+          const types = a.capabilities.credentialTypes.map((t) => ({ ...t, runsRefused: t.type === 'auth_json' }));
+          const only = name === 'signInRefusedOnly' && a.id === 'codex';
+          return {
+            ...a,
+            capabilities: { ...a.capabilities, credentialTypes: only ? types.filter((t) => t.runsRefused) : types },
+          };
+        }),
+    };
+  };
+  return [
+    routeHandler('orgPlugins.available', () => Promise.resolve(jsonResponse(refused()))),
+    routeHandler('projectPlugins.list', () => Promise.resolve(jsonResponse(refused()))),
+  ];
+}
+
 /** Handler overrides a scenario needs (the list answering 500). */
 export function agentOverrides(name: AgentScenario): RequestHandler[] {
+  if (name.startsWith('signInRefused')) return signInRefusedOverrides(name);
   if (name !== 'listError') return [];
   return [
     routeHandler('agents.list', async () =>

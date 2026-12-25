@@ -97,27 +97,42 @@ describe('scripted setup tests', () => {
       checkoutSha: expect.stringMatching(/^a91c3e2/),
     });
     expect(row(test.id).plugins).toEqual({
-      installed: ['superpowers@claude-plugins-official', 'context7@claude-plugins-official'],
-      skipped: ['acme-lint@acme-tools'],
+      installed: ['superpowers@claude-plugins-official', 'context7@claude-plugins-official', 'acme-lint@acme-tools'],
+      skipped: [],
       failed: [],
     });
     const kinds = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['kind']);
     expect(kinds).toEqual([
       'checkout',
-      'plugins_begin',
-      'plugin_installed',
-      'plugin_installed',
-      'plugin_skipped',
-      'plugins_end',
       'setup_begin',
       'setup_output',
       'setup_output',
+      'setup_passed',
+      'plugins_begin',
+      'plugin_installed',
+      'plugin_installed',
+      'plugin_installed',
+      'plugins_end',
       'setup_passed',
     ]);
     // The workspace is deleted as soon as the result is recorded: the test is ended and the result stays.
     expect(row(test.id).endedAt).not.toBeNull();
     expect(messages.filter((m) => m.event === 'event')).toHaveLength(kinds.length);
     expect(messages.at(-1)).toMatchObject({ event: 'status', data: { status: 'passed' } });
+  });
+
+  it('a plugin the script names with `--fake-plugin-failed` fails and the others install', async () => {
+    const test = await create('# --fake-plugin-failed=acme-lint@acme-tools');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    playSetupTest(test.id);
+    vi.advanceTimersByTime(60_000);
+    expect(row(test.id).plugins).toEqual({
+      installed: ['superpowers@claude-plugins-official', 'context7@claude-plugins-official'],
+      skipped: [],
+      failed: ['acme-lint@acme-tools'],
+    });
+    const texts = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['text']);
+    expect(texts).toContain('agentdesk: plugin failed acme-lint@acme-tools');
   });
 
   it('a script with `exit 1` fails; an ended test stops playing; a reset drops it', async () => {

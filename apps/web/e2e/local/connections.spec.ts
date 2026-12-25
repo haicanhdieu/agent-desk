@@ -1,11 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { RepoDto } from '@agentdesk/contracts';
+import { AgentDto, RepoDto, RuleDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import {
   AMPLE_LIMITS,
   API,
+  addFakeTicket,
   asPlatformAdmin,
+  commentOn,
   connectFake,
   connectFakeBoard,
   createBareProject,
@@ -13,8 +15,11 @@ import {
   createProjectWith,
   finishFakeAuthorize,
   inviteAndSignIn,
+  ok,
   openSideMenu,
   seedOrgLimits,
+  setRunnerSize,
+  waitForStatus,
 } from './helpers';
 
 /*
@@ -475,4 +480,68 @@ test('TC-38.1: an admin who never signed in with the provider connects it and pi
       .parse(JSON.parse(text))
       .map((r) => r.repoPath),
   ).toContain('dev/demo');
+});
+
+/*
+ * BR-34 (credential broker, step 2): a connection made with the fake code host's "Pasted token" method (a person
+ * credential) keeps working and keeps taking tickets, and its runs start. The production half (the same, with
+ * NODE_ENV=production and the broker on) is proved in the worker integration tests.
+ */
+test.describe('BR-34: a personal-token connection keeps taking tickets', () => {
+  let projectId = '';
+
+  test.beforeAll(async () => {
+    const { page } = w().admin;
+    const made = await createProjectWith(page, {
+      connect: { method: 'token' },
+      repo: 'dev/demo',
+      triggerMode: 'webhook',
+    });
+    projectId = made.projectId;
+    await setRunnerSize(page.request, projectId, { cpuMillicores: 500, memoryMiB: 512 });
+    const agent = AgentDto.parse(await ok(await page.request.get(`/api/projects/${projectId}/agent`), 200, 'agent'));
+    await ok(
+      await page.request.put(`/api/agents/${agent.id}/credential`, {
+        data: { type: 'api_key', value: `sk-ant-e2e-${randomBytes(8).toString('hex')}` },
+      }),
+      200,
+      'set credential',
+    );
+    RuleDto.parse(
+      await ok(
+        await page.request.post(`/api/projects/${projectId}/rules`, {
+          data: {
+            trigger: { type: 'command', command: 'e2e-run', labelFilter: [], target: 'any' },
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create rule',
+      ),
+    );
+  });
+
+  test('TC-34.1: the pasted-token connection shows as connected and a new ticket still arrives', async () => {
+    const { page } = w().admin;
+    const number = await addFakeTicket(page, 'issue');
+    await page.goto(`/o/${w().slug}/p/${projectId}/desk/connections`);
+    const row = rows(page, 'Fake').filter({ hasText: 'Pasted token' });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('Working');
+    // The ticket reaches intake through the connection: the webhook comment is accepted and routed (it holds no command,
+    // so the intake records exactly that), neither refused for the connection nor dropped before routing.
+    const result = await commentOn(page, projectId, number, 'hello from the pasted-token connection');
+    expect(result.outcome, 'the intake accepted the ticket and found no command in it').toBe('ignored_no_command');
+  });
+
+  test('TC-34.2: a run on that ticket starts', async () => {
+    const { page } = w().admin;
+    const number = await addFakeTicket(page, 'pr');
+    const result = await commentOn(page, projectId, number, '/e2e-run');
+    expect(result.runId, `comment outcome ${result.outcome}`).toBeTruthy();
+    await waitForStatus(page, result.runId ?? '', 'idle', 120_000);
+    await page.request.post(`/api/runs/${result.runId ?? ''}/cancel`).catch(() => null);
+  });
 });

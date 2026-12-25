@@ -23,10 +23,16 @@ const stub = (name: string, body: string): void => {
 const pnpmStub = (failing?: string): string =>
   `echo "$*" >> "${calls}"\n${failing ? `case "$*" in *${failing}*) exit 1;; esac\n` : ''}exit 0`;
 
+/**
+ * Returns once the script and everything it left in the background have ended. `runner-stack.sh up` starts the api and
+ * the worker and does not wait for them; their stubs still write into the temp folder while a test ends and removes it.
+ * They all inherit the fourth pipe, and spawnSync returns only when the last holder has closed it.
+ */
 const run = (script: string, args: string[], env: Record<string, string>) =>
   spawnSync('bash', [join(root, 'scripts', script), ...args], {
     cwd: root,
     encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     env: { PATH: `${bin}:/usr/bin:/bin`, HOME: join(dir, 'home'), ...env },
   });
 
@@ -87,6 +93,8 @@ describe('runner-stack.sh up', () => {
     stub('setsid', 'exec "$@"');
     return {
       RUNNER_STACK_APPS: '0',
+      // As .env.example sets it; the temp root's .env is empty.
+      RUN_CREDENTIAL_BROKER: 'on',
       TEST_PG_BIN_DIR: pgbin,
       RUNNER_STACK_DIR: stack,
       // Keeps runner-env.sh from replacing the stubs with a real toolchain installed under the pod's $HOME.
@@ -119,6 +127,99 @@ describe('runner-stack.sh up', () => {
     expect(r.status).toBe(0);
     expect(readFileSync(seen('api'), 'utf8').trim()).toBe('unset');
     expect(readFileSync(seen('worker'), 'utf8').trim()).toBe('unset');
+  });
+
+  describe('the credential broker', () => {
+    const order = (): string => join(dir, 'order.log');
+    const brokerStubs = (): void => {
+      stub(
+        'pnpm',
+        [
+          `echo "$*" >> "${calls}"`,
+          'case "$*" in',
+          `*"@agentdesk/worker broker"*) echo "broker-start BOT_NAME=\${BOT_NAME-unset}" >> "${order()}";;`,
+          'esac',
+          'exit 0',
+        ].join('\n'),
+      );
+      // Logs each probe; the api is ready at once, the broker health check only once the broker process was launched.
+      stub(
+        'curl',
+        [
+          'for a in "$@"; do url="$a"; done',
+          'case "$url" in',
+          `*:3129/healthz) grep -q '^broker-start' "${order()}" && echo "curl $url" >> "${order()}";;`,
+          `*) echo "curl $url" >> "${order()}";;`,
+          'esac',
+        ].join('\n'),
+      );
+    };
+
+    it('starts the broker after the api is ready, without the pod BOT_NAME, and waits for its health check', () => {
+      brokerStubs();
+      const r = run('runner-stack.sh', ['up'], {
+        ...stackEnv(),
+        RUNNER_STACK_APPS: '1',
+        BOT_NAME: 'agent-desk-qa[bot]',
+      });
+      expect(r.status).toBe(0);
+      const seen = readFileSync(order(), 'utf8').trim().split('\n');
+      const ready = seen.findIndex((l) => l.endsWith('/readyz'));
+      const start = seen.indexOf('broker-start BOT_NAME=unset');
+      expect(ready).toBeGreaterThanOrEqual(0);
+      expect(start).toBeGreaterThan(ready);
+      expect(seen.some((l, i) => i > start && l === 'curl http://127.0.0.1:3129/healthz')).toBe(true);
+    });
+
+    it('does not start or wait for the broker when RUN_CREDENTIAL_BROKER is off in the environment', () => {
+      brokerStubs();
+      const r = run('runner-stack.sh', ['up'], {
+        ...stackEnv(),
+        RUNNER_STACK_APPS: '1',
+        RUN_CREDENTIAL_BROKER: 'off',
+        BROKER_WAIT_SECONDS: '1',
+      });
+      expect(r.status).toBe(0);
+      expect(lines().some((l) => l.includes('worker broker'))).toBe(false);
+      expect(readFileSync(order(), 'utf8')).not.toContain('broker-start');
+    });
+
+    it('starts the broker when only .env says on, and not when .env says off', () => {
+      brokerStubs();
+      const { RUN_CREDENTIAL_BROKER: _on, ...env } = stackEnv();
+      writeFileSync(join(root, '.env'), 'RUN_CREDENTIAL_BROKER=on\n');
+      expect(run('runner-stack.sh', ['up'], { ...env, RUNNER_STACK_APPS: '1' }).status).toBe(0);
+      expect(readFileSync(order(), 'utf8')).toContain('broker-start');
+      rmSync(order());
+      writeFileSync(join(root, '.env'), 'RUN_CREDENTIAL_BROKER=off\n');
+      expect(run('runner-stack.sh', ['up'], { ...env, RUNNER_STACK_APPS: '1' }).status).toBe(0);
+      expect(readFileSync(order(), 'utf8')).not.toContain('broker-start');
+    });
+
+    it('does not start the broker for a services-only start', () => {
+      brokerStubs();
+      const r = run('runner-stack.sh', ['up'], stackEnv());
+      expect(r.status).toBe(0);
+      expect(lines().some((l) => l.includes('broker'))).toBe(false);
+    });
+
+    it('fails when the broker never becomes healthy', () => {
+      stub('pnpm', pnpmStub());
+      stub('curl', 'for a in "$@"; do url="$a"; done\ncase "$url" in *:3129/healthz) exit 22;; *) exit 0;; esac');
+      const r = run('runner-stack.sh', ['up'], { ...stackEnv(), RUNNER_STACK_APPS: '1', BROKER_WAIT_SECONDS: '1' });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('broker not ready');
+    });
+
+    it('lists the broker in status and stops it on down', () => {
+      brokerStubs();
+      const env = { ...stackEnv(), RUNNER_STACK_APPS: '1' };
+      expect(run('runner-stack.sh', ['up'], env).status).toBe(0);
+      const st = run('runner-stack.sh', ['status'], env);
+      expect(st.stdout).toMatch(/^broker: (up|down)/m);
+      const down = run('runner-stack.sh', ['down'], env);
+      expect(down.stdout).toContain('broker: stopped');
+    });
   });
 
   it('fails with a clear message when the seed fails', () => {

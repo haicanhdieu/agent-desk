@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,16 +10,25 @@ import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
   FakeKubeGateway,
   FileSecretStore,
   MemorySecretStore,
-  ConnectionUnavailableError,
   ProviderReauthRequiredError,
   FakePluginAvailability,
   connectionSecretName,
   copyRoleTemplates,
   createPluginHost,
   createProviderRegistry,
+  decodeGrantSecret,
+  BUILTIN_AGENT_PACKAGES,
+  BUILTIN_PROVIDER_PACKAGES,
+  GrantReader,
+  GrantWriter,
+  createAgentRegistry,
+  grantSecretName,
+  hashProxyKey,
   processTicketEvent,
   runPodConfigFrom,
   settleWaitingPendingTriggers,
@@ -61,8 +70,9 @@ import {
 import { makeProviderUserMapping, startPg, startPgAt, type TestPg } from '@agentdesk/db/testing';
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
-import { PostedComments, runPluginHost } from './helpers/activity-deps';
+import { PostedComments, TEST_BROKER_NAMESPACE, memoryGrants, runPluginHost } from './helpers/activity-deps';
 import { noteRefreshedSecret } from '../src/activities/follow-core';
+import { setupOnlyKey } from '../src/activities/project-env';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
@@ -74,6 +84,7 @@ const SETUP_LIMITS = { setupTimeoutSeconds: 600 };
 const NO_SETUP_TEST_DELETES = {
   deletedSetupTestJobs: 0,
   deletedSetupTestSecrets: 0,
+  deletedGrants: 0,
   deletedVolumes: expect.any(Number) as number,
   expiredRuns: 0,
 };
@@ -241,7 +252,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
     getRunPod: (n) => kube.getRunPod(n),
-    streamLogs: (n, s) => kube.streamLogs(n, s),
+    streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
     exec: (n, c, o) => kube.exec(n, c, o),
     deleteJob: (n) => kube.deleteJob(n),
     listRunJobs: () => kube.listRunJobs(),
@@ -301,9 +312,9 @@ beforeAll(async () => {
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
     PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
-    // The tests below read the credential in the agent's env, the way a pod without the proxy gets it; the proxy has
-    // its own tests ("credential proxy").
-    RUN_CREDENTIAL_PROXY: 'off',
+    // The tests below read the credential in the agent's env, the way a pod without the broker gets it (the dev-only
+    // legacy path); the broker has its own tests ("credential broker grants").
+    RUN_CREDENTIAL_BROKER: 'off',
   });
   store = new PostedComments();
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
@@ -924,13 +935,13 @@ describe('createRunSecretAndJob', () => {
     expect(authorKeys(await envOf(followUp, true))).toEqual(expected);
   });
 
-  it('credential proxy: the agent container gets a placeholder and the proxy address; only the sidecar reads the credential (ADR 0107)', async () => {
-    const runId = await seedRun('proxied');
+  it('the per-pod credential proxy is gone: one container, the agent credential stays in its env without the broker (ADR 0107)', async () => {
+    const runId = await seedRun('no sidecar');
     const ctx = await ctxFor(runId);
     const jobs: V1Job[] = [];
     const acts = createRunActivities(
       deps({
-        config: { ...config, RUN_CREDENTIAL_PROXY: 'on' },
+        config,
         kube: wrapKube({
           ensureJob: async (j) => {
             jobs.push(j);
@@ -940,23 +951,12 @@ describe('createRunSecretAndJob', () => {
       }),
     );
     await acts.createRunSecretAndJob(ctx);
-    const name = `run-${runId}`;
-    expect(await kube.readSecret(name)).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: CRED });
-    const env = await kube.podEnv(name);
-    expect(env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-ant-oat01-agentdesk-credential-proxy');
-    expect(env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:8787');
-    expect(env?.AGENTDESK_CREDENTIAL_PROXY_PORT).toBe('8787');
-    expect(JSON.stringify(env)).not.toContain(CRED);
+    const env = await kube.podEnv(`run-${runId}`);
+    expect(env?.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(env).not.toHaveProperty('AGENTDESK_CREDENTIAL_PROXY_PORT');
     const pod = jobs[0]?.spec?.template.spec;
-    expect(JSON.stringify(pod?.containers)).not.toContain('"key":"CLAUDE_CODE_OAUTH_TOKEN"');
-    const sidecar = pod?.initContainers?.[0];
-    expect(sidecar?.restartPolicy).toBe('Always');
-    expect(sidecar?.env).toContainEqual({
-      name: 'AGENTDESK_PROXY_CREDENTIAL',
-      valueFrom: { secretKeyRef: { name, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
-    });
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_UPSTREAM', value: 'https://api.anthropic.com' });
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_AUTH', value: 'bearer' });
+    expect(pod?.initContainers ?? []).toEqual([]);
+    expect(pod?.containers).toHaveLength(1);
     await acts.deleteJob(ctx);
     await acts.deleteRunVolume(ctx);
   });
@@ -978,13 +978,13 @@ describe('createRunSecretAndJob', () => {
     expect(env?.PROMPT).toContain('Arguments from the user: please fix');
     expect(env?.PROMPT).toContain('Use the skill "fix" on issue 7 in dev/demo.');
     expect(env).toMatchObject({ CHECKOUT_REF: 'main', MAX_TURNS: '25', CLAUDE_CODE_OAUTH_TOKEN: CRED });
-    expect(env?.PLUGIN_MARKETPLACES).toBe(JSON.stringify(config.RUN_PLUGIN_MARKETPLACES));
     expect(env?.SETUP_TIMEOUT_SECONDS).toBe(String(config.RUN_SETUP_TIMEOUT_SECONDS));
     // The workspace token is a mounted file, never an env var, and the repo URL carries no credential.
     expect(JSON.stringify(env)).not.toContain('fake-workspace-token');
     expect(env).toMatchObject({
       REPO_CLONE_URL: 'https://fake.invalid/dev/demo.git',
-      AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
+      // The fake gateway owns the fake pod's token file (a path in its own dir, ending in `workspace-token`).
+      AGENTDESK_TOKEN_FILE: expect.stringMatching(/\/workspace-token$/),
       AGENTDESK_GIT_USERNAME: 'x-access-token',
       AGENTDESK_GIT_HOST: 'fake.invalid',
       AGENTDESK_CLI_TOKEN_ENV: 'GH_TOKEN',
@@ -1617,6 +1617,11 @@ describe('createRunSecretAndJob setup script', () => {
   });
 });
 
+const GATEWAY_SPEC = {
+  hosts: ['api.example.com'],
+  attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+};
+
 describe('createRunSecretAndJob project env', () => {
   const PLAIN = 'plain-value-123';
   const SECRET_A = 'project-secret-aaaa-1111';
@@ -1631,14 +1636,29 @@ describe('createRunSecretAndJob project env', () => {
     });
   const rowIds = new Map<string, string>();
 
-  async function setEntry(name: string, kind: 'plain' | 'secret', value: string): Promise<void> {
+  async function setEntry(
+    name: string,
+    kind: 'plain' | 'secret',
+    value: string,
+    mode: 'gateway' | 'setup_only' | 'exposed' = 'exposed',
+    runnerId: string | null = null,
+  ): Promise<void> {
     let id = rowIds.get(name);
     if (id === undefined) {
       id = await asOwner(async (c) => {
         const r = await c.query<{ id: string }>(
-          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-           values ($1, $2, $3, $4, $5, 10, 'tester') returning id`,
-          [ORG, projectId, name, kind, kind === 'plain' ? value : null],
+          `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by, mode, gateway)
+           values ($1, $2, $6, $3, $4, $5, 10, 'tester', $7, $8) returning id`,
+          [
+            ORG,
+            projectId,
+            name,
+            kind,
+            kind === 'plain' ? value : null,
+            runnerId,
+            kind === 'secret' ? mode : null,
+            mode === 'gateway' ? JSON.stringify(GATEWAY_SPEC) : null,
+          ],
         );
         return r.rows[0]?.id ?? '';
       });
@@ -1870,9 +1890,9 @@ describe('createRunSecretAndJob project env', () => {
     await acts.createRunSecretAndJob(ctx);
     // The value is injected into the log stream through the wrapped `streamLogs`, so the test controls exactly when it is printed.
     const printing = wrapKube({
-      async *streamLogs(n, s) {
+      async *streamLogs(n, s, c) {
         yield `printed: ${value}`;
-        yield* kube.streamLogs(n, s);
+        yield* kube.streamLogs(n, s, c);
       },
     });
     const f = follow(ctx, deps({ kube: printing }));
@@ -1923,6 +1943,240 @@ describe('createRunSecretAndJob project env', () => {
     expect(err).toBeInstanceOf(ApplicationFailure);
     expect((err as ApplicationFailure).nonRetryable).toBe(true);
     expect((err as Error).message).toContain('E2E_SECRET');
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+  });
+});
+
+describe('createRunSecretAndJob secret modes', () => {
+  const EXPOSED = 'exposed-secret-value-1111';
+  const SETUP = 'setup-only-secret-value-2222';
+  const jobs: V1Job[] = [];
+  const capturing = () =>
+    wrapKube({
+      ensureJob: async (j) => {
+        jobs.push(j);
+        return kube.ensureJob(j);
+      },
+    });
+  const rowIds: string[] = [];
+  const runnerIds: string[] = [];
+
+  async function addSecret(
+    name: string,
+    value: string,
+    mode: 'gateway' | 'setup_only' | 'exposed',
+    runnerId: string | null = null,
+  ): Promise<void> {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by, mode, gateway)
+         values ($1, $2, $3, $4, 'secret', 10, 'tester', $5, $6) returning id`,
+        [ORG, projectId, runnerId, name, mode, mode === 'gateway' ? JSON.stringify(GATEWAY_SPEC) : null],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    rowIds.push(id);
+    await secrets.put(projectEnvSecretName(ORG, id), { value });
+  }
+  const setPolicy = (policy: 'allowed' | 'owner_only' | 'forbidden') =>
+    asOwner((c) =>
+      c.query(
+        `insert into org_secret_policies (org_id, exposed_secrets) values ($1, $2)
+         on conflict (org_id) do update set exposed_secrets = excluded.exposed_secrets`,
+        [ORG, policy],
+      ),
+    );
+  const saveScript = (body: string) =>
+    asOwner((c) =>
+      c.query(
+        `insert into setup_script_versions (org_id, project_id, version, body, created_by)
+         values ($1, $2, 1, $3, 'tester')`,
+        [ORG, projectId, body],
+      ),
+    );
+  async function seedRunner(name: string): Promise<string> {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runners (org_id, project_id, name, is_default) values ($1, $2, $3, false) returning id`,
+        [ORG, projectId, name],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    runnerIds.push(id);
+    return id;
+  }
+  const putRunOn = (runId: string, runnerId: string, name: string) =>
+    asOwner((c) => c.query('update runs set runner_id = $2, runner_name = $3 where id = $1', [runId, runnerId, name]));
+  const delivered = async (runId: string) =>
+    (await asOwner((c) => c.query<{ d: unknown }>('select delivered_secrets as d from runs where id = $1', [runId])))
+      .rows[0]?.d;
+  const sorted = (d: unknown) =>
+    [...(d as { name: string; mode: string }[])].sort((a, b) => a.name.localeCompare(b.name));
+  const envNames = (c: { env?: { name: string }[] } | undefined) => (c?.env ?? []).map((e) => e.name);
+
+  afterEach(async () => {
+    await asOwner(async (c) => {
+      await c.query('delete from project_env_vars where project_id = $1', [projectId]);
+      await c.query('delete from setup_script_versions where project_id = $1', [projectId]);
+      await c.query('delete from org_secret_policies where org_id = $1', [ORG]);
+      await c.query('update runs set runner_id = null where project_id = $1', [projectId]);
+      await c.query('delete from runners where project_id = $1', [projectId]);
+    });
+    for (const id of rowIds) await secrets.delete(projectEnvSecretName(ORG, id));
+    rowIds.length = 0;
+    runnerIds.length = 0;
+    jobs.length = 0;
+  });
+
+  it('an Exposed secret is agent env; a Setup only secret is a Secret key read by the setup container only', async () => {
+    await saveScript('echo "$E2E_SETUP"');
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps({ kube: capturing() }));
+    await acts.createRunSecretAndJob(ctx);
+    expect(await kube.readSecret(`run-${runId}`)).toMatchObject({
+      E2E_EXPOSED: EXPOSED,
+      [setupOnlyKey('E2E_SETUP')]: SETUP,
+    });
+    const pod = jobs[0]?.spec?.template.spec;
+    expect(envNames(pod?.containers[0])).toContain('E2E_EXPOSED');
+    expect(envNames(pod?.containers[0])).not.toContain('E2E_SETUP');
+    expect(envNames(pod?.initContainers?.[0])).toContain('E2E_SETUP');
+    expect(await kube.podEnv(`run-${runId}`)).not.toHaveProperty('E2E_SETUP');
+    expect(JSON.stringify(jobs)).not.toContain(SETUP);
+    await acts.deleteJob(ctx);
+  });
+
+  it('a Setup only secret goes nowhere when the runner has no setup script', async () => {
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps({ kube: capturing() }));
+    await acts.createRunSecretAndJob(ctx);
+    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(SETUP);
+    expect(JSON.stringify(jobs)).not.toContain('E2E_SETUP');
+    expect(await delivered(runId)).toEqual([]);
+    await acts.deleteJob(ctx);
+  });
+
+  it('records the delivered names and modes, never values, and unions them across a resume', async () => {
+    await saveScript('echo hi');
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(sorted(await delivered(runId))).toEqual([
+      { name: 'E2E_EXPOSED', mode: 'exposed' },
+      { name: 'E2E_SETUP', mode: 'setup_only' },
+    ]);
+    // A resume has no setup container: the Setup only secret is not delivered again, and the record keeps it.
+    await addSecret('E2E_LATE', 'late-secret-value-3333', 'exposed');
+    await acts.deleteJob(ctx);
+    await acts.createRunSecretAndJob(ctx, { resume: true });
+    expect(sorted(await delivered(runId))).toEqual([
+      { name: 'E2E_EXPOSED', mode: 'exposed' },
+      { name: 'E2E_LATE', mode: 'exposed' },
+      { name: 'E2E_SETUP', mode: 'setup_only' },
+    ]);
+    expect(JSON.stringify(await delivered(runId))).not.toMatch(/secret-value/);
+    await acts.deleteJob(ctx);
+  });
+
+  it('a resume keeps the Setup only value in the run Secret for redaction, referenced by no container', async () => {
+    await saveScript('echo hi');
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps({ kube: capturing() }));
+    await acts.createRunSecretAndJob(ctx);
+    await acts.deleteJob(ctx);
+    jobs.length = 0;
+    await acts.createRunSecretAndJob(ctx, { resume: true });
+    // What the setup script wrote to the volume can still hold the value; the redaction list is read from this Secret.
+    expect(await kube.readSecret(`run-${runId}`)).toMatchObject({ [setupOnlyKey('E2E_SETUP')]: SETUP });
+    expect(JSON.stringify(jobs)).not.toContain('E2E_SETUP');
+    await acts.deleteJob(ctx);
+  });
+
+  it('Forbidden with an Exposed secret fails before any Secret, grant or Job, naming the variable only', async () => {
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await setPolicy('forbidden');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(ctx)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as Error).message).toBe('Exposed secrets are turned off for this organization: E2E_EXPOSED');
+    expect(jobs).toHaveLength(0);
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await delivered(runId)).toBeNull();
+  });
+
+  it('Forbidden refuses a run on a duplicated runner that kept its Exposed secret (BR-41)', async () => {
+    const runnerId = await seedRunner('Copy of Large');
+    await addSecret('E2E_COPY', EXPOSED, 'exposed', runnerId);
+    await setPolicy('forbidden');
+    const runId = await seedRun('x');
+    await putRunOn(runId, runnerId, 'Copy of Large');
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(await ctxFor(runId))
+      .catch((e: unknown) => e);
+    expect((err as Error).message).toBe('Exposed secrets are turned off for this organization: E2E_COPY');
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect(jobs).toHaveLength(0);
+  });
+
+  it('Forbidden also refuses a resume: the attempt fails and no Job is made', async () => {
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    const runId = await seedRun('x', 'paused');
+    const ctx = await ctxFor(runId);
+    await setPolicy('forbidden');
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(ctx, { resume: true })
+      .catch((e: unknown) => e);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as Error).message).toContain('E2E_EXPOSED');
+    expect(jobs).toHaveLength(0);
+  });
+
+  it('Forbidden does not refuse a runner whose secrets are all Setup only', async () => {
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    await setPolicy('forbidden');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(await kube.readSecret(`run-${runId}`)).not.toBeNull();
+    await acts.deleteJob(ctx);
+  });
+
+  it('Owner only with an Exposed secret still starts the run (BR-37)', async () => {
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await setPolicy('owner_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ E2E_EXPOSED: EXPOSED });
+    await acts.deleteJob(ctx);
+  });
+
+  it('a Gateway secret with the broker off fails closed naming the variable, with no Secret or Job', async () => {
+    await addSecret('E2E_GW', 'gateway-secret-value-4444', 'gateway');
+    const runId = await seedRun('x');
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(await ctxFor(runId))
+      .catch((e: unknown) => e);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as Error).message).toContain('E2E_GW');
+    expect((err as Error).message).not.toContain('gateway-secret-value-4444');
+    expect(jobs).toHaveLength(0);
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
   });
 });
@@ -2166,8 +2420,8 @@ describe('followPodLogs', () => {
     const b64 = (t: string) => Buffer.from(t, 'utf8').toString('base64');
     const rewrite = (map: (line: string) => string) =>
       wrapKube({
-        async *streamLogs(n, s) {
-          for await (const line of kube.streamLogs(n, s)) yield map(line);
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) yield map(line);
         },
       });
     const agentSignals = (runId: string) => signals.filter((s) => s.runId === runId && s.signal === 'agentState');
@@ -2286,9 +2540,9 @@ describe('followPodLogs', () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
     const gated = wrapKube({
-      async *streamLogs(n, s) {
+      async *streamLogs(n, s, c) {
         let held = false;
-        for await (const line of kube.streamLogs(n, s)) {
+        for await (const line of kube.streamLogs(n, s, c)) {
           if (!held && line === 'agentdesk: session started') {
             held = true;
             // Output that merely looks like the marker is prefixed, so it parses as output.
@@ -2332,8 +2586,8 @@ describe('followPodLogs', () => {
     const runId = await seedRun('markers');
     const ctx = await ctxFor(runId);
     const gated = wrapKube({
-      async *streamLogs(n, s) {
-        for await (const line of kube.streamLogs(n, s)) {
+      async *streamLogs(n, s, c) {
+        for await (const line of kube.streamLogs(n, s, c)) {
           if (line === 'agentdesk: plugins end') {
             yield 'plugin| noisy output';
             yield 'agentdesk: plugin installed demo@acme';
@@ -2410,8 +2664,8 @@ describe('followPodLogs', () => {
       await acts.createRunSecretAndJob(ctx);
       await asOwner((c) => c.query('delete from setup_script_versions where project_id = $1', [projectId]));
       const injected = wrapKube({
-        async *streamLogs(n, s) {
-          for await (const line of kube.streamLogs(n, s)) {
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) {
             if (line === 'agentdesk: setup failed exit=1') {
               yield `setup| npm ERR! token ${CRED} rejected`;
               yield 'setup| second line';
@@ -2426,19 +2680,13 @@ describe('followPodLogs', () => {
       expect(run?.status).toBe('starting');
       expect(await statuses(runId)).toEqual([]);
       const lifecycle = events.filter((e) => e.type === 'lifecycle');
-      expect(lifecycle.map((e) => e.payload.kind)).toEqual([
-        'checkout',
-        'plugins_begin',
-        'plugins_end',
-        'setup_begin',
-        'setup_output',
-        'setup_failed',
-      ]);
-      const out = lifecycle[4]?.payload;
+      // Plugins install after setup, in the agent container: a run whose setup failed never reaches them.
+      expect(lifecycle.map((e) => e.payload.kind)).toEqual(['checkout', 'setup_begin', 'setup_output', 'setup_failed']);
+      const out = lifecycle[2]?.payload;
       expect(out?.text).toBe('npm ERR! token *** rejected\nsecond line');
       expect(out?.truncated).toBe(false);
       expect(JSON.stringify(events)).not.toContain(CRED);
-      expect(lifecycle[5]?.payload).toMatchObject({ kind: 'setup_failed', exitCode: 1 });
+      expect(lifecycle[3]?.payload).toMatchObject({ kind: 'setup_failed', exitCode: 1 });
       await acts.deleteJob(ctx);
     });
 
@@ -2461,6 +2709,32 @@ describe('followPodLogs', () => {
       ]);
       expect(lifecycle[2]?.payload.exitCode).toBe(2);
       expect(lifecycle[3]?.payload.text).toBe('tail');
+    });
+
+    it('a failed setup init container (agent never started) is a setup failure; the agent log is not asked for', async () => {
+      const runId = await seedRun('x');
+      const ctx = await ctxFor(runId);
+      const asked: (string | undefined)[] = [];
+      const initFailed = wrapKube({
+        readSecret: async () => null,
+        getRunPod: async (name) => ({
+          name,
+          phase: 'Failed',
+          pendingSince: null,
+          reason: 'Error',
+          exitCode: 78,
+          setup: 'started',
+          agentNeverRan: true,
+        }),
+        streamLogs: async function* (_name, _signal, container) {
+          asked.push(container);
+          if (container !== 'setup') throw new Error('the agent container never started');
+          yield* ['agentdesk: setup begin', 'setup| boom', 'agentdesk: setup failed exit=2'];
+        },
+      });
+      const r = await follow(ctx, deps({ kube: initFailed })).promise;
+      expect(r).toMatchObject({ exitCode: 78, failureStage: 'setup', setupExitCode: 2, agentStarted: false });
+      expect(asked).toEqual(['setup']);
     });
 
     it('setup timed out then exit is a setup failure without an exit code', async () => {
@@ -2767,8 +3041,8 @@ describe('followPodLogs', () => {
     await acts.createRunSecretAndJob(ctx);
     // Agent state lines would move an idle run (that is their job); this test is about `session_started` only.
     const quiet = wrapKube({
-      async *streamLogs(n, s) {
-        for await (const line of kube.streamLogs(n, s)) if (!line.startsWith('agentdesk: state ')) yield line;
+      async *streamLogs(n, s, c) {
+        for await (const line of kube.streamLogs(n, s, c)) if (!line.startsWith('agentdesk: state ')) yield line;
       },
     });
     const f = follow(ctx, deps({ kube: quiet }));
@@ -3311,89 +3585,78 @@ describe('run activities on the plugin host', () => {
     await acts.deleteRunVolume(ctx);
   });
 
-  describe('the board connection credentials reach the run pod (#532)', () => {
+  describe('a board plugin that only defines podEnv gives the pod nothing (BR-40)', () => {
     const KEY = 'board-api-key-1234567';
     const TOKEN = 'board-token-abcdefghij';
-    const jobs: unknown[] = [];
-    const capturing = () =>
-      wrapKube({
-        ensureJob: async (j) => {
-          jobs.push(j);
-          return kube.ensureJob(j);
-        },
-      });
-    const grant = () => {
-      pluginBoardEnv = { [boardConnection]: { BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN } };
-    };
+    const warnings: { message: string; meta?: Record<string, unknown> }[] = [];
+    const log = { warn: (message: string, meta?: Record<string, unknown>) => void warnings.push({ message, meta }) };
     afterEach(() => {
-      jobs.length = 0;
+      warnings.length = 0;
     });
 
-    it('are keys of the run Secret read through secretKeyRef, never envFrom or a literal value', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-40');
+    it.each([
+      ['board', 'FB-40'],
+      ['code', '12'],
+    ] as const)('a %s-side run: no marker name or value in the run Secret or the pod env', async (side, ref) => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN } };
+      const runId = await seedSplitRun(side, ref);
       const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps({ kube: capturing() }));
+      const jobs: unknown[] = [];
+      const acts = createRunActivities(
+        deps({
+          log,
+          kube: wrapKube({
+            ensureJob: async (j) => {
+              jobs.push(j);
+              return kube.ensureJob(j);
+            },
+          }),
+        }),
+      );
       await acts.createRunSecretAndJob(ctx);
-      expect(await kube.readSecret(`run-${runId}`)).toMatchObject({ BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
-      expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
-      const json = JSON.stringify(jobs);
-      expect(json).toContain('"secretKeyRef"');
-      expect(json).not.toContain('envFrom');
-      expect(json).not.toContain(KEY);
-      expect(json).not.toContain(TOKEN);
+      const seenBy = JSON.stringify({
+        secret: await kube.readSecret(`run-${runId}`),
+        env: await kube.podEnv(`run-${runId}`),
+        jobs,
+      });
+      for (const needle of [KEY, TOKEN, 'BOARD_API_KEY', 'BOARD_TOKEN']) expect(seenBy).not.toContain(needle);
       await acts.deleteJob(ctx);
       await acts.deleteRunVolume(ctx);
     });
 
-    it('reach a code-side run of the same project too', async () => {
-      grant();
-      const runId = await seedSplitRun('code', '12');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ BOARD_TOKEN: TOKEN });
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a plugin that hands the pod nothing adds no key to the run Secret', async () => {
+    it('a resume gives the pod nothing either', async () => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_TOKEN: TOKEN } };
       const runId = await seedSplitRun('board', 'FB-41');
       const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
+      const acts = createRunActivities(deps({ log }));
       await acts.createRunSecretAndJob(ctx);
-      expect(Object.keys((await kube.readSecret(`run-${runId}`)) ?? {}).sort()).toEqual([
-        'CLAUDE_CODE_OAUTH_TOKEN',
-        'REPO_CLONE_URL',
-        'workspace-token',
-      ]);
+      await acts.deleteJob(ctx);
+      await acts.createRunSecretAndJob(ctx, { resume: true });
+      expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(TOKEN);
+      expect(JSON.stringify(await kube.podEnv(`run-${runId}`))).not.toContain(TOKEN);
       await acts.deleteJob(ctx);
       await acts.deleteRunVolume(ctx);
     });
 
-    it('a Job-create failure leaks neither value, and leaves no Secret', async () => {
-      grant();
+    it('logs one warning per run naming the plugin id and no value', async () => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_TOKEN: TOKEN } };
       const runId = await seedSplitRun('board', 'FB-42');
-      const failing = wrapKube({
-        ensureJob: async () => {
-          throw new Error(`apply failed ${KEY} ${TOKEN}`);
-        },
-      });
-      const err = await createRunActivities(deps({ kube: failing }))
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect((err as Error).message).not.toContain(KEY);
-      expect((err as Error).message).not.toContain(TOKEN);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ log }));
+      await acts.createRunSecretAndJob(ctx);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.meta).toMatchObject({ pluginId: 'fake', runId });
+      expect(JSON.stringify(warnings)).not.toContain(TOKEN);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
     });
 
-    it('a project secret named like a board variable fails non-retryably, naming the variable only', async () => {
-      grant();
+    it('a project secret named like a marker variable no longer clashes', async () => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_TOKEN: TOKEN } };
       const id = await asOwner(async (c) => {
         const r = await c.query<{ id: string }>(
-          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-           values ($1, $2, 'BOARD_TOKEN', 'secret', null, 10, 'tester') returning id`,
+          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by, mode)
+           values ($1, $2, 'BOARD_TOKEN', 'secret', null, 10, 'tester', 'exposed') returning id`,
           [ORG, splitProject],
         );
         return r.rows[0]?.id ?? '';
@@ -3401,224 +3664,16 @@ describe('run activities on the plugin host', () => {
       await secrets.put(projectEnvSecretName(ORG, id), { value: 'project-secret-value-1' });
       try {
         const runId = await seedSplitRun('board', 'FB-43');
-        const err = await createRunActivities(deps())
-          .createRunSecretAndJob(await ctxFor(runId))
-          .catch((e: unknown) => e);
-        expect(err).toBeInstanceOf(ApplicationFailure);
-        expect((err as ApplicationFailure).nonRetryable).toBe(true);
-        expect((err as Error).message).toContain('BOARD_TOKEN');
-        expect((err as Error).message).not.toContain(TOKEN);
-        expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+        const ctx = await ctxFor(runId);
+        const acts = createRunActivities(deps({ log }));
+        await acts.createRunSecretAndJob(ctx);
+        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBe('project-secret-value-1');
+        await acts.deleteJob(ctx);
+        await acts.deleteRunVolume(ctx);
       } finally {
         await asOwner((c) => c.query('delete from project_env_vars where id = $1', [id]));
         await secrets.delete(projectEnvSecretName(ORG, id));
       }
-    });
-
-    it('a board connection the run cannot load or bind starts the run without board variables', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-44');
-      const ctx = await ctxFor(runId);
-      const base = pluginHost();
-      const host: PluginHost = {
-        ...base,
-        load: async (orgId, connectionId) => (connectionId === boardConnection ? null : base.load(orgId, connectionId)),
-      };
-      const acts = createRunActivities(deps({ host }));
-      await acts.createRunSecretAndJob(ctx);
-      expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    describe('a board connection that needs a reconnect or has no plugin', () => {
-      const failures: [string, () => Error][] = [
-        ['a reconnect (load)', () => new ProviderReauthRequiredError()],
-        ['no plugin (load)', () => new ConnectionUnavailableError()],
-      ];
-      it.each(failures)('%s starts the run without board variables', async (_name, make) => {
-        grant();
-        const runId = await seedSplitRun('board', 'FB-47');
-        const ctx = await ctxFor(runId);
-        const base = pluginHost();
-        const host: PluginHost = {
-          ...base,
-          load: async (orgId, connectionId) => {
-            if (connectionId === boardConnection) throw make();
-            return base.load(orgId, connectionId);
-          },
-        };
-        const acts = createRunActivities(deps({ host }));
-        await acts.createRunSecretAndJob(ctx);
-        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        await acts.deleteJob(ctx);
-        await acts.deleteRunVolume(ctx);
-      });
-
-      it.each(failures)(
-        '%s while asking the plugin for its variables starts the run without them',
-        async (_n, make) => {
-          grant();
-          const runId = await seedSplitRun('board', 'FB-48');
-          const ctx = await ctxFor(runId);
-          const base = pluginHost();
-          const host: PluginHost = {
-            ...base,
-            load: async (orgId, connectionId) => {
-              const bound = await base.load(orgId, connectionId);
-              if (!bound || connectionId !== boardConnection) return bound;
-              return {
-                ...bound,
-                boardPodEnv: async () => {
-                  throw make();
-                },
-              };
-            },
-          };
-          const acts = createRunActivities(deps({ host }));
-          await acts.createRunSecretAndJob(ctx);
-          expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-          await acts.deleteJob(ctx);
-          await acts.deleteRunVolume(ctx);
-        },
-      );
-    });
-
-    describe('a project whose board is not a connection of its own', () => {
-      const setBoard = (connectionId: string | null) =>
-        asOwner((c) =>
-          c.query('update projects set board_connection_id = $2, board_path = $3 where id = $1', [
-            splitProject,
-            connectionId,
-            connectionId === null ? '' : 'board/demo',
-          ]),
-        );
-      afterEach(async () => {
-        await setBoard(boardConnection);
-      });
-
-      it('gets nothing when the board is the code connection', async () => {
-        pluginBoardEnv = { [codeConnection]: { BOARD_TOKEN: TOKEN } };
-        await setBoard(codeConnection);
-        const runId = await seedSplitRun('board', 'FB-49');
-        const ctx = await ctxFor(runId);
-        const acts = createRunActivities(deps());
-        await acts.createRunSecretAndJob(ctx);
-        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        expect((await kube.podEnv(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        await acts.deleteJob(ctx);
-        await acts.deleteRunVolume(ctx);
-      });
-
-      it('gets nothing when the project has no board connection', async () => {
-        grant();
-        await setBoard(null);
-        const runId = await seedSplitRun('code', '13');
-        const ctx = await ctxFor(runId);
-        const acts = createRunActivities(deps());
-        await acts.createRunSecretAndJob(ctx);
-        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        await acts.deleteJob(ctx);
-        await acts.deleteRunVolume(ctx);
-      });
-    });
-
-    it('a board value is *** in the stored prompt, scrollback, finish comment, events and transcript', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-50');
-      await asOwner((c) => c.query('update runs set args = $2 where id = $1', [runId, `use ${TOKEN} now`]));
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      const printing = wrapKube({
-        async *streamLogs(n, s) {
-          yield `printed: ${TOKEN}`;
-          yield* kube.streamLogs(n, s);
-        },
-      });
-      const f = follow(ctx, deps({ kube: printing }));
-      await until(async () => (await load(runId)).run?.status === 'idle');
-      await acts.endSession(ctx);
-      const result = await f.promise;
-      expect(result.scrollbackTail).toContain('***');
-      expect(result.scrollbackTail).not.toContain(TOKEN);
-      const posted = (await store.listPosted()).length;
-      await acts.postComment(ctx, 'finish', {
-        status: 'failed',
-        failureReason: 'exit 3',
-        scrollbackTail: result.scrollbackTail,
-      });
-      const comment = JSON.stringify((await store.listPosted()).slice(posted));
-      expect(comment).toContain('***');
-      expect(comment).not.toContain(TOKEN);
-      const { run, events } = await load(runId);
-      expect(run?.finalPrompt).toContain('use *** now');
-      expect(JSON.stringify(run?.finalPrompt)).not.toContain(TOKEN);
-      expect(JSON.stringify(events)).not.toContain(TOKEN);
-      const transcript = await withOrg(db, ORG, (tx) =>
-        tx.select().from(runTranscriptEntries).where(eq(runTranscriptEntries.runId, runId)),
-      );
-      expect(transcript.length).toBeGreaterThan(0);
-      expect(JSON.stringify(transcript)).not.toContain(TOKEN);
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a surviving Secret that lacks the board keys gets them added, and keeps its other values', async () => {
-      const runId = await seedSplitRun('board', 'FB-51');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      const before = (await kube.readSecret(`run-${runId}`)) ?? {};
-      expect(before.BOARD_TOKEN).toBeUndefined();
-      grant();
-      await acts.createRunSecretAndJob(ctx);
-      const after = (await kube.readSecret(`run-${runId}`)) ?? {};
-      expect(after).toMatchObject({ ...before, BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a surviving Secret keeps a board value it already holds', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-52');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      pluginBoardEnv = { [boardConnection]: { BOARD_API_KEY: KEY, BOARD_TOKEN: 'board-token-rotated-9999' } };
-      await acts.createRunSecretAndJob(ctx);
-      expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBe(TOKEN);
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a board variable with a malformed name fails the start non-retryably, naming no value, and creates no Secret', async () => {
-      pluginBoardEnv = { [boardConnection]: { 'bad name': TOKEN } };
-      const runId = await seedSplitRun('board', 'FB-45');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps({ kube: capturing() }));
-      const err = await acts.createRunSecretAndJob(ctx).catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect((err as ApplicationFailure).nonRetryable).toBe(true);
-      expect((err as ApplicationFailure).type).toBe('BoardEnvInvalid');
-      expect((err as ApplicationFailure).message).not.toContain(TOKEN);
-      expect(jobs).toEqual([]);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
-    });
-
-    it('a board variable named like a platform key fails non-retryably with a message that blames the board plugin', async () => {
-      pluginBoardEnv = { [boardConnection]: { REPO_CLONE_URL: TOKEN } };
-      const runId = await seedSplitRun('board', 'FB-46');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps({ kube: capturing() }));
-      const err = await acts.createRunSecretAndJob(ctx).catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect((err as ApplicationFailure).nonRetryable).toBe(true);
-      expect((err as ApplicationFailure).message).toContain('REPO_CLONE_URL');
-      expect((err as ApplicationFailure).message).toContain('board');
-      expect((err as ApplicationFailure).message).not.toContain('project env');
-      expect((err as ApplicationFailure).message).not.toContain(TOKEN);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
     });
   });
 
@@ -3806,7 +3861,7 @@ describe('run activities on the plugin host', () => {
       }
     });
 
-    it("#532: a run gets the board credentials of its own project only, never another project's", async () => {
+    it("#532: no run gets any project's board variables, its own or another's (BR-40)", async () => {
       const other = await secondProject('second-board-env');
       pluginBoardEnv = {
         [boardConnection]: { BOARD_TOKEN: 'first-board-token-1111' },
@@ -3817,8 +3872,14 @@ describe('run activities on the plugin host', () => {
       const second = await ctxFor(await runIn(other.id, 'board', 'FB-37'));
       await acts.createRunSecretAndJob(first);
       await acts.createRunSecretAndJob(second);
-      expect((await kube.readSecret(`run-${first.runId}`))?.BOARD_TOKEN).toBe('first-board-token-1111');
-      expect((await kube.readSecret(`run-${second.runId}`))?.BOARD_TOKEN).toBe('second-board-token-2222');
+      for (const ctx of [first, second]) {
+        const seenBy = JSON.stringify({
+          secret: await kube.readSecret(`run-${ctx.runId}`),
+          env: await kube.podEnv(`run-${ctx.runId}`),
+        });
+        expect(seenBy).not.toContain('board-token-');
+        expect(seenBy).not.toContain('BOARD_TOKEN');
+      }
       for (const ctx of [first, second]) {
         await acts.deleteJob(ctx);
         await acts.deleteRunVolume(ctx);
@@ -4586,9 +4647,12 @@ describe('transcript lines', () => {
       },
       readSecret: async () => ({ x: 'y' }),
     });
-    const f = follow(ctx, deps({ kube: held, timing: { pollMs: 50, heartbeatMs: 20 } }));
-    await until(async () => f.beats.length >= 4);
-    // Only line 1 (session started) is stored for sure; the three entries are buffered (the timer waits 250 ms).
+    // The timer that stores buffered entries never fires here, however slow the machine is.
+    const timing = { pollMs: 50, heartbeatMs: 20, transcriptFlushMs: 600_000 };
+    const f = follow(ctx, deps({ kube: held, timing }));
+    // Beats start before line 1 is stored: count from the first one that has it.
+    await until(async () => f.beats.filter((b) => lastLineOf(b) >= 1).length >= 4);
+    // Only line 1 (session started) is stored; the three entries are buffered.
     const max = Math.max(...f.beats.map(lastLineOf));
     expect(max).toBe(1);
     // Nothing is stored yet, so the rows below can only come from the flush when the pass ends, not from the timer.
@@ -4976,8 +5040,8 @@ describe('per-kind credentials and the run own agent', () => {
     });
     const rowId = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-         values ($1, $2, 'AGENT_CREDENTIAL_VERSION', 'secret', null, 10, 'tester') returning id`,
+        `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by, mode)
+         values ($1, $2, 'AGENT_CREDENTIAL_VERSION', 'secret', null, 10, 'tester', 'exposed') returning id`,
         [ORG, projectId],
       );
       return r.rows[0]?.id ?? '';
@@ -5072,7 +5136,10 @@ describe('per-kind credentials and the run own agent', () => {
       });
       expect(JSON.stringify(jobs)).not.toContain('canary-');
       expect(o.env).toMatchObject({ AGENT_MODEL: 'anthropic/claude-sonnet-4-5' });
-      expect(o.env).not.toHaveProperty('OPENCODE_CONFIG_CONTENT');
+      // A sign-in always carries the http transport config (the broker refuses a WebSocket), never an endpoint provider.
+      expect(JSON.parse(o.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
+        provider: { openai: { options: { transport: 'http' } } },
+      });
     });
 
     it('own endpoint: the key is only in the Secret, the plain Job env holds only the non-secret config', async () => {
@@ -5100,27 +5167,7 @@ describe('per-kind credentials and the run own agent', () => {
       expect(o.env).toMatchObject({ AGENT_MODEL: 'agentdesk/my-model' });
     });
 
-    it('credential proxy on: a key the proxy cannot carry (no address) fails the run before any Secret exists', async () => {
-      const KEY = 'sk-no-address-KEY-4242';
-      const id = await seedAgent({
-        provider: 'opencode',
-        model: 'm',
-        credType: 'api_key',
-        secret: { type: 'api_key', value: KEY },
-      });
-      const runId = await seedRunFor(id, 'm');
-      const err = (await createRunActivities(deps({ config: { ...config, RUN_CREDENTIAL_PROXY: 'on' } }))
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e)) as ApplicationFailure;
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect(err.nonRetryable).toBe(true);
-      expect(err.type).toBe('CredentialProxyUnavailable');
-      expect(err.message).not.toContain(KEY);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
-      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
-    });
-
-    it('credential proxy off: the same key reaches the agent env, as before', async () => {
+    it('without the broker a key with no API address reaches the agent env, as before', async () => {
       const KEY = 'sk-no-address-KEY-4343';
       const id = await seedAgent({
         provider: 'opencode',
@@ -5289,8 +5336,8 @@ describe('a run reads its runner (#550)', () => {
   async function setSecretVar(runnerId: string, name: string, value: string): Promise<void> {
     const id = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by)
-         values ($1, $2, $3, $4, 'secret', 10, 'tester') returning id`,
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by, mode)
+         values ($1, $2, $3, $4, 'secret', 10, 'tester', 'exposed') returning id`,
         [ORG, projectId, runnerId, name],
       );
       return r.rows[0]?.id ?? '';
@@ -5774,6 +5821,48 @@ describe('comment claims', () => {
     expect(started).toEqual([`run-${chained?.id}`]);
   });
 
+  it('comment claims: a two-comment posted line stores both claims with digests and starts the held command (#644)', async () => {
+    const w = await world();
+    const digest = createHash('sha256').update('code-review', 'utf8').digest('hex');
+    expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-644'), 'webhook')).outcome).toBe('pending_owner');
+    await followWith(w, w.runId, [
+      'agentdesk: session started',
+      postedLine({ ids: ['c-note', 'c-644'], commands: [digest] }),
+    ]);
+    const claims = await claimsOf(w);
+    expect(claims.map((c) => c.commentId).sort()).toEqual(['c-644', 'c-note']);
+    expect(claims.every((c) => c.runId === w.runId && c.projectId === w.projectId)).toBe(true);
+    expect(claims.every((c) => c.commandDigests?.length === 1 && c.commandDigests[0] === digest)).toBe(true);
+    const chained = (await runsOfWorld(w)).find((r) => r.id !== w.runId);
+    expect(chained).toMatchObject({ ownerUserId: w.ownerId, originRunId: w.runId, triggeredBy: BOT });
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'started', runId: chained?.id });
+  });
+
+  it('comment claims: a claim whose digests name another command does not start the held command', async () => {
+    const w = await world();
+    const other = createHash('sha256').update('dev-build', 'utf8').digest('hex');
+    expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-other'), 'webhook')).outcome).toBe('pending_owner');
+    await followWith(w, w.runId, [
+      'agentdesk: session started',
+      postedLine({ ids: ['c-note2', 'c-other'], commands: [other] }),
+    ]);
+    expect(await claimsOf(w)).toHaveLength(2);
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'waiting' });
+    expect((await runsOfWorld(w)).filter((r) => r.id !== w.runId)).toHaveLength(0);
+  });
+
+  it('comment claims: a call with many listed comments stores at most 20 claims', async () => {
+    const w = await world();
+    const digest = createHash('sha256').update('code-review', 'utf8').digest('hex');
+    const ids = Array.from({ length: 21 }, (_, i) => 'many-' + String(i));
+    await followWith(w, w.runId, [
+      'agentdesk: session started',
+      postedLine({ ids, commands: [digest] }),
+      postedLine({ ids: ids.slice(0, 20), commands: [digest] }),
+    ]);
+    expect(await claimsOf(w)).toHaveLength(20);
+  });
+
   it('comment claims: a late claim on a command refused as unlinked starts the run, with one notice in total (N13)', async () => {
     const w = await world();
     expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-late'), 'webhook')).outcome).toBe('pending_owner');
@@ -5798,5 +5887,1130 @@ describe('comment claims', () => {
     const env = await kube.podEnv(`run-${runId}`);
     await acts.deleteJob(ctx);
     expect(JSON.parse(env?.AGENTDESK_COMMENT_ID_SHAPES ?? 'null')).toEqual(SHAPES);
+  });
+});
+
+describe('credential broker grants', () => {
+  const TOKEN = 'ghs_brokerGrantToken0123456789AB';
+  const BOARD_KEY = 'board-key-abcdefghij0123';
+  const BOARD_TOKEN = 'board-token-abcdefghij0123';
+  let splitProject: string;
+  let codeConnection: string;
+  let boardConnection: string;
+  let grantDeps: ReturnType<typeof memoryGrants>;
+  let tokenOf: () => string;
+  let withAccess: boolean;
+  let nullAccess: boolean;
+  let legacyBoardEnv: Record<string, string>;
+  let boardPlain: Record<string, unknown>;
+
+  beforeAll(async () => {
+    await asOwner(async (c) => {
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
+           max_concurrent_runs, timeout_seconds)
+         values ($1, 'broker-split', '', '', null, null, 3, 900) returning id`,
+        [ORG],
+      );
+      splitProject = proj.rows[0]?.id ?? '';
+      const conn = async (externalId: string, caps: string) =>
+        (
+          await c.query<{ id: string }>(
+            `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+             values ($1, 'fake', $2, $3, 'dev', $4) returning id`,
+            [ORG, caps, externalId, splitProject],
+          )
+        ).rows[0]?.id ?? '';
+      codeConnection = await conn(`broker-code-${ORG}`, '{"code":true,"board":false}');
+      boardConnection = await conn(`broker-board-${ORG}`, '{"code":false,"board":true}');
+      await c.query(
+        `update projects set repo_path = 'dev/demo', board_path = 'board/demo', code_connection_id = $2,
+           board_connection_id = $3 where id = $1`,
+        [splitProject, codeConnection, boardConnection],
+      );
+    });
+  });
+
+  beforeEach(() => {
+    grantDeps = memoryGrants();
+    let n = 0;
+    tokenOf = () => TOKEN.replace('0123', String(++n).padStart(4, '0'));
+    withAccess = true;
+    nullAccess = false;
+    legacyBoardEnv = {};
+    boardPlain = {};
+  });
+
+  const brokerConfig: () => Config = () => ({
+    ...config,
+    RUN_CREDENTIAL_BROKER: 'on',
+    BROKER_PROXY_URL: 'http://broker.test:3128',
+  });
+
+  const host = (d: typeof db = db): PluginHost =>
+    runPluginHost({
+      db: d,
+      secrets,
+      clock: { now: () => new Date() },
+      store,
+      mint: () => ({ token: tokenOf(), expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
+      boardPodEnv: () => legacyBoardEnv,
+      ...(withAccess
+        ? {
+            codePodAccess: ({ run, workspaceToken }) =>
+              nullAccess
+                ? null
+                : {
+                    credentials: [{ id: 'workspace', value: workspaceToken }],
+                    routes: [
+                      {
+                        credentialId: 'workspace',
+                        hosts: ['code.test'],
+                        methods: ['GET', 'POST'],
+                        paths: [`/api/${run.repoPath === null ? 'none' : '{repoPath}'}/**`],
+                        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+                      },
+                    ],
+                    env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+                  },
+            boardPodAccess: () =>
+              nullAccess
+                ? null
+                : {
+                    credentials: [
+                      { id: 'key', value: BOARD_KEY },
+                      { id: 'token', value: BOARD_TOKEN },
+                    ],
+                    routes: [
+                      {
+                        credentialId: 'token',
+                        hosts: ['board.test'],
+                        methods: ['GET'],
+                        paths: ['/cards/{ticketRef}'],
+                        attach: { kind: 'query', name: 'token' },
+                      },
+                      {
+                        credentialId: 'key',
+                        hosts: ['board.test'],
+                        methods: ['GET'],
+                        paths: ['/cards/{ticketRef}'],
+                        attach: { kind: 'query', name: 'key' },
+                      },
+                    ],
+                    env: [{ name: 'BOARD_TOKEN', credentialId: 'token' }],
+                    ...boardPlain,
+                  },
+          }
+        : {}),
+    });
+
+  const acts = (over: Partial<RunActivityDeps> = {}) =>
+    createRunActivities(
+      deps({
+        host: host(),
+        config: brokerConfig(),
+        grants: grantDeps.grants,
+        grantReader: grantDeps.grantReader,
+        ...over,
+      }),
+    );
+
+  const seedBrokerRun = (side: 'board' | 'code', ticketRef: string): Promise<string> =>
+    asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref,
+           ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
+         values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', $4, $5, $6, 'main', 'x', 'starting',
+           'manual', $7, '${TICKET_URL}') returning id`,
+        [ORG, splitProject, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+
+  const grantOf = async (runId: string) => {
+    const data = await grantDeps.backend.get(grantSecretName(ORG, 'run', runId));
+    return data === null ? null : decodeGrantSecret(data);
+  };
+
+  describe('an agent sign-in file (ADR 0107)', () => {
+    const ACCESS = 'invented-signin-access-0123456789';
+    const REFRESH = 'invented-signin-refresh-0123456789';
+    const SECRET = `org-${ORG}-agent-${AGENT}`;
+    const later = (seconds: number): string => new Date(Date.now() + seconds * 1000).toISOString();
+    const file = (access: string, expiresAt: string) => JSON.stringify({ access, refresh: REFRESH, expiresAt });
+    const read = (value: string) => JSON.parse(value) as { access: string; expiresAt: string };
+
+    /** A real plugin whose token endpoint refuses the refresh token: the only error that means "sign in again". */
+    const reauthRefusal = () => {
+      const codex = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'codex');
+      if (!codex) throw new Error('codex agent package missing');
+      const vendor = JSON.stringify({ tokens: { access_token: 'x', refresh_token: REFRESH } });
+      const plugin = codex.create({
+        config: {},
+        fetch: () => Promise.resolve(new Response('{}', { status: 401 })),
+        now: () => new Date(),
+        publicOrigin: 'https://desk.example.com',
+        log: { warn: () => undefined },
+      });
+      const refresh = plugin.refreshSignIn;
+      if (!refresh) throw new Error('codex agent has no refreshSignIn');
+      return refresh({ type: 'auth_json', value: vendor }).then((r) => ({
+        value: r.value,
+        expiresAt: r.expiresAt ?? '',
+      }));
+    };
+
+    /** Claude's package as an agent with a sign-in file: the manifest says what the test asks. */
+    const signInAgent = (o: { verified?: boolean; refreshes?: boolean; access?: boolean } = {}) => {
+      const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+      if (!claude) throw new Error('claude agent package missing');
+      const refreshed = vi.fn(() =>
+        Promise.resolve({ value: file('invented-next-access', later(36_000)), expiresAt: later(36_000) }),
+      );
+      const manifest = {
+        ...claude.manifest,
+        capabilities: {
+          ...claude.manifest.capabilities,
+          credentialTypes: [
+            {
+              type: 'auth_json' as const,
+              label: 'Credentials file',
+              valueLabel: 'File',
+              help: 'A file.',
+              signInFile: true,
+              brokerVerified: o.verified ?? true,
+            },
+          ],
+        },
+      };
+      const registry = createAgentRegistry({
+        enabled: ['claude-agent'],
+        packages: [
+          {
+            manifest,
+            create: (d) => ({
+              ...claude.create(d),
+              credentialEnv: () => null,
+              ...(o.refreshes === false
+                ? {}
+                : { signInExpiresAt: ({ value }) => read(value).expiresAt, refreshSignIn: refreshed }),
+              podAccess: ({ credential }) =>
+                o.access === false
+                  ? null
+                  : {
+                      credentials: [{ id: 'access', value: read(credential.value).access }],
+                      routes: [
+                        {
+                          credentialId: 'access',
+                          hosts: ['llm.test'],
+                          methods: [],
+                          paths: ['/**'],
+                          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+                        },
+                      ],
+                      env: [{ name: 'AGENT_CREDENTIAL_FILE', template: '{"access":"{{placeholder:access}}"}' }],
+                    },
+            }),
+          },
+        ],
+        log: { warn: () => undefined },
+      });
+      return { registry, refreshed };
+    };
+
+    const start = async (ticket: string, over: Partial<RunActivityDeps>, expiresAt = later(36_000)) => {
+      await secrets.put(SECRET, { type: 'auth_json', value: file(ACCESS, expiresAt) });
+      const runId = await seedBrokerRun('board', ticket);
+      const ctx = await ctxFor(runId);
+      let env: { name: string; value?: string; valueFrom?: unknown }[] = [];
+      const seen = wrapKube({
+        ensureJob: async (j) => {
+          env = j.spec?.template.spec?.containers[0]?.env ?? [];
+          return kube.ensureJob(j);
+        },
+      });
+      const a = acts({ kube: seen, ...over });
+      return { a, ctx, runId, env: () => env };
+    };
+    const production = (more: Partial<Config> = {}): Config => ({ ...brokerConfig(), NODE_ENV: 'production', ...more });
+
+    afterEach(async () => {
+      await secrets.put(SECRET, { type: 'oauth_token', value: CRED });
+    });
+
+    it('gives the pod the filled template by secretKeyRef, and the grant the access token', async () => {
+      const s = await start('FB-S1', { agents: signInAgent().registry });
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      const grant = await grantOf(s.runId);
+      const secret = (await kube.readSecret(`run-${s.runId}`)) ?? {};
+      expect(secret.AGENT_CREDENTIAL_FILE).toBe(`{"access":"${grant?.placeholders['agent:access']}"}`);
+      expect(secret.AGENT_CREDENTIAL_VERSION).toBeDefined();
+      expect(grant?.values['agent:access']).toBe(ACCESS);
+      expect(JSON.stringify([secret, s.env()])).not.toMatch(/invented-signin-(access|refresh)/);
+      const entry = s.env().find((e) => e.name === 'AGENT_CREDENTIAL_FILE');
+      expect(entry?.value).toBeUndefined();
+      expect(entry?.valueFrom).toMatchObject({ secretKeyRef: { key: 'AGENT_CREDENTIAL_FILE' } });
+      expect(plan?.agentSignIn?.nextRefreshSeconds).toBeGreaterThan(60);
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('refreshes a sign-in near expiry before the pod starts, and again when asked', async () => {
+      const agent = signInAgent();
+      const s = await start('FB-S2', { agents: agent.registry }, later(60));
+      await s.a.createRunSecretAndJob(s.ctx);
+      expect(agent.refreshed).toHaveBeenCalledTimes(1);
+      expect((await grantOf(s.runId))?.values['agent:access']).toBe('invented-next-access');
+      await secrets.put(SECRET, { type: 'auth_json', value: file('invented-third-access', later(36_000)) });
+      const plan = await s.a.refreshAgentSignIn(s.ctx);
+      expect(plan.nextRefreshSeconds).toBeGreaterThan(60);
+      expect((await grantOf(s.runId))?.values['agent:access']).toBe('invented-third-access');
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('tries a refresh that failed at the start again within a minute', async () => {
+      const agent = signInAgent();
+      agent.refreshed.mockRejectedValueOnce(new Error('network'));
+      const s = await start('FB-S7', { agents: agent.registry }, later(60));
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      expect(plan?.agentSignIn).toEqual({ nextRefreshSeconds: 60 });
+    });
+
+    it('fails the start for good when the sign-in must be set again and its access token has expired', async () => {
+      const agent = signInAgent();
+      agent.refreshed.mockImplementationOnce(reauthRefusal);
+      const s = await start('FB-S8', { agents: agent.registry }, later(-60));
+      await expect(s.a.createRunSecretAndJob(s.ctx)).rejects.toMatchObject({
+        type: 'AgentSignInReauth',
+        message: 'the claude-agent sign-in needs to be set again',
+        nonRetryable: true,
+      });
+      expect(await kube.readSecret(`run-${s.runId}`)).toBeNull();
+      expect(await grantOf(s.runId)).toBeNull();
+      expect(await kube.getRunPod(`run-${s.runId}`)).toBeNull();
+    });
+
+    it('starts with the stored access token when the sign-in must be set again but has not expired yet', async () => {
+      const agent = signInAgent();
+      agent.refreshed.mockImplementationOnce(reauthRefusal);
+      const s = await start('FB-S9', { agents: agent.registry }, later(60));
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      expect(plan?.agentSignIn).toEqual({ nextRefreshSeconds: 60 });
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('arms no refresh for an agent that cannot refresh', async () => {
+      const s = await start('FB-S3', { agents: signInAgent({ refreshes: false }).registry });
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      expect(plan?.agentSignIn).toBeUndefined();
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('refuses an unverified sign-in in production, at the start and on resume, leaving nothing', async () => {
+      const agents = signInAgent({ verified: false }).registry;
+      const s = await start('FB-S4', { agents, config: production() });
+      for (const resume of [false, true]) {
+        await expect(s.a.createRunSecretAndJob(s.ctx, { resume })).rejects.toMatchObject({
+          message: "Runs can't use the claude agent's Credentials file sign-in here yet.",
+          nonRetryable: true,
+        });
+      }
+      expect(await kube.readSecret(`run-${s.runId}`)).toBeNull();
+      expect(await grantOf(s.runId)).toBeNull();
+      expect(await kube.getRunPod(`run-${s.runId}`)).toBeNull();
+    });
+
+    it.each([
+      ['the opt-in', false, { RUN_ALLOW_UNVERIFIED_SIGNIN: true }],
+      ['a verified type', true, {}],
+    ])('starts in production with %s', async (_, verified, more) => {
+      const agents = signInAgent({ verified }).registry;
+      const s = await start(`FB-S5-${String(verified)}`, { agents, config: production(more) });
+      await s.a.createRunSecretAndJob(s.ctx);
+      expect(await kube.getRunPod(`run-${s.runId}`)).not.toBeNull();
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    // Without pod access the stored file, refresh token included, would be written into the pod.
+    it('refuses a sign-in file the agent declares no pod access for', async () => {
+      const s = await start('FB-S6', { agents: signInAgent({ access: false }).registry });
+      await expect(s.a.createRunSecretAndJob(s.ctx)).rejects.toMatchObject({ type: 'AgentPodAccessMissing' });
+      expect(await kube.readSecret(`run-${s.runId}`)).toBeNull();
+    });
+  });
+
+  it('writes the grant before the Job, in the broker namespace, with only the swapped values', async () => {
+    const runId = await seedBrokerRun('board', 'FB-1');
+    const ctx = await ctxFor(runId);
+    let atJob: unknown = null;
+    const kubeSeen = wrapKube({
+      ensureJob: async (j) => {
+        atJob = await grantOf(runId);
+        return kube.ensureJob(j);
+      },
+    });
+    const a = acts({ kube: kubeSeen });
+    await a.createRunSecretAndJob(ctx);
+    expect(grantDeps.backend.namespace).toBe(TEST_BROKER_NAMESPACE);
+    expect(atJob).not.toBeNull();
+    const grant = await grantOf(runId);
+    expect(grant).toMatchObject({ orgId: ORG, projectId: splitProject, subject: 'run', subjectId: runId });
+    expect(await grantDeps.backend.list()).toEqual([expect.objectContaining({ name: `org-${ORG}-grant-${runId}` })]);
+    expect(grant?.values).toEqual({
+      'agent:agent': CRED,
+      'code:workspace': expect.stringMatching(/^ghs_brokerGrantToken/),
+      'board:key': BOARD_KEY,
+      'board:token': BOARD_TOKEN,
+    });
+    expect(grant?.routes.map((r) => r.paths)).toContainEqual(['/api/dev/demo/**']);
+    expect(grant?.routes.map((r) => r.paths)).toContainEqual(['/cards/FB-1']);
+    expect(grant?.proxyKeySha256).toMatch(/^[0-9a-f]{64}$/);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('puts placeholders only in the run Secret and the pod env', async () => {
+    const runId = await seedBrokerRun('board', 'FB-2');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    const real = [...Object.values(grant?.values ?? {}), BOARD_KEY, BOARD_TOKEN];
+    for (const v of real) {
+      expect(JSON.stringify(secret)).not.toContain(v);
+      expect(JSON.stringify(env)).not.toContain(v);
+    }
+    expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    expect(secret['workspace-token']).toMatch(/^ghs_agentdesk-placeholder-/);
+    expect(env.GH_TOKEN).toBe(grant?.placeholders['code:workspace']);
+    expect(env.BOARD_TOKEN).toBe(grant?.placeholders['board:token']);
+    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',').sort()).toEqual([
+      'BOARD_TOKEN',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'GH_TOKEN',
+    ]);
+    const proxy = new URL(secret[BROKER_PROXY_URL_KEY] ?? '');
+    expect(decodeURIComponent(proxy.username)).toBe(`org-${ORG}-grant-${runId}`);
+    expect(hashProxyKey(decodeURIComponent(proxy.password))).toBe(grant?.proxyKeySha256);
+    expect(proxy.host).toBe('broker.test:3128');
+    expect(secret[BROKER_CA_KEY]).toBe(grant?.ca.certPem);
+    expect(secret[BROKER_CA_KEY]).not.toContain('PRIVATE KEY');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('gives the pod the plain variables and help text a plugin declares, outside the credential env', async () => {
+    boardPlain = { vars: [{ name: 'BOARD_API', value: 'https://board.test/$$x' }], help: 'call $BOARD_API' };
+    const runId = await seedBrokerRun('board', 'FB-9');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(env.BOARD_API).toBe('https://board.test/$$x');
+    expect(env.AGENTDESK_ACCESS_HELP).toBe('call $BOARD_API');
+    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',')).not.toContain('BOARD_API');
+    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',')).not.toContain('AGENTDESK_ACCESS_HELP');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('gives a Jira run the token placeholder and the address, never the email or the token', async () => {
+    const jira = BUILTIN_PROVIDER_PACKAGES.find((p) => p.manifest.id === 'jira')?.create({
+      config: {},
+      fetch: () => Promise.reject(new Error('no network')),
+      now: () => new Date(),
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    });
+    const email = 'agent@example.test';
+    const apiToken = 'ATATT3invented0jira0token000000000000';
+    const declared = await jira?.board?.podAccess?.(
+      {
+        connectionId: boardConnection,
+        externalId: 'x',
+        config: { apiBase: 'https://acme.atlassian.net' },
+        credential: { email, apiToken },
+      },
+      { run: { repoPath: null, ticketRef: 'WID-7', boardPath: 'WID' } },
+    );
+    expect(declared).toBeTruthy();
+    boardPlain = { ...declared };
+    const runId = await seedBrokerRun('board', 'WID-7');
+    const a = acts();
+    await a.createRunSecretAndJob(await ctxFor(runId));
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(env.JIRA_API_TOKEN).toBe(grant?.placeholders['board:token']);
+    expect(env.JIRA_API_BASE).toBe('https://acme.atlassian.net');
+    expect(env.AGENTDESK_ACCESS_HELP).toContain('JIRA_API_BASE');
+    for (const v of [email, apiToken]) expect(JSON.stringify([secret, env])).not.toContain(v);
+    await a.deleteJob(await ctxFor(runId));
+    await a.deleteRunVolume(await ctxFor(runId));
+  });
+
+  it('fails the run when a project variable takes the name of a plugin variable', async () => {
+    boardPlain = { vars: [{ name: 'BOARD_API', value: 'https://board.test' }] };
+    await asOwner((c) =>
+      c.query(
+        `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
+         values ($1, $2, 'BOARD_API', 'plain', 'https://elsewhere.test', 10, 'tester')`,
+        [ORG, splitProject],
+      ),
+    );
+    try {
+      const runId = await seedBrokerRun('board', 'FB-10');
+      await expect(acts().createRunSecretAndJob(await ctxFor(runId))).rejects.toMatchObject({
+        type: 'ProjectEnvClash',
+      });
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    } finally {
+      await asOwner((c) => c.query('delete from project_env_vars where project_id = $1', [splitProject]));
+    }
+  });
+
+  it('an agent that declares podAccess keeps its credential in the grant: placeholder in the Secret and a secretKeyRef env (A3)', async () => {
+    const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+    if (!claude) throw new Error('claude agent package missing');
+    const agents = createAgentRegistry({
+      enabled: ['claude-agent'],
+      packages: [
+        {
+          manifest: claude.manifest,
+          create: (d) => ({
+            ...claude.create(d),
+            podAccess: ({ credential }) => ({
+              credentials: [{ id: 'agent', value: credential.value }],
+              routes: [
+                {
+                  credentialId: 'agent',
+                  hosts: ['llm.test'],
+                  methods: ['POST'],
+                  paths: ['/v1/**'],
+                  attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+                },
+              ],
+              env: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', credentialId: 'agent' }],
+            }),
+          }),
+        },
+      ],
+      log: { warn: () => undefined },
+    });
+    const runId = await seedBrokerRun('board', 'FB-A3');
+    const ctx = await ctxFor(runId);
+    let jobEnv: { name: string; value?: string; valueFrom?: unknown }[] = [];
+    const seen = wrapKube({
+      ensureJob: async (j) => {
+        jobEnv = j.spec?.template.spec?.containers[0]?.env ?? [];
+        return kube.ensureJob(j);
+      },
+    });
+    const a = acts({ agents, kube: seen });
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(grant?.values['agent:agent']).toBe(CRED);
+    expect(secret.CLAUDE_CODE_OAUTH_TOKEN).toBe(grant?.placeholders['agent:agent']);
+    expect(secret.CLAUDE_CODE_OAUTH_TOKEN).not.toBe(CRED);
+    expect(JSON.stringify(secret)).not.toContain(CRED);
+    const entry = jobEnv.find((e) => e.name === 'CLAUDE_CODE_OAUTH_TOKEN');
+    expect(entry?.value).toBeUndefined();
+    expect(entry?.valueFrom).toMatchObject({ secretKeyRef: { key: 'CLAUDE_CODE_OAUTH_TOKEN' } });
+    expect(JSON.stringify(jobEnv)).not.toContain(CRED);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  const agentsWithAccess = (podAccess: unknown) => {
+    const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+    if (!claude) throw new Error('claude agent package missing');
+    return createAgentRegistry({
+      enabled: ['claude-agent'],
+      packages: [
+        {
+          manifest: claude.manifest,
+          create: (d) => ({ ...claude.create(d), podAccess: podAccess as never }),
+        },
+      ],
+      log: { warn: () => undefined },
+    });
+  };
+
+  it('a malformed agent podAccess answer fails the start for good, before any Secret or grant exists (R1-3)', async () => {
+    const agents = agentsWithAccess(() => ({ credentials: 'nope' }));
+    const runId = await seedBrokerRun('board', 'FB-R13');
+    const ctx = await ctxFor(runId);
+    const a = acts({ agents });
+    const err = await a.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'PodAccessInvalid', nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('an oauth token or key whose agent answers no pod access stops the run: the real value never reaches the pod (R1-1)', async () => {
+    const agents = agentsWithAccess(() => null);
+    const runId = await seedBrokerRun('board', 'FB-R11');
+    const ctx = await ctxFor(runId);
+    const a = acts({ agents });
+    const err = await a.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'AgentPodAccessMissing', nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('an agent whose pod access names another variable than its credential env stops the start: the real value is never left in the Secret (R3-1)', async () => {
+    const agents = agentsWithAccess(({ credential }: { credential: { value: string } }) => ({
+      credentials: [{ id: 'agent', value: credential.value }],
+      routes: [
+        {
+          credentialId: 'agent',
+          hosts: ['llm.test'],
+          methods: ['POST'],
+          paths: ['/v1/**'],
+          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+        },
+      ],
+      env: [{ name: 'OTHER_AGENT_VARIABLE', credentialId: 'agent' }],
+    }));
+    const runId = await seedBrokerRun('board', 'FB-R31');
+    const ctx = await ctxFor(runId);
+    const err = await acts({ agents })
+      .createRunSecretAndJob(ctx)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'PodAccessInvalid', nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('a Codex sign-in file starts with the broker on: a placeholder file in the Secret, the token in the grant (R2-1)', async () => {
+    const FILE = JSON.stringify({
+      tokens: { access_token: 'signin-access-token-0001', refresh_token: 'signin-refresh-0001' },
+    });
+    const agentId = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into agents (org_id, project_id, name, provider, model, credential_type, credential_updated_at)
+         values ($1, $2, $3, 'codex', 'gpt-x', 'auth_json', now()) returning id`,
+        [ORG, splitProject, `signin-${Math.random()}`],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    await secrets.put(`org-${ORG}-agent-${agentId}`, { type: 'auth_json', value: FILE });
+    const runId = await seedBrokerRun('board', 'FB-R21');
+    await asOwner((c) => c.query('update runs set agent_id = $2, model = $3 where id = $1', [runId, agentId, 'gpt-x']));
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(secret.AGENT_CREDENTIAL_FILE).toContain(grant?.placeholders['agent:access']);
+    expect(JSON.stringify(secret)).not.toMatch(/signin-(access|refresh)/);
+    expect(grant?.values['agent:access']).toBe('signin-access-token-0001');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code-side ticket gets no board route', async () => {
+    const runId = await seedBrokerRun('code', '12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    expect(grant?.routes.every((r) => /^(code|agent):/.test(r.credentialKey ?? ''))).toBe(true);
+    expect(Object.keys(grant?.values ?? {}).sort()).toEqual(['agent:agent', 'code:workspace']);
+    expect((await kube.podEnv(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code-side ticket gets no board variable from the legacy board env either (BR-28)', async () => {
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('code', '12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('LEGACY_BOARD_KEY');
+    expect(JSON.stringify(secret)).not.toContain('legacy-board-secret');
+    expect(JSON.stringify(env)).not.toContain('LEGACY_BOARD_KEY');
+    expect(JSON.stringify(env)).not.toContain('legacy-board-secret');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a board card whose plugin declares no podAccess gets neither marker name nor value (BR-40)', async () => {
+    withAccess = false;
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('board', 'FB-11');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const seenBy = JSON.stringify({
+      secret: await kube.readSecret(`run-${runId}`),
+      env: await kube.podEnv(`run-${runId}`),
+    });
+    expect(seenBy).not.toContain('LEGACY_BOARD_KEY');
+    expect(seenBy).not.toContain('legacy-board-secret');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a board plugin that declares podAccess but has none for this run gets no legacy board env (R1-2)', async () => {
+    nullAccess = true;
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('board', 'FB-12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('legacy-board-secret');
+    expect(JSON.stringify(secret)).not.toContain('LEGACY_BOARD_KEY');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code plugin that declares podAccess but has none for this run keeps the real token out of the pod (R1-2)', async () => {
+    nullAccess = true;
+    tokenOf = () => 'ghs_realNeverInThePod0123456789AB';
+    const runId = await seedBrokerRun('board', 'FB-13');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('realNeverInThePod');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a refused grant removal still deletes the Job, then fails (R1-4)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-14');
+    const ctx = await ctxFor(runId);
+    await acts().createRunSecretAndJob(ctx);
+    const failing = Object.create(grantDeps.backend, {
+      delete: {
+        value: async () => {
+          throw new Error('grant removal refused');
+        },
+      },
+    }) as ConstructorParameters<typeof GrantWriter>[0];
+    const deleted: string[] = [];
+    const a = acts({
+      grants: new GrantWriter(failing),
+      kube: wrapKube({
+        deleteJob: async (n) => {
+          deleted.push(n);
+          return kube.deleteJob(n);
+        },
+      }),
+    });
+    await expect(a.deleteJob(ctx)).rejects.toThrow();
+    expect(deleted).toEqual([`run-${runId}`]);
+    await acts().deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a resume writes the grant again with a new proxy key and a new CA', async () => {
+    const runId = await seedBrokerRun('board', 'FB-3');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const first = await grantOf(runId);
+    const firstSecret = await kube.readSecret(`run-${runId}`);
+    await a.deleteJob(ctx);
+    await a.createRunSecretAndJob(ctx, { resume: true });
+    const second = await grantOf(runId);
+    const secondSecret = await kube.readSecret(`run-${runId}`);
+    expect(second?.proxyKeySha256).not.toBe(first?.proxyKeySha256);
+    expect(second?.ca.certPem).not.toBe(first?.ca.certPem);
+    expect(secondSecret?.[BROKER_PROXY_URL_KEY]).not.toBe(firstSecret?.[BROKER_PROXY_URL_KEY]);
+    expect(secondSecret?.[BROKER_CA_KEY]).toBe(second?.ca.certPem);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a retry after a failed start keeps one grant, matching the run Secret', async () => {
+    const runId = await seedBrokerRun('board', 'FB-4');
+    const ctx = await ctxFor(runId);
+    let fail = true;
+    const flaky = wrapKube({
+      ensureJob: async (j) => {
+        if (fail) {
+          fail = false;
+          throw new Error('apply failed');
+        }
+        return kube.ensureJob(j);
+      },
+    });
+    const a = acts({ kube: flaky });
+    await expect(a.createRunSecretAndJob(ctx)).rejects.toThrow();
+    expect(await grantOf(runId)).toBeNull();
+    await a.createRunSecretAndJob(ctx);
+    const mine = (await grantDeps.backend.list()).filter((g) => g.name.endsWith(runId));
+    expect(mine).toHaveLength(1);
+    const grant = await grantOf(runId);
+    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a retry while the Job is still there leaves the grant, the Secret and the pod as they were', async () => {
+    const runId = await seedBrokerRun('board', 'FB-5');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const before = await grantOf(runId);
+    const secretBefore = await kube.readSecret(`run-${runId}`);
+    await a.createRunSecretAndJob(ctx);
+    expect(await grantOf(runId)).toEqual(before);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(secretBefore);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a retry after the grant was removed writes it again even when the reader has the old one cached (A2)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-5C');
+    const ctx = await ctxFor(runId);
+    const caching = new GrantReader(grantDeps.backend, { ttlMs: 60_000, clock: { now: () => new Date() } });
+    const a = acts({ grantReader: caching });
+    await a.createRunSecretAndJob(ctx);
+    const name = grantSecretName(ORG, 'run', runId);
+    expect(await caching.read(name)).not.toBeNull();
+    await grantDeps.grants.remove(ORG, 'run', runId);
+    expect(await grantOf(runId)).toBeNull();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    expect(grant).not.toBeNull();
+    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('removes the grant with the run Secret on deleteJob (finish, cancel, fail and park end there)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-6');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    expect(await grantOf(runId)).not.toBeNull();
+    await a.deleteJob(ctx);
+    expect(await grantOf(runId)).toBeNull();
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('removes the grant on ensureJobGone, for a finished pod and for one still running', async () => {
+    for (const phase of ['Succeeded', 'Running'] as const) {
+      const runId = await seedBrokerRun('board', `FB-7${phase}`);
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const pod = await kube.getRunPod(`run-${runId}`);
+      const shown = phase === 'Succeeded' ? { ...pod, phase, exitCode: 0 } : pod;
+      const a2 = acts({
+        kube: wrapKube({ getRunPod: async () => (shown ? { ...shown, name: `run-${runId}` } : null) } as never),
+      });
+      await a2.ensureJobGone(ctx);
+      expect(await grantOf(runId)).toBeNull();
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    }
+  });
+
+  it('refreshWorkspaceToken puts the new token in the grant and never in the run Secret', async () => {
+    const runId = await seedBrokerRun('board', 'FB-8');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const before = await grantOf(runId);
+    const secretBefore = await kube.readSecret(`run-${runId}`);
+    const plan = await a.refreshWorkspaceToken(ctx);
+    const after = await grantOf(runId);
+    expect(after?.values['code:workspace']).toMatch(/^ghs_brokerGrantToken/);
+    expect(after?.values['code:workspace']).not.toBe(before?.values['code:workspace']);
+    expect(after?.values['board:token']).toBe(BOARD_TOKEN);
+    expect(after?.placeholders).toEqual(before?.placeholders);
+    expect(after?.proxyKeySha256).toBe(before?.proxyKeySha256);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(secretBefore);
+    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(after?.values['code:workspace'] ?? '?');
+    expect(plan?.nextRefreshSeconds).toBeGreaterThan(0);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  // The advisory lock holds the pool's only connection: a second database call inside it would wait for ever.
+  it('refreshWorkspaceToken and deleteJob finish on a broker run when the pool has one connection', async () => {
+    const one = createDb(pgx.appUrl, { max: 1 });
+    try {
+      const runId = await seedBrokerRun('board', 'FB-POOL1');
+      const ctx = await ctxFor(runId);
+      const a = acts({ db: one, host: host(one) });
+      await a.createRunSecretAndJob(ctx);
+      const plan = await a.refreshWorkspaceToken(ctx);
+      expect(plan?.nextRefreshSeconds).toBeGreaterThan(0);
+      await a.deleteJob(ctx);
+      expect(await grantOf(runId)).toBeNull();
+      await a.deleteRunVolume(ctx);
+    } finally {
+      await one.close();
+    }
+  }, 20_000);
+
+  it('refreshWorkspaceToken keeps the placeholder of a run fenced at start (R2-1)', async () => {
+    nullAccess = true;
+    const runId = await seedBrokerRun('board', 'FB-15');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const before = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(before['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    await a.refreshWorkspaceToken(ctx);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(before);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('refreshWorkspaceToken still writes the token for a run started with the switch off (R2-1)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-16');
+    const ctx = await ctxFor(runId);
+    const off = acts({ config: config, grants: undefined, grantReader: undefined });
+    await off.createRunSecretAndJob(ctx);
+    const started = (await kube.readSecret(`run-${runId}`))?.['workspace-token'];
+    expect(started).not.toMatch(/agentdesk-placeholder-/);
+    const a = acts();
+    await a.refreshWorkspaceToken(ctx);
+    const refreshed = (await kube.readSecret(`run-${runId}`))?.['workspace-token'];
+    expect(refreshed).toMatch(/^ghs_brokerGrantToken/);
+    expect(refreshed).not.toBe(started);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('ensureJobGone deletes a running Job even when the grant removal throws (R2-2)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-17');
+    const ctx = await ctxFor(runId);
+    await acts().createRunSecretAndJob(ctx);
+    const failing = Object.create(grantDeps.backend, {
+      delete: {
+        value: async () => {
+          throw new Error('grant removal refused');
+        },
+      },
+    }) as ConstructorParameters<typeof GrantWriter>[0];
+    const deleted: string[] = [];
+    const a = acts({
+      grants: new GrantWriter(failing),
+      kube: wrapKube({
+        deleteJob: async (n) => {
+          deleted.push(n);
+          return kube.deleteJob(n);
+        },
+      }),
+    });
+    await expect(a.ensureJobGone(ctx)).rejects.toThrow();
+    expect(deleted).toEqual([`run-${runId}`]);
+    await acts().deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('redactionList still covers the real values, which now live in the grant', async () => {
+    const runId = await seedBrokerRun('board', 'FB-9');
+    const first = TOKEN.replace('0123', '0001');
+    await asOwner((c) =>
+      c.query('update runs set args = $2 where id = $1', [runId, `one ${first} two ${BOARD_KEY} three ${BOARD_TOKEN}`]),
+    );
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    expect((await grantOf(runId))?.values['code:workspace']).toBe(first);
+    const prompt = (await load(runId)).run?.finalPrompt ?? '';
+    expect(prompt).toContain('one ***');
+    for (const v of [first, BOARD_KEY, BOARD_TOKEN]) expect(prompt).not.toContain(v);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a provider without podAccess fails closed: its token is in no grant, only a placeholder in the run Secret and the pod (BR-40)', async () => {
+    withAccess = false;
+    const runId = await seedBrokerRun('board', 'FB-10');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    // The agent's own key is still in the grant; the plugin's token is in none.
+    expect(Object.keys((await grantOf(runId))?.values ?? {}).filter((k) => /^(code|board):/.test(k))).toEqual([]);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(secret['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    expect(JSON.stringify(secret)).not.toContain('ghs_brokerGrantToken');
+    expect(JSON.stringify(await kube.podEnv(`run-${runId}`))).not.toContain('ghs_brokerGrantToken');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a resume of a provider without podAccess keeps the real token out of the Secret and the pod (BR-40)', async () => {
+    withAccess = false;
+    const runId = await seedBrokerRun('board', 'FB-10R');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    await a.deleteJob(ctx);
+    await a.createRunSecretAndJob(ctx, { resume: true });
+    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain('ghs_brokerGrantToken');
+    expect(JSON.stringify(await kube.podEnv(`run-${runId}`))).not.toContain('ghs_brokerGrantToken');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it("with the broker off, no grant is written and the run Secret and Job are today's", async () => {
+    const runId = await seedBrokerRun('board', 'FB-11');
+    const ctx = await ctxFor(runId);
+    const a = acts({ config });
+    await a.createRunSecretAndJob(ctx);
+    expect(await grantDeps.backend.list()).toEqual([]);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(secret['workspace-token']).toMatch(/^ghs_brokerGrantToken/);
+    expect(Object.keys(secret).sort()).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'REPO_CLONE_URL', 'workspace-token']);
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(env.HTTPS_PROXY).toBeUndefined();
+    expect(env.AGENTDESK_CREDENTIAL_ENV).toBeUndefined();
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+  describe('a personal token connection runs in production', () => {
+    const production = (over: Partial<Config> = {}): Config => ({ ...brokerConfig(), NODE_ENV: 'production', ...over });
+    const withPersonMethod = (): PluginHost => {
+      const base = host();
+      return {
+        ...base,
+        load: async (orgId, connectionId) => {
+          const bound = await base.load(orgId, connectionId);
+          if (!bound?.provider) return bound;
+          const manifest = {
+            ...bound.provider.manifest,
+            connect: [{ ...bound.provider.manifest.connect[0], id: 'pat', personCredential: true }],
+          } as unknown as NonNullable<typeof bound.provider>['manifest'];
+          return { ...bound, provider: { ...bound.provider, manifest } };
+        },
+      };
+    };
+    const setMethod = (method: string | null) =>
+      asOwner((c) =>
+        c.query('update connections set config = $2::jsonb where id = $1', [
+          codeConnection,
+          JSON.stringify(method === null ? {} : { method }),
+        ]),
+      );
+    afterEach(async () => {
+      await setMethod(null);
+    });
+
+    it.each([
+      ['a recorded person-credential method', 'pat', 'FB-P1'],
+      ['no recorded method', null, 'FB-P2'],
+    ])('starts and resumes a run with %s, with no extra setting', async (_label, method, key) => {
+      await setMethod(method);
+      const runId = await seedBrokerRun('board', key);
+      const ctx = await ctxFor(runId);
+      const a = acts({ host: withPersonMethod(), config: production() });
+      // The broker keeps the minted token in the grant; the pod's Secret holds the placeholder.
+      const expectPlaceholderOnly = async () => {
+        const grant = await grantOf(runId);
+        const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+        // `tokenOf` answers a new token on every call, so the minted one is read from the grant.
+        expect(grant?.values['code:workspace']).toMatch(/^ghs_brokerGrantToken/);
+        expect(secret['workspace-token']).not.toBe(grant?.values['code:workspace']);
+        expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+      };
+      await a.createRunSecretAndJob(ctx);
+      await expectPlaceholderOnly();
+      await a.deleteJob(ctx);
+      await a.createRunSecretAndJob(ctx, { resume: true });
+      await expectPlaceholderOnly();
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+  });
+
+  describe('Gateway secrets (BR-15)', () => {
+    const GW_VALUE = 'gateway-secret-value-5555';
+    let gwId = '';
+    beforeEach(async () => {
+      gwId = await asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into project_env_vars (org_id, project_id, name, kind, size_bytes, updated_by, mode, gateway)
+           values ($1, $2, 'E2E_GW_TOKEN', 'secret', 10, 'tester', 'gateway', $3) returning id`,
+          [ORG, splitProject, JSON.stringify({ ...GATEWAY_SPEC, methods: ['GET'] })],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+      await secrets.put(projectEnvSecretName(ORG, gwId), { value: GW_VALUE });
+    });
+    afterEach(async () => {
+      await asOwner((c) => c.query('delete from project_env_vars where project_id = $1', [splitProject]));
+      await secrets.delete(projectEnvSecretName(ORG, gwId));
+    });
+
+    it('compiles into the grant as secret.<id> with its hosts, slot and methods; the real value is in the grant only', async () => {
+      const runId = await seedBrokerRun('board', 'FB-31');
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const grant = await grantOf(runId);
+      expect(grant?.values[`secret.${gwId}:value`]).toBe(GW_VALUE);
+      expect(grant?.routes).toContainEqual(
+        expect.objectContaining({
+          credentialKey: `secret.${gwId}:value`,
+          hosts: ['api.example.com'],
+          methods: ['GET'],
+          paths: ['/', '/**'],
+          attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer ' },
+        }),
+      );
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('gives the pod a placeholder under the variable name and the real value to nothing in the pod', async () => {
+      const runId = await seedBrokerRun('board', 'FB-32');
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const grant = await grantOf(runId);
+      const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+      expect(env.E2E_GW_TOKEN).toBe(grant?.placeholders[`secret.${gwId}:value`]);
+      expect(env.E2E_GW_TOKEN).toMatch(/^agentdesk-placeholder-/);
+      expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',')).toContain('E2E_GW_TOKEN');
+      expect(JSON.stringify(env)).not.toContain(GW_VALUE);
+      expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(GW_VALUE);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('refuses a Gateway secret that takes the name of a plugin variable as a clash, not a retried error', async () => {
+      boardPlain = { vars: [{ name: 'E2E_GW_TOKEN', value: 'https://board.test' }] };
+      const runId = await seedBrokerRun('board', 'FB-34');
+      await expect(acts().createRunSecretAndJob(await ctxFor(runId))).rejects.toMatchObject({
+        type: 'ProjectEnvClash',
+        nonRetryable: true,
+      });
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    });
+
+    it('is recorded as delivered with mode gateway', async () => {
+      const runId = await seedBrokerRun('board', 'FB-33');
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const row = (
+        await asOwner((c) => c.query<{ d: unknown }>('select delivered_secrets as d from runs where id = $1', [runId]))
+      ).rows[0];
+      expect(row?.d).toEqual([{ name: 'E2E_GW_TOKEN', mode: 'gateway' }]);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
   });
 });

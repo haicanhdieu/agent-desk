@@ -11,7 +11,7 @@
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "tsx src/main.ts",
     "broker": "tsx --env-file-if-exists=../../.env src/broker-main.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc --checkers 1 --noEmit",
     "test": "vitest run",
     "lint": "eslint .",
     "test:unit": "vitest run --exclude '**/*.int.test.ts' --passWithNoTests",
@@ -24,6 +24,7 @@
     "@agentdesk/contracts": "workspace:*",
     "@agentdesk/core": "workspace:*",
     "@agentdesk/db": "workspace:*",
+    "@kubernetes/client-node": "^2.0.2",
     "@nestjs/common": "^11.2.9",
     "@nestjs/core": "^11.2.9",
     "@opentelemetry/api": "^1.10.0",
@@ -46,7 +47,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@kubernetes/client-node": "^2.0.2",
     "@temporalio/testing": "1.25.0",
     "@testcontainers/postgresql": "^12.2.1",
     "@types/node": "^26.6.6",

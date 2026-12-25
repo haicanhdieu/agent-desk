@@ -58,7 +58,7 @@ test.describe('BR-12: error pages keep the shell', () => {
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: 'Runs' })).toBeVisible();
     // The repository block: the repo's link and its owner and name.
-    await expect(menu.getByRole('link', { name: 'Open repository' })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'harbor-labs / invoicer-api' })).toBeVisible();
     await expect(menu.getByText('invoicer-api').first()).toBeVisible();
     await expect(current(menu)).toHaveCount(0);
   });
@@ -307,7 +307,7 @@ const RETRIED = 15_000;
 const orgProjectsUrl = `/o/${ORG}/projects`;
 const menuError = (menu: Locator): Locator => menu.getByText('Could not load the menu.');
 const GATED =
-  /^(Members|Invitations|Audit log|General|Manage in Platform|Configure|Access|Routing rules|Skills|Runners)/;
+  /^(Members|Invitations|Audit log|General|Manage in Platform|Configure|Administration|Routing rules|Skills|Runners)/;
 
 test.describe('BR-8: a page that failed to load, after Retry', () => {
   test('TC-8.5: after Retry the loaded Runs page has exactly one h1 at the standard position and size', async ({
@@ -421,7 +421,7 @@ test.describe('BR-15: the data that decides the menu fails to load', () => {
     await expect(menu.getByText('Settings', { exact: true })).toHaveCount(0);
   });
 
-  test('TC-15.2: a failed project read leaves Runs and the menu error with no project name, repository block, Configure or Access', async ({
+  test('TC-15.2: a failed project read leaves Runs and the menu error with no project name, repository block, Configure or Administration', async ({
     page,
   }) => {
     await holdReads(page, { projectDetail: 'fail' });
@@ -433,8 +433,8 @@ test.describe('BR-15: the data that decides the menu fails to load', () => {
     await expect(menuError(menu)).toBeVisible({ timeout: RETRIED });
     await expect(menu.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(menu).not.toContainText('invoicer-api');
-    await expect(menu.getByRole('link', { name: 'Open repository' })).toHaveCount(0);
-    await expect(menu.getByText(/^(Configure|Access)$/)).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'harbor-labs / invoicer-api' })).toHaveCount(0);
+    await expect(menu.getByText(/^(Configure|Administration)$/)).toHaveCount(0);
     await expect(menu.getByRole('link', { name: GATED })).toHaveCount(0);
   });
 

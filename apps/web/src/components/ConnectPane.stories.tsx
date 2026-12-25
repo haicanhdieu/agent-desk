@@ -1,12 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
-import {
-  acmeBoard,
-  githubTokenOnly,
-  providerFixtures,
-  runsRefusedMethods,
-  trelloManaged,
-} from '../mocks/dto/providers';
+import { acmeBoard, providerFixtures, trelloManaged } from '../mocks/dto/providers';
 import { ConnectPane } from './ConnectPane';
 
 const [github, gitlab, jira] = providerFixtures;
@@ -218,32 +212,4 @@ export const JiraUnreachable: Story = {
 /** Jira is connected by hand: reconnecting shows no "removes the webhook" note, even with a webhook saved. */
 export const JiraReconnectNoNote: Story = {
   args: { provider: jira, initialFields: typed, webhookConfigured: true },
-};
-
-// Credential broker: production refuses runs on a personal credential unless the operator allows it.
-/** The personal access token method is disabled with the reason; the App stays pickable and picked. */
-export const MethodRefused: Story = { args: { provider: github, refusedMethods: runsRefusedMethods } };
-/** The only method is refused: the method step shows anyway, with the reason, and Continue is disabled. */
-export const OnlyMethodRefused: Story = { args: { provider: githubTokenOnly, refusedMethods: runsRefusedMethods } };
-/** Reconnect a saved personal-token connection: the method step with the saved method disabled, the other picked. */
-export const ReconnectRefusedMethod: Story = {
-  args: {
-    mode: 'reconnect',
-    onBack: undefined,
-    provider: gitlab,
-    connectionId: 'conn-gitlab-1',
-    initialMethod: 'pat',
-    refusedMethods: runsRefusedMethods,
-  },
-};
-/** Reconnect when the plugin has no other method: the reason shows and Continue is disabled. */
-export const ReconnectOnlyMethodRefused: Story = {
-  args: {
-    mode: 'reconnect',
-    onBack: undefined,
-    provider: githubTokenOnly,
-    connectionId: 'conn-github-1',
-    initialMethod: 'pat',
-    refusedMethods: runsRefusedMethods,
-  },
 };

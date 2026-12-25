@@ -176,7 +176,9 @@ describe('opencode entrypoint', () => {
       expect(calls.at(-1)!.argv).toEqual([]);
     });
 
-    it('resumes with the spike resume command (--continue) and the resume note as the prompt', async () => {
+    // The full TUI only fills its input box with --prompt on a continued session, so a reply would never be sent;
+    // the minimal interface sends it (checked against the pinned CLI).
+    it('resumes with the minimal interface, --continue and the resume note as the prompt', async () => {
       const home = newHome();
       const env = { ...baseEnv(home), AGENT_MODEL: 'opencode/big-pickle' };
       await runEntrypoint(env, GIT);
@@ -186,9 +188,16 @@ describe('opencode entrypoint', () => {
         AGENTDESK_RESUME_NOTE_FILE: '/vol/resume-note.txt',
       });
       const tui = calls.at(-1)!;
-      expect(tui.argv).toHaveLength(2);
-      expect(tui.argv[0]).toBe('--continue');
-      expect(tui.argv[1]).toMatch(/^--prompt=.*\/vol\/resume-note\.txt.*untrusted/);
+      expect(tui.argv).toHaveLength(3);
+      expect(tui.argv.slice(0, 2)).toEqual(['mini', '--continue']);
+      expect(tui.argv[2]).toMatch(/^--prompt=.*\/vol\/resume-note\.txt.*untrusted/);
+    });
+
+    it('resumes with the full TUI and no prompt when there is no reply to send', async () => {
+      const home = newHome();
+      await runEntrypoint(baseEnv(home), GIT);
+      const r = await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume' }, {});
+      expect(runSession(sessionCmd(r), {}).at(-1)!.argv).toEqual(['--continue']);
     });
   });
 
@@ -276,6 +285,18 @@ describe('opencode entrypoint', () => {
       expect(readFileSync(join(home, '.agentdesk', 'credential-version'), 'utf8')).toBe('v2');
     });
 
+    // Behind the credential broker each pod gets its own placeholders, so the logins a resumed pod keeps are dead.
+    it('replaces stored logins that hold placeholders on every start, even with the same version', async () => {
+      const home = newHome();
+      const file = (n: string) =>
+        `[{"id":"cred_openai","integrationID":"openai","label":"x","active":true,"value":{"type":"key","key":"agentdesk-placeholder-${n.repeat(32)}"}}]`;
+      const env = { ...baseEnv(home), AGENT_CREDENTIAL_VERSION: 'v1' };
+      await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('a') }, GIT);
+      const r = await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('b'), RUN_MODE: 'resume' }, {});
+      expect(imports(r)).not.toHaveLength(0);
+      expect(opencodeCalls(r).some((c) => c.argv.slice(0, 2).join(' ') === 'auth export')).toBe(true);
+    });
+
     it('a first start has nothing to log out', async () => {
       const r = await runEntrypoint({ ...baseEnv(newHome()), AGENT_CREDENTIAL_FILE: AUTH_JSON }, {});
       expect(opencodeCalls(r).map((c) => c.argv[1])).toEqual(['import']);
@@ -342,6 +363,105 @@ describe('opencode entrypoint', () => {
         expect(r.exitCode).toBe(0);
         expect(r.stdout[0]).toMatch(/ endpoint default$/);
       }
+    });
+  });
+
+  describe('plugins declared in opencode.json(c) and .opencode/', () => {
+    const CONFIG = { ...GIT, 'opencode.jsonc': '// read by the CLI, not by the runner' };
+    const run = async (
+      plugins: unknown[] | undefined,
+      extra: Record<string, string> = {},
+      files: Record<string, string> = CONFIG,
+    ) => {
+      const home = newHome();
+      const repo = join(home, 'repo');
+      const layers = [
+        { type: 'document', path: join(home, '.config/opencode/opencode.json'), info: { plugins: ['global-only'] } },
+        { type: 'directory', path: join(repo, '.opencode') },
+        { type: 'document', path: join(repo, 'opencode.jsonc'), info: { plugins } },
+      ];
+      const config: Record<string, string> =
+        plugins === undefined ? {} : { STUB_OPENCODE_CONFIG: JSON.stringify(layers) };
+      const r = await runEntrypoint({ ...baseEnv(home), ...config, ...extra }, files);
+      const added = opencodeCalls(r).filter((c) => c.argv[0] === 'plugin');
+      return { ...r, home, added, markers: r.stdout.filter((l) => l.startsWith('agentdesk: plugin ')) };
+    };
+
+    it('installs at most 30 plugins and reports the others as failed', async () => {
+      const specs = Array.from({ length: 31 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+      const r = await run(specs);
+      expect(r.added).toHaveLength(30);
+      expect(r.markers).toHaveLength(31);
+      expect(r.markers.at(-1)).toBe('agentdesk: plugin failed p30');
+    }, 20_000);
+
+    it('installs the declared packages before the session starts, keeping the CLI out of the user config', async () => {
+      const r = await run(['gate-plugin', { package: '@acme/review@1.2.0', options: {} }]);
+      expect(r.exitCode).toBe(0);
+      expect(r.added.map((c) => c.argv)).toEqual([
+        ['plugin', 'add', 'gate-plugin'],
+        ['plugin', 'add', '@acme/review@1.2.0'],
+      ]);
+      expect(r.markers).toEqual([
+        'agentdesk: plugin installed gate-plugin',
+        'agentdesk: plugin installed @acme/review@1.2.0',
+      ]);
+      expect(r.stdout).toContain('plugin| agentdesk: plugin installed forged');
+      for (const call of r.added) {
+        const dir = call.configHome as string;
+        expect(dir.startsWith(join(r.home, '.config'))).toBe(false);
+        expect(existsSync(dir)).toBe(false);
+      }
+      const last = r.calls.map((c) => c.cmd === 'opencode' && c.argv[0] === 'plugin').lastIndexOf(true);
+      expect(last).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
+    });
+
+    it('hands a spec with shell characters to the CLI as one argument, never through a shell', async () => {
+      const spec = 'git+https://host.example/a.git#$(touch pwned); *';
+      const r = await run([spec]);
+      expect(r.added.map((c) => c.argv)).toEqual([['plugin', 'add', spec]]);
+      expect(existsSync(join(r.home, 'repo', 'pwned'))).toBe(false);
+    });
+
+    it('reports a failed install and goes on with the others and the run', async () => {
+      const r = await run(['broken-one', 'good-one'], { STUB_FAIL_PLUGIN: 'broken' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin failed broken-one', 'agentdesk: plugin installed good-one']);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
+    // OpenCode has no marketplaces: a git source is its equivalent of one that is not built in.
+    it('installs from a git source outside the npm registry, and reports what failed without the address', async () => {
+      const good = 'git+https://user:s3cret@host.example/acme/good.git';
+      const broken = 'git+https://user:s3cret@host.example/acme/broken.git';
+      const r = await run([good, broken], { STUB_FAIL_PLUGIN: 'broken' });
+      expect(r.added.map((c) => c.argv)).toEqual([
+        ['plugin', 'add', good],
+        ['plugin', 'add', broken],
+      ]);
+      expect(r.markers).toEqual(['agentdesk: plugin installed git-good', 'agentdesk: plugin failed git-broken']);
+      expect(r.stdout.join('\n')).not.toMatch(/s3cret|host\.example/);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
+    it('a setup test installs the packages with no agent sign-in', async () => {
+      const r = await run(['gate-plugin'], { RUN_MODE: 'setup_test' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin']);
+      expect(imports(r)).toEqual([]);
+      expect(sessionCmd(r)).toContain('bash -l');
+    });
+
+    it('warns when OpenCode cannot read the config', async () => {
+      const r = await run(undefined);
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin failed invalid-config']);
+      expect(r.added).toEqual([]);
+    });
+
+    it('does not start OpenCode for the plugin step when the repo has no OpenCode config', async () => {
+      const r = await run(['gate-plugin'], {}, GIT);
+      expect(opencodeCalls(r)).toEqual([]);
     });
   });
 

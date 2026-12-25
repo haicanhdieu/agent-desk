@@ -8,7 +8,7 @@ import type {
 } from '@agentdesk/contracts';
 import type { EndReason, ResumeNoteInput, RunKind, UnexpectedEnd } from '@agentdesk/core';
 import type { GateSeed } from '../workflows/resource-gate-algo';
-import type { TokenRefreshPlan } from '../workflows/token-refresh';
+import type { RunStartPlan, TokenRefreshPlan } from '../workflows/token-refresh';
 import type { SetRunStatusInput, SetRunStatusResult } from './run-status.activity';
 
 /**
@@ -170,19 +170,25 @@ export interface RunActivities {
   /** The only writer of `runs.status`. */
   setRunStatus(input: SetRunStatusInput): Promise<SetRunStatusResult>;
   /**
-   * Mints the workspace token (the code part's mintWorkspaceToken) and creates Secret and Job `run-{runId}` with it;
-   * already exists → success. The token never leaves the activity; the result says when to refresh it.
+   * Mints the workspace token (the code part's mintWorkspaceToken) and creates Secret and Job `run-{runId}`; with the
+   * broker on the real values go into the run's grant and the Secret holds placeholders. Already exists → success. The
+   * token never leaves the activity; the result says when to refresh it.
    */
   createRunSecretAndJob(
     ctx: RunContext,
     opts?: { resume?: boolean; deadlineSeconds?: number; note?: ResumeNoteInput },
-  ): Promise<TokenRefreshPlan | undefined>;
+  ): Promise<RunStartPlan | undefined>;
   /**
    * Mints a new workspace token and writes it into the existing run Secret; the pod reads it from a mounted file, so
    * the pod keeps running (ADR 0107). A finished run is a no-op; a missing Secret fails non-retryably. The token never
    * leaves the activity.
    */
   refreshWorkspaceToken(ctx: RunContext): Promise<TokenRefreshPlan | undefined>;
+  /**
+   * Keeps the agent's sign-in alive while the run uses it: refreshes the stored file near expiry and puts its access
+   * token into the run's grant (ADR 0107). Fails for good with `AgentSignInReauth` when the sign-in must be set again.
+   */
+  refreshAgentSignIn(ctx: RunContext): Promise<TokenRefreshPlan>;
   /** Idempotent via `runs.outbox.{kind}`. */
   postComment(ctx: RunContext, kind: CommentKind, details?: FinishDetails): Promise<void>;
   /**

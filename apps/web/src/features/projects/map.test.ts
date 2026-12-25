@@ -120,6 +120,7 @@ describe('toProject', () => {
     boardConnectionId: 'c1',
     boardProvider: 'github',
     boardPath: 'harbor-labs/invoicer-api',
+    boardName: null,
     codeHealth: 'working',
     boardHealth: 'working',
     boardAccountName: null,
@@ -172,6 +173,7 @@ describe('toProjectMenuItems', () => {
     boardConnectionId: 'c1',
     boardProvider: 'github',
     boardPath: 'harbor-labs/invoicer-api',
+    boardName: null,
     codeHealth: 'working',
     boardHealth: 'working',
     boardAccountName: null,
@@ -289,14 +291,50 @@ describe('project health from its two connections', () => {
     expect(notices.needsReconnect).toEqual([]);
   });
 
-  it('reads the board line from the board connection', () => {
+  it('reads the board line from the board connection: the account is the owner of a bare board path', () => {
     expect(boardLineOf(sides(), providerFixtures)).toEqual({
       provider: 'Jira',
-      account: 'ops-bot',
+      owner: 'ops-bot',
       name: 'OPS',
       health: 'working',
     });
     expect(boardLineOf(sides({ boardHealth: 'needs_reconnect' }), providerFixtures)?.health).toBe('needs_reconnect');
+  });
+
+  it('links the board when it is the code host own issues, and only then', () => {
+    const own = sides({ boardProvider: 'github', boardPath: 'harbor-labs/invoicer-api' });
+    expect(boardLineOf(own, providerFixtures)?.url).toBe('https://github.com/harbor-labs/invoicer-api/issues');
+    expect(boardLineOf(sides(), providerFixtures)?.url).toBeUndefined();
+  });
+
+  it('names the owner once when the board path already holds it', () => {
+    const line = boardLineOf(
+      sides({ boardProvider: 'github', boardPath: 'harbor-labs/invoicer-web', boardAccountName: 'harbor-labs' }),
+      providerFixtures,
+    );
+    expect(line).toEqual({ provider: 'GitHub', owner: 'harbor-labs', name: 'invoicer-web', health: 'working' });
+  });
+
+  it('has no owner when a bare board path has no account', () => {
+    expect(boardLineOf(sides({ boardAccountName: null }), providerFixtures)).toEqual({
+      provider: 'Jira',
+      name: 'OPS',
+      health: 'working',
+    });
+  });
+
+  it('reads "same repository" when the board is the repository, on the same connection', () => {
+    const same = {
+      boardProvider: 'github',
+      boardPath: 'harbor-labs/invoicer-api',
+      codeConnectionId: 'c1',
+      boardConnectionId: 'c1',
+    } as const;
+    expect(boardLineOf(sides(same), providerFixtures)?.sameRepository).toBe(true);
+    expect(boardLineOf(sides({ ...same, boardConnectionId: 'c2' }), providerFixtures)?.sameRepository).toBeUndefined();
+    expect(
+      boardLineOf(sides({ ...same, boardPath: 'harbor-labs/other' }), providerFixtures)?.sameRepository,
+    ).toBeUndefined();
   });
 
   it('has no board line when the board connection is missing', () => {

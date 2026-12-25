@@ -56,11 +56,6 @@ export interface ConnectPaneProps {
   initialFields?: Record<string, string>;
   /** The method the pane opens on (and, for a method with fields, the step with its fields): Reconnect passes the saved one. */
   initialMethod?: string;
-  /**
-   * Ids of the chosen plugin's methods that runs can't use on this deployment (`ConnectMethodDto.runsRefused`): shown
-   * disabled with the reason. A refused method never opens on its fields, even when it is the only or the saved one.
-   */
-  refusedMethods?: string[];
 }
 
 interface PickedFile extends SetupFile {
@@ -69,9 +64,6 @@ interface PickedFile extends SetupFile {
 
 const noop = () => undefined;
 export const SECRET_HELP = 'Stored encrypted. It is never shown again.';
-export const RUNS_REFUSED_METHOD =
-  "Runs can't use this here: it stores a personal credential. Pick another way, or ask your operator to allow it.";
-
 /** The fields a method asks for: a form method's fields, or a redirect method's setup fields. */
 const fieldsOf = (method: ConnectMethodDto | undefined): ConnectFieldDto[] =>
   method === undefined ? [] : method.kind === 'form' ? method.fields : (method.setup ?? []);
@@ -141,19 +133,13 @@ function ConnectPaneBody({
   error,
   initialFields,
   initialMethod,
-  refusedMethods = [],
 }: Omit<ConnectPaneProps, 'providers' | 'provider' | 'onPick'> & { provider: ProviderDto }) {
   const methods = provider.connect;
-  const isRefused = (id: string | undefined) => id !== undefined && refusedMethods.includes(id);
-  // A refused saved method is not preselected: the first method runs can use is, when there is one.
-  const firstAllowed = methods.find((m) => !isRefused(m.id))?.id;
-  const [methodId, setMethodId] = useState(
-    (isRefused(initialMethod) ? firstAllowed : initialMethod) ?? firstAllowed ?? methods[0]?.id ?? '',
-  );
+  const [methodId, setMethodId] = useState(initialMethod ?? methods[0]?.id ?? '');
   const startOnFields =
     initialMethod !== undefined
-      ? !isRefused(initialMethod) && fieldsOf(methods.find((m) => m.id === initialMethod)).length > 0
-      : methods.length === 1 && !isRefused(methods[0]?.id) && fieldsOf(methods[0]).length > 0;
+      ? fieldsOf(methods.find((m) => m.id === initialMethod)).length > 0
+      : methods.length === 1 && fieldsOf(methods[0]).length > 0;
   const [step, setStep] = useState<'choose' | 'fields'>(startOnFields ? 'fields' : 'choose');
   const method = methods.find((m) => m.id === methodId);
   const [values, setValues] = useState<Record<string, string>>(() => {
@@ -213,9 +199,8 @@ function ConnectPaneBody({
     }
   };
 
-  const methodRefused = isRefused(method?.id);
   const submit = () => {
-    if (saving || method === undefined || methodRefused) return;
+    if (saving || method === undefined) return;
     if (step === 'choose') {
       if (hasFields) setStep('fields');
       else if (method.kind === 'redirect') onStart({ provider: provider.id, method: method.id, setup: {} });
@@ -300,7 +285,7 @@ function ConnectPaneBody({
               Cancel
             </Button>
           )}
-          <Button variant="primary" disabled={saving || methodRefused} aria-busy={saving || undefined} onClick={submit}>
+          <Button variant="primary" disabled={saving} aria-busy={saving || undefined} onClick={submit}>
             {saving ? busy : primary}
           </Button>
         </div>
@@ -343,10 +328,9 @@ function ConnectPaneBody({
                     type="radio"
                     name="connect-method"
                     checked={m.id === methodId}
-                    disabled={isRefused(m.id)}
                     onChange={() => setMethodId(m.id)}
                     title={m.label}
-                    description={isRefused(m.id) ? RUNS_REFUSED_METHOD : m.description}
+                    description={m.description}
                   />
                 ))}
               </div>
@@ -359,6 +343,7 @@ function ConnectPaneBody({
                 key={`${f.key}-${fileEpoch}`}
                 field={f}
                 file={files[f.key]}
+                link={fieldLink(f, fields, values)}
                 error={localErrors[f.key] ?? serverError(f)}
                 readOnly={saving}
                 onPick={(file) => void pickFile(f.key, file)}
@@ -376,6 +361,7 @@ function ConnectPaneBody({
             ),
           )
         )}
+        {step === 'fields' && method?.note !== undefined && <p className={styles.note}>{method.note}</p>}
       </form>
     </SidePane>
   );
@@ -420,7 +406,7 @@ export function ConnectField({
 }) {
   const secret = field.type === 'secret';
   const help = [field.help, secret ? SECRET_HELP : undefined].filter((t) => t !== undefined).join(' ');
-  const hasHelp = help !== '' || link !== undefined;
+  const hasHelp = help !== '' || link !== undefined || (field.moreLinks?.length ?? 0) > 0;
   return (
     <Field
       label={field.label}
@@ -428,15 +414,7 @@ export function ConnectField({
         help: (
           <>
             {help}
-            {link?.kind === 'link' && (
-              <>
-                {help !== '' && ' '}
-                <a className={styles.link} href={link.href} target="_blank" rel="noopener noreferrer">
-                  {link.label}
-                </a>
-              </>
-            )}
-            {link?.kind === 'hint' && `${help !== '' ? ' ' : ''}${link.text}`}
+            <FieldLinks lead={help !== ''} link={link} more={field.moreLinks} />
           </>
         ),
       })}
@@ -461,16 +439,50 @@ export function ConnectField({
   );
 }
 
+/** The links under a field's help: the primary one (or its hint), then the more links, each in a new tab. */
+function FieldLinks({
+  lead,
+  link,
+  more,
+}: {
+  lead: boolean;
+  link: FieldLink | undefined;
+  more: ConnectFieldDto['moreLinks'];
+}) {
+  return (
+    <>
+      {link?.kind === 'link' && <FieldAnchor lead={lead} label={link.label} href={link.href} />}
+      {link?.kind === 'hint' && `${lead ? ' ' : ''}${link.text}`}
+      {more?.map((l) => (
+        <FieldAnchor key={`${l.label} ${l.url}`} lead label={l.label} href={l.url} />
+      ))}
+    </>
+  );
+}
+
+function FieldAnchor({ lead, label, href }: { lead: boolean; label: string; href: string }) {
+  return (
+    <>
+      {lead && ' '}
+      <a className={styles.link} href={href} target="_blank" rel="noopener noreferrer">
+        {label}
+      </a>
+    </>
+  );
+}
+
 /** A `secret-file` field: one file pick, read in the browser; only the file name is ever shown. */
 function ConnectFileField({
   field,
   file,
+  link,
   error,
   readOnly,
   onPick,
 }: {
   field: ConnectFieldDto;
   file: PickedFile | undefined;
+  link: FieldLink | undefined;
   error: string | undefined;
   readOnly: boolean;
   onPick: (file: File | undefined) => void;
@@ -479,7 +491,12 @@ function ConnectFileField({
   return (
     <Field
       label={field.label}
-      help={field.help !== undefined ? `${field.help} ${SECRET_HELP}` : SECRET_HELP}
+      help={
+        <>
+          {field.help !== undefined ? `${field.help} ${SECRET_HELP}` : SECRET_HELP}
+          <FieldLinks lead link={link} more={field.moreLinks} />
+        </>
+      }
       {...(error !== undefined && { error })}
     >
       {({ id, describedBy, invalid }) => (

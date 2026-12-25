@@ -1,6 +1,6 @@
 import { inArray } from 'drizzle-orm';
 import { FINAL_RUN_STATUSES, isSettled, RunStatus } from '@agentdesk/contracts';
-import { runWorkflowId, setupTestWorkflowId, type Clock, type KubeGateway } from '@agentdesk/core';
+import { runWorkflowId, setupTestWorkflowId, type Clock, type GrantWriter, type KubeGateway } from '@agentdesk/core';
 import { runs, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { and, eq } from 'drizzle-orm';
 import { setRunStatusTx } from './run-status.activity';
@@ -33,6 +33,8 @@ export interface ReconcileDeps {
   log?: ReconcileLogger;
   /** Platform limits that bound a setup test's lifetime (config `RUN_SETUP_TIMEOUT_SECONDS`). */
   setupTest: { setupTimeoutSeconds: number };
+  /** Credential broker grants; when set, a grant with no live run or setup test is removed. */
+  grants?: GrantWriter;
   /** Defaults to the system clock. */
   clock?: Clock;
 }
@@ -54,6 +56,8 @@ export interface ReconcileResult {
   /** Setup-test Jobs and Secrets deleted (their test is missing, ended or overdue); never run objects. */
   deletedSetupTestJobs: number;
   deletedSetupTestSecrets: number;
+  /** Broker grants removed (their run or setup test is missing, ended or its workflow is closed). */
+  deletedGrants: number;
   /** Run volume claims deleted (run missing, settled, session long expired, or workflow closed). */
   deletedVolumes: number;
   /** Paused runs whose workflow was closed, written as `expired`. */
@@ -76,6 +80,8 @@ const CREATING = new Set(['queued', 'starting']);
  *     SESSION_EXPIRY_GRACE_SECONDS ago, or whose workflow is closed. A `paused` run with a closed workflow is first
  *     written as `expired`; a `succeeded` run with a kept session and a closed workflow loses its session expiry.
  *     A run with a kept session has a volume and no Job or Secret; that is not a leak.
+ * (6) Removes broker grants whose run or setup test is missing or ended, or whose workflow is closed (a run grant
+ *     also when the run is final); a setup-test grant uses the setup-test age rule.
  * Runs are looked up per org from the objects' labels, each under `withOrg`. Every step is idempotent; a failure on
  * one object is logged (error name only) and skipped.
  */
@@ -87,6 +93,7 @@ export async function reconcile(deps: ReconcileDeps): Promise<ReconcileResult> {
     releasedSlots: 0,
     deletedSetupTestJobs: 0,
     deletedSetupTestSecrets: 0,
+    deletedGrants: 0,
     deletedVolumes: 0,
     expiredRuns: 0,
   };
@@ -160,6 +167,8 @@ export async function reconcile(deps: ReconcileDeps): Promise<ReconcileResult> {
   await reconcileVolumes(deps, out, warn, isOpen);
 
   await reconcileSetupTests(deps, out, warn);
+
+  await reconcileGrants(deps, out, warn, isOpen);
 
   for (const projectId of await temporal.listOpenGateProjectIds()) {
     try {
@@ -320,6 +329,82 @@ async function reconcileSetupTests(
       out.deletedSetupTestSecrets += 1;
     } catch (err) {
       warn('reconcile: setup test secret cleanup failed', { secret: secret.secretName }, err);
+    }
+  }
+}
+
+/**
+ * Broker grants, judged per org under `withOrg` from the grant's own org and subject labels, so an id that belongs to
+ * another org never keeps a grant alive. A grant with a malformed label belongs to no subject (deleted).
+ */
+async function reconcileGrants(
+  deps: ReconcileDeps,
+  out: ReconcileResult,
+  warn: (msg: string, meta: Record<string, unknown>, err: unknown) => void,
+  isOpen: (runId: string) => Promise<boolean>,
+): Promise<void> {
+  const { db, grants } = deps;
+  if (!grants) return;
+  let listed: Awaited<ReturnType<GrantWriter['list']>>;
+  try {
+    listed = await grants.list();
+  } catch (err) {
+    warn('reconcile: grant list failed', {}, err);
+    return;
+  }
+  const runIds = new Map<string, Set<string>>();
+  const testIds = new Map<string, Set<string>>();
+  for (const g of listed) {
+    if (!UUID.test(g.orgId) || !UUID.test(g.subjectId)) continue;
+    const by = g.subject === 'run' ? runIds : testIds;
+    by.set(g.orgId, (by.get(g.orgId) ?? new Set()).add(g.subjectId));
+  }
+  const runStatus = new Map<string, string>();
+  for (const [orgId, ids] of runIds) {
+    const rows = await withOrg(db, orgId, (tx) =>
+      tx
+        .select({ id: runs.id, orgId: runs.orgId, status: runs.status })
+        .from(runs)
+        .where(inArray(runs.id, [...ids])),
+    );
+    for (const r of rows) runStatus.set(`${r.orgId}/${r.id}`, r.status);
+  }
+  const tests = new Map<string, { createdAt: Date; endedAt: Date | null }>();
+  for (const [orgId, ids] of testIds) {
+    const rows = await withOrg(db, orgId, (tx) =>
+      tx
+        .select({
+          id: setupTests.id,
+          orgId: setupTests.orgId,
+          createdAt: setupTests.createdAt,
+          endedAt: setupTests.endedAt,
+        })
+        .from(setupTests)
+        .where(inArray(setupTests.id, [...ids])),
+    );
+    for (const r of rows) tests.set(`${r.orgId}/${r.id}`, r);
+  }
+  const maxAgeMs = (deps.setupTest.setupTimeoutSeconds + SETUP_TEST_GRACE_SECONDS) * 1000;
+  const nowMs = (deps.clock ?? { now: () => new Date() }).now().getTime();
+  const orphan = async (g: (typeof listed)[number]): Promise<boolean> => {
+    const key = `${g.orgId}/${g.subjectId}`;
+    if (!UUID.test(g.orgId) || !UUID.test(g.subjectId)) return true;
+    if (g.subject === 'run') {
+      const s = runStatus.get(key);
+      return s === undefined || isFinal(s) || !(await isOpen(g.subjectId));
+    }
+    const row = tests.get(key);
+    if (row === undefined || row.endedAt !== null) return true;
+    if (nowMs <= row.createdAt.getTime() + maxAgeMs) return false;
+    return !(await deps.temporal.isWorkflowOpen(setupTestWorkflowId(g.subjectId)));
+  };
+  for (const g of listed) {
+    try {
+      if (!(await orphan(g))) continue;
+      await grants.remove(g.orgId, g.subject, g.subjectId);
+      out.deletedGrants += 1;
+    } catch (err) {
+      warn('reconcile: grant cleanup failed', { grant: g.name }, err);
     }
   }
 }

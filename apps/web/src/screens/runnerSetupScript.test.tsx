@@ -86,6 +86,20 @@ describe('RunnerSetupScript', () => {
     expect(screen.getByRole('textbox', { name: 'Setup script' })).toHaveValue(SETUP_SCRIPT_STARTER);
     expect(screen.getByRole('button', { name: 'Save version 1' })).toBeEnabled();
   });
+  it('says a setup test gets only the secrets the script names', () => {
+    render(<RunnerSetupScript {...props} script={null} versions={[]} />);
+    expect(screen.getByText(/A setup test gets only the secrets this script names/)).toBeInTheDocument();
+  });
+
+  it('offers a starter that runs the repository setup script and names no project', () => {
+    const lines = SETUP_SCRIPT_STARTER.split('\n');
+    expect(lines[0]).toBe('#!/usr/bin/env bash');
+    expect(lines).toContain('SETUP_REL="${RUNNER_SETUP_SCRIPT:-scripts/runner-setup.sh}"');
+    expect(lines).toContain('  bash "$SETUP_REL"');
+    expect(SETUP_SCRIPT_STARTER).not.toContain('.config');
+    expect(SETUP_SCRIPT_STARTER.endsWith('\nfi\n')).toBe(true);
+  });
+
   it('splits the column between the editor and the log while a test shows', () => {
     const test = {
       status: 'failed' as const,
@@ -220,6 +234,41 @@ describe('RunnerSetupScript', () => {
     expect(screen.queryByText('Shell')).not.toBeInTheDocument();
   });
 
+  it('a test with no plugin result yet does not say the repo enables none while the preview loads or failed', () => {
+    const test = {
+      status: 'running' as const,
+      phases: setupPhases.failed,
+      plugins: [],
+      lines: setupTestTerminal,
+      scriptLabel: 'Draft',
+      checkout: 'main a91c3e2',
+      started: '14:31',
+    };
+    const { rerender } = render(<RunnerSetupScript {...props} test={test} plugins={{ plugins: [], loading: true }} />);
+    expect(screen.getByText('Loading plugins')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+    rerender(<RunnerSetupScript {...props} test={test} plugins={{ plugins: [], error: 'Could not load.' }} />);
+    expect(screen.getByText('Could not load.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+  });
+
+  it('a test whose plugin step has not ended shows its note instead of saying the repo enables none', () => {
+    const test = {
+      status: 'running' as const,
+      phases: setupPhases.running,
+      plugins: [],
+      pluginsNote: 'Plugins install after setup.',
+      lines: setupTestTerminal,
+      scriptLabel: 'Draft',
+      checkout: 'main a91c3e2',
+      started: '14:31',
+    };
+    const preview = { plugins: [], settingsPath: '.claude/settings.json' };
+    render(<RunnerSetupScript {...props} test={test} plugins={preview} />);
+    expect(screen.getByText('Plugins install after setup.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+  });
+
   it('has loading and error states', () => {
     const { container, rerender } = render(<RunnerSetupScript {...props} loading />);
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -322,6 +371,33 @@ describe('RunnerSetupScript version history paging', () => {
 });
 
 describe('RunnerSetupScript on one runner', () => {
+  it('a panel fed by the last test says so, not that it is the same for every runner', () => {
+    render(<RunnerSetupScript {...props} pluginsFromTest />);
+    expect(screen.getByText('From the last test')).toBeInTheDocument();
+    expect(screen.queryByText('Same for every runner')).toBeNull();
+  });
+
+  it('a running test with no plugin results yet assumes no settings file', () => {
+    render(
+      <RunnerSetupScript
+        {...props}
+        plugins={{ plugins: [], emptyNote: 'x' }}
+        pluginsFromTest
+        test={{
+          status: 'running',
+          phases: setupPhases.running,
+          plugins: [],
+          lines: [],
+          scriptLabel: 'Draft, not saved',
+          checkout: 'a91c3e2',
+          started: '14:22',
+        }}
+      />,
+    );
+    expect(screen.getByText('No plugin results yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/settings\.json/)).toBeNull();
+  });
+
   it('BR-27: the Plugins panel says it is the same for every runner', () => {
     render(<RunnerSetupScript {...props} />);
     expect(screen.getByText('Same for every runner')).toBeInTheDocument();
@@ -397,7 +473,11 @@ describe('RunnerSetupScript on one runner', () => {
 const READ_ONLY = 'You can see these but not change them.';
 const environment = (vars: boolean, secrets: boolean, testRunning?: boolean): DeskSetupEnvironmentProps => ({
   variables: { entries: [{ name: 'DB_HOST', value: 'db.internal' }], total: 1, canWrite: vars },
-  secrets: { entries: [{ name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale' }], total: 1, canWrite: secrets },
+  secrets: {
+    entries: [{ name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'exposed' }],
+    total: 1,
+    canWrite: secrets,
+  },
   testRunning,
 });
 const runningTest = {
@@ -481,14 +561,14 @@ describe('RunnerSetupScript tabs and Environment', () => {
     ).toBeInTheDocument();
   });
 
-  it('rewords the Limits banner of a test', () => {
+  it('keeps This test and Plugins in the test sidebar, with no Limits section', () => {
     render(<RunnerSetupScript {...props} test={runningTest} />);
-    expect(screen.getByText('Private package feeds need a secret')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Add it on the Environment tab. Setup has no private network yet, so only feeds reachable from the internet work.',
-      ),
-    ).toBeInTheDocument();
+    const panel = within(screen.getByRole('complementary', { name: 'Test result' }));
+    expect(panel.getByText('This test', { exact: true })).toBeInTheDocument();
+    expect(panel.getByText('Plugins', { exact: true })).toBeInTheDocument();
+    expect(panel.queryByText('Limits', { exact: true })).not.toBeInTheDocument();
+    expect(panel.queryByText('Private package feeds need a secret')).not.toBeInTheDocument();
+    expect(panel.queryByText(/Setup has no private network yet/)).not.toBeInTheDocument();
   });
 
   it('shows both groups with intro, help texts and the visibility note', () => {
@@ -508,7 +588,7 @@ describe('RunnerSetupScript tabs and Environment', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Setup scripts and the agent can read these values. Run output shows them as ***, but keep each secret to what this project needs.',
+        "What setup scripts and the agent can read depends on each secret's mode. Run output shows values as ***, but keep each secret to what this project needs.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add variable' })).toBeInTheDocument();

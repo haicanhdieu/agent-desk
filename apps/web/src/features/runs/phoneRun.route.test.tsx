@@ -322,10 +322,20 @@ describe('run page, the terminal size in the bar (TC-65.7)', () => {
       pauseReason: state === 'paused' ? 'pod_lost' : null,
       reopenedAt: null,
     });
+    // The server has the run in this status by the time it streams it (the status change refetches the run).
+    const settle = (state: 'paused' | 'running') =>
+      Object.assign(dbRun(IDLE), {
+        status: state,
+        pausedAt: state === 'paused' ? new Date().toISOString() : null,
+        sessionExpiresAt: state === 'paused' ? new Date(Date.now() + 6 * 24 * 3_600_000).toISOString() : null,
+        pauseReason: state === 'paused' ? 'pod_lost' : null,
+      });
+    settle('paused');
     act(() => stream.emit('status', status('paused', 900), 900));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'OpenCode terminal' })).not.toBeInTheDocument());
     // The new terminal is not laid out yet (0 by 0), so it reports no size.
     FakeXterm.hostSize = { width: 0, height: 0 };
+    settle('running');
     act(() => stream.emit('status', status('running', 901), 901));
     await screen.findByRole('group', { name: 'OpenCode terminal' });
     expect(main).not.toHaveTextContent(/\d+×\d+/);

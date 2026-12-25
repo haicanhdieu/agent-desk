@@ -1,4 +1,3 @@
-import { createServer, type AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { checkEndpoint, isBlockedAddress } from '../agents/endpoint-guard.mjs';
 import { runEntrypoint } from './harness.js';
@@ -110,37 +109,22 @@ describe('entrypoint: agent address check at pod start', () => {
     expect(r.stdout).toContain('agentdesk: session started');
   });
 
+  it('refuses a private address in the prepare phase, before the clone, plugins and setup script', async () => {
+    const r = await runEntrypoint(
+      { ANTHROPIC_BASE_URL: 'https://10.0.0.1/v1', RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo ran' },
+      GIT,
+    );
+    expect(r.exitCode).toBe(80);
+    expect(r.stdout).toContain('agentdesk: agent address refused (not a public address)');
+    expect(r.calls.some((c) => c.cmd === 'git')).toBe(false);
+    expect(r.stdout.join('\n')).not.toContain('setup|');
+    expect(r.stdout.some((l) => l.startsWith('agentdesk: agent claude'))).toBe(false);
+  });
+
   it('refuses a private address on a resumed run too', async () => {
     const r = await runEntrypoint({ ANTHROPIC_BASE_URL: 'https://169.254.169.254/v1', RUN_MODE: 'resume' }, GIT);
     expect(r.exitCode).toBe(80);
     expect(r.calls.some((c) => c.cmd === 'tmux')).toBe(false);
-  });
-
-  it('with the credential proxy, checks the address the proxy forwards to, not the loopback one', async () => {
-    const proxy = createServer((socket) => socket.end());
-    const port = await new Promise<number>((resolve) =>
-      proxy.listen(0, '127.0.0.1', () => resolve((proxy.address() as AddressInfo).port)),
-    );
-    try {
-      const base = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, AGENTDESK_CREDENTIAL_PROXY_PORT: String(port) };
-      const ok = await runEntrypoint(
-        {
-          ...base,
-          AGENTDESK_AGENT_ENDPOINT: 'https://llm.example.com/v1',
-          AGENTDESK_GUARD_RESOLVE: resolveTo('llm.example.com', ['93.184.216.34']),
-        },
-        GIT,
-      );
-      expect(ok.exitCode).toBe(0);
-      expect(ok.stdout.join('\n')).toContain('endpoint https://llm.example.com');
-      const plain = await runEntrypoint(base, GIT);
-      expect(plain.exitCode).toBe(0);
-      expect(plain.stdout.join('\n')).toContain('endpoint default');
-      const refused = await runEntrypoint({ ...base, AGENTDESK_AGENT_ENDPOINT: 'https://10.0.0.1/v1' }, GIT);
-      expect(refused.exitCode).toBe(80);
-    } finally {
-      await new Promise((r) => proxy.close(r));
-    }
   });
 
   it('does not check a setup test pod, where no agent runs', async () => {

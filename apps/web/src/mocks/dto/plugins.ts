@@ -24,8 +24,9 @@ const claude = AgentPluginDto.parse({
         label: 'Subscription token',
         valueLabel: 'Subscription token',
         help: 'Paste the token from your Claude subscription. It is saved write-only and never shown again.',
+        runsRefused: false,
       },
-      { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP },
+      { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP, runsRefused: false },
     ],
     baseUrl: {
       help: 'Optional. Leave empty for Anthropic’s default. Runs get it as ANTHROPIC_BASE_URL. Public https addresses only. Changing it needs the credential again.',
@@ -44,6 +45,7 @@ const claude = AgentPluginDto.parse({
   },
   skillFolder: '.claude/skills',
   reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
+  agentPlugins: { settingsPath: '.claude/settings.json' },
 });
 
 const codex = AgentPluginDto.parse({
@@ -58,8 +60,9 @@ const codex = AgentPluginDto.parse({
         label: 'Sign-in file (auth.json)',
         valueLabel: 'auth.json contents',
         help: 'Paste the contents of the auth.json file Codex CLI writes when you sign in. It is saved write-only and never shown again.',
+        runsRefused: false,
       },
-      { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP },
+      { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP, runsRefused: false },
     ],
     baseUrl: null,
     modelHelp: 'Rules that don’t name a model use this one.',
@@ -89,9 +92,10 @@ const opencode = AgentPluginDto.parse({
         type: 'auth_json',
         label: 'Credentials file',
         valueLabel: 'Credentials file',
-        help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. It contains secrets: it is stored write-only and never shown again.',
+        help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. Runs take a ChatGPT sign-in (openai) and API keys for OpenAI, Anthropic and OpenRouter. It contains secrets: it is stored write-only and never shown again.',
+        runsRefused: false,
       },
-      { type: 'api_key', label: 'API endpoint and key', valueLabel: 'API key', help: API_KEY_HELP },
+      { type: 'api_key', label: 'API endpoint and key', valueLabel: 'API key', help: API_KEY_HELP, runsRefused: false },
     ],
     baseUrl: {
       help: 'Must be an OpenAI-compatible chat-completions endpoint on public https. localhost and endpoints that only offer /v1/responses are not supported.',

@@ -236,6 +236,8 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return [plain(' connected a provider to the project')];
     case 'connection.connect_refused':
       return [plain(' tried to connect a provider and it was refused')];
+    case 'PUT orgSecretPolicy.put':
+      return [plain(' updated the Exposed secrets policy')];
     default: {
       const request = /^(?:POST|PUT|PATCH|DELETE) (\S+)$/.exec(dto.action);
       const key = request?.[1];

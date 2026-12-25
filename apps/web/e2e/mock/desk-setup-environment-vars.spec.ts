@@ -312,6 +312,7 @@ async function addSecret(page: Page, name: string, value: string) {
   const secretForm = secretRegion(page).getByRole('group', { name: 'Add secret' });
   await secretForm.getByRole('textbox', { name: 'Name' }).fill(name);
   await secretForm.getByLabel('Value', { exact: true }).fill(value);
+  await secretForm.getByRole('radio', { name: /^Exposed/ }).check();
   await secretForm.getByRole('button', { name: 'Add secret' }).click();
 }
 

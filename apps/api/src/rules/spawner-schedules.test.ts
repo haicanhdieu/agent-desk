@@ -47,6 +47,17 @@ describe('spawner schedules (BR-25)', () => {
     expect(fake.callsOfKind('scheduleUpdate').map((c) => c.scheduleId)).toEqual(['spawn-sp-1']);
   });
 
+  it('sync of an edited cron replaces the whole spec, dropping what describe compiled from the old cron', async () => {
+    fake.scheduleCreateError = new ScheduleAlreadyRunning('exists', 'spawn-sp-1');
+    await schedules.sync(scheduleOn);
+    const update = fake.callsOfKind('scheduleUpdate')[0]?.args[0] as (prev: object) => { spec: unknown };
+    // Temporal's describe() returns a cron as `calendars`, never as `cronExpressions`.
+    const described = { calendars: [{ hour: [{ start: 5 }] }], intervals: [], skip: [], timezone: 'UTC' };
+    const next = update({ spec: described, state: { paused: false } });
+    expect(next.spec).toEqual({ cronExpressions: ['0 9 * * 1'], timezone: 'Europe/Berlin' });
+    expect(next).toMatchObject({ state: { paused: false } });
+  });
+
   it('sync recreates the schedule when update meets not-found', async () => {
     fake.scheduleCreateError = new ScheduleAlreadyRunning('exists', 'spawn-sp-1');
     fake.scheduleUpdateError = new ScheduleNotFoundError('gone', 'spawn-sp-1');

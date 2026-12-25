@@ -127,7 +127,7 @@ describe('fake board part: tickets and boards', () => {
         ref: '#12',
         kind: 'pr',
         title: 'P',
-        url: 'http://fake.invalid/dev/demo/pull/12',
+        url: 'https://localhost:3443/fake/dev/demo/pulls/12',
         labels: [{ name: 'x', color: 'fff' }],
         linkedRefs: [],
       });
@@ -175,5 +175,15 @@ describe('fake board part: tickets and boards', () => {
       { path: 'dev/demo-2', name: 'dev/demo-2', openTickets: 0 },
       { path: 'dev/demo-3', name: 'dev/demo-3', openTickets: 0 },
     ]);
+  });
+});
+
+describe('fake board part: a pull request ticket link', () => {
+  it('getTicket gives a PR an https link on the fake hosts port', async () => {
+    await store.addTicket({ ...base, number: 12, kind: 'pr', title: 'P' });
+    const https = createBoardPart(store, { hostsPort: 3555 });
+    expect((await https.getTicket(ctx, { boardPath, ref: '12' })).url).toBe(
+      'https://localhost:3555/fake/dev/demo/pulls/12',
+    );
   });
 });

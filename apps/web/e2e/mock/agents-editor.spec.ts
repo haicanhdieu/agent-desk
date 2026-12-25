@@ -419,7 +419,8 @@ test.describe('BR-69: OpenCode endpoint and key together', () => {
     const pane = await startAdd(page, 'OpenCode');
     await field(pane, 'Name').fill('OpenCode - File');
     await pane.getByRole('radio', { name: 'Credentials file', exact: true }).click();
-    const file = '{\n  "anthropic": {\n    "type": "api",\n    "key": "e2e-not-a-real-key"\n  }\n}';
+    const file =
+      '[\n  {\n    "id": "e2e",\n    "integrationID": "anthropic",\n    "active": true,\n    "value": { "type": "key", "key": "e2e-not-a-real-key" }\n  }\n]';
     await field(pane, 'Credentials file').fill(file);
     await save(pane).click();
     await expect(toast(page, 'Agent saved')).toBeVisible();
@@ -428,9 +429,9 @@ test.describe('BR-69: OpenCode endpoint and key together', () => {
     expect(body).toMatchObject({ type: 'auth_json' });
     expect(body).not.toHaveProperty('baseUrl');
     const value: unknown = body !== null && typeof body === 'object' && 'value' in body ? body.value : undefined;
-    expect(typeof value === 'string' && JSON.parse(value)).toEqual({
-      anthropic: { type: 'api', key: 'e2e-not-a-real-key' },
-    });
+    expect(typeof value === 'string' && JSON.parse(value)).toEqual([
+      { id: 'e2e', integrationID: 'anthropic', active: true, value: { type: 'key', key: 'e2e-not-a-real-key' } },
+    ]);
     const row = rowOf(page, 'OpenCode - File');
     await expect(row).toContainText('OpenCode . Credentials file');
     await expect(row).toContainText('Not checkable');
@@ -442,5 +443,70 @@ test.describe('BR-69: OpenCode endpoint and key together', () => {
     await pane.getByRole('radio', { name: 'Credentials file', exact: true }).click();
     await expect(pane.getByLabel('API endpoint', { exact: true })).toHaveCount(0);
     await expect(pane.getByLabel('API address')).toHaveCount(0);
+  });
+});
+
+/* BR-33: a deployment that runs can't use a sign-in file on (`credentialTypes[].runsRefused`). */
+test.describe('refused sign-in types', () => {
+  const REFUSED = "Runs can't use this sign-in type here yet. Pick another, or ask your operator to allow it.";
+  const MARKER = "Runs can't use this";
+  const radio = (pane: Locator, name: string) => pane.getByRole('radio', { name });
+
+  async function openScenario(page: Page, scenario: Parameters<typeof seedAgents>[1]): Promise<void> {
+    await seedAgents(page, scenario);
+    await open(page);
+  }
+
+  for (const [tc, provider, type] of [
+    ['TC-33.1', 'OpenAI Codex', 'Sign-in file (auth.json)'],
+    ['TC-33.7', 'OpenCode', 'Credentials file'],
+  ] as const) {
+    test(`${tc} adding ${provider}: the sign-in file is disabled with its reason and another type is picked`, async ({
+      page,
+    }) => {
+      await openScenario(page, 'signInRefused');
+      const pane = await startAdd(page, provider);
+      await expect(radio(pane, type)).toHaveAttribute('aria-disabled', 'true');
+      await expect(radio(pane, type)).not.toBeChecked();
+      await expect(pane.getByText(REFUSED)).toBeVisible();
+    });
+  }
+
+  test('TC-33.2 an agent plugin whose only type is refused says why and cannot be saved', async ({ page }) => {
+    await openScenario(page, 'signInRefusedOnly');
+    const pane = await startAdd(page, 'OpenAI Codex');
+    await expect(pane.getByText(REFUSED)).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Save agent' })).toBeDisabled();
+  });
+
+  test('TC-33.3 and TC-33.4 a saved sign-in file is marked, and Replace offers only allowed types', async ({
+    page,
+  }) => {
+    await openScenario(page, 'signInRefused');
+    await expect(rowOf(page, 'Codex').getByText(MARKER).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Codex', exact: true }).click();
+    const pane = editPane(page);
+    await expect(pane.getByText(MARKER).first()).toBeVisible();
+    await pane.getByRole('button', { name: 'Replace', exact: true }).click();
+    await expect(radio(pane, 'Sign-in file (auth.json)')).toHaveAttribute('aria-disabled', 'true');
+    await expect(radio(pane, 'API key')).toBeChecked();
+  });
+
+  test('TC-33.5 with the operator opt-in there is no marker and the sign-in file can be picked', async ({ page }) => {
+    await openScenario(page, 'signInAllowed');
+    await expect(rowOf(page, 'Codex')).toBeVisible();
+    await expect(page.getByText(MARKER)).toHaveCount(0);
+    const pane = await startAdd(page, 'OpenAI Codex');
+    await expect(radio(pane, 'Sign-in file (auth.json)')).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('TC-33.6 a disabled plugin reads Unavailable, not the sign-in marker', async ({ page }) => {
+    await openScenario(page, 'signInRefusedCodexOff');
+    // A row whose plugin is off is View only, so `rowOf` (rows with Edit) does not find it.
+    const row = list(page)
+      .getByRole('listitem')
+      .filter({ has: page.getByText('Codex', { exact: true }) });
+    await expect(row.getByText('Unavailable')).toBeVisible();
+    await expect(row.getByText(MARKER)).toHaveCount(0);
   });
 });

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as signals from '../src/workflows/signals';
-import { count, newRun, skipUntil, start, startHarness, stopHarness } from './helpers/run-workflow-harness';
+import { count, newRun, skipUntil, start, startHarness, stopHarness, cancelRun } from './helpers/run-workflow-harness';
 
 // Its own file: the retry wait needs the test server to skip time, which a cancelled pod left by another test in the
 // same environment can block.
@@ -28,7 +28,7 @@ describe('RunWorkflow automatic resume retry wait', () => {
     expect(s.autoResumes.map((r) => (r.event === 'resume' ? r.try : -1))).toEqual([1, 2]);
     expect(count(s, 'postComment:paused')).toBe(0);
     await h.signal(signals.terminalAttached);
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     expect((await h.result()).status).toBe('cancelled');
   });
 });

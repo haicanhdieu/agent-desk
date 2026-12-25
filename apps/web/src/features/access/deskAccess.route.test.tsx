@@ -184,7 +184,7 @@ describe('Delete project in the project list row menu (project:delete is an org-
   });
 });
 
-describe('the Access group of the Desk side menu (BR-1)', () => {
+describe('the Administration group of the Desk side menu (BR-1)', () => {
   const openAs = (role: ProjectSpaceRole) =>
     renderRoute(`/o/alice/p/${P1}/desk/connections`, { scenario: () => applyProjectSpace(mockDb, { role }) });
 
@@ -216,7 +216,7 @@ describe('the project pages in the app shell', () => {
   const links = () =>
     within(menu())
       .getAllByRole('link')
-      .map((a) => a.textContent?.replace(/\d+ needs you$/, '').trim());
+      .map((a) => a.getAttribute('aria-label') ?? a.textContent?.replace(/\d+ needs you$/, '').trim());
   const openAs = (path: string, role: ProjectSpaceRole) =>
     renderRoute(`/o/alice/p/${P1}/${path}`, { scenario: () => applyProjectSpace(mockDb, { role }) });
 
@@ -228,16 +228,17 @@ describe('the project pages in the app shell', () => {
     expect(links()).toEqual([
       'All projects',
       'Runs',
-      'Spawners',
-      'Skills',
-      'Runners',
       'Connections',
       'Repository and board',
+      'Runners',
+      'Skills',
+      'Spawners',
       'Limits',
       'Members',
       'Audit log',
       'Delete project',
-      'Open repository',
+      'harbor-labs / invoicer-api',
+      'Same repository',
     ]);
   });
 
@@ -245,10 +246,47 @@ describe('the project pages in the app shell', () => {
     track();
     await openAs('runs', role);
     await screen.findByRole('navigation', { name: 'Project menu' });
-    expect(links()).toEqual(['All projects', 'Runs', 'Open repository']);
+    expect(links()).toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'Same repository']);
     expect(within(menu()).getByRole('region', { name: 'Repository' })).toBeInTheDocument();
     await waitFor(() => expect(seen.length).toBeGreaterThan(0));
     expect(deskCalls()).toEqual([]);
+  });
+
+  it('a member sees no setup marker and no Connections link in the footer when the board needs reconnecting', async () => {
+    await renderRoute(`/o/alice/p/${P1}/runs`, {
+      scenario: () => {
+        applyProjectSpace(mockDb, { role: 'member' });
+        const row = mockDb.state.projects.find((p) => p.id === P1);
+        if (row === undefined) throw new Error('project fixture missing');
+        Object.assign(row, { boardHealth: 'needs_reconnect' });
+      },
+    });
+    const board = await within(await screen.findByRole('navigation', { name: 'Project menu' })).findByRole('region', {
+      name: 'Board',
+    });
+    expect(within(board).getByText('Needs reconnect')).toBeInTheDocument();
+    expect(within(menu()).queryByRole('link', { name: 'Needs reconnect' })).toBeNull();
+    expect(links()).toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'Same repository']);
+    for (const link of within(menu()).getAllByRole('link')) expect(link).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('an owner sees the Connections marker and a footer link to Connections when the board needs reconnecting', async () => {
+    await renderRoute(`/o/alice/p/${P1}/runs`, {
+      scenario: () => {
+        applyProjectSpace(mockDb, { role: 'owner' });
+        const row = mockDb.state.projects.find((p) => p.id === P1);
+        if (row === undefined) throw new Error('project fixture missing');
+        Object.assign(row, { boardHealth: 'needs_reconnect' });
+      },
+    });
+    await screen.findByRole('navigation', { name: 'Project menu' });
+    expect(await within(menu()).findByRole('link', { name: 'Connections' })).toHaveAccessibleDescription(
+      'A connection needs reconnecting',
+    );
+    expect(within(menu()).getByRole('link', { name: 'Needs reconnect' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${P1}/desk/connections`,
+    );
   });
 
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
@@ -261,7 +299,9 @@ describe('the project pages in the app shell', () => {
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(links()).toEqual(['All projects', 'Runs', 'Open repository']));
+    await waitFor(() =>
+      expect(links()).toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-web', 'Same repository']),
+    );
     expect(deskCalls()).toEqual([]);
   });
 
@@ -271,7 +311,7 @@ describe('the project pages in the app shell', () => {
       await openAs(`desk/${tab}`, 'member');
       expect(await screen.findByRole('heading', FORBIDDEN)).toBeInTheDocument();
       expect(screen.getAllByRole('navigation', { name: 'Project menu' })).toHaveLength(1);
-      expect(links()).toEqual(['All projects', 'Runs', 'Open repository']);
+      expect(links()).toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'Same repository']);
     },
   );
 
@@ -309,9 +349,10 @@ describe('the setup warning in the app shell', () => {
           failedTest();
         },
       });
-      const text = await screen.findByText('The last setup test of runner Default failed');
-      expect(screen.getAllByText('The last setup test of runner Default failed')).toHaveLength(1);
-      expect(screen.getByRole('main')).toContainElement(text);
+      // Once, inside main; the menu's Runners marker carries the same words only as its link description.
+      const main = screen.getByRole('main');
+      await within(main).findByText('The last setup test of runner Default failed');
+      expect(within(main).getAllByText('The last setup test of runner Default failed')).toHaveLength(1);
       expect(screen.getByRole('link', { name: 'Open runner' })).toHaveAttribute(
         'href',
         expect.stringMatching(new RegExp(`^/o/alice/p/${P1}/desk/runners\\?runner=[^&]+&tab=script$`)),

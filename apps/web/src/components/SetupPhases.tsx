@@ -16,7 +16,7 @@ const icon: Record<SetupPhaseState, { status: RunStatus; title: string }> = {
   pending: { status: 'queued', title: 'Not started' },
 };
 
-/** One-line checklist of a setup test or run: clone, plugins, setup, shell. */
+/** One-line checklist of a setup test or run: clone, setup and plugins (in the order they ran), shell. */
 export function SetupPhases({ phases }: { phases: SetupPhase[] }) {
   return (
     <ul className={styles.phases} aria-label="Setup phases">

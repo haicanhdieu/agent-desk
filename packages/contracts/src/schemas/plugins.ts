@@ -32,7 +32,14 @@ export const AgentPluginDto = z.object({
   capabilities: z.object({
     label: z.string().min(1),
     credentialTypes: z.array(
-      z.object({ type: CredentialType, label: z.string(), valueLabel: z.string(), help: z.string() }),
+      z.object({
+        type: CredentialType,
+        label: z.string(),
+        valueLabel: z.string(),
+        help: z.string(),
+        /** Runs can't use this sign-in type on this deployment. */
+        runsRefused: z.boolean(),
+      }),
     ),
     baseUrl: z.object({ help: z.string(), requiredFor: z.array(CredentialType) }).nullable(),
     modelHelp: z.string(),
@@ -47,7 +54,7 @@ export const AgentPluginDto = z.object({
   /** Env name prefixes the agent's CLI owns; mirrors the manifest. */
   reservedEnvPrefixes: z.array(z.string().min(1)),
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
-  agentPlugins: z.object({ settingsPath: z.string().min(1), defaultStores: z.array(z.string().min(1)) }).optional(),
+  agentPlugins: z.object({ settingsPath: z.string().min(1) }).optional(),
 });
 export type AgentPluginDto = z.infer<typeof AgentPluginDto>;
 

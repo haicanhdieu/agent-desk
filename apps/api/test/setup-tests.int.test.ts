@@ -351,6 +351,28 @@ describe('setup test latest', () => {
     expect(done.endedAt).not.toBeNull();
   });
 
+  it('loads a test stored before the plugin allowlist was removed, with its skipped plugins and events', async () => {
+    const dto = await created();
+    // Written straight to the row and the event log, as a worker did while a store could be refused.
+    const plugins = { installed: ['a@acme'], skipped: ['evil@unapproved'], failed: ['b@acme'] };
+    const skipped = {
+      kind: 'plugin_skipped',
+      text: 'agentdesk: plugin skipped evil@unapproved (store not approved)',
+      pluginId: 'evil@unapproved',
+    };
+    await addEvent(dto.id, 1, skipped);
+    await withOrg(t.db, aliceOrg, (tx) =>
+      tx
+        .update(setupTests)
+        .set({ status: 'passed', plugins, finishedAt: new Date(), endedAt: new Date(), scriptBody: null })
+        .where(eq(setupTests.id, dto.id)),
+    );
+    expect(SetupTestDto.parse(expectContract('setupTests.latest', await latest())).plugins).toEqual(plugins);
+    const s = await open(`/api/setup-tests/${dto.id}/events`, alice);
+    await s.closed;
+    expect(ofType(s.messages, 'event').map((m) => RunEventDto.parse(JSON.parse(m.data)).payload)).toEqual([skipped]);
+  });
+
   it('is refused to a member (issue 216), 404 for another org', async () => {
     await created();
     expect((await latest(carol)).statusCode).toBe(403);

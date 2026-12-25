@@ -1,0 +1,125 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  FAKE_GATEWAY_SECRET_VALUE,
+  FAKE_WORKSPACE_TOKEN,
+  FakeStore,
+  fakeGatewayHostHandler,
+  fakeHostHandler,
+  fakeHostReadBacks,
+} from '../src/dev';
+
+let server: Server;
+let base: string;
+let store: FakeStore;
+const now = () => new Date('2026-11-12T10:00:00Z');
+
+async function listen(handler: Parameters<typeof createServer>[1]): Promise<void> {
+  server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const auth = { authorization: `Bearer ${FAKE_WORKSPACE_TOKEN}` };
+const post = (path: string, body: unknown, headers: Record<string, string> = auth) =>
+  fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+beforeEach(async () => {
+  store = new FakeStore(await mkdtemp(join(tmpdir(), 'fake-hosts-')), now);
+  await listen(fakeHostHandler(store));
+});
+afterEach(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+describe('the fake scm host', () => {
+  it('refuses a request without the workspace token', async () => {
+    expect((await fetch(`${base}/scm/echo`)).status).toBe(401);
+    expect((await fetch(`${base}/scm/echo`, { headers: { authorization: 'Bearer other' } })).status).toBe(401);
+  });
+
+  it('echoes a placeholder credential with 200 and still refuses every other value', async () => {
+    const placeholder = `agentdesk-placeholder-${'a'.repeat(32)}`;
+    const res = await fetch(`${base}/scm/echo`, { headers: { authorization: `Bearer ${placeholder}` } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ credential: placeholder });
+    expect((await fetch(`${base}/scm/echo`, { headers: { authorization: 'Bearer other' } })).status).toBe(401);
+    expect((await fetch(`${base}/scm/dev/demo`, { headers: { authorization: `Bearer ${placeholder}` } })).status).toBe(
+      401,
+    );
+  });
+
+  it('echoes the credential, reads repo info and records pushed branches and change requests', async () => {
+    expect(await (await fetch(`${base}/scm/echo`, { headers: auth })).json()).toEqual({
+      credential: FAKE_WORKSPACE_TOKEN,
+    });
+    expect(await (await fetch(`${base}/scm/dev/demo`, { headers: auth })).json()).toEqual({
+      repoPath: 'dev/demo',
+      defaultBranch: 'main',
+      private: false,
+    });
+    expect((await post('/scm/dev/demo/push', { branch: 'agent/x' })).status).toBe(201);
+    expect(await fakeHostReadBacks(store).pushedBranches('dev/demo')).toEqual(['agent/x']);
+    expect(await fakeHostReadBacks(store).pushedBranches('dev/other')).toEqual([]);
+    const cr = await post('/scm/dev/demo/pulls', { sourceBranch: 'agent/x', targetBranch: 'main', title: 'T' });
+    expect(cr.status).toBe(201);
+    expect(await cr.json()).toEqual({ id: expect.any(String) });
+  });
+
+  it('answers 400 for a bad body, 404 for a bad path or action', async () => {
+    expect((await post('/scm/dev/demo/push', { branch: '' })).status).toBe(400);
+    const raw = await fetch(`${base}/scm/dev/demo/push`, { method: 'POST', headers: auth, body: 'not json' });
+    expect(raw.status).toBe(400);
+    expect((await fetch(`${base}/scm/dev/..`, { headers: auth })).status).toBe(404);
+    expect((await fetch(`${base}/scm/dev/demo/nothing`, { headers: auth })).status).toBe(404);
+    expect((await fetch(`${base}/elsewhere`, { headers: auth })).status).toBe(404);
+  });
+
+  it('answers 413 for a body over the cap', async () => {
+    const big = await post('/scm/dev/demo/push', { branch: 'a'.repeat(70_000) });
+    expect(big.status).toBe(413);
+  });
+});
+
+describe('the fake board host', () => {
+  const seed = () => store.addTicket({ repoPath: 'dev/demo', number: 3, kind: 'issue', title: 'Card', labels: [] });
+
+  it('refuses a missing or placeholder credential and echoes a real one', async () => {
+    expect((await fetch(`${base}/board/echo`)).status).toBe(401);
+    expect((await fetch(`${base}/board/echo?key=agentdesk-placeholder-abc`)).status).toBe(401);
+    expect((await fetch(`${base}/board/echo?key=k&token=agentdesk-placeholder-abc`)).status).toBe(401);
+    expect(await (await fetch(`${base}/board/echo?key=k&token=t`)).json()).toEqual({ key: 'k', token: 't' });
+  });
+
+  it('reads a card, reads and posts comments', async () => {
+    await seed();
+    const card = await fetch(`${base}/board/dev/demo/3?key=k`);
+    expect(card.status).toBe(200);
+    expect(await card.json()).toMatchObject({ title: 'Card', kind: 'issue', labels: [] });
+    expect((await fetch(`${base}/board/dev/demo/9?key=k`)).status).toBe(404);
+    expect((await fetch(`${base}/board/dev/demo/nan?key=k`)).status).toBe(404);
+    const posted = await post('/board/dev/demo/3/comments?key=k', { text: 'hello' }, {});
+    expect(posted.status).toBe(201);
+    const list = await (await fetch(`${base}/board/dev/demo/3/comments?key=k`)).json();
+    expect(list).toEqual([expect.objectContaining({ body: 'hello' })]);
+    expect(await fakeHostReadBacks(store).postedComments({ repoPath: 'dev/demo', ticketRef: '#3' })).toHaveLength(1);
+    expect((await fetch(`${base}/board/dev/demo/3/other?key=k`)).status).toBe(404);
+  });
+});
+
+describe('the fake gateway host', () => {
+  it('answers 200 only with the gateway secret value', async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await listen(fakeGatewayHostHandler());
+    expect((await fetch(base)).status).toBe(401);
+    const ok = await fetch(base, { headers: { authorization: `Bearer ${FAKE_GATEWAY_SECRET_VALUE}` } });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true });
+  });
+});

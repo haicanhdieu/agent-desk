@@ -278,6 +278,16 @@ test.describe('BR-17: the picker offers only the plugins of the section type', (
   });
 });
 
+test.describe('#672: the board summary', () => {
+  test('#672: keeps the stored board name when the board list cannot be read', async ({ page }) => {
+    await answerJson(page, [
+      { path: `/connections/${items.jiraBoardOnly.id}/boards$`, status: 502, body: { title: 'Bad gateway' } },
+    ]);
+    await open(page, 'github-and-jira');
+    await expect(section(page, 'Board')).toContainText('Acme product board');
+  });
+});
+
 test.describe('BR-18: switching the board', () => {
   test('TC-18.1: another board of the same connection shows after Save board', async ({ page }) => {
     await open(page, 'same-connection');
@@ -547,7 +557,10 @@ test.describe('BR-13: a connection shared by both sections', () => {
       await expect(modeOf(page, side, 'Polling')).toBeChecked();
     }
     // The saved setting reached the Repository side too.
-    await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
+    // The side menu keeps the status text in the tooltip of the connected dot.
+    await expect(
+      menu.getByRole('region', { name: 'Repository' }).getByRole('img', { name: 'Connected' }),
+    ).toHaveAttribute('title', /Polling every/);
   }
 
   // Literal titles: the e2e gate looks a case up by its title, so it cannot find one built in a loop.

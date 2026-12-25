@@ -120,6 +120,13 @@ test('a comment on the fake board becomes a live run: idle, terminal echo, finis
     if (m.type() === 'error') consoleErrors.push(m.text());
   });
   page.on('pageerror', (e) => consoleErrors.push(e.message));
+  // No network in tests: the web fonts that index.html asks for are answered here, empty.
+  await page.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }),
+  );
+  await page.route('https://fonts.gstatic.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'font/woff2', body: '' }),
+  );
 
   const { handle, projectId, as } = await signInMapped(page);
 
@@ -375,7 +382,9 @@ test.describe('pause and resume', () => {
 test.describe('run identity', () => {
   /** The pod's stdout so far (the fake cluster keeps it in the run's pod dir while the pod exists). */
   async function podLog(runId: string): Promise<string> {
-    return readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, 'utf8').catch(() => '');
+    // A two-phase pod writes its prepare lines (the git identity among them) to setup-log, the agent phase to log.
+    const read = (name: string) => readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/${name}`, 'utf8').catch(() => '');
+    return `${await read('setup-log')}${await read('log')}`;
   }
   const identityLine = (log: string) => log.split('\n').find((l) => l.startsWith('agentdesk: git identity '));
 

@@ -361,7 +361,8 @@ describe('desk agent route', () => {
       body: { triggerMode: 'polling', pollIntervalSeconds: 1800 },
     });
     await waitFor(() => expect(mockDb.requests('GET', `${projectPath}/connection`)).toBeGreaterThan(connectionBefore));
-    expect(await screen.findByText('Polling every 30 min')).toBeInTheDocument();
+    // The side menu's green dot keeps the status text as its tooltip.
+    expect(await screen.findByTitle('Polling every 30 min')).toBeInTheDocument();
     expect(within(interval).getByRole('radio', { name: '30 min' })).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -417,7 +418,8 @@ describe('desk agent route', () => {
     await user.click(within(interval).getByRole('radio', { name: '30 min' }));
 
     await waitFor(() => expect(projectRow()).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 1800 }));
-    expect(await screen.findByText('Polling every 30 min')).toBeInTheDocument();
+    // The side menu's green dot keeps the status text as its tooltip.
+    expect(await screen.findByTitle('Polling every 30 min')).toBeInTheDocument();
     expect(call).toBe(2);
     expect(screen.queryByText('Internal server error')).toBeNull();
     expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toHaveAttribute('aria-checked', 'true');
@@ -758,6 +760,20 @@ describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
         { status: 409, headers: { 'content-type': 'application/problem+json' } },
       ),
     );
+
+  it('#672: the board summary keeps the stored board name when the board list fails', async () => {
+    const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
+    Object.assign(projectRow(), { boardPath: boardId, boardName: 'Delivery board' });
+    server.use(
+      http.get('*/api/projects/:projectId/connections/:connectionId/boards', () =>
+        HttpResponse.json({ title: 'Bad gateway' }, { status: 502 }),
+      ),
+    );
+    await openPage('Repository and board');
+    const board = screen.getByRole('heading', { level: 2, name: 'Board' }).closest('section');
+    await waitFor(() => expect(board).toHaveTextContent('Delivery board'));
+    expect(board).not.toHaveTextContent(boardId);
+  });
 
   it('BR-51: pick the plugin, pick the repository, save, and the summary shows it', async () => {
     const sent = captureWrites();

@@ -16,6 +16,7 @@ import {
   waitFor,
   waitPhase,
   workflowsPath,
+  cancelRun,
 } from './helpers/run-workflow-harness';
 
 beforeAll(startHarness, 240_000);
@@ -63,7 +64,7 @@ describe('RunWorkflow automatic resume (auto-resume)', () => {
       note: { end: { kind: 'killed', exitCode: 137, podReason: 'OOMKilled' }, try: 1, max: 5 },
     });
     await h.signal(signals.terminalAttached);
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     expect((await h.result()).status).toBe('cancelled');
     captured['run-auto-resume'] = h;
   });
@@ -81,7 +82,7 @@ describe('RunWorkflow automatic resume (auto-resume)', () => {
     expect(s.autoResumes[1]).toEqual({ event: 'gave_up', tries: 1, at: expect.any(String) });
     expect(count(s, 'postComment:paused')).toBe(1);
     expect(count(s, 'createRunSecretAndJob')).toBe(2);
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     expect((await h.result()).status).toBe('cancelled');
   });
 
@@ -97,7 +98,7 @@ describe('RunWorkflow automatic resume (auto-resume)', () => {
 
     expect(s.autoResumes.map((r) => r.event)).toEqual(['resume', 'resume']);
     expect(s.autoResumes[1]).toMatchObject({ try: 1 });
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     expect((await h.result()).status).toBe('cancelled');
   });
 

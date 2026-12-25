@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { agentListId, ids } from '../../src/mocks/dto/ids';
+import { projectFixtures } from '../../src/mocks/dto/projects';
+import { RUNNERS_SCENARIO_KEY } from '../../src/mocks/msw/handlers';
 import { MARKER } from '../../src/mocks/msw/shellScenarios';
 import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenarios';
@@ -15,6 +17,7 @@ import {
   SESSION_MOCK_NOW,
   SIDE_MENU_NAME,
   TRANSCRIPT_TIMED_OUT_RUN,
+  answerJson,
   chooseAction,
   answerRequest,
   agentTitle,
@@ -524,10 +527,25 @@ const P2 = OTHER_PROJECT;
 const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Project menu' });
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
-const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
-const ACCESS = ['Members', 'Audit log'];
-const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Delete project', 'Open repository'];
+// The banner names the first runner in use that warns. The seeded project has none, so these tests start from the
+// migrated project: one Default runner with a saved script that was never tested.
+const WARNING = 'The setup script of runner Default has not passed a test yet';
+const withUntestedDefaultRunner = (page: Page) =>
+  page.addInitScript(([key, value]) => sessionStorage.setItem(key, value), [
+    RUNNERS_SCENARIO_KEY,
+    'runners-migrated',
+  ] as const);
+const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const ADMINISTRATION = ['Members', 'Audit log'];
+const OWNER_MENU = [
+  'All projects',
+  'Runs',
+  ...CONFIGURE,
+  ...ADMINISTRATION,
+  'Delete project',
+  'harbor-labs / invoicer-api',
+  'Same repository',
+];
 /** Each Agent destination has its own h1; other menu items keep their name. */
 const headingOf = (name: string): string =>
   (AGENT_DESTINATIONS as readonly string[]).includes(name) ? agentTitle(name) : name;
@@ -541,9 +559,12 @@ async function box(loc: Locator) {
   return b;
 }
 
-/** The labels of the menu's links, with the needs-you badge text left off the Runs label. */
+/** The names of the menu's links (an icon-only link by its aria-label), with the needs-you badge text left off Runs. */
 async function menuLabels(menu: Locator): Promise<string[]> {
-  return (await menu.getByRole('link').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
+  const names = await menu
+    .getByRole('link')
+    .evaluateAll((links) => links.map((a) => a.getAttribute('aria-label') ?? a.textContent ?? ''));
+  return names.map((t) => t.replace(/\d+ needs you$/, '').trim());
 }
 
 test.describe('BR-4: "All projects" in the project menu', () => {
@@ -585,13 +606,14 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
   /** The h1 box and the box of the setup banner. */
   async function measureWithBanner(page: Page) {
     const h1 = await measureH1(page);
-    const text = page.getByText(WARNING);
+    const text = page.getByRole('main').getByText(WARNING);
     await expect(text).toBeVisible();
     return { h1, banner: await box(text) };
   }
 
   test('TC-9.1: on Spawners the banner is below the h1 and does not overlap it', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
+    await withUntestedDefaultRunner(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(deskUrl('spawners'));
     const m = await measureWithBanner(page);
@@ -600,13 +622,14 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
 
   test('TC-9.2: the h1 of Spawners is at the same position with and without the banner', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
+    await withUntestedDefaultRunner(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(deskUrl('spawners', P1));
     const withBanner = await measureWithBanner(page);
     // The project that has no setup script (the setup warning comes from the seeded fixtures, so a reload keeps it).
     await page.goto(deskUrl('spawners', P2));
     await expect(page.getByRole('heading', { level: 1, name: 'Spawners' })).toBeVisible();
-    await expect(page.getByText(WARNING)).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(WARNING)).toHaveCount(0);
     const without = await measureH1(page);
     expect(Math.abs(without.y - withBanner.h1.y)).toBeLessThanOrEqual(1);
   });
@@ -615,6 +638,7 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
     page,
   }) => {
     await seedProjectSpace(page, { role: 'owner' });
+    await withUntestedDefaultRunner(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(deskUrl('connections'));
     const h1Positions: number[] = [];
@@ -623,16 +647,19 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
       const m = await measureWithBanner(page);
       expect(m.banner.y).toBeGreaterThanOrEqual(m.h1.y + m.h1.height);
       // First in the scrolling area: the banner's nearest scrolling ancestor holds nothing visible above it.
-      const first = await page.getByText(WARNING).evaluate((banner) => {
-        let area: HTMLElement | null = banner.parentElement;
-        while (area && !['auto', 'scroll'].includes(getComputedStyle(area).overflowY)) area = area.parentElement;
-        if (!area) return false;
-        const top = banner.getBoundingClientRect().top;
-        return Array.from(area.querySelectorAll<HTMLElement>('*')).every((n) => {
-          const r = n.getBoundingClientRect();
-          return n.contains(banner) || banner.contains(n) || r.height === 0 || r.top >= top - 1;
+      const first = await page
+        .getByRole('main')
+        .getByText(WARNING)
+        .evaluate((banner) => {
+          let area: HTMLElement | null = banner.parentElement;
+          while (area && !['auto', 'scroll'].includes(getComputedStyle(area).overflowY)) area = area.parentElement;
+          if (!area) return false;
+          const top = banner.getBoundingClientRect().top;
+          return Array.from(area.querySelectorAll<HTMLElement>('*')).every((n) => {
+            const r = n.getBoundingClientRect();
+            return n.contains(banner) || banner.contains(n) || r.height === 0 || r.top >= top - 1;
+          });
         });
-      });
       expect(first).toBe(true);
       h1Positions.push(m.h1.y);
     }
@@ -640,7 +667,7 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     for (const [i, name] of DESTINATIONS.entries()) {
       await openAgentDestination(page, name);
-      await expect(page.getByText(WARNING)).toHaveCount(0);
+      await expect(page.getByRole('main').getByText(WARNING)).toHaveCount(0);
       const h1 = await measureH1(page);
       const baseline = h1Positions[i];
       if (baseline === undefined) throw new Error('no baseline for the destination');
@@ -650,7 +677,14 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
 });
 
 test.describe('BR-22: the project menu by role', () => {
-  const WITHOUT_DANGER = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
+  const WITHOUT_DANGER = [
+    'All projects',
+    'Runs',
+    ...CONFIGURE,
+    ...ADMINISTRATION,
+    'harbor-labs / invoicer-api',
+    'Same repository',
+  ];
   const FULL = OWNER_MENU;
 
   test('TC-22.1: an owner, an org admin and the project admin see the project menu in order, with Danger zone only for the first two', async ({
@@ -672,21 +706,24 @@ test.describe('BR-22: the project menu by role', () => {
       else await expect(danger).toBeVisible();
       const text = await menu.innerText();
       const at = (needle: string) => text.indexOf(needle);
-      // The repository block is the last "Repository": the Configure item "Repository and board" comes earlier.
-      const order = [...['Runs', 'Configure', 'Spawners', 'Access', 'Members'].map(at), text.lastIndexOf('Repository')];
+      // Dependency order in Configure, then Administration, then the repository block (its owner/name line) last.
+      const order = [
+        ...['Runs', 'Configure', 'Connections', 'Spawners', 'Administration', 'Members'].map(at),
+        text.lastIndexOf('harbor-labs/'),
+      ];
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((a, b) => a - b)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
     }
   });
 
-  test('TC-22.2: the project admin opens each Configure and Access item, each with the same menu and that item current', async ({
+  test('TC-22.2: the project admin opens each Configure and Administration item, each with the same menu and that item current', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await page.goto(runsUrl());
     const menu = projectMenu(page);
-    for (const name of [...CONFIGURE, ...ACCESS]) {
+    for (const name of [...CONFIGURE, ...ADMINISTRATION]) {
       await menu.getByRole('link', { name, exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: headingOf(name) })).toBeVisible();
       await expect(menu.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
@@ -703,10 +740,12 @@ test.describe('BR-22: the project menu by role', () => {
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-      // Limits needs project:update: a member or viewer has no Configure or Access group.
+      await expect
+        .poll(() => menuLabels(menu))
+        .toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'Same repository']);
+      // Limits needs project:update: a member or viewer has no Configure or Administration group.
       await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-      await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+      await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
     }
   });
 
@@ -718,15 +757,17 @@ test.describe('BR-22: the project menu by role', () => {
     await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
     const menu = projectMenu(page);
     await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-    // Limits needs project:update: a member or viewer has no Configure or Access group.
+    await expect
+      .poll(() => menuLabels(menu))
+      .toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'Same repository']);
+    // Limits needs project:update: a member or viewer has no Configure or Administration group.
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
   });
 });
 
 test.describe('BR-24: the project menu follows each project and org grant', () => {
-  test('TC-24.1: admin of P1 and viewer of P2: P1 shows Configure and Access, P2 shows Runs and the repository only', async ({
+  test('TC-24.1: admin of P1 and viewer of P2: P1 shows Configure and Administration, P2 shows Runs and the repository only', async ({
     page,
   }) => {
     await seedShell(page, 'adminP1ViewerP2');
@@ -734,19 +775,21 @@ test.describe('BR-24: the project menu follows each project and org grant', () =
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();
     await expect(menu.getByText('Configure', { exact: true })).toBeVisible();
-    await expect(menu.getByText('Access', { exact: true })).toBeVisible();
+    await expect(menu.getByText('Administration', { exact: true })).toBeVisible();
     // Client-side navigation keeps the mock store: the project switcher opens P2.
     await page.getByRole('button', { name: /^Switch project, currently/ }).click();
     await page.getByRole('dialog', { name: 'Projects' }).getByRole('link', { name: 'invoicer-web' }).click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/runs$`));
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-    // Limits needs project:update: a member or viewer has no Configure or Access group.
+    await expect
+      .poll(() => menuLabels(menu))
+      .toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-web', 'Same repository']);
+    // Limits needs project:update: a member or viewer has no Configure or Administration group.
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
   });
 
-  test('TC-24.2, TC-24.3: org admin of A and member of B: B has Projects only and no Configure or Access; A shows both in full', async ({
+  test('TC-24.2, TC-24.3: org admin of A and member of B: B has Projects only and no Configure or Administration; A shows both in full', async ({
     page,
   }) => {
     await seedShell(page, 'adminAMemberB');
@@ -760,9 +803,9 @@ test.describe('BR-24: the project menu follows each project and org grant', () =
     await expect(page).toHaveURL(/\/o\/acme\/p\/[^/]+\/runs/);
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    // A member has no Limits (it needs project:update), so there is no Configure or Access group.
+    // A member has no Limits (it needs project:update), so there is no Configure or Administration group.
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: /^Switch scope, currently organization/ }).click();
     await page.getByRole('dialog', { name: 'Scope' }).getByRole('link', { name: 'Alice', exact: true }).click();
@@ -824,18 +867,38 @@ test.describe('BR-30: the old needs-you address', () => {
 test.describe('BR-26: the repository block', () => {
   const block = (page: Page): Locator => projectMenu(page).getByRole('region', { name: 'Repository' });
 
-  test('TC-26.1: an OK project shows the repository, develop (not main), "Connected" and "Open repository"', async ({
+  test('TC-26.1: an OK project shows owner/name on one line as the repository link, develop (not main) in the tooltip and one green dot', async ({
     page,
   }) => {
     await seedShell(page, 'developBranch');
     await page.goto(runsUrl());
-    await expect(block(page).getByText('Repository', { exact: true })).toBeVisible();
-    await expect(block(page)).toContainText('harbor-labs');
-    await expect(block(page)).toContainText('invoicer-api');
-    await expect(block(page).getByText('develop', { exact: true })).toBeVisible();
-    await expect(block(page).getByText('main', { exact: true })).toHaveCount(0);
-    await expect(block(page).getByText('Connected')).toBeVisible();
-    await expect(block(page).getByRole('link', { name: 'Open repository' })).toBeVisible();
+    // An icon names the side; there is no "Repository" heading.
+    await expect(block(page).getByRole('img', { name: 'Repository' })).toBeVisible();
+    await expect(block(page).getByText('Repository', { exact: true })).toHaveCount(0);
+    const line = block(page).getByTitle('harbor-labs/invoicer-api · develop');
+    await expect(line).toBeVisible();
+    await expect(line).toContainText('harbor-labs/invoicer-api');
+    await expect(block(page)).not.toContainText('main');
+    await expect(block(page).getByRole('img', { name: 'Connected' })).toBeVisible();
+    await expect(block(page).getByText('Connected')).toHaveCount(0);
+    // The name is the link to the repository, in a new tab; there is no separate "Open repository" link.
+    const repoLink = block(page).getByRole('link', { name: 'harbor-labs / invoicer-api' });
+    await expect(repoLink).toBeVisible();
+    await expect(repoLink).toHaveAttribute('target', '_blank');
+    await expect(block(page).getByRole('link', { name: 'Open repository' })).toHaveCount(0);
+    // The board name is a link to the code host's issues, opening in a new tab.
+    const boardLink = projectMenu(page).getByRole('region', { name: 'Board' }).getByRole('link');
+    await expect(boardLink).toHaveAttribute('href', /\/issues$/);
+    await expect(boardLink).toHaveAttribute('target', '_blank');
+    await expect(boardLink).toHaveAttribute('rel', /noopener/);
+    // One line: the name link and the dot share a row.
+    const rowOf = async (loc: Locator) => {
+      const b = await box(loc);
+      return Math.round(b.y + b.height / 2);
+    };
+    const y = await rowOf(line);
+    expect(Math.abs((await rowOf(repoLink)) - y)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await rowOf(block(page).getByRole('img', { name: 'Connected' }))) - y)).toBeLessThanOrEqual(2);
   });
 
   /** The computed colour of a design token, read through a probe element (the status line sets `color: var(--<token>)`). */
@@ -874,9 +937,21 @@ test.describe('BR-26: the repository block', () => {
     await seedShell(page, 'noDefaultBranch');
     await page.goto(runsUrl());
     await expect(block(page)).toContainText('invoicer-api');
-    await expect(block(page).getByRole('link', { name: 'Open repository' })).toBeVisible();
-    await expect(block(page).getByText('main', { exact: true })).toHaveCount(0);
+    await expect(block(page).getByRole('link', { name: 'harbor-labs / invoicer-api' })).toBeVisible();
+    await expect(block(page)).not.toContainText('main');
     await expect(block(page).getByText('No webhooks for 2 days')).toBeVisible();
+  });
+
+  test('a viewer sees a board whose path is an id named by its board name, not the id (#672)', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'viewer' });
+    const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
+    const project = projectFixtures.find((p) => p.id === P1);
+    const body = { ...project, boardProvider: 'trello', boardPath: boardId, boardName: 'Delivery board' };
+    await answerJson(page, [{ path: `/api/projects/${P1}$`, body }]);
+    await page.goto(runsUrl());
+    const board = projectMenu(page).getByRole('region', { name: 'Board' });
+    await expect(board).toContainText('Delivery board');
+    await expect(board).not.toContainText(boardId);
   });
 });
 
@@ -1178,6 +1253,41 @@ test.describe('BR-29, BR-82: the bare project URL and the bare /desk URL', () =>
   });
 });
 
+interface WebRow {
+  name?: string;
+  needsYou: number;
+}
+declare global {
+  interface Window {
+    __webRow?: WebRow;
+  }
+}
+
+/**
+ * States invoicer-web's name and "needs you" count in the project list, over the mock API's answer. A test changes
+ * `window.__webRow` to change the server's state while the app runs. Call before the first `page.goto`.
+ */
+async function overrideWebRow(page: Page, first: WebRow): Promise<void> {
+  await page.addInitScript((initial) => {
+    window.__webRow = initial;
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await original(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+      const set = window.__webRow;
+      if (method.toUpperCase() !== 'GET' || url.pathname !== '/api/projects' || !res.ok || !set) return res;
+      const body = (await res.json()) as { items: { name: string; counts: { needsYou: number } }[] };
+      for (const item of body.items) {
+        if (item.name !== 'invoicer-web') continue;
+        item.name = set.name ?? item.name;
+        item.counts.needsYou = set.needsYou;
+      }
+      return new Response(JSON.stringify(body), { status: res.status, headers: res.headers });
+    };
+  }, first);
+}
+
 /*
  * BR-48 to BR-52, BR-54, BR-68: the project switcher keeps the page and drops drafts. Switching is client-side (the
  * mock store lives in the page), so no case reloads between the two projects.
@@ -1215,6 +1325,44 @@ test.describe('The project switcher', () => {
       await expect(menu.getByRole('link', { name: /invoicer-web/ })).not.toHaveAttribute('aria-current', /.+/);
       await expect(menu.getByRole('link', { name: /invoicer-api/ })).toContainText('1 needs you');
       await expect(menu.getByRole('link', { name: 'All projects' })).toBeVisible();
+    });
+
+    test('#673: the "needs you" pill stays on one line inside its project row', async ({ page }) => {
+      // A name long enough to crowd the row: with a short one the pill has room to spare and never wraps.
+      const name = 'invoicer-web-reconciliation-and-settlement-exports';
+      await overrideWebRow(page, { name, needsYou: 1 });
+      await page.goto(runsUrl(P1));
+      const menu = await openSwitcher(page);
+      const row = menu.getByRole('link', { name: new RegExp(name) });
+      const pill = row.getByText('1 needs you', { exact: true });
+      await expect(pill).toBeVisible();
+      expect(await pill.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+      const outer = await row.boundingBox();
+      const label = await row.getByTitle(name).boundingBox();
+      const inner = await pill.boundingBox();
+      if (!outer || !label || !inner) throw new Error('the row, its name or its pill has no box');
+      expect(label.x + label.width).toBeLessThanOrEqual(inner.x);
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+    });
+
+    test('#673: reopening the switcher drops a "needs you" pill that no longer applies, without a reload', async ({
+      page,
+    }) => {
+      await overrideWebRow(page, { needsYou: 1 });
+      await page.goto(runsUrl(P1));
+      const menu = await openSwitcher(page);
+      // Not the current project: this tab gets no events for it, so only reading the list again can tell.
+      const row = menu.getByRole('link', { name: /invoicer-web/ });
+      await expect(row).toContainText('1 needs you');
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      await page.evaluate(() => {
+        window.__webRow = { needsYou: 0 };
+      });
+      await openSwitcher(page);
+      await expect(row).toBeVisible();
+      await expect(row).not.toContainText('needs you');
     });
 
     test('TC-48.2: a person who sees only some projects sees only those, and no other name or count', async ({
@@ -2004,10 +2152,12 @@ test.describe('BR-7, BR-23 and BR-24 on the run page', () => {
       await expandButton(page).click();
       const menu = projectMenu(page);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-      // Limits needs project:update: a member or viewer has no Configure or Access group.
+      await expect
+        .poll(() => menuLabels(menu))
+        .toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'Same repository']);
+      // Limits needs project:update: a member or viewer has no Configure or Administration group.
       await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-      await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+      await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
     }
   });
 
@@ -2021,10 +2171,12 @@ test.describe('BR-7, BR-23 and BR-24 on the run page', () => {
     await expandButton(page).click();
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-    // Limits needs project:update: a member or viewer has no Configure or Access group.
+    await expect
+      .poll(() => menuLabels(menu))
+      .toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-web', 'Same repository']);
+    // Limits needs project:update: a member or viewer has no Configure or Administration group.
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
   });
 });
 
@@ -2124,7 +2276,7 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
   }) => {
     await seedPlatform(page, PLATFORM_OWNER);
     const SECTION =
-      /^(Projects|Org settings|Project settings|Desk|Organizations|Platform admins|Audit log|Open repository)$/;
+      /^(Projects|Org settings|Project settings|Desk|Organizations|Platform admins|Audit log|harbor-labs \/ invoicer-api)$/;
     for (const [path, menu] of [
       [deskUrl('spawners'), 'Project menu'],
       ['/platform/orgs', 'Platform menu'],
@@ -2239,7 +2391,7 @@ test.describe('BR-6: the side menu stays in place', () => {
     await expect(heading).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const before = await box(heading);
-    const open = menu.getByRole('link', { name: 'Open repository' });
+    const open = menu.getByRole('link', { name: 'harbor-labs / invoicer-api' });
     await open.scrollIntoViewIfNeeded();
     await expect(open).toBeInViewport();
     await expect(menu.getByRole('region', { name: 'Repository' })).toBeInViewport();
@@ -2364,7 +2516,7 @@ test.describe('BR-8: one page header', () => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(deskUrl('runners?tab=script'));
     await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
-    const line = page.getByText(/^Version \d+, saved by /).first();
+    const line = page.getByText(/^\s*Version \d+, saved by /).first();
     const control = page.getByRole('button', { name: 'Test setup', exact: true });
     await expect(line).toBeVisible();
     await expect(control).toBeVisible();
@@ -2423,7 +2575,7 @@ test.describe('BR-10: no old crumbs; the document title', () => {
         (p) => [orgUrl(p), 'Organization menu', ['Settings']] as const,
       ),
       ...['desk/spawners', 'desk/skills', 'desk/runners', 'desk/connections', 'desk/members', 'desk/audit'].map(
-        (p) => [`/o/${ORG}/p/${P1}/${p}`, 'Project menu', ['Configure', 'Access']] as const,
+        (p) => [`/o/${ORG}/p/${P1}/${p}`, 'Project menu', ['Configure', 'Administration']] as const,
       ),
     ];
     for (const [path, menuName, headings] of pages) {
@@ -2522,10 +2674,12 @@ test.describe('BR-14: landmarks and menu names', () => {
     }
   });
 
-  test('TC-14.2: the Configure, Access and Settings groups are lists labelled by their headings', async ({ page }) => {
+  test('TC-14.2: the Configure, Administration and Settings groups are lists labelled by their headings', async ({
+    page,
+  }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(runsUrl());
-    for (const group of ['Configure', 'Access']) {
+    for (const group of ['Configure', 'Administration']) {
       await expect(projectMenu(page).getByRole('list', { name: group })).toBeVisible();
     }
     await page.goto(orgUrl('settings/members'));

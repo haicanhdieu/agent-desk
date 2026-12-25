@@ -1287,3 +1287,12 @@ test.describe('BR-21: the pane header names the plugin', () => {
     expect(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 });
+
+test.describe('a personal access token method is always offered', () => {
+  for (const provider of ['GitHub', 'GitLab']) {
+    test(`${provider}: the personal access token method is selectable`, async ({ page }) => {
+      const pane = await openConnect(page, provider);
+      await expect(pane.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
+    });
+  }
+});

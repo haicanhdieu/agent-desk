@@ -41,6 +41,17 @@ export const AgentCapabilitiesSchema = z.object({
         label: z.string().min(1),
         valueLabel: z.string().min(1),
         help: z.string().min(1),
+        /** The value is a whole sign-in file that expires: the plugin reads its expiry and refreshes it. */
+        signInFile: z.boolean().optional(),
+        /** The broker smoke check passes for this type; runs refuse a sign-in file without it. */
+        brokerVerified: z.boolean().optional(),
+        /** A pasted file may also be a non-empty JSON list of objects, not only one object. */
+        acceptsList: z.boolean().optional(),
+        /**
+         * Behind the credential broker, a pasted file for which `podAccess` gives nothing is refused on save. The
+         * text says what a usable file needs and is shown with the refusal.
+         */
+        checkedOnSave: z.string().min(1).optional(),
       }),
     )
     .min(1),
@@ -75,37 +86,23 @@ export const AgentManifestSchema = z.object({
   reservedEnvPrefixes: z.array(z.string().min(1)),
   /** Hints for the run page terminal. */
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
-  /** Where the agent keeps its CLI plugins: the settings file and the plugin stores it starts with. */
-  agentPlugins: z.object({ settingsPath: z.string().min(1), defaultStores: z.array(z.string().min(1)) }).optional(),
+  /** Where the agent keeps its CLI plugins: the settings file. */
+  agentPlugins: z.object({ settingsPath: z.string().min(1) }).optional(),
 });
 export type AgentManifest = z.infer<typeof AgentManifestSchema>;
-
-/**
- * How the run pod's credential proxy carries one credential type (ADR 0107). The proxy runs in its own container and
- * is the only process that holds the credential: the agent gets `placeholder` in the credential's env var and the
- * proxy's loopback address as its API address, and the proxy sends each request on with the real credential.
- */
-export interface AgentCredentialProxy {
-  /** The API address when the agent has no custom one (https; its path is kept as a prefix); null: always custom. */
-  upstream: string | null;
-  /** The header the credential travels in: `x-api-key`, or `authorization: Bearer`. */
-  auth: 'x-api-key' | 'bearer';
-  /** What the agent's env var holds instead of the credential (shaped like a real one, never valid anywhere). */
-  placeholder: string;
-  /** An env var the agent reads its API address from when `launchEnv` sets none from `baseUrl` (Codex: OPENAI_BASE_URL). */
-  baseUrlEnv?: string;
-}
 
 export interface AgentRuntime {
   /** The runner env var for a credential type, or null for a type the agent delivers as a file. */
   credentialEnv(type: AgentCredentialType): string | null;
-  /**
-   * The credential proxy for a type, or null when the agent itself must hold the credential (a credentials file the
-   * CLI refreshes). Omitted: no proxy for any type.
-   */
-  credentialProxy?(type: AgentCredentialType): AgentCredentialProxy | null;
   /** What the credential broker may send on for the agent's own API; null when the agent needs none. */
   podAccess?(i: { credential: { type: AgentCredentialType; value: string }; baseUrl: string | null }): PodAccess | null;
+  /** When the stored sign-in file stops working, or null when it does not say. No network call. */
+  signInExpiresAt?(i: { type: AgentCredentialType; value: string }): string | null;
+  /**
+   * The whole new stored file, from the vendor's token endpoint through `deps.fetch`. Throws the plugin error `reauth`
+   * when the vendor refuses the refresh token. No value is put in an error or a log line.
+   */
+  refreshSignIn?(i: { type: AgentCredentialType; value: string }): Promise<{ value: string; expiresAt: string | null }>;
   launchEnv(input: {
     model: string;
     baseUrl: string | null;

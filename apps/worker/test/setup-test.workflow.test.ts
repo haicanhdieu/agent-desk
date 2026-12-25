@@ -9,6 +9,7 @@ import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activ
 import { WorkflowFailedError, type WorkflowHandle } from '@temporalio/client';
 import { SIGNAL, TASK_QUEUE, WORKFLOW, setupTestWorkflowId } from '@agentdesk/core';
 import * as signals from '../src/workflows/signals';
+import type { BrokerHealthActivities } from '../src/activities/broker-health.activity';
 import type {
   SetupTestActivities,
   SetupTestRef,
@@ -42,13 +43,15 @@ interface Script {
   };
 }
 const scripts = new Map<string, Script>();
+/** What the credential broker's health check answers (it takes no argument, so it is shared); reset by `newTest`. */
+const broker = { healthy: true, throws: false, checks: 0 };
 const script = (id: string): Script => {
   const s = scripts.get(id);
   if (!s) throw new Error('no script');
   return s;
 };
 
-function activities(): SetupTestActivities & SetupTestSlotActivities {
+function activities(): SetupTestActivities & SetupTestSlotActivities & BrokerHealthActivities {
   const note = (ref: SetupTestRef, name: string, args: unknown[]): Script => {
     const s = script(ref.setupTestId);
     s.calls.push(name);
@@ -56,6 +59,11 @@ function activities(): SetupTestActivities & SetupTestSlotActivities {
     return s;
   };
   return {
+    async checkBrokerHealth() {
+      broker.checks += 1;
+      if (broker.throws) throw new Error('check failed');
+      return { healthy: broker.healthy };
+    },
     async requestSetupTestSlot(ref) {
       const s = script(ref.setupTestId);
       s.slotAsked = true;
@@ -105,6 +113,9 @@ function activities(): SetupTestActivities & SetupTestSlotActivities {
 
 function newTest(over: Partial<Script> = {}) {
   const ref: SetupTestRef = { orgId: randomUUID(), setupTestId: randomUUID() };
+  broker.healthy = true;
+  broker.throws = false;
+  broker.checks = 0;
   const s: Script = {
     calls: [],
     args: [],
@@ -217,6 +228,48 @@ describe('SetupTestWorkflow', () => {
     await h.signal(signals.granted);
     expect(await h.result()).toEqual({ status: 'passed' });
     expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+  });
+
+  describe('a test waits while the credential broker is unhealthy', () => {
+    it('asks no slot and creates no pod until the broker answers, then goes on by itself', async () => {
+      const { ref, s } = newTest();
+      broker.healthy = false;
+      const h = await start(ref);
+      await waitFor(() => broker.checks === 1, 'the first health check');
+      await env.sleep('31 seconds');
+      await waitFor(() => broker.checks >= 2, 'a second health check');
+      expect(s.slotAsked).toBe(false);
+      expect(s.calls).toEqual([]);
+      broker.healthy = true;
+      expect(await h.result()).toEqual({ status: 'passed' });
+      expect(s.slotAsked).toBe(true);
+      expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+    });
+
+    it('a health check that throws counts as unhealthy: no slot ask, no pod, and it goes on once the check answers', async () => {
+      const { ref, s } = newTest();
+      broker.throws = true;
+      const h = await start(ref);
+      await waitFor(() => broker.checks === 1, 'the first health check');
+      await env.sleep('31 seconds');
+      await waitFor(() => broker.checks >= 2, 'a second health check');
+      expect(s.slotAsked).toBe(false);
+      expect(s.calls).toEqual([]);
+      broker.throws = false;
+      expect(await h.result()).toEqual({ status: 'passed' });
+      expect(s.slotAsked).toBe(true);
+    });
+
+    it('the end signal while it waits ends the test with no slot ask and no pod', async () => {
+      const { ref, s } = newTest();
+      broker.healthy = false;
+      const h = await start(ref);
+      await waitFor(() => broker.checks === 1, 'the first health check');
+      await h.signal(signals.endSetupTest);
+      expect(await h.result()).toEqual({ status: 'ended' });
+      expect(s.slotAsked).toBe(false);
+      expect(s.calls).toEqual(['finalize']);
+    });
   });
 
   it('a test larger than any allocation fails without creating a pod, and still finalizes', async () => {

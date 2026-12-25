@@ -25,7 +25,7 @@ export {
   type AccountMenuProps,
 } from './AccountMenu';
 export { TopBar, TopBarSeparator, type TopBarProps } from './TopBar';
-export { SubNav, type SubNavGroup, type SubNavItem, type SubNavProps } from './SubNav';
+export { SubNav, type SubNavGroup, type SubNavItem, type SubNavMarker, type SubNavProps } from './SubNav';
 export { RepoBlock, type RepoBlockProps } from './RepoBlock';
 export { AppShell, type AppShellProps, type MenuMode } from './AppShell';
 export {

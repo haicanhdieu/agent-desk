@@ -24,6 +24,15 @@ export const ConnectFieldDto = z.object({
       url: z.string().refine((u) => u.startsWith('https://'), { message: 'link url must use https' }),
     })
     .optional(),
+  /** More https links shown after `link`; a `{fieldKey}` placeholder is not resolved here. */
+  moreLinks: z
+    .array(
+      z.object({
+        label: z.string().min(1),
+        url: z.string().refine((u) => u.startsWith('https://'), { message: 'link url must use https' }),
+      }),
+    )
+    .optional(),
   messages: z
     .object({
       required: z.string().min(1).optional(),
@@ -34,7 +43,13 @@ export const ConnectFieldDto = z.object({
 });
 export type ConnectFieldDto = z.infer<typeof ConnectFieldDto>;
 
-const methodBase = { id: z.string().min(1), label: z.string().min(1), description: z.string().min(1) };
+const methodBase = {
+  id: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string().min(1),
+  /** Plain text shown under the method's fields. */
+  note: z.string().min(1).optional(),
+};
 
 /** Mirrors the plugin SDK `ConnectMethod`: a redirect to the provider, or a form of fields the person fills in. */
 export const ConnectMethodDto = z.discriminatedUnion('kind', [

@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AgentRunnerSpec } from '../runner-spec';
 
+export * from './broker-gate';
+export { swapOnly } from './pod-access';
 export { recordedTransport, type RecordedExchange } from './transport';
 export { runLoginContractChecks, type LoginContractOptions } from './login';
 export { runAgentContractSuite, type AgentContractFakes } from './agent';

@@ -51,6 +51,7 @@ const ADMIN_PERMISSIONS = [
   'connection-user-mapping:read',
   'connection-user-mapping:create',
   'connection-user-mapping:delete',
+  'secret-policy:read',
 ];
 // Issue 216: member and viewer hold no Desk configuration read (agent, skill, rule, setup).
 const MEMBER_ANY = ['project:read', 'run:read', 'run:create'] as const;
@@ -59,7 +60,7 @@ const DESK_READS = ['agent:read', 'skill:read', 'rule:read', 'setup:read'] as co
 
 const any = (permissions: readonly string[]) => permissions.map((p) => `${p}=any`);
 const EXPECTED: Record<string, string[]> = {
-  owner: any([...ADMIN_PERMISSIONS, 'org:delete']),
+  owner: any([...ADMIN_PERMISSIONS, 'org:delete', 'secret-policy:update']),
   admin: any(ADMIN_PERMISSIONS),
   member: [...any(MEMBER_ANY), ...OWNABLE_PERMISSIONS.map((p) => `${p}=own`)],
   viewer: any(VIEWER),
@@ -115,7 +116,7 @@ describe('seeded role templates', () => {
   });
 
   it('the template matrix is the expected one', () => {
-    expect(Object.keys(EXPECTED).map((k) => EXPECTED[k]?.length)).toEqual([42, 41, 6, 2]);
+    expect(Object.keys(EXPECTED).map((k) => EXPECTED[k]?.length)).toEqual([44, 42, 6, 2]);
     expect([...new Set(lines.map((l) => l.key))].sort()).toEqual(['admin', 'member', 'owner', 'viewer']);
     for (const [key, expected] of Object.entries(EXPECTED)) {
       expect(linesOf(key).sort(), key).toEqual([...expected].sort());

@@ -22,6 +22,8 @@ export const ConnectFieldSchema = z
     help: z.string().min(1).optional(),
     /** A link to where the value is created; https only. The url may hold `{fieldKey}` of a text field. */
     link: z.object({ label: z.string().min(1), url: HttpsUrlSchema }).optional(),
+    /** More links to where the value is created or explained, shown after `link`; https only; a `{fieldKey}` placeholder is not resolved here. */
+    moreLinks: z.array(z.object({ label: z.string().min(1), url: HttpsUrlSchema })).optional(),
     /** A regular expression source the value must match. */
     pattern: z.string().refine(isRegExpSource, 'not a valid regular expression').optional(),
     messages: z
@@ -37,7 +39,15 @@ export const ConnectFieldSchema = z
   });
 export type ConnectField = z.infer<typeof ConnectFieldSchema>;
 
-const methodBase = { id: z.string().min(1), label: z.string().min(1), description: z.string().min(1) };
+const methodBase = {
+  id: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string().min(1),
+  /** The method connects a person's own credential (a personal token), not a bot or an App. */
+  personCredential: z.boolean().optional(),
+  /** Plain text shown under the method's fields (what to set up at the provider first). */
+  note: z.string().min(1).optional(),
+};
 
 export const ConnectMethodSchema = z.discriminatedUnion('kind', [
   z.object({

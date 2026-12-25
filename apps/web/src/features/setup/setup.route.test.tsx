@@ -527,6 +527,37 @@ function seedTest(projectId: string, status: 'passed' | 'failed', matchesCurrent
   });
 }
 
+describe('plugins card on the Prepare the workspace step', () => {
+  it('shows what the test installed and what failed while its workspace is up', async () => {
+    const id = seedAt('setup');
+    mockDb.state.setupTests = mockDb.state.setupTests.filter((t) => t.projectId !== id);
+    seedTest(id, 'passed', true);
+    const seeded = mockDb.state.setupTests.at(-1);
+    if (seeded) {
+      seeded.endedAt = null;
+      seeded.plugins = { installed: ['a@acme'], skipped: [], failed: ['b@acme'] };
+    }
+    await renderRoute(`${base}/setup?project=${id}`);
+    await screen.findByRole('heading', { name: 'Prepare the workspace' });
+    expect(await screen.findByTitle('a@acme')).toBeInTheDocument();
+    expect(screen.getByTitle('b@acme').closest('li')).toHaveTextContent('Install failed');
+    expect(screen.queryByText('Will install')).toBeNull();
+  });
+
+  it('keeps what the last test installed and what failed after its workspace is gone', async () => {
+    const id = seedAt('setup');
+    mockDb.state.setupTests = mockDb.state.setupTests.filter((t) => t.projectId !== id);
+    seedTest(id, 'passed', true);
+    const seeded = mockDb.state.setupTests.at(-1);
+    if (seeded) seeded.plugins = { installed: ['a@acme'], skipped: [], failed: ['b@acme'] };
+    await renderRoute(`${base}/setup?project=${id}`);
+    await screen.findByRole('heading', { name: 'Prepare the workspace' });
+    expect(await screen.findByTitle('a@acme')).toBeInTheDocument();
+    expect(screen.getByTitle('b@acme').closest('li')).toHaveTextContent('Install failed');
+    expect(screen.queryByText('Will install')).toBeNull();
+  });
+});
+
 describe('setup warnings on the Ready step', () => {
   const warning = (title: RegExp) =>
     screen.findByRole('heading', { name: title }).catch(() => screen.findByText(title));
@@ -1049,7 +1080,7 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
       fill: async (user: User) => {
         await user.click(screen.getByRole('radio', { name: 'Credentials file' }));
         await user.click(screen.getByLabelText('Credentials file', { selector: 'input[type="password"], textarea' }));
-        await user.paste('{"a":"b"}');
+        await user.paste('[{"a":"b"}]');
       },
       writes: [...swap, putCredential, test, finish],
     },

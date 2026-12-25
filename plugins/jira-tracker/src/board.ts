@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PluginError, type BoardPart, type PollResult, type TicketEvent } from '@agentdesk/plugin-sdk';
 import { adfToText, textToAdf } from './adf';
 import { issueKey, projectKey, type JiraClient } from './client';
+import { jiraPodAccess } from './pod-access';
 import { atlassianAuthorId, isDeskAccount } from './directory';
 import { isoTime } from './webhook';
 
@@ -61,6 +62,10 @@ const later = (a: string, b: string | null): string => (b !== null && Date.parse
 
 export function createBoardPart(client: JiraClient): BoardPart {
   return {
+    async podAccess(ctx, { run }) {
+      return jiraPodAccess(ctx, run);
+    },
+
     async listBoards(ctx) {
       const { target } = client.targetFor(ctx);
       const projects: { key: string; name: string }[] = [];

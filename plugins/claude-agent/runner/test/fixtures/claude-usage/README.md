@@ -1,6 +1,6 @@
 # claude-usage fixtures
 
-Source: real Claude Code 2.1.323 session logs from a runner pod (main session file and the separate
+Source: real Claude Code 2.1.357 session logs from a `claude -p` run on a developer machine (main session file and the separate
 `<session>/subagents/agent-*.jsonl` files, which is where sidechain calls are written). All ids, uuids, paths, session
 ids, cwd and text are scrubbed; only the `usage` shapes are kept.
 

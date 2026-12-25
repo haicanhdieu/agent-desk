@@ -18,11 +18,11 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
-const ACCESS = ['Members', 'Audit log'];
+const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const ADMINISTRATION = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
-const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
-const RUNS_ONLY = ['All projects', 'Runs', 'Open repository'];
+const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ADMINISTRATION];
+const RUNS_ONLY = ['All projects', 'Runs'];
 /** Each Agent destination now uses its own name as the h1. */
 const headingOf = (name: string): string => name;
 
@@ -86,9 +86,9 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const current = (menu: Locator): Locator => menu.locator('[aria-current]');
 const expandButton = (page: Page): Locator => page.getByRole('button', { name: 'Expand menu' });
 
-/** The link texts of a menu, without the "needs you" count of the Runs item. */
+/** The link texts of a menu, without the footer's repository and board links and the "needs you" count of the Runs item. */
 async function menuLabels(menu: Locator): Promise<string[]> {
-  return (await menu.getByRole('link').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
+  return (await menu.locator('a:not(section a)').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
 }
 
 /** The address of a run page of the cast, read by its id. */
@@ -116,13 +116,13 @@ async function switchTo(page: Page, name: string): Promise<void> {
 }
 
 test.describe('BR-22: the project menu for owner, org admin and project admin', () => {
-  test('TC-22.2: the admin of P1 opens each Configure and Access item, each with the same menu and that item current', async () => {
+  test('TC-22.2: the admin of P1 opens each Configure and Administration item, each with the same menu and that item current', async () => {
     const page = cast.a.page;
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(projectUrl(cast.p1, 'runs'));
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible(FIRST);
-    for (const name of [...CONFIGURE, ...ACCESS]) {
+    for (const name of [...CONFIGURE, ...ADMINISTRATION]) {
       await menu.getByRole('link', { name, exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: headingOf(name) })).toBeVisible(FIRST);
       await expect(menu.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
@@ -134,7 +134,7 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
 });
 
 test.describe('BR-24: rights do not carry across projects or orgs', () => {
-  test('TC-24.1: an admin of P1 and member of P2 sees Configure and Access on P1, and Runs and the repository only on P2 and its run page', async () => {
+  test('TC-24.1: an admin of P1 and member of P2 sees Configure and Administration on P1, and Runs and the repository only on P2 and its run page', async () => {
     const page = mixed.page;
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(projectUrl(cast.p1, 'runs'));
@@ -147,14 +147,14 @@ test.describe('BR-24: rights do not carry across projects or orgs', () => {
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible(FIRST);
     await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
 
     await page.goto(await runPage(mixed, cast.p2, cast.rp2));
     await expect(runHeader(page).getByRole('heading', { level: 1 })).toBeVisible(FIRST);
     await expandButton(page).click();
     await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
   });
 });
 

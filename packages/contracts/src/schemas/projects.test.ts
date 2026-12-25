@@ -18,6 +18,7 @@ const project = {
   boardConnectionId: '00000000-0000-4000-8000-000000000002',
   boardProvider: 'github',
   boardPath: 'acme/app',
+  boardName: null,
   codeHealth: 'working',
   boardHealth: 'working',
   boardAccountName: null,

@@ -28,20 +28,20 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
  * person). Two more people are made for the cross-project and cross-org cases: M (admin of P1, member of P2) and X
  * (admin of the org, member of org Y). One cast, one second org Y and these people serve every case of a worker, built
  * in `beforeAll` and disposed in `afterAll`. No case here writes. TC-22.2, TC-24.1 and TC-68.1 (the project switch cases)
- * are in side-nav-project-switch.spec.ts, which builds only the cast and M. TC-25.3 needs a project with no run that
- * needs a person, so it makes its own owner and project.
+ * are in side-nav-project-switch.spec.ts, which builds only the cast and M. Each TC-25.3 case needs a project with no run
+ * that needs a person, so it makes its own owner and project.
  */
 
 test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
-const ACCESS = ['Members', 'Audit log'];
+const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const ADMINISTRATION = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
-const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
-const FULL = [...PROJECT_MENU.slice(0, -1), 'Delete project', 'Open repository'];
-const RUNS_ONLY = ['All projects', 'Runs', 'Open repository'];
+const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ADMINISTRATION];
+const FULL = [...PROJECT_MENU, 'Delete project'];
+const RUNS_ONLY = ['All projects', 'Runs'];
 const RUN_ACTION = /^(Finish run|Finish|Stop session|Cancel run|Resume|Close session)$/;
 
 let cast: Cast;
@@ -129,9 +129,9 @@ const expandButton = (page: Page): Locator => page.getByRole('button', { name: '
 const collapseButton = (page: Page): Locator => page.getByRole('button', { name: 'Collapse menu' });
 const anyAction = (page: Page): Locator => page.getByRole('button', { name: RUN_ACTION });
 
-/** The link texts of a menu, without the "needs you" count of the Runs item. */
+/** The link texts of a menu, without the footer's repository and board links and the "needs you" count of the Runs item. */
 async function menuLabels(menu: Locator): Promise<string[]> {
-  return (await menu.getByRole('link').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
+  return (await menu.locator('a:not(section a)').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
 }
 
 /** Nothing of `texts` is on the page: not in the visible text (bar, menu, crumbs, content) and not in the title. */
@@ -168,6 +168,9 @@ async function openSwitcher(page: Page): Promise<Locator> {
 const switcherRow = (menu: Locator, name: string): Locator =>
   menu.getByRole('link').filter({ has: menu.page().getByText(name, { exact: true }) });
 
+/** The open project's row. By its mark, not its name: a new owner's project is called "New project", like the footer link. */
+const currentRow = (menu: Locator): Locator => menu.locator('a[aria-current]');
+
 async function switchTo(page: Page, name: string): Promise<void> {
   const menu = await openSwitcher(page);
   await switcherRow(menu, name).click();
@@ -194,9 +197,8 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       else await expect(danger).toBeVisible();
       const text = await menu.innerText();
       const at = (needle: string): number => text.indexOf(needle);
-      // "Repository" is also in a Configure item (Repository and board): the block is the last one.
-      const order = ['Runs', 'Configure', 'Spawners', 'Access', 'Members'].map(at);
-      order.push(text.lastIndexOf('Repository'));
+      // Dependency order in Configure, then Administration; the repository block is checked by its region below.
+      const order = ['Runs', 'Configure', 'Connections', 'Spawners', 'Administration', 'Members'].map(at);
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((x, y) => x - y)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
@@ -215,7 +217,7 @@ test.describe('BR-23: the project menu for a member and a viewer', () => {
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
       await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
       await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-      await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+      await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
     }
   });
 
@@ -231,13 +233,13 @@ test.describe('BR-23: the project menu for a member and a viewer', () => {
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
       await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
       await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-      await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+      await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
     }
   });
 });
 
 test.describe('BR-24: rights do not carry across projects or orgs', () => {
-  test("TC-24.2: an admin of the org who is a member of org Y sees only Projects in Y's org menu and no Configure or Access in its project", async () => {
+  test("TC-24.2: an admin of the org who is a member of org Y sees only Projects in Y's org menu and no Configure or Administration in its project", async () => {
     const page = crossOrg.page;
     const y = second;
     if (!y) throw new Error('the second org is not built');
@@ -263,7 +265,7 @@ test.describe('BR-24: rights do not carry across projects or orgs', () => {
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible(FIRST);
     await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
   });
 });
 
@@ -287,14 +289,48 @@ test.describe('BR-25: the "needs you" badge on Runs', () => {
       await expect(runsItem).not.toContainText('needs you');
       await page.evaluate(() => Reflect.set(window, '__noReload', true));
 
+      // The switcher stays open from here on: its row of this project follows the live events too (#673).
+      const current = currentRow(await openSwitcher(page));
+      await expect(current).toBeVisible(FIRST);
+      await expect(current).not.toContainText('needs you');
+
       // The run starts waiting for a person (its first turn ends and it is idle).
       await touchPodFile(runId, 'release-start');
       await expect(runsItem).toContainText('1 needs you', { timeout: 60_000 });
+      await expect(current).toContainText('1 needs you');
 
       // The wait is resolved (the run is cancelled): the badge goes away.
       await cancelRun(page, runId);
       await expect(runsItem).not.toContainText('needs you', { timeout: 60_000 });
       await expect(runsItem).not.toContainText(/\b0\b/);
+      await expect(current).not.toContainText('needs you');
+      expect(await page.evaluate(() => Reflect.get(window, '__noReload'))).toBe(true);
+    } finally {
+      await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    }
+  });
+
+  test('TC-25.3: an open switcher reads the count again when the live connection reconnects', async ({ page }) => {
+    const { handle, projectId } = await signInAndCreateProject(page);
+    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review --fake-hold-start');
+    // The project's live stream cannot connect until it is let through below, so no live event reaches the page.
+    const stream = (url: URL): boolean => url.pathname === `/api/projects/${projectId}/events`;
+    try {
+      await page.route(stream, (route) => route.abort());
+      await page.goto(`/o/${handle}/p/${projectId}/runs`);
+      await expect
+        .poll(() => existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}/started`), { timeout: 60_000 })
+        .toBe(true);
+      const current = currentRow(await openSwitcher(page));
+      await expect(current).toBeVisible(FIRST);
+      await page.evaluate(() => Reflect.set(window, '__noReload', true));
+
+      await touchPodFile(runId, 'release-start');
+      await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('idle');
+      await expect(current).not.toContainText('needs you');
+
+      await page.unroute(stream);
+      await expect(current).toContainText('1 needs you', { timeout: 60_000 });
       expect(await page.evaluate(() => Reflect.get(window, '__noReload'))).toBe(true);
     } finally {
       await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);

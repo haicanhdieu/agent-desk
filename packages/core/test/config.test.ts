@@ -6,7 +6,6 @@ import { agentPluginId } from '@agentdesk/plugin-sdk';
 import {
   assertBrokerConfig,
   findWorkspaceRoot,
-  refusesPersonTokens,
   refusesUnverifiedSignIn,
   parseConfig,
   parsePluginConfig,
@@ -29,10 +28,6 @@ const base = {
 describe('plugin and setup config', () => {
   it('defaults', () => {
     const c = parseConfig(base);
-    expect(c.RUN_PLUGIN_MARKETPLACES).toEqual({
-      'claude-plugins-official': 'anthropics/claude-plugins-official',
-      'anthropic-plugin-directory': 'builtin',
-    });
     expect(c.RUN_SETUP_TIMEOUT_SECONDS).toBe(600);
     expect(c.RUN_VOLUME_STORAGE_CLASS).toBeUndefined();
     expect(c.RUN_KEPT_DONE_SESSIONS_PER_PROJECT).toBe(10);
@@ -139,14 +134,9 @@ describe('plugin and setup config', () => {
   it('parses overrides and blank falls back to defaults', () => {
     const c = parseConfig({
       ...base,
-      RUN_PLUGIN_MARKETPLACES: '{"a":"o/r"}',
       RUN_SETUP_TIMEOUT_SECONDS: '30',
     });
-    expect(c.RUN_PLUGIN_MARKETPLACES).toEqual({ a: 'o/r' });
     expect(c.RUN_SETUP_TIMEOUT_SECONDS).toBe(30);
-  });
-  it.each(['[]', '"x"', '{"a":1}', 'nope'])('rejects RUN_PLUGIN_MARKETPLACES=%s', (v) => {
-    expect(() => parseConfig({ ...base, RUN_PLUGIN_MARKETPLACES: v })).toThrow(/RUN_PLUGIN_MARKETPLACES/);
   });
   it.each([
     ['RUN_SETUP_TIMEOUT_SECONDS', '0'],
@@ -365,15 +355,6 @@ describe('run pod runtime', () => {
   });
 });
 
-describe('RUN_CREDENTIAL_PROXY', () => {
-  it('is on by default and takes on or off only', () => {
-    expect(parseConfig(base).RUN_CREDENTIAL_PROXY).toBe('on');
-    expect(parseConfig({ ...base, RUN_CREDENTIAL_PROXY: '' }).RUN_CREDENTIAL_PROXY).toBe('on');
-    expect(parseConfig({ ...base, RUN_CREDENTIAL_PROXY: 'off' }).RUN_CREDENTIAL_PROXY).toBe('off');
-    expect(() => parseConfig({ ...base, RUN_CREDENTIAL_PROXY: 'yes' })).toThrow(/RUN_CREDENTIAL_PROXY/);
-  });
-});
-
 describe('run network policy', () => {
   const prod = {
     ...base,
@@ -585,9 +566,9 @@ describe('credential broker config', () => {
     BROKER_POD_SELECTOR: 'namespace=agentdesk-broker,app=broker',
   };
 
-  it('defaults: the broker off, ports, namespace, cache and the fake host ports', () => {
+  it('defaults: the broker on, ports, namespace, cache and the fake host ports', () => {
     const c = parseConfig(base);
-    expect(c.RUN_CREDENTIAL_BROKER).toBe('off');
+    expect(c.RUN_CREDENTIAL_BROKER).toBe('on');
     expect(c.BROKER_PROXY_URL).toBeUndefined();
     expect(c.BROKER_HEALTH_URL).toBeUndefined();
     expect(c.BROKER_POD_SELECTOR).toBeUndefined();
@@ -595,15 +576,22 @@ describe('credential broker config', () => {
     expect(c.BROKER_PROXY_PORT).toBe(3128);
     expect(c.BROKER_HEALTH_PORT).toBe(3129);
     expect(c.BROKER_GRANT_CACHE_SECONDS).toBe(10);
-    expect(c.RUN_ALLOW_PERSON_TOKENS).toBe(false);
     expect(c.RUN_ALLOW_UNVERIFIED_SIGNIN).toBe(false);
     expect(c.FAKE_HOSTS_PORT).toBe(3443);
     expect(c.FAKE_GATEWAY_HOST_PORT).toBe(3444);
   });
 
-  it('off is allowed in production and development until the cutover', () => {
-    expect(() => assertBrokerConfig(parseConfig(prod))).not.toThrow();
-    expect(() => assertBrokerConfig(parseConfig(base))).not.toThrow();
+  it('off is refused in production and allowed in development', () => {
+    expect(() => assertBrokerConfig(parseConfig({ ...prod, RUN_CREDENTIAL_BROKER: 'off' }))).toThrow(
+      /RUN_CREDENTIAL_BROKER=off/,
+    );
+    expect(() => assertBrokerConfig(parseConfig({ ...base, RUN_CREDENTIAL_BROKER: 'off' }))).not.toThrow();
+    expect(() => assertBrokerConfig(parseConfig({ ...base, RUN_CREDENTIAL_BROKER: '' }))).not.toThrow();
+  });
+
+  it('a blank RUN_CREDENTIAL_BROKER is on, and RUN_CREDENTIAL_PROXY is no longer a key', () => {
+    expect(parseConfig({ ...base, RUN_CREDENTIAL_BROKER: '' }).RUN_CREDENTIAL_BROKER).toBe('on');
+    expect(parseConfig({ ...base, RUN_CREDENTIAL_PROXY: 'off' })).not.toHaveProperty('RUN_CREDENTIAL_PROXY');
   });
 
   it('refuses a broker that is on without each of the three keys outside fake mode', () => {
@@ -616,7 +604,7 @@ describe('credential broker config', () => {
 
   it('allows the three keys unset in fake mode, and does not check them with the broker off', () => {
     expect(() => assertBrokerConfig(parseConfig({ ...base, RUN_CREDENTIAL_BROKER: 'on' }))).not.toThrow();
-    expect(() => assertBrokerConfig(parseConfig({ ...prod, RUN_CREDENTIAL_BROKER: 'off' }))).not.toThrow();
+    expect(() => assertBrokerConfig(parseConfig({ ...base, RUN_CREDENTIAL_BROKER: 'off' }))).not.toThrow();
   });
 
   it('parses the pod selector into a namespace and labels', () => {
@@ -634,24 +622,20 @@ describe('credential broker config', () => {
     expect(() => parseConfig({ ...base, BROKER_PROXY_URL: 'ftp://broker:3128' })).toThrow('BROKER_PROXY_URL');
   });
 
-  it('refuses person tokens and unverified sign-in only in production with the broker on and no opt-in', () => {
+  it('refuses unverified sign-in only in production with the broker on and no opt-in', () => {
     const on = parseConfig({ ...prod, ...wired });
-    expect(refusesPersonTokens(on)).toBe(true);
     expect(refusesUnverifiedSignIn(on)).toBe(true);
-    const opted = parseConfig({
-      ...prod,
-      ...wired,
-      RUN_ALLOW_PERSON_TOKENS: 'true',
-      RUN_ALLOW_UNVERIFIED_SIGNIN: 'true',
-    });
-    expect(refusesPersonTokens(opted)).toBe(false);
+    const opted = parseConfig({ ...prod, ...wired, RUN_ALLOW_UNVERIFIED_SIGNIN: 'true' });
     expect(refusesUnverifiedSignIn(opted)).toBe(false);
-    const off = parseConfig(prod);
-    expect(refusesPersonTokens(off)).toBe(false);
+    const off = parseConfig({ ...prod, RUN_CREDENTIAL_BROKER: 'off' });
     expect(refusesUnverifiedSignIn(off)).toBe(false);
     const dev = parseConfig({ ...base, RUN_CREDENTIAL_BROKER: 'on' });
-    expect(refusesPersonTokens(dev)).toBe(false);
     expect(refusesUnverifiedSignIn(dev)).toBe(false);
+  });
+
+  it('still starts when a deployment sets a RUN_ALLOW_ key that was removed, and drops it', () => {
+    const c = parseConfig({ ...prod, ...wired, RUN_ALLOW_REMOVED_SETTING: 'true' });
+    expect(c).not.toHaveProperty('RUN_ALLOW_REMOVED_SETTING');
   });
 
   it('.env.example runs local dev through the broker', () => {

@@ -15,7 +15,7 @@ import {
   type ResumeNoteInput,
 } from '@agentdesk/core';
 import type { RunStatus } from '@agentdesk/contracts';
-import type { ResourceGateState, RunState } from '../../src/workflows/signals';
+import { cancel, type ResourceGateState, type RunState } from '../../src/workflows/signals';
 import {
   type CommentKind,
   type FinishDetails,
@@ -24,6 +24,7 @@ import {
   type RunActivities,
   type RunContext,
 } from '../../src/activities/run.activities';
+import type { BrokerHealthActivities } from '../../src/activities/broker-health.activity';
 import type { SetRunStatusInput } from '../../src/activities/run-status.activity';
 import { requestProjectSlot, requestSlot } from '../../src/activities/slot.activity';
 
@@ -95,6 +96,10 @@ export interface Script {
   refreshNeedsReconnect?: boolean;
   /** While true, every refreshWorkspaceToken attempt throws a non-retryable OrgSuspended (the organization was suspended while the pod ran). */
   refreshOrgSuspended?: boolean;
+  /** createRunSecretAndJob reports that the run keeps an agent sign-in alive. */
+  keepsSignIn?: boolean;
+  /** Every refreshAgentSignIn attempt throws the non-retryable AgentSignInReauth. */
+  signInNeedsReauth?: boolean;
   /** How long parkRun says the session is kept (seconds from `at`); unset means nothing is kept (null expiry). */
   parkKeepSeconds?: number;
   /** What createRunSecretAndJob and refreshWorkspaceToken report as the next refresh delay (seconds). */
@@ -113,6 +118,8 @@ export interface Script {
   firstCreateFailure?: { message: string; type: string };
   /** When set, a resumed pod's createRunSecretAndJob throws a non-retryable failure of this type. */
   resumeCreateFailure?: string;
+  /** The message of that failure (default: the missing-credential text). */
+  resumeCreateMessage?: string;
   /** The first N followPodLogs attempts throw a retryable cluster error (`fetch failed`). */
   followFailFirst?: number;
   /** Every followPodLogs attempt throws a non-retryable ClusterPermanentError. */
@@ -185,8 +192,12 @@ export async function untilSettledOrCancelled<T>(p: Promise<T>, onCancel: () => 
   }
 }
 
-export function activities(): RunActivities {
+export function activities(): RunActivities & BrokerHealthActivities {
   return {
+    // The broker is off in these runs: always healthy, like the real activity.
+    async checkBrokerHealth() {
+      return { healthy: true };
+    },
     async loadRun(_orgId, runId) {
       const s = script(runId);
       const first = count(s, 'loadRun') === 0;
@@ -226,6 +237,12 @@ export function activities(): RunActivities {
       s.calls.push('refreshWorkspaceToken:ok');
       return s.plannedRefreshSeconds === undefined ? undefined : { nextRefreshSeconds: s.plannedRefreshSeconds };
     },
+    async refreshAgentSignIn(ctx) {
+      const s = script(ctx.runId);
+      s.calls.push('refreshAgentSignIn');
+      if (s.signInNeedsReauth) throw ApplicationFailure.nonRetryable('set it again', 'AgentSignInReauth');
+      return {};
+    },
     async createRunSecretAndJob(ctx, opts) {
       const s = script(ctx.runId);
       s.calls.push('createRunSecretAndJob');
@@ -239,7 +256,10 @@ export function activities(): RunActivities {
         if (resumed <= s.resumeCreateFailFirst) throw ApplicationFailure.nonRetryable('quota exceeded', 'StartFailed');
       }
       if (opts?.resume && s.resumeCreateFailure !== undefined) {
-        throw ApplicationFailure.nonRetryable('the agent or its credential is missing', s.resumeCreateFailure);
+        throw ApplicationFailure.nonRetryable(
+          s.resumeCreateMessage ?? 'the agent or its credential is missing',
+          s.resumeCreateFailure,
+        );
       }
       // Stands in for the real mint: the token is used here (written to the run Secret) and never returned.
       s.secretData = { REPO_CLONE_URL: `https://x-access-token:${TOKEN}@example.test/repo.git` };
@@ -250,7 +270,8 @@ export function activities(): RunActivities {
       }
       if (s.jobHold)
         await untilSettledOrCancelled(s.jobHold.promise, () => s.calls.push('createRunSecretAndJob:cancelled'));
-      return s.plannedRefreshSeconds === undefined ? undefined : { nextRefreshSeconds: s.plannedRefreshSeconds };
+      const plan = s.plannedRefreshSeconds === undefined ? undefined : { nextRefreshSeconds: s.plannedRefreshSeconds };
+      return s.keepsSignIn ? { ...plan, agentSignIn: {} } : plan;
     },
     async postComment(ctx, kind, details) {
       const s = script(ctx.runId);
@@ -455,6 +476,41 @@ export async function waitFor(pred: () => boolean | Promise<boolean>, what: stri
 
 export async function waitPhase(h: WorkflowHandle, phase: RunState['phase']): Promise<void> {
   await waitFor(async () => (await state(h)).phase === phase, `phase ${phase}`);
+}
+
+/**
+ * Waits until the run has nothing under way but its log follower: no workflow task due and no other activity open.
+ * A mock records its call before the server hears that the activity ended, so `count` and `statuses` alone run ahead.
+ * Both are read from one history, so nothing can start between the two looks.
+ */
+async function settled(h: WorkflowHandle): Promise<void> {
+  await waitFor(async () => {
+    const open = new Map<string, string>();
+    let taskDue = false;
+    for (const e of (await h.fetchHistory()).events ?? []) {
+      if (e.workflowTaskScheduledEventAttributes) taskDue = true;
+      if (e.workflowTaskCompletedEventAttributes) taskDue = false;
+      const scheduled = e.activityTaskScheduledEventAttributes;
+      if (scheduled) open.set(String(e.eventId), scheduled.activityType?.name ?? '');
+      const ended =
+        e.activityTaskCompletedEventAttributes ??
+        e.activityTaskFailedEventAttributes ??
+        e.activityTaskTimedOutEventAttributes ??
+        e.activityTaskCanceledEventAttributes;
+      if (ended) open.delete(String(ended.scheduledEventId));
+    }
+    return !taskDue && [...open.values()].every((name) => name === 'followPodLogs');
+  }, 'the run to settle');
+}
+
+/**
+ * Cancels a run that has settled. The test server never recovers a run whose cancel meets an activity that is just
+ * ending: it refuses the workflow task ("ACTIVITY_UNKNOWN") and the test hangs until its timeout. A real server hands
+ * the workflow the end of the activity and goes on. A test about a cancel that meets a held activity signals itself.
+ */
+export async function cancelRun(h: WorkflowHandle): Promise<void> {
+  await settled(h);
+  await h.signal(cancel);
 }
 
 /** The gate holds no trace of the run (released, or never queued). */

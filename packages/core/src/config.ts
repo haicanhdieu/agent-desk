@@ -138,15 +138,10 @@ export const ConfigSchema = z
      */
     RUN_POD_USER_NAMESPACE: blankDefault(bool.default(false)),
     /**
-     * The run pod's credential proxy (ADR 0107): `on` keeps an agent API key or token in its own container, so the
-     * agent and anything it runs never see it; `off` hands the credential to the agent as an env var (the old way).
-     */
-    RUN_CREDENTIAL_PROXY: blankDefault(z.enum(['on', 'off']).default('on')),
-    /**
      * The credential broker: `on` sends a run's outbound calls through the broker, which swaps placeholders for
-     * credentials, `off` keeps today's path. Defaults to `off` until the cutover.
+     * credentials, `off` is a development-only escape and is refused in production.
      */
-    RUN_CREDENTIAL_BROKER: blankDefault(z.enum(['on', 'off']).default('off')),
+    RUN_CREDENTIAL_BROKER: blankDefault(z.enum(['on', 'off']).default('on')),
     /** Where run pods reach the broker proxy and its health check (http, no credentials). Needed with the broker on. */
     BROKER_PROXY_URL: optional(httpUrlNoUserinfo),
     BROKER_HEALTH_URL: optional(httpUrlNoUserinfo),
@@ -156,8 +151,6 @@ export const ConfigSchema = z
     BROKER_PROXY_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3128)),
     BROKER_HEALTH_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3129)),
     BROKER_GRANT_CACHE_SECONDS: blankDefault(z.coerce.number().int().min(0).default(10)),
-    /** Production with the broker on refuses a person's own token for a run unless this is true. */
-    RUN_ALLOW_PERSON_TOKENS: blankDefault(bool.default(false)),
     /** Production with the broker on refuses a sign-in with an unverified email unless this is true. */
     RUN_ALLOW_UNVERIFIED_SIGNIN: blankDefault(bool.default(false)),
     /** Ports of the local fake provider hosts and the fake gateway host (local dev and e2e). */
@@ -210,16 +203,6 @@ export const ConfigSchema = z
             .filter((c) => c.length > 0),
         )
         .pipe(z.array(z.string().regex(CIDR, 'each entry must be an IPv4 or IPv6 CIDR such as 10.1.2.0/24'))),
-    ),
-    /**
-     * Approved plugin stores: store name -> marketplace source, or `builtin` for a store built in to the Claude Code
-     * CLI (nothing to register). Platform config only, never repo text.
-     */
-    RUN_PLUGIN_MARKETPLACES: blankDefault(
-      jsonValue(z.record(z.string(), z.string())).default({
-        'claude-plugins-official': 'anthropics/claude-plugins-official',
-        'anthropic-plugin-directory': 'builtin',
-      }),
     ),
     /** Storage class of per-run volumes; unset uses the cluster default (dev only: required in production, see below). */
     RUN_VOLUME_STORAGE_CLASS: optional(z.string()),
@@ -381,11 +364,15 @@ export const ConfigSchema = z
 export type Config = z.infer<typeof ConfigSchema>;
 
 /**
- * Throws when the broker is on outside `KUBE_MODE=fake` and a key run pods and the broker need is unset. The production
- * refusal of `RUN_CREDENTIAL_BROKER=off` comes with the cutover.
+ * Throws when the broker is off in production (fail closed, like `RUN_NETWORK_POLICY=off`), and when it is on outside
+ * `KUBE_MODE=fake` with a key run pods and the broker need unset.
  */
 export function assertBrokerConfig(config: Config): void {
-  if (config.RUN_CREDENTIAL_BROKER !== 'on' || config.KUBE_MODE === 'fake') return;
+  if (config.RUN_CREDENTIAL_BROKER === 'off') {
+    if (config.NODE_ENV === 'production') throw new Error('RUN_CREDENTIAL_BROKER=off is not allowed in production');
+    return;
+  }
+  if (config.KUBE_MODE === 'fake') return;
   const missing = (['BROKER_PROXY_URL', 'BROKER_HEALTH_URL', 'BROKER_POD_SELECTOR'] as const).filter(
     (k) => config[k] === undefined,
   );
@@ -395,11 +382,6 @@ export function assertBrokerConfig(config: Config): void {
 }
 
 type BrokerOptIns = Pick<Config, 'NODE_ENV' | 'RUN_CREDENTIAL_BROKER'>;
-
-/** True only in production with the broker on and no RUN_ALLOW_PERSON_TOKENS opt-in. */
-export function refusesPersonTokens(config: BrokerOptIns & Pick<Config, 'RUN_ALLOW_PERSON_TOKENS'>): boolean {
-  return config.NODE_ENV === 'production' && config.RUN_CREDENTIAL_BROKER === 'on' && !config.RUN_ALLOW_PERSON_TOKENS;
-}
 
 /** True only in production with the broker on and no RUN_ALLOW_UNVERIFIED_SIGNIN opt-in. */
 export function refusesUnverifiedSignIn(config: BrokerOptIns & Pick<Config, 'RUN_ALLOW_UNVERIFIED_SIGNIN'>): boolean {

@@ -342,7 +342,7 @@ export async function consume(events, env = process.env) {
           }
           break;
         case 'session.tool.success':
-          // One `agentdesk: posted` line when the call posted exactly one comment; an unknown call id gives none.
+          // One `agentdesk: posted` line when the call posted comments it can claim; an unknown call id gives none.
           if (typeof data.id === 'string' && calls.has(data.id)) {
             const toolInput = calls.get(data.id);
             calls.delete(data.id);

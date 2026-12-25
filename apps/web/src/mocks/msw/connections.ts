@@ -591,12 +591,13 @@ export function projectConnectionOf(orgId: string, projectId: string, connection
 
 /** `GET /api/projects/:projectId/connections`: the project's connections, each with the sections it serves. */
 export function listProjectConnections(orgId: string, project: ProjectRow): ProjectConnectionItemDto[] {
-  return mockDb.state.connections
-    .filter((c) => c.orgId === orgId && (c.projectId === undefined || c.projectId === project.id))
-    .map((c) => ({
-      ...c,
-      usedBy: { code: project.codeConnectionId === c.id, board: project.boardConnectionId === c.id },
-    }));
+  const mine = mockDb.state.connections.filter(
+    (c) => c.orgId === orgId && (c.projectId === undefined || c.projectId === project.id),
+  );
+  return mine.map((c) => ({
+    ...c,
+    usedBy: { code: project.codeConnectionId === c.id, board: project.boardConnectionId === c.id },
+  }));
 }
 
 /** `POST /api/projects/:projectId/connections`: a form connect of the project; the secret fields are dropped. */
@@ -734,6 +735,7 @@ export function clearProjectSide(project: ProjectRow, side: 'code' | 'board'): v
       boardAccountName: null,
       boardHealth: 'working',
       boardPath: null,
+      boardName: null,
     });
   }
 }
@@ -778,6 +780,7 @@ function assignProjectSide(project: ProjectRow, side: 'code' | 'board', connecti
       boardAccountName: connection.accountName,
       boardHealth: connection.health,
       boardPath: path,
+      boardName: boardListOf(connection.id).find((b) => b.path === path)?.name ?? null,
     });
   }
 }

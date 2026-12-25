@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { V1NetworkPolicy } from '@kubernetes/client-node';
 import {
+  BROKER_NETWORK_POLICY_NAME,
   RUN_EGRESS_BLOCKED_IPV4,
   RUN_NETWORK_POLICY_NAME,
   applyRunNetworkPolicy,
+  buildBrokerNetworkPolicy,
   buildRunNetworkPolicy,
   ensureRunNetworkPolicy,
   type NetworkPolicyApi,
@@ -32,6 +35,10 @@ const cfg = {
   RUNS_NAMESPACE: 'agentdesk-runs',
   RUN_NETWORK_POLICY: 'managed' as const,
   RUN_EGRESS_ALLOW_CIDRS: [] as string[],
+  RUN_CREDENTIAL_BROKER: 'off' as const,
+  BROKER_POD_SELECTOR: undefined,
+  BROKER_PROXY_PORT: 3128,
+  BROKER_HEALTH_PORT: 3129,
 };
 
 describe('buildRunNetworkPolicy', () => {
@@ -93,7 +100,6 @@ describe('buildRunNetworkPolicy', () => {
       botName: 'b',
       botEmail: 'e',
       author: { name: 'a', email: 'e', authorizedBy: 'a' },
-      pluginMarketplaces: {},
       setupTimeoutSeconds: 60,
       setupScript: null,
       pod: sized,
@@ -105,7 +111,6 @@ describe('buildRunNetworkPolicy', () => {
       image: 'i',
       checkoutRef: 'main',
       script: '',
-      pluginMarketplaces: {},
       setupTimeoutSeconds: 60,
       botName: 'b',
       botEmail: 'e',
@@ -172,5 +177,133 @@ describe('applyRunNetworkPolicy', () => {
     await expect(applyRunNetworkPolicy({ ...cfg, RUN_NETWORK_POLICY: 'external' }, f.api)).resolves.toBe('skipped');
     await expect(applyRunNetworkPolicy({ ...cfg, RUN_NETWORK_POLICY: 'off' }, f.api)).resolves.toBe('skipped');
     expect(f.calls).toEqual([]);
+  });
+});
+
+const broker = {
+  namespace: 'agentdesk-broker',
+  labels: { 'app.kubernetes.io/name': 'credential-broker' },
+  proxyPort: 3128,
+};
+
+describe('buildRunNetworkPolicy broker egress', () => {
+  it('adds one rule to the broker pods on the proxy port only', () => {
+    const base = buildRunNetworkPolicy({ allowCidrs: [] }).spec?.egress ?? [];
+    const withBroker = buildRunNetworkPolicy({ allowCidrs: [], broker }).spec?.egress ?? [];
+    expect(withBroker).toHaveLength(base.length + 1);
+    expect(withBroker).toContainEqual({
+      to: [
+        {
+          namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'agentdesk-broker' } },
+          podSelector: { matchLabels: { 'app.kubernetes.io/name': 'credential-broker' } },
+        },
+      ],
+      ports: [{ protocol: 'TCP', port: 3128 }],
+    });
+  });
+});
+
+describe('buildBrokerNetworkPolicy', () => {
+  const policy = buildBrokerNetworkPolicy({
+    namespace: 'agentdesk-broker',
+    labels: broker.labels,
+    runsNamespace: 'agentdesk-runs',
+    proxyPort: 3128,
+    healthPort: 3129,
+  });
+
+  it('selects only the broker pods and types exactly Ingress', () => {
+    expect(policy.metadata?.name).toBe(BROKER_NETWORK_POLICY_NAME);
+    expect(policy.metadata?.name).toBe('agentdesk-broker');
+    expect(policy.metadata?.namespace).toBe('agentdesk-broker');
+    expect(policy.spec?.podSelector).toEqual({ matchLabels: broker.labels });
+    expect(policy.spec?.policyTypes).toEqual(['Ingress']);
+  });
+
+  it('lets one AND peer (runs namespace and sandbox pods) reach the proxy port', () => {
+    const rule = policy.spec?.ingress?.find((r) => r.ports?.some((p) => p.port === 3128));
+    expect(rule?.ports).toEqual([{ protocol: 'TCP', port: 3128 }]);
+    expect(rule?._from).toEqual([
+      {
+        namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'agentdesk-runs' } },
+        podSelector: { matchLabels: { 'app.kubernetes.io/managed-by': 'agentdesk' } },
+      },
+    ]);
+  });
+
+  it('leaves the health port open to any source', () => {
+    const rule = policy.spec?.ingress?.find((r) => r.ports?.some((p) => p.port === 3129));
+    expect(rule?.ports).toEqual([{ protocol: 'TCP', port: 3129 }]);
+    expect(rule?._from).toBeUndefined();
+    expect(policy.spec?.ingress).toHaveLength(2);
+  });
+});
+
+describe('ensureRunNetworkPolicy name', () => {
+  it('replaces by the policy own name', async () => {
+    const p = buildBrokerNetworkPolicy({
+      namespace: 'agentdesk-broker',
+      labels: broker.labels,
+      runsNamespace: 'agentdesk-runs',
+      proxyPort: 3128,
+      healthPort: 3129,
+    });
+    const f = fakeApi(() => Promise.reject(conflict));
+    await ensureRunNetworkPolicy(f.api, 'agentdesk-broker', p);
+    expect(f.raw.replaceNamespacedNetworkPolicy).toHaveBeenCalledWith({
+      name: 'agentdesk-broker',
+      namespace: 'agentdesk-broker',
+      body: p,
+    });
+  });
+});
+
+describe('applyRunNetworkPolicy with the broker', () => {
+  const brokerCfg = {
+    ...cfg,
+    RUN_CREDENTIAL_BROKER: 'on' as const,
+    BROKER_POD_SELECTOR: { namespace: 'agentdesk-broker', labels: broker.labels },
+    BROKER_PROXY_PORT: 3128,
+    BROKER_HEALTH_PORT: 3129,
+  };
+
+  it('creates both policies under managed, the broker one in the broker namespace', async () => {
+    const f = fakeApi();
+    await expect(applyRunNetworkPolicy(brokerCfg, f.api)).resolves.toBe('applied');
+    const bodies = f.raw.createNamespacedNetworkPolicy.mock.calls.map(
+      (c) => c as unknown as [{ namespace: string; body: { metadata: { name: string } } }],
+    );
+    expect(bodies.map(([a]) => [a.namespace, a.body.metadata.name])).toEqual([
+      ['agentdesk-runs', 'agentdesk-run-pods'],
+      ['agentdesk-broker', 'agentdesk-broker'],
+    ]);
+    const run = bodies[0]?.[0].body as unknown as V1NetworkPolicy;
+    expect(run.spec?.egress?.some((r) => r.ports?.some((p) => p.port === 3128))).toBe(true);
+  });
+
+  it('applies neither under external or the fake cluster', async () => {
+    const f = fakeApi();
+    await applyRunNetworkPolicy({ ...brokerCfg, RUN_NETWORK_POLICY: 'external' }, f.api);
+    await applyRunNetworkPolicy({ ...brokerCfg, KUBE_MODE: 'fake' }, f.api);
+    expect(f.calls).toEqual([]);
+  });
+
+  it('passes on an apply error of the broker policy', async () => {
+    const forbidden = Object.assign(new Error('forbidden'), { code: 403 });
+    let n = 0;
+    const f = fakeApi(() => (++n === 2 ? Promise.reject(forbidden) : Promise.resolve({})));
+    await expect(applyRunNetworkPolicy(brokerCfg, f.api)).rejects.toBe(forbidden);
+  });
+
+  it('passes on an apply error of the run policy', async () => {
+    const forbidden = Object.assign(new Error('forbidden'), { code: 403 });
+    const f = fakeApi(() => Promise.reject(forbidden));
+    await expect(applyRunNetworkPolicy(brokerCfg, f.api)).rejects.toBe(forbidden);
+  });
+
+  it('keeps the broker policy out with the broker off', async () => {
+    const f = fakeApi();
+    await applyRunNetworkPolicy({ ...brokerCfg, RUN_CREDENTIAL_BROKER: 'off' }, f.api);
+    expect(f.calls).toEqual(['create']);
   });
 });

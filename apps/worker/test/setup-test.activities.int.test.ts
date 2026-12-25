@@ -6,13 +6,18 @@ import { eq } from 'drizzle-orm';
 import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
   FakeKubeGateway,
   MemorySecretStore,
   cpuQuantityToMillicores,
   createPluginHost,
   createProviderRegistry,
+  decodeGrantSecret,
+  grantSecretName,
+  hashProxyKey,
   memoryQuantityToMiB,
   parseConfig,
   projectEnvSecretName,
@@ -25,11 +30,13 @@ import {
 } from '@agentdesk/core';
 import { createDb, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
+import { memoryGrants } from './helpers/activity-deps';
 import { requestSetupTestSlot, SETUP_TEST_NOT_FOUND } from '../src/activities/setup-test-slot.activity';
 import type { GateSignaller } from '../src/activities/slot.activity';
 import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
 import type { SetupTestRef } from '../src/activities/setup-test.activities';
 import { createSetupTestActivities, type SetupTestActivityDeps } from '../src/activities/setup-test.activities.impl';
+import { setupOnlyKey } from '../src/activities/project-env';
 
 const ORG = '44444444-4444-4444-8444-444444444444';
 const SCRIPT = 'echo "super-secret-script-body"\nmake setup';
@@ -44,11 +51,17 @@ let kube: FakeKubeGateway;
 let config: Config;
 const secrets = new MemorySecretStore();
 
+/** What the stub code part declares for pod access (null: none). */
+let podAccessOf: ((i: { workspaceToken: string }) => unknown) | null = null;
+
 /** What the stub code connection was asked to mint for. */
 const mints: { connectionId: string; repoPath: string }[] = [];
+/** What a board part that defines only `podEnv` (no `podAccess`) answers; null: the stub has no board part. */
+let podEnvMarkers: Record<string, string> | null = null;
 
 /** A real plugin host over a stub `fake` provider whose code connection mints `CLONE_TOKEN`. */
 function stubHost(): PluginHost {
+  const markerEnv = podEnvMarkers;
   const log = { warn: () => undefined };
   type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
   const code = {
@@ -60,13 +73,24 @@ function stubHost(): PluginHost {
     gitCredentialUsername: () => 'x-access-token',
     cliTokenEnvName: () => 'GH_TOKEN',
     cliName: () => 'gh',
+    ...(podAccessOf
+      ? { podAccess: async (_ctx: unknown, i: { workspaceToken: string }) => podAccessOf?.(i) ?? null }
+      : {}),
   } as unknown as Runtime['code'];
   return createPluginHost({
     db,
     secrets,
     registry: createProviderRegistry({
       enabled: ['fake-code', 'fake-board'],
-      packages: [stubProviderPackage({ id: 'fake', runtime: { code } })],
+      packages: [
+        stubProviderPackage({
+          id: 'fake',
+          runtime: {
+            code,
+            ...(markerEnv ? { board: { podEnv: async () => markerEnv } as unknown as Runtime['board'] } : {}),
+          },
+        }),
+      ],
       deps: () => ({
         config: {},
         fetch: globalThis.fetch,
@@ -149,7 +173,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
     getRunPod: (n) => kube.getRunPod(n),
-    streamLogs: (n, s) => kube.streamLogs(n, s),
+    streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
     exec: (n, c, o) => kube.exec(n, c, o),
     deleteJob: (n) => kube.deleteJob(n),
     listRunJobs: () => kube.listRunJobs(),
@@ -238,6 +262,8 @@ beforeAll(async () => {
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
     PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
+    // The cases below read the legacy dev path (no broker); "createSetupTestJob credential broker" turns it on.
+    RUN_CREDENTIAL_BROKER: 'off',
   });
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
   await c.connect();
@@ -308,6 +334,38 @@ describe('createSetupTestJob', () => {
     expect(JSON.stringify(events)).not.toContain('super-secret-script-body');
     expect(JSON.stringify(events)).not.toContain(CLONE_TOKEN);
     await acts.finalizeSetupTest(ref);
+  });
+
+  it.each([
+    ['claude', 'claude'],
+    ['codex', 'codex'],
+    ['opencode', 'opencode'],
+    [null, undefined],
+  ])("the test pod runs the plugin step of the project's default agent (%s)", async (provider, agent) => {
+    await asOwner(async (c) => {
+      // A second agent that is not the default must not decide.
+      const add = (name: string, p: string, isDefault: boolean) =>
+        c.query(
+          `insert into agents (org_id, project_id, name, provider, model, max_turns, is_default)
+           values ($1, $2, $3, $4, '', 30, $5)`,
+          [ORG, projectId, name, p, isDefault],
+        );
+      await add('Other', 'codex', false);
+      if (provider !== null) await add('Main', provider, true);
+    });
+    try {
+      const ref = await seedTest();
+      const acts = createSetupTestActivities(deps());
+      await acts.createSetupTestJob(ref);
+      const env = await kube.podEnv(setupTestJobName(ref.setupTestId));
+      expect(env?.AGENT).toBe(agent);
+      // Only the kind: a setup test gets no model, address or credential of the agent.
+      expect(env).not.toHaveProperty('AGENT_MODEL');
+      expect(env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      await asOwner((c) => c.query('delete from agents where project_id = $1', [projectId]));
+    }
   });
 
   it('mints the workspace token through the code connection of the project', async () => {
@@ -416,6 +474,167 @@ describe('createSetupTestJob', () => {
   });
 });
 
+describe('createSetupTestJob credential broker', () => {
+  const TOKEN_ACCESS = (i: { workspaceToken: string }) => ({
+    credentials: [{ id: 'workspace', value: i.workspaceToken }],
+    routes: [
+      {
+        credentialId: 'workspace',
+        hosts: ['code.test'],
+        methods: ['GET'],
+        paths: ['/api/{repoPath}/**'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+      },
+    ],
+    env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+  });
+  let g = memoryGrants();
+  const brokerDeps = (on = true) =>
+    deps({
+      config: on ? { ...config, RUN_CREDENTIAL_BROKER: 'on', BROKER_PROXY_URL: 'http://broker.test:3128' } : config,
+      grants: g.grants,
+      grantReader: g.grantReader,
+    });
+  const grantOf = async (id: string) => {
+    const data = await g.backend.get(grantSecretName(ORG, 'setup-test', id));
+    return data === null ? null : decodeGrantSecret(data);
+  };
+
+  beforeEach(() => {
+    g = memoryGrants();
+    podAccessOf = TOKEN_ACCESS;
+  });
+  afterEach(() => {
+    podAccessOf = null;
+  });
+
+  it('writes the setup-test grant before the Job and removes it at the end', async () => {
+    const ref = await seedTest();
+    let atJob: unknown = null;
+    const acts = createSetupTestActivities({
+      ...brokerDeps(),
+      kube: wrapKube({
+        ensureJob: async (j) => {
+          atJob = await grantOf(ref.setupTestId);
+          return kube.ensureJob(j);
+        },
+      }),
+    });
+    await acts.createSetupTestJob(ref);
+    expect(atJob).not.toBeNull();
+    const grant = await grantOf(ref.setupTestId);
+    expect(grant).toMatchObject({ orgId: ORG, projectId, subject: 'setup-test', subjectId: ref.setupTestId });
+    expect(grant?.values).toEqual({ 'code:workspace': CLONE_TOKEN });
+    expect(await g.backend.list()).toEqual([
+      expect.objectContaining({ name: `org-${ORG}-grant-setup-${ref.setupTestId}` }),
+    ]);
+    await acts.finalizeSetupTest(ref);
+    expect(await grantOf(ref.setupTestId)).toBeNull();
+    expect(await g.backend.list()).toEqual([]);
+  });
+
+  it('puts placeholders only in the setup-test Secret and the pod env', async () => {
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps());
+    await acts.createSetupTestJob(ref);
+    const name = setupTestJobName(ref.setupTestId);
+    const grant = await grantOf(ref.setupTestId);
+    const secret = (await kube.readSecret(name)) ?? {};
+    const env = (await kube.podEnv(name)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain(CLONE_TOKEN);
+    expect(JSON.stringify(env)).not.toContain(CLONE_TOKEN);
+    expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    expect(env.GH_TOKEN).toBe(grant?.placeholders['code:workspace']);
+    const proxy = new URL(secret[BROKER_PROXY_URL_KEY] ?? '');
+    expect(decodeURIComponent(proxy.username)).toBe(`org-${ORG}-grant-setup-${ref.setupTestId}`);
+    expect(hashProxyKey(decodeURIComponent(proxy.password))).toBe(grant?.proxyKeySha256);
+    expect(secret[BROKER_CA_KEY]).toBe(grant?.ca.certPem);
+    expect(env).toHaveProperty('HTTPS_PROXY');
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a provider without podAccess fails closed: a placeholder, no grant, no real token (BR-40)', async () => {
+    podAccessOf = null;
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps());
+    await acts.createSetupTestJob(ref);
+    const name = setupTestJobName(ref.setupTestId);
+    const secret = (await kube.readSecret(name)) ?? {};
+    expect(secret['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    expect(JSON.stringify({ secret, env: await kube.podEnv(name) })).not.toContain(CLONE_TOKEN);
+    expect(await g.backend.list()).toEqual([]);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a plugin part that defines only podEnv puts neither marker name nor value in the setup-test Secret or pod (BR-40)', async () => {
+    podAccessOf = null;
+    podEnvMarkers = { MARKER_VARIABLE: 'marker-value-abcdefghij' };
+    try {
+      const ref = await seedTest();
+      const acts = createSetupTestActivities(brokerDeps());
+      await acts.createSetupTestJob(ref);
+      const name = setupTestJobName(ref.setupTestId);
+      const seenBy = JSON.stringify({ secret: await kube.readSecret(name), env: await kube.podEnv(name) });
+      expect(seenBy).not.toContain('MARKER_VARIABLE');
+      expect(seenBy).not.toContain('marker-value');
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      podEnvMarkers = null;
+    }
+  });
+
+  it('a provider that declares podAccess but answers null for this test never gets the real token (R2-2)', async () => {
+    podAccessOf = () => null;
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps());
+    await acts.createSetupTestJob(ref);
+    const secret = (await kube.readSecret(setupTestJobName(ref.setupTestId))) ?? {};
+    expect(secret['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    expect(JSON.stringify(secret)).not.toContain(CLONE_TOKEN);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('with the broker off there is no grant and the Job is the one it was', async () => {
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps(false));
+    await acts.createSetupTestJob(ref);
+    const name = setupTestJobName(ref.setupTestId);
+    expect(await kube.readSecret(name)).toEqual({
+      REPO_CLONE_URL: 'https://fake.invalid/dev/demo.git',
+      'workspace-token': CLONE_TOKEN,
+    });
+    expect(await kube.podEnv(name)).not.toHaveProperty('HTTPS_PROXY');
+    expect(await g.backend.list()).toEqual([]);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a Job-create failure removes the grant too', async () => {
+    const ref = await seedTest();
+    const acts = createSetupTestActivities({
+      ...brokerDeps(),
+      kube: wrapKube({
+        ensureJob: async () => {
+          throw new Error('boom');
+        },
+      }),
+    });
+    await expect(acts.createSetupTestJob(ref)).rejects.toBeDefined();
+    expect(await g.backend.list()).toEqual([]);
+  });
+
+  it('a grant value printed by the script is redacted from the stored setup log', async () => {
+    const ref = await seedTest();
+    const d = brokerDeps();
+    await createSetupTestActivities(d).createSetupTestJob(ref);
+    const { gw } = scriptedKube([`setup| token ${CLONE_TOKEN}`, ...GOOD_LINES], 1);
+    await follow({ ...d, kube: gw }, ref).promise;
+    const { events } = await load(ref);
+    expect(JSON.stringify(events)).not.toContain(CLONE_TOKEN);
+    expect(JSON.stringify(events)).toContain('***');
+    await createSetupTestActivities(d).finalizeSetupTest(ref);
+  });
+});
+
 describe('createSetupTestJob project env', () => {
   const PLAIN = 'plain-value-123';
   const SECRET_A = 'project-secret-aaaa-1111';
@@ -434,12 +653,24 @@ describe('createSetupTestJob project env', () => {
     kind: 'plain' | 'secret',
     value: string,
     runnerId: string = defaultRunnerId,
+    mode: 'gateway' | 'setup_only' | 'exposed' = 'exposed',
   ): Promise<void> {
     const id = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by)
-         values ($1, $2, $6, $3, $4, $5, 10, 'tester') returning id`,
-        [ORG, projectId, name, kind, kind === 'plain' ? value : null, runnerId],
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by, mode, gateway)
+         values ($1, $2, $6, $3, $4, $5, 10, 'tester', $7, $8) returning id`,
+        [
+          ORG,
+          projectId,
+          name,
+          kind,
+          kind === 'plain' ? value : null,
+          runnerId,
+          kind === 'secret' ? mode : null,
+          mode === 'gateway'
+            ? JSON.stringify({ hosts: ['api.example.com'], attach: { kind: 'header', name: 'Authorization' } })
+            : null,
+        ],
       );
       return r.rows[0]?.id ?? '';
     });
@@ -503,6 +734,117 @@ describe('createSetupTestJob project env', () => {
     expect(Object.keys((await kube.podEnv(name)) ?? {})).not.toContain('E2E_OTHER');
     expect(JSON.stringify(jobs)).not.toContain('E2E_OTHER');
     await acts.finalizeSetupTest(ref);
+  });
+
+  const setPolicy = (policy: 'allowed' | 'owner_only' | 'forbidden') =>
+    asOwner((c) =>
+      c.query(
+        `insert into org_secret_policies (org_id, exposed_secrets) values ($1, $2)
+         on conflict (org_id) do update set exposed_secrets = excluded.exposed_secrets`,
+        [ORG, policy],
+      ),
+    );
+
+  describe('secret modes', () => {
+    afterEach(async () => {
+      await asOwner((c) => c.query('delete from org_secret_policies where org_id = $1', [ORG]));
+    });
+
+    it('Forbidden refuses a test whose script names an Exposed secret, before any Secret or Job', async () => {
+      await setEntry('E2E_SECRET', 'secret', SECRET_A);
+      await setPolicy('forbidden');
+      const ref = await seedTest('echo "$E2E_SECRET"');
+      const err = await createSetupTestActivities(deps({ kube: capturing() }))
+        .createSetupTestJob(ref)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as Error).message).toBe('Exposed secrets are turned off for this organization: E2E_SECRET');
+      expect(jobs).toHaveLength(0);
+      expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
+    });
+
+    it('a Forbidden refusal leaves the test failed with the reason in its log, and finalize keeps it', async () => {
+      await setEntry('E2E_SECRET', 'secret', SECRET_A);
+      await setPolicy('forbidden');
+      const ref = await seedTest('echo "$E2E_SECRET"');
+      const acts = createSetupTestActivities(deps());
+      await expect(acts.createSetupTestJob(ref)).rejects.toThrow('Exposed secrets are turned off');
+      await acts.finalizeSetupTest(ref);
+      const { test, events } = await load(ref);
+      expect(test?.status).toBe('failed');
+      expect(test?.finishedAt).not.toBeNull();
+      expect(events.filter((e) => e.type === 'lifecycle').map((e) => e.payload)).toEqual([
+        expect.objectContaining({
+          kind: 'setup_output',
+          text: 'Exposed secrets are turned off for this organization: E2E_SECRET',
+        }),
+      ]);
+      expect(JSON.stringify(events)).not.toContain(SECRET_A);
+    });
+
+    it('Forbidden does not refuse a test whose script does not name the Exposed secret', async () => {
+      await setEntry('E2E_SECRET', 'secret', SECRET_A);
+      await setPolicy('forbidden');
+      const ref = await seedTest('make setup');
+      const acts = createSetupTestActivities(deps({ kube: capturing() }));
+      await acts.createSetupTestJob(ref);
+      expect(jobs).toHaveLength(1);
+      expect(JSON.stringify(await kube.readSecret(setupTestJobName(ref.setupTestId)))).not.toContain(SECRET_A);
+      await acts.finalizeSetupTest(ref);
+    });
+
+    it('a Setup only secret the script names reaches the setup container only', async () => {
+      await setEntry('E2E_SETUP', 'secret', 'setup-only-value-1', defaultRunnerId, 'setup_only');
+      await setEntry('E2E_UNNAMED', 'secret', 'unnamed-value-2', defaultRunnerId, 'setup_only');
+      await setPolicy('forbidden');
+      const ref = await seedTest('echo "$E2E_SETUP"');
+      const acts = createSetupTestActivities(deps({ kube: capturing() }));
+      await acts.createSetupTestJob(ref);
+      const pod = (jobs[0] as V1Job).spec?.template.spec;
+      const names = (c: { env?: { name: string }[] } | undefined) => (c?.env ?? []).map((e) => e.name);
+      expect(names(pod?.initContainers?.[0])).toContain('E2E_SETUP');
+      expect(names(pod?.initContainers?.[0])).not.toContain('E2E_UNNAMED');
+      expect(names(pod?.containers[0])).not.toContain('E2E_SETUP');
+      const secret = (await kube.readSecret(setupTestJobName(ref.setupTestId))) ?? {};
+      expect(secret[setupOnlyKey('E2E_SETUP')]).toBe('setup-only-value-1');
+      expect(JSON.stringify(secret)).not.toContain('unnamed-value-2');
+      expect(JSON.stringify(jobs)).not.toContain('setup-only-value-1');
+      await acts.finalizeSetupTest(ref);
+    });
+
+    it('a Gateway secret is not given to a setup test', async () => {
+      await setEntry('E2E_GW', 'secret', 'gateway-value-3', defaultRunnerId, 'gateway');
+      await setEntry('E2E_API_GW', 'secret', 'gateway-value-4', defaultRunnerId, 'gateway');
+      await setEntry('E2E_UNNAMED_GW', 'secret', 'gateway-value-5', defaultRunnerId, 'gateway');
+      const ref = await seedTest('echo "$E2E_GW $E2E_API_GW"');
+      const acts = createSetupTestActivities(deps({ kube: capturing() }));
+      await acts.createSetupTestJob(ref);
+      expect(JSON.stringify(await kube.readSecret(setupTestJobName(ref.setupTestId)))).not.toContain('gateway-value-3');
+      const pod = (jobs[0] as V1Job).spec?.template.spec;
+      const refs = [...(pod?.initContainers ?? []), ...(pod?.containers ?? [])]
+        .flatMap((c) => c.env ?? [])
+        .map((e) => e.name);
+      expect(refs).not.toContain('E2E_GW');
+      // The log names the excluded secrets the script uses, once, even when the activity runs again.
+      await acts.createSetupTestJob(ref);
+      const notes = await asOwner(async (c) => {
+        const r = await c.query<{ payload: unknown }>(
+          `select payload from setup_test_events where setup_test_id = $1 and type = 'lifecycle'`,
+          [ref.setupTestId],
+        );
+        return r.rows.map((row) => row.payload);
+      });
+      expect(notes).toEqual([
+        {
+          kind: 'setup_output',
+          line: 0,
+          text: 'Setup tests do not get Gateway secrets, so these are not set here: E2E_API_GW, E2E_GW. A run sets a placeholder for each.',
+          truncated: false,
+        },
+      ]);
+      await acts.finalizeSetupTest(ref);
+    });
   });
 
   it('an empty project gives the same Secret and no extra env as before', async () => {
@@ -1256,5 +1598,78 @@ describe('requestSetupTestSlot', () => {
     } finally {
       await asOwner((c) => c.query('delete from runners where id = $1', [runner]));
     }
+  });
+});
+
+describe('createSetupTestJob personal tokens', () => {
+  const production = (over: Partial<Config> = {}): Config => ({
+    ...config,
+    NODE_ENV: 'production',
+    RUN_CREDENTIAL_BROKER: 'on',
+    BROKER_PROXY_URL: 'http://broker.test:3128',
+    ...over,
+  });
+  const withPersonMethod = (): PluginHost => {
+    const base = stubHost();
+    return {
+      ...base,
+      load: async (orgId, connectionId) => {
+        const bound = await base.load(orgId, connectionId);
+        if (!bound?.provider) return bound;
+        const manifest = {
+          ...bound.provider.manifest,
+          connect: [{ ...bound.provider.manifest.connect[0], id: 'pat', personCredential: true }],
+        } as unknown as NonNullable<typeof bound.provider>['manifest'];
+        return { ...bound, provider: { ...bound.provider, manifest } };
+      },
+    };
+  };
+  const setMethod = (method: string | null) =>
+    asOwner((c) =>
+      c.query('update connections set config = $2::jsonb where id = $1', [
+        codeConnectionId,
+        JSON.stringify(method === null ? {} : { method }),
+      ]),
+    );
+  let g = memoryGrants();
+  const prodDeps = (host: PluginHost, over: Partial<Config> = {}) =>
+    deps({ host, config: production(over), grants: g.grants, grantReader: g.grantReader });
+  beforeEach(() => {
+    g = memoryGrants();
+    podAccessOf = (i) => ({
+      credentials: [{ id: 'workspace', value: i.workspaceToken }],
+      routes: [
+        {
+          credentialId: 'workspace',
+          hosts: ['code.test'],
+          methods: ['GET'],
+          paths: ['/api/{repoPath}/**'],
+          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+        },
+      ],
+      env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+    });
+  });
+  afterEach(async () => {
+    podAccessOf = null;
+    await setMethod(null);
+  });
+
+  it.each([
+    ['a recorded person-credential method', 'pat'],
+    ['no recorded method', null],
+  ])('starts a setup test in production with %s, with no extra setting', async (_label, method) => {
+    await setMethod(method);
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(prodDeps(withPersonMethod()));
+    await acts.createSetupTestJob(ref);
+    // The broker keeps the minted token in the grant; the pod's Secret holds the placeholder.
+    const data = await g.backend.get(grantSecretName(ORG, 'setup-test', ref.setupTestId));
+    const grant = data === null ? null : decodeGrantSecret(data);
+    const secret = (await kube.readSecret(setupTestJobName(ref.setupTestId))) ?? {};
+    expect(grant?.values['code:workspace']).toBe(CLONE_TOKEN);
+    expect(secret['workspace-token']).not.toBe(CLONE_TOKEN);
+    expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    await acts.finalizeSetupTest(ref);
   });
 });

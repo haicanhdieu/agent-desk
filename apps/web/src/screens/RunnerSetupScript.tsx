@@ -25,10 +25,32 @@ import styles from './Screens.module.css';
 
 /** Starter text for a runner with no saved script. */
 export const SETUP_SCRIPT_STARTER = [
-  '# Runs in the repo root after each clone, before the agent starts.',
-  '# Non-root user, no system packages. A non-zero exit fails the run.',
+  '#!/usr/bin/env bash',
+  "# Generic runner bootstrap: runs the repo's own setup script if it has one.",
+  '# Set RUNNER_SETUP_SCRIPT to use a path other than scripts/runner-setup.sh.',
   'set -euo pipefail',
   '',
+  'SETUP_REL="${RUNNER_SETUP_SCRIPT:-scripts/runner-setup.sh}"',
+  '',
+  '# Find the repo root: current checkout first, then the usual runner locations.',
+  'ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"',
+  'if [ -z "$ROOT" ] || [ ! -d "$ROOT" ]; then',
+  '  ROOT=""',
+  '  for d in "$PWD" /workspace /workspace/* "$HOME/work" "$HOME/repo"; do',
+  '    if [ -f "$d/$SETUP_REL" ]; then',
+  '      ROOT="$d"',
+  '      break',
+  '    fi',
+  '  done',
+  'fi',
+  '',
+  'if [ -n "$ROOT" ] && [ -f "$ROOT/$SETUP_REL" ]; then',
+  '  echo "[bootstrap] found $ROOT/$SETUP_REL, running it"',
+  '  cd "$ROOT"',
+  '  bash "$SETUP_REL"',
+  'else',
+  '  echo "[bootstrap] $SETUP_REL not found (repo root: ${ROOT:-none}), skipping"',
+  'fi',
   '',
 ].join('\n');
 
@@ -45,7 +67,7 @@ export interface LastSetupTest {
   result: 'passed' | 'failed' | 'ended';
   /** The test ran exactly the saved script (by hash). */
   matchesSaved: boolean;
-  /** "Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 blocked, setup exited 0." */
+  /** "Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 failed, setup exited 0." */
   summary: string;
 }
 
@@ -54,6 +76,8 @@ export interface SetupTestView {
   status: 'running' | 'passed' | 'failed';
   phases: SetupPhase[];
   plugins: PluginListProps['plugins'];
+  /** Set until the plugin step ends: what an empty plugin list says then. */
+  pluginsNote?: string;
   lines: TermLine[];
   /** Why setup failed, in words (exit code meaning, failing script line, its output). Only for a failed setup. */
   failure?: { title: string; detail: string };
@@ -81,6 +105,8 @@ export interface RunnerSetupScriptProps {
   /** 1-based lines marked as changed against the saved version. */
   changedLines?: number[];
   plugins: PluginListProps;
+  /** The plugins panel shows this runner's last test, because the default agent's plugins cannot be previewed. */
+  pluginsFromTest?: boolean;
   versions: ScriptVersion[];
   /** The version count in the header; defaults to `versions.length`. */
   versionsTotal?: number;
@@ -231,6 +257,7 @@ export function RunnerSetupScript({
   draft,
   changedLines = [],
   plugins,
+  pluginsFromTest = false,
   versions,
   versionsTotal = versions.length,
   versionsPagination,
@@ -384,6 +411,10 @@ export function RunnerSetupScript({
                 Don&apos;t put passwords or tokens here. Add them as secrets on the Environment tab. Runs that start
                 after you save use the new version; running runs keep theirs.
               </p>
+              <p className={styles.setupSaveNote}>
+                A setup test gets only the secrets this script names, so a script it calls that needs another one can
+                fail the test.
+              </p>
             </div>
           </>
         )}
@@ -408,22 +439,24 @@ export function RunnerSetupScript({
               />
             </Section>
             <Section title="Plugins" aside={<span className="faint">this test</span>}>
-              <PluginList plugins={test.plugins} />
-            </Section>
-            <Section title="Limits">
-              <Banner tone="warn" icon={<Icon name="warning" size={15} />} title="Private package feeds need a secret">
-                Add it on the Environment tab. Setup has no private network yet, so only feeds reachable from the
-                internet work.
-              </Banner>
+              <PluginList
+                plugins={test.plugins}
+                // With nothing to list yet, the preview's own loading or error state stands in for the empty one.
+                {...(test.plugins.length === 0 && plugins.loading === true && { loading: true })}
+                {...(test.plugins.length === 0 && plugins.error !== undefined && { error: plugins.error })}
+                {...(plugins.settingsPath !== undefined && { settingsPath: plugins.settingsPath })}
+                {...(pluginsFromTest && { emptyNote: 'No plugin results yet.' })}
+                {...(test.pluginsNote !== undefined && { emptyNote: test.pluginsNote })}
+              />
             </Section>
           </>
         ) : (
           <>
-            <Section title="Plugins" aside={<span className="faint">Same for every runner</span>}>
+            <Section
+              title="Plugins"
+              aside={<span className="faint">{pluginsFromTest ? 'From the last test' : 'Same for every runner'}</span>}
+            >
               <PluginList {...plugins} />
-              <p className={styles.helpLine}>
-                Only plugins from approved stores install. Approved: Anthropic&apos;s official store.
-              </p>
             </Section>
             <Section
               title="Version history"

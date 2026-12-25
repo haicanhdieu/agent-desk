@@ -1,10 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createRunCa, issueLeaf, type PemPair } from '../../src/broker';
 
 /** Loopback HTTPS doubles for the broker tests: certs from ca.ts, port 0, a connection counter, explicit chunk writers. */
@@ -49,9 +49,9 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
 export async function startDouble(
   upstream: UpstreamCa,
   handler: Handler,
-  o: { leafFrom?: PemPair; rawBody?: boolean } = {},
+  o: { leafFrom?: PemPair; rawBody?: boolean; hostname?: string } = {},
 ): Promise<UpstreamDouble> {
-  const leaf = await issueLeaf(o.leafFrom ?? upstream.ca, 'localhost', { clock });
+  const leaf = await issueLeaf(o.leafFrom ?? upstream.ca, o.hostname ?? 'localhost', { clock });
   const requests: RecordedRequest[] = [];
   const sockets = new Set<Socket>();
   let connections = 0;
@@ -157,10 +157,18 @@ export interface GitDouble extends UpstreamDouble {
   repoDir: string;
 }
 
-/** Smart-HTTP git through `git http-backend`; Basic auth must carry `password`, otherwise 401. */
-export async function startGitHttp(upstream: UpstreamCa, o: { password: string }): Promise<GitDouble> {
+/**
+ * Smart-HTTP git through `git http-backend`; Basic auth must carry `username` (default `x-access-token`) and
+ * `password`, otherwise 401. The repository is served as `/<repoPath>.git` (default `repo`); `hostname` is the name
+ * on the leaf certificate (default `localhost`).
+ */
+export async function startGitHttp(
+  upstream: UpstreamCa,
+  o: { password: string; username?: string; repoPath?: string; hostname?: string },
+): Promise<GitDouble> {
+  const username = o.username ?? 'x-access-token';
   const root = await mkdtemp(join(tmpdir(), 'broker-git-'));
-  const repoDir = join(root, 'repo.git');
+  const repoDir = join(root, `${o.repoPath ?? 'repo'}.git`);
   const git = (args: string[], cwd?: string): void => {
     execFileSync('git', args, {
       cwd,
@@ -168,6 +176,7 @@ export async function startGitHttp(upstream: UpstreamCa, o: { password: string }
       env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', HOME: root },
     });
   };
+  await mkdir(dirname(repoDir), { recursive: true });
   git(['init', '--bare', '-b', 'main', repoDir]);
   git(['config', 'http.receivepack', 'true'], repoDir);
   const seed = join(root, 'seed');
@@ -175,52 +184,78 @@ export async function startGitHttp(upstream: UpstreamCa, o: { password: string }
   git(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--allow-empty', '-m', 'first'], seed);
   git(['push', repoDir, 'main'], seed);
 
-  const double = await startDouble(upstream, (req, res, body) => {
-    const want = `Basic ${Buffer.from(`x-access-token:${o.password}`).toString('base64')}`;
-    if (req.headers.authorization !== want) {
-      res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' });
-      res.end();
-      return;
-    }
-    const url = new URL(req.url ?? '/', 'https://localhost');
-    const child = spawn('git', ['http-backend'], {
-      env: {
-        PATH: process.env.PATH ?? '',
-        GIT_PROJECT_ROOT: root,
-        GIT_HTTP_EXPORT_ALL: '1',
-        REQUEST_METHOD: req.method ?? 'GET',
-        PATH_INFO: url.pathname,
-        QUERY_STRING: url.search.slice(1),
-        CONTENT_TYPE: String(req.headers['content-type'] ?? ''),
-        CONTENT_LENGTH: String(body.length),
-        REMOTE_USER: 'x-access-token',
-        REMOTE_ADDR: '127.0.0.1',
-        GIT_CONFIG_NOSYSTEM: '1',
-        HOME: root,
-      },
-    });
-    const out: Buffer[] = [];
-    child.stdout.on('data', (c: Buffer) => out.push(c));
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(body);
-    child.on('close', () => {
-      const raw = Buffer.concat(out);
-      const split = raw.indexOf('\r\n\r\n');
-      const head = raw.subarray(0, split === -1 ? 0 : split).toString('utf8');
-      const payload = raw.subarray(split === -1 ? 0 : split + 4);
-      let status = 200;
-      const headers: Record<string, string> = {};
-      for (const line of head.split('\r\n')) {
-        const at = line.indexOf(':');
-        if (at === -1) continue;
-        const name = line.slice(0, at).toLowerCase();
-        const value = line.slice(at + 1).trim();
-        if (name === 'status') status = Number.parseInt(value, 10);
-        else headers[name] = value;
+  const double = await startDouble(
+    upstream,
+    (req, res, body) => {
+      const want = `Basic ${Buffer.from(`${username}:${o.password}`).toString('base64')}`;
+      if (req.headers.authorization !== want) {
+        res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' });
+        res.end();
+        return;
       }
-      res.writeHead(status, headers);
-      res.end(payload);
-    });
-  });
+      const url = new URL(req.url ?? '/', 'https://localhost');
+      const child = spawn('git', ['http-backend'], {
+        env: {
+          PATH: process.env.PATH ?? '',
+          GIT_PROJECT_ROOT: root,
+          GIT_HTTP_EXPORT_ALL: '1',
+          REQUEST_METHOD: req.method ?? 'GET',
+          PATH_INFO: url.pathname,
+          QUERY_STRING: url.search.slice(1),
+          CONTENT_TYPE: String(req.headers['content-type'] ?? ''),
+          CONTENT_LENGTH: String(body.length),
+          REMOTE_USER: username,
+          REMOTE_ADDR: '127.0.0.1',
+          GIT_CONFIG_NOSYSTEM: '1',
+          HOME: root,
+        },
+      });
+      const out: Buffer[] = [];
+      child.stdout.on('data', (c: Buffer) => out.push(c));
+      child.stdin.on('error', () => undefined);
+      child.stdin.end(body);
+      child.on('close', () => {
+        const raw = Buffer.concat(out);
+        const split = raw.indexOf('\r\n\r\n');
+        const head = raw.subarray(0, split === -1 ? 0 : split).toString('utf8');
+        const payload = raw.subarray(split === -1 ? 0 : split + 4);
+        let status = 200;
+        const headers: Record<string, string> = {};
+        for (const line of head.split('\r\n')) {
+          const at = line.indexOf(':');
+          if (at === -1) continue;
+          const name = line.slice(0, at).toLowerCase();
+          const value = line.slice(at + 1).trim();
+          if (name === 'status') status = Number.parseInt(value, 10);
+          else headers[name] = value;
+        }
+        res.writeHead(status, headers);
+        res.end(payload);
+      });
+    },
+    o.hostname === undefined ? {} : { hostname: o.hostname },
+  );
   return Object.assign(double, { repoDir });
+}
+
+/**
+ * The Trello API double on a leaf for `hostname`: `GET /1/cards/<idShort>` serves the recorded card and
+ * `/1/cards/<idShort>/actions` the recorded comments; anything else is 404.
+ */
+export function startTrelloApi(
+  upstream: UpstreamCa,
+  o: { hostname: string; idShort: string; card: string; actions: string },
+): Promise<UpstreamDouble> {
+  return startDouble(
+    upstream,
+    (_req, res, _body, rec) => {
+      const path = rec.url.split('?')[0] ?? '';
+      const payload =
+        path === `/1/cards/${o.idShort}` ? o.card : path === `/1/cards/${o.idShort}/actions` ? o.actions : null;
+      res.setHeader('content-type', 'application/json');
+      res.statusCode = payload === null ? 404 : 200;
+      res.end(payload ?? '{}');
+    },
+    { hostname: o.hostname },
+  );
 }

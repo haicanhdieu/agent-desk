@@ -15,6 +15,7 @@ import {
 } from '@temporalio/workflow';
 import type { ResourceVector, RunStatus, SessionClosedHow, WaitReason } from '@agentdesk/contracts';
 import type { RunKind } from '@agentdesk/core';
+import type { BrokerHealthActivities } from '../activities/broker-health.activity';
 import type {
   FinishDetails,
   FollowPodLogsResult,
@@ -73,7 +74,7 @@ import {
   type AutoResumeDecision,
 } from './park';
 import { ACTIVITY_RETRY as RETRY, CLUSTER_RETRY } from './retry';
-import { historyTooLong, refreshWaitSeconds, type TokenRefreshPlan } from './token-refresh';
+import { historyTooLong, refreshWaitSeconds, type RunStartPlan, type TokenRefreshPlan } from './token-refresh';
 
 export { TOKEN_REFRESH_INTERVAL_SECONDS_DEFAULT } from './token-refresh';
 import {
@@ -105,10 +106,14 @@ const POD_PENDING_TIMEOUT = 'PodPendingTimeout';
 const CLUSTER_PERMANENT_ERROR = 'ClusterPermanentError';
 /** Mirrors the type `createRunSecretAndJob` throws for a resume whose agent or credential is gone. */
 const NO_AGENT_CREDENTIAL = 'NoAgentCredential';
+/** Type of the refusal for Exposed secrets turned off for the org; its message names the variables, never a value. */
+const EXPOSED_SECRETS_FORBIDDEN = 'ExposedSecretsForbidden';
 /** Why a resume is given up when the hard timer ends it before the session came up. */
 const HARD_TIMER_REASON = 'the pod could not start';
 /** followPodLogs may run for the whole run; it gets this much beyond the hard timer before Temporal gives up. */
 const LOGS_TIMEOUT_MARGIN_SECONDS = 300;
+/** Marks runs that keep their agent's sign-in alive, so a run started before this existed replays unchanged. */
+const SIGNIN_REFRESH_PATCH = 'agent-signin-refresh';
 /** Marks runs that refresh their token, so a run started before this existed replays unchanged. */
 const TOKEN_REFRESH_PATCH = 'token-refresh';
 /** A refresh that needs a reconnect keeps the loop on its slow schedule; a history without the marker still ends it there. */
@@ -117,9 +122,11 @@ const TOKEN_REFRESH_REAUTH_PATCH = 'token-refresh-reauth';
 const RUN_VOLUME_PATCH = 'run-volume';
 /** Marks runs whose `ending` has a deadline (then the Job is deleted), so a run already `ending` at deploy time replays unchanged. */
 const ENDING_DEADLINE_PATCH = 'ending-deadline';
+/** Marks runs whose time limit counts per pod (a resumed pod gets the whole limit), so a run parked at deploy time replays unchanged. */
+const POD_LIMIT_PATCH = 'per-pod-limit';
 /** How long an abandoned pod's log follower may keep reading after the Job delete, to catch the SIGTERM scrollback. */
 const ABANDON_GRACE_MS = 5_000;
-/** Marks runs that park a pod that was lost or whose agent crashed, and queue a resume sent while `ending`; read once, right after `pauseResume`. */
+/** Marks runs that park a pod that was lost or whose agent crashed, and queue a resume sent while `ending`; read once, right after `per-pod-limit`. */
 const POD_LOST_PATCH = 'pod-lost-parks';
 /** Marks runs whose terminal attach state is a set of expiring leases, not a counter; read once, right after `podLostParks`. */
 const ATTACH_LEASES_PATCH = 'attach-leases';
@@ -142,6 +149,13 @@ const QUEUED_COMMENT_PATCH = 'queued-comment';
 const RESOURCE_GATE_PATCH = 'resource-gate';
 /** Gates rewriting a queued run's wait reason when the gate signals a change; a run recorded before it keeps the first one. */
 const WAIT_REASON_FOLLOWS_GATE_PATCH = 'wait-reason-follows-gate';
+/**
+ * Marks runs that wait while the credential broker is unhealthy, before they ask for a slot (ADR 0107). A run recorded
+ * before it asks the gate at once, as it did.
+ */
+const BROKER_HEALTH_WAIT_PATCH = 'broker-health-wait';
+/** A run waiting for the broker looks again this often. */
+const BROKER_RECHECK_SECONDS = 30;
 /** Workflow id of the platform resource gate (workflow code cannot import `resourceGateWorkflowId` from core). */
 const RESOURCE_GATE_ID = 'resource-gate';
 /** The error type of a run that can never fit its allocation; `failureCode` is derived from it. */
@@ -198,6 +212,11 @@ interface Outcome extends RunOutcome {
 }
 
 const act = proxyActivities<RunActivities>({ startToCloseTimeout: '2 minutes', retry: RETRY });
+/** One look at the broker: a single attempt, because the wait loop is the retry. */
+const brokerAct = proxyActivities<BrokerHealthActivities>({
+  startToCloseTimeout: '10 seconds',
+  retry: { maximumAttempts: 1 },
+});
 /** The cluster calls that must outlast an API outage: retried without a cap, except for a permanent cluster error. */
 const clusterAct = proxyActivities<Pick<RunActivities, 'deleteJob' | 'endSession' | 'ensureJobGone'>>({
   startToCloseTimeout: '2 minutes',
@@ -366,7 +385,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let pauseResume = false;
   /** `patched('ending-deadline')`, read once right after `pauseResume`. */
   let endingDeadline = false;
-  /** `patched('pod-lost-parks')`, read once right after `endingDeadline`. */
+  /** `patched('per-pod-limit')`: a resumed pod gets the whole limit instead of what earlier pods left. */
+  let perPodLimit = false;
+  /** `patched('pod-lost-parks')`, read once right after `perPodLimit`. */
   let podLostParks = false;
   /** When the session end began (workflow time); the deadline counts from it. */
   let endingStartedMs = 0;
@@ -374,7 +395,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let parkKind: ParkKind | undefined;
   /** `dropSession` arrived for a run that is (or is about to be) parked as done. */
   let dropRequested = false;
-  /** Seconds the run's pods have used so far; the next pod's allowance is the rest of the limit. */
+  /** Seconds the run's pods have used so far; only a run without the per-pod limit patch spends it from the next pod's allowance. */
   let usedSeconds = 0;
   let podStartedMs = 0;
 
@@ -689,6 +710,33 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     }
   }
 
+  /** Whether the broker answers. A check that fails counts as unhealthy (fail closed): the run keeps waiting and looks again. A cancel ends the wait. */
+  async function brokerHealthy(): Promise<boolean> {
+    try {
+      return (await brokerAct.checkBrokerHealth()).healthy;
+    } catch (err) {
+      if (isCancellation(err)) throw err;
+      return false;
+    }
+  }
+
+  /**
+   * Before a slot is asked for: while the broker is unhealthy the run is `queued` with the reason `broker_unavailable`
+   * and looks again every 30 s. It holds no lease meanwhile. The reason is cleared once the broker answers.
+   */
+  async function waitForBroker(extra: { keepAgentNote?: boolean } = {}): Promise<void> {
+    if (!patched(BROKER_HEALTH_WAIT_PATCH)) return;
+    let shown = false;
+    while (!(await brokerHealthy())) {
+      if (!shown) {
+        await status('queued', { ...extra, waitReason: 'broker_unavailable' });
+        shown = true;
+      }
+      await sleep(BROKER_RECHECK_SECONDS * 1000);
+    }
+    if (shown) await status('queued', { ...extra, waitReason: null });
+  }
+
   /** Lets go of the run's slot (the gate drops a run it does not hold, so repeating is harmless). */
   const releaseGate = (c: RunContext) =>
     getExternalWorkflowHandle(resourceGate ? RESOURCE_GATE_ID : `gate-${c.projectId}`).signal(releaseSlot, runId);
@@ -700,6 +748,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     if (isFinal(c.status)) return ALREADY_FINAL;
     pauseResume = patched(PAUSE_RESUME_PATCH);
     endingDeadline = patched(ENDING_DEADLINE_PATCH);
+    perPodLimit = patched(POD_LIMIT_PATCH);
     podLostParks = patched(POD_LOST_PATCH);
     attachLeases = patched(ATTACH_LEASES_PATCH);
     followerReconnect = patched(FOLLOWER_RECONNECT_PATCH);
@@ -713,6 +762,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
 
     // 1. Acquire a slot.
     phase = 'waiting_slot';
+    await waitForBroker();
     slotRequested = true;
     // Race note: a cancel here waits for the request to land (WAIT_CANCELLATION_COMPLETED), so finalize's releaseSlot
     // is always signalled after requestSlot and the gate drops the run. A `granted` the gate sent before it saw the
@@ -1043,12 +1093,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   }
 
   /** Starts `followPodLogs` (and the token refresh loop) for a pod; the result lands in the returned object. */
-  function followPod(
-    c: RunContext,
-    allowanceSeconds: number,
-    created: TokenRefreshPlan | undefined,
-    resume: boolean,
-  ): Pod {
+  function followPod(c: RunContext, allowanceSeconds: number, created: RunStartPlan | undefined, resume: boolean): Pod {
     const logsActs = proxyActivities<Pick<RunActivities, 'followPodLogs'>>({
       startToCloseTimeout: (allowanceSeconds + LOGS_TIMEOUT_MARGIN_SECONDS) * 1000,
       heartbeatTimeout: '60s',
@@ -1087,6 +1132,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           stop('cancelled');
         },
       );
+    }
+    // 4c. Keep the agent's sign-in alive (ADR 0107): only a run whose start said it has one.
+    if (created?.agentSignIn && patched(SIGNIN_REFRESH_PATCH)) {
+      void refreshSignInWhileRunning(c, created.agentSignIn.nextRefreshSeconds, () => pod.done);
     }
     return pod;
   }
@@ -1238,12 +1287,13 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     podSessionStarted = false;
     let pod: Pod | undefined;
     let reason: string | undefined;
-    let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'aborted' = 'could_not_start';
+    let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'forbidden' | 'aborted' = 'could_not_start';
     try {
       pod = await (resumeScope ?? new CancellationScope()).run(async () => {
         // A reopened succeeded run keeps its result: the flag is set with the reopen and cleared when it is saved again.
         if (reopenKeeps && kind === 'done') reopened = true;
         await status('queued', { reopen: true, keepAgentNote: true, ...(reopened ? { reopened: true } : {}) });
+        await waitForBroker({ keepAgentNote: true });
         slotRequested = true;
         isGranted = false;
         shownWaitReason = undefined;
@@ -1253,7 +1303,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         await waitForGrant(slot, { keepAgentNote: true });
         // A resume keeps the agent's last note until the agent says something new (#322).
         await status('starting', { keepAgentNote: true, ...reservation(c) });
-        const allowance = sessionAllowanceSeconds(c.timeoutSeconds, usedSeconds, true, c.resumeMinSeconds);
+        const allowance = perPodLimit
+          ? c.timeoutSeconds
+          : sessionAllowanceSeconds(c.timeoutSeconds, usedSeconds, true, c.resumeMinSeconds);
         podStartedMs = Date.now();
         jobMayExist = true;
         const created = await settled.createRunSecretAndJob(c, {
@@ -1292,6 +1344,14 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       ) {
         failure = 'no_credential';
         reason = 'the agent or its credential is missing';
+      } else if (
+        resumeAbortReason === undefined &&
+        err instanceof ActivityFailure &&
+        err.cause instanceof ApplicationFailure &&
+        err.cause.type === EXPOSED_SECRETS_FORBIDDEN
+      ) {
+        failure = 'forbidden';
+        reason = err.cause.message.slice(0, FAILURE_REASON_MAX);
       } else {
         // A person's cancel aborts with its own reason; the hard timer before the session says the pod could not start.
         failure =
@@ -1467,6 +1527,36 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       ...(o.exitCode !== undefined ? { exitCode: o.exitCode } : {}),
       ...(o.failureReason !== undefined ? { failureReason: o.failureReason } : {}),
     };
+  }
+}
+
+/**
+ * Keeps the agent's sign-in alive until the pod is done, on the same schedule as the token. A sign-in that must be set
+ * again, or any other failure that can never succeed, ends the loop; the run goes on until the access token expires.
+ */
+async function refreshSignInWhileRunning(
+  c: RunContext,
+  firstPlannedSeconds: number | undefined,
+  isDone: () => boolean,
+): Promise<void> {
+  let failures = 0;
+  let plannedSeconds = firstPlannedSeconds;
+  try {
+    for (;;) {
+      const waitSeconds = refreshWaitSeconds({ failures, overrideSeconds: c.tokenRefreshSeconds, plannedSeconds });
+      if (await condition(isDone, waitSeconds * 1000)) return;
+      try {
+        plannedSeconds = (await act.refreshAgentSignIn(c)).nextRefreshSeconds;
+        failures = 0;
+      } catch (err) {
+        if (isCancellation(err)) return;
+        failures += 1;
+        log.warn('agent sign-in refresh failed', { error: errorKind(err), failures });
+        if (err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.nonRetryable) return;
+      }
+    }
+  } catch (err) {
+    if (!isCancellation(err)) log.warn('agent sign-in refresh loop stopped', { error: errorKind(err) });
   }
 }
 

@@ -30,6 +30,14 @@ describe('codex runner pin', () => {
     };
     expect(spec.install.package).toBe(spike.pin.package);
     expect(spec.install.version).toBe(spike.pin.version);
-    expect(spec.install.version).toBe('0.172.0');
+    expect(spec.install.version).toBe('0.179.0');
+  });
+});
+
+describe('codex sign-in file', () => {
+  // The gate runs a whole sign-in through the broker (gate/spec.ts, case auth_json).
+  it('is a sign-in file the broker is verified to serve', () => {
+    const authJson = codexAgent.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
+    expect(authJson).toMatchObject({ signInFile: true, brokerVerified: true });
   });
 });

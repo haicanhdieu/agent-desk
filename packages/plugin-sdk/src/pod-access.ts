@@ -9,7 +9,7 @@ const PRINTABLE = /^[\x20-\x7e]+$/;
 const DNS_HOST =
   /^(?=.{1,253}(?::\d{1,5})?$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::\d{1,5})?$/;
 const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
-const PLACEHOLDERS = new Set(['{repoPath}', '{ticketRef}', '{boardPath}']);
+const PLACEHOLDERS = new Set(['{repoPath}', '{repoPathEncoded}', '{ticketRef}', '{boardPath}']);
 
 export const PodAccessAttachSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -32,7 +32,7 @@ export type PodAccessAttach = z.infer<typeof PodAccessAttachSchema>;
 /** A lowercase DNS name with an optional `:port`: no scheme, path, wildcard or userinfo. */
 export const PodAccessHostSchema = z.string().regex(DNS_HOST);
 
-/** A request path the route covers: placeholders `{repoPath}`, `{ticketRef}`, `{boardPath}` only; may end in `/**`. */
+/** A request path the route covers: placeholders `{repoPath}`, `{repoPathEncoded}` (the repo path as one `%2F`-joined segment), `{ticketRef}`, `{boardPath}` only; may end in `/**`. */
 export const PodAccessPathTemplateSchema = z
   .string()
   .max(512)
@@ -44,9 +44,82 @@ export const PodAccessPathTemplateSchema = z
     const braces = body.match(/[{}]/g) ?? [];
     const named = body.match(/\{[^{}]*\}/g) ?? [];
     return braces.length === named.length * 2 && named.every((n) => PLACEHOLDERS.has(n));
-  }, 'only {repoPath}, {ticketRef}, {boardPath} and a trailing /** are allowed');
+  }, 'only {repoPath}, {repoPathEncoded}, {ticketRef}, {boardPath} and a trailing /** are allowed');
 
 const CredentialId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+const Methods = z.array(z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']));
+const Hosts = z.array(PodAccessHostSchema).min(1).max(10);
+
+/** The most a template may hold. */
+export const POD_ACCESS_TEMPLATE_MAX = 16384;
+
+const TEMPLATE_TOKEN = /\{\{placeholder:([a-z][a-z0-9-]{0,31})\}\}/g;
+
+/** The credential ids a template names. The exact token `{{placeholder:<id>}}` is the only thing that is expanded. */
+export function podAccessTemplateIds(template: string): string[] {
+  return [...template.matchAll(TEMPLATE_TOKEN)].map((m) => m[1] ?? '');
+}
+
+/** Text the host fills with the placeholders the pod holds, such as a sign-in file. Never a secret. */
+export const PodAccessTemplateSchema = z
+  .string()
+  .refine((t) => new TextEncoder().encode(t).length <= POD_ACCESS_TEMPLATE_MAX, 'must be at most 16 KiB');
+
+/** A request the broker sends on with the real credential swapped in. */
+const SwapRoute = z.strictObject({
+  credentialId: CredentialId,
+  hosts: Hosts,
+  methods: Methods.default([]),
+  paths: z.array(PodAccessPathTemplateSchema).min(1).max(32),
+  attach: PodAccessAttachSchema,
+});
+
+/** A request the broker answers itself, such as a token refresh: it never reaches the vendor. */
+const AnswerRoute = z.strictObject({
+  hosts: Hosts,
+  methods: Methods.min(1),
+  paths: z
+    .array(PodAccessPathTemplateSchema.refine((p) => !p.endsWith('/**'), 'must be an exact path'))
+    .min(1)
+    .max(32),
+  answer: z.strictObject({
+    status: z.number().int().min(200).max(299),
+    contentType: z.literal('application/json'),
+    body: PodAccessTemplateSchema,
+  }),
+});
+
+const SwapEnv = z.strictObject({
+  name: z.string().regex(POD_ENV_NAME),
+  credentialId: CredentialId,
+  placeholderPrefix: z
+    .string()
+    .max(32)
+    .regex(/^[A-Za-z0-9_-]*$/)
+    .optional(),
+});
+const TemplateEnv = z.strictObject({ name: z.string().regex(POD_ENV_NAME), template: PodAccessTemplateSchema });
+
+export function isTemplateEnv(
+  e: z.infer<typeof SwapEnv> | z.infer<typeof TemplateEnv>,
+): e is z.infer<typeof TemplateEnv> {
+  return 'template' in e;
+}
+
+export function isAnswerRoute(
+  r: z.infer<typeof SwapRoute> | z.infer<typeof AnswerRoute>,
+): r is z.infer<typeof AnswerRoute> {
+  return 'answer' in r;
+}
+
+/** True when a request could match both: a shared host, method and path. */
+function overlaps(swap: z.infer<typeof SwapRoute>, answer: z.infer<typeof AnswerRoute>): boolean {
+  const host = swap.hosts.some((h) => answer.hosts.includes(h));
+  const method = swap.methods.length === 0 || swap.methods.some((m) => answer.methods.includes(m));
+  const covers = (path: string, exact: string): boolean =>
+    path.endsWith('/**') ? exact.startsWith(path.slice(0, -2)) : exact === path;
+  return host && method && answer.paths.some((a) => swap.paths.some((p) => covers(p, a)));
+}
 
 /**
  * What a run pod may reach with a credential, declared by a plugin. The values are the real credentials: the host
@@ -55,42 +128,36 @@ const CredentialId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export const PodAccessSchema = z
   .strictObject({
     credentials: z.array(z.strictObject({ id: CredentialId, value: z.string().min(1).max(16384) })).max(16),
-    routes: z
-      .array(
-        z.strictObject({
-          credentialId: CredentialId,
-          hosts: z.array(PodAccessHostSchema).min(1).max(10),
-          methods: z.array(z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])).default([]),
-          paths: z.array(PodAccessPathTemplateSchema).min(1).max(32),
-          attach: PodAccessAttachSchema,
-        }),
-      )
-      .max(64),
-    env: z
-      .array(
-        z.strictObject({
-          name: z.string().regex(POD_ENV_NAME),
-          credentialId: CredentialId,
-          placeholderPrefix: z
-            .string()
-            .max(32)
-            .regex(/^[A-Za-z0-9_-]*$/)
-            .optional(),
-        }),
-      )
-      .max(16),
+    routes: z.array(z.union([SwapRoute, AnswerRoute])).max(64),
+    env: z.array(z.union([SwapEnv, TemplateEnv])).max(16),
+    /** Plain variables a run needs beside its credentials, such as an API address. Never a secret. */
+    vars: z
+      .array(z.strictObject({ name: z.string().regex(POD_ENV_NAME), value: z.string().max(512).regex(PRINTABLE) }))
+      .max(8)
+      .optional(),
+    /** Tells the agent how to reach the provider with what the pod holds. Plain text, never a secret. */
+    help: z.string().min(1).max(800).optional(),
   })
   .superRefine((a, ctx) => {
     const ids = new Set(a.credentials.map((c) => c.id));
+    // The broker keys values by id: a second entry with the same id would silently replace the first.
+    if (ids.size !== a.credentials.length) {
+      ctx.addIssue({ code: 'custom', path: ['credentials'], message: 'duplicate credential id' });
+    }
+    const undeclared = (path: (string | number)[], named: string[]): void => {
+      if (named.some((id) => !ids.has(id))) ctx.addIssue({ code: 'custom', path, message: 'undeclared credential' });
+    };
+    const swaps = a.routes.flatMap((r) => (isAnswerRoute(r) ? [] : [r]));
     a.routes.forEach((r, i) => {
-      if (!ids.has(r.credentialId)) {
-        ctx.addIssue({ code: 'custom', path: ['routes', i, 'credentialId'], message: 'undeclared credential' });
+      if (!isAnswerRoute(r)) return undeclared(['routes', i, 'credentialId'], [r.credentialId]);
+      undeclared(['routes', i, 'answer', 'body'], podAccessTemplateIds(r.answer.body));
+      if (swaps.some((s) => overlaps(s, r))) {
+        ctx.addIssue({ code: 'custom', path: ['routes', i], message: 'an answer route overlaps a swap route' });
       }
     });
     a.env.forEach((e, i) => {
-      if (!ids.has(e.credentialId)) {
-        ctx.addIssue({ code: 'custom', path: ['env', i, 'credentialId'], message: 'undeclared credential' });
-      }
+      if (isTemplateEnv(e)) undeclared(['env', i, 'template'], podAccessTemplateIds(e.template));
+      else undeclared(['env', i, 'credentialId'], [e.credentialId]);
     });
   });
 export type PodAccess = z.infer<typeof PodAccessSchema>;

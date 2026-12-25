@@ -1,3 +1,4 @@
+import { FINAL_RUN_STATUSES } from '@agentdesk/contracts';
 import type { ReactNode } from 'react';
 import { AppLink, Avatar, Icon, LabelChip, StatusBadge, TicketRef } from '@/ds';
 import type { TicketRefProviderInfo } from '@/ds/TicketRef';
@@ -222,7 +223,24 @@ export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, ch
         {run.startedAt}
       </td>
       <td className={styles.num} data-label="Duration">
-        {run.duration ?? <span className={styles.faint}>—</span>}
+        {run.duration === undefined ? (
+          <span className={styles.faint}>—</span>
+        ) : FINAL_RUN_STATUSES.some((s) => s === run.status) ? (
+          // #655: a finished run shows one number, the whole run (with one pod that is its last run).
+          <span title="Run: every runner pod added up">{run.totalDuration ?? run.duration}</span>
+        ) : (
+          <span className={styles.durations}>
+            <span title="Last run: how long the latest runner pod was up">
+              <span className="sr-only">Last run </span>
+              {run.duration}
+            </span>
+            {run.totalDuration !== undefined && (
+              <span className={styles.durationTotal} title="Run: every runner pod added up">
+                {run.totalDuration} total
+              </span>
+            )}
+          </span>
+        )}
       </td>
       <UsageCell usage={run.usage} />
       <td className={styles.actions}>{actions}</td>

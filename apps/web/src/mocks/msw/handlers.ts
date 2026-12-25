@@ -20,6 +20,7 @@ import {
   type MyInvitationDto,
   type PermissionLineDto,
   canResume,
+  type PluginsDto,
   FINISHABLE_RUN_STATUSES,
   STOPPABLE_RUN_STATUSES,
   type RouteDef,
@@ -42,6 +43,10 @@ import {
   type RunStatus,
   type RunUsageDetail,
   type RunUsageSummary,
+  type SecretMode,
+  type SecretPolicyDto,
+  type GatewaySpec,
+  secretChangeNeedsValue,
   type SetupScriptDto,
   type SetupTestDto,
   type SkillChangeResponse,
@@ -90,6 +95,7 @@ import { providerUserFixtures, unmappableProviderUsers, userMappingFixtures } fr
 import { checklistFixtures } from '../dto/invitations';
 import { promptPreviewFixture, ruleFixtures } from '../dto/rules';
 import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
+import { agentPluginDtos } from '../dto/plugins';
 import { noPlugins, environmentFixtures, setupScriptFixtures } from '../dto/setup';
 import { migratedRunnerFixtures, runnerFixtures } from '../dto/runners';
 import {
@@ -514,6 +520,15 @@ function projectRow(projectId: string): ProjectRow {
 }
 
 /** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
+/** As the API: the preview follows the default agent, and only an agent that names a settings file has one. */
+function projectPluginPreview(projectId: string): PluginsDto {
+  const lead = agentsOf(projectId)[0];
+  if (lead && !agentPluginDtos.find((a) => a.id === lead.provider)?.agentPlugins) {
+    return { plugins: [], settingsPath: null, settingsError: null };
+  }
+  return db().plugins[projectId] ?? noPlugins();
+}
+
 function projectInScope(projectId: string): { user: MockUser; orgId: string } {
   const { user, orgId } = session();
   projectRow(projectId);
@@ -929,6 +944,7 @@ function runnersOf(projectId: string): RunnerDto[] {
     aboveMaximum: false,
     variables: 0,
     secrets: 0,
+    exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
     createdAt,
@@ -1055,6 +1071,7 @@ function toRunnerDto(row: RunnerDto): RunnerDto {
       effectiveSize.cpuMillicores > SIZE_LIMITS.cpu.maximum || effectiveSize.memoryMiB > SIZE_LIMITS.memory.maximum,
     variables: env.filter((e) => e.kind === 'plain').length,
     secrets: env.filter((e) => e.kind === 'secret').length,
+    exposedSecrets: env.filter((e) => e.mode === 'exposed').length,
     setupState: {
       version: current && current.body.trim() !== '' ? current.version : null,
       lastTest: test
@@ -1170,16 +1187,45 @@ function assertEnvRoom(list: EnvEntryDto[], change: { addEntry: boolean; deltaBy
   }
 }
 
-function createEnvEntry(runner: RunnerDto, kind: EnvKind, name: string, value: string): EnvEntryDto {
+const secretPolicyOf = (orgId: string): SecretPolicyDto =>
+  db().secretPolicies[orgId] ?? { policy: 'allowed', updatedAt: null, updatedBy: null };
+
+/** As the API's `canAddExposed`: `secret:update` on the project, and the policy is Allowed, or Owner only and the caller holds `secret-policy:update`. */
+function canAddExposed(user: MockUser, orgId: string, projectId: string): boolean {
+  if (!canOnProject(user, 'secret:update', projectId)) return false;
+  const { policy } = secretPolicyOf(orgId);
+  if (policy === 'allowed') return true;
+  if (policy === 'forbidden') return false;
+  return canOnProject(user, 'secret-policy:update', projectId);
+}
+
+/** 409 at `/mode` when the org policy or the caller's permissions refuse adding an Exposed secret. */
+function assertExposedAllowed(runner: RunnerDto): void {
+  const { user, orgId } = session();
+  if (canAddExposed(user, orgId, runner.projectId)) return;
+  const detail = 'Your organization does not allow adding an Exposed secret. Pick Gateway or Setup only.';
+  throw conflict('Exposed secrets are not allowed', [{ pointer: '/mode', detail }]);
+}
+
+function createEnvEntry(
+  runner: RunnerDto,
+  kind: EnvKind,
+  name: string,
+  value: string,
+  setting?: { mode: SecretMode; gateway?: GatewaySpec | undefined },
+): EnvEntryDto {
   const list = envListOf(runner);
   if (list.some((e) => e.name === name)) {
     const detail = `${name} already exists. A name can be used once, as a variable or a secret.`;
     throw conflict('Name already exists', [{ pointer: '/name', detail }], detail);
   }
+  if (setting?.mode === 'exposed') assertExposedAllowed(runner);
   const entry: EnvEntryDto = {
     name,
     kind,
     value: kind === 'plain' ? value : null,
+    mode: setting?.mode ?? null,
+    gateway: setting?.gateway ?? null,
     updatedAt: now(),
     updatedBy: session().user.handle,
   };
@@ -1188,13 +1234,26 @@ function createEnvEntry(runner: RunnerDto, kind: EnvKind, name: string, value: s
   return entry;
 }
 
-function updateEnvEntry(runner: RunnerDto, kind: EnvKind, name: string, value: string): EnvEntryDto {
+function updateEnvEntry(
+  runner: RunnerDto,
+  kind: EnvKind,
+  name: string,
+  body: { value?: string | undefined; mode?: SecretMode | undefined; gateway?: GatewaySpec | undefined },
+): EnvEntryDto {
   const list = envListOf(runner);
   const current = list.find((e) => e.name === name && e.kind === kind);
   if (!current) throw notFound(kind === 'plain' ? 'Variable' : 'Secret');
+  // As the API: a change that sends the value somewhere new needs it again (400 at /value); Exposed needs the policy.
+  const before = { mode: current.mode ?? 'exposed', gateway: current.gateway };
+  const after = body.mode === undefined ? before : { mode: body.mode, gateway: body.gateway ?? null };
+  if (kind === 'secret') {
+    if (body.value === undefined && secretChangeNeedsValue(before, after)) throw invalid('/value', 'Enter a value.');
+    if (after.mode === 'exposed' && before.mode !== 'exposed') assertExposedAllowed(runner);
+  }
   const next: EnvEntryDto = {
     ...current,
-    value: kind === 'plain' ? value : null,
+    value: kind === 'plain' ? (body.value ?? '') : null,
+    ...(kind === 'secret' && { mode: after.mode, gateway: after.gateway }),
     updatedAt: now(),
     updatedBy: session().user.handle,
   };
@@ -1352,6 +1411,7 @@ function createRunner(
     aboveMaximum: false,
     variables: 0,
     secrets: 0,
+    exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
     createdAt: at,
@@ -1608,6 +1668,7 @@ const impl: Impl = {
       boardConnectionId: null,
       boardProvider: null,
       boardPath: null,
+      boardName: null,
       codeHealth: 'working',
       boardHealth: 'working',
       boardAccountName: null,
@@ -1935,7 +1996,7 @@ const impl: Impl = {
     setupVersionSummaries(defaultRunnerOf(projectRow(params.projectId).id), query),
   'setupScript.version': ({ params }) =>
     setupVersionOf(defaultRunnerOf(projectRow(params.projectId).id), params.version),
-  'setup.plugins': ({ params }) => db().plugins[projectRow(params.projectId).id] ?? noPlugins(),
+  'setup.plugins': ({ params }) => projectPluginPreview(projectRow(params.projectId).id),
 
   // Project environment. The mock mirrors apps/api project-env.service.ts: 404 for a missing or other-kind entry, 409
   // when a create's name exists in either kind or a limit is hit. A secret stores its name, who and when only: the
@@ -1944,13 +2005,13 @@ const impl: Impl = {
   'projectEnv.createVar': ({ params, body }) =>
     createEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'plain', body.name, body.value),
   'projectEnv.updateVar': ({ params, body }) =>
-    updateEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'plain', params.name, body.value),
+    updateEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'plain', params.name, { value: body.value }),
   'projectEnv.removeVar': ({ params }) =>
     removeEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'plain', params.name),
   'projectEnv.createSecret': ({ params, body }) =>
-    createEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', body.name, body.value),
+    createEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', body.name, body.value, body),
   'projectEnv.updateSecret': ({ params, body }) =>
-    updateEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', params.name, body.value),
+    updateEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', params.name, body),
   'projectEnv.removeSecret': ({ params }) =>
     removeEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', params.name),
 
@@ -1994,12 +2055,12 @@ const impl: Impl = {
   'runnerEnv.createVar': ({ params, body }) =>
     createEnvEntry(runnerRow(params.runnerId), 'plain', body.name, body.value),
   'runnerEnv.updateVar': ({ params, body }) =>
-    updateEnvEntry(runnerRow(params.runnerId), 'plain', params.name, body.value),
+    updateEnvEntry(runnerRow(params.runnerId), 'plain', params.name, { value: body.value }),
   'runnerEnv.removeVar': ({ params }) => removeEnvEntry(runnerRow(params.runnerId), 'plain', params.name),
   'runnerEnv.createSecret': ({ params, body }) =>
-    createEnvEntry(runnerRow(params.runnerId), 'secret', body.name, body.value),
+    createEnvEntry(runnerRow(params.runnerId), 'secret', body.name, body.value, body),
   'runnerEnv.updateSecret': ({ params, body }) =>
-    updateEnvEntry(runnerRow(params.runnerId), 'secret', params.name, body.value),
+    updateEnvEntry(runnerRow(params.runnerId), 'secret', params.name, body),
   'runnerEnv.removeSecret': ({ params }) => removeEnvEntry(runnerRow(params.runnerId), 'secret', params.name),
   'runnerSetupScript.get': ({ params }) => setupVersionsOf(runnerRow(params.runnerId)).at(-1) ?? null,
   'runnerSetupScript.put': ({ params, body }) => putSetupScript(runnerRow(params.runnerId), body),
@@ -2320,6 +2381,26 @@ const impl: Impl = {
     return availablePlugins(orgId);
   },
   'projectPlugins.list': ({ params }) => availablePlugins(projectInScope(params.projectId).orgId),
+  // The org's rule for Exposed secrets (route access: `secret-policy:read` / `secret-policy:update`, org level).
+  'orgSecretPolicy.get': ({ params }) => {
+    const { orgId } = session();
+    requireActiveOrg(params.orgId, orgId);
+    return secretPolicyOf(orgId);
+  },
+  'orgSecretPolicy.put': ({ params, body }) => {
+    const { user, orgId } = session();
+    requireActiveOrg(params.orgId, orgId);
+    const saved: SecretPolicyDto = { policy: body.policy, updatedAt: now(), updatedBy: user.handle };
+    db().secretPolicies[orgId] = saved;
+    return saved;
+  },
+  'projectSecretPolicy.get': ({ params }) => {
+    const { user, orgId } = projectInScope(params.projectId);
+    return {
+      policy: secretPolicyOf(orgId).policy,
+      canAddExposed: canAddExposed(user, orgId, params.projectId),
+    };
+  },
   'auth.methods': () => loginSignInMethods() ?? signInMethods(),
   'platformLoginPlugins.list': () => listLoginPlugins(),
   'platformLoginMethods.list': ({ query }) => listLoginMethods(query),

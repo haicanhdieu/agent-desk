@@ -9,6 +9,7 @@ import {
 } from '@agentdesk/plugin-sdk';
 import { createBoardPart } from './board';
 import { sameOriginLink, splitRepoPath, type ApiResult, type GithubClient } from './client';
+import { githubPodAccess } from './pod-access';
 import { formatGithubRef, parseGithubRef } from './refs';
 import {
   FileResponse,
@@ -150,6 +151,10 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
         next = sameOriginLink(/<([^>]+)>;\s*rel="next"/.exec(res.headers.link ?? '')?.[1]);
       }
       return repos;
+    },
+
+    async podAccess(_ctx, { run, workspaceToken }) {
+      return githubPodAccess(run, workspaceToken);
     },
 
     async mintWorkspaceToken(ctx, { repoPath }) {

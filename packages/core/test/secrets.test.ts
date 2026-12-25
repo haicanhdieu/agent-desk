@@ -201,3 +201,68 @@ describe('createSecretStore', () => {
     expect(await readdir(join(dir, 'secrets'))).toEqual(['a-1.json']);
   });
 });
+
+describe.each([
+  ['memory', async () => new MemorySecretStore()],
+  ['file', async () => new FileSecretStore(join(await mkdtemp(join(tmpdir(), 'sec-')), 'secrets'))],
+])('%s store, versioned replace', (_n, make) => {
+  it('replaces at the current version and gives the next read a new one', async () => {
+    const s = await make();
+    expect(await s.getVersioned('a-1')).toBeNull();
+    await s.put('a-1', { value: 'v1' });
+    const first = (await s.getVersioned('a-1'))!;
+    expect(first.data).toEqual({ value: 'v1' });
+    expect(await s.replaceIfVersion('a-1', { value: 'v2' }, first.version)).toBe('replaced');
+    const second = (await s.getVersioned('a-1'))!;
+    expect(second.data).toEqual({ value: 'v2' });
+    expect(second.version).not.toBe(first.version);
+  });
+
+  it('refuses a stale version, also after a put or a delete, and leaves the data', async () => {
+    const s = await make();
+    await s.put('a-1', { value: 'v1' });
+    const { version } = (await s.getVersioned('a-1'))!;
+    await s.put('a-1', { value: 'typed-by-a-person' });
+    expect(await s.replaceIfVersion('a-1', { value: 'refreshed' }, version)).toBe('conflict');
+    expect(await s.get('a-1')).toEqual({ value: 'typed-by-a-person' });
+    const current = (await s.getVersioned('a-1'))!.version;
+    await s.delete('a-1');
+    expect(await s.replaceIfVersion('a-1', { value: 'refreshed' }, current)).toBe('conflict');
+    expect(await s.get('a-1')).toBeNull();
+    await s.put('a-1', { value: 'new' });
+    expect(await s.replaceIfVersion('a-1', { value: 'refreshed' }, current)).toBe('conflict');
+  });
+
+  it('lets one of two racing writers win', async () => {
+    const s = await make();
+    await s.put('a-1', { value: 'v1' });
+    const { version } = (await s.getVersioned('a-1'))!;
+    const results = await Promise.all(['x', 'y'].map((value) => s.replaceIfVersion('a-1', { value }, version)));
+    expect([...results].sort()).toEqual(['conflict', 'replaced']);
+    expect(await s.get('a-1')).toEqual({ value: results[0] === 'replaced' ? 'x' : 'y' });
+  });
+});
+
+describe('KubeSecretStore versioned replace', () => {
+  const data = { value: Buffer.from('v1').toString('base64') };
+  const api = (over: Record<string, unknown>) => over as unknown as SecretsApi;
+
+  it('reads the resourceVersion and sends it back on replace', async () => {
+    const replace = vi.fn().mockResolvedValue({});
+    const read = vi.fn().mockResolvedValue({ metadata: { resourceVersion: '41' }, data });
+    const s = new KubeSecretStore(api({ readNamespacedSecret: read, replaceNamespacedSecret: replace }), 'app');
+    expect(await s.getVersioned('a-1')).toEqual({ data: { value: 'v1' }, version: '41' });
+    expect(await s.replaceIfVersion('a-1', { value: 'v2' }, '41')).toBe('replaced');
+    expect(replace.mock.calls[0]?.[0].body.metadata.resourceVersion).toBe('41');
+    expect(replace.mock.calls[0]?.[0].body.stringData).toEqual({ value: 'v2' });
+  });
+
+  it('answers conflict on 409 and 404, and passes other errors on', async () => {
+    for (const code of [409, 404]) {
+      const s = new KubeSecretStore(api({ replaceNamespacedSecret: vi.fn().mockRejectedValue({ code }) }), 'app');
+      expect(await s.replaceIfVersion('a-1', { value: 'v2' }, '1')).toBe('conflict');
+    }
+    const s = new KubeSecretStore(api({ replaceNamespacedSecret: vi.fn().mockRejectedValue({ code: 500 }) }), 'app');
+    await expect(s.replaceIfVersion('a-1', { value: 'v2' }, '1')).rejects.toEqual({ code: 500 });
+  });
+});

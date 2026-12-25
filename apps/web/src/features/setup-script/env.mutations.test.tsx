@@ -17,7 +17,7 @@ import {
   useSaveSetupScript,
   useUpdateEnvEntry,
 } from './mutations';
-import { setupQueries } from './queries';
+import { setupQueries, useProjectSecretPolicy } from './queries';
 
 const org = 'alice';
 const projectId = ids.project.docsSite;
@@ -106,12 +106,16 @@ describe('env writes', () => {
     const secret = renderHook(() => useCreateEnvEntry(org, projectId, 'secret'), { wrapper });
     await act(async () => {
       expect(await variable.result.current.save({ name: 'DB_HOST', value: 'localhost' })).toBeNull();
-      expect(await secret.result.current.save({ name: 'NPM_TOKEN', value: SECRET })).toBeNull();
+      expect(await secret.result.current.save({ name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' })).toBeNull();
     });
     await vi.waitFor(() => expect(sent).toHaveLength(2));
     expect(sent).toEqual([
       { method: 'POST', path: `/api/projects/${projectId}/env-vars`, body: { name: 'DB_HOST', value: 'localhost' } },
-      { method: 'POST', path: `/api/projects/${projectId}/env-secrets`, body: { name: 'NPM_TOKEN', value: SECRET } },
+      {
+        method: 'POST',
+        path: `/api/projects/${projectId}/env-secrets`,
+        body: { name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' },
+      },
     ]);
   });
 
@@ -140,7 +144,7 @@ describe('env writes', () => {
     const update = renderHook(() => useUpdateEnvEntry(org, projectId, 'secret'), { wrapper });
     const remove = renderHook(() => useRemoveEnvEntry(org, projectId, 'secret'), { wrapper });
     await act(async () => {
-      await create.result.current.save({ name: 'NPM_TOKEN', value: SECRET });
+      await create.result.current.save({ name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' });
       await update.result.current.save({ name: 'NPM_TOKEN', value: REPLACED });
       await remove.result.current.save('NPM_TOKEN');
     });
@@ -156,7 +160,7 @@ describe('env writes', () => {
     const keys = recordInvalidations(qc);
     const { result } = renderHook(() => useCreateEnvEntry(org, projectId, 'secret'), { wrapper });
     await act(async () => {
-      await result.current.save({ name: 'NPM_TOKEN', value: SECRET });
+      await result.current.save({ name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' });
     });
     expect(keys).toEqual([['org', org, 'projects', projectId, 'setup', 'env', 'secret']]);
   });
@@ -192,7 +196,7 @@ describe('env writes', () => {
     let other: unknown;
     await act(async () => {
       again = await variable.result.current.save({ name: 'DB_HOST', value: 'other' });
-      other = await secret.result.current.save({ name: 'DB_HOST', value: SECRET });
+      other = await secret.result.current.save({ name: 'DB_HOST', value: SECRET, mode: 'exposed' });
     });
     expect(again).toEqual({ field: { name: EXISTS('DB_HOST') } });
     expect(other).toEqual({ field: { name: EXISTS('DB_HOST') } });
@@ -231,7 +235,7 @@ describe('env writes', () => {
     const { result } = renderHook(() => useCreateEnvEntry(org, projectId, 'secret'), { wrapper });
     let err: unknown;
     await act(async () => {
-      err = await result.current.save({ name: 'NPM_TOKEN', value: SECRET });
+      err = await result.current.save({ name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' });
     });
     expect(err).toEqual({ banner: { title: 'Internal server error', requestId: expect.stringMatching(/^req-mock-/) } });
     expect(JSON.stringify(err)).not.toContain(SECRET);
@@ -294,7 +298,7 @@ describe('a secret value is not kept', () => {
     );
     await vi.waitFor(() => expect(result.current.list.data).toBeDefined());
     await act(async () => {
-      await result.current.create.save({ name: 'NPM_TOKEN', value: SECRET });
+      await result.current.create.save({ name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' });
       await result.current.update.save({ name: 'NPM_TOKEN', value: REPLACED });
     });
     await vi.waitFor(() => expect(result.current.list.data?.total).toBe(1));
@@ -320,6 +324,77 @@ describe('a secret value is not kept', () => {
     });
     await vi.waitFor(() => expect(qc.getMutationCache().getAll()).toHaveLength(0));
     expect(JSON.stringify(result.current)).not.toContain(SECRET);
+  });
+});
+
+describe('secret mode writes', () => {
+  const gateway = { hosts: ['api.example.com'], attach: { kind: 'header' as const, name: 'Authorization' } };
+
+  it('create sends the picked mode, and the Gateway only for Gateway', async () => {
+    const sent = writes();
+    const { wrapper } = withClient();
+    const { result } = renderHook(() => useCreateEnvEntry(org, projectId, 'secret'), { wrapper });
+    await act(async () => {
+      expect(await result.current.save({ name: 'API_KEY', value: SECRET, mode: 'gateway', gateway })).toBeNull();
+      expect(await result.current.save({ name: 'TOOLS_KEY', value: SECRET, mode: 'setup_only' })).toBeNull();
+    });
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((s) => s.body)).toEqual([
+      { name: 'API_KEY', value: SECRET, mode: 'gateway', gateway },
+      { name: 'TOOLS_KEY', value: SECRET, mode: 'setup_only' },
+    ]);
+  });
+
+  it('edit sends mode and gateway when they change, and no value when it is left empty', async () => {
+    const sent = writes();
+    const { wrapper } = withClient();
+    const { result } = renderHook(() => useUpdateEnvEntry(org, ids.project.invoicerApi, 'secret'), { wrapper });
+    await act(async () => {
+      expect(await result.current.save({ name: 'SENTRY_DSN', value: '', mode: 'setup_only' })).toBeNull();
+      expect(await result.current.save({ name: 'NPM_TOKEN', value: REPLACED })).toBeNull();
+    });
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((s) => s.body)).toEqual([{ mode: 'setup_only' }, { value: REPLACED }]);
+  });
+
+  it('a 409 at /mode is a field error on the mode, and the typed value is not echoed', async () => {
+    mockDb.state.secretPolicies[ids.org.alice] = { policy: 'forbidden', updatedAt: null, updatedBy: null };
+    const { wrapper } = withClient();
+    const { result } = renderHook(() => useCreateEnvEntry(org, projectId, 'secret'), { wrapper });
+    let err: unknown;
+    await act(async () => {
+      err = await result.current.save({ name: 'API_KEY', value: SECRET, mode: 'exposed' });
+    });
+    expect(err).toEqual({
+      field: { mode: 'Your organization does not allow adding an Exposed secret. Pick Gateway or Setup only.' },
+    });
+    expect(JSON.stringify(err)).not.toContain(SECRET);
+  });
+
+  it('a 400 at /value is a field error on the value', async () => {
+    const { wrapper } = withClient();
+    const { result } = renderHook(() => useUpdateEnvEntry(org, ids.project.invoicerApi, 'secret'), { wrapper });
+    let err: unknown;
+    await act(async () => {
+      err = await result.current.save({ name: 'SENTRY_DSN', value: '', mode: 'gateway', gateway });
+    });
+    expect(err).toEqual({ field: { value: 'Enter a value.' } });
+  });
+});
+
+describe('useProjectSecretPolicy', () => {
+  it('reads the project policy under the org and project key', async () => {
+    const { qc, wrapper } = withClient();
+    const { result } = renderHook(() => useProjectSecretPolicy(org, projectId), { wrapper });
+    await vi.waitFor(() => expect(result.current.data).toEqual({ policy: 'allowed', canAddExposed: true }));
+    expect(qc.getQueryCache().find({ queryKey: ['org', org, 'project', projectId, 'secret-policy'] })).toBeDefined();
+  });
+
+  it('keeps the read error for the caller', async () => {
+    scenarios.serverError('projectSecretPolicy.get');
+    const { wrapper } = withClient();
+    const { result } = renderHook(() => useProjectSecretPolicy(org, projectId), { wrapper });
+    await vi.waitFor(() => expect(result.current.isError).toBe(true));
   });
 });
 
@@ -359,7 +434,7 @@ describe('env writes on a runner', () => {
       await variable.result.current.create.save({ name: 'DB_HOST', value: 'old' });
       await variable.result.current.update.save({ name: 'DB_HOST', value: 'new' });
       await variable.result.current.remove.save('DB_HOST');
-      await secret.result.current.save({ name: 'NPM_TOKEN', value: SECRET });
+      await secret.result.current.save({ name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' });
     });
     await vi.waitFor(() => expect(sent).toHaveLength(4));
     expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
@@ -375,7 +450,7 @@ describe('env writes on a runner', () => {
     const keys = recordInvalidations(qc);
     const { result } = renderHook(() => useCreateEnvEntry(org, runnerProject, 'secret', runnerId), { wrapper });
     await act(async () => {
-      await result.current.save({ name: 'NPM_TOKEN', value: SECRET });
+      await result.current.save({ name: 'NPM_TOKEN', value: SECRET, mode: 'exposed' });
     });
     expect(keys).toContainEqual(['org', org, 'projects', runnerProject, 'setup', 'runner', runnerId, 'env', 'secret']);
     expect(keys).toContainEqual(runnersList);

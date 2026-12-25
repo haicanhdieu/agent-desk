@@ -18,7 +18,7 @@ Run `bash <main checkout>/scripts/detect-env.sh` and read its `mode=` line.
 - **Syncer, `STATUS: done`:** keep its `WORKTREE` and `IN_PLACE`. All of these must hold:
   - with `IN_PLACE: yes`, `<worktree>` is the main checkout;
   - `git -C <worktree> status` shows no rebase in progress and a clean tree;
-  - `git -C <worktree> fetch origin <BASE_BRANCH>` then `git -C <worktree> merge-base --is-ancestor origin/<BASE_BRANCH> HEAD` succeeds;
+  - `git -C <worktree> merge-base --is-ancestor origin/<BASE_BRANCH> HEAD` succeeds (no new fetch: `sync.sh` just fetched, and a target that has moved since needs no new sync);
   - `gh pr view <pr> --json headRefOid --jq .headRefOid` equals `git -C <worktree> rev-parse HEAD`.
 - **Syncer, `STATUS: refused`** (a dirty, mid-rebase or diverged worktree, unpushed commits, or a path holding something else; `sync.sh` checks these): someone's work may be there. Report and stop. Never delete, reset or stash to get past it.
 - **Syncer, `STATUS: blocked`** (the two sides of a conflict want different behavior): ask the [Advisor](../reference/decisions.md). Decided: spawn the syncer again with the ruling in `DECISIONS`. `needs_human`: `git -C <worktree> rebase --abort`, then [Blocked](../reference/blocked.md).

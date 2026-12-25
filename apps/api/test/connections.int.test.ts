@@ -25,6 +25,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installCallbackPath } from './helpers/fixtures';
+import { CONFIG, type Config } from '../src/config/config.module';
 
 // Project connections (ADR-0104, project level): list, connect, connection requests, credential, disconnect and the
 // install callback. A connection belongs to one project; a project admin manages its own, an org admin any.
@@ -487,7 +488,9 @@ describe('the install callback (BR-13, review focus)', () => {
       { orgId: c.orgId, userId: await userIdOf(t, 'cn-state-o'), projectId: c.p1 },
       new Date(Date.now() - 3600_000),
     );
-    for (const s of [`${payload}.${sig.slice(0, -2)}AA`, `${forged}.${sig}`, 'garbage', '', expired]) {
+    // Another first character always means other bytes. The last ones do not: a random signature can already end that way.
+    const tampered = `${sig.startsWith('A') ? 'B' : 'A'}${sig.slice(1)}`;
+    for (const s of [`${payload}.${tampered}`, `${forged}.${sig}`, 'garbage', '', expired]) {
       const cb = await api('GET', `/api/connections/fake/callback?state=${encodeURIComponent(s)}`, c.owner);
       expect(cb.statusCode, `state ${s}`).toBe(400);
     }
@@ -1729,5 +1732,36 @@ describe('GitLab connections', () => {
     expect(await rowsOf(c.orgId)).toHaveLength(1);
     expect(secretCount()).toBe(names);
     expect((await connectGl(c.adminP1, c.p1, glToken(glProjectBot(4)))).statusCode).toBe(201);
+  });
+});
+
+describe('personal token connections in production', () => {
+  const methodOf = async (cookie: string, projectId: string, id: string) =>
+    (await listOf(cookie, projectId)).find((x) => x.id === id)?.method;
+
+  async function inProduction(body: () => Promise<void>): Promise<void> {
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' });
+    try {
+      await body();
+    } finally {
+      Object.assign(config, before);
+    }
+  }
+
+  it('saves and lists a person-token connection that runs may use', async () => {
+    const c = await buildCast('cn-person');
+    await inProduction(async () => {
+      const made = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+        provider: 'fake',
+        method: 'token',
+        fields: { token: 'fake-secret-person1' },
+      });
+      expect(made.statusCode, made.body).toBe(201);
+      const dto = expectContract('projectConnections.connect', made) as ConnectionDto;
+      expect(dto.method).toMatchObject({ id: 'token' });
+      expect(await methodOf(c.owner, c.p1, dto.id)).toMatchObject({ id: 'token' });
+    });
   });
 });

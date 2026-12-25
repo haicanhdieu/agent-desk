@@ -70,7 +70,8 @@ describe('desk setup route', () => {
     expect(editor()).toHaveValue(setupScript);
     expect(screen.getByText(/Version 1, saved by kim-hale/)).toBeInTheDocument();
     expect(await screen.findByText('superpowers')).toBeInTheDocument();
-    expect(screen.getByText('Blocked: store not approved')).toBeInTheDocument();
+    expect(screen.getAllByText('Will install')).toHaveLength(3);
+    expect(screen.queryByText(/approved/i)).toBeNull();
     const history = await screen.findByRole('list', { name: 'Setup script versions' });
     expect(within(history).getByText('Restore .NET tools before restore')).toBeInTheDocument();
     expect(screen.getByText('Not tested yet')).toBeInTheDocument();
@@ -432,6 +433,8 @@ describe('desk setup route', () => {
       name: `${kind === 'plain' ? 'VAR' : 'SEC'}_${String(i).padStart(3, '0')}`,
       kind,
       value: kind === 'plain' ? `value-${i}` : null,
+      mode: kind === 'plain' ? null : ('exposed' as const),
+      gateway: null,
       updatedAt: '2026-11-12T10:00:00.000Z',
       updatedBy: 'kim-hale',
     });
@@ -481,6 +484,7 @@ describe('desk setup route', () => {
       await user.click(screen.getByRole('button', { name: 'Add secret' }));
       await user.type(screen.getByLabelText('Name'), 'NEW_SECRET');
       await user.type(screen.getByLabelText(/^Value/), 'test-token-not-real-1');
+      await user.click(await screen.findByRole('radio', { name: /^Setup only/ }));
       await user.click(within(addForm('Add secret')).getByRole('button', { name: 'Add secret' }));
       expect(await screen.findByText('NEW_SECRET')).toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain('test-token-not-real-1');

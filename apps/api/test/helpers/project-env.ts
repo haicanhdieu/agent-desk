@@ -79,9 +79,10 @@ export async function seedEnvRows(
 ): Promise<void> {
   await withOrg(t.db, orgId, async (tx) => {
     await tx.execute(sql`
-      insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
+      insert into project_env_vars (org_id, project_id, name, kind, mode, value, size_bytes, updated_by)
       select ${orgId}::uuid, ${projectId}::uuid, 'SEED_' || ${kind}::text || '_' || i,
              ${kind}::text,
+             case when ${kind}::text = 'secret' then 'exposed' else null end,
              case when ${kind}::text = 'plain' then 'v' else null end,
              octet_length('SEED_' || ${kind}::text || '_' || i) + case when ${kind}::text = 'plain' then 1 else 0 end,
              'seed'

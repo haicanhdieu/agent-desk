@@ -666,7 +666,15 @@ test.describe('BR-65: Runs at 390', () => {
     const labels = await card
       .locator('td[data-label]')
       .evaluateAll((cells) => cells.map((c) => getComputedStyle(c, '::before').content));
-    expect(labels).toEqual(['"Status"', '"Ticket"', '"Rule"', '"Triggered by"', '"Started"', '"Duration"', '"Usage"']);
+    expect(labels).toEqual([
+      '"Status"',
+      '"Ticket"',
+      '"Spawner"',
+      '"Triggered by"',
+      '"Started"',
+      '"Duration"',
+      '"Usage"',
+    ]);
     const cb = await boxOf(card);
     expect(cb.x).toBeGreaterThanOrEqual(15);
     expect(390 - (cb.x + cb.width)).toBeGreaterThanOrEqual(15);

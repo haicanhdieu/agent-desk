@@ -123,7 +123,7 @@ const formOf = (canvasElement: HTMLElement, name: string) => within(within(canva
 /** One row per mode: the label, and for Gateway the first host (+N). */
 export const SecretModes: Story = { args: secrets() };
 
-/** F1: Gateway picked, two hosts, Header with its name and prefix, GET and HEAD ticked. */
+/** F1: Gateway picked, two sites, Bearer token, GET and HEAD ticked. */
 export const AddingSecretGateway: Story = {
   args: secrets({
     initial: {
@@ -137,13 +137,24 @@ export const AddingSecretGateway: Story = {
   }),
 };
 
-/** Gateway with no host and the query shape without its parameter name: field errors on submit, input kept. */
+/** Gateway with no site and the URL parameter choice without its parameter name: field errors on submit, input kept. */
 export const AddingSecretGatewayErrors: Story = {
-  args: secrets({ initial: { adding: true, draft: { mode: 'gateway', attachKind: 'query' } } }),
+  args: secrets({ initial: { adding: true, draft: { mode: 'gateway', choice: 'query', param: '' } } }),
   play: async ({ canvasElement }) => {
     const form = formOf(canvasElement, 'Add secret');
     await userEvent.type(form.getByLabelText('Name'), 'MIRROR_TOKEN');
     await userEvent.type(form.getByLabelText('Value'), 'mirror-0f3a91c2');
+    await userEvent.click(form.getByRole('button', { name: 'Add secret' }));
+  },
+};
+
+/** A Gateway name that is not in capitals: the contract message on Name, nothing saved. */
+export const AddingSecretGatewayBadName: Story = {
+  args: secrets({ initial: { adding: true, draft: { mode: 'gateway', hosts: ['api.abc.com'] } } }),
+  play: async ({ canvasElement }) => {
+    const form = formOf(canvasElement, 'Add secret');
+    await userEvent.type(form.getByLabelText('Name'), 'abc_token');
+    await userEvent.type(form.getByLabelText('Value'), 'abc-0f3a91c2');
     await userEvent.click(form.getByRole('button', { name: 'Add secret' }));
   },
 };
@@ -205,6 +216,19 @@ export const EditingSecretNewDestination: Story = {
   }),
   play: async ({ canvasElement }) => {
     await userEvent.click(formOf(canvasElement, 'Edit NPM_TOKEN').getByRole('button', { name: 'Save' }));
+  },
+};
+
+/** A saved name that is not in capitals cannot move to Gateway: the contract message under the fixed Name. */
+export const EditingSecretGatewayBadName: Story = {
+  args: secrets({
+    entries: [{ name: 'npm_token', meta: 'Set 2 days ago by kim-hale', mode: 'setup_only' }],
+    initial: { editing: 'npm_token', draft: { mode: 'gateway', hosts: ['api.abc.com'] } },
+  }),
+  play: async ({ canvasElement }) => {
+    const form = formOf(canvasElement, 'Edit npm_token');
+    await userEvent.type(form.getByLabelText('New value'), 'abc-0f3a91c2');
+    await userEvent.click(form.getByRole('button', { name: 'Save' }));
   },
 };
 

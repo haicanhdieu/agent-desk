@@ -37,12 +37,12 @@ function serial(): string {
 }
 
 /** A fresh self-signed ECDSA P-256 CA, valid from the clock's now for `validForMs` plus a margin. */
-export async function createRunCa(o: { clock: Clock; validForMs: number }): Promise<PemPair> {
+export async function createRunCa(o: { clock: Clock; validForMs: number; name?: string }): Promise<PemPair> {
   const keys = await crypto.subtle.generateKey(ALG, true, ['sign', 'verify']);
   const notBefore = o.clock.now();
   const cert = await x509.X509CertificateGenerator.createSelfSigned({
     serialNumber: serial(),
-    name: 'CN=Agent Desk run broker CA',
+    name: o.name ?? 'CN=Agent Desk run broker CA',
     notBefore,
     notAfter: new Date(notBefore.getTime() + o.validForMs + MARGIN_MS),
     signingAlgorithm: SIGN_ALG,

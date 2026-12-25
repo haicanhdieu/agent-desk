@@ -5,6 +5,7 @@ import {
   type Ticket,
   type TicketEvent,
 } from '@agentdesk/plugin-sdk';
+import { DEFAULT_FAKE_HOSTS_PORT, fakeBoardPodAccess } from './pod-access';
 import { FAKE_REPOS, formatTicketRef, parseTicketNumber, type FakeStore, type StoredComment } from './store';
 
 const MAX_LINKED_REFS = 10;
@@ -81,7 +82,10 @@ export async function newComments(
  * `includeChangeRequests`: the board polls the PR comments too, like a GitHub connection whose one poll covers issues
  * and pull requests. A project on one connection polls only its board side, so without it no PR comment is read.
  */
-export function createBoardPart(store: FakeStore, opts: { includeChangeRequests?: boolean } = {}): BoardPart {
+export function createBoardPart(
+  store: FakeStore,
+  opts: { includeChangeRequests?: boolean; hostsPort?: number } = {},
+): BoardPart {
   return {
     async listBoards(ctx) {
       await store.assertActive(ctx.externalId);
@@ -110,7 +114,10 @@ export function createBoardPart(store: FakeStore, opts: { includeChangeRequests?
         ref: formatTicketRef(t),
         kind: t.kind,
         title: t.title,
-        url: `http://fake.invalid/${t.repoPath}/${t.kind === 'pr' ? 'pull' : 'issues'}/${t.number}`,
+        url:
+          t.kind === 'pr'
+            ? `https://localhost:${opts.hostsPort ?? DEFAULT_FAKE_HOSTS_PORT}/fake/${t.repoPath}/pulls/${t.number}`
+            : `http://fake.invalid/${t.repoPath}/issues/${t.number}`,
         labels: t.labels,
         linkedRefs: linked,
       };
@@ -120,6 +127,10 @@ export function createBoardPart(store: FakeStore, opts: { includeChangeRequests?
     podEnv(ctx): Record<string, string> {
       const secret = ctx.credential.apiKey ?? ctx.credential.token;
       return secret ? { FAKE_BOARD_TOKEN: secret } : {};
+    },
+
+    async podAccess(ctx, { run }) {
+      return fakeBoardPodAccess({ ctx, run, hostsPort: opts.hostsPort ?? DEFAULT_FAKE_HOSTS_PORT });
     },
 
     async comment(ctx, { boardPath, ref, text }) {

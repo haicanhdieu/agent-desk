@@ -24,6 +24,9 @@ const FORBIDDEN = { level: 1, name: "You don't have access" } as const;
 
 afterEach(() => vi.restoreAllMocks());
 
+/** The catalog the picker read answers with. */
+const catalog = [...providerFixtures, trelloManaged];
+
 /** Paths the app requests while a test runs (API calls only). */
 let seen: string[] = [];
 const listener = ({ request }: { request: Request }) => {
@@ -62,15 +65,16 @@ const seedAgents = (projectId: string = P) => {
 };
 
 /** Answers the project's picker read with these plugins on (what the platform and the organization allow). */
-const enabledConnectors = (providerIds: readonly string[], agentIds: readonly string[] = []) =>
+const enabledConnectors = (providerIds: readonly string[], agentIds: readonly string[] = []) => {
   server.use(
     routeHandler('projectPlugins.list', async () =>
       HttpResponse.json({
         agents: agentPluginDtos.filter((a) => agentIds.includes(a.id)),
-        connectors: [...providerFixtures, trelloManaged].filter((p) => providerIds.includes(p.id)),
+        connectors: catalog.filter((p) => providerIds.includes(p.id)),
       }),
     ),
   );
+};
 
 /** The acme seat as a role that reads connections but cannot create them (a fixture role, not a built-in one). */
 const asReader = () => {
@@ -371,6 +375,33 @@ describe('project Connections page: effective plugins', () => {
     expect(within(choices).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
     expect(within(choices).queryByRole('radio', { name: /GitLab/ })).toBeNull();
     expect(within(choices).queryByRole('radio', { name: /Trello/ })).toBeNull();
+  });
+});
+
+describe('project Connections page: personal access tokens', () => {
+  const savedPersonalToken = () => {
+    mockDb.state.connections.push({
+      ...connectionShowcase.githubWorking,
+      id: 'c0000000-0000-4000-8000-0000000000a3',
+      health: 'needs_reconnect',
+      method: { id: 'pat', label: 'Personal access token' },
+      accountName: 'token-account',
+      orgId: ids.org.acme,
+      projectId: P,
+    });
+  };
+
+  it('a saved personal token connection has no runs warning and Reconnect opens on its fields', async () => {
+    const { user } = await open('owner', PATH, savedPersonalToken);
+    await heading();
+    const rows = await screen.findAllByRole('listitem', { name: 'GitHub connection' });
+    const row = rows.find((r) => r.textContent?.includes('token-account'));
+    if (!row) throw new Error('no seeded row');
+    expect(within(row).queryByText("Runs can't use this")).not.toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'Reconnect' }));
+    const dialog = await reconnectPane();
+    expect(within(dialog).queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Personal access token')).toBeInTheDocument();
   });
 });
 

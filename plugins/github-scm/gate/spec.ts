@@ -1,0 +1,265 @@
+import { defineBrokerGate, type GateRequest, type GateResponse } from '@agentdesk/plugin-sdk/testkit/broker-gate';
+
+const REPO = 'acme/widgets';
+const API = 'https://api.github.com';
+
+const json = (body: unknown, status = 200): GateResponse => ({
+  status,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+/** GitHub takes a token as `Bearer` or `token`; without the right one a private path is 404. */
+const signedIn = (req: GateRequest, secrets: Record<string, string>): boolean =>
+  [`Bearer ${secrets.token}`, `token ${secrets.token}`].includes(String(req.headers.authorization));
+const NOT_FOUND: GateResponse = { status: 404, body: '{"message":"Not Found"}', verdict: 'missing' };
+
+const WHEN = '2026-12-01T10:00:00Z';
+const AUTHOR = { login: 'gate-user', id: 'U_gate', name: 'Gate User' };
+const EMPTY = { nodes: [], totalCount: 0 };
+const NO_ITEMS = { totalCount: 0, nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
+const ISSUE_URL = `https://github.com/${REPO}/issues/12`;
+const PR_URL = `https://github.com/${REPO}/pull/1`;
+
+const comments = (body: string) => ({
+  nodes: [
+    {
+      id: 'IC_1',
+      author: AUTHOR,
+      authorAssociation: 'OWNER',
+      body,
+      createdAt: WHEN,
+      includesCreatedEdit: false,
+      isMinimized: false,
+      minimizedReason: '',
+      reactionGroups: [],
+      url: `${ISSUE_URL}#issuecomment-1`,
+      viewerDidAuthor: false,
+    },
+  ],
+  totalCount: 1,
+  pageInfo: { hasNextPage: false, endCursor: null },
+});
+
+const repository = {
+  id: 'R_gate',
+  databaseId: 1,
+  name: 'widgets',
+  nameWithOwner: REPO,
+  owner: { login: 'acme' },
+  sshUrl: `git@github.com:${REPO}.git`,
+  url: `https://github.com/${REPO}`,
+  hasIssuesEnabled: true,
+  description: 'Widgets',
+  hasWikiEnabled: false,
+  viewerPermission: 'WRITE',
+  defaultBranchRef: { name: 'main' },
+  parent: null,
+  mergeCommitAllowed: true,
+  rebaseMergeAllowed: true,
+  squashMergeAllowed: true,
+};
+
+const issue = {
+  __typename: 'Issue',
+  id: 'I_12',
+  number: 12,
+  url: ISSUE_URL,
+  state: 'OPEN',
+  stateReason: null,
+  createdAt: WHEN,
+  title: 'Fix login',
+  body: 'Please fix the login',
+  author: AUTHOR,
+  milestone: null,
+  assignees: EMPTY,
+  labels: EMPTY,
+  reactionGroups: [],
+  issueType: null,
+  parent: null,
+  subIssues: EMPTY,
+  subIssuesSummary: { total: 0, completed: 0, percentCompleted: 0 },
+  blockedBy: EMPTY,
+  blocking: EMPTY,
+  issueDependenciesSummary: { blockedBy: 0, blocking: 0, totalBlockedBy: 0, totalBlocking: 0 },
+  projectCards: EMPTY,
+  projectItems: EMPTY,
+  comments: comments('a first comment'),
+};
+
+/** The one pull request of each case (told apart by its token), so an edit is read back. */
+const bodies = new Map<string, string>();
+const pull = (body: string) => ({
+  id: 'PR_1',
+  number: 1,
+  url: PR_URL,
+  title: 'Gate change',
+  body,
+  state: 'OPEN',
+  closed: false,
+  author: AUTHOR,
+  createdAt: WHEN,
+  autoMergeRequest: null,
+  isDraft: false,
+  maintainerCanModify: false,
+  mergeable: 'MERGEABLE',
+  additions: 1,
+  deletions: 0,
+  commits: { totalCount: 1, nodes: [] },
+  baseRefName: 'main',
+  headRefName: 'gate',
+  headRepositoryOwner: { id: 'O_acme', login: 'acme', name: 'Acme' },
+  headRepository: { id: 'R_gate', name: 'widgets', nameWithOwner: REPO },
+  isCrossRepository: false,
+  reviewRequests: EMPTY,
+  reviews: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 },
+  latestReviews: EMPTY,
+  assignees: EMPTY,
+  assignedActors: EMPTY,
+  labels: EMPTY,
+  milestone: null,
+  projectCards: EMPTY,
+  projectItems: EMPTY,
+  reactionGroups: [],
+  comments: comments('a review comment'),
+  statusCheckRollup: { nodes: [] },
+});
+
+function graphql(req: GateRequest, secrets: Record<string, string>): GateResponse | null {
+  const { query, variables } = JSON.parse(req.body) as {
+    query: string;
+    variables?: { input?: { body?: string } };
+  };
+  const key = secrets.token ?? '';
+  const operation = /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
+  const data = (value: unknown): GateResponse => json({ data: value });
+  switch (operation) {
+    case 'GateViewer':
+      return data({ viewer: { login: 'gate-user' } });
+    case 'RepositoryInfo':
+      return data({ repository });
+    case 'IssueByNumber':
+      return data({ repository: { hasIssuesEnabled: true, issue } });
+    case 'PullRequestByNumber':
+      return data({ repository: { pullRequest: pull(bodies.get(key) ?? 'gate') } });
+    case 'IssueProjectItems':
+      return data({ repository: { issue: { projectItems: NO_ITEMS } } });
+    case 'PullRequestProjectItems':
+      return data({ repository: { pullRequest: { projectItems: NO_ITEMS } } });
+    case 'PullRequestForBranch':
+      return data({ repository: { pullRequests: { nodes: [] }, defaultBranchRef: { name: 'main' } } });
+    case 'PullRequestList':
+      return data({
+        repository: {
+          pullRequests: { totalCount: 1, nodes: [pull('gate')], pageInfo: { hasNextPage: false, endCursor: null } },
+        },
+      });
+    case 'PullRequestCreate': {
+      bodies.set(key, variables?.input?.body ?? '');
+      return data({ createPullRequest: { pullRequest: { id: 'PR_1', url: PR_URL } } });
+    }
+    case 'PullRequestUpdate': {
+      const body = variables?.input?.body;
+      if (body !== undefined) bodies.set(key, body);
+      return data({ updatePullRequest: { __typename: 'UpdatePullRequestPayload' } });
+    }
+    case 'CommentCreate': {
+      const on = (variables?.input as { subjectId?: string } | undefined)?.subjectId === 'I_12' ? ISSUE_URL : PR_URL;
+      return data({ addComment: { commentEdge: { node: { url: `${on}#issuecomment-99` } } } });
+    }
+    default:
+      return null;
+  }
+}
+
+function api(req: GateRequest, secrets: Record<string, string>): GateResponse | null {
+  if (req.method === 'GET' && req.path === '/repos/acme/public-lib/releases/latest') return json({ tag_name: 'v1' });
+  const graph = req.method === 'POST' && req.path === '/graphql';
+  const own = req.path === `/repos/${REPO}` || req.path.startsWith(`/repos/${REPO}/`);
+  const other = req.path === '/repos/acme/other';
+  if (!graph && !own && !other) return null;
+  if (!signedIn(req, secrets)) return NOT_FOUND;
+  if (graph) return graphql(req, secrets);
+  // The token would open the other repository: only the broker keeps the run away from it.
+  if (other) return json({ full_name: 'acme/other' });
+  if (req.method === 'GET' && req.path === `/repos/${REPO}`) return json({ full_name: REPO });
+  if (req.method === 'GET' && req.path === `/repos/${REPO}/issues/12`) return json({ number: 12, title: 'Fix login' });
+  if (req.method === 'GET' && req.path === `/repos/${REPO}/pulls/1`) {
+    return { status: 200, headers: { 'content-type': 'text/plain' }, body: 'diff --git a/x b/x\n+gate diff line\n' };
+  }
+  if (req.method === 'GET' && req.path === `/repos/${REPO}/readme`) return json({ message: 'Not Found' }, 404);
+  return null;
+}
+
+const curl = (scheme: string, path: string, extra = ''): string =>
+  `curl -sS -H "Authorization: ${scheme} $GH_TOKEN" ${extra} "${API}${path}"`;
+const viaCurl = (scheme: string) => [
+  { run: curl(scheme, `/repos/${REPO}`), expect: `"full_name":"${REPO}"` },
+  { run: curl(scheme, `/repos/${REPO}/issues/12`), expect: 'Fix login' },
+  { run: curl(scheme, '/graphql', `--data '{"query":"query GateViewer{viewer{login}}"}'`), expect: 'gate-user' },
+];
+
+/** Runs a `gh` command and fails when the wrapper reports that its follow-up did not work. */
+const quietWrapper = (command: string): string =>
+  `${command} > /tmp/gh-out 2>&1 && cat /tmp/gh-out && ! grep -q "could not add" /tmp/gh-out`;
+
+const commands = {
+  clone: {
+    run: 'git clone -q "$(git remote get-url origin)" /tmp/clone && git -C /tmp/clone log --oneline',
+    expect: 'first',
+  },
+  fetch: { run: 'git fetch -q origin main && echo fetched', expect: 'fetched' },
+  push: {
+    run: 'git commit -q --allow-empty -m gate && git push -q origin HEAD:refs/heads/gate && echo pushed',
+    expect: 'pushed',
+  },
+  issue_read: { run: 'gh issue view 12 --comments', expect: 'a first comment' },
+  issue_comment: {
+    run: 'gh issue comment 12 --body gate',
+    expect: `https://github.com/${REPO}/issues/12#issuecomment-99`,
+  },
+  change_read: {
+    run: 'gh pr view 1 --comments && gh pr diff 1 && gh pr list && gh repo view',
+    expect: 'gate diff line',
+  },
+  change_create: {
+    // The image's `gh` wrapper only warns when its "Authorized by" follow-up fails, so the warning fails the case.
+    run: `${quietWrapper('gh pr create --title gate --body gate --head gate --base main')} && gh pr view 1 --json body -q .body`,
+    expect: 'Authorized by `gate-user`',
+  },
+  change_edit: { run: `${quietWrapper('gh pr edit 1 --title gate2')} && echo edited`, expect: 'edited' },
+  change_comment: { run: 'gh pr comment 1 --body gate', expect: `https://github.com/${REPO}/pull/1#issuecomment-99` },
+  public_read_elsewhere: {
+    run: `curl -fsS ${API}/repos/acme/public-lib/releases/latest && git clone -q https://github.com/acme/public-lib.git /tmp/lib && echo " cloned"`,
+    expect: '"tag_name":"v1"} cloned',
+  },
+  other_repo_gets_no_credential: {
+    run: curl('Bearer', '/repos/acme/other', "-o /dev/null -w 'status=%{http_code}'"),
+    expect: 'status=404',
+  },
+};
+
+const gateCase = (name: string, token: string) => ({
+  name,
+  method: name,
+  credential: { token },
+  config: {},
+  run: { repoPath: REPO, ticketRef: '12', boardPath: null },
+  commands,
+  extra: [...viaCurl('Bearer'), ...viaCurl('token')],
+  expectedRefusals: [{ method: 'GET', path: '/repos/acme/other' }],
+});
+
+export default defineBrokerGate({
+  kind: 'code',
+  hosts: [{ host: 'api.github.com', handle: api }],
+  repos: [
+    { host: 'github.com', path: REPO, credentialKey: 'token', username: 'x-access-token' },
+    { host: 'github.com', path: 'acme/other', credentialKey: 'token', username: 'x-access-token' },
+    { host: 'github.com', path: 'acme/public-lib', credentialKey: null, username: 'x-access-token' },
+  ],
+  cases: [
+    gateCase('token', 'github_pat_invented0gate0token0000000000000000'),
+    gateCase('app', 'ghs_invented0gate0app0token000000000000'),
+  ],
+});

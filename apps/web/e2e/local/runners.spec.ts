@@ -212,7 +212,11 @@ async function addVar(runnerId: string, name: string, value: string): Promise<vo
 }
 
 async function addSecret(runnerId: string, name: string, value: string): Promise<void> {
-  await ok(await owner.request.post(`/api/runners/${runnerId}/env-secrets`, { data: { name, value } }), 201, name);
+  await ok(
+    await owner.request.post(`/api/runners/${runnerId}/env-secrets`, { data: { name, value, mode: 'exposed' } }),
+    201,
+    name,
+  );
 }
 
 /** The runner's latest saved script version (0 when none). */
@@ -442,36 +446,52 @@ test.afterAll(async () => {
 // ---- BR-36 and BR-37: a run starts on its spawner's runner ----
 
 test.describe('BR-36: a run starts on its spawner runner', () => {
-  let largeRun = '';
-
   test('TC-36.1: a run of the spawner on Large has a pod of Large size, not Default size', async () => {
-    largeRun = await startIdleRun('e2e-large');
-    expect(await podLimits(largeRun)).toEqual(LARGE_SIZE);
-    expect(await podLimits(largeRun)).not.toEqual(DEFAULT_SIZE);
+    try {
+      const largeRun = await startIdleRun('e2e-large');
+      expect(await podLimits(largeRun)).toEqual(LARGE_SIZE);
+      expect(await podLimits(largeRun)).not.toEqual(DEFAULT_SIZE);
+    } finally {
+      await endRuns();
+    }
   });
 
   test('TC-36.2: the pod log holds the E2E_ hash lines of Large values and none of Default values', async () => {
-    await expectPodLine(largeRun, envLine(VAR, largeVar));
-    await expectPodLine(largeRun, envLine(LARGE_SECRET, largeSecret));
-    const lines = await podLogLines(largeRun);
-    expect(lines).not.toContain(envLine(VAR, defaultVar));
-    expect(linesOf(lines, DEFAULT_SECRET)).toEqual([]);
+    try {
+      const largeRun = await startIdleRun('e2e-large');
+      await expectPodLine(largeRun, envLine(VAR, largeVar));
+      await expectPodLine(largeRun, envLine(LARGE_SECRET, largeSecret));
+      const lines = await podLogLines(largeRun);
+      expect(lines).not.toContain(envLine(VAR, defaultVar));
+      expect(linesOf(lines, DEFAULT_SECRET)).toEqual([]);
+    } finally {
+      await endRuns();
+    }
   });
 
   test('TC-36.3: the run detail Runner fact reads "Large, setup v<latest>"', async () => {
-    const v = await scriptVersion(largeId);
-    await openRun(admin, largeRun);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
+    try {
+      const largeRun = await startIdleRun('e2e-large');
+      const v = await scriptVersion(largeId);
+      await openRun(admin, largeRun);
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
+    } finally {
+      await endRuns();
+    }
   });
 
   test('TC-37.4: the fact reads "Large, setup v<latest>" and clicking the runner name opens Large Setup script tab', async () => {
-    const v = await scriptVersion(largeId);
-    await openRun(admin, largeRun);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
-    await runnerFact(admin).getByRole('link', { name: 'Large' }).click();
-    await expect(admin).toHaveURL(new RegExp(`/desk/runners\\?runner=${largeId}&tab=script$`));
-    await expect(admin.getByRole('tab', { name: 'Setup script' })).toHaveAttribute('aria-selected', 'true');
-    await endRuns();
+    try {
+      const largeRun = await startIdleRun('e2e-large');
+      const v = await scriptVersion(largeId);
+      await openRun(admin, largeRun);
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
+      await runnerFact(admin).getByRole('link', { name: 'Large' }).click();
+      await expect(admin).toHaveURL(new RegExp(`/desk/runners\\?runner=${largeId}&tab=script$`));
+      await expect(admin.getByRole('tab', { name: 'Setup script' })).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      await endRuns();
+    }
   });
 
   test('TC-36.4: a run of a spawner on Project default has Default pod size, hash lines and Runner fact', async () => {
@@ -600,40 +620,54 @@ test.describe('BR-38: a run and its resumes', () => {
 // ---- BR-39: a rename keeps past runs and moves spawners ----
 
 test.describe('BR-39: renaming Large', () => {
-  let finished = '';
+  /** Renames Large through the API (idempotent): the state TC-39.2 and TC-39.3 start from. */
+  const renameLarge = async (name: string): Promise<void> => {
+    await ok(await owner.request.patch(`/api/runners/${largeId}`, { data: { name } }), 200, `rename to ${name}`);
+  };
 
   test('TC-39.1: after Large is renamed, a finished run still shows its old name in the Runner fact', async () => {
-    finished = await startIdleRun('e2e-large');
-    const v = await scriptVersion(largeId);
-    await endRuns();
-    await openRunner(admin, largeId);
-    await admin.getByLabel('Name', { exact: true }).fill('Large renamed');
-    await admin.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect(admin.getByText('Runner saved', { exact: true })).toBeVisible();
-    await openRun(admin, finished);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
+    try {
+      const finished = await startIdleRun('e2e-large');
+      const v = await scriptVersion(largeId);
+      await endRuns();
+      await openRunner(admin, largeId);
+      await admin.getByLabel('Name', { exact: true }).fill('Large renamed');
+      await admin.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await expect(admin.getByText('Runner saved', { exact: true })).toBeVisible();
+      await openRun(admin, finished);
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
+    } finally {
+      await endRuns();
+      await renameLarge('Large');
+    }
   });
 
   test('TC-39.2: the spawner row chip and Where show the new name', async () => {
-    await admin.goto(spawnersUrl());
-    const row = admin.getByRole('button', { name: 'Edit spawner /e2e-large', exact: true });
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await expect(
-      row.locator('xpath=ancestor::div[contains(@class, "ruleRow")][1]').getByText('Large renamed', { exact: true }),
-    ).toBeVisible();
-    await row.click();
-    await expect(whereOf(spawnerPane(admin)).getByRole('radio', { name: /^Large renamed/ })).toBeChecked();
+    try {
+      await renameLarge('Large renamed');
+      await admin.goto(spawnersUrl());
+      const row = admin.getByRole('button', { name: 'Edit spawner /e2e-large', exact: true });
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await expect(
+        row.locator('xpath=ancestor::div[contains(@class, "ruleRow")][1]').getByText('Large renamed', { exact: true }),
+      ).toBeVisible();
+      await row.click();
+      await expect(whereOf(spawnerPane(admin)).getByRole('radio', { name: /^Large renamed/ })).toBeChecked();
+    } finally {
+      await renameLarge('Large');
+    }
   });
 
   test('TC-39.3: a new run of the spawner shows "Large renamed, setup v<latest>"', async () => {
     try {
+      await renameLarge('Large renamed');
       const runId = await startIdleRun('e2e-large');
       const v = await scriptVersion(largeId);
       await openRun(admin, runId);
       await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large renamed${RUNNER_SIZE}, setup v${v}`));
     } finally {
       await endRuns();
-      await ok(await owner.request.patch(`/api/runners/${largeId}`, { data: { name: 'Large' } }), 200, 'rename back');
+      await renameLarge('Large');
     }
   });
 });
@@ -656,13 +690,7 @@ test('TC-14.5: ticking "Use as the project default" on Large and saving makes it
 });
 
 test.describe('BR-49: a new default takes the next run of a Project default spawner', () => {
-  let earlier = '';
-  let earlierVersion = 0;
-
   test('TC-49.3: after Large becomes the default, a new run of the Project default spawner shows "Large, setup v<latest>"', async () => {
-    earlier = await startIdleRun('e2e-default');
-    earlierVersion = await scriptVersion(defaultId);
-    await endRuns();
     try {
       await makeDefaultInUi(admin, largeId);
       const runId = await startIdleRun('e2e-default');
@@ -671,14 +699,21 @@ test.describe('BR-49: a new default takes the next run of a Project default spaw
       await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
     } finally {
       await endRuns();
+      await ok(await owner.request.post(`/api/runners/${defaultId}/default`), 200, 'restore the default');
     }
   });
 
   test('TC-49.4: the earlier run still shows "Default, setup v<n>"', async () => {
     try {
+      await ok(await owner.request.post(`/api/runners/${defaultId}/default`), 200, 'make Default the default');
+      const earlier = await startIdleRun('e2e-default');
+      const earlierVersion = await scriptVersion(defaultId);
+      await endRuns();
+      await ok(await owner.request.post(`/api/runners/${largeId}/default`), 200, 'make Large the default');
       await openRun(admin, earlier);
       await expect(runnerFact(admin)).toHaveText(new RegExp(`^${defaultName}${RUNNER_SIZE}, setup v${earlierVersion}`));
     } finally {
+      await endRuns();
       await ok(await owner.request.post(`/api/runners/${defaultId}/default`), 200, 'restore the default');
     }
   });

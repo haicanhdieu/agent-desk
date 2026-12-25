@@ -200,3 +200,14 @@ describe('AgentRow', () => {
     ).toEqual(['Test connection', 'Set as default', 'Delete']);
   });
 });
+
+describe('AgentRow with a sign-in type runs cannot use', () => {
+  it('marks the row, and "Unavailable" wins over the marker', () => {
+    const { unmount } = renderRow({ ...claudeWork, runsRefused: true });
+    expect(screen.getAllByText("Runs can't use this").length).toBeGreaterThan(0);
+    unmount();
+    renderRow({ ...claudeWork, runsRefused: true }, { unavailable: true });
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText("Runs can't use this")).toBeNull();
+  });
+});

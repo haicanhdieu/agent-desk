@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { api } from '../api';
-import { useCancelRun, useCloseSession, useFinishRun, useResumeRun } from './mutations';
+import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun } from './mutations';
+import { projectsListKey } from '../projects/queries';
 import { runsQueries } from './queries';
 
 vi.mock('../api', () => ({
@@ -15,6 +16,7 @@ vi.mock('../api', () => ({
       finish: vi.fn(async () => undefined),
       resume: vi.fn(async () => undefined),
       closeSession: vi.fn(async () => undefined),
+      stop: vi.fn(async () => undefined),
     },
   },
 }));
@@ -79,5 +81,32 @@ describe('run mutations refresh the Run list numbers', () => {
     const { result } = renderHook(() => useCloseSession(org, projectId, { onError }), { wrapper });
     await act(() => result.current.mutateAsync(ref).catch(() => undefined));
     expect(onError).toHaveBeenCalledWith(boom);
+  });
+});
+
+describe('run mutations refresh the project list counts', () => {
+  const list = [...projectsListKey(org), 1, 20] as const;
+
+  it.each([
+    ['cancel', useCancelRun],
+    ['finish', useFinishRun],
+  ])('%s invalidates the cached project list', async (_name, useAction) => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(list, { items: [] });
+    const { result } = renderHook(() => useAction(org, projectId), { wrapper });
+    act(() => result.current(ref));
+    await waitFor(() => expect(qc.getQueryState(list)?.isInvalidated).toBe(true));
+  });
+
+  it.each([
+    ['resume', useResumeRun],
+    ['stop', useStopRun],
+    ['close session', useCloseSession],
+  ])('%s invalidates the cached project list', async (_name, useAction) => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(list, { items: [] });
+    const { result } = renderHook(() => useAction(org, projectId), { wrapper });
+    await act(() => result.current.mutateAsync(ref));
+    await waitFor(() => expect(qc.getQueryState(list)?.isInvalidated).toBe(true));
   });
 });

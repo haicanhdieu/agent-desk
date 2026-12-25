@@ -355,6 +355,19 @@ export const BUILTIN = ['opus', 'sonnet', 'haiku'];
 export const options = (select: Locator): Locator => select.locator('option');
 
 /**
+ * Opens the project's Run List with every run on one page (100 rows a page). The browser mock holds more than 20 runs,
+ * so a run that a test names by number can sit on a later page; asking for the largest page keeps the test from
+ * depending on how many fixture runs are newer than it.
+ */
+export async function openAllRuns(page: Page): Promise<void> {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+  const pagination = page.getByRole('navigation', { name: 'Pagination' });
+  await pagination.getByRole('combobox', { name: 'Rows per page' }).selectOption('100');
+  // More run links than one default page holds (the phone layout hides the "Showing" line, so count the links).
+  await expect.poll(() => page.getByRole('link', { name: /^Run \d+\b/ }).count()).toBeGreaterThan(20);
+}
+
+/**
  * Replaces the invoicer-api lists (and alice's projects) with generated rows for this test, and can hold back or fail
  * list requests (src/mocks/msw/e2eLists.ts). Call before the first `page.goto`: browser.ts reads the key once when the
  * mock worker starts. It lives in sessionStorage, so a reload in the same tab keeps it.

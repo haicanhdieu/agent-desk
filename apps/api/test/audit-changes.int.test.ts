@@ -466,8 +466,13 @@ describe('audit rows name the runner', () => {
         .statusCode,
     ).toBe(201);
     expect(
-      (await send('POST', `/api/projects/${project}/env-secrets`, owner, { name: 'COMPAT_SECRET', value: secret }))
-        .statusCode,
+      (
+        await send('POST', `/api/projects/${project}/env-secrets`, owner, {
+          name: 'COMPAT_SECRET',
+          value: secret,
+          mode: 'exposed',
+        })
+      ).statusCode,
     ).toBe(201);
     const script = await send('PUT', `/api/projects/${project}/setup-script`, owner, {
       body: 'echo compat-script',

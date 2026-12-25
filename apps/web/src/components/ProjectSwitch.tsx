@@ -9,6 +9,8 @@ export type ProjectSwitchMenu = (
 ) & {
   /** Called when the menu opens, so the list can be fetched lazily. */
   onOpen?(): void;
+  /** Called when an open menu closes, so the list can stop being kept fresh while nobody sees it. */
+  onClose?(): void;
   /** Footer link "All projects"; absent means no such item. */
   allProjectsHref?: string;
   /** Footer link "New project"; absent means no such item. */
@@ -59,11 +61,18 @@ function ProjectSwitchWithMenu({ project, menu }: { project: string; menu: Proje
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
-  const { onOpen } = menu;
+  const { onOpen, onClose } = menu;
 
+  // Once per opening: the shell passes new callbacks on every render, which must not count as another opening.
+  const callbacks = useRef({ onOpen, onClose });
   useEffect(() => {
-    if (open) onOpen?.();
-  }, [open, onOpen]);
+    callbacks.current = { onOpen, onClose };
+  });
+  useEffect(() => {
+    if (!open) return;
+    callbacks.current.onOpen?.();
+    return () => callbacks.current.onClose?.();
+  }, [open]);
 
   // Outside press, ArrowDown on the button and the arrow keys inside the popover; Escape and focus return stay with the Popover.
   const { onTriggerKeyDown, onMenuKeyDown } = useMenuNav(open, setOpen, wrapRef, menu.status === 'ready');

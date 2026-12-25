@@ -4,7 +4,6 @@ import {
   PluginError,
   type CodePart,
   type ConnectionContext,
-  type ConnectPart,
   type DirectoryPart,
   type ProviderManifest,
   type ProviderPackage,
@@ -13,7 +12,7 @@ import {
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
 import {
   ConnectionUnavailableError,
-  PodEnvInvalidError,
+  PodAccessInvalidError,
   ProviderReauthRequiredError,
   ProviderUnavailableError,
   SkillBranchExistsError,
@@ -145,44 +144,93 @@ describe('plugin host bind', () => {
     expect(() => bound.board()).toThrow(ConnectionUnavailableError);
   });
 
-  it('boardPodEnv gives what the board plugin hands the pod from the bound credential only (#532)', async () => {
+  const RUN = { repoPath: 'o/r', ticketRef: '7', boardPath: null };
+  const VALID_ACCESS = {
+    credentials: [{ id: 'main', value: 'secret-value-1' }],
+    routes: [
+      {
+        credentialId: 'main',
+        hosts: ['api.example.com'],
+        methods: ['GET'],
+        paths: ['/repos/{repoPath}/**'],
+        attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer' },
+      },
+    ],
+    env: [{ name: 'TOKEN', credentialId: 'main' }],
+  };
+
+  it('codePodAccess collects and parses what the code plugin declares, with the workspace token', async () => {
+    const seen: unknown[] = [];
+    const code = {
+      podAccess: async (ctx: ConnectionContext, i: unknown) => {
+        seen.push(i, ctx.credential.token);
+        return VALID_ACCESS;
+      },
+    };
     const secrets = new MemorySecretStore();
     await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
-    await secrets.put(connectionSecretName(ORG, OTHER_CONN), { token: 'theirs' });
-    const board = { podEnv: (ctx: ConnectionContext) => ({ BOARD_TOKEN: ctx.credential.token ?? '' }) };
-    const { host } = setup({ board: board as unknown as ProviderRuntime['board'] }, secrets);
-    const bound = await host.bind(row());
-    expect(await bound.boardPodEnv()).toEqual({ BOARD_TOKEN: 'mine' });
+    const { host } = setup({ code: code as unknown as CodePart }, secrets);
+    const got = await (await host.bind(row())).codePodAccess({ run: RUN, workspaceToken: 'ws-1' });
+    expect(got?.credentials).toEqual(VALID_ACCESS.credentials);
+    expect(got?.routes[0]?.methods).toEqual(['GET']);
+    expect(seen).toEqual([{ run: RUN, workspaceToken: 'ws-1' }, 'mine']);
   });
 
-  it('boardPodEnv is empty for a board plugin that hands the pod nothing, and for a connection with no board', async () => {
-    const withBoard = setup({ board: {} as unknown as ProviderRuntime['board'] });
-    expect(await (await withBoard.host.bind(row())).boardPodEnv()).toEqual({});
-    const none = setup({});
-    expect(await (await none.host.bind(row())).boardPodEnv()).toEqual({});
-  });
-
-  it('boardPodEnv refuses a variable name that is not upper-case letters, digits and underscores', async () => {
-    const board = { podEnv: () => ({ 'bad name': 'value-123456' }) };
+  it('boardPodAccess collects and parses what the board plugin declares', async () => {
+    const board = { podAccess: async () => VALID_ACCESS };
     const { host } = setup({ board: board as unknown as ProviderRuntime['board'] });
-    const err = await host
-      .bind(row())
-      .then((b) => b.boardPodEnv())
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(PodEnvInvalidError);
-    expect(err).not.toBeInstanceOf(ConnectionUnavailableError);
-    expect((err as Error).message).not.toContain('value-123456');
+    const got = await (await host.bind(row())).boardPodAccess({ run: RUN });
+    expect(got?.env).toEqual(VALID_ACCESS.env);
   });
 
-  it('boardPodEnv turns a plugin failure like any other part call: reauth marks the row revoked', async () => {
-    const board = {
-      podEnv: () => {
+  it('a provider without podAccess gets no pod access and still loads', async () => {
+    const podEnv = vi.fn(() => ({ BOARD_TOKEN: 'v' }));
+    const board = { podEnv, listBoards: async () => ['b1'] };
+    const { host } = setup({ board: board as unknown as ProviderRuntime['board'], code: codePart({}) });
+    const bound = await host.bind(row());
+    expect(await bound.boardPodAccess({ run: RUN })).toBeNull();
+    expect(await bound.codePodAccess({ run: RUN, workspaceToken: 'w' })).toBeNull();
+    expect(podEnv).not.toHaveBeenCalled();
+    expect('boardPodEnv' in bound).toBe(false);
+    expect(await (bound.board() as unknown as { listBoards(): Promise<string[]> }).listBoards()).toEqual(['b1']);
+    const none = await setup({}).host.bind(row());
+    expect(await none.boardPodAccess({ run: RUN })).toBeNull();
+  });
+
+  it('podEnvSkipped names the plugin when a part has podEnv and no podAccess, else null', () => {
+    const legacy = setup({ board: { podEnv: () => ({}) } as unknown as ProviderRuntime['board'] }).host;
+    expect(legacy.podEnvSkipped(row())).toEqual({ pluginId: 'alpha' });
+    const brokered = setup({
+      board: { podEnv: () => ({}), podAccess: async () => null } as unknown as ProviderRuntime['board'],
+    }).host;
+    expect(brokered.podEnvSkipped(row())).toBeNull();
+    expect(setup({ code: codePart({}) }).host.podEnvSkipped(row())).toBeNull();
+    expect(legacy.podEnvSkipped(row({ provider: 'gone' }))).toBeNull();
+  });
+
+  it('podAccess with an unknown attach kind throws PodAccessInvalidError without the value', async () => {
+    const bad = {
+      ...VALID_ACCESS,
+      routes: [{ ...VALID_ACCESS.routes[0], attach: { kind: 'cookie', name: 'x' } }],
+    };
+    const board = { podAccess: async () => bad };
+    const { host } = setup({ board: board as unknown as ProviderRuntime['board'] });
+    const err = await (await host.bind(row())).boardPodAccess({ run: RUN }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PodAccessInvalidError);
+    expect((err as Error).message).not.toContain('secret-value-1');
+  });
+
+  it('podAccess turns a plugin failure like any other part call: reauth marks the row revoked', async () => {
+    const code = {
+      podAccess: async () => {
         throw new PluginError('reauth');
       },
     };
-    const { host, updates } = setup({ board: board as unknown as ProviderRuntime['board'] });
+    const { host, updates } = setup({ code: code as unknown as CodePart });
     const bound = await host.bind(row());
-    await expect(bound.boardPodEnv()).rejects.toBeInstanceOf(ProviderReauthRequiredError);
+    await expect(bound.codePodAccess({ run: RUN, workspaceToken: 'w' })).rejects.toBeInstanceOf(
+      ProviderReauthRequiredError,
+    );
     expect(updates).toEqual([{ status: 'revoked' }]);
   });
 
@@ -205,43 +253,6 @@ describe('plugin host bind', () => {
       },
     });
     expect(await (await host.bind(row())).check()).toBe('reauth');
-  });
-
-  const connectWith = (over: Partial<ConnectPart>): ConnectPart => ({
-    startConnect: async () => ({ url: 'x' }),
-    completeConnect: async () => {
-      throw new Error('unused');
-    },
-    checkConnection: async () => 'ok',
-    ...over,
-  });
-
-  it('confirmMethod passes the method and the bound credential to the plugin', async () => {
-    const secrets = new MemorySecretStore();
-    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
-    const seen: [ConnectionContext, string][] = [];
-    const { host } = setup(
-      { connect: connectWith({ confirmMethod: async (ctx, m) => (seen.push([ctx, m]), m === 'token') }) },
-      secrets,
-    );
-    const bound = await host.bind(row());
-    expect(await bound.confirmMethod('token')).toBe(true);
-    expect(await bound.confirmMethod('app')).toBe(false);
-    expect(seen[0]?.[0].credential).toEqual({ token: 'mine' });
-  });
-
-  it('confirmMethod is false when the plugin has none, is not installed, or throws a PluginError', async () => {
-    const plain = setup({ connect: connectWith({}) }).host;
-    expect(await (await plain.bind(row())).confirmMethod('app')).toBe(false);
-    expect(await (await plain.bind(row({ provider: 'gone' }))).confirmMethod('app')).toBe(false);
-    const failing = setup({
-      connect: connectWith({
-        confirmMethod: async () => {
-          throw new PluginError('reauth');
-        },
-      }),
-    }).host;
-    expect(await (await failing.bind(row())).confirmMethod('app')).toBe(false);
   });
 });
 

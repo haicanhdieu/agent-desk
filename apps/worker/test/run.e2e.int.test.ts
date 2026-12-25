@@ -109,6 +109,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
       RUNNER_IMAGE: 'runner:test',
       PROVIDER_PLUGINS: 'fake-code,fake-board',
       FAKE_STATE_DIR: join(dir, 'fake'),
+      RUN_CREDENTIAL_BROKER: 'off',
     };
     ensurePool(rawConfig);
     const config = parseConfig(rawConfig);
@@ -195,6 +196,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
         releasedSlots: 0,
         deletedSetupTestJobs: 0,
         deletedSetupTestSecrets: 0,
+        deletedGrants: 0,
         deletedVolumes: expect.any(Number) as number,
         expiredRuns: 0,
       });

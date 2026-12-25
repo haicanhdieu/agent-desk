@@ -77,7 +77,8 @@ export const runtime = {
 };
 
 export function resetRuntime(): void {
-  runtime.activities = {};
+  // The broker is healthy unless a test overrides this: the run workflow fails closed when the check throws.
+  runtime.activities = { checkBrokerHealth: async () => ({ healthy: true }) };
   runtime.handlers.clear();
   runtime.validators.clear();
   for (const w of runtime.waiters) w.off();

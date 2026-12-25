@@ -56,6 +56,8 @@ export interface ParsedLogLine {
   pushedBranches?: string[];
   /** Only for kind `posted_comments`; `text` is then empty. Ids of comments the run posted; empty when the line is bad. */
   postedCommentIds?: string[];
+  /** Only for kind `posted_comments`: SHA-256 hex digests of the command words of a call that posted several comments; absent for the plain id array. */
+  postedCommandDigests?: string[];
   /** Only for kind `activity`; `text` is then empty. A bad, oversized or schema-invalid line is `activity-dropped`. */
   line?: ActivityWireLine;
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
@@ -75,9 +77,13 @@ const MARKERS: Record<string, Exclude<LogLineKind, 'text'>> = {
 };
 
 /** `<plugin>@<store>`, each part a slug (same rule as the runner). Anchored, so repo text cannot smuggle extras. */
-const ID = '[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9-]{0,63}';
+const ID = '[a-z0-9][a-z0-9._-]{0,63}@[a-z0-9][a-z0-9._-]{0,63}';
 const CHECKOUT = /^agentdesk: checkout ([0-9a-f]{40})$/;
-const PLUGIN = new RegExp(`^agentdesk: plugin (installed|failed) (${ID})$`);
+/** A package plugin's spec (`name`, `@scope/name`, each with an optional `@version`): no `:`, so never a URL. */
+const PACKAGE_ID = '(?=[^ ]{1,129}$)(?:@[A-Za-z0-9._~-]+/)?[A-Za-z0-9_~][A-Za-z0-9._~-]*(?:@[A-Za-z0-9._?-]+)?';
+const PLUGIN_INSTALLED = new RegExp(`^agentdesk: plugin installed (${PACKAGE_ID})$`);
+/** Wider than ID: the runner reports an id it refused, with `?` for each character it replaced. */
+const PLUGIN_FAILED = new RegExp(`^agentdesk: plugin failed ([A-Za-z0-9._@?-]{1,129}|${PACKAGE_ID})$`);
 const PLUGIN_SKIPPED = new RegExp(`^agentdesk: plugin skipped (${ID}) \\(store not approved\\)$`);
 const SETUP_FAILED = /^agentdesk: setup failed exit=(\d{1,3})$/;
 
@@ -106,11 +112,11 @@ const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/;
 const POSTED = /^agentdesk: posted (.*)$/;
 const POSTED_MAX_LINE = 4096;
 const POSTED_MAX_IDS = 20;
+const POSTED_MAX_COMMANDS = 16;
+const COMMAND_DIGEST = /^[0-9a-f]{64}$/;
 const POSTED_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** A printable id with no whitespace; ids are only ever compared and stored, never interpolated. */
 const COMMENT_ID = /^[\x21-\x7e]{1,64}$/;
-
-const PLUGIN_KINDS = { installed: 'plugin_installed', failed: 'plugin_failed' } as const;
 
 export function parseLogLine(line: string): ParsedLogLine {
   if (line.startsWith('setup| ')) return { kind: 'setup_output', text: line.slice('setup| '.length) };
@@ -126,7 +132,15 @@ export function parseLogLine(line: string): ParsedLogLine {
   if (usage) return { kind: 'usage', text: '', usage };
   const pushedBranches = parsePushed(trimmed);
   if (pushedBranches) return { kind: 'pushed_branches', text: '', pushedBranches };
-  if (POSTED.test(trimmed)) return { kind: 'posted_comments', text: '', postedCommentIds: parsePosted(trimmed) };
+  if (POSTED.test(trimmed)) {
+    const posted = parsePosted(trimmed);
+    return {
+      kind: 'posted_comments',
+      text: '',
+      postedCommentIds: posted.ids,
+      ...(posted.commands ? { postedCommandDigests: posted.commands } : {}),
+    };
+  }
   const activityBody = ACTIVITY.exec(trimmed)?.[1];
   if (activityBody !== undefined) {
     const activity = parseActivity(activityBody);
@@ -134,10 +148,10 @@ export function parseLogLine(line: string): ParsedLogLine {
   }
   const checkout = CHECKOUT.exec(trimmed);
   if (checkout?.[1]) return { kind: 'checkout', text: trimmed, sha: checkout[1] };
-  const plugin = PLUGIN.exec(trimmed);
-  if (plugin?.[1] === 'installed' || plugin?.[1] === 'failed') {
-    return { kind: PLUGIN_KINDS[plugin[1]], text: trimmed, pluginId: plugin[2] };
-  }
+  const installed = PLUGIN_INSTALLED.exec(trimmed);
+  if (installed) return { kind: 'plugin_installed', text: trimmed, pluginId: installed[1] };
+  const refused = PLUGIN_FAILED.exec(trimmed);
+  if (refused) return { kind: 'plugin_failed', text: trimmed, pluginId: refused[1] };
   const skipped = PLUGIN_SKIPPED.exec(trimmed);
   if (skipped) return { kind: 'plugin_skipped', text: trimmed, pluginId: skipped[1] };
   const failed = SETUP_FAILED.exec(trimmed);
@@ -191,24 +205,47 @@ function parsePushed(trimmed: string): string[] | undefined {
   }
 }
 
-/** The runner's claim of posted comment ids. A prefix match is claimed: a bad line yields no ids, never plain text. */
-function parsePosted(trimmed: string): string[] {
+/**
+ * The runner's claim of posted comment ids: the plain array (one id) or `{ ids, commands }` (2 to 20 ids and 1 to 16
+ * command digests). A prefix match is claimed: a bad line yields no ids, never plain text.
+ */
+function parsePosted(trimmed: string): { ids: string[]; commands?: string[] } {
+  const none = { ids: [] };
   const body = POSTED.exec(trimmed)?.[1];
   if (body === undefined || trimmed.length > POSTED_MAX_LINE || body.length % 4 !== 0 || !POSTED_BASE64.test(body)) {
-    return [];
+    return none;
   }
   try {
     const parsed: unknown = JSON.parse(Buffer.from(body, 'base64').toString('utf8'));
-    if (!Array.isArray(parsed) || parsed.length > POSTED_MAX_IDS) return [];
-    const ids: string[] = [];
-    for (const item of parsed) {
-      if (typeof item !== 'string' || !COMMENT_ID.test(item)) return [];
-      ids.push(item);
+    if (Array.isArray(parsed)) {
+      const ids = commentIds(parsed, 1);
+      return ids ? { ids } : none;
     }
-    return ids;
+    if (typeof parsed !== 'object' || parsed === null) return none;
+    const keys = Object.keys(parsed);
+    if (keys.length !== 2 || !keys.includes('ids') || !keys.includes('commands')) return none;
+    const ids = commentIds(Reflect.get(parsed, 'ids'), 2);
+    const commands: unknown = Reflect.get(parsed, 'commands');
+    if (!ids || !Array.isArray(commands) || commands.length < 1 || commands.length > POSTED_MAX_COMMANDS) return none;
+    const digests: string[] = [];
+    for (const c of commands) {
+      if (typeof c !== 'string' || !COMMAND_DIGEST.test(c)) return none;
+      digests.push(c);
+    }
+    return { ids, commands: digests };
   } catch {
-    return [];
+    return none;
   }
+}
+
+function commentIds(value: unknown, min: number): string[] | undefined {
+  if (!Array.isArray(value) || value.length < min || value.length > POSTED_MAX_IDS) return undefined;
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !COMMENT_ID.test(item)) return undefined;
+    ids.push(item);
+  }
+  return ids;
 }
 
 /** Same length and decode rules as `parseTranscript`; anything else is plain text. */

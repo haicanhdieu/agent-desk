@@ -58,11 +58,9 @@ export function DeskSetupEnvironment({
           Write-only. After you save, a value is hidden for good: you can replace or remove it, not read it back.
         </p>
         {onlySecretsReadOnly && <p className={`faint ${styles.setupEnvText}`}>{READ_ONLY}</p>}
-        {/* Placeholder until Task 53 passes secretPolicy from the runners and project-env routes; it then removes this branch. */}
         <p className={`faint ${styles.setupEnvText}`}>
-          {secrets.secretPolicy === undefined
-            ? 'Setup scripts and the agent can read these values. Run output shows them as ***, but keep each secret to what this project needs.'
-            : "What setup scripts and the agent can read depends on each secret's mode. Run output shows values as ***, but keep each secret to what this project needs."}
+          What setup scripts and the agent can read depends on each secret's mode. Run output shows values as ***, but
+          keep each secret to what this project needs.
         </p>
         {forbidden && (
           <Banner

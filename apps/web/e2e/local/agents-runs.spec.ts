@@ -406,12 +406,40 @@ test.describe('BR-52: the launch line never shows a credential', () => {
     const { handle, projectId } = await signInAndCreateProject(page);
     const oc = await createAgent(page.request, handle, projectId, { provider: 'opencode', name: `OpenCode-${rand()}` });
     const marker = `e2e-file-${randomBytes(8).toString('hex')}`;
-    const file = JSON.stringify({ tokens: { access_token: marker } });
+    const file = JSON.stringify([
+      { id: 'e2e-login', integrationID: 'openai', active: true, value: { type: 'key', key: marker } },
+    ]);
+    const emptyList = await ok(
+      await page.request.put(`/api/agents/${oc.id}/credential`, { data: { type: 'auth_json', value: '[]' } }),
+      422,
+      'an empty list is not a credentials file',
+    );
+    expect(emptyList).toMatchObject({ errors: [{ pointer: '/value', detail: 'The list is empty' }] });
+    // A file no run can use is refused here, not at run start.
+    const refusal =
+      'A run cannot use this file. Paste a list of logins from `opencode auth export <provider>` with at least one active ' +
+      'login, at most one active per provider. Each active login must be a ChatGPT sign-in (openai) or an API key for ' +
+      'OpenAI, Anthropic or OpenRouter, and together they must be at most 16 KiB.';
+    const unusable = await ok(
+      await page.request.put(`/api/agents/${oc.id}/credential`, {
+        data: { type: 'auth_json', value: JSON.stringify({ tokens: { access_token: marker } }) },
+      }),
+      422,
+      'an object is not a file a run can use',
+    );
+    expect(unusable).toMatchObject({ errors: [{ pointer: '/value', detail: refusal }] });
     await ok(
       await page.request.put(`/api/agents/${oc.id}/credential`, { data: { type: 'auth_json', value: file } }),
       200,
       'credentials file',
     );
+    // Replacing a saved file says what the file needs under the field.
+    await page.goto(`/o/${handle}/p/${projectId}/desk/connections?edit=${oc.id}`);
+    const pane = agentPane(page);
+    await pane.getByRole('button', { name: 'Replace', exact: true }).click();
+    await pane.locator('input[type="password"]').fill(JSON.stringify({ tokens: {} }));
+    await pane.getByRole('button', { name: 'Save and test', exact: true }).click();
+    await expect(pane.getByText(refusal)).toBeVisible();
     const command = await ruleFor(page, handle, projectId, oc.id);
     const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
     try {
@@ -692,7 +720,30 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
         .poll(() => existsSync(podSecret), { timeout: 30_000, message: 'the resumed pod has a Secret' })
         .toBe(true);
       const data = secretPod.parse(JSON.parse(await readFile(podSecret, 'utf8'))).data;
-      expect(Object.values(data), "the resumed pod's Secret holds the new token").toContain(token);
+      // The credential broker (#639): the pod holds placeholders for ever, the new token goes into the run's grant.
+      expect(
+        Object.values(data).filter((v) => v.includes(token)),
+        "the resumed pod's Secret holds no real token",
+      ).toEqual([]);
+      expect(
+        Object.values(data).some((v) => v.includes('agentdesk-placeholder-')),
+        "the resumed pod's Secret holds placeholders",
+      ).toBe(true);
+      const grantEntries = async (): Promise<string[]> => {
+        const names = await readdir(`${FAKE_STATE_DIR}/grants`).catch(() => [] as string[]);
+        const file = names.find((n) => n.endsWith(`-grant-${runId}.json`));
+        if (file === undefined) return [];
+        const grant = z
+          .object({ data: z.record(z.string(), z.string()) })
+          .parse(JSON.parse(await readFile(`${FAKE_STATE_DIR}/grants/${file}`, 'utf8')));
+        return Object.values(grant.data);
+      };
+      await expect
+        .poll(async () => (await grantEntries()).some((v) => v.includes(token)), {
+          timeout: 30_000,
+          message: "the resumed run's grant holds the new token",
+        })
+        .toBe(true);
     } finally {
       await cancelRun(page, runId).catch(() => undefined);
     }

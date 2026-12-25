@@ -21,7 +21,14 @@ export const manifest: AgentManifest = {
         type: 'auth_json',
         label: 'Credentials file',
         valueLabel: 'Credentials file',
-        help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. It contains secrets: it is stored write-only and never shown again.',
+        help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. Runs take a ChatGPT sign-in (openai) and API keys for OpenAI, Anthropic and OpenRouter. It contains secrets: it is stored write-only and never shown again.',
+        signInFile: true,
+        brokerVerified: true,
+        acceptsList: true,
+        checkedOnSave:
+          'A run cannot use this file. Paste a list of logins from `opencode auth export <provider>` with at least one active ' +
+          'login, at most one active per provider. Each active login must be a ChatGPT sign-in (openai) or an API key for ' +
+          'OpenAI, Anthropic or OpenRouter, and together they must be at most 16 KiB.',
       },
       {
         type: 'api_key',

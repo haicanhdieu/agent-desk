@@ -209,6 +209,39 @@ describe('RealKubeGateway', () => {
     expect(await m.gw.getRunPod('run-x')).toBeNull();
   });
 
+  it('getRunPod reports a failed setup container: its exit code, and that the agent never ran', async () => {
+    const m = mocks();
+    const container = (name: string, state: object) => ({
+      name,
+      image: 'i',
+      imageID: '',
+      ready: false,
+      restartCount: 0,
+      state,
+    });
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [
+        {
+          metadata: { name: 'run-x-abc' },
+          status: {
+            phase: 'Failed',
+            initContainerStatuses: [container('setup', { terminated: { exitCode: 78, reason: 'Error' } })],
+            containerStatuses: [container('agent', { waiting: { reason: 'PodInitializing' } })],
+          },
+        },
+      ],
+    });
+    expect(await m.gw.getRunPod('run-x')).toEqual({
+      name: 'run-x-abc',
+      phase: 'Failed',
+      pendingSince: null,
+      reason: 'Error',
+      exitCode: 78,
+      setup: 'started',
+      agentNeverRan: true,
+    });
+  });
+
   it('listRunJobs reads the agentdesk labels and skips Jobs without them', async () => {
     const m = mocks();
     m.batch.listNamespacedJob.mockResolvedValueOnce({
@@ -318,6 +351,82 @@ describe('RealKubeGateway', () => {
     ac.abort();
     await done;
     expect(abort).toHaveBeenCalled();
+  });
+
+  it('streamLogs reads the container it is given, the agent container by default', async () => {
+    const m = mocks();
+    m.log.log.mockImplementation(async (_ns: string, _pod: string, _c: string, w: Writable) => {
+      w.end('one\n');
+      return { abort: vi.fn() } as unknown as AbortController;
+    });
+    const lines: string[] = [];
+    for await (const l of m.gw.streamLogs('run-x-abc', new AbortController().signal, 'setup')) lines.push(l);
+    expect(lines).toEqual(['one']);
+    expect(m.log.log).toHaveBeenCalledWith(NS, 'run-x-abc', 'setup', expect.anything(), { follow: true });
+    for await (const l of m.gw.streamLogs('run-x-abc', new AbortController().signal)) void l;
+    expect(m.log.log).toHaveBeenLastCalledWith(NS, 'run-x-abc', 'agent', expect.anything(), { follow: true });
+  });
+
+  it('getRunPod reports the setup container: pending, started, or none', async () => {
+    const m = mocks();
+    const cs = (state: Record<string, unknown>) => ({
+      name: 'setup',
+      image: 'i',
+      imageID: '',
+      ready: false,
+      restartCount: 0,
+      state,
+    });
+    const pod = (initStatuses: ReturnType<typeof cs>[] | undefined, withSpec: boolean): V1Pod => ({
+      metadata: { name: 'run-x-abc' },
+      spec: withSpec ? { containers: [{ name: 'agent' }], initContainers: [{ name: 'setup' }] } : { containers: [] },
+      status: { phase: 'Pending', ...(initStatuses ? { initContainerStatuses: initStatuses } : {}) },
+    });
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod(undefined, true)] });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('pending');
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod([cs({ waiting: {} })], true)] });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('pending');
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [pod([cs({ running: { startedAt: new Date() } })], true)],
+    });
+    const running = await m.gw.getRunPod('run-x');
+    expect(running?.setup).toBe('started');
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [pod([cs({ running: { startedAt: new Date() } })], true)],
+    });
+    expect((await m.gw.getRunPod('run-x'))?.setupRunning).toBe(true);
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod([cs({ terminated: { exitCode: 0 } })], true)] });
+    const ended = await m.gw.getRunPod('run-x');
+    expect(ended?.setup).toBe('started');
+    expect(ended?.setupRunning).toBeUndefined();
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod(undefined, false)] });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBeUndefined();
+  });
+
+  it('getRunPod reports why a pending setup container waits, not the agent container behind it', async () => {
+    const m = mocks();
+    const status = (name: string, waiting: Record<string, string>) => ({
+      name,
+      image: 'i',
+      imageID: '',
+      ready: false,
+      restartCount: 0,
+      state: { waiting },
+    });
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [
+        {
+          metadata: { name: 'run-x-abc' },
+          spec: { containers: [{ name: 'agent' }], initContainers: [{ name: 'setup' }] },
+          status: {
+            phase: 'Pending',
+            initContainerStatuses: [status('setup', { reason: 'ImagePullBackOff', message: 'no such image' })],
+            containerStatuses: [status('agent', { reason: 'PodInitializing' })],
+          },
+        },
+      ],
+    });
+    expect((await m.gw.getRunPod('run-x'))?.reason).toBe('ImagePullBackOff: no such image');
   });
 
   it('exec uses the exec endpoint, stdin on channel 0, resize on channel 4 and status on channel 3', async () => {

@@ -71,6 +71,12 @@
       ],
       "lines": 86,
       "branches": 65
+    },
+    {
+      "name": "credential-broker",
+      "globs": ["packages/core/src/broker/**", "apps/worker/src/broker-main.ts"],
+      "lines": 90,
+      "branches": 85
     }
   ]
 }

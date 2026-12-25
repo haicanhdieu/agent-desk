@@ -8,6 +8,10 @@ export interface SecretStore {
   put(name: string, data: Record<string, string>): Promise<void>;
   get(name: string): Promise<Record<string, string> | null>;
   delete(name: string): Promise<void>;
+  /** The data with the version `replaceIfVersion` takes; null when there is no such secret. */
+  getVersioned(name: string): Promise<{ data: Record<string, string>; version: string } | null>;
+  /** Compare-and-swap: `conflict`, and nothing written, when the secret changed or went away since that version. */
+  replaceIfVersion(name: string, data: Record<string, string>, version: string): Promise<'replaced' | 'conflict'>;
 }
 
 /** Name of the credential secret for an agent (also the Kubernetes Secret name). */

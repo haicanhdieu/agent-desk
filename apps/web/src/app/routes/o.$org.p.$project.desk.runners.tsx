@@ -13,7 +13,7 @@ import {
   usePaginationProps,
 } from '@/app/pagination';
 import { useNow } from '@/app/useNow';
-import type { DeleteRunnerDialogProps, RunnerDialogProps } from '@/components';
+import type { DeleteRunnerDialogProps, RunnerDialogProps, SecretPolicyState } from '@/components';
 import { useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { fieldErrorsFromProblem } from '@/features/desk/problem';
@@ -39,7 +39,7 @@ import {
   useUpdateEnvEntry,
 } from '@/features/setup-script/mutations';
 import { setupScriptSaveProblem, toEnvRows, toRunnerSetupScriptProps } from '@/features/setup-script/map';
-import { setupQueries } from '@/features/setup-script/queries';
+import { projectSecretPolicyQuery, setupQueries } from '@/features/setup-script/queries';
 import { useSetupTest } from '@/features/setup-script/useSetupTest';
 import {
   DeskRunners,
@@ -305,7 +305,14 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
         }
       : undefined;
 
-  const environment = useRunnerEnvironment({ org, projectId, runnerId: active.id, tab, now });
+  const environment = useRunnerEnvironment({
+    org,
+    projectId,
+    runnerId: active.id,
+    exposedSecrets: active.exposedSecrets,
+    tab,
+    now,
+  });
   const script = useRunnerScript({ org, projectId, runner: active, tab, now });
 
   return (
@@ -344,6 +351,8 @@ interface EnvGroupArgs {
   /** Lists load only while the Environment tab is open. */
   enabled: boolean;
   canWrite: boolean;
+  /** Secret lists only: the project secret-policy read, for the mode picker and the Turned off marker. */
+  secretPolicy?: SecretPolicyState;
   now: Date;
   goToPage(page: number, replace?: boolean): void;
 }
@@ -357,6 +366,7 @@ function useEnvGroup({
   page,
   enabled,
   canWrite,
+  secretPolicy,
   now,
   goToPage,
 }: EnvGroupArgs): EnvListGroup {
@@ -393,12 +403,13 @@ function useEnvGroup({
     onRetry: () => void query.refetch(),
     canWrite,
     pagination,
+    ...(secretPolicy !== undefined && { secretPolicy }),
     onCreate: async (input) => {
       const error = await create.save(input);
       if (error === null) toast.show({ tone: 'ok', title: `Added ${input.name}` });
       return error;
     },
-    onUpdate: (name, value) => update.save({ name, value }),
+    onUpdate: (name, value, setting) => update.save({ name, value, ...setting }),
     onRemove: (name) => remove.save(name),
   };
 }
@@ -408,14 +419,18 @@ function useRunnerEnvironment(args: {
   org: string;
   projectId: string;
   runnerId: string;
+  exposedSecrets: number;
   tab: RunnerPaneTab;
   now: Date;
 }): NonNullable<DeskRunnersProps['environment']> {
-  const { org, projectId, runnerId, tab, now } = args;
+  const { org, projectId, runnerId, exposedSecrets, tab, now } = args;
   const navigate = useNavigate({ from: Route.fullPath });
   const search = Route.useSearch();
   const latest = useQuery({ ...setupQueries.latest(org, projectId, runnerId), enabled: tab === 'environment' });
   const common = { org, projectId, runnerId, now, enabled: tab === 'environment' };
+  // The read says whether Exposed may be picked; until it answers, or when it failed, Exposed stays disabled.
+  const policyRead = useQuery({ ...projectSecretPolicyQuery(org, projectId), enabled: tab === 'environment' });
+  const secretPolicy: SecretPolicyState = policyRead.data ?? (policyRead.isError ? 'error' : 'loading');
   const variables = useEnvGroup({
     ...common,
     kind: 'plain',
@@ -427,13 +442,14 @@ function useRunnerEnvironment(args: {
   const secrets = useEnvGroup({
     ...common,
     kind: 'secret',
+    secretPolicy,
     page: pageOfSearch({ page: search.secretsPage }),
     canWrite: useCan(org, 'secret:update', { projectId }),
     goToPage: (p, replace = false) =>
       void navigate({ search: (prev) => ({ ...prev, secretsPage: pageToSearch(p) }), replace }),
   });
   const running = latest.data?.endedAt === null && latest.data.status === 'running';
-  return { variables, secrets, testRunning: running };
+  return { variables, secrets, testRunning: running, exposedSecrets };
 }
 
 /**
@@ -521,7 +537,7 @@ function useRunnerScript(args: {
       runnerSize: runner.size,
       script: saved,
       versions: versions.data?.items ?? [],
-      plugins: plugins.data ?? { approvedStores: [], plugins: [], settingsError: null },
+      plugins: plugins.data ?? null,
       latest: current,
       events: stream.events,
     },

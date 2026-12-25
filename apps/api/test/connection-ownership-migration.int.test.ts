@@ -44,6 +44,12 @@ class ThrowingSecretStore implements SecretStore {
   delete(name: string): Promise<void> {
     return this.inner.delete(name);
   }
+  getVersioned(name: string): ReturnType<SecretStore['getVersioned']> {
+    return this.inner.getVersioned(name);
+  }
+  replaceIfVersion(name: string, data: Record<string, string>, version: string): Promise<'replaced' | 'conflict'> {
+    return this.inner.replaceIfVersion(name, data, version);
+  }
 }
 
 let server: TestPg;

@@ -1858,3 +1858,14 @@ test.describe('BR-19: Trello shows the API steps', () => {
     await expect(dialog.getByText('Active on Trello', { exact: true })).toBeVisible();
   });
 });
+
+test.describe('a saved personal-token connection', () => {
+  test('its row shows its health and no runs warning', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await answerJson(page, [{ path: LIST, body: [projectConnectionItems.gitlabPersonalWorking] }]);
+    await openConnections(page);
+    const row = rowOf(page, 'GitLab');
+    await expect(row.getByText('Working')).toBeVisible();
+    await expect(row.getByText("Runs can't use this")).toHaveCount(0);
+  });
+});

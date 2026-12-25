@@ -9,11 +9,16 @@ import {
   writeFileSync,
   existsSync,
 } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import type { IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createServer as createTlsServer } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ActivityWireLine } from '@agentdesk/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRunCa, issueLeaf } from '../../src/broker';
 
 // fake-pod.mjs is a script the FakeKubeGateway spawns; fake-gateway.test.ts covers it end to end as a subprocess. Here
 // it is imported in-process (a fresh module per boot) with fake timers, so each branch is exercised and measured fast.
@@ -41,6 +46,12 @@ const POD_ENV = [
   'OPENCODE_CONFIG_CONTENT',
   'AGENTDESK_LLM_API_KEY',
   'RESUME_NOTE',
+  'AGENTDESK_CREDENTIAL_ENV',
+  'AGENTDESK_TOKEN_FILE',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'BROKER_CA_PATH',
+  'AGENTDESK_AGENT_ENDPOINT',
 ];
 
 let dir: string;
@@ -74,6 +85,7 @@ async function boot(env: Record<string, string> = {}, stateDir: string | null = 
     PROMPT: '',
     SETUP_SCRIPT: '',
     RUN_MODE: '',
+    RUN_PHASE: '',
     // The launch line reads these; a shell that sets them must not leak in.
     AGENT_MODEL: '',
     AGENT_EFFORT: '',
@@ -150,10 +162,9 @@ describe('fake-pod.mjs', () => {
       expect(readFileSync(join(vol, 'pane'), 'utf8')).toContain('hello-raw');
     });
 
-    it('names an env var that holds the credential proxy placeholder, and no other, without its value', async () => {
+    it('logs no per-pod proxy placeholder line for any env var', async () => {
       await boot({ CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-agentdesk-credential-proxy', OTHER: 'sk-ant-real-token' });
-      expect(logLines()).toContain('agentdesk: credential CLAUDE_CODE_OAUTH_TOKEN is the proxy placeholder');
-      expect(logLines().filter((l) => l.includes('OTHER') || l.includes('sk-ant-real-token'))).toEqual([]);
+      expect(logLines().filter((l) => l.includes('proxy placeholder'))).toEqual([]);
     });
 
     it('keeps the raw value out of the log and pane without the flag', async () => {
@@ -161,6 +172,222 @@ describe('fake-pod.mjs', () => {
       advance(TURN_MS * 2);
       expect(read('pane')).not.toContain('hello-raw');
       expect(read('log')).not.toContain('hello-raw');
+    });
+  });
+
+  describe('broker calls and credential hash lines', () => {
+    const hash = (v: string): string => createHash('sha256').update(v).digest('hex').slice(0, 12);
+    const closers: Array<() => void> = [];
+    afterEach(() => {
+      for (const close of closers.splice(0)) close();
+    });
+
+    interface SeenRequest {
+      connect: string;
+      proxyAuth: string | undefined;
+      method: string;
+      url: string;
+      headers: IncomingHttpHeaders;
+      body: string;
+    }
+
+    // A loopback HTTP CONNECT proxy double that terminates TLS itself with a leaf from a run CA, so the pod must
+    // trust BROKER_CA_PATH and reach it through HTTPS_PROXY for the call to succeed.
+    async function proxyDouble(): Promise<{ port: number; caPath: string; seen: SeenRequest[] }> {
+      const clock = { now: () => new Date(Date.now() - 60_000) };
+      const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+      const leaf = await issueLeaf(ca, 'localhost', { clock });
+      const caPath = join(dir, 'broker-ca.crt');
+      writeFileSync(caPath, ca.certPem);
+      const seen: SeenRequest[] = [];
+      let connect = '';
+      let proxyAuth: string | undefined;
+      const tls = createTlsServer({ key: leaf.keyPem, cert: leaf.certPem }, (socket) => {
+        let raw = '';
+        socket.on('data', (d) => {
+          raw += d.toString('utf8');
+          const end = raw.indexOf('\r\n\r\n');
+          if (end < 0) return;
+          const [first = '', ...headerLines] = raw.slice(0, end).split('\r\n');
+          const headers: IncomingHttpHeaders = {};
+          for (const l of headerLines) {
+            headers[l.slice(0, l.indexOf(':')).toLowerCase()] = l.slice(l.indexOf(':') + 1).trim();
+          }
+          const body = raw.slice(end + 4);
+          if (body.length < Number(headers['content-length'] ?? 0)) return;
+          const [method = '', url = ''] = first.split(' ');
+          seen.push({ connect, proxyAuth, method, url, headers, body });
+          const reply = `reply to ${url}`;
+          socket.end(`HTTP/1.1 201 Created\r\nContent-Length: ${reply.length}\r\nConnection: close\r\n\r\n${reply}`);
+        });
+      });
+      const proxy = createHttpServer();
+      proxy.on('connect', (req, clientSocket) => {
+        connect = req.url ?? '';
+        proxyAuth = req.headers['proxy-authorization'];
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        tls.emit('connection', clientSocket);
+      });
+      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+      closers.push(() => {
+        proxy.close();
+        proxy.closeAllConnections();
+        tls.close();
+      });
+      return { port: (proxy.address() as AddressInfo).port, caPath, seen };
+    }
+    const callsArg = (calls: unknown): string => `--fake-broker-calls=${b64(JSON.stringify(calls))}`;
+    const brokerLines = (): string[] => logLines().filter((l) => l.startsWith('agentdesk: broker-call '));
+
+    it('makes a call from the prompt through the proxy and logs its status and body', async () => {
+      const p = await proxyDouble();
+      await boot({
+        HTTPS_PROXY: `http://127.0.0.1:${p.port}`,
+        BROKER_CA_PATH: p.caPath,
+        PROMPT: callsArg([
+          { name: 'push', method: 'POST', url: 'https://localhost:3443/scm/push', headers: { 'x-a': 'b' }, body: 'hi' },
+        ]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toBe(`agentdesk: broker-call push 201 ${b64('reply to /scm/push')}`);
+      expect(p.seen).toHaveLength(1);
+      expect(p.seen[0]).toMatchObject({ connect: 'localhost:3443', method: 'POST', url: '/scm/push', body: 'hi' });
+      expect(p.seen[0]?.headers['x-a']).toBe('b');
+    });
+
+    it('sends the proxy credentials from HTTPS_PROXY in the CONNECT as Basic Proxy-Authorization', async () => {
+      const p = await proxyDouble();
+      await boot({
+        HTTPS_PROXY: `http://grant%2Fname:k%3Ay%40z@127.0.0.1:${p.port}`,
+        BROKER_CA_PATH: p.caPath,
+        PROMPT: callsArg([{ name: 'card', method: 'GET', url: 'https://localhost:3443/board/card' }]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(p.seen[0]?.proxyAuth).toBe(`Basic ${Buffer.from('grant/name:k:y@z').toString('base64')}`);
+    });
+
+    it('goes through the proxy for localhost even when NO_PROXY holds localhost', async () => {
+      const p = await proxyDouble();
+      await boot({
+        HTTPS_PROXY: `http://127.0.0.1:${p.port}`,
+        NO_PROXY: 'localhost,127.0.0.1',
+        BROKER_CA_PATH: p.caPath,
+        PROMPT: callsArg([{ name: 'card', method: 'GET', url: 'https://localhost:3443/board/card' }]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(p.seen.map((s) => s.connect)).toEqual(['localhost:3443']);
+    });
+
+    it('makes a later call read from the broker-calls state file, once', async () => {
+      const p = await proxyDouble();
+      await boot({ HTTPS_PROXY: `http://127.0.0.1:${p.port}`, BROKER_CA_PATH: p.caPath });
+      expect(brokerLines()).toEqual([]);
+      writeFileSync(
+        join(dir, 'broker-calls'),
+        b64(JSON.stringify([{ name: 'later', method: 'GET', url: 'https://localhost:3443/scm/later' }])),
+      );
+      advance(TICK_MS * 2);
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      advance(TICK_MS * 4);
+      expect(brokerLines()[0]).toContain('broker-call later 201');
+      expect(p.seen).toHaveLength(1);
+    });
+
+    it('logs a failure status when the call cannot be made, without throwing', async () => {
+      await boot({
+        HTTPS_PROXY: 'http://127.0.0.1:1',
+        PROMPT: callsArg([{ name: 'dead', method: 'GET', url: 'https://localhost:3443/x' }]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toMatch(/^agentdesk: broker-call dead error /);
+    });
+
+    it('logs a hash line for each listed credential name, the E2E_ names and no unlisted name', async () => {
+      await boot({
+        AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN,TRELLO_KEY',
+        GH_TOKEN: 'placeholder-gh',
+        TRELLO_KEY: 'placeholder-trello',
+        UNLISTED_TOKEN: 'secret-unlisted',
+        E2E_A: 'hello',
+      });
+      expect(logLines()).toContain(`agentdesk: env GH_TOKEN ${hash('placeholder-gh')}`);
+      expect(logLines()).toContain(`agentdesk: env TRELLO_KEY ${hash('placeholder-trello')}`);
+      expect(logLines()).toContain(`agentdesk: env E2E_A ${hash('hello')}`);
+      expect(logLines().filter((l) => l.includes('UNLISTED_TOKEN'))).toEqual([]);
+      expect(read('log')).not.toContain('placeholder-gh');
+    });
+
+    it('the final scrollback block carries the env hash lines, so it shows', async () => {
+      await boot({
+        AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN',
+        GH_TOKEN: 'placeholder-gh',
+        E2E_A: 'hello',
+        PROMPT: 'hi',
+      });
+      writeFileSync(join(dir, 'kill'), '');
+      expect(exitCodeOf(() => advance(TICK_MS))).toBe(0);
+      const lines = logLines();
+      const block = lines.slice(lines.indexOf('agentdesk: final scrollback begin'), -1);
+      expect(block).toContain(`agentdesk: env GH_TOKEN ${hash('placeholder-gh')}`);
+      expect(block).toContain(`agentdesk: env E2E_A ${hash('hello')}`);
+    });
+
+    describe('--fake-echo-env for credential names', () => {
+      const PLACEHOLDER = `agentdesk-placeholder-${'0123456789abcdef'.repeat(2)}`;
+
+      it('echoes a listed credential name whose value is a placeholder', async () => {
+        await boot({ AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN', GH_TOKEN: PLACEHOLDER, PROMPT: '--fake-echo-env=GH_TOKEN' });
+        expect(read('log')).toContain(PLACEHOLDER);
+        expect(read('pane')).toContain(PLACEHOLDER);
+      });
+
+      it('echoes a listed credential name whose value is a prefix and a placeholder', async () => {
+        await boot({
+          AGENTDESK_CREDENTIAL_ENV: 'FAKE_BOARD_TOKEN',
+          FAKE_BOARD_TOKEN: `ghp_${PLACEHOLDER}`,
+          PROMPT: '--fake-echo-env=FAKE_BOARD_TOKEN',
+        });
+        expect(read('log')).toContain(`ghp_${PLACEHOLDER}`);
+      });
+
+      it('refuses a listed credential name whose value is not a placeholder', async () => {
+        await boot({
+          AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN',
+          GH_TOKEN: 'ghp_real-secret-value',
+          PROMPT: '--fake-echo-env=GH_TOKEN',
+        });
+        expect(read('log')).not.toContain('ghp_real-secret-value');
+        expect(read('pane')).not.toContain('ghp_real-secret-value');
+      });
+
+      it('refuses an unlisted name that is not E2E_, even with a placeholder value', async () => {
+        await boot({ UNLISTED_TOKEN: PLACEHOLDER, PROMPT: '--fake-echo-env=UNLISTED_TOKEN' });
+        expect(read('log')).not.toContain(PLACEHOLDER);
+        expect(read('pane')).not.toContain(PLACEHOLDER);
+      });
+
+      it('still echoes an E2E_ name with any value', async () => {
+        await boot({ AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN', E2E_B: 'plain-value', PROMPT: '--fake-echo-env=E2E_B' });
+        expect(read('log')).toContain('plain-value');
+      });
+    });
+
+    it('logs the hash of the workspace token file, never its content', async () => {
+      const tokenFile = join(dir, 'token');
+      writeFileSync(tokenFile, 'ws-token-value');
+      await boot({ AGENTDESK_TOKEN_FILE: tokenFile });
+      expect(logLines()).toContain(`agentdesk: file workspace-token ${hash('ws-token-value')}`);
+      expect(read('log')).not.toContain('ws-token-value');
+    });
+
+    it('never executes the prompt: a command in a call name only reaches the log as data', async () => {
+      const marker = join(dir, 'pwned');
+      await boot({
+        HTTPS_PROXY: 'http://127.0.0.1:1',
+        PROMPT: `$(touch ${marker}) ${callsArg([{ name: `n;touch ${marker}`, method: 'GET', url: 'https://localhost:1/' }])}`,
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(existsSync(marker)).toBe(false);
     });
   });
 
@@ -175,20 +402,14 @@ describe('fake-pod.mjs', () => {
       );
     });
 
-    it('with the credential proxy, shows the address the proxy forwards to, never the loopback one', async () => {
+    it('ignores a stray AGENTDESK_AGENT_ENDPOINT and shows the agent own address', async () => {
       await boot({
-        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
-        AGENTDESK_CREDENTIAL_PROXY_PORT: '8787',
-        AGENTDESK_AGENT_ENDPOINT: 'https://llm.example.com/v1',
+        ANTHROPIC_BASE_URL: 'https://llm.example.com/v1',
+        AGENTDESK_AGENT_ENDPOINT: 'https://other.example.com',
       });
       expect(logLines()[0]).toBe(
         'agentdesk: agent claude model default effort default endpoint https://llm.example.com',
       );
-    });
-
-    it('with the credential proxy and the default address, shows endpoint default', async () => {
-      await boot({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787', AGENTDESK_CREDENTIAL_PROXY_PORT: '8787' });
-      expect(logLines()[0]).toBe('agentdesk: agent claude model default effort default endpoint default');
     });
 
     it('shows the effort between the model and the endpoint', async () => {
@@ -371,6 +592,20 @@ describe('fake-pod.mjs', () => {
     it('logs setup passed for a script', async () => {
       await boot({ SETUP_SCRIPT: 'npm ci' });
       expect(logLines()).toEqual(expect.arrayContaining(['agentdesk: setup begin', 'agentdesk: setup passed']));
+    });
+
+    it('logs the plugins the script asks for between plugins begin and end', async () => {
+      await boot({
+        RUN_MODE: 'setup_test',
+        SETUP_SCRIPT:
+          '# --fake-plugin-installed=superpowers@claude-plugins-official\n# --fake-plugin-failed=acme-lint@acme-tools',
+      });
+      const lines = logLines();
+      expect(lines.slice(lines.indexOf('agentdesk: plugins begin'), lines.indexOf('agentdesk: plugins end'))).toEqual([
+        'agentdesk: plugins begin',
+        'agentdesk: plugin installed superpowers@claude-plugins-official',
+        'agentdesk: plugin failed acme-lint@acme-tools',
+      ]);
     });
 
     it('exits 78 before the session when the setup script fails in a real run', async () => {
@@ -1125,6 +1360,79 @@ describe('fake-pod.mjs', () => {
       expect(read('log')).not.toContain('final scrollback');
       expect(read('log')).not.toContain('session ended');
       expect(read('log')).not.toContain('agentdesk: transcript');
+    });
+  });
+
+  describe('prepare and agent phases', () => {
+    const hash12 = (v: string) => createHash('sha256').update(v).digest('hex').slice(0, 12);
+    const setupLogLines = (): string[] =>
+      read('setup-log')
+        .split('\n')
+        .filter((l) => l.length > 0);
+
+    it('RUN_PHASE=agent writes the prepare lines to setup-log, then creates started and logs the agent lines', async () => {
+      await boot({
+        RUN_PHASE: 'agent',
+        SETUP_SCRIPT: 'npm ci',
+        RUN_AUTHOR_NAME: 'Ada',
+        RUN_AUTHOR_EMAIL: 'ada@example.test',
+        E2E_TOKEN: 'secret-value',
+      });
+      expect(setupLogLines()).toEqual([
+        'agentdesk: git identity Ada ada@example.test',
+        `agentdesk: setup-env E2E_TOKEN ${hash12('secret-value')}`,
+        `agentdesk: checkout ${'0'.repeat(40)}`,
+        'agentdesk: setup begin',
+        'agentdesk: setup passed',
+      ]);
+      expect(logLines()).toEqual([
+        'agentdesk: agent claude model default effort default endpoint default',
+        `agentdesk: env E2E_TOKEN ${hash12('secret-value')}`,
+        'agentdesk: plugins begin',
+        'agentdesk: plugins end',
+        'agentdesk: session started',
+        'agentdesk: state working',
+      ]);
+      expect(read('started')).not.toBe('');
+    });
+
+    it('RUN_PHASE=agent creates started only after the setup result (a held setup leaves the pod not started)', async () => {
+      await boot({ RUN_PHASE: 'agent', SETUP_SCRIPT: 'x --fake-setup-hold' });
+      advance(TICK_MS * 4);
+      expect(setupLogLines()).toContain('agentdesk: setup begin');
+      expect(existsSync(join(dir, 'started'))).toBe(false);
+      writeFileSync(join(dir, 'release-setup'), '');
+      advance(TICK_MS * 2);
+      expect(setupLogLines()).toContain('agentdesk: setup passed');
+      expect(existsSync(join(dir, 'started'))).toBe(true);
+      expect(logLines()).toContain('agentdesk: session started');
+    });
+
+    it('RUN_PHASE=agent exits 78 on a failed setup, with the failure in setup-log and no started file', async () => {
+      await expect(boot({ RUN_PHASE: 'agent', SETUP_SCRIPT: 'x --fake-setup-fail' })).rejects.toMatchObject({
+        code: 78,
+      });
+      expect(setupLogLines()).toContain('agentdesk: setup failed exit=1');
+      expect(read('exit')).toBe('78');
+      expect(existsSync(join(dir, 'started'))).toBe(false);
+      expect(logLines()).not.toContain('agentdesk: session started');
+    });
+
+    it('RUN_PHASE=prepare logs only the setup lines (hashes for E2E_ names), no launch line, and exits 0', async () => {
+      await expect(boot({ RUN_PHASE: 'prepare', SETUP_SCRIPT: 'npm ci', E2E_KEY: 'v' })).rejects.toMatchObject({
+        code: 0,
+      });
+      expect(setupLogLines()).toContain(`agentdesk: setup-env E2E_KEY ${hash12('v')}`);
+      expect(setupLogLines()).toContain('agentdesk: setup passed');
+      expect(read('log')).toBe('');
+      expect(read('exit')).toBe('0');
+    });
+
+    it('an unset RUN_PHASE keeps every line in log and writes no setup-log', async () => {
+      await boot({ SETUP_SCRIPT: 'npm ci', E2E_KEY: 'v' });
+      expect(logLines()).toContain('agentdesk: setup passed');
+      expect(logLines().some((l) => l.startsWith('agentdesk: setup-env'))).toBe(false);
+      expect(existsSync(join(dir, 'setup-log'))).toBe(false);
     });
   });
 });

@@ -166,7 +166,7 @@ describe('mem-guard.sh wait-headroom', () => {
     const started = Date.now();
     const r = sync(['wait-headroom', '500', '--timeout', '1']);
     expect(r.status).toBe(75);
-    expect(r.stderr).toContain('mem-guard: no 500 MiB free after 1s');
+    expect(r.stderr).toMatch(/mem-guard: no 500 MiB free after \d+s/);
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
@@ -272,10 +272,13 @@ describe('mem-guard.sh run', () => {
 
   it('--retry-low tries once more with MEM_GUARD_LOW=1, which runner-env.sh maps to one worker', async () => {
     cgroup(4096, 1000);
+    // A stopped job gives its memory back, as the kernel would account it. Were it left to the second try, that try could
+    // be sampled, and stopped, before its first line ran.
     const job =
-      'if [ "${MEM_GUARD_LOW:-}" = 1 ]; then echo 1000000000 > "$CG/memory.current"; ' +
+      'if [ "${MEM_GUARD_LOW:-}" = 1 ]; then ' +
       'echo "low workers=$VITEST_MAX_WORKERS e2e=$E2E_WORKERS opts=$NODE_OPTIONS"; exit 0; fi; ' +
-      'echo 4000000000 > "$CG/memory.current"; sleep 30';
+      'trap "echo 1000000000 > \\"$CG/memory.current\\"; exit 143" TERM; ' +
+      'echo 4000000000 > "$CG/memory.current"; sleep 30 & wait';
     const r = await shell(`bash "$GUARD" run --label vt --retry-low -- sh -c '${job}'`, {
       MEM_GUARD_ENV: envScript,
       MEM_GUARD_WAIT_TIMEOUT: '1',

@@ -207,3 +207,59 @@ test('#574: a setup test waits while a run holds the project capacity, then star
   expect(since, 'the test recorded a running status').not.toBeNull();
   expect(since ?? 0, 'the test started only after the run was cancelled').toBeGreaterThanOrEqual(cancelledAt);
 });
+
+test('TC-39.2: a setup test starts and completes when exactly the runner size is free, never failing with a pending timeout', async () => {
+  // Nothing holds capacity and the project's maximum is exactly the runner's size (one slot, no room to spare).
+  await seedProjectLimits(page.request, orgId, projectId, {
+    cpu: { guaranteed: 0, maximum: RUN_SIZE.cpuMillicores },
+    memory: { guaranteed: 0, maximum: RUN_SIZE.memoryMiB },
+  });
+  const started = SetupTestDto.parse(
+    await ok(
+      await page.request.post(`/api/projects/${projectId}/setup-tests`, { data: { script: 'echo exact capacity\n' } }),
+      200,
+      'start setup test',
+    ),
+  );
+  testId = started.id;
+  await expect
+    .poll(async () => (await latestTest())?.status, { timeout: 120_000, intervals: [100, 200, 500] })
+    .toBe('passed');
+  const done = await latestTest();
+  expect(done?.id, 'the finished test is the one just started').toBe(testId);
+  // A passed test is the outcome the case names: it ran to its end (a pod pending timeout would end it `failed`).
+  expect(done?.status).toBe('passed');
+  expect(done?.finishedAt, 'the test finished').not.toBeNull();
+});
+
+test('TC-39.3: a setup test starts and completes at exactly the runner size when the runner has a Setup only secret named in its script', async () => {
+  // Same capacity as TC-39.2: the project's maximum is exactly the runner's size. The script names the secret.
+  await ok(
+    await page.request.post(`/api/projects/${projectId}/env-secrets`, {
+      data: { name: 'E2E_SETUP_TOKEN', value: `setup-${randomBytes(6).toString('hex')}`, mode: 'setup_only' },
+    }),
+    201,
+    'add setup only secret',
+  );
+  await seedProjectLimits(page.request, orgId, projectId, {
+    cpu: { guaranteed: 0, maximum: RUN_SIZE.cpuMillicores },
+    memory: { guaranteed: 0, maximum: RUN_SIZE.memoryMiB },
+  });
+  const started = SetupTestDto.parse(
+    await ok(
+      await page.request.post(`/api/projects/${projectId}/setup-tests`, {
+        data: { script: 'echo "using $E2E_SETUP_TOKEN" > /dev/null\n' },
+      }),
+      200,
+      'start setup test',
+    ),
+  );
+  testId = started.id;
+  await expect
+    .poll(async () => (await latestTest())?.status, { timeout: 120_000, intervals: [100, 200, 500] })
+    .toBe('passed');
+  const done = await latestTest();
+  expect(done?.id, 'the finished test is the one just started').toBe(testId);
+  expect(done?.status).toBe('passed');
+  expect(done?.finishedAt, 'the test finished').not.toBeNull();
+});

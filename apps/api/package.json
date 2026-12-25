@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc --checkers 1 --noEmit",
     "migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
     "seed:dev-admin": "tsx --env-file-if-exists=../../.env src/seed-dev-admin.ts",
     "test": "vitest run",

@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   CreateEnvSecretRequest,
   CreateEnvVarRequest,
+  GATEWAY_ENV_NAME,
+  GATEWAY_ENV_NAME_MESSAGE,
+  NEW_DESTINATION_VALUE_HELP,
+  type ExposedSecretPolicy,
   UpdateEnvSecretRequest,
   UpdateEnvVarRequest,
 } from '@agentdesk/contracts';
@@ -34,7 +38,7 @@ export interface EnvEntryRow {
   gateway?: GatewaySpec | null;
 }
 
-export type ExposedSecretPolicy = 'allowed' | 'owner_only' | 'forbidden';
+export type { ExposedSecretPolicy };
 
 /** The project secret-policy read, for the caller: `loading` and `error` keep Exposed disabled. */
 export type SecretPolicyState = { policy: ExposedSecretPolicy; canAddExposed: boolean } | 'loading' | 'error';
@@ -83,7 +87,6 @@ export interface EnvEntryListProps {
 }
 
 const GONE = 'This entry no longer exists. Reload the list.';
-const NEW_DESTINATION = 'Enter the value again: it will go somewhere new.';
 const FORBIDDEN = 'Exposed secrets are turned off for this organization.';
 
 /** Whether the Exposed card is pickable, and the reason under it when not. */
@@ -130,6 +133,7 @@ function validate(
   mode: 'add' | 'edit',
   name: string,
   value: string,
+  setting?: SecretSetting,
 ): FieldErrors | null {
   const schema =
     mode === 'add'
@@ -139,7 +143,7 @@ function validate(
       : kind === 'secret'
         ? UpdateEnvSecretRequest
         : UpdateEnvVarRequest;
-  const result = schema.safeParse(mode === 'add' ? { name, value } : { value });
+  const result = schema.safeParse(mode === 'add' ? { name, value, ...setting } : { value });
   if (result.success) return null;
   const errors: FieldErrors = {};
   for (const issue of result.error.issues) {
@@ -194,26 +198,30 @@ function EntryForm({
   const [pending, setPending] = useState(initialSaving ?? false);
   const inflight = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const focusInvalid = useRef(false);
+  const fixedNameId = useId();
   const secret = kind === 'secret';
   const replace = secret && mode === 'edit';
-  // Placeholder until Task 53: no secretPolicy means the runners and project-env routes do not pass modes yet,
-  // so the form is the one from before secret modes. Task 53 removes this branch.
-  const modes = secret && secretPolicy !== undefined;
   const setting: SecretSetting | undefined =
-    modes && draft.mode
+    secret && draft.mode
       ? { mode: draft.mode, ...(draft.mode === 'gateway' ? { gateway: gatewayOf(draft) } : {}) }
       : undefined;
+  // Compared with what the untouched form would send, not the saved JSON: the API accepts shapes the form writes
+  // differently (method order, an empty prefix, padded text), and those are not a change the person made.
+  const untouched = saved?.gateway ? gatewayOf(draftOf(savedMode, saved.gateway)) : undefined;
   const settingChanged =
     replace &&
-    modes &&
     (setting?.mode !== savedMode ||
-      (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(saved?.gateway)));
+      (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(untouched)));
   const needsValue =
     replace &&
     settingChanged &&
     setting !== undefined &&
     savedMode !== undefined &&
-    secretChangeNeedsValue({ mode: savedMode, gateway: saved?.gateway }, setting);
+    secretChangeNeedsValue(
+      { mode: savedMode, gateway: saved?.gateway ?? null },
+      { mode: setting.mode, gateway: setting.gateway ?? null },
+    );
   // Nothing to save yet: no new value and the setting is as saved.
   const blockedBlank = replace && value === '' && !settingChanged;
 
@@ -221,18 +229,33 @@ function EntryForm({
     formRef.current?.querySelector('input')?.focus();
   }, []);
 
+  // After a failed submit (not a server error), focus the first invalid field in form order.
+  useEffect(() => {
+    if (!focusInvalid.current) return;
+    focusInvalid.current = false;
+    // `data-invalid` marks the fixed Name of an edit, which has no input.
+    const invalid = '[data-invalid="true"], input[aria-invalid="true"]';
+    const selector = errors.mode ? `${invalid}, input[type="radio"]:not(:disabled)` : invalid;
+    formRef.current?.querySelector<HTMLElement>(selector)?.focus();
+  }, [errors]);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (inflight.current || blockedBlank) return;
     const skipValue = replace && value === '' && !needsValue;
     const invalid = {
-      ...(skipValue ? null : validate(kind, mode, name, value)),
-      ...(modes ? validateSecretMode(draft) : null),
+      ...(skipValue ? null : validate(kind, mode, name, value, setting)),
+      ...(secret ? validateSecretMode(draft) : null),
+      // A saved name is in the URL, not the request body, so the request schema cannot check it.
+      ...(replace && draft.mode === 'gateway' && !GATEWAY_ENV_NAME.test(entryName ?? '')
+        ? { name: GATEWAY_ENV_NAME_MESSAGE }
+        : null),
       ...(needsValue && value === '' ? { value: 'Enter a value.' } : null),
     };
     setBanner(undefined);
     setGone(false);
     if (Object.keys(invalid).length > 0) {
+      focusInvalid.current = true;
       setErrors(invalid);
       return;
     }
@@ -257,7 +280,7 @@ function EntryForm({
 
   const groupLabel = mode === 'add' ? c.add : `Edit ${entryName}`;
   const valueLabel = replace ? 'New value' : 'Value';
-  const valueHelp = needsValue ? NEW_DESTINATION : secret ? 'At least 6 characters.' : undefined;
+  const valueHelp = needsValue ? NEW_DESTINATION_VALUE_HELP : secret ? 'At least 6 characters.' : undefined;
   const valueField = (
     <Field label={valueLabel} help={valueHelp} error={errors.value}>
       {({ id, describedBy, invalid }) =>
@@ -314,7 +337,11 @@ function EntryForm({
         )}
         <div className={styles.fields}>
           {mode === 'add' ? (
-            <Field label="Name" error={errors.name}>
+            <Field
+              label="Name"
+              help={secret && draft.mode === 'gateway' ? 'Capital letters, digits and _ for Gateway.' : undefined}
+              error={errors.name}
+            >
               {({ id, describedBy, invalid }) => (
                 <TextInput
                   id={id}
@@ -329,19 +356,36 @@ function EntryForm({
               )}
             </Field>
           ) : (
-            <div className={styles.fixedName}>
-              <span className={styles.fixedLabel}>Name</span>
+            <div
+              className={styles.fixedName}
+              {...(errors.name && {
+                role: 'group',
+                tabIndex: -1,
+                'data-invalid': true,
+                'aria-labelledby': `${fixedNameId}-label`,
+                'aria-describedby': `${fixedNameId}-error`,
+              })}
+            >
+              <span id={`${fixedNameId}-label`} className={styles.fixedLabel}>
+                Name
+              </span>
               <span className={`${styles.name} mono`} title={entryName}>
                 {entryName}
               </span>
+              {errors.name && (
+                <span id={`${fixedNameId}-error`} className={styles.error}>
+                  {errors.name}
+                </span>
+              )}
             </div>
           )}
           {valueField}
         </div>
-        {modes && (
+        {secret && (
           <SecretModeFields
             value={draft}
             onChange={setDraft}
+            name={entryName ?? name}
             exposedDisabled={exposedDisabledFor(secretPolicy, mode === 'edit' ? savedMode : undefined)}
             help={forbiddenExposed ? `${FORBIDDEN} Pick Gateway or Setup only.` : undefined}
             errors={errors}
@@ -567,9 +611,7 @@ export function EnvEntryList({
                           ••••••••
                         </span>
                         <span className="sr-only">Value hidden</span>
-                        {secretPolicy !== undefined && entry.mode && (
-                          <SecretModeLabel entry={entry} forbidden={isForbidden(secretPolicy)} />
-                        )}
+                        {entry.mode && <SecretModeLabel entry={entry} forbidden={isForbidden(secretPolicy)} />}
                         {entry.meta && <span className={styles.faint}>{entry.meta}</span>}
                       </span>
                     )}

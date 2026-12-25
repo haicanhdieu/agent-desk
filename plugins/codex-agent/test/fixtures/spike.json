@@ -2,10 +2,10 @@
   "version": "0.172.0",
   "pin": {
     "package": "@openai/codex",
-    "version": "0.172.0",
-    "npmIntegrity": "sha512-yHf/6wbw4Zvha2M2ylDhDrU9FgfKLYgV6xSzSjlz3gxQNsiVLkXo+fPGwBqvP0A5geLtZs9wAbq+1v7+ZVWJ0g==",
-    "npmShasum": "f05d7240f6c8063c0b5853ae1269b2aaf5f62233",
-    "note": "npm dist-tags latest on 2026-11-25; the linux-arm64 platform package is a 314 MB musl binary, so the runner image build should install it with npm ci from a lockfile"
+    "version": "0.179.0",
+    "npmIntegrity": "sha512-lLH1ba5CW1xIqlyMLUttVB/zL+TZ+z+2BpBIJ0aczOooIhiNA+XgDpPiG9PMh4XwKAxFBwl5bPeyoiICYVRtgA==",
+    "npmShasum": "64af706389fbdd9ffd7fdcf2fcd8b3da519ae5e3",
+    "note": "Pin moved to 0.179.0 on 2026-12-22 (#614); the findings in this file were recorded on 0.172.0. npm dist-tags latest on 2026-11-25; the linux-arm64 platform package is a 314 MB musl binary, so the runner image build should install it with npm ci from a lockfile"
   },
   "credentialEnv": {
     "api_key": "CODEX_API_KEY",

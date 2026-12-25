@@ -33,7 +33,8 @@ export interface SetupData {
   runnerSize?: RunnerSize | null;
   script: SetupScriptDto | null;
   versions: SetupScriptVersionDto[];
-  plugins: PluginsDto;
+  /** The preview; null until it is loaded. */
+  plugins: PluginsDto | null;
   latest: SetupTestDto | null;
   events: RunEventDto[];
 }
@@ -133,7 +134,9 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
   const cloned = checkout !== undefined || test.checkoutSha !== null;
   const begin = first('setup_begin');
   const result = first('setup_skipped', 'setup_passed', 'setup_failed', 'setup_timed_out');
-  const pluginsDone = first('plugins_end') !== undefined || begin !== undefined || result !== undefined;
+  const setupFirst = setupRanFirst(parsed);
+  const pluginsDone =
+    first('plugins_end') !== undefined || (!setupFirst && (begin !== undefined || result !== undefined));
 
   const clone: SetupPhase = cloned
     ? { label: 'Clone', state: 'done', ...(sha !== undefined && { detail: sha.slice(0, SHA7) }) }
@@ -142,12 +145,12 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
   const count = (s: string) => plugins.filter((p) => p.state === s).length;
   const counts = [
     count('installed') > 0 && `${count('installed')} installed`,
-    count('skipped') > 0 && `${count('skipped')} blocked`,
+    count('skipped') > 0 && `${count('skipped')} skipped`,
     count('failed') > 0 && `${count('failed')} failed`,
   ].filter((x): x is string => x !== false);
   const pluginsPhase: SetupPhase = pluginsDone
     ? { label: 'Plugins', state: 'done', detail: counts.length > 0 ? counts.join(', ') : 'none enabled' }
-    : { label: 'Plugins', state: cloned ? 'active' : 'pending' };
+    : { label: 'Plugins', state: (setupFirst ? result !== undefined : cloned) ? 'active' : 'pending' };
 
   const took = begin && result ? ` after ${shortDuration(result.ts - begin.ts)}` : '';
   let setup: SetupPhase;
@@ -170,7 +173,7 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
         : { label: 'Setup', state: pluginsDone ? 'active' : 'pending' };
   }
 
-  return [clone, pluginsPhase, setup];
+  return setupFirst ? [clone, setup, pluginsPhase] : [clone, pluginsPhase, setup];
 }
 
 /** bash names the script by its temp path ("/tmp/tmp.Ab1: line 11: ..."); the person knows it as the setup script. */
@@ -263,6 +266,12 @@ type Result = 'passed' | 'failed';
 const RESULT_KINDS: Kind[] = ['setup_passed', 'setup_skipped', 'setup_failed', 'setup_timed_out'];
 const resultMarker = (parsed: Parsed[]) => parsed.find((x) => RESULT_KINDS.some((k) => k === x.p.kind));
 
+/** With a setup script the runner installs the plugins after setup; without one, and in older logs, before it. */
+function setupRanFirst(parsed: Parsed[]): boolean {
+  const first = parsed.find((x) => ['plugins_begin', 'plugins_end', 'setup_begin'].includes(x.p.kind));
+  return first?.p.kind === 'setup_begin';
+}
+
 /**
  * How setup went. The backend stores `exitCode` only for `setup_failed` (null for a pass, a skip and a timeout), so
  * the result comes from the test's result marker, else its status (`passed`/`failed` are set only when a result was
@@ -270,7 +279,10 @@ const resultMarker = (parsed: Parsed[]) => parsed.find((x) => RESULT_KINDS.some(
  */
 function resultOf(test: SetupTestDto, parsed: Parsed[]): Result | undefined {
   const marker = resultMarker(parsed);
-  if (marker) return marker.p.kind === 'setup_passed' || marker.p.kind === 'setup_skipped' ? 'passed' : 'failed';
+  // While plugins still install after setup, the test is not done: only the test row can say so.
+  const installing = setupRanFirst(parsed) && !parsed.some((x) => x.p.kind === 'plugins_end');
+  if (marker && !installing)
+    return marker.p.kind === 'setup_passed' || marker.p.kind === 'setup_skipped' ? 'passed' : 'failed';
   if (test.status === 'passed' || test.status === 'failed') return test.status;
   if (test.finishedAt !== null) return test.exitCode === null || test.exitCode === 0 ? 'passed' : 'failed';
   return undefined;
@@ -304,7 +316,7 @@ function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date): LastSetupT
   const parts = [
     test.checkoutSha !== null && 'Clone',
     installed.length > 0 && `${plural(installed.length, 'plugin', 'plugins')} installed`,
-    skipped.length > 0 && `${skipped.length} blocked`,
+    skipped.length > 0 && `${skipped.length} skipped`,
     failed.length > 0 && `${failed.length} failed`,
     setupOutcome(test, parsed, result),
   ].filter((x): x is string => x !== false);
@@ -315,16 +327,26 @@ function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date): LastSetupT
   };
 }
 
+/** Until the plugin step ends, an empty plugin list means "not yet", never "none". */
+function pluginsNoteOf(status: SetupTestView['status'], phases: SetupPhase[], parsed: Parsed[]): string | undefined {
+  if (phases.some((p) => p.label === 'Plugins' && p.state === 'done')) return undefined;
+  if (status !== 'running') return 'No plugin results.';
+  return setupRanFirst(parsed) ? 'Plugins install after setup.' : 'No plugin results yet.';
+}
+
 function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto | null, now: Date) {
   const states = pluginStates(test, parsed);
   // A test that ended without a result shows as failed in its log.
   const status: SetupTestView['status'] = resultOf(test, parsed) ?? (isEnded(test) ? 'failed' : 'running');
   const sha = test.checkoutSha ?? parsed.find((x) => x.p.kind === 'checkout')?.p.sha;
   const failure = failureOf(test, parsed, script);
+  const phases = phasesOf(test, parsed, states, now);
+  const pluginsNote = pluginsNoteOf(status, phases, parsed);
   const view: SetupTestView = {
     status,
-    phases: phasesOf(test, parsed, states, now),
+    phases,
     plugins: states,
+    ...(pluginsNote !== undefined && { pluginsNote }),
     lines: logLines(parsed),
     ...(failure && { failure }),
     scriptLabel: test.matchesCurrentScript && script !== null ? `Version ${script.version}` : 'Draft, not saved',
@@ -332,6 +354,34 @@ function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto |
     started: clockTime(test.createdAt),
   };
   return view;
+}
+
+/**
+ * The plugins panel. With a preview, what the repo settings enable for the next run. A default agent without one
+ * (`settingsPath: null`) shows what the last test installed and what failed instead.
+ */
+function pluginPanel(
+  preview: PluginsDto | null,
+  latest: SetupTestDto | null,
+  parsed: Parsed[],
+): Pick<SetupViewProps, 'plugins' | 'pluginsFromTest'> {
+  if (preview === null) return { plugins: { plugins: [] } };
+  const { settingsPath, settingsError } = preview;
+  if (settingsPath === null) {
+    const plugins = latest === null ? [] : pluginStates(latest, parsed);
+    const emptyNote =
+      latest === null
+        ? "Agent Desk cannot preview this agent's plugins. Test the setup to see what installs and what fails."
+        : 'No plugin results from the last test.';
+    return { plugins: { plugins, ...(plugins.length === 0 && { emptyNote }) }, pluginsFromTest: true };
+  }
+  return {
+    plugins: {
+      plugins: settingsError === null ? preview.plugins.map(({ id, state }) => ({ id, state })) : [],
+      settingsPath,
+      ...(settingsError !== null && { error: `Could not read ${settingsPath} from the repository.` }),
+    },
+  };
 }
 
 /**
@@ -360,10 +410,7 @@ export function toRunnerSetupScriptProps(
             savedBy: script.createdBy,
             savedAgo: relativeTime(script.createdAt, now),
           },
-    plugins: {
-      plugins: plugins.settingsError === null ? plugins.plugins.map(({ id, state }) => ({ id, state })) : [],
-      ...(plugins.settingsError !== null && { error: 'Could not read .claude/settings.json from the repository.' }),
-    },
+    ...pluginPanel(plugins, latest, parsed),
     versions: versions.map((v): ScriptVersion => ({
       version: v.version,
       author: v.createdBy,
@@ -521,12 +568,17 @@ function setAgo(iso: string, now: Date): string {
 
 /**
  * The Environment tab's rows. A plain row carries its value (empty stays ''); a secret row
- * carries only who set it and when, and its `value` is never read, whatever the DTO holds.
+ * carries who set it and when, its mode and Gateway, and its `value` is never read, whatever the DTO holds.
  */
 export function toEnvRows(entries: EnvEntryDto[], now: Date): EnvEntryRow[] {
   return entries.map((e): EnvEntryRow =>
     e.kind === 'secret'
-      ? { name: e.name, meta: `Set ${setAgo(e.updatedAt, now)} by ${e.updatedBy}` }
+      ? {
+          name: e.name,
+          meta: `Set ${setAgo(e.updatedAt, now)} by ${e.updatedBy}`,
+          ...(e.mode !== null && { mode: e.mode }),
+          ...(e.gateway !== null && { gateway: e.gateway }),
+        }
       : { name: e.name, value: e.value ?? '' },
   );
 }

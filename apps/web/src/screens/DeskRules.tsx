@@ -4,7 +4,6 @@ import {
   EmptyState,
   PageHeader,
   type ModelList,
-  GuardsCard,
   Pagination,
   type PaginationProps,
   RuleForm,
@@ -65,9 +64,6 @@ export interface DeskRulesProps {
   skills: string[];
   /** The selected rule (row marked current). Without `form`, its pane opens with a local draft. */
   editingId?: string;
-  maxRunsPerTicket: number;
-  /** In-app links of the guards card ("Change" the limit, "Runs, Ignored"). */
-  guardLinks?: { change?: string; ignored?: string };
   /** The open rule form (a `RulePane` driven by the app); replaces the local edit pane. */
   form?: ReactNode;
   /** System lines for custom prompt rules; with it the local edit pane offers Skill / Custom prompt. */
@@ -273,8 +269,6 @@ export function DeskRules({
   pagination,
   skills,
   editingId,
-  maxRunsPerTicket,
-  guardLinks,
   form,
   promptPreview,
   modelField,
@@ -350,11 +344,6 @@ export function DeskRules({
             <Pagination {...pagination} />
           </div>
         )}
-        <GuardsCard
-          maxRunsPerTicket={maxRunsPerTicket}
-          changeHref={guardLinks?.change ?? '/desk/agent'}
-          ignoredHref={guardLinks?.ignored ?? '/runs'}
-        />
       </div>
     </div>
   );

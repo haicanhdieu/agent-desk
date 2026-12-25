@@ -1,24 +1,32 @@
 # Sourced by entrypoint.sh in its plugins phase (ADR-0107). Needs LIB_DIR, REPO_DIR and the agent-neutral run_plugin_cmd
-# (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line).
+# (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line),
+# plugin_timeout (the same limits, output as it is), plugin_admit (the maximum plugin count) and plugin_refused (the
+# marker line of a plugin that is not tried).
 # select-plugins.mjs sits next to this file (agents/claude/ in the image). The repo's enabledPlugins is untrusted: it validates it and prints strict tab-separated lines. Values
 # reach the claude CLI only as separate argv elements, and a failure only warns.
-selection="$(node "$LIB_DIR/agents/claude/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null || true)"
+if ! selection="$(node "$LIB_DIR/agents/claude/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null)"; then
+  echo 'agentdesk: plugin failed invalid-config'
+  selection=''
+fi
 registered=$'\n'
 failed_stores=$'\n'
 while IFS=$'\t' read -r kind plugin store source extra; do
   case "$kind" in
-    skip)
-      if [ -n "$plugin" ] && [ -z "${store:-}" ]; then
-        echo "agentdesk: plugin skipped $plugin (store not approved)"
-      fi
+    failed)
+      # An id the selector refused; it already made it printable.
+      plugin_refused "$plugin"
       ;;
     install)
-      if [ -z "$plugin" ] || [ -z "${store:-}" ] || [ -z "${source:-}" ] || [ -n "${extra:-}" ]; then continue; fi
+      if [ -z "$plugin" ] || [ -z "${store:-}" ] || [ -n "${extra:-}" ]; then continue; fi
       id="$plugin@$store"
+      if ! plugin_admit; then
+        plugin_refused "$id"
+        continue
+      fi
       if [[ "$registered" != *$'\n'"$store"$'\n'* ]]; then
         registered+="$store"$'\n'
-        # A store built in to the CLI (source "builtin", e.g. anthropic-plugin-directory) has nothing to register.
-        if [ "$source" != 'builtin' ] && ! run_plugin_cmd claude plugin marketplace add "$source"; then
+        # No source: built in to the CLI or not known to the runner, so there is nothing to register.
+        if [ -n "${source:-}" ] && ! run_plugin_cmd claude plugin marketplace add "$source"; then
           failed_stores+="$store"$'\n'
         fi
       fi

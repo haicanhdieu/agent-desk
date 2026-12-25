@@ -1084,18 +1084,6 @@ export const screenStories = {
     title: 'Screens/Connections',
     exportName: 'ProjectConnectionsRunsRefused',
   },
-  'connections.ProjectConnectionsConnectMethodRefused': {
-    title: 'Screens/Connections',
-    exportName: 'ProjectConnectionsConnectMethodRefused',
-  },
-  'connections.ProjectConnectionsConnectOnlyMethodRefused': {
-    title: 'Screens/Connections',
-    exportName: 'ProjectConnectionsConnectOnlyMethodRefused',
-  },
-  'connections.ProjectConnectionsReconnectRefusedMethod': {
-    title: 'Screens/Connections',
-    exportName: 'ProjectConnectionsReconnectRefusedMethod',
-  },
   'connections.ProjectConnectionsAgentSignInRefused': {
     title: 'Screens/Connections',
     exportName: 'ProjectConnectionsAgentSignInRefused',

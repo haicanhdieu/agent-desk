@@ -374,6 +374,23 @@ describe('ConnectPane data-driven help', () => {
     expect(screen.getByText(/Add it to the app's allowed origins/)).toBeInTheDocument();
   });
 
+  it('shows a field help with its link and more links in new tabs, on a file field too, and the method note', () => {
+    render(<ConnectPane {...appDialog()} />);
+    expect(field('App ID')).toHaveAccessibleDescription(/numeric ID of your GitHub App/);
+    for (const [name, href] of [
+      ['Open GitHub App settings', 'https://github.com/settings/apps'],
+      ['GitHub App quickstart', 'https://docs.github.com/en/apps/quickstart'],
+      ['How to generate a private key', 'https://docs.github.com/en/apps/keys'],
+    ] as const) {
+      const link = linkNamed(name);
+      expect(link, name).toHaveAttribute('href', href);
+      expect(link, name).toHaveAttribute('target', '_blank');
+      expect(link, name).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    expect(field('Private key')).toHaveAccessibleDescription(/Upload the \.pem file GitHub downloaded/);
+    expect(screen.getByText(/must be installed on the account that owns the repositories/)).toBeInTheDocument();
+  });
+
   it('a provider with no help and no origin shows none', () => {
     render(<ConnectPane {...props({ provider: acme })} />);
     expect(screen.queryByRole('button', { name: /^Copy / })).toBeNull();

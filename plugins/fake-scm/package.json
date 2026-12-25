@@ -5,11 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./gate": "./gate/spec.ts",
     "./dev": "./src/dev.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc --checkers 1 --noEmit",
     "lint": "eslint .",
     "test:unit": "vitest run --passWithNoTests",
     "test:coverage": "vitest run --passWithNoTests --coverage --coverage.reportsDirectory=./coverage/unit"

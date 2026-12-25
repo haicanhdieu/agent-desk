@@ -37,6 +37,7 @@ const APP_TABLES = [
   'runners',
   'run_comment_claims',
   'pending_triggers',
+  'org_secret_policies',
 ];
 
 let env: TestPg;
@@ -1685,9 +1686,9 @@ describe('role templates and run owner backfill on an upgraded database', () => 
         [orgId],
       );
       expect(rows).toEqual([
-        { key: 'admin', built_in: true, has_template: true, n: '41' },
+        { key: 'admin', built_in: true, has_template: true, n: '42' },
         { key: 'member', built_in: true, has_template: true, n: '6' },
-        { key: 'owner', built_in: true, has_template: true, n: '42' },
+        { key: 'owner', built_in: true, has_template: true, n: '44' },
         { key: 'viewer', built_in: true, has_template: true, n: '2' },
       ]);
     }
@@ -3755,7 +3756,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(51);
+    expect(expected).toHaveLength(56);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -5035,5 +5036,185 @@ describe('migration 0085: run comment claims and pending triggers', () => {
     });
     const rows = await asOrg((c) => c.query(`select status, run_id from pending_triggers`)).then((r) => r.rows);
     expect(rows).toEqual([{ status: 'started', run_id: null }]);
+  });
+});
+
+describe('migrations 0088 to 0091: secret modes, org secret policies, delivered secrets', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const ids = { project: '', runner: '', run: '' };
+  const owner = <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []) =>
+    query<T>(old.ownerUrl, sql, params);
+  /** Runs statements as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await fn(client);
+      await client.query('commit');
+      return r;
+    } finally {
+      await client.end();
+    }
+  }
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+  const insertVar = (c: pg.Client, name: string, kind: string, value: string | null, extra = '') =>
+    c.query(
+      `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by${extra ? ', mode, gateway' : ''})
+       values ($1, $2, $3, $4, $5, $6, 10, 'u1'${extra ? ', ' + extra : ''})`,
+      [orgId, ids.project, ids.runner, name, kind, value],
+    );
+  const modes = () =>
+    asOrg((c) =>
+      c.query<{ name: string; mode: string | null; gateway: unknown }>(
+        `select name, mode, gateway from project_env_vars order by name`,
+      ),
+    ).then((r) => r.rows);
+
+  beforeAll(async () => {
+    old = await startPgAt('0087_run_comment_claims_command_digests');
+    await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [orgId]);
+    await asOrg(async (c) => {
+      ids.project =
+        (
+          await c.query<{ id: string }>(
+            `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+             values ($1, 'p', '', null, null) returning id`,
+            [orgId],
+          )
+        ).rows[0]?.id ?? '';
+      ids.runner =
+        (
+          await c.query<{ id: string }>(
+            `insert into runners (org_id, project_id, name, is_default) values ($1, $2, 'Default', true) returning id`,
+            [orgId, ids.project],
+          )
+        ).rows[0]?.id ?? '';
+      await insertVar(c, 'PLAIN_ONE', 'plain', 'v');
+      await insertVar(c, 'SECRET_ONE', 'secret', null);
+      await insertVar(c, 'SECRET_TWO', 'secret', null);
+      ids.run =
+        (
+          await c.query<{ id: string }>(
+            `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+             values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+            [orgId, ids.project],
+          )
+        ).rows[0]?.id ?? '';
+      // A built-in owner, admin and member role copy, as an org created before this migration has them.
+      for (const key of ['owner', 'admin', 'member']) {
+        await c.query(
+          `insert into roles (org_id, key, name, built_in, template_id, assignable_scopes)
+           select $1, t.key, t.name, true, t.id, t.assignable_scopes from role_templates t where t.key = $2`,
+          [orgId, key],
+        );
+      }
+    });
+    await old.migrateRest();
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0088 backfills every secret to exposed and leaves plain variables null', async () => {
+    expect(await modes()).toEqual([
+      { name: 'PLAIN_ONE', mode: null, gateway: null },
+      { name: 'SECRET_ONE', mode: 'exposed', gateway: null },
+      { name: 'SECRET_TWO', mode: 'exposed', gateway: null },
+    ]);
+  });
+
+  it('0091 stores a secret inserted without a mode as exposed, as the previous app version inserts it', async () => {
+    await asOrg((c) => insertVar(c, 'S_OLD_APP', 'secret', null));
+    await asOrg((c) => insertVar(c, 'P_OLD_APP', 'plain', 'v'));
+    const byName = Object.fromEntries((await modes()).map((r) => [r.name, r.mode]));
+    expect(byName).toMatchObject({ S_OLD_APP: 'exposed', P_OLD_APP: null });
+    await asOrg((c) => c.query(`delete from project_env_vars where name in ('S_OLD_APP', 'P_OLD_APP')`));
+  });
+
+  it('0088 check rejects a plain variable with a mode, a secret without or with an unknown mode, and a bad gateway', async () => {
+    const gw = `'{"hosts":["api.x.io"]}'::jsonb`;
+    expect(await code(asOrg((c) => insertVar(c, 'P_MODE', 'plain', 'v', `'exposed', null`)))).toBe('23514');
+    // An insert without a mode is filled (0091), so the missing mode is tried as an update.
+    expect(await code(asOrg((c) => c.query(`update project_env_vars set mode = null where name = 'SECRET_ONE'`)))).toBe(
+      '23514',
+    );
+    expect(await code(asOrg((c) => insertVar(c, 'S_BAD', 'secret', null, `'open', null`)))).toBe('23514');
+    expect(await code(asOrg((c) => insertVar(c, 'S_GW_NONE', 'secret', null, `'gateway', null`)))).toBe('23514');
+    expect(await code(asOrg((c) => insertVar(c, 'S_EXP_GW', 'secret', null, `'exposed', ${gw}`)))).toBe('23514');
+    expect(await code(asOrg((c) => insertVar(c, 'P_GW', 'plain', 'v', `null, ${gw}`)))).toBe('23514');
+  });
+
+  it('0088 accepts the three modes, with a gateway only for gateway', async () => {
+    await asOrg(async (c) => {
+      await insertVar(c, 'S_GW', 'secret', null, `'gateway', '{"hosts":["api.x.io"]}'::jsonb`);
+      await insertVar(c, 'S_SETUP', 'secret', null, `'setup_only', null`);
+    });
+    const byName = Object.fromEntries((await modes()).map((r) => [r.name, r.mode]));
+    expect(byName).toMatchObject({ S_GW: 'gateway', S_SETUP: 'setup_only' });
+  });
+
+  it('0089 creates org_secret_policies with a check on the policy, forced RLS and app grants', async () => {
+    expect(
+      await code(
+        asOrg((c) => c.query(`insert into org_secret_policies (org_id, exposed_secrets) values ($1, 'bad')`, [orgId])),
+      ),
+    ).toBe('23514');
+    await asOrg((c) =>
+      c.query(`insert into org_secret_policies (org_id, exposed_secrets) values ($1, 'owner_only')`, [orgId]),
+    );
+    const dup = await code(
+      asOrg((c) =>
+        c.query(`insert into org_secret_policies (org_id, exposed_secrets) values ($1, 'allowed')`, [orgId]),
+      ),
+    );
+    expect(dup).toBe('23505');
+    const meta = await owner<{ force: boolean; grants: string }>(
+      `select c.relforcerowsecurity as force,
+              (select string_agg(g.privilege_type, ',' order by g.privilege_type) from information_schema.role_table_grants g
+                where g.table_name = c.relname and g.grantee = 'agentdesk_app') as grants
+         from pg_class c where c.relname = 'org_secret_policies'`,
+    );
+    expect(meta).toEqual([{ force: true, grants: 'DELETE,INSERT,SELECT,UPDATE' }]);
+  });
+
+  it('0089 seeds secret-policy:read for owner and admin and secret-policy:update for owner only', async () => {
+    const templates = await owner<{ key: string; permission: string }>(
+      `select t.key, p.permission from role_template_permissions p join role_templates t on t.id = p.template_id
+        where p.permission like 'secret-policy:%' order by 1, 2`,
+    );
+    expect(templates).toEqual([
+      { key: 'admin', permission: 'secret-policy:read' },
+      { key: 'owner', permission: 'secret-policy:read' },
+      { key: 'owner', permission: 'secret-policy:update' },
+    ]);
+    const roles = await asOrg((c) =>
+      c.query<{ key: string; permission: string }>(
+        `select r.key, p.permission from role_permissions p join roles r on r.id = p.role_id
+          where p.permission like 'secret-policy:%' order by 1, 2`,
+      ),
+    ).then((r) => r.rows);
+    expect(roles).toEqual(templates);
+  });
+
+  it('0090 adds runs.delivered_secrets, null on existing runs', async () => {
+    const rows = await asOrg((c) => c.query(`select delivered_secrets from runs where id = $1`, [ids.run])).then(
+      (r) => r.rows,
+    );
+    expect(rows).toEqual([{ delivered_secrets: null }]);
+    await asOrg((c) =>
+      c.query(`update runs set delivered_secrets = '[{"name":"A","mode":"gateway"}]'::jsonb where id = $1`, [ids.run]),
+    );
+    const after = await asOrg((c) => c.query(`select delivered_secrets from runs where id = $1`, [ids.run])).then(
+      (r) => r.rows,
+    );
+    expect(after).toEqual([{ delivered_secrets: [{ name: 'A', mode: 'gateway' }] }]);
   });
 });

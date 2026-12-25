@@ -116,7 +116,13 @@ export function SetupWorkspace({
       {saveError && <Banner tone="err" icon={<Icon name="warning" size={16} />} title={saveError} live="assertive" />}
       <div className={styles.setupPluginsCard}>
         <span className={styles.onText}>
-          Plugins enabled in <span className="mono">.claude/settings.json</span>
+          {plugins.settingsPath === undefined ? (
+            'Plugins'
+          ) : (
+            <>
+              Plugins enabled in <span className="mono">{plugins.settingsPath}</span>
+            </>
+          )}
         </span>
         <PluginList {...plugins} />
       </div>

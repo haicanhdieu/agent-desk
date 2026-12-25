@@ -319,14 +319,17 @@ describe('DeskSkills', () => {
 });
 
 describe('DeskRules', () => {
-  const base = { skills: skillNames, maxRunsPerTicket: 10 };
+  const base = { skills: skillNames };
 
-  it('lists rules and guards in a single main', () => {
+  it('lists rules in a single main with no guards section', () => {
     render(<DeskRules frame={deskFrame} rules={rules} {...base} />);
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1, name: 'Spawners' })).toBeInTheDocument();
     expect(screen.getAllByRole('switch', { name: /^Enable spawner \// })).toHaveLength(rules.length);
-    expect(screen.getByRole('heading', { name: 'Guards on every rule' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Guards on every rule' })).toBeNull();
+    for (const text of [/Who can trigger/, /Runs per ticket/, /One at a time/, /Ignored commands are listed/]) {
+      expect(screen.queryByText(text)).toBeNull();
+    }
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 
@@ -1152,32 +1155,18 @@ describe('Desk lists with pagination', () => {
     onPageSizeChange: () => undefined,
   });
 
-  it('DeskRules pins the control in the scrolling list, between the last rule and the Guards (TC-29.2, BR-61)', () => {
-    render(
-      <DeskRules
-        frame={deskFrame}
-        rules={rules}
-        skills={skillNames}
-        maxRunsPerTicket={10}
-        pagination={pagination(24)}
-      />,
-    );
+  it('DeskRules pins the control in the scrolling list, after the last rule (TC-29.2, BR-61)', () => {
+    render(<DeskRules frame={deskFrame} rules={rules} skills={skillNames} pagination={pagination(24)} />);
     const lastRule = screen.getAllByText(rules[rules.length - 1].command)[0];
     const nav = screen.getByRole('navigation', { name: 'Pagination' });
-    const guards = screen.getByRole('heading', { name: 'Guards on every rule' });
     const scroll = screen.getByRole('region', { name: 'Spawners list' });
     expect(scroll).toContainElement(lastRule);
-    expect(scroll).toContainElement(guards);
-    expect(lastRule.compareDocumentPosition(guards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(scroll).toContainElement(nav);
     expect(lastRule.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(nav.compareDocumentPosition(guards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('DeskRules with no spawners shows No spawners yet and no control', () => {
-    render(
-      <DeskRules frame={deskFrame} rules={[]} skills={skillNames} maxRunsPerTicket={10} pagination={pagination(0)} />,
-    );
+    render(<DeskRules frame={deskFrame} rules={[]} skills={skillNames} pagination={pagination(0)} />);
     expect(screen.getByRole('heading', { level: 2, name: 'No spawners yet' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull();
   });
@@ -1256,14 +1245,14 @@ describe('DeskAgent and DeskRules in the shell', () => {
   const warned = { ...deskFrame, warning };
   const agentInShell = (props: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
     render(
-      <ProjectShellFrame page="agents" fill>
+      <ProjectShellFrame page="connections" fill>
         <DeskAgent {...base} {...props} />
       </ProjectShellFrame>,
     );
   const rulesInShell = (props: Partial<React.ComponentProps<typeof DeskRules>> = {}) =>
     render(
       <ProjectShellFrame page="rules" fill>
-        <DeskRules frame={deskFrame} rules={rules} skills={skillNames} maxRunsPerTicket={10} {...props} />
+        <DeskRules frame={deskFrame} rules={rules} skills={skillNames} {...props} />
       </ProjectShellFrame>,
     );
   const menu = 'Project menu';
@@ -1344,13 +1333,7 @@ describe('DeskRules More menu while the page settles', () => {
   it('keeps the open menu and its Delete item when the rows re-render with late data', async () => {
     const onDelete = vi.fn();
     const { rerender } = render(
-      <DeskRules
-        frame={deskFrame}
-        rules={scheduledRules}
-        skills={skillNames}
-        maxRunsPerTicket={10}
-        onDelete={onDelete}
-      />,
+      <DeskRules frame={deskFrame} rules={scheduledRules} skills={skillNames} onDelete={onDelete} />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly wiki update' }));
     const del = within(screen.getByRole('dialog', { name: 'Actions for Weekly wiki update' })).getByRole('button', {
@@ -1362,7 +1345,6 @@ describe('DeskRules More menu while the page settles', () => {
         frame={deskFrame}
         rules={later}
         skills={skillNames}
-        maxRunsPerTicket={10}
         onDelete={onDelete}
         onRunNow={vi.fn()}
         runNowPendingId="s9"

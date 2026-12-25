@@ -3,16 +3,21 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_AGENT_PACKAGES } from '../../src/providers/builtin';
 import {
   buildRunJob,
+  BROKER_CA_KEY,
+  BROKER_CA_PATH,
+  BROKER_PROXY_URL_KEY,
   buildSetupTestJob,
   ProjectEnvClashError,
   RUN_DIR,
   runPodConfigFrom,
   runPodReservation,
   setupTestReservation,
+  SETUP_CONTAINER,
   type ProjectEnvInput,
   type RunJobInput,
   type SetupTestJobInput,
 } from '../../src/kube/job-spec';
+import { cpuQuantityToMillicores, memoryQuantityToMiB } from '../../src/kube/job-spec';
 
 const RUN = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -40,7 +45,6 @@ const input = (over: Partial<RunJobInput> = {}): RunJobInput => ({
   botName: 'agentdesk[bot]',
   botEmail: 'bot@example.invalid',
   author: { name: 'alice', email: '42+alice@users.noreply.github.com', authorizedBy: 'alice' },
-  pluginMarketplaces: { 'claude-plugins-official': 'anthropics/claude-plugins-official' },
   setupTimeoutSeconds: 600,
   setupScript: null,
   pod: {
@@ -54,80 +58,78 @@ const input = (over: Partial<RunJobInput> = {}): RunJobInput => ({
   ...over,
 });
 
-describe('buildRunJob: credential proxy (ADR 0107)', () => {
-  const proxy = {
-    key: 'CLAUDE_CODE_OAUTH_TOKEN',
-    placeholder: 'sk-ant-oat01-agentdesk-credential-proxy',
-    upstream: 'https://gw.example.com/anthropic',
-    auth: 'bearer' as const,
-    customEndpoint: 'https://gw.example.com/anthropic',
+describe('pod total limits (admission)', () => {
+  // What the cluster admits: the larger of (containers + native sidecars) and the biggest plain init container.
+  const totalLimits = (job: V1Job) => {
+    const pod = job.spec?.template.spec;
+    const sum = { cpuMillicores: 0, memoryMiB: 0 };
+    let initMax = { cpuMillicores: 0, memoryMiB: 0 };
+    const of = (c: { resources?: { limits?: Record<string, string> } }) => ({
+      cpuMillicores: cpuQuantityToMillicores(String(c.resources?.limits?.cpu ?? '0')),
+      memoryMiB: memoryQuantityToMiB(String(c.resources?.limits?.memory ?? '0')),
+    });
+    for (const c of [
+      ...(pod?.containers ?? []),
+      ...(pod?.initContainers ?? []).filter((i) => i.restartPolicy === 'Always'),
+    ]) {
+      sum.cpuMillicores += of(c).cpuMillicores;
+      sum.memoryMiB += of(c).memoryMiB;
+    }
+    for (const c of (pod?.initContainers ?? []).filter((i) => i.restartPolicy !== 'Always')) {
+      const l = of(c);
+      initMax = {
+        cpuMillicores: Math.max(initMax.cpuMillicores, l.cpuMillicores),
+        memoryMiB: Math.max(initMax.memoryMiB, l.memoryMiB),
+      };
+    }
+    return {
+      cpuMillicores: Math.max(sum.cpuMillicores, initMax.cpuMillicores),
+      memoryMiB: Math.max(sum.memoryMiB, initMax.memoryMiB),
+    };
   };
-  const job = buildRunJob(input({ credentialProxy: proxy }));
-  const pod = job.spec?.template.spec;
-  const agent = pod?.containers[0];
-  const sidecar = pod?.initContainers?.[0];
+  const size = { cpuMillicores: 1500, memoryMiB: 3000 };
 
-  it('gives the agent container a placeholder, never a reference to the credential', () => {
-    expect(agent?.env).toContainEqual({ name: 'CLAUDE_CODE_OAUTH_TOKEN', value: proxy.placeholder });
-    expect(JSON.stringify(agent)).not.toContain('"key":"CLAUDE_CODE_OAUTH_TOKEN"');
-    expect(agent?.env).toContainEqual({ name: 'AGENTDESK_CREDENTIAL_PROXY_PORT', value: '8787' });
-    expect(agent?.env).toContainEqual({ name: 'AGENTDESK_AGENT_ENDPOINT', value: 'https://gw.example.com/anthropic' });
+  it('pod total limits equal the reservation for a fresh run', () => {
+    expect(totalLimits(buildRunJob(input({ runnerSize: size })))).toEqual(
+      runPodReservation(input({ runnerSize: size })),
+    );
   });
 
-  it('runs the proxy as a native sidecar, as its own user, with the one credential reference', () => {
-    expect(sidecar?.name).toBe('credential-proxy');
-    expect(sidecar?.restartPolicy).toBe('Always');
-    expect(sidecar?.securityContext).toMatchObject({
-      runAsUser: 10002,
-      runAsNonRoot: true,
-      readOnlyRootFilesystem: true,
-      allowPrivilegeEscalation: false,
-      capabilities: { drop: ['ALL'] },
-    });
-    expect(sidecar?.volumeMounts).toBeUndefined();
-    const refs = (sidecar?.env ?? []).filter((e) => e.valueFrom !== undefined);
-    expect(refs).toEqual([
-      {
-        name: 'AGENTDESK_PROXY_CREDENTIAL',
-        valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
-      },
-    ]);
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_UPSTREAM', value: proxy.upstream });
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_AUTH', value: 'bearer' });
+  it('pod total limits equal the reservation for a resumed run', () => {
+    expect(totalLimits(buildRunJob(input({ resume: true, runnerSize: size })))).toEqual(
+      runPodReservation(input({ runnerSize: size })),
+    );
   });
 
-  it('a project env var cannot take the placeholder name', () => {
-    expect(() =>
-      buildRunJob(
-        input({ credentialProxy: proxy, projectEnv: { plain: [], secretNames: ['AGENTDESK_CREDENTIAL_PROXY_PORT'] } }),
-      ),
-    ).toThrow(ProjectEnvClashError);
+  it('pod total limits equal the reservation for a setup test', () => {
+    const job = buildSetupTestJob({ ...setupInput(), runnerSize: size });
+    expect(totalLimits(job)).toEqual(setupTestReservation(input().pod, size));
+    expect(totalLimits(buildSetupTestJob(setupInput()))).toEqual(setupTestReservation(input().pod));
   });
 
-  it('without a proxy the pod has no sidecar and the agent reads the credential itself', () => {
-    const plain = buildRunJob(input()).spec?.template.spec;
-    expect(plain?.initContainers).toBeUndefined();
-    expect(plain?.containers[0]?.env).toContainEqual({
-      name: 'CLAUDE_CODE_OAUTH_TOKEN',
-      valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
-    });
+  it('a run pod has one container and no init container', () => {
+    const pod = buildRunJob(input()).spec?.template.spec;
+    expect(pod?.containers).toHaveLength(1);
+    expect(pod?.initContainers).toBeUndefined();
+    expect(JSON.stringify(pod)).not.toContain('credential-proxy');
   });
+});
 
-  it('leaves no custom address for the default API', () => {
-    const env =
-      buildRunJob(input({ credentialProxy: { ...proxy, customEndpoint: null } })).spec?.template.spec?.containers[0]
-        ?.env ?? [];
-    expect(env.some((e) => e.name === 'AGENTDESK_AGENT_ENDPOINT')).toBe(false);
+describe('buildSetupTestJob agent', () => {
+  const agentOf = (job: V1Job) => (job.spec?.template.spec?.containers[0]?.env ?? []).filter((e) => e.name === 'AGENT');
+
+  it('passes the agent of the plugin step to every container, and leaves AGENT unset without one', () => {
+    const job = buildSetupTestJob({ ...setupInput(), script: 'make setup', agent: 'codex' });
+    const pod = job.spec?.template.spec;
+    expect(agentOf(job)).toEqual([{ name: 'AGENT', value: 'codex' }]);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({ name: 'AGENT', value: 'codex' });
+    expect(agentOf(buildSetupTestJob(setupInput()))).toEqual([]);
   });
 });
 
 describe('buildRunJob', () => {
-  it('passes plugin marketplaces and the setup timeout as env values', () => {
+  it('passes the setup timeout as an env value', () => {
     const env = buildRunJob(input()).spec?.template.spec?.containers[0]?.env ?? [];
-    expect(env).toContainEqual({
-      name: 'PLUGIN_MARKETPLACES',
-      value: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
-    });
     expect(env).toContainEqual({ name: 'SETUP_TIMEOUT_SECONDS', value: '600' });
   });
 
@@ -232,6 +234,7 @@ describe('buildRunJob', () => {
     expect(c?.command).toBeUndefined();
     expect(c?.args).toBeUndefined();
     const env = Object.fromEntries((c?.env ?? []).map((e) => [e.name, e.value]));
+    expect((c?.env ?? []).filter((e) => e.value === undefined && !e.valueFrom)).toEqual([]);
     expect(env).toEqual({
       CHECKOUT_REF: 'main',
       PROMPT: 'Use the skill "fix" on issue #1 in dev/demo.\n$$(rm -rf /); `id`',
@@ -246,7 +249,6 @@ describe('buildRunJob', () => {
       AGENT: 'claude',
       AGENT_MODEL: 'claude-opus-4-1',
       ANTHROPIC_MODEL: 'claude-opus-4-1',
-      PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
       AGENTDESK_RUNNER_TOOLS: '[]',
       AGENTDESK_COMMENT_ID_SHAPES: '[]',
       SETUP_TIMEOUT_SECONDS: '600',
@@ -270,13 +272,12 @@ describe('buildRunJob', () => {
     expect(pod?.containers[0]?.env).toContainEqual({ name: 'HOME', value: '/workspace/home' });
   });
 
-  it('resume mode sets RUN_MODE=resume and drops the prompt, checkout, setup and plugin env', () => {
+  it('resume mode sets RUN_MODE=resume and drops the prompt, checkout, setup env', () => {
     const env =
       buildRunJob(input({ resume: true, setupScript: 'npm ci' })).spec?.template.spec?.containers[0]?.env ?? [];
     const names = env.map((e) => e.name);
     expect(env).toContainEqual({ name: 'RUN_MODE', value: 'resume' });
-    for (const gone of ['PROMPT', 'CHECKOUT_REF', 'SETUP_SCRIPT', 'PLUGIN_MARKETPLACES'])
-      expect(names).not.toContain(gone);
+    for (const gone of ['PROMPT', 'CHECKOUT_REF', 'SETUP_SCRIPT']) expect(names).not.toContain(gone);
     expect(env).toContainEqual({ name: 'HOME', value: '/workspace/home' });
   });
 
@@ -562,7 +563,6 @@ const setupInput = (over: Partial<SetupTestJobInput> = {}): SetupTestJobInput =>
   image: 'agentdesk/runner-claude:poc',
   checkoutRef: 'main',
   script: 'npm ci',
-  pluginMarketplaces: { 'claude-plugins-official': 'anthropics/claude-plugins-official' },
   setupTimeoutSeconds: 600,
   botName: 'agentdesk[bot]',
   botEmail: 'bot@example.invalid',
@@ -618,8 +618,17 @@ describe('buildSetupTestJob', () => {
     }
   });
 
-  it('keeps the emptyDir with its size limit and no HOME override', () => {
+  it('puts HOME and the state folder on the shared volume, so the agent container finds what setup prepared', () => {
     const pod = buildSetupTestJob(setupInput()).spec?.template.spec;
+    for (const c of [pod?.initContainers?.[0], pod?.containers[0]]) {
+      expect(c?.env).toContainEqual({ name: 'HOME', value: '/workspace/home' });
+      expect(c?.env).toContainEqual({ name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' });
+      expect(c?.volumeMounts).toContainEqual({ name: 'workspace', mountPath: '/workspace' });
+    }
+  });
+
+  it('keeps the emptyDir with its size limit and no HOME override without a script', () => {
+    const pod = buildSetupTestJob(setupInput({ script: '' })).spec?.template.spec;
     expect(pod?.volumes?.find((v) => v.name === 'workspace')).toEqual({
       name: 'workspace',
       emptyDir: { sizeLimit: '2Gi' },
@@ -647,22 +656,28 @@ describe('buildSetupTestJob', () => {
 
   it('runs in setup_test mode with no agent prompt and a deadline of setup + ttl + a pending/clone/plugin margin', () => {
     const job = buildSetupTestJob(setupInput());
-    // 420 s for Pending and the clone, 1200 s for ten plugin commands at the runner's 120 s each, 10 s kill grace.
-    expect(job.spec?.activeDeadlineSeconds).toBe(600 + 420 + 1200 + 10);
+    // 420 s for Pending and the clone; the plugin phase: 600 s in total, 130 s hook trust, 10 s kill grace; 10 s setup grace.
+    expect(job.spec?.activeDeadlineSeconds).toBe(600 + 420 + 600 + 130 + 10 + 10);
     expect(job.spec?.backoffLimit).toBe(0);
     const env = Object.fromEntries((job.spec?.template.spec?.containers[0]?.env ?? []).map((e) => [e.name, e.value]));
+    const unset = (job.spec?.template.spec?.containers[0]?.env ?? []).filter(
+      (e) => e.value === undefined && !e.valueFrom,
+    );
+    expect(unset).toEqual([]);
     expect(env).toEqual({
       RUN_MODE: 'setup_test',
       CHECKOUT_REF: 'main',
       BOT_NAME: 'agentdesk[bot]',
       BOT_EMAIL: 'bot@example.invalid',
-      PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
       SETUP_TIMEOUT_SECONDS: '600',
       SETUP_SCRIPT: 'npm ci',
+      HOME: '/workspace/home',
+      AGENTDESK_STATE_DIR: '/workspace/home/.agentdesk',
       AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
       AGENTDESK_GIT_USERNAME: 'x-access-token',
       AGENTDESK_GIT_HOST: 'fake.invalid',
       AGENTDESK_CLI_TOKEN_ENV: 'GH_TOKEN',
+      RUN_PHASE: 'agent',
     });
     expect(env).not.toHaveProperty('PROMPT');
     expect(env).not.toHaveProperty('MAX_TURNS');
@@ -689,7 +704,11 @@ describe('buildSetupTestJob', () => {
         ...job.spec,
         template: {
           ...job.spec?.template,
-          spec: { ...job.spec?.template.spec, containers: [{ ...c, env: undefined }] },
+          spec: {
+            ...job.spec?.template.spec,
+            initContainers: (job.spec?.template.spec?.initContainers ?? []).map((i) => ({ ...i, env: undefined })),
+            containers: [{ ...c, env: undefined }],
+          },
         },
       },
     });
@@ -940,5 +959,154 @@ describe('runner name in the Job spec (BR-49)', () => {
     const envNames = (job.spec?.template.spec?.containers ?? []).flatMap((c) => (c.env ?? []).map((e) => e.name));
     expect(labelKeys.filter((k) => /runner/i.test(k))).toEqual([]);
     expect(envNames.filter((n) => /^AGENTDESK_RUNNER_(NAME|ID)$/.test(n))).toEqual([]);
+  });
+});
+
+describe('credential broker in the Job spec', () => {
+  const broker = { placeholderEnv: [{ name: 'GH_TOKEN', value: 'agentdesk-placeholder-gh' }] };
+  const agentOf = (j: V1Job) => j.spec?.template.spec?.containers[0];
+  const proxyRef = { secretKeyRef: { name: `run-${RUN}`, key: BROKER_PROXY_URL_KEY } };
+
+  it('broker: points both proxy variables at the Secret, never a literal', () => {
+    const job = buildRunJob(input({ broker }));
+    const env = agentOf(job)?.env ?? [];
+    expect(env.find((e) => e.name === 'HTTPS_PROXY')?.valueFrom).toEqual(proxyRef);
+    expect(env.find((e) => e.name === 'https_proxy')?.valueFrom).toEqual(proxyRef);
+    expect(env.find((e) => e.name === 'HTTPS_PROXY')?.value).toBeUndefined();
+    expect(env.find((e) => e.name === 'NO_PROXY')?.value).toBe('127.0.0.1,localhost,::1');
+    expect(env.find((e) => e.name === 'no_proxy')?.value).toBe('127.0.0.1,localhost,::1');
+    expect(env.filter((e) => e.value?.includes('://') && /proxy/i.test(e.name))).toEqual([]);
+  });
+
+  it('broker: gives placeholders as literal env values', () => {
+    const env = agentOf(buildRunJob(input({ broker })))?.env ?? [];
+    expect(env).toContainEqual({ name: 'GH_TOKEN', value: 'agentdesk-placeholder-gh' });
+  });
+
+  it('broker: mounts the run CA read-only from the run Secret', () => {
+    const pod = buildRunJob(input({ broker })).spec?.template.spec;
+    const vol = pod?.volumes?.find((v) => v.secret?.items?.some((i) => i.key === BROKER_CA_KEY));
+    expect(vol?.secret).toMatchObject({ secretName: `run-${RUN}`, defaultMode: 0o444 });
+    expect(vol?.secret?.items).toEqual([{ key: BROKER_CA_KEY, path: 'broker-ca.crt' }]);
+    expect(BROKER_CA_PATH).toBe('/run/agentdesk/broker-ca.crt');
+    const mount = agentOf(buildRunJob(input({ broker })))?.volumeMounts?.find((m) => m.name === vol?.name);
+    expect(mount).toEqual({ name: vol?.name, mountPath: BROKER_CA_PATH, subPath: 'broker-ca.crt', readOnly: true });
+  });
+
+  it('broker: applies to a setup-test Job too', () => {
+    const job = buildSetupTestJob(setupInput({ broker }));
+    expect(agentOf(job)?.env?.find((e) => e.name === 'HTTPS_PROXY')?.valueFrom?.secretKeyRef).toEqual({
+      name: `setup-test-${TEST_ID}`,
+      key: BROKER_PROXY_URL_KEY,
+    });
+  });
+
+  it('without broker: the spec is unchanged', () => {
+    const job = buildRunJob(input());
+    expect(JSON.stringify(job)).not.toMatch(/HTTPS_PROXY|broker-ca/i);
+    expect(JSON.stringify(buildRunJob(input({ broker: undefined })))).toBe(JSON.stringify(job));
+  });
+
+  it('rejects a placeholder env name outside the pod env name rule', () => {
+    expect(() => buildRunJob(input({ broker: { placeholderEnv: [{ name: 'bad-name', value: 'x' }] } }))).toThrow();
+  });
+});
+
+describe('setup init container for Setup only secrets', () => {
+  const secrets = [
+    { name: 'NPM_TOKEN', key: 'NPM_TOKEN' },
+    { name: 'REGISTRY_PASS', key: 'registry-pass' },
+  ];
+  const withScript = (over: Partial<RunJobInput> = {}) =>
+    input({ setupScript: 'npm ci', setupOnlySecrets: secrets, ...over });
+  const podOf = (j: V1Job) => j.spec?.template.spec;
+  const size = { cpuMillicores: 1500, memoryMiB: 3000 };
+  const initLimitsTotal = (j: V1Job) => {
+    const pod = podOf(j);
+    const lim = (c: { resources?: { limits?: Record<string, string> } } | undefined) => ({
+      cpuMillicores: cpuQuantityToMillicores(String(c?.resources?.limits?.cpu ?? '0')),
+      memoryMiB: memoryQuantityToMiB(String(c?.resources?.limits?.memory ?? '0')),
+    });
+    const main = lim(pod?.containers[0]);
+    const init = lim(pod?.initContainers?.[0]);
+    return {
+      cpuMillicores: Math.max(main.cpuMillicores, init.cpuMillicores),
+      memoryMiB: Math.max(main.memoryMiB, init.memoryMiB),
+    };
+  };
+
+  it('a fresh start with a setup script has a setup init container before the agent container', () => {
+    const pod = podOf(buildRunJob(withScript()));
+    expect(SETUP_CONTAINER).toBe('setup');
+    expect(pod?.initContainers?.map((c) => c.name)).toEqual(['setup']);
+    expect(pod?.containers.map((c) => c.name)).toEqual(['agent']);
+    expect(pod?.initContainers?.[0]?.image).toBe(pod?.containers[0]?.image);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({ name: 'RUN_PHASE', value: 'prepare' });
+    expect(pod?.containers[0]?.env).toContainEqual({ name: 'RUN_PHASE', value: 'agent' });
+    expect(pod?.initContainers?.[0]?.resources).toEqual(pod?.containers[0]?.resources);
+  });
+
+  it('a resume pod has no setup container, whatever the secrets', () => {
+    const pod = podOf(buildRunJob(withScript({ resume: true })));
+    expect(pod?.initContainers).toBeUndefined();
+    expect(JSON.stringify(pod)).not.toContain('RUN_PHASE');
+    expect(JSON.stringify(pod)).not.toContain('registry-pass');
+  });
+
+  it('a fresh start without a setup script has no setup container', () => {
+    const pod = podOf(buildRunJob(withScript({ setupScript: null })));
+    expect(pod?.initContainers).toBeUndefined();
+    expect(JSON.stringify(pod)).not.toContain('registry-pass');
+  });
+
+  it('Setup only secrets are secretKeyRefs only in the setup container', () => {
+    const pod = podOf(buildRunJob(withScript()));
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({
+      name: 'REGISTRY_PASS',
+      valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'registry-pass' } },
+    });
+    expect(pod?.initContainers?.[0]?.env?.find((e) => e.name === 'NPM_TOKEN')?.value).toBeUndefined();
+    const agent = JSON.stringify(pod?.containers[0]);
+    expect(agent).not.toContain('NPM_TOKEN');
+    expect(agent).not.toContain('registry-pass');
+  });
+
+  it("the init container's limits do not exceed the main container's, so the total stays the reservation", () => {
+    const job = buildRunJob(withScript({ runnerSize: size }));
+    const pod = podOf(job);
+    expect(pod?.initContainers?.[0]?.resources?.limits).toEqual(pod?.containers[0]?.resources?.limits);
+    expect(initLimitsTotal(job)).toEqual(runPodReservation(input({ runnerSize: size })));
+  });
+
+  it('a Setup only name that clashes with another env name throws', () => {
+    expect(() => buildRunJob(withScript({ setupOnlySecrets: [{ name: 'BOT_NAME', key: 'x' }] }))).toThrow(
+      ProjectEnvClashError,
+    );
+    expect(() =>
+      buildRunJob(
+        withScript({
+          projectEnv: { plain: [{ name: 'NPM_TOKEN', value: 'v' }], secretNames: [] },
+        }),
+      ),
+    ).toThrow(ProjectEnvClashError);
+  });
+
+  it('a setup test with a script has the setup container, its limits equal the main and the total the reservation', () => {
+    const job = buildSetupTestJob(setupInput({ setupOnlySecrets: secrets, runnerSize: size }));
+    const pod = podOf(job);
+    expect(pod?.initContainers?.map((c) => c.name)).toEqual(['setup']);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({
+      name: 'REGISTRY_PASS',
+      valueFrom: { secretKeyRef: { name: `setup-test-${TEST_ID}`, key: 'registry-pass' } },
+    });
+    expect(JSON.stringify(pod?.containers[0])).not.toContain('registry-pass');
+    expect(pod?.initContainers?.[0]?.resources).toEqual(pod?.containers[0]?.resources);
+    expect(initLimitsTotal(job)).toEqual(setupTestReservation(input().pod, size));
+  });
+
+  it('a setup test without a script has no setup container', () => {
+    expect(
+      podOf(buildSetupTestJob(setupInput({ script: '', setupOnlySecrets: secrets })))?.initContainers,
+    ).toBeUndefined();
   });
 });

@@ -4,15 +4,24 @@
 // started (marker: the container runs). Protocol, mirroring the real runner:
 //   - log `agentdesk: git identity <RUN_AUTHOR_NAME> <RUN_AUTHOR_EMAIL>` when the Job carries both (the real entrypoint
 //     logs the identity it gives git, on a resume too; the fake pod runs no git, so this line is how a test sees the
-//     trigger person reach the pod), then `agentdesk: checkout <sha>`, `plugins begin`, `plugins end`, the setup markers (`setup skipped (no script)`, or
+//     trigger person reach the pod), then `agentdesk: checkout <sha>`, `plugins begin`, `plugins end` (with RUN_PHASE after the setup markers), the setup markers (`setup skipped (no script)`, or
 //     `setup begin` + `setup passed` | `setup failed exit=1` when SETUP_SCRIPT contains `--fake-setup-fail`; the script is
-//     never executed; with `--fake-setup-hold` in the script the result line waits for a `release-setup` file in the
+//     never executed; each `--fake-plugin-installed=<id>` or `--fake-plugin-failed=<id>` in the script logs
+//     `agentdesk: plugin installed|failed <id>` between `plugins begin` and `plugins end`; with `--fake-setup-hold` in the script the result line waits for a `release-setup` file in the
 //     state dir, so a test can inspect the live setup-test pod before it ends), then `agentdesk: session started`, write a banner and PROMPT to `pane`;
 //   - for every env name starting `E2E_` log `agentdesk: env <NAME> <first 12 hex of sha256(value)>` (an empty value is
 //     allowed), right after the identity line, so a test sees which project env reached the pod without the value ever
 //     being logged; only when PROMPT contains `--fake-echo-env=<NAME>` is that variable's raw value also printed to the
-//     pane and the log stream (a test seam for a value that must reach the agent's shell). The pod never executes env
+//     pane and the log stream (a test seam for a value that must reach the agent's shell). A name listed in
+//     AGENTDESK_CREDENTIAL_ENV is echoed too, but only when its value is a broker placeholder
+//     (`[prefix]agentdesk-placeholder-<32 hex>`); a real value or any other non-E2E_ name is refused. The pod never executes env
 //     or prompt text;
+//   - credential hash lines: for every name in AGENTDESK_CREDENTIAL_ENV (comma list the worker sets) the same `env <NAME> <hash>`
+//     line, and `agentdesk: file workspace-token <12 hex>` for the file AGENTDESK_TOKEN_FILE names; never a value;
+//   - broker calls (test seam): `--fake-broker-calls=<b64 JSON list of { name, method, url, headers?, body? }>` in PROMPT, and
+//     later lists (same encoding) in a `broker-calls` file in the state dir, each make an HTTPS request through HTTPS_PROXY
+//     (an HTTP CONNECT tunnel) always, even for a host in NO_PROXY (the one known difference from a real pod), trusting
+//     BROKER_CA_PATH, and log `agentdesk: broker-call <name> <status|error> <b64 body>`. The prompt is data, never executed;
 //   - a failed setup in a real run exits 78 before `session started`, like the runner;
 //   - RUN_MODE=setup_test: session started after the setup markers (pass or fail), the pane is a shell that echoes typed
 //     lines, and no turn markers are ever logged;
@@ -62,10 +71,28 @@
 // ANTHROPIC_BASE_URL or default>`, built by the same rules as the runner's. The fake pod prints it first (before the
 // resume-failed exit 79 and the setup-failed exit 78, where the real runner prints none) so the e2e can read the first
 // log line; the real runner prints it just before the tmux session starts. setup_test prints none, like the runner.
+//   - RUN_PHASE (a fresh start of a Job with a `setup` init container; the gateway passes the agent container's env, so
+//     `agent`): the prepare lines (git identity, `setup-env <NAME> <12 hex>` for each E2E_ name, checkout and the
+//     setup markers) go to `setup-log` (the init container's log), the `started` marker is created only after the setup result
+//     (a failed setup exits 78 with no `started`), and `log` holds the agent's lines (launch line, env hashes, plugins,
+//     session started, turns). `prepare` alone writes only the prepare lines, no launch line, and exits 0 (no `started`). Unset keeps one
+//     log and `started` at once. A resume ignores it.
 // PROMPT is untrusted text: it is only written to files and searched with `includes`, never executed.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { connect as tlsConnect } from 'node:tls';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { pathToFileURL } from 'node:url';
@@ -89,6 +116,8 @@ const prompt = process.env.PROMPT ?? '';
 const setupScript = process.env.SETUP_SCRIPT ?? '';
 const setupTest = process.env.RUN_MODE === 'setup_test';
 const resume = process.env.RUN_MODE === 'resume';
+const phase = resume ? '' : (process.env.RUN_PHASE ?? '');
+const twoPhase = phase === 'prepare' || phase === 'agent';
 const authorName = process.env.RUN_AUTHOR_NAME ?? '';
 const authorEmail = process.env.RUN_AUTHOR_EMAIL ?? '';
 const volumeDir = process.env.FAKE_VOLUME_DIR ?? '';
@@ -126,6 +155,8 @@ const transcriptOn =
 
 const b64 = (t) => Buffer.from(t, 'utf8').toString('base64');
 const log = (line) => appendFileSync(file('log'), `${line}\n`);
+// The prepare phase's lines: the setup init container's log when the Job has one, else the one log.
+const prepLog = (line) => appendFileSync(file(twoPhase ? 'setup-log' : 'log'), `${line}\n`);
 
 // Run activity (a fresh pod only; a resumed pod reports none of its own). The prompt flag picks the scenario, written as
 // `agentdesk: activity <base64 JSON>` lines (wire shape: contracts ActivityWireLine) with one seq counter:
@@ -247,44 +278,163 @@ const launchLine = () => {
       : raw;
   const model = shown || 'default';
   const effort = (process.env.AGENT_EFFORT ?? '') || 'default';
-  // Like the runner: with the credential proxy the agent's own address is the proxy on loopback, so the line shows
-  // the address the proxy forwards to (AGENTDESK_AGENT_ENDPOINT, set only for a custom one).
-  const address = process.env.AGENTDESK_CREDENTIAL_PROXY_PORT
-    ? (process.env.AGENTDESK_AGENT_ENDPOINT ?? '')
-    : ENDPOINT_OF[agentKind]();
+  const address = ENDPOINT_OF[agentKind]();
   const endpoint = launchEndpoint(address);
   log(
     `agentdesk: agent ${agentKind} model ${model.replace(LAUNCH_SAFE, '?')} effort ${effort.replace(LAUNCH_SAFE, '?')} endpoint ${endpoint.replace(LAUNCH_SAFE, '?')}`,
   );
 };
 const logIdentity = () => {
-  if (authorName !== '' && authorEmail !== '') log(`agentdesk: git identity ${authorName} ${authorEmail}`);
+  if (authorName !== '' && authorEmail !== '') prepLog(`agentdesk: git identity ${authorName} ${authorEmail}`);
 };
 // A test seam for project env: the hash of each E2E_ variable and of FAKE_BOARD_TOKEN (never the value), and the raw value of one variable only
 // when the prompt names it. The value is data: hashed or printed, never executed.
-const logEnv = () => {
+const logSetupEnv = () => {
   for (const [name, value] of Object.entries(process.env)) {
-    // The credential proxy's placeholder in an env var (never a real credential): proof the agent container holds none.
-    if ((value ?? '').endsWith('agentdesk-credential-proxy'))
-      log(`agentdesk: credential ${name} is the proxy placeholder`);
-    // FAKE_BOARD_TOKEN is what the fake board plugin hands the pod (ADR 0107): proof it arrived, never its value.
-    if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN') continue;
-    log(
-      `agentdesk: env ${name} ${createHash('sha256')
+    if (!name.startsWith('E2E_')) continue;
+    prepLog(
+      `agentdesk: setup-env ${name} ${createHash('sha256')
         .update(value ?? '')
         .digest('hex')
         .slice(0, 12)}`,
     );
   }
 };
+// The env and file hash lines of logEnv, kept so the final scrollback shows them too (the only log a person reads).
+const seamLines = [];
+const logEnv = () => {
+  const hash12 = (v) => createHash('sha256').update(v).digest('hex').slice(0, 12);
+  const credentialNames = new Set(
+    (process.env.AGENTDESK_CREDENTIAL_ENV ?? '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter((n) => n !== ''),
+  );
+  const tokenFile = process.env.AGENTDESK_TOKEN_FILE ?? '';
+  if (tokenFile !== '' && existsSync(tokenFile)) {
+    const fileLine = `agentdesk: file workspace-token ${hash12(readFileSync(tokenFile))}`;
+    log(fileLine);
+    seamLines.push(fileLine);
+  }
+  for (const [name, value] of Object.entries(process.env)) {
+    // FAKE_BOARD_TOKEN is what the fake board plugin hands the pod (ADR 0107): proof it arrived, never its value.
+    if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN' && !credentialNames.has(name)) continue;
+    const envLine = `agentdesk: env ${name} ${createHash('sha256')
+      .update(value ?? '')
+      .digest('hex')
+      .slice(0, 12)}`;
+    log(envLine);
+    seamLines.push(envLine);
+  }
+};
 // Logs the raw value now and returns its pane write; a fresh start runs that write only after the volume dir exists
 // (and its pane copy is reset), because pane() mirrors to the volume.
 const echoEnv = () => {
-  const m = /--fake-echo-env=(E2E_[A-Za-z0-9_]*)/.exec(prompt);
-  const value = m ? process.env[m[1]] : undefined;
+  const m = /--fake-echo-env=([A-Za-z0-9_]+)/.exec(prompt);
+  const name = m ? m[1] : '';
+  const listed = (process.env.AGENTDESK_CREDENTIAL_ENV ?? '').split(',').map((n) => n.trim());
+  // E2E_ names echo any value; a listed credential name echoes only a broker placeholder, never a real value.
+  const allowed =
+    name.startsWith('E2E_') ||
+    (listed.includes(name) && /^\S*agentdesk-placeholder-[0-9a-f]{32}$/.test(process.env[name] ?? ''));
+  const value = allowed ? process.env[name] : undefined;
   if (value === undefined) return () => {};
   log(value);
   return () => pane(`${value}\r\n`);
+};
+// Broker calls: each goes through HTTPS_PROXY with an HTTP CONNECT tunnel, even for a NO_PROXY host, trusting BROKER_CA_PATH.
+const callFieldOk = (v) => typeof v === 'string' && v !== '';
+const tunnelTo = (proxyUrl, target) =>
+  new Promise((resolve, reject) => {
+    const proxy = new URL(proxyUrl);
+    // Like a real client, send the credentials of the proxy URL (the grant name and the proxy key) as Basic proxy auth.
+    const proxyAuth =
+      proxy.username === '' && proxy.password === ''
+        ? {}
+        : {
+            'Proxy-Authorization': `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}`,
+          };
+    const req = httpRequest({
+      host: proxy.hostname.replace(/^\[|\]$/g, ''),
+      port: proxy.port,
+      method: 'CONNECT',
+      path: `${target.hostname}:${target.port || '443'}`,
+      headers: proxyAuth,
+    });
+    req.on('connect', (res, socket) => {
+      if (res.statusCode === 200) resolve(socket);
+      else {
+        socket.destroy();
+        reject(new Error(`proxy ${res.statusCode}`));
+      }
+    });
+    req.on('error', reject);
+    req.setTimeout(5000, () => req.destroy(new Error('proxy timeout')));
+    req.end();
+  });
+const brokerCall = async (call) => {
+  const target = new URL(call.url);
+  if (target.protocol !== 'https:') throw new Error('https only');
+  const proxyUrl = process.env.HTTPS_PROXY ?? '';
+  if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
+  const socket = await tunnelTo(proxyUrl, target);
+  const caPath = process.env.BROKER_CA_PATH ?? '';
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(
+      target,
+      {
+        method: call.method,
+        headers: call.headers ?? {},
+        createConnection: () =>
+          tlsConnect({ socket, servername: target.hostname, ...(caPath !== '' ? { ca: readFileSync(caPath) } : {}) }),
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
+        res.on('error', reject);
+      },
+    );
+    req.on('error', reject);
+    req.setTimeout(5000, () => req.destroy(new Error('call timeout')));
+    req.end(typeof call.body === 'string' ? call.body : undefined);
+  });
+};
+const runBrokerCalls = (encoded) => {
+  let calls;
+  try {
+    calls = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+  } catch {
+    log('agentdesk: broker-calls invalid');
+    return;
+  }
+  if (!Array.isArray(calls)) {
+    log('agentdesk: broker-calls invalid');
+    return;
+  }
+  for (const call of calls) {
+    if (!call || !callFieldOk(call.name) || !callFieldOk(call.method) || !callFieldOk(call.url)) {
+      log('agentdesk: broker-calls invalid');
+      continue;
+    }
+    const name = call.name.replace(LAUNCH_SAFE, '?').replace(/\s/g, '?');
+    brokerCall(call).then(
+      (r) => log(`agentdesk: broker-call ${name} ${r.status} ${r.body.toString('base64')}`),
+      (err) => log(`agentdesk: broker-call ${name} error ${b64(String(err?.message ?? err))}`),
+    );
+  }
+};
+const startBrokerCalls = () => {
+  const m = /--fake-broker-calls=([A-Za-z0-9+/=]+)/.exec(prompt);
+  if (m) runBrokerCalls(m[1]);
+  // Calls a test queues later in the run: the file is read once, then removed.
+  setInterval(() => {
+    const f = file('broker-calls');
+    if (!existsSync(f)) return;
+    const encoded = readFileSync(f, 'utf8').trim();
+    unlinkSync(f);
+    runBrokerCalls(encoded);
+  }, TICK_MS);
 };
 const pane = (text) => {
   appendFileSync(file('pane'), text);
@@ -366,6 +516,9 @@ function finish(code, endReason) {
   log('agentdesk: final scrollback begin');
   const screen = existsSync(file('pane')) ? readFileSync(file('pane'), 'utf8') : '';
   for (const line of screen.split(/\r?\n/)) if (line.length > 0) log(line);
+  // The fake pod's seam: it simulates what the pane shows by repeating its hash lines here. The real runner prints no
+  // such lines.
+  for (const line of seamLines) log(line);
   log('agentdesk: final scrollback end');
   if (endReason) log(`agentdesk: session ended reason=${endReason} code=${code}`);
   writeFileSync(file('exit'), String(code));
@@ -387,10 +540,19 @@ if (prompt.includes('--fake-pending')) {
     if (existsSync(file('kill')) || expired()) process.exit(0);
   }, TICK_MS);
 } else {
-  writeFileSync(file('started'), new Date().toISOString());
+  if (!twoPhase) writeFileSync(file('started'), new Date().toISOString());
   let settleSetup = () => {}; // logs the setup result (and ends a failed real run); held by `--fake-setup-hold`
+  // The fake installs nothing: the script names the results a test wants to see.
+  const named = [...setupScript.matchAll(/--fake-plugin-(installed|failed)=([A-Za-z0-9._@-]+)/g)];
+  const logPlugins = (write) => {
+    write('agentdesk: plugins begin');
+    for (const [, state, id] of named) write(`agentdesk: plugin ${state} ${id}`);
+    write('agentdesk: plugins end');
+  };
+  let setupResult = '';
   let startFresh = null; // the fresh start's tail, from the volume marker to the pane banner
-  if (!setupTest) launchLine();
+  if (!setupTest && phase !== 'prepare') launchLine();
+  startBrokerCalls();
   if (resume) {
     if (volumeDir === '' || !existsSync(volumeFile('session-started'))) {
       log('agentdesk: resume failed (no saved session)');
@@ -411,18 +573,20 @@ if (prompt.includes('--fake-pending')) {
     echoEnv()();
   } else {
     logIdentity();
-    logEnv();
+    if (twoPhase) logSetupEnv();
+    if (phase !== 'prepare') logEnv();
     const echoToPane = echoEnv();
-    log(`agentdesk: checkout ${'0'.repeat(40)}`);
-    log('agentdesk: plugins begin');
-    log('agentdesk: plugins end');
+    prepLog(`agentdesk: checkout ${'0'.repeat(40)}`);
+    // With a setup container the plugins step runs in the agent container, after setup (the runner's order).
+    if (!twoPhase) logPlugins(log);
     if (setupScript === '') {
-      log('agentdesk: setup skipped (no script)');
+      prepLog('agentdesk: setup skipped (no script)');
     } else {
-      log('agentdesk: setup begin');
+      prepLog('agentdesk: setup begin');
       settleSetup = () => {
         const setupFailed = setupScript.includes('--fake-setup-fail');
-        log(setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed');
+        setupResult = setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed';
+        prepLog(setupResult);
         if (setupFailed && !setupTest) {
           writeFileSync(file('exit'), '78');
           process.exit(78);
@@ -578,6 +742,16 @@ if (prompt.includes('--fake-pending')) {
 
   const proceed = () => {
     settleSetup();
+    if (phase === 'prepare') {
+      writeFileSync(file('exit'), '0');
+      process.exit(0);
+    }
+    if (twoPhase) {
+      writeFileSync(file('started'), new Date().toISOString());
+      logPlugins(log);
+      // As the runner: a setup test prints its result again after plugin code ran.
+      if (setupTest && named.length > 0 && setupResult !== '') log(setupResult);
+    }
     if (!resume && prompt.includes('--fake-hold-start')) {
       // Held after the setup markers until the test releases it (a pod that is Running but has not started the agent).
       const hold = setInterval(() => {

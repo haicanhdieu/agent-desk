@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { matchRequest, type CompiledRoute, type Grant } from '../../src/broker';
+import { matchRequest, type CompiledRoute, type CompiledSwapRoute, type Grant } from '../../src/broker';
 
-function route(over: Partial<CompiledRoute> & Pick<CompiledRoute, 'index'>): CompiledRoute {
+function route(over: Partial<CompiledSwapRoute> & Pick<CompiledSwapRoute, 'index'>): CompiledRoute {
   return {
     credentialKey: 'code:token',
     hosts: ['code.example.test'],
@@ -47,22 +47,37 @@ describe('matchRequest', () => {
     expect(matchRequest(grant, req('code.example.test:443', 'GET', '/repos/acme/web/info/refs'))).toEqual({
       kind: 'route',
       route: grant.routes[0],
+      routes: [grant.routes[0]],
     });
+  });
+
+  it('returns every route that covers the request, the first one as the route', () => {
+    const two = grantOf([
+      route({ index: 0, credentialKey: 'board:key', paths: ['/1/cards/12'], methods: ['GET'] }),
+      route({ index: 1, credentialKey: 'board:token', paths: ['/1/cards/12'], methods: ['GET'] }),
+      route({ index: 2, credentialKey: 'board:other', paths: ['/1/cards/99'] }),
+      route({ index: 3, credentialKey: 'board:post', paths: ['/1/cards/12'], methods: ['POST'] }),
+      route({ index: 4, credentialKey: 'board:host', hosts: ['else.example.test'], paths: ['/1/cards/12'] }),
+    ]);
+    const got = matchRequest(two, req('code.example.test', 'GET', '/1/cards/12?x=1'));
+    expect(got).toEqual({ kind: 'route', route: two.routes[0], routes: [two.routes[0], two.routes[1]] });
   });
 
   it('matches a query route and a basic route by exact path', () => {
     expect(matchRequest(grant, req('board.example.test', 'DELETE', '/boards/b1'))).toEqual({
       kind: 'route',
       route: grant.routes[1],
+      routes: [grant.routes[1]],
     });
     expect(matchRequest(grant, req('basic.example.test:443', 'PUT', '/x'))).toEqual({
       kind: 'route',
       route: grant.routes[2],
+      routes: [grant.routes[2]],
     });
   });
 
-  it('matches the prefix itself and anything below it', () => {
-    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web')).kind).toBe('route');
+  it('matches anything below the prefix, not the prefix itself', () => {
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web')).kind).toBe('refused');
     expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web/a/b/c')).kind).toBe('route');
   });
 
@@ -111,6 +126,36 @@ describe('matchRequest', () => {
     expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/w%65b/x')).kind).toBe('route');
   });
 
+  describe('an encoded project segment', () => {
+    const encoded = grantOf([
+      route({ index: 0, paths: ['/api/v4/projects/group%2Fproj', '/api/v4/projects/group%2Fproj/merge_requests/**'] }),
+    ]);
+    const m = (path: string) => matchRequest(encoded, req('code.example.test', 'GET', path)).kind;
+
+    it('matches the run project as one %2F segment, in either case of the escape', () => {
+      expect(m('/api/v4/projects/group%2Fproj')).toBe('route');
+      expect(m('/api/v4/projects/group%2fproj/merge_requests/3/notes')).toBe('route');
+    });
+
+    it('refuses another project, a longer or shorter project path and a split project path', () => {
+      expect(m('/api/v4/projects/group%2Fother/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%2Fproj%2Fother/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group/proj/merge_requests')).toBe('refused');
+    });
+
+    it('refuses dot segments, empty parts and a doubly encoded slash inside the project segment', () => {
+      expect(m('/api/v4/projects/group%2F..%2Fother/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%2F%2Fproj/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%252Fproj/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%2Fproj%5Cx/merge_requests')).toBe('refused');
+    });
+
+    it('still refuses an encoded slash where the template has none', () => {
+      expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme%2Fweb/x')).kind).toBe('refused');
+    });
+  });
+
   it('compares hosts lowercased', () => {
     expect(matchRequest(grant, req('Code.Example.TEST:443', 'GET', '/repos/acme/web/x')).kind).toBe('route');
   });
@@ -137,6 +182,7 @@ describe('matchRequest', () => {
     expect(matchRequest(g, req('code.example.test', 'GET', '/repos/acme/web/x'))).toEqual({
       kind: 'route',
       route: g.routes[1],
+      routes: [g.routes[1]],
     });
   });
 
@@ -144,5 +190,51 @@ describe('matchRequest', () => {
     expect(matchRequest(grant, req('code.example.test:abc', 'GET', '/repos/acme/web/x'))).toEqual({
       kind: 'undeclared',
     });
+  });
+
+  it('lets a whole-host route (paths "/" and "/**") cover the root and any path of its host', () => {
+    const whole = grantOf([route({ index: 0, hosts: ['gw.example.test'], paths: ['/', '/**'] })]);
+    for (const path of ['/', '/v1/messages', '/a/b?x=1']) {
+      expect(matchRequest(whole, req('gw.example.test:443', 'GET', path)).kind, path).toBe('route');
+    }
+    expect(matchRequest(whole, req('gw.example.test:443', 'GET', '/a//b')).kind).toBe('refused');
+    expect(matchRequest(whole, req('gw.example.test:443', 'GET', '/a/../b')).kind).toBe('refused');
+  });
+});
+
+describe('a bare /** route', () => {
+  const all = grantOf([route({ index: 0, paths: ['/**'] })]);
+  it.each(['/v1/messages', '/v1/messages?beta=true', '/a'])('matches %s', (path) => {
+    expect(matchRequest(all, req('code.example.test', 'POST', path)).kind).toBe('route');
+  });
+  it.each(['/', '/v1/', '/v1//x', '/v1/../x', '/v1/%zz'])('does not match %s', (path) => {
+    expect(matchRequest(all, req('code.example.test', 'POST', path)).kind).toBe('refused');
+  });
+});
+
+describe('an answer route', () => {
+  const answering = grantOf([
+    {
+      index: 0,
+      hosts: ['auth.example.test'],
+      methods: ['POST'],
+      paths: ['/oauth/token'],
+      answer: { status: 200, contentType: 'application/json', body: '{}' },
+    },
+  ]);
+
+  it('matches its method and exact path only', () => {
+    expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token?x=1')).kind).toBe('answer');
+    expect(matchRequest(answering, req('auth.example.test', 'GET', '/oauth/token')).kind).toBe('refused');
+    expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token/more')).kind).toBe('refused');
+  });
+});
+
+describe('a /** route under a path', () => {
+  const sub = grantOf([route({ index: 0, methods: [], paths: ['/repos/acme/web/**'] })]);
+  it('covers deeper paths and not the path itself', () => {
+    const kind = (path: string) => matchRequest(sub, { host: 'code.example.test', method: 'DELETE', path }).kind;
+    expect(kind('/repos/acme/web/issues')).toBe('route');
+    expect(kind('/repos/acme/web')).toBe('refused');
   });
 });

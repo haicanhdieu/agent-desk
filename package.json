@@ -6,7 +6,7 @@
     "dev": "bash scripts/dev.sh up",
     "build": "turbo run build",
     "test": "turbo run test --concurrency=${CHECK_CONCURRENCY:-2} && pnpm test:scripts",
-    "typecheck": "turbo run typecheck --concurrency=${CHECK_CONCURRENCY:-2} && tsc -p scripts && tsc -p .agent/skills",
+    "typecheck": "turbo run typecheck --concurrency=${CHECK_CONCURRENCY:-2} && node node_modules/typescript7/bin/tsc --checkers 1 -p scripts && node node_modules/typescript7/bin/tsc --checkers 1 -p .agent/skills",
     "lint": "turbo run lint --concurrency=${CHECK_CONCURRENCY:-2} && eslint scripts '.agent/skills/*/scripts/*.ts' eslint.config.mjs && tsx scripts/check-test-split.ts && tsx scripts/check-plugin-boundaries.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -39,6 +39,7 @@
     "turbo": "^2.5.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.2",
+    "typescript7": "npm:typescript@7.1.2",
     "vitest": "^5.1.0",
     "ws": "^8.23.0",
     "zod": "^4.6.7"

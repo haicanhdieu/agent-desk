@@ -308,33 +308,29 @@ test.describe('Desk Rules', () => {
     await expect(rangeOf(page)).toHaveText('Showing 21–24 of 24');
   });
 
-  test('TC-29.2: the control sits between the rule list and "Guards on every rule"', async ({ page }) => {
+  test('TC-29.2: the control sits below the rule list and there is no "Guards on every rule"', async ({ page }) => {
     await seedLists(page, { rules: 24 });
     await page.goto(RULES);
     await expect(ruleRows(page)).toHaveCount(20);
-    const guards = page.getByText('Guards on every rule');
     await expect(nav(page)).toBeVisible();
-    await expect(guards).toBeVisible();
     const lastRule = await ruleRows(page).last().elementHandle();
     const control = await nav(page).elementHandle();
-    const heading = await guards.elementHandle();
-    const follows = (a: typeof lastRule, b: typeof lastRule) =>
-      page.evaluate(([x, y]) => (x!.compareDocumentPosition(y!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, [a, b]);
-    const order = { before: await follows(lastRule, control), after: await follows(control, heading) };
-    expect(order).toEqual({ before: true, after: true });
-    const controlBox = await nav(page).boundingBox();
-    const guardsBox = await guards.boundingBox();
-    expect(controlBox!.y).toBeLessThan(guardsBox!.y);
+    const follows = await page.evaluate(
+      ([x, y]) => (x!.compareDocumentPosition(y!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      [lastRule, control],
+    );
+    expect(follows).toBe(true);
+    await expect(page.getByText('Guards on every rule')).toHaveCount(0);
   });
 
-  test('TC-29.3: 20 rules show 20 rules, no control and "Guards on every rule" below the list', async ({ page }) => {
+  test('TC-29.3: 20 rules show 20 rules, no control and no "Guards on every rule"', async ({ page }) => {
     await seedLists(page, { rules: 20 });
     await page.goto(RULES);
     await expect(ruleRows(page)).toHaveCount(20);
     await expect(nav(page)).toHaveCount(0);
-    const guards = await page.getByText('Guards on every rule').boundingBox();
-    const last = await ruleRows(page).last().boundingBox();
-    expect(guards!.y).toBeGreaterThan(last!.y);
+    for (const text of ['Guards on every rule', 'Who can trigger', 'Ignored commands are listed']) {
+      await expect(page.getByText(text)).toHaveCount(0);
+    }
   });
 
   test('TC-29.4: a link to rule 22 (on page 2) opens its editor, and the list has a working control', async ({
@@ -455,7 +451,7 @@ test.describe('Setup history', () => {
   test('TC-31.3: while the history response is held back it shows "Loading versions" with a busy mark and no control', async ({
     page,
   }) => {
-    await seedLists(page, { versions: 23, hold: [{ route: 'setupScript.versions', ms: 4000 }] });
+    await seedLists(page, { versions: 23, hold: [{ route: 'runnerSetupScript.versions', ms: 4000 }] });
     await page.goto(SETUP);
     const loading = page.getByRole('status').filter({ hasText: 'Loading versions' });
     await expect(loading).toBeVisible();
@@ -464,7 +460,7 @@ test.describe('Setup history', () => {
   });
 
   test('TC-31.4: a failing history request shows the reload message and no control', async ({ page }) => {
-    await seedLists(page, { versions: 23, fail: [{ route: 'setupScript.versions' }] });
+    await seedLists(page, { versions: 23, fail: [{ route: 'runnerSetupScript.versions' }] });
     await page.goto(SETUP);
     await expect(page.getByText('Could not load the version history. Reload to try again.')).toBeVisible({
       timeout: 15_000,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -447,6 +448,8 @@ describe('opencode status plugin pushed branches (ADR-0108)', () => {
   });
 });
 
+const DEV_REVIEW_DIGEST = createHash('sha256').update('dev-review', 'utf8').digest('hex');
+
 describe('opencode status plugin posted comment claims', () => {
   const claimFile = join(import.meta.dirname, 'fixtures', 'opencode-hooks', 'comment-claims.jsonl');
   const agentsDir = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner', 'agents');
@@ -475,6 +478,16 @@ describe('opencode status plugin posted comment claims', () => {
   it('an id in the remembered input prints no posted line', async () => {
     await run([called({ command: 'echo #issuecomment-5' }), success('see #issuecomment-5')]);
     expect(await posted()).toEqual([]);
+  });
+
+  it('a two-comment call with a command word prints one posted object line', async () => {
+    await run([
+      called({ command: 'gh issue comment 641 -F n.md && gh pr comment 644 --body "/dev-review"' }),
+      success('#issuecomment-501 and #issuecomment-502'),
+    ]);
+    expect(await lines()).toEqual([
+      `agentdesk: posted ${b64(JSON.stringify({ ids: ['501', '502'], commands: [DEV_REVIEW_DIGEST] }))}`,
+    ]);
   });
 
   it('two ids print no posted line', async () => {

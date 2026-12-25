@@ -56,7 +56,12 @@ describe('Desk configuration access by role', () => {
     ['projectEnv.createVar', 'POST', `/api/projects/${p1}/env-vars`, { name: 'DESK_VAR', value: 'x' }],
     ['projectEnv.updateVar', 'PUT', `/api/projects/${p1}/env-vars/DESK_VAR`, { value: 'y' }],
     ['projectEnv.removeVar', 'DELETE', `/api/projects/${p1}/env-vars/DESK_VAR`],
-    ['projectEnv.createSecret', 'POST', `/api/projects/${p1}/env-secrets`, { name: 'DESK_SEC', value: 'desk-secret' }],
+    [
+      'projectEnv.createSecret',
+      'POST',
+      `/api/projects/${p1}/env-secrets`,
+      { name: 'DESK_SEC', value: 'desk-secret', mode: 'exposed' },
+    ],
     ['projectEnv.updateSecret', 'PUT', `/api/projects/${p1}/env-secrets/DESK_SEC`, { value: 'desk-secret-2' }],
     ['projectEnv.removeSecret', 'DELETE', `/api/projects/${p1}/env-secrets/DESK_SEC`],
     ['setupTests.create', 'POST', `/api/projects/${p1}/setup-tests`, { script: 'echo x' }],
