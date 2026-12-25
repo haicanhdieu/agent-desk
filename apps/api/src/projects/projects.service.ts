@@ -1321,10 +1321,13 @@ export class ProjectsService {
     const shared = row.codeConnectionId !== null && row.codeConnectionId === row.boardConnectionId;
     if (setting.mode === 'webhook') {
       const last = await this.lastDelivery(tx, row, side);
-      // One hook serves both sides of a shared connection, unless the provider keeps one per repository and they name
-      // different ones: a delivery on either side then shows that it works.
+      // One hook serves both sides of a shared connection, unless there is one per repository (the provider makes it or
+      // issues its secret, or a person's own credential has it added by hand) and they name different ones: a delivery
+      // on either side then shows that it works.
       const setup = provider?.manifest.webhookSetup;
-      const perRepository = setup?.issuedSecret !== undefined || setup?.managed !== undefined;
+      const method = provider?.manifest.connect.find((m) => m.id === conn?.config['method']);
+      const perRepository =
+        setup?.issuedSecret !== undefined || setup?.managed !== undefined || method?.personCredential === true;
       let sharedLast: Date | undefined;
       if (shared && (!perRepository || row.repoPath === row.boardPath)) {
         const other = await this.lastDelivery(tx, row, side === 'code' ? 'board' : 'code');
@@ -1359,10 +1362,9 @@ export class ProjectsService {
     }
     const window = held ?? cur?.nextPollAt ?? null;
     const nextPollAt = window && (!scheduled || window > scheduled) ? window : scheduled;
-    // A switch stamps `since` and `lastPolledAt` with the same instant: nothing was checked until a poll moves the last
-    // poll past `since` (the worker's own due rule).
-    const checked =
-      cur?.lastPolledAt && !(cur.since && cur.lastPolledAt.getTime() <= cur.since.getTime()) ? cur.lastPolledAt : null;
+    // A switch stamps `since` and `lastPolledAt` with the same instant: nothing was checked until a poll moves one of
+    // them. A real check can leave `since` the later one (a comment arriving mid-poll, a provider clock ahead).
+    const checked = cur?.lastPolledAt && cur.lastPolledAt.getTime() !== cur.since?.getTime() ? cur.lastPolledAt : null;
     return {
       mode: setting.mode,
       modes,

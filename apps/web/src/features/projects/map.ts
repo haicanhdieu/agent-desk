@@ -587,8 +587,11 @@ export function webhookLeftBy(facts: BoardFacts, side: TriggerSide): 'managed' |
   const state = sideStateOf(facts.connection, side);
   const setup = facts.providers.find((p) => p.id === own.provider)?.webhookSetup;
   const managed = setup?.managed !== undefined;
-  // One hook per repository (the provider makes it, or issues its secret): another repository's is another hook.
-  const perRepository = managed || setup?.issuedSecret !== undefined;
+  // One hook per repository (the provider makes it or issues its secret, or a person's own credential has it added by
+  // hand): another repository's is another hook.
+  const methodId = facts.connections?.find((c) => c.id === own.connectionId)?.method?.id;
+  const method = facts.providers.find((p) => p.id === own.provider)?.connect.find((m) => m.id === methodId);
+  const perRepository = managed || setup?.issuedSecret !== undefined || method?.personCredential === true;
   if (!state.webhookReady.ready || (!managed && state.mode !== 'webhook')) return undefined;
   const other = sideOf(facts.project, OTHER[side]);
   if (

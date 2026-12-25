@@ -3206,6 +3206,17 @@ describe('connection health and Check now per side', () => {
     expect((await readDto(id)).polling?.lastCheckedAt).not.toBeNull();
   });
 
+  // A comment that arrives while the poll runs, or a provider clock ahead of ours, saves a position after the check.
+  it('a check whose saved position is later than the check itself still counts as checked', async () => {
+    const { id } = await single('polling');
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set since = now() + interval '1 minute', last_polled_at = now() where project_id = $1",
+      [id],
+    );
+    expect((await readDto(id)).polling?.lastCheckedAt).not.toBeNull();
+  });
+
   it('BR-9: one shared connection: a delivery on either side is reported as heard by both', async () => {
     const { id } = await single('webhook');
     expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(200);
@@ -3223,6 +3234,27 @@ describe('connection health and Check now per side', () => {
       lastEventAction: null,
       sharedLastEventAt: '2026-01-02T00:00:00.000Z',
     });
+  });
+
+  // A personal token's webhooks are added by hand, one per repository: another repository's hook is not this one's.
+  it('BR-9: one personal token, two repositories: no shared delivery; an app has one hook for both', async () => {
+    const conn = await fresh();
+    const res = await projectWithSides({
+      codeConnectionId: conn.id,
+      boardConnectionId: conn.id,
+      boardPath: 'dev/demo',
+      repoPath: `dev/demo-${(repoSeq += 1)}`,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const id = (res.json() as ProjectDto).id;
+    await noChoiceTime(id);
+    await event(id, `code-${id}`, 'code', '2026-01-02T00:00:00Z', 'created');
+    expect((await readDto(id)).webhook).toEqual({ lastEventAt: null, lastEventAction: null });
+
+    await asOrg(aliceOrg, `update connections set config = config || '{"method":"app"}' where id = $1`, [conn.id]);
+    expect((await readDto(id)).webhook?.sharedLastEventAt).toBe('2026-01-02T00:00:00.000Z');
   });
 
   it('two connections report no shared delivery', async () => {

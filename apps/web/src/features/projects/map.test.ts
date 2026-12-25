@@ -841,6 +841,21 @@ describe('one webhook for both sides of a shared connection', () => {
   });
 });
 
+describe('one personal token, two repositories: a webhook each', () => {
+  const two = (method: string, boardPath: string) =>
+    facts({
+      project: sidesProject({ boardConnectionId: gh.id, boardProvider: 'github', boardPath, triggerMode: 'webhook' }),
+      connection: { ...webhook(null), code: sidesConnection().code },
+      connections: [{ ...gh, method: { id: method, label: method } }],
+    });
+
+  it('BR-17: the other side does not keep the webhook of another repository', () => {
+    expect(webhookLeftBy(two('pat', 'acme/other'), 'code')).toBe('manual');
+    expect(webhookLeftBy(two('pat', 'harbor-labs/invoicer-api'), 'code')).toBe('shared');
+    expect(webhookLeftBy(two('app', 'acme/other'), 'code')).toBe('shared');
+  });
+});
+
 describe('webhookNoteOf (open point 2)', () => {
   const issued = providerFixtures.find((p) => p.webhookSetup?.issuedSecret !== undefined);
 

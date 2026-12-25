@@ -785,6 +785,60 @@ test.describe('BR-6, BR-14: one connection for both sides', () => {
       await expect(sideBlock(world.owner.page, side)).toContainText(/is limiting requests/);
     }
   });
+
+  test('BR-6, BR-17: a personal token has a webhook per repository, so one repository does not vouch for another', async () => {
+    const page = world.owner.page;
+    const { projectId, code } = await createProjectWith(page, {
+      connect: { method: 'token' },
+      repo: REPO_P1,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
+    });
+    const boardRepo = 'dev/demo-3';
+    for (const data of [{ board: { connectionId: code.id, path: boardRepo } }, { triggerMode: 'webhook' }]) {
+      await ok(await page.request.patch(`/api/projects/${projectId}`, { data }), 200, 'board on another repository');
+    }
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx token delivery ${TAG}`);
+    await postFakeComment(page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: 'just a comment',
+      authorHandle: 'someone',
+      projectId,
+    });
+    await openAgent(page, world.slug, projectId, 'github');
+
+    const noComment = 'No comment yet. Write one to test it.';
+    await expect(sideBlock(page, 'Board')).toContainText(noComment);
+    await expect(sideBlock(page, 'Repository')).not.toContainText(noComment);
+
+    const pane = await openSidePane(page, 'Board');
+    await paneMode(page, 'Board', 'Polling').check();
+    await expect(pane).toContainText("Delete the old webhook in Fake's settings.");
+    await expect(pane).not.toContainText('Keep the webhook');
+  });
+
+  test('BR-14: a check whose saved position is later than the check still shows as Last checked', async () => {
+    const p = await sharedProject('polling');
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      // What a poll leaves when a comment arrives while it runs, or the provider's clock is ahead.
+      await client.query(
+        `INSERT INTO poll_cursors (project_id, side, org_id, since, last_polled_at)
+         VALUES ($1, 'board', $2, now() + interval '1 hour', now())
+         ON CONFLICT (project_id, side) DO UPDATE SET since = excluded.since, last_polled_at = excluded.last_polled_at`,
+        [p.id, world.orgId],
+      );
+    } finally {
+      await client.end();
+    }
+    await openAgent(world.owner.page, world.slug, p.id, 'github');
+
+    await expect(sideBlock(world.owner.page, 'Board').getByText(/Last checked /)).toBeVisible();
+  });
 });
 
 test.describe('BR-3: the side rule when the board moves or two projects share a repository', () => {
