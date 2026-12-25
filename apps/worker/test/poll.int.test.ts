@@ -308,13 +308,14 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
     expect(rs.map((r) => [r.ticketSide, r.ticketRef, r.ticketKind])).toEqual([['code', '9', 'issue']]);
   });
 
-  it('a project with one connection polls once and keeps a single cursor', async () => {
+  it('BR-9: a project with one connection polls each side on its own cursor', async () => {
     reset();
     const s = await seed();
     await comment(s);
     expect(await pollOnce(deps(), s)).toBe('ok');
-    expect(codePollInputs).toHaveLength(0);
-    expect(await cursorsOf(s, 'code')).toHaveLength(0);
+    expect([pollInputs.length, codePollInputs.length]).toEqual([1, 1]);
+    expect(await cursorsOf(s, 'board')).toHaveLength(1);
+    expect(await cursorsOf(s, 'code')).toHaveLength(1);
   });
 
   it('code-side rate limiting backs off without stopping board polling', async () => {
@@ -484,7 +485,7 @@ async function seed(
       labelFilter: [],
     });
     await tx.insert(pollCursors).values({ projectId: p!.id, orgId, since: new Date(nowMs - 1000) });
-    if (over.mixed) {
+    if (over.only === undefined) {
       await tx.insert(pollCursors).values({ projectId: p!.id, orgId, side: 'code', since: new Date(nowMs - 1000) });
     }
     await copyRoleTemplates(tx, orgId);
@@ -650,7 +651,7 @@ describe('pollOnce', () => {
     expect(c.id).toBeDefined();
   });
 
-  it('a /reply on a pull request that the board poll reads reaches the run the webhook put on the code side', async () => {
+  it('a /reply on a pull request that the repository poll reads reaches the run the webhook put on the code side', async () => {
     reset();
     const s = await seed();
     const [waiting] = await withOrg(db, s.orgId, (tx) =>
@@ -671,8 +672,8 @@ describe('pollOnce', () => {
         })
         .returning({ id: runs.id }),
     );
-    const c = await comment(s, '/reply Use Postgres');
-    c.ticketKind = 'pr';
+    const reply = { ...codeComment(s, nowMs + 5000, '7'), externalId: `fake-${s.orgId}`, body: '/reply Use Postgres' };
+    codePollImpl = codeFeed([{ ...reply, ticketKind: 'pr' }]);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(updates).toEqual([
       { workflowId: `run-${waiting!.id}`, name: 'replyRun', updateId: expect.stringMatching(/^reply-/) },
@@ -1348,6 +1349,124 @@ describe('pollOnce: a side that needs reconnect and projects with a side not set
     advance(300);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(codePollInputs).toHaveLength(1);
+  });
+});
+
+describe('pollOnce: one connection, a trigger mode per side', () => {
+  /** A comment on a pull request of the repository, as the one connection reports it to either poll. */
+  const prComment = (s: Seed, createdAtMs = nowMs + 5000): BoardEvent => ({
+    ...codeComment(s, createdAtMs),
+    externalId: `fake-${s.orgId}`,
+    ticketKind: 'pr',
+  });
+  const moveBoard = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ boardPath: `acme/board-${s.projectId}` })
+        .where(eq(projects.id, s.projectId)),
+    );
+  const inboundOf = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents).where(eq(inboundEvents.projectId, s.projectId)));
+  const sidesOfRuns = async (s: Seed) => (await runsOf(s)).map((r) => [r.ticketSide, r.ticketKind]).sort();
+
+  it('BR-2: with the board in another repository, a pull request comment of the repository is read', async () => {
+    reset();
+    const s = await seed();
+    await moveBoard(s);
+    codePollImpl = codeFeed([prComment(s)]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await sidesOfRuns(s)).toEqual([['code', 'pr']]);
+  });
+
+  it('BR-5, BR-10: both sides polling one repository start one run per comment', async () => {
+    reset();
+    const s = await seed();
+    const pr = prComment(s);
+    boardComments.push(pr);
+    codePollImpl = codeFeed([pr]);
+    await comment(s);
+    boardComments.at(-1)!.ticketKind = 'issue';
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await sidesOfRuns(s)).toEqual([
+      ['board', 'issue'],
+      ['code', 'pr'],
+    ]);
+    expect(await inboundOf(s)).toHaveLength(2);
+  });
+
+  it('BR-9: the board poll leaves a pull request comment to a Webhook repository side', async () => {
+    reset();
+    const s = await seed({ mode: 'polling', codeMode: 'webhook' });
+    boardComments.push(prComment(s));
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs).toHaveLength(0);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(await inboundOf(s)).toHaveLength(0);
+  });
+
+  it('BR-9: with the board on Webhook only the repository side is polled', async () => {
+    reset();
+    const s = await seed({ mode: 'webhook', codeMode: 'polling' });
+    codePollImpl = codeFeed([prComment(s)]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollInputs).toHaveLength(0);
+    expect(await sidesOfRuns(s)).toEqual([['code', 'pr']]);
+  });
+
+  it('BR-9: each side has its own interval and back-off', async () => {
+    reset();
+    const s = await seed({ interval: 300, codeInterval: 900 });
+    pollImpl = async () => {
+      throw new Error('network');
+    };
+    expect(await pollOnce(deps(), s)).toEqual({ backoffSeconds: 600 });
+    expect([(await cursorOf(s)).failures, (await cursorsOf(s, 'code'))[0]!.failures]).toEqual([1, 0]);
+    pollImpl = undefined;
+    advance(600);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect([pollInputs.length, codePollInputs.length]).toEqual([2, 1]);
+  });
+
+  it('BR-9: the final poll is only for the side that left Polling', async () => {
+    reset();
+    const s = await seed({ mode: 'polling', codeMode: 'webhook' });
+    expect(await pollOnce(deps(), { ...s, finalSides: ['code'] })).toBe('ok');
+    expect([pollInputs.length, codePollInputs.length]).toEqual([0, 1]);
+  });
+
+  it('BR-9: a Check now of one side polls only that side and never pauses the board schedule for the repository', async () => {
+    reset();
+    const s = await seed();
+    codePollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    expect(await pollOnce(deps(), { ...s, manual: true, side: 'code' })).toBe('skipped');
+    expect([pollInputs.length, codePollInputs.length]).toEqual([0, 1]);
+    expect(await pollOnce(deps(), { ...s, manual: true, side: 'board' })).toBe('ok');
+    expect([pollInputs.length, codePollInputs.length]).toEqual([1, 1]);
+  });
+
+  it('BR-9: a Check now of a side that is not polled keeps the schedule of the other', async () => {
+    reset();
+    const s = await seed({ mode: 'polling', codeMode: 'webhook' });
+    expect(await pollOnce(deps(), { ...s, manual: true, side: 'code' })).toBe('skipped');
+    expect([pollInputs.length, codePollInputs.length]).toEqual([0, 0]);
+    expect(scheduleCalls).toEqual([]);
+  });
+
+  it('a repository-only project resumes after a rate limit', async () => {
+    reset();
+    const s = await seed({ only: 'code' });
+    await withOrg(db, s.orgId, (tx) => tx.delete(pollCursors).where(eq(pollCursors.projectId, s.projectId)));
+    const resetAt = new Date(nowMs + 120_000);
+    codePollImpl = rateLimited(resetAt.toISOString());
+    expect(await pollOnce(deps(), s)).toEqual({ pause: 'rate_limited', until: resetAt.toISOString() });
+    expect(await resumePollSchedule(deps(), s)).toEqual({ waitUntil: resetAt.toISOString() });
+    advance(121);
+    expect(await resumePollSchedule(deps(), s)).toEqual({ resumed: true });
+    expect((await cursorsOf(s, 'code'))[0]).toMatchObject({ pausedReason: null, nextPollAt: null });
+    expect(scheduleCalls).toEqual([`unpause:${s.projectId}`]);
   });
 });
 

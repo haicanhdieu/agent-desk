@@ -46,7 +46,8 @@ import {
 
 /*
  * Local end-to-end for the trigger mode of each side (ADR-0106: BR-7, BR-15 to BR-18, BR-20, BR-21,
- * BR-25 to BR-28, BR-30, BR-31). Every case builds its own project, which connects its own fake connection (a random
+ * BR-25 to BR-28, BR-30, BR-31; and BR-5 and BR-9 of the repository and board redesign design: one comment on one
+ * connection starts one run, and each side has its own mode). Every case builds its own project, which connects its own fake connection (a random
  * fake account, so its hooks are counted on their own), and talks to the fake provider through the dev routes: a
  * scripted webhook outcome (`POST /dev/fake/connections/:externalId/webhook-outcome`) and the hooks it recorded
  * (`GET /dev/fake/hooks`). A webhook delivery is a signed POST to `/webhooks/fake`, as a provider sends it.
@@ -232,7 +233,7 @@ async function deleteProject(projectId: string): Promise<APIResponse> {
   return res;
 }
 
-/** Saves `mode` on both sides of a same-connection project (the API wants the two sides equal). */
+/** Saves `mode` on both sides of a same-connection project (each side has its own mode). */
 async function saveMode(projectId: string, mode: 'polling' | 'webhook'): Promise<APIResponse> {
   return w().page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: mode, codeTriggerMode: mode } });
 }
@@ -351,7 +352,7 @@ const Reason = z
 
 // ---- UI locators ----
 
-/** A side's trigger mode control; a same-connection project repeats the Board one under Repository. */
+/** A side's trigger mode control. */
 const modeControl = (page: Page, name = 'Board trigger mode'): Locator =>
   page.getByRole('radiogroup', { name, exact: true });
 const modeRadio = (page: Page, mode: 'Webhook' | 'Polling', name?: string): Locator =>
@@ -560,8 +561,8 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
     );
     const answered = page.waitForResponse(isProjectPatch);
     await modeRadio(page, 'Webhook').click();
-    // Repository and Board share the one connection, so the save shows the pending text on both rows.
-    await expect(page.getByText('Setting up the webhook…')).toHaveCount(2);
+    // Only the picked side is saved, also on one shared connection, so only its row shows the pending text.
+    await expect(page.getByText('Setting up the webhook…')).toHaveCount(1);
     // (ADR-0106: no hook is added at the provider, so "one hook" below is none and the app delivers.)
     await expect(modeRadio(page, 'Polling')).toBeDisabled();
     expect((await answered).status()).toBe(200);
@@ -596,6 +597,35 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
     const sent = await webhookComment(conn);
     expect(sent.res.status(), await sent.res.text()).toBeLessThan(300);
     await expectOneRun(p.id, sent.ticketNumber);
+  });
+});
+
+// ---- Redesign BR-5 and BR-9: one connection, a mode per side ----
+
+test.describe('Redesign BR-9: each side of one connection has its own trigger mode', () => {
+  test('BR-9: picking Webhook on the Board leaves the Repository on Polling, also after a reload', async () => {
+    const p = await projectOn({ configured: true });
+    const page = await openDesk(p.id);
+
+    expect((await pickMode(page, 'Webhook')).status()).toBe(200);
+    await page.reload();
+
+    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    await expect(modeRadio(page, 'Polling', 'Repository trigger mode')).toHaveAttribute('aria-checked', 'true');
+    const saved = await readProject(p.id);
+    expect(saved.triggerMode, 'the board side').toBe('webhook');
+    expect(saved.codeTriggerMode, 'the repository side').toBe('polling');
+  });
+
+  test('BR-5: with both sides polling one repository, one issue comment starts one run', async () => {
+    const p = await projectOn({ runnable: true });
+    const ticket = await newIssue();
+    await storeComment(p.conn, ticket);
+
+    const res = await w().page.request.post(`/api/projects/${p.id}/connection/poll`);
+    expect(res.status(), 'Check now is accepted').toBe(202);
+
+    await expectOneRun(p.id, ticket);
   });
 });
 

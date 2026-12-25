@@ -213,16 +213,14 @@ export interface SaveTriggerInput {
   side: 'board' | 'code';
   mode: TriggerMode;
   interval: PollInterval;
-  /** One connection covers both sides: the board's fields are the whole project's. */
-  sameConnection: boolean;
 }
 
-/** The PATCH body for one side: the board's fields, or the code side's own (only when the sides differ). */
+/** The PATCH body for one side: its own fields only, so the other side keeps its mode. */
 export function triggerBodyOf(
   input: SaveTriggerInput,
 ): Pick<UpdateProjectRequest, 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'> {
   const seconds = input.mode === 'polling' ? pollSeconds(input.interval) : undefined;
-  if (input.side === 'code' && !input.sameConnection) {
+  if (input.side === 'code') {
     return { codeTriggerMode: input.mode, ...(seconds !== undefined && { codePollIntervalSeconds: seconds }) };
   }
   return { triggerMode: input.mode, ...(seconds !== undefined && { pollIntervalSeconds: seconds }) };
@@ -302,7 +300,7 @@ export function useCheckNow(org: string, projectId: string) {
       const current = await qc.fetchQuery({ ...connection, staleTime: 0 });
       const before = current.polling?.lastCheckedAt ?? null;
       await api.projects.pollNow({ params: { projectId } });
-      // The board side on Webhook (the repository side is the one polling, in a mixed project) shows no poll result
+      // The board side on Webhook (the repository side is the one polling) shows no poll result
       // on the board's own state: answer with the connection as it reads now instead of waiting for it.
       if (current.mode === 'webhook') return qc.fetchQuery({ ...connection, staleTime: 0 });
       return waitForPoll(() => qc.fetchQuery({ ...connection, staleTime: 0 }), before);

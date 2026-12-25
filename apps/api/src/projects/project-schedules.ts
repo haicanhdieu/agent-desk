@@ -40,14 +40,13 @@ export class ProjectSchedules {
    */
   async sync(orgId: string, project: ScheduledProject, opts: { exists?: boolean } = {}): Promise<void> {
     const scheduleId = pollScheduleId(project.id);
-    // Only a side that is set and on Polling counts. The board is polled only while a repository is set (without one no
-    // run can start); one connection serving both sides is polled once, as the board.
-    const shared = project.codeConnectionId !== null && project.codeConnectionId === project.boardConnectionId;
+    // Only a side that is set and on Polling counts, also on one shared connection. The board is polled only while a
+    // repository is set (without one no run can start).
     const intervals = [
       ...(project.boardConnectionId !== null && project.codeConnectionId !== null && project.triggerMode === 'polling'
         ? [project.pollIntervalSeconds]
         : []),
-      ...(project.codeConnectionId !== null && !shared && project.codeTriggerMode === 'polling'
+      ...(project.codeConnectionId !== null && project.codeTriggerMode === 'polling'
         ? [project.codePollIntervalSeconds]
         : []),
     ];
@@ -130,16 +129,16 @@ export class ProjectSchedules {
   /**
    * Check now: runs one poll right away, skipping the interval gate (a side just switched to Polling has a fresh
    * last-polled time that a scheduled tick would honour). A schedule trigger cannot carry that flag, so this starts the
-   * poll workflow itself; one already running for the project is not started twice. Throws ScheduleNotFoundError when
-   * the project has no poll schedule.
+   * poll workflow itself; one already running for the project (and side) is not started twice, and checks of both sides
+   * can run at once. Throws ScheduleNotFoundError when the project has no poll schedule.
    */
-  async startManualPoll(orgId: string, projectId: string): Promise<void> {
+  async startManualPoll(orgId: string, projectId: string, side?: TicketSide): Promise<void> {
     await this.client.schedule.getHandle(pollScheduleId(projectId)).describe();
     try {
       await this.client.workflow.start(WORKFLOW.pollOnce, {
-        workflowId: pollNowWorkflowId(projectId),
+        workflowId: side === undefined ? pollNowWorkflowId(projectId) : `${pollNowWorkflowId(projectId)}-${side}`,
         taskQueue: TASK_QUEUE,
-        args: [{ orgId, projectId, manual: true }],
+        args: [{ orgId, projectId, manual: true, ...(side !== undefined && { side }) }],
       });
     } catch (err) {
       if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;

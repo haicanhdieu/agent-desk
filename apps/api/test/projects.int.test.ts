@@ -480,7 +480,11 @@ let seq = 0;
 async function createProject(body: Record<string, unknown>, cookie = alice) {
   // unique (connection, repo): vary the repo path per project.
   seq += 1;
-  return projectWithSides({ connectionId, repoPath: `dev/demo-${seq}`, triggerMode: 'webhook', ...body }, cookie);
+  // The repository side is on Webhook too unless the body says otherwise (each side has its own mode).
+  return projectWithSides(
+    { connectionId, repoPath: `dev/demo-${seq}`, triggerMode: 'webhook', codeTriggerMode: 'webhook', ...body },
+    cookie,
+  );
 }
 
 /**
@@ -1211,9 +1215,17 @@ describe('projects', () => {
       webhookReady: { ready: true, reason: null },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
-      code: null,
+      code: {
+        mode: 'webhook',
+        modes: ['webhook', 'polling'],
+        webhookReady: { ready: true, reason: null },
+        webhook: { lastEventAt: null, lastEventAction: null },
+        polling: null,
+      },
     });
     const orgId = await aliceOrgId();
+    // A project saved before the choice time was recorded counts every delivery.
+    await asOrg(orgId, 'update projects set board_chosen_at = null where id = $1', [p.id]);
     const ins = (id: string, channel: string, action: string, at: string) =>
       asOrg(
         orgId,
@@ -2069,7 +2081,6 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
 });
 
 describe('trigger mode per side on save', () => {
-  type Problems = { errors?: { pointer: string; reason?: string }[] };
   let host: PluginHost;
   let registrations: ReturnType<typeof registrationSpy>;
   let repoSeq = 260;
@@ -2088,7 +2099,6 @@ describe('trigger mode per side on save', () => {
   /** A fake connection made with a pasted token: per-target delivery, its own scripted outcomes. */
   const freshToken = () => installFakeToken(t, alice, `p9tok${(tokenSeq += 1)}`);
   const create = (payload: Record<string, unknown>, cookie = alice) => projectWithSides(payload, cookie);
-  const problems = (res: { json: () => unknown }) => (res.json() as Problems).errors ?? [];
   const projectRow = async (id: string) =>
     (
       await asOrg(
@@ -2120,35 +2130,40 @@ describe('trigger mode per side on save', () => {
     expect(await fakeHooks(t, conn.externalId)).toEqual([]);
   });
 
-  it('same connection: different code mode or interval is 400; an equal code value is accepted', async () => {
-    // Each save is on its own project, which owns its own connection.
-    const base = async () => ({
-      connectionId: (await freshToken()).id,
+  it('BR-9: same connection: each side takes its own mode and interval, and changing one leaves the other', async () => {
+    const conn = await freshToken();
+    const res = await create({
+      connectionId: conn.id,
+      repoPath: repo(),
       triggerMode: 'polling',
       pollIntervalSeconds: 600,
+      codePollIntervalSeconds: 1800,
     });
-    const mode = await create({ ...(await base()), repoPath: repo(), codeTriggerMode: 'webhook' });
-    expect(mode.statusCode, mode.body).toBe(400);
-    expect(problems(mode)).toEqual([expect.objectContaining({ pointer: '/codeTriggerMode' })]);
-    const interval = await create({ ...(await base()), repoPath: repo(), codePollIntervalSeconds: 1800 });
-    expect(interval.statusCode, interval.body).toBe(400);
-    expect(problems(interval)).toEqual([expect.objectContaining({ pointer: '/codePollIntervalSeconds' })]);
-    const equal = await create({
-      ...(await base()),
-      repoPath: repo(),
-      codeTriggerMode: 'polling',
-      codePollIntervalSeconds: 600,
-    });
-    expect(equal.statusCode, equal.body).toBe(200);
-    const id = (equal.json() as ProjectDto).id;
-    const update = await patch(id, { codePollIntervalSeconds: 1800 });
-    expect(update.statusCode, update.body).toBe(400);
-    expect((await patch(id, { pollIntervalSeconds: 1800 })).statusCode).toBe(200);
-    expect(await projectRow(id)).toMatchObject({ poll_interval_seconds: 1800, code_poll_interval_seconds: 1800 });
+    expect(res.statusCode, res.body).toBe(200);
+    const id = (res.json() as ProjectDto).id;
+    expect(res.json()).toMatchObject({ pollIntervalSeconds: 600, codePollIntervalSeconds: 1800 });
+    const cursorsOf = async () =>
+      (await asOrg(aliceOrg, 'select side, etag from poll_cursors where project_id = $1 order by side', [id])).rows;
+    expect((await cursorsOf()).map((c) => c['side'])).toEqual(['board', 'code']);
+    await asOrg(aliceOrg, 'update poll_cursors set etag = side where project_id = $1', [id]);
+    t.temporal.reset();
+    expect((await patch(id, { codePollIntervalSeconds: 300 })).statusCode).toBe(200);
+    expect(await projectRow(id)).toMatchObject({ poll_interval_seconds: 600, code_poll_interval_seconds: 300 });
+    // The schedule ticks at the smallest interval of the two sides.
+    expect(t.temporal.callsOfKind('scheduleUpdate')).toHaveLength(1);
+    expect(t.temporal.calls.find((c) => c.kind === 'scheduleUpdate')?.scheduleId).toBe(`poll-${id}`);
+
+    t.temporal.reset();
+    expect((await patch(id, { triggerMode: 'webhook' })).statusCode).toBe(200);
+    expect(await projectRow(id)).toMatchObject({ trigger_mode: 'webhook', code_trigger_mode: 'polling' });
+    // Only the side that left Polling is polled once more; the other keeps its cursor.
+    expect(t.temporal.callsOfKind('start').map((c) => c.workflowId)).toEqual([`poll-final-${id}-board`]);
+    expect((await cursorsOf()).find((c) => c['side'] === 'code')).toEqual({ side: 'code', etag: 'code' });
+    expect(t.temporal.callsOfKind('scheduleDelete')).toEqual([]);
   });
 
   it('saving Webhook on an app-level side makes no hook call and saves', async () => {
-    const res = await create(legacySideBody({ connectionId, repoPath: repo() }));
+    const res = await create(legacySideBody({ connectionId, repoPath: repo(), codeTriggerMode: 'webhook' }));
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'webhook' });
     expect(registrations).not.toHaveBeenCalled();
@@ -2207,11 +2222,12 @@ describe('trigger mode per side on save', () => {
   it('switching the last Webhook side to Polling saves and calls no provider', async () => {
     const conn = await freshToken();
     const repoPath = repo();
-    const id = ((await create(legacySideBody({ connectionId: conn.id, repoPath }))).json() as ProjectDto).id;
+    const body = legacySideBody({ connectionId: conn.id, repoPath, codeTriggerMode: 'webhook' });
+    const id = ((await create(body)).json() as ProjectDto).id;
     registrations.mockClear();
     const res = await patch(id, { triggerMode: 'polling' });
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toMatchObject({ triggerMode: 'polling', codeTriggerMode: 'polling' });
+    expect(res.json()).toMatchObject({ triggerMode: 'polling', codeTriggerMode: 'webhook' });
     expect(registrations).not.toHaveBeenCalled();
     const cursors = await asOrg(aliceOrg, 'select side from poll_cursors where project_id = $1', [id]);
     expect(cursors.rows).toEqual([{ side: 'board' }]);
@@ -2800,8 +2816,18 @@ describe('Webhook needs a configured connection (ADR-0106)', () => {
     const { id } = await single(true);
     const res = await patch(id, { triggerMode: 'webhook' });
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'webhook' });
+    expect(res.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'polling' });
     expect(providerCalls).not.toHaveBeenCalled();
+  });
+
+  it('BR-9: on one connection the repository side moving to Webhook is checked on its own field', async () => {
+    const { id } = await single(false);
+    const res = await patch(id, { codeTriggerMode: 'webhook' });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(problems(res)).toEqual([
+      expect.objectContaining({ pointer: '/codeTriggerMode', reason: WEBHOOK_NOT_CONFIGURED }),
+    ]);
+    expect(await savedModes(id)).toMatchObject({ trigger_mode: 'polling', code_trigger_mode: 'polling' });
   });
 
   it('a side saved as Webhook on a connection that is no longer ready keeps its mode and can go to Polling', async () => {
@@ -2848,6 +2874,7 @@ describe('Webhook needs a configured connection (ADR-0106)', () => {
 
   it('Check now on a Webhook side is 409 "switch to polling", with no provider call and no poll', async () => {
     const { id } = await single(true, 'webhook');
+    expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(200);
     t.temporal.reset();
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(409);
@@ -3077,8 +3104,12 @@ describe('connection health and Check now per side', () => {
     expect(res.statusCode, res.body).toBe(200);
     return expectContract('projects.connection', res) as ProjectConnectionDto;
   };
-  const checkNow = (id: string, cookie = alice) =>
-    t.app.inject({ method: 'POST', url: `/api/projects/${id}/connection/poll`, headers: { cookie } });
+  const checkNow = (id: string, cookie = alice, side?: string) =>
+    t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${id}/connection/poll${side === undefined ? '' : `?side=${side}`}`,
+      headers: { cookie },
+    });
   /** A project on one connection: one side covers both the repository and the board. */
   async function single(mode: 'webhook' | 'polling') {
     const conn = await fresh();
@@ -3113,8 +3144,13 @@ describe('connection health and Check now per side', () => {
       [delivery, aliceOrg, project, action, at, side],
     );
 
+  /** A project saved before the choice time was recorded: every delivery counts. */
+  const noChoiceTime = (id: string) =>
+    asOrg(aliceOrg, 'update projects set board_chosen_at = null, code_chosen_at = null where id = $1', [id]);
+
   it('mixed project health reports each side', async () => {
     const { id, codeConn } = await mixed('webhook', 'webhook');
+    await noChoiceTime(id);
     await event(id, `old-${id}`, null, '2026-01-01T00:00:00Z', 'created');
     await event(id, `board-${id}`, 'board', '2026-01-02T00:00:00Z', 'edited');
     await event(id, `code-${id}`, 'code', '2026-01-05T00:00:00Z', 'pushed');
@@ -3146,8 +3182,35 @@ describe('connection health and Check now per side', () => {
     expect(Date.parse(polling?.nextPollAt ?? '')).toBe(checked + (polling?.intervalSeconds ?? 0) * 1000);
   });
 
+  it('BR-9: the last comment of a side counts only from its current choice on', async () => {
+    const { id, codeConn } = await mixed('webhook', 'webhook');
+    await event(id, `before-board-${id}`, 'board', '2026-01-01T00:00:00Z', 'created');
+    await event(id, `before-code-${id}`, 'code', '2026-01-01T00:00:00Z', 'created');
+    const none = { lastEventAt: null, lastEventAction: null };
+    expect((await readDto(id)).webhook).toEqual(none);
+    expect((await readDto(id)).code?.webhook).toEqual(none);
+
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await event(id, `after-board-${id}`, 'board', later, 'edited');
+    await event(id, `after-code-${id}`, 'code', later, 'pushed');
+    expect((await readDto(id)).webhook).toEqual({ lastEventAt: later, lastEventAction: 'edited' });
+
+    // Another repository on the same connection: its own comments only; the board keeps its last one.
+    await asOrg(aliceOrg, "update projects set code_chosen_at = now() - interval '1 day' where id = $1", [id]);
+    const moved = await patch(id, { repository: { connectionId: codeConn.id, path: `dev/demo-${(repoSeq += 1)}` } });
+    expect(moved.statusCode, moved.body).toBe(200);
+    await asOrg(aliceOrg, 'update projects set code_chosen_at = $2 where id = $1', [
+      id,
+      new Date(Date.now() + 120_000).toISOString(),
+    ]);
+    const dto = await readDto(id);
+    expect(dto.code?.webhook).toEqual(none);
+    expect(dto.webhook).toEqual({ lastEventAt: later, lastEventAction: 'edited' });
+  });
+
   it('an old event with no side counts for the board side only', async () => {
     const { id } = await mixed('webhook', 'webhook');
+    await noChoiceTime(id);
     await event(id, `old-${id}`, null, '2026-01-01T00:00:00Z', 'created');
     const dto = await readDto(id);
     expect(dto.webhook).toEqual({ lastEventAt: '2026-01-01T00:00:00.000Z', lastEventAction: 'created' });
@@ -3169,12 +3232,16 @@ describe('connection health and Check now per side', () => {
     });
   });
 
-  it('one connection: code is null', async () => {
+  it('BR-9: one connection: the repository has its own block, with its own comments', async () => {
     const { id } = await single('webhook');
+    await noChoiceTime(id);
+    await event(id, `board-${id}`, 'board', '2026-01-02T00:00:00Z', 'edited');
+    await event(id, `code-${id}`, 'code', '2026-01-05T00:00:00Z', 'pushed');
     const dto = await readDto(id);
-    expect(dto.code).toBeNull();
     expect(dto.mode).toBe('webhook');
+    expect(dto.webhook?.lastEventAction).toBe('edited');
     expect(dto.webhookReady).toEqual({ ready: true, reason: null });
+    expect(dto.code).toMatchObject({ mode: 'polling', webhook: null, polling: { intervalSeconds: 600 } });
   });
 
   describe('a project with a missing side answers 200 with an inert block', () => {
@@ -3260,6 +3327,51 @@ describe('connection health and Check now per side', () => {
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(409);
     expect(t.temporal.manualPollIds()).toEqual([]);
+  });
+
+  it('BR-9: Check now of one side starts that side only, and both sides can run at once', async () => {
+    const { id } = await mixed('polling', 'polling');
+    t.temporal.reset();
+    for (const side of ['board', 'code']) {
+      const res = await checkNow(id, alice, side);
+      expect(res.statusCode, res.body).toBe(202);
+    }
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}-board`, `poll-now-${id}-code`]);
+    expect(t.temporal.callsOfKind('start').at(-1)?.args[1]).toMatchObject({
+      args: [{ orgId: aliceOrg, projectId: id, manual: true, side: 'code' }],
+    });
+    expect((await checkNow(id, alice, 'both')).statusCode).toBe(400);
+  });
+
+  it('BR-9: Check now refusals are for the named side only', async () => {
+    const { id } = await mixed('polling', 'polling');
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'code'",
+      [id],
+    );
+    t.temporal.reset();
+    const refused = await checkNow(id, alice, 'code');
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect((refused.json() as { detail: string }).detail).toContain('revoked');
+    expect((await checkNow(id, alice, 'board')).statusCode).toBe(202);
+    const hooked = await mixed('webhook', 'polling');
+    const webhookSide = await checkNow(hooked.id, alice, 'board');
+    expect(webhookSide.statusCode, webhookSide.body).toBe(409);
+    expect((webhookSide.json() as { detail: string }).detail).toContain('webhooks');
+  });
+
+  it('BR-21: Check now of a side is 202 for a member, 403 for a viewer and 404 outside the project or the org', async () => {
+    const p1 = (await single('polling')).id;
+    const p2 = (await single('polling')).id;
+    const member = await inviteAndLogin(t, aliceOrg, 'p3-mem', 'member', { type: 'project', projectIds: [p1] });
+    const viewer = await inviteAndLogin(t, aliceOrg, 'p3-vw', 'viewer', { type: 'org' });
+    t.temporal.reset();
+    expect((await checkNow(p1, member, 'code')).statusCode).toBe(202);
+    expect((await checkNow(p1, viewer, 'code')).statusCode).toBe(403);
+    expect((await checkNow(p2, member, 'code')).statusCode).toBe(404);
+    expect((await checkNow(p1, bob, 'code')).statusCode).toBe(404);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${p1}-code`]);
   });
 
   it('connection read for P2 by a P1-only admin is 404', async () => {

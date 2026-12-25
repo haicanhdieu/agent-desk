@@ -404,23 +404,19 @@ describe('per-side trigger views in the Repository and board panel', () => {
     canEdit = true,
   ) => connectionPanelOf(sides, providerFixtures, undefined, { project, connection, canEdit, now });
 
-  it('same connection: both sides show the one shared trigger', () => {
-    const p = panel(same, conn());
-    expect(p.sameConnection).toBe(true);
-    expect(p.board.trigger).toMatchObject({ mode: 'webhook', interval: '5 min', readOnly: false });
-    expect(p.repository.trigger).toEqual(p.board.trigger);
-  });
-
-  it('same connection: the repository reads the board setting, not its own unused one', () => {
-    const stale = { ...same, triggerMode: 'polling', codePollIntervalSeconds: 900 } as const;
+  it('one connection: each side shows its own trigger, and neither repeats the other (BR-9)', () => {
+    const code = side({ mode: 'polling', webhook: null });
     const p = connectionPanelOf(sides, providerFixtures, undefined, {
-      project: stale,
-      connection: conn({ mode: 'polling' }),
+      project: { ...same, codeTriggerMode: 'polling', codePollIntervalSeconds: 900 },
+      connection: conn({ code }),
       canEdit: true,
       now,
       sides: { board: { error: 'Could not save.' } },
     });
-    expect(p.repository.trigger).toMatchObject({ mode: 'polling', interval: '5 min', error: 'Could not save.' });
+    expect(p.sameConnection).toBe(false);
+    expect(p.board.trigger).toMatchObject({ mode: 'webhook', interval: '5 min', error: 'Could not save.' });
+    expect(p.repository.trigger).toMatchObject({ mode: 'polling', interval: '15 min', readOnly: false });
+    expect(p.repository.trigger?.error).toBeUndefined();
   });
 
   it('mixed: a trigger view on each side, from its own mode and interval', () => {

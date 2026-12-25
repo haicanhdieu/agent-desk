@@ -111,7 +111,7 @@ const TONE_RANK = { ok: 0, warn: 1, err: 2, off: 0 } as const;
 const SIDE_PREFIX = { board: 'Board: ', code: 'Repository: ' } as const;
 
 /**
- * The worse of the two sides' statuses, for the compact surfaces. In a mixed project (the connection has a code side)
+ * The worse of the two sides' statuses, for the compact surfaces. With a repository (the connection has a code side)
  * a status that is not ok names its side ("Board: ", "Repository: "); with one side nothing is added and `side` is null.
  */
 export function worseSideStatus(
@@ -259,9 +259,6 @@ export function connectionPanelOf(
 ): Pick<ConnectionPanelProps, 'repository' | 'board' | 'sameConnection'> {
   // Placeholder until this reads the project's own connections: each side is `set` while the project row names a
   // connection, and `not_set` otherwise. The pickers are inert and nobody is flagged as unmapped.
-  const sameConnection = triggers
-    ? triggers.project.codeConnectionId === triggers.project.boardConnectionId
-    : undefined;
   const view = (side: TriggerSide) => (triggers ? sideTriggerOf(side, dto, providers, triggers) : undefined);
   const codeTrigger = view('code');
   const boardTrigger = view('board');
@@ -296,7 +293,8 @@ export function connectionPanelOf(
     };
   };
   return {
-    ...(sameConnection !== undefined && { sameConnection }),
+    // Each side has its own trigger mode, also on one shared connection: neither block repeats the other's.
+    sameConnection: false,
     repository: section(
       'code',
       dto.codeProvider,
@@ -340,9 +338,7 @@ export function sectionViewOf(
     // The project row carries what the API read from the connection; the list fills what the row leaves null.
     const provider = (side === 'code' ? project.codeProvider : project.boardProvider) ?? connection?.provider ?? null;
     const providerName = provider === null ? '' : providerDisplayName(provider, providers);
-    // One connection for both sides has one Trigger mode row, on the board: its webhook state shows once, there.
-    const sharedHook = side === 'code' && project.codeConnectionId === project.boardConnectionId;
-    const webhook = sharedHook ? undefined : sectionWebhookOf(side, trigger, providerName);
+    const webhook = sectionWebhookOf(side, trigger, providerName);
     // The desk manages this provider's webhook and the side has one: Clear leaves it at the provider (BR-37).
     const managedWebhook =
       providers.find((p) => p.id === provider)?.webhookSetup?.managed !== undefined &&
@@ -372,7 +368,7 @@ function sectionWebhookOf(
   providerName: string,
 ): SectionView['webhook'] {
   if (connection === undefined) return undefined;
-  // A mixed project whose API answer lacks the code side reads it as the board's (as sideTriggerOf does).
+  // An API answer with no code side reads it as the board's (as sideTriggerOf does).
   const sideDto: TriggerSideDto = side === 'code' && connection.code ? connection.code : connection;
   if (sideDto.mode !== 'webhook') return undefined;
   const { ready, reason } = sideDto.webhookReady;
@@ -415,16 +411,14 @@ function sideTriggerOf(
   input: PanelTriggerInput,
 ): SideTriggerView {
   const { project, connection, now } = input;
-  // A shared connection has one setting, saved on the board: both sides read it and keep their own wording.
-  const source: TriggerSide = project.codeConnectionId === project.boardConnectionId ? 'board' : side;
-  // A mixed project whose API answer lacks the code side reads it as the board's.
-  const sideDto: TriggerSideDto = source === 'code' && connection.code ? connection.code : connection;
-  const intervalSeconds = source === 'code' ? project.codePollIntervalSeconds : project.pollIntervalSeconds;
+  // An API answer with no code side (no repository) reads it as the board's.
+  const sideDto: TriggerSideDto = side === 'code' && connection.code ? connection.code : connection;
+  const intervalSeconds = side === 'code' ? project.codePollIntervalSeconds : project.pollIntervalSeconds;
   const providerId = side === 'code' ? dto.codeProvider : dto.boardProvider;
   const provider = providers.find((p) => p.id === providerId);
   const providerName = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);
   const noun = SIDE_NOUN[side];
-  const ui = input.sides?.[source];
+  const ui = input.sides?.[side];
   const { webhookReady } = sideDto;
   const copy = webhookReady.reason ? webhookReasonCopy(webhookReady.reason, noun, providerName) : undefined;
   const mode = ui?.pick?.mode ?? sideDto.mode;

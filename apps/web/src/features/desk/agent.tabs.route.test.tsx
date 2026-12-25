@@ -355,41 +355,44 @@ describe('Repository and board destination, trigger mode per side', () => {
     expect(sent[0]?.body).toMatchObject({ triggerMode: 'polling' });
   });
 
-  it('says on both sides that the repository and the board share the connection, when they do (BR-13)', async () => {
-    serveConnection(() => ({ ...sideDto(), code: null }));
+  it('says on neither side that a pick applies to both, on a shared connection (BR-9)', async () => {
+    serveConnection(() => ({ ...sideDto(), code: sideDto() }));
     const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
     const tips = await screen.findAllByRole('button', { name: 'About trigger modes' });
     expect(tips).toHaveLength(2);
     for (const tip of tips) {
       await user.hover(tip);
-      expect(screen.getByRole('status', { name: 'About trigger modes' })).toHaveTextContent(
-        'Repository and board share this connection',
+      expect(screen.getByRole('status', { name: 'About trigger modes' })).not.toHaveTextContent(
+        'share this connection',
       );
       await user.unhover(tip);
       await waitFor(() => expect(screen.queryByRole('status', { name: 'About trigger modes' })).toBeNull());
     }
   });
 
-  it('on a shared connection, the warning and the last event show once, on the board', async () => {
-    serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: null }));
+  it('on a shared connection, each block shows its own warning and last event (BR-9)', async () => {
+    const webhook = { lastEventAt: new Date().toISOString(), lastEventAction: 'created' };
+    serveConnection(() => ({
+      ...sideDto({ webhookReady: notReady, webhook }),
+      code: sideDto({ webhookReady: notReady, webhook }),
+    }));
     await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
-    expect(await screen.findAllByRole('button', { name: 'Switch to polling' })).toHaveLength(1);
-    expect(screen.getAllByText('Last event')).toHaveLength(1);
-    expect(group('Repository trigger mode')).toBeInTheDocument();
+    expect(await screen.findAllByRole('button', { name: 'Switch to polling' })).toHaveLength(2);
+    expect(screen.getAllByText('Last event')).toHaveLength(2);
   });
 
-  it('on a shared connection, a pick on Repository saves the shared setting and moves both switches (BR-13)', async () => {
-    serveConnection(() => ({ ...sideDto(), code: null }));
+  it('on a shared connection, a pick on Repository saves only the repository side (BR-9)', async () => {
+    serveConnection(() => ({ ...sideDto(), code: sideDto() }));
     // The save is held, so only the pick itself can move the switches.
     server.use(routeHandler('projects.update', () => new Promise<Response>(() => undefined)));
     const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
     const repo = await screen.findByRole('radiogroup', { name: 'Repository trigger mode' });
     const sent = writes();
     await user.click(within(repo).getByRole('radio', { name: 'Polling' }));
-    expect(within(group('Board trigger mode')).getByRole('radio', { name: 'Polling' })).toBeChecked();
     expect(within(repo).getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await waitFor(() => expect(sent[0]?.body).toMatchObject({ triggerMode: 'polling' }));
-    expect(sent[0]?.body).not.toHaveProperty('codeTriggerMode');
+    expect(within(group('Board trigger mode')).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ codeTriggerMode: 'polling' }));
+    expect(sent[0]?.body).not.toHaveProperty('triggerMode');
   });
 
   it('a 400 webhook_not_configured shows the error line under the Repository row and restores the saved mode', async () => {
@@ -424,7 +427,7 @@ describe('Repository and board destination, trigger mode per side', () => {
     );
     serveConnection(() => ({
       ...sideDto({ webhookReady: notReady }),
-      code: null,
+      code: sideDto(),
     }));
     await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
     expect(await screen.findByText('GitHub: hook is not working')).toBeInTheDocument();

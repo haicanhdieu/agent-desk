@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ScheduleNotFoundError, WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   agents,
   connections,
@@ -140,37 +140,16 @@ function sidesOf(row: ProjectRow): { board: SideSetting; code: SideSetting } {
   };
 }
 
-/**
- * Each side's effective mode and interval: what the body says, else the project's current value (a create has none, so
- * Polling at the default interval). One connection for both sides means the board value sets both, and a different
- * code value is refused.
- */
+/** Each side's effective mode and interval: what the body says, else the current value (a create has none, so Polling). */
 function resolveSides(
-  sameConnection: boolean,
   current: { board: SideSetting; code: SideSetting } | null,
   body: SideBody,
 ): { board: SideSetting; code: SideSetting } {
-  const board: SideSetting = {
-    mode: body.triggerMode ?? current?.board.mode ?? 'polling',
-    interval: body.pollIntervalSeconds ?? current?.board.interval ?? DEFAULT_POLL_SECONDS,
-  };
-  if (sameConnection) {
-    if (body.codeTriggerMode !== undefined && body.codeTriggerMode !== board.mode) {
-      throw connectionProblem(
-        'codeTriggerMode',
-        'must equal triggerMode when the code and the board share a connection',
-      );
-    }
-    if (body.codePollIntervalSeconds !== undefined && body.codePollIntervalSeconds !== board.interval) {
-      throw connectionProblem(
-        'codePollIntervalSeconds',
-        'must equal pollIntervalSeconds when the code and the board share a connection',
-      );
-    }
-    return { board, code: board };
-  }
   return {
-    board,
+    board: {
+      mode: body.triggerMode ?? current?.board.mode ?? 'polling',
+      interval: body.pollIntervalSeconds ?? current?.board.interval ?? DEFAULT_POLL_SECONDS,
+    },
     code: {
       mode: body.codeTriggerMode ?? current?.code.mode ?? 'polling',
       interval: body.codePollIntervalSeconds ?? current?.code.interval ?? DEFAULT_POLL_SECONDS,
@@ -301,11 +280,6 @@ function sideColumns(
     : { boardConnectionId: null, boardPath: '', boardName: null, triggerMode: 'polling', pollIntervalSeconds: 300 };
 }
 
-/** One connection serves both sides. */
-function sharesConnection(row: Pick<ProjectRow, 'codeConnectionId' | 'boardConnectionId'>): boolean {
-  return row.codeConnectionId !== null && row.codeConnectionId === row.boardConnectionId;
-}
-
 /** The row with the named sides applied (in memory only). */
 function withSides(row: ProjectRow, targets: SideTargets): ProjectRow {
   return {
@@ -336,15 +310,15 @@ function sideIsSet(row: Pick<ProjectRow, 'codeConnectionId' | 'boardConnectionId
 }
 
 /**
- * The sides that have a poll cursor: a side that is set and on Polling. The board is polled only while a repository is
- * set (BR-43: without one no run can start). One connection serving both sides is polled once, as the board.
+ * The sides that have a poll cursor: a side that is set and on Polling, also on one shared connection. The board is
+ * polled only while a repository is set (BR-43: without one no run can start).
  */
 export function polledSides(row: SideFields): TicketSide[] {
   const sides: TicketSide[] = [];
   if (row.boardConnectionId !== null && row.codeConnectionId !== null && row.triggerMode === 'polling') {
     sides.push('board');
   }
-  if (row.codeConnectionId !== null && !sharesConnection(row) && row.codeTriggerMode === 'polling') {
+  if (row.codeConnectionId !== null && row.codeTriggerMode === 'polling') {
     sides.push('code');
   }
   return sides;
@@ -376,7 +350,7 @@ function pollRefusal(
   }
 }
 
-/** The board cursor of a project: a mixed project has a second one for its code side, which the status never shows. */
+/** The poll cursor of one side of a project. */
 function sideCursor(projectId: string, side: TicketSide): SQL {
   return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, side)) ?? sql`false`;
 }
@@ -783,9 +757,7 @@ export class ProjectsService {
     const current = await withOrg(this.db, orgId, (tx) => this.load(tx, projectId));
     // The row as it will be once the named sides are applied: its connections decide what must be ready.
     const row = withSides(current, targets);
-    const same = sharesConnection(row);
-    // Refuses a code value that differs from the board's on one connection.
-    const sides = resolveSides(same, sidesOf(row), body);
+    const sides = resolveSides(sidesOf(row), body);
     // A side that is set or switched in this save must be able to run on the mode it ends up with.
     for (const side of ['board', 'code'] as const) {
       const target = targets[side];
@@ -806,10 +778,7 @@ export class ProjectsService {
     const enters = (side: TicketSide) =>
       sides[side].mode === 'webhook' &&
       (before[side].mode !== 'webhook' || connectionOf(current, side) !== connectionOf(row, side));
-    // One connection for both sides: one check, named after the board side.
-    const toCheck = (same ? (['board'] as const) : (['board', 'code'] as const)).filter(
-      (side) => enters(side) || (same && side === 'board' && enters('code')),
-    );
+    const toCheck = (['board', 'code'] as const).filter(enters);
     if (toCheck.length === 0) return;
     const wanted = toCheck.map((side) => {
       const connectionId = connectionOf(row, side);
@@ -935,7 +904,7 @@ export class ProjectsService {
   async create(org: OrgContext, body: CreateProjectRequest): Promise<ProjectDto> {
     // A project starts with no repository and no board (both sides null), so there is nothing to register or poll
     // yet; the schedule sync below removes any stale schedule. An omitted mode is Polling.
-    const sides = resolveSides(false, null, body);
+    const sides = resolveSides(null, body);
     const created = await withOrg(this.db, org.orgId, async (tx) => {
       const [row] = await tx
         .insert(projects)
@@ -1034,34 +1003,20 @@ export class ProjectsService {
       const cleared = changedSides.filter((side) => targets[side] === null);
       for (const side of changedSides) {
         const target = targets[side];
-        if (target) Object.assign(set, sideColumns(side, target));
+        if (!target) continue;
+        Object.assign(set, sideColumns(side, target));
+        // The side's last comment counts from this choice on.
+        set[side === 'board' ? 'boardChosenAt' : 'codeChosenAt'] = new Date();
       }
-      const plan = withSides(before, {
-        ...(targets.code ? { code: targets.code } : {}),
-        ...(targets.board ? { board: targets.board } : {}),
-      });
-      if (touchesTrigger) {
-        const sameConnection = sharesConnection(withSides(before, targets));
-        const sides = resolveSides(sameConnection, sidesOf(before), body);
-        if (body.triggerMode !== undefined) set.triggerMode = sides.board.mode;
-        if (body.pollIntervalSeconds !== undefined) set.pollIntervalSeconds = sides.board.interval;
-        // One connection: the board value sets both sides. Two: each side takes its own.
-        if (sameConnection || body.codeTriggerMode !== undefined) set.codeTriggerMode = sides.code.mode;
-        if (sameConnection || body.codePollIntervalSeconds !== undefined) {
-          set.codePollIntervalSeconds = sides.code.interval;
-        }
-      } else if (sharesConnection(plan) && changedSides.length > 0) {
-        // The sides now share one connection: they share one trigger setting, the board's.
-        set.codeTriggerMode = plan.triggerMode;
-        set.codePollIntervalSeconds = plan.pollIntervalSeconds;
-      }
+      // Each field names its own side; the other keeps its value, also on one shared connection (BR-9).
+      if (body.triggerMode !== undefined) set.triggerMode = body.triggerMode;
+      if (body.pollIntervalSeconds !== undefined) set.pollIntervalSeconds = body.pollIntervalSeconds;
+      if (body.codeTriggerMode !== undefined) set.codeTriggerMode = body.codeTriggerMode;
+      if (body.codePollIntervalSeconds !== undefined) set.codePollIntervalSeconds = body.codePollIntervalSeconds;
       // A managed board's webhook belongs to that board: changing or clearing it returns the board to Polling and
       // clears the connection's flag in this same update (the schedule is synced below through changedSides).
       if (changedSides.includes('board') && before.boardConnectionId !== null) {
-        if (await this.resetManagedBoard(tx, org.orgId, before.boardConnectionId)) {
-          set.triggerMode = 'polling';
-          if (sharesConnection(before)) set.codeTriggerMode = 'polling';
-        }
+        if (await this.resetManagedBoard(tx, org.orgId, before.boardConnectionId)) set.triggerMode = 'polling';
       }
       if (body.runnerSize !== undefined) {
         await this.assertRunnerSizeFits(tx, before, body.runnerSize);
@@ -1166,8 +1121,7 @@ export class ProjectsService {
     const dto = await this.dtoOf(after, ctx);
 
     // A side that left Polling is polled once more, so nothing that arrived since its last poll is lost. A failed start
-    // is logged and the save stands. With one connection the board poll covers both sides. A side that was switched or
-    // cleared has nothing left to poll.
+    // is logged and the save stands. A side that was switched or cleared has nothing left to poll.
     const polledBefore = polledSides(before);
     const polledAfter = polledSides(after);
     const modeOf = (row: ProjectRow, side: TicketSide) => (side === 'board' ? row.triggerMode : row.codeTriggerMode);
@@ -1331,17 +1285,14 @@ export class ProjectsService {
   async connection(org: OrgContext, projectId: string): Promise<ProjectConnectionDto> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const row = await this.load(tx, projectId);
-      const oneConnection = row.codeConnectionId !== null && row.codeConnectionId === row.boardConnectionId;
-      const board = await this.sideHealth(tx, row, 'board', oneConnection);
-      // One connection has one mode and one set of counters for both sides, so there is no separate code block. With
-      // no board the main block is inert and the repository, when set, is the code block.
-      const hasOwnCode = row.codeConnectionId !== null && !oneConnection;
-      return { ...board, code: hasOwnCode ? await this.sideHealth(tx, row, 'code', false) : null };
+      const board = await this.sideHealth(tx, row, 'board');
+      // With no board the main block is inert. The repository, when set, is always the code block.
+      return { ...board, code: row.codeConnectionId === null ? null : await this.sideHealth(tx, row, 'code') };
     });
   }
 
   /** One side's mode, availability, registration and health, from its own connection, target and cursor. */
-  private async sideHealth(tx: Tx, row: ProjectRow, side: TicketSide, oneConnection: boolean): Promise<TriggerSideDto> {
+  private async sideHealth(tx: Tx, row: ProjectRow, side: TicketSide): Promise<TriggerSideDto> {
     const setting = sidesOf(row)[side];
     const connectionId = side === 'board' ? row.boardConnectionId : row.codeConnectionId;
     // A missing side has no connection to ask: an inert block with the side's stored mode, no webhook, no polling.
@@ -1360,15 +1311,22 @@ export class ProjectsService {
     const webhookReady = webhookReadyFor(conn, provider);
     if (setting.mode === 'webhook') {
       // Events from before the side was recorded have no side: they count for the board.
-      const sideFilter = oneConnection
-        ? undefined
-        : side === 'code'
+      const sideFilter =
+        side === 'code'
           ? eq(inboundEvents.side, 'code')
           : or(isNull(inboundEvents.side), eq(inboundEvents.side, 'board'));
+      const chosenAt = side === 'code' ? row.codeChosenAt : row.boardChosenAt;
       const [last] = await tx
         .select({ at: inboundEvents.receivedAt, action: inboundEvents.action })
         .from(inboundEvents)
-        .where(and(eq(inboundEvents.projectId, row.id), eq(inboundEvents.channel, 'webhook'), sideFilter))
+        .where(
+          and(
+            eq(inboundEvents.projectId, row.id),
+            eq(inboundEvents.channel, 'webhook'),
+            sideFilter,
+            chosenAt === null ? undefined : gte(inboundEvents.receivedAt, chosenAt),
+          ),
+        )
         .orderBy(sql`${inboundEvents.receivedAt} desc`)
         .limit(1);
       return {
@@ -1403,26 +1361,24 @@ export class ProjectsService {
   }
 
   /**
-   * Check now: starts one poll of the project right away (a manual poll that skips the interval gate). Refused (409, with the reason) when the project is not
-   * polling, polling is paused (revoked token, rate limit) or a back-off window is open: a poll would only skip it.
-   * The poll itself runs on the worker; its result shows up in `connection`. The guard has already checked `run:create` on the project.
+   * Check now: starts one poll of the project right away (a manual poll that skips the interval gate), of one side when
+   * `side` is given. Refused (409, with the reason) when no side asked for is polling, polling is paused (revoked token,
+   * rate limit) or a back-off window is open: a poll would only skip it. The poll itself runs on the worker; its result
+   * shows up in `connection`. The guard has already checked `run:create` on the project.
    */
-  async pollNow(org: OrgContext, projectId: string): Promise<void> {
+  async pollNow(org: OrgContext, projectId: string, side?: TicketSide): Promise<void> {
     const { refusal } = await withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       const row = await this.load(tx, projectId);
       const settings = sidesOf(row);
-      // Each set side counts once, on its own mode (a project on one connection is the board side).
-      const sides: TicketSide[] = (
-        row.codeConnectionId === row.boardConnectionId ? (['board'] as const) : (['board', 'code'] as const)
-      ).filter((s) => sideIsSet(row, s));
+      const sides = (['board', 'code'] as const).filter((s) => (side === undefined || s === side) && sideIsSet(row, s));
       const pollSides = sides.filter((s) => settings[s].mode === 'polling');
       // A Webhook side has nothing to check on demand: only a Polling side can be polled now.
       if (pollSides.length === 0) return { refusal: pollRefusal('webhook', undefined, new Date()) };
       const refusals: string[] = [];
       let due = false;
-      for (const side of pollSides) {
-        const [cursor] = await tx.select().from(pollCursors).where(sideCursor(projectId, side)).limit(1);
+      for (const s of pollSides) {
+        const [cursor] = await tx.select().from(pollCursors).where(sideCursor(projectId, s)).limit(1);
         const refused = pollRefusal('polling', cursor, new Date());
         // One side that a poll would not skip is enough: the poll runs both sides that are due.
         if (!refused) due = true;
@@ -1432,7 +1388,7 @@ export class ProjectsService {
     });
     if (refusal) throw new ConflictException(refusal);
     try {
-      await this.schedules.startManualPoll(org.orgId, projectId);
+      await this.schedules.startManualPoll(org.orgId, projectId, side);
     } catch (err) {
       if (!(err instanceof ScheduleNotFoundError)) throw err;
       throw new ConflictException('The poll schedule is missing. Save the trigger settings again to recreate it.');

@@ -546,42 +546,32 @@ const about = (page: Page, side: 'Repository' | 'Board'): Locator =>
 test.describe('BR-13: a connection shared by both sections', () => {
   const HINT = 'Repository and board share this connection, so the change applies to both.';
 
-  async function pickMovesBoth(page: Page, picked: 'Repository' | 'Board'): Promise<void> {
+  async function pickMovesOne(page: Page, picked: 'Repository' | 'Board'): Promise<void> {
     await open(page, 'webhook-ready');
 
     for (const side of ['Repository', 'Board'] as const) {
-      await expect(section(page, side).getByText(HINT)).toHaveCount(0);
       await about(page, side).hover();
-      await expect(section(page, side).getByRole('status').getByText(HINT)).toBeVisible();
+      await expect(section(page, side).getByRole('status')).toBeVisible();
+      await expect(section(page, side).getByText(HINT)).toHaveCount(0);
       await page.mouse.move(0, 0);
       await expect(modeOf(page, side, 'Webhook')).toBeChecked();
     }
-    const menu = page.getByRole('navigation', { name: 'Project menu' });
-    await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
 
     await modeOf(page, picked, 'Polling').click();
 
-    for (const side of ['Repository', 'Board'] as const) {
-      await expect(modeOf(page, side, 'Polling')).toBeChecked();
-    }
-    // The saved setting reached the Repository side too.
-    // The side menu keeps the status text in the tooltip of the connected dot.
-    await expect(
-      menu.getByRole('region', { name: 'Repository' }).getByRole('img', { name: 'Connected' }),
-    ).toHaveAttribute('title', /Polling every/);
+    const other = picked === 'Board' ? 'Repository' : 'Board';
+    await expect(modeOf(page, picked, 'Polling')).toBeChecked();
+    await expect(modeOf(page, picked, 'Polling')).toBeEnabled();
+    await expect(modeOf(page, other, 'Webhook')).toBeChecked();
   }
 
   // Literal titles: the e2e gate looks a case up by its title, so it cannot find one built in a loop.
-  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Repository moves both', async ({
-    page,
-  }) => {
-    await pickMovesBoth(page, 'Repository');
+  test('BR-9: on a shared connection a pick on Repository leaves the Board mode as it is', async ({ page }) => {
+    await pickMovesOne(page, 'Repository');
   });
 
-  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Board moves both', async ({
-    page,
-  }) => {
-    await pickMovesBoth(page, 'Board');
+  test('BR-9: on a shared connection a pick on Board leaves the Repository mode as it is', async ({ page }) => {
+    await pickMovesOne(page, 'Board');
   });
 
   test('BR-13: while a mode save is in flight the switcher is disabled and the (i) still opens its tip', async ({

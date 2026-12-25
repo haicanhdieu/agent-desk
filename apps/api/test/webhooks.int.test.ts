@@ -372,7 +372,7 @@ async function setSides(cookie: string, connection: string, project: string, pat
     payload: { repository: { connectionId: connection, path } },
   });
   if (set.statusCode !== 200) throw new Error(`setting the repository failed: ${set.body}`);
-  // One connection serving both sides has one mode (the project's earlier create said Webhook).
+  // Both sides on Webhook (each side has its own mode).
   await admin.query(
     `update projects set board_connection_id = $1, board_path = $2, trigger_mode = 'webhook', code_trigger_mode = 'webhook'
      where id = $3`,
@@ -511,10 +511,40 @@ describe('POST /webhooks/:provider', () => {
     expect(await inboundCount()).toBe(before);
   });
 
+  describe('BR-9: one connection with a different trigger mode on each side', () => {
+    it.each([
+      { webhookSide: 'board', board: 'webhook', code: 'polling', own: 'issue', other: 'pr' },
+      { webhookSide: 'code', board: 'polling', code: 'webhook', own: 'pr', other: 'issue' },
+    ])(
+      'Webhook on the $webhookSide side only: its comment is taken by webhook and the other side ignores it',
+      async (c) => {
+        const p = await sidedProject(alice, await installFake(t, alice));
+        await admin.query(`update projects set trigger_mode = $2, code_trigger_mode = $3 where id = $1`, [
+          p.projectId,
+          c.board,
+          c.code,
+        ]);
+        for (const ticketKind of [c.own, c.other]) {
+          const res = await webhook({ repoPath: p.repoPath, ticketKind }).send();
+          expect(res.statusCode, res.body).toBeLessThan(300);
+        }
+        const rows = await admin.query(
+          `select side, outcome = 'ignored_side_polling' as polled from inbound_events
+           where project_id = $1 order by polled`,
+          [p.projectId],
+        );
+        const otherSide = c.webhookSide === 'board' ? 'code' : 'board';
+        expect(rows.rows).toEqual([
+          { side: c.webhookSide, polled: false },
+          { side: otherSide, polled: true },
+        ]);
+      },
+    );
+  });
+
   describe('a project whose sides use polling', () => {
     async function pollingProject(): Promise<{ projectId: string; repoPath: string }> {
       const p = await sidedProject(alice, await installFake(t, alice));
-      // The two sides share one connection, so both sides take the same mode.
       await admin.query(`update projects set trigger_mode = 'polling', code_trigger_mode = 'polling' where id = $1`, [
         p.projectId,
       ]);

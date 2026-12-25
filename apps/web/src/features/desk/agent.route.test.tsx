@@ -18,7 +18,14 @@ const projectId = ids.project.invoicerApi;
 const agentPage = `/o/alice/p/${projectId}/desk/agent`;
 const projectPath = `/api/projects/${projectId}`;
 
-/** The Board section's trigger: a shared connection also repeats the switch under Repository. */
+/** The repository side keeps its Webhook mode; a comment just arrived, so the side menu shows the board's status. */
+const freshWebhookEvent = () => {
+  const trigger = mockDb.state.triggers[projectId];
+  if (!trigger) throw new Error('trigger missing');
+  trigger.webhook = { lastEventAt: new Date().toISOString(), lastEventAction: 'created' };
+};
+
+/** The Board section's trigger; Repository has its own, also on one shared connection. */
 const boardTrigger = () => {
   // The mode fieldset sits in a span beside the (i); the interval fieldset is its sibling in the same trigger block.
   const found = screen.getByRole('radiogroup', { name: 'Board trigger mode' }).closest('fieldset')
@@ -348,6 +355,7 @@ describe('desk agent route', () => {
   it('switching to polling every 30 min sends pollIntervalSeconds 1800 and the connection status refetches', async () => {
     const sent = captureWrites();
     const { user } = await openPage('Repository and board');
+    freshWebhookEvent();
     const connectionBefore = mockDb.requests('GET', `${projectPath}/connection`);
     await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
     const interval = boardTrigger().getByRole('radiogroup', { name: 'Check every' });
@@ -374,8 +382,9 @@ describe('desk agent route', () => {
       detail: 'The poller is restarting; try again in a minute.',
     });
     await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
-    // The shared setting's error shows under both switches.
-    expect(await screen.findAllByText('Polling unavailable')).toHaveLength(2);
+    // Only the picked side was saved, so only its block shows the error.
+    expect(await screen.findAllByText('Polling unavailable')).toHaveLength(1);
+    expect(boardTrigger().getByText('Polling unavailable')).toBeInTheDocument();
     expect(screen.queryByText(/The poller is restarting/)).toBeNull();
     await waitFor(() =>
       expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'),
@@ -391,7 +400,8 @@ describe('desk agent route', () => {
       detail: 'The poller is restarting; try again in a minute.',
     });
     await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
-    expect(await screen.findAllByText('Something went wrong. Try again.')).toHaveLength(2);
+    expect(await screen.findAllByText('Something went wrong. Try again.')).toHaveLength(1);
+    expect(boardTrigger().getByText('Something went wrong. Try again.')).toBeInTheDocument();
     expect(screen.queryByText('Polling unavailable')).toBeNull();
     await waitFor(() =>
       expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'),
@@ -413,6 +423,7 @@ describe('desk agent route', () => {
       }),
     );
     const { user } = await openPage('Repository and board');
+    freshWebhookEvent();
     await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
     const interval = boardTrigger().getByRole('radiogroup', { name: 'Check every' });
     await user.click(within(interval).getByRole('radio', { name: '30 min' }));

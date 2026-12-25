@@ -250,7 +250,8 @@ describe('upgrade from 0021', () => {
       webhookReady: { ready: false, reason: 'not_configured' },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
-      code: null,
+      // The repository side has its own block, on the same mode it upgraded with.
+      code: { mode: 'webhook', webhookReady: { ready: false, reason: 'not_configured' }, polling: null },
     });
   });
 });

@@ -1267,7 +1267,7 @@ describe('runs route, in the app shell', () => {
     trigger.webhook = { lastEventAt: '2020-01-01T00:00:00.000Z', lastEventAction: null };
     await renderRoute(`${base}/runs`);
     const block = await within(menu()).findByRole('region', { name: 'Repository' });
-    expect(await within(block).findByText('No webhooks for 2 days')).toBeInTheDocument();
+    expect(await within(block).findByText('Board: No webhooks for 2 days')).toBeInTheDocument();
   });
 
   it('the repository block shows the error of a failing poll', async () => {
@@ -1278,7 +1278,7 @@ describe('runs route, in the app shell', () => {
     trigger.polling = { ...trigger.polling, lastError: 'rate limited' };
     await renderRoute(`${base}/runs`);
     const block = await within(menu()).findByRole('region', { name: 'Repository' });
-    expect(await within(block).findByText('Polling failed: rate limited')).toBeInTheDocument();
+    expect(await within(block).findByText('Board: Polling failed: rate limited')).toBeInTheDocument();
   });
 
   it('the needs you badge follows the project stream and hides at zero', async () => {

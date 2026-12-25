@@ -112,26 +112,20 @@ function DeskAgentPage() {
   // promise; only the latest pick's outcome is shown, so an older save failing late never hides a newer pick.
   const providerList = useQuery(providersQuery(org));
   const saveTrigger = useSaveTrigger(org, projectId);
-  // Repository and board share one connection only when both sides are set on it.
-  const sameConnection = project.codeConnectionId !== null && project.codeConnectionId === project.boardConnectionId;
   const triggerSeq = useRef<Record<TriggerSide, number>>({ board: 0, code: 0 });
   const [sideUi, setSideUi] = useState<Partial<Record<TriggerSide, SideUiState>>>({});
   const focusSide = useRef<TriggerSide | undefined>(undefined);
   const saveSide = (side: TriggerSide, next: Trigger, focusAfter = false) => {
-    // A shared setting is tracked and saved as the board's, whichever switch was used, so both switches follow it.
-    const target: TriggerSide = sameConnection ? 'board' : side;
-    const n = ++triggerSeq.current[target];
+    const n = ++triggerSeq.current[side];
     // Webhook is checked against the connection on the server: its pick shows "Setting up the webhook…" until the save answers.
-    setSideUi((prev) => ({ ...prev, [target]: { pick: next, ...(next.mode === 'webhook' && { saving: true }) } }));
+    setSideUi((prev) => ({ ...prev, [side]: { pick: next, ...(next.mode === 'webhook' && { saving: true }) } }));
     const settle = (e?: unknown) => {
-      if (n !== triggerSeq.current[target]) return;
+      if (n !== triggerSeq.current[side]) return;
       if (e === undefined && focusAfter) focusSide.current = side;
-      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, target);
-      setSideUi((prev) => ({ ...prev, [target]: failure }));
+      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, side);
+      setSideUi((prev) => ({ ...prev, [side]: failure }));
     };
-    void saveTrigger
-      .mutateAsync({ side: target, mode: next.mode, interval: next.interval, sameConnection })
-      .then(() => settle(), settle);
+    void saveTrigger.mutateAsync({ side, mode: next.mode, interval: next.interval }).then(() => settle(), settle);
   };
   // "Switch to polling" saves Polling at once; its button is gone after the save, so focus moves to the side's mode control.
   const onSwitchToPolling = (side: TriggerSide) =>
