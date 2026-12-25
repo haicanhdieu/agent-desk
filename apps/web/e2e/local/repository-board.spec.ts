@@ -8,6 +8,7 @@ import {
   asPlatformAdmin,
   configureFakeWebhook,
   connectFake,
+  connectFakeBoard,
   createBareProject,
   createOrg,
   createProjectWith,
@@ -376,4 +377,67 @@ test("a user of another org gets 404 on this page's PATCH and Check now", async 
   const polled = await other.page.request.post(`/api/projects/${p.id}/connection/poll?side=code`);
   expect(polled.status(), await polled.text()).toBe(404);
   expect((await readProject(p.id)).boardConnectionId).toBe(p.connectionId);
+});
+
+/** A new project by its name through the wizard's first step, which opens its Connections; returns the project id. */
+async function newProject(page: Page, name: string): Promise<string> {
+  await page.goto(`/o/${w().slug}/projects/new/repo`);
+  await page.getByLabel('Project name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: /^(Create project|Continue)$/ }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/connections/);
+  const projectId = /\/p\/([0-9a-f-]+)\//.exec(page.url())?.[1] ?? '';
+  expect(projectId, page.url()).toBeTruthy();
+  return projectId;
+}
+
+/** Chooses a side's repository or board in its pane, on the connection the pane offers unless one is named. */
+async function chooseSide(page: Page, side: BoardSide, path: string | RegExp, connectionId?: string): Promise<void> {
+  await sideBlock(page, side)
+    .getByRole('button', { name: `Choose ${side.toLowerCase()}`, exact: true })
+    .click();
+  const pane = sidePane(page, side);
+  if (connectionId !== undefined) {
+    await pane.getByRole('combobox', { name: 'Connection', exact: true }).selectOption(connectionId);
+  }
+  await pane.getByRole('radiogroup', { name: side }).getByRole('radio', { name: path }).check();
+  expect((await saveSidePane(page, side)).status()).toBe(200);
+  await expect(pane).toHaveCount(0);
+}
+
+test('TC-8.1: an admin creates a project with its repository on fake and its board on fake-board', async () => {
+  const { page } = w().admin;
+  const projectId = await newProject(page, `mixed ${randomBytes(3).toString('hex')}`);
+  const code = await connectFake(page, projectId, 'app', account());
+  const board = await connectFakeBoard(page, projectId);
+  const codeName = await providerNameOf(page, 'fake');
+  const boardName = await providerNameOf(page, 'fake-board');
+
+  await open(projectId);
+  await chooseSide(page, 'Repository', REPO_RADIO, code.id);
+  await chooseSide(page, 'Board', /dev\/demo-2|demo-2/, board.id);
+
+  await expect(sideBlock(page, 'Repository')).toContainText(codeName);
+  await expect(sideBlock(page, 'Repository')).toContainText(REPO);
+  await expect(sideBlock(page, 'Board')).toContainText(boardName);
+  const project = await readProject(projectId);
+  expect(project.codeConnectionId).toBe(code.id);
+  expect(project.boardConnectionId).toBe(board.id);
+});
+
+test('TC-9.1: an admin picks one fake connection for both the repository and the board', async () => {
+  const { page } = w().admin;
+  const projectId = await newProject(page, `shared ${randomBytes(3).toString('hex')}`);
+  const connection = await connectFake(page, projectId, 'app', account());
+  const provider = await providerNameOf(page, 'fake');
+
+  await open(projectId);
+  await chooseSide(page, 'Repository', REPO_RADIO, connection.id);
+  await chooseSide(page, 'Board', REPO_RADIO, connection.id);
+
+  for (const side of ['Repository', 'Board'] as const) {
+    await expect(sideBlock(page, side)).toContainText(provider);
+    await expect(sideBlock(page, side)).toContainText(REPO);
+  }
+  const project = await readProject(projectId);
+  expect(project.boardConnectionId).toBe(project.codeConnectionId);
 });

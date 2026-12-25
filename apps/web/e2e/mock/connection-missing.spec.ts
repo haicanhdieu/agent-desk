@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   INVOICER_API,
+  answerJson,
   ORG,
   seedOnboarding,
   seedProjectConnectionMissing,
@@ -88,5 +89,16 @@ test.describe('BR-43: a board with no repository', () => {
 
     await expect(page.getByRole('main').getByText(NO_REPOSITORY)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open Repository and board' })).toHaveAttribute('href', ACME_PAGE);
+  });
+});
+
+test.describe('BR-27: the notice does not depend on the providers', () => {
+  test('TC-27.1: a failed providers read leaves the not-connected notice on Runs', async ({ page }) => {
+    await seedProjectConnectionMissing(page, 'board');
+    await answerJson(page, [{ path: '/api/providers$', status: 500, body: { title: 'Internal Server Error' } }]);
+    await page.goto(RUNS);
+
+    await expect(page.getByText(/is not connected/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: 'Open Connections' })).toBeVisible();
   });
 });

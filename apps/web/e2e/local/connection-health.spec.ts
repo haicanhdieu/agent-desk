@@ -383,27 +383,23 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
       'focus moves to the Edit button of the Board',
     ).toBeFocused();
     await expect(shownMode(page, 'Repository', 'Webhook')).toBeVisible();
-    // The last and the next check show right after the switch, with no poll run yet.
-    await expect(sideBlock(page, 'Board').getByText(/Last checked .+ · next in .+/)).toBeVisible();
+    // A switch is not a check: nothing says "Last checked" until a poll has run.
+    await expect(sideBlock(page, 'Board').getByText(/Last checked/)).toHaveCount(0);
 
-    // Check now right after the switch must poll at once, although the switch set "Last checked" a moment ago.
+    // Check now right after the switch must poll at once.
     const checkedAt = async (): Promise<string | null> => {
       const res = await page.request.get(`/api/projects/${p.id}/connection`);
       return ProjectConnectionDto.parse(await ok(res, 200, 'project connection')).polling?.lastCheckedAt ?? null;
     };
-    const switchedAt = await checkedAt();
-    expect(switchedAt, 'the switch set a last-checked time').not.toBeNull();
+    expect(await checkedAt(), 'the switch is no check').toBeNull();
     const polled = page.waitForResponse(
       (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/projects/${p.id}/connection/poll`,
     );
     await sideBlock(page, 'Board').getByRole('button', { name: 'Check now', exact: true }).click();
     expect((await polled).status(), 'Check now is accepted right after the switch').toBe(202);
-    await expect
-      .poll(async () => Date.parse((await checkedAt()) ?? '') > Date.parse(switchedAt ?? ''), {
-        message: 'Last checked moves past the switch time',
-        timeout: 60_000,
-      })
-      .toBe(true);
+    await expect.poll(checkedAt, { message: 'the check is recorded', timeout: 60_000 }).not.toBeNull();
+    await page.reload();
+    await expect(sideBlock(page, 'Board').getByText(/Last checked .+ · next in .+/)).toBeVisible();
 
     await page.reload();
     await expect(shownMode(page, 'Board', 'Polling every 10 min')).toBeVisible();
@@ -685,4 +681,69 @@ test('TC-41.2: a command comment starts no run until an admin reconnects the con
     body: '/code-review --fake-done',
   });
   expect(again.runId, `comment status ${again.status}, outcome ${again.outcome}`).toBeTruthy();
+});
+
+// ---- Multi-provider projects BR-4 and BR-5: what an admin sees of a revoked connection, and the reconnect ----
+
+test.describe('BR-4, BR-5: a revoked connection on the pages of its project', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  let project: { id: string; connectionId: string; externalId: string; account: number };
+
+  const rowOf = (page: Page, provider: string): Locator =>
+    page
+      .getByRole('region', { name: 'Connectors list' })
+      .getByRole('listitem', { name: `${provider} connection`, exact: true });
+  const runsUrl = (): string => `/o/${w().slug}/p/${project.id}/runs`;
+  const connectionsPage = (): string => `/o/${w().slug}/p/${project.id}/desk/connections`;
+  const reconnectWarning = (page: Page): Locator => page.getByRole('main').getByText(/reconnect/i);
+
+  test('TC-4.1: a revoked connection reads Needs reconnect on Connections and on its project', async () => {
+    const { page } = w().admin;
+    const account = randomInt(100_000, 999_999);
+    const made = await createProjectWith(page, { connect: { method: 'app', account }, repo: SIDE_REPO });
+    project = { id: made.projectId, connectionId: made.code.id, externalId: `fake-${account}`, account };
+    const provider = await providerNameOf(page, 'fake');
+
+    await revokeConnection(page, project.externalId);
+    await noticeRevocation(page, project.id, project.connectionId, 'repos');
+    await waitForHealth(page, project.id, project.connectionId, 'needs_reconnect');
+
+    await page.goto(connectionsPage());
+    const row = rowOf(page, provider);
+    await expect(row).toContainText('Needs reconnect');
+    await expect(row).toContainText(
+      `${provider} no longer accepts this connection. Reconnect it to keep runs starting.`,
+    );
+    await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
+
+    await page.goto(runsUrl());
+    await expect(reconnectWarning(page).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('main').getByRole('link', { name: 'Open Repository and board' })).toBeVisible();
+  });
+
+  test('TC-5.1: Reconnect on the row makes it Working and the project stops warning', async () => {
+    const { page } = w().admin;
+    const provider = await providerNameOf(page, 'fake');
+    await restoreConnection(page, project.externalId);
+
+    await page.goto(connectionsPage());
+    await rowOf(page, provider).getByRole('button', { name: 'Reconnect', exact: true }).click();
+    const pane = page.getByRole('complementary');
+    await pane.getByLabel('App ID', { exact: true }).fill('1');
+    await pane.getByLabel('Private key', { exact: true }).setInputFiles({
+      name: 'fake-app.pem',
+      mimeType: 'application/x-pem-file',
+      buffer: Buffer.from('fake-private-key'),
+    });
+    await pane.getByRole('button', { name: `Continue to ${provider}`, exact: true }).click();
+    await finishFakeAuthorize(page, project.account);
+    await waitForHealth(page, project.id, project.connectionId, 'working');
+
+    await page.goto(connectionsPage());
+    await expect(rowOf(page, provider)).toContainText('Working');
+    await page.goto(runsUrl());
+    await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+    await expect(reconnectWarning(page)).toHaveCount(0);
+  });
 });

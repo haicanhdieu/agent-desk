@@ -19,6 +19,7 @@ import {
   asPlatformAdmin,
   listConnections,
   createOrg,
+  createManagedWebhook,
   createProjectWith,
   deleteFakeManagedHook,
   fakeBoardExternalId,
@@ -41,11 +42,12 @@ import {
   readWebhookConfiguration,
   seedOrgLimits,
   seedProjectLimits,
+  setProjectSides,
   setRunnerSize,
   waitForSideRegistration,
   type BoardSide,
 } from './helpers';
-import { REPO_P1 } from './rbac-cast';
+import { REPO_P1, REPO_P2 } from './rbac-cast';
 
 /*
  * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (ADR-0106:
@@ -709,3 +711,204 @@ test.describe('BR-19: the run owner authors the commits, from the code connectio
 // TC-19.3 (neither a usable mapping nor a usable name and email: the bot) is not proved here: a dev login always gives
 // the user a valid name and email, and `/auth/update-user` is not an allowed path, so the stack cannot make them unusable.
 // The lowest layer that proves it is packages/core/test/run-author.test.ts (resolveRunAuthor).
+
+/** A project on a `fake` connection of its own that serves both sides (repository and board are `dev/demo`). */
+async function sharedProject(
+  mode: Mode,
+  account = accountNo(),
+): Promise<{ id: string; code: ConnectionDto; account: number }> {
+  const { projectId, code } = await createProjectWith(world.owner.page, {
+    connect: { method: 'app', account },
+    repo: REPO_P1,
+    triggerMode: mode,
+    codeTriggerMode: mode,
+  });
+  return { id: projectId, code, account };
+}
+
+/** A new ticket of `kind` on the fake host at `repoPath`. */
+async function addTicket(repoPath: string, number: number, kind: 'issue' | 'pr', title: string): Promise<void> {
+  await ok(
+    await world.owner.page.request.post('/dev/fake/tickets', { data: { repoPath, number, kind, title } }),
+    201,
+    'fake ticket',
+  );
+}
+
+const ticketNumber = (): number => randomInt(100_000, 1_000_000_000);
+
+test.describe('BR-6, BR-14: one connection for both sides', () => {
+  test('BR-6: a webhook delivery heard on the board side ends the wait for a first comment on the repository too', async () => {
+    const p = await sharedProject('webhook');
+    await openAgent(world.owner.page, world.slug, p.id, 'github');
+    const page = world.owner.page;
+    const noComment = 'No comment yet. Write one to test it.';
+    await expect(sideBlock(page, 'Repository')).toContainText(noComment);
+
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx shared delivery ${TAG}`);
+    await postFakeComment(page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: 'just a comment',
+      authorHandle: 'someone',
+      projectId: p.id,
+    });
+    await page.reload();
+
+    await expect(sideBlock(page, 'Board')).toBeVisible();
+    await expect(sideBlock(page, 'Repository')).toBeVisible();
+    await expect(sideBlock(page, 'Board')).not.toContainText(noComment);
+    await expect(sideBlock(page, 'Repository')).not.toContainText(noComment);
+  });
+
+  test('BR-14: a rate limit of the board poll shows on the repository block too', async () => {
+    const p = await sharedProject('polling');
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      // The fake provider never limits a poll: the board cursor is put in the state the worker would leave.
+      await client.query(
+        `INSERT INTO poll_cursors (project_id, side, org_id, since, last_polled_at, next_poll_at, paused_reason)
+         VALUES ($1, 'board', $2, now() - interval '1 hour', now(), now() + interval '1 hour', 'rate_limited')
+         ON CONFLICT (project_id, side) DO UPDATE SET since = excluded.since, last_polled_at = excluded.last_polled_at,
+           next_poll_at = excluded.next_poll_at, paused_reason = excluded.paused_reason`,
+        [p.id, world.orgId],
+      );
+    } finally {
+      await client.end();
+    }
+    await openAgent(world.owner.page, world.slug, p.id, 'github');
+
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(sideBlock(world.owner.page, side)).toContainText(/is limiting requests/);
+    }
+  });
+});
+
+test.describe('BR-3: the side rule when the board moves or two projects share a repository', () => {
+  test('BR-3: an issue command posted before the board moved onto the repository still starts its run', async () => {
+    const { owner, mem } = world;
+    const p = await mixedProject({ board: 'polling', code: 'polling', runnable: true });
+    const commenter = await mapPerson(owner, p.id, p.code.id, mem);
+    await openAgent(owner.page, world.slug, p.id, 'github');
+    await checkNow(owner.page, 'Repository').click();
+    await expect(sideBlock(owner.page, 'Repository').getByText(/Last checked /)).toBeVisible({ timeout: 60_000 });
+
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx before the move ${TAG}`);
+    await postFakeComment(owner.page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: `${TRIGGER} --fake-exit-ok`,
+      authorHandle: commenter.login,
+      authorId: commenter.id,
+      projectId: p.id,
+      deliver: 'poll',
+    });
+    await setProjectSides(owner.page, p.id, { board: { connection: p.code, path: REPO_P1 } });
+
+    await expect.poll(async () => (await runsOf(p.id)).length, { timeout: 90_000 }).toBe(1);
+    started.push(...(await runsOf(p.id)));
+  });
+
+  test('BR-3: one issue command reaches the project that uses the repository as its board and the one that does not', async () => {
+    const { owner, mem } = world;
+    const asBoard = await sharedProject('webhook');
+    const email = `mx-${TAG}-two@board.test`;
+    const other = await createProjectWith(owner.page, {
+      connect: { method: 'app', account: asBoard.account },
+      repo: REPO_P1,
+      board: { path: REPO_P2, fields: { email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` } },
+      triggerMode: 'polling',
+      codeTriggerMode: 'webhook',
+    });
+    await makeRunnable(owner.page, world.orgId, asBoard.id);
+    await makeRunnable(owner.page, world.orgId, other.projectId);
+    const { providerUserId, providerLogin } = newProviderUser();
+    for (const [projectId, connectionId] of [
+      [asBoard.id, asBoard.code.id],
+      [other.projectId, other.code.id],
+    ] as const) {
+      await mapProviderUser(owner.page.request, {
+        projectId,
+        connectionId,
+        providerUserId,
+        login: providerLogin,
+        userId: mem.userId,
+      });
+    }
+
+    const number = ticketNumber();
+    await addTicket(REPO_P1, number, 'issue', `mx two projects ${TAG}`);
+    await postFakeComment(owner.page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: `${TRIGGER} --fake-exit-ok`,
+      authorHandle: providerLogin,
+      authorId: providerUserId,
+      projectId: asBoard.id,
+    });
+
+    for (const projectId of [asBoard.id, other.projectId]) {
+      await expect.poll(async () => (await runsOf(projectId)).length, { timeout: 60_000 }).toBe(1);
+      started.push(...(await runsOf(projectId)));
+    }
+  });
+});
+
+test.describe('BR-4: a board ticket and a repository issue with the same ref', () => {
+  test('BR-4: the search and the run chain keep the two apart', async () => {
+    const { owner, mem } = world;
+    const account = accountNo();
+    const email = `mx-${TAG}-ref@board.test`;
+    const { projectId, code, board } = await createProjectWith(owner.page, {
+      connect: { method: 'app', account },
+      repo: REPO_P1,
+      board: { path: REPO_P2, fields: { email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` } },
+      triggerMode: 'polling',
+      codeTriggerMode: 'webhook',
+    });
+    await createManagedWebhook(owner.page, projectId, board);
+    await ok(
+      await owner.page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: 'webhook' } }),
+      200,
+      'set the board to Webhook',
+    );
+    await makeRunnable(owner.page, world.orgId, projectId);
+    const onBoard = await mapPerson(owner, projectId, board.id, mem);
+    const onCode = await mapPerson(owner, projectId, code.id, mem);
+
+    const number = ticketNumber();
+    const comment = async (side: 'board' | 'code', title: string, as: Commenter): Promise<RunDto> => {
+      const repoPath = side === 'board' ? REPO_P2 : REPO_P1;
+      await addTicket(repoPath, number, 'issue', title);
+      const res = await postFakeComment(owner.page.request, {
+        side,
+        repoPath,
+        ticketRef: String(number),
+        body: `${TRIGGER} --fake-exit-ok`,
+        authorHandle: as.login,
+        authorId: as.id,
+        projectId,
+      });
+      expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
+      started.push(res.runId ?? '');
+      return runOf(mem.page, res.runId ?? '');
+    };
+    const boardRun = await comment('board', `zebra board ticket ${TAG}`, onBoard);
+    const codeRun = await comment('code', `walrus repository issue ${TAG}`, onCode);
+    expect(boardRun.ticket?.ref, 'both sides use one ref').toBe(codeRun.ticket?.ref);
+
+    const res = await owner.page.request.get(`/api/projects/${projectId}/runs?filter=all&q=zebra`);
+    const found = z.object({ items: z.array(z.object({ id: z.string() })) }).parse(await ok(res, 200, 'run search'));
+    expect(found.items.map((r) => r.id)).toEqual([boardRun.id]);
+
+    await owner.page.goto(`/o/${world.slug}/p/${projectId}/runs/${boardRun.number}`);
+    await expect(owner.page.getByText('Chain on this ticket')).toBeVisible({ timeout: 30_000 });
+    await expect(owner.page.locator(`a[href$="/p/${projectId}/runs/${codeRun.number}"]`)).toHaveCount(0);
+  });
+});

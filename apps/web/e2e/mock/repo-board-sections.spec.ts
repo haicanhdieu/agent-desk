@@ -992,3 +992,51 @@ test.describe('Unsaved changes ask before they are dropped', () => {
     expect(patches).toEqual([]);
   });
 });
+
+test.describe('#482: the page uses the page width', () => {
+  test('#482: the Repository and Board blocks are wider than the old 620 px cap', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, 'same-connection');
+
+    for (const side of ['Repository', 'Board'] as const) {
+      const box = await block(page, side).boundingBox();
+      expect(box?.width ?? 0, `${side} block width`).toBeGreaterThan(700);
+    }
+  });
+});
+
+test.describe('BR-16: going back to the saved connection', () => {
+  test('BR-16: the saved trigger mode returns with the saved connection, so nothing is left to save', async ({
+    page,
+  }) => {
+    // Jira cannot take Webhook yet, so picking it in the pane picks Polling.
+    await answerJson(page, [
+      { path: `/api/projects/${INVOICER_API}/connections$`, body: [GITHUB, items.jiraBoardOnly] },
+    ]);
+    await open(page, 'webhook-ready');
+    const board = await edit(page, 'Board');
+    await expect(mode(board, 'Webhook')).toBeChecked();
+
+    await connectionSelect(board).selectOption(items.jiraBoardOnly.id);
+    await expect(mode(board, 'Polling')).toBeChecked();
+    await connectionSelect(board).selectOption(GITHUB.id);
+    await expect(mode(board, 'Webhook')).toBeChecked();
+    await choices(board, 'Board').getByRole('radio', { name: 'invoicer-api issues' }).check();
+    await expect(saveButton(board, 'Board')).toBeDisabled();
+  });
+});
+
+test.describe('BR-17: per-repository webhooks of two repositories', () => {
+  test('BR-17: leaving Webhook on one does not say the other side still uses that webhook', async ({ page }) => {
+    await open(page, 'gitlab-two-repos-webhook');
+    const repository = await edit(page, 'Repository');
+    await mode(repository, 'Polling').check();
+
+    await expect(
+      repository.getByText(
+        "Agent Desk cannot remove old webhooks at GitLab. Delete the old webhook in GitLab's settings.",
+      ),
+    ).toBeVisible();
+    await expect(repository.getByText(/Keep the webhook/)).toHaveCount(0);
+  });
+});
