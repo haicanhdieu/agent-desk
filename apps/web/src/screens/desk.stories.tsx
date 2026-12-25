@@ -2058,7 +2058,10 @@ export const DeskSkillsPhone: Story = {
 // BR-65: Agent & settings at 390x844 (phone boards). Limits is one column with Save limits pinned. The real shell frame draws the bar and the menu.
 const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
-  decorators: deskPhoneArtboard(props.tab ?? 'connections', agentDestinationTitle(props.tab)),
+  decorators: deskPhoneArtboard(
+    props.tab === 'github' ? 'repoBoard' : (props.tab ?? 'connections'),
+    agentDestinationTitle(props.tab),
+  ),
   globals: viewport(390, 844),
   render: () => <DeskAgentScreen frame={deskFrame} limits={agentLimits} {...props} />,
   play,

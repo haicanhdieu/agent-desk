@@ -41,8 +41,7 @@ const search = (router: { state: { location: { search: unknown } } }) =>
   router.state.location.search as Record<string, unknown>;
 /** The one scrolling panel of a destination (#365: the page header names the destination, not a section heading). */
 /**
- * The connection read of a project whose connection offers both modes, so the panel shows the switch (the mock's
- * default read lists only the saved mode, which renders as text).
+ * The connection read of a project whose connection offers both modes and saved Webhook.
  */
 const serveBothModes = () =>
   server.use(
@@ -81,15 +80,25 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     expect(within(menu()).queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
     expect(currentItems()).toEqual(['Limits']);
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Board trigger mode' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Board settings' })).not.toBeInTheDocument();
   });
 
   it('TC-55.2, TC-56.1: each item shows its own panel and the URL carries its tab', async () => {
     serveBothModes();
     const { router, user } = await open();
     await pick(user, 'Repository and board');
-    expect(screen.getByRole('radiogroup', { name: 'Board trigger mode' })).toBeInTheDocument();
+    // Each side's block shows its own trigger mode; the control that changes it is in that side's Edit pane (BR-15).
+    for (const side of ['Repository', 'Board'] as const) {
+      const block = await sideBlock(side);
+      expect(block.getByText(/^Trigger mode for /)).toBeInTheDocument();
+      expect(block.getByText('Webhook')).toBeInTheDocument();
+    }
     expect(search(router).tab).toBe('github');
+    await user.click(screen.getByRole('button', { name: 'Edit board' }));
+    const modes = within(await screen.findByRole('group', { name: 'Trigger mode' }));
+    expect(modes.getByRole('radio', { name: /^Webhook/ })).toBeChecked();
+    expect(modes.getByRole('radio', { name: /^Polling/ })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await pick(user, 'Limits');
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
     expect(search(router).tab).toBe('limits');

@@ -67,6 +67,8 @@ function closeCodeOf(runId: string, cookie: string): Promise<number> {
 }
 
 const get = (url: string, cookie: string) => t.app.inject({ method: 'GET', url, headers: { cookie } });
+/** Lets alice read the old project: each case that reads it grants this itself (a repeat is a no-op), so it runs alone. */
+const grantAliceMember = () => grant(t, orgId, aliceId, 'member', { type: 'project', projectId });
 const cancel = (runId: string, cookie: string) =>
   t.app.inject({ method: 'POST', url: `/api/runs/${runId}/cancel`, headers: { cookie } });
 
@@ -231,6 +233,7 @@ describe('upgrade from 0021', () => {
   it('BR-22: after 0060 a project shows its old mode and interval on both sides', async () => {
     const old = before['projects']?.[0];
     expect(old).toBeDefined();
+    await grantAliceMember();
     const res = await get(`/api/projects/${projectId}`, alice);
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toMatchObject({
@@ -242,6 +245,7 @@ describe('upgrade from 0021', () => {
   });
 
   it('BR-23: a Webhook side reads not configured until its webhook is set up, with no registration', async () => {
+    await grantAliceMember();
     const res = await get(`/api/projects/${projectId}/connection`, alice);
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).not.toHaveProperty('registration');
