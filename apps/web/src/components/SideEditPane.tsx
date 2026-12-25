@@ -53,6 +53,8 @@ export function SideEditPane({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
+      // The key is used up here: the "Discard changes?" dialog this opens mounts in time to hear it and close again.
+      e.stopPropagation();
       onClose();
     };
     document.addEventListener('keydown', onKey, true);

@@ -17,6 +17,16 @@ describe('SideEditPane', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('keeps its Escape from a dialog that closing opens', async () => {
+    // "Discard changes?" mounts while the key is still being dispatched: that same Escape must not close it again.
+    const dialogEscape = vi.fn();
+    const onClose = () => document.addEventListener('keydown', dialogEscape, { once: true });
+    render(<SideEditPane {...boardPane({ onClose })} />);
+    await userEvent.keyboard('{Escape}');
+    expect(dialogEscape).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', dialogEscape);
+  });
+
   it('leaves Escape to a dialog that is open above it', async () => {
     const onClose = vi.fn();
     render(

@@ -77,6 +77,12 @@ const boardMode = (page: Page, mode: 'Webhook' | 'Polling'): Locator =>
     : boardBlock(page).getByText(/^Polling every /);
 const NOT_SET_UP = /^Webhook is not set up for .+ yet\.$/;
 
+/** The board's Edit pane, where the modes are picked. */
+async function editBoard(page: Page): Promise<Locator> {
+  await boardBlock(page).getByRole('button', { name: 'Edit board' }).click();
+  return page.getByRole('complementary', { name: 'Edit board' });
+}
+
 /** A plugin card of the Available list (the mock catalog has a manual and a managed Trello). */
 async function openConnect(page: Page, name = 'Trello'): Promise<Locator> {
   await openConnections(page);
@@ -363,7 +369,9 @@ test.describe('BR-10: Create keeps the mode', () => {
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await goToRepoBoard(page);
     await expect(boardMode(page, 'Polling')).toBeVisible();
-    await expect(boardMode(page, 'Webhook')).toBeEnabled();
+    const pane = await editBoard(page);
+    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeEnabled();
   });
 
   test('TC-10.3: with no webhook created Webhook is not selectable', async ({ page }) => {
@@ -371,7 +379,9 @@ test.describe('BR-10: Create keeps the mode', () => {
     await openConnections(page);
     await goToRepoBoard(page);
     await expect(boardMode(page, 'Polling')).toBeVisible();
-    await expect(boardMode(page, 'Webhook')).toBeDisabled();
+    const pane = await editBoard(page);
+    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeDisabled();
   });
 
   test('TC-10.4: a webhook another admin created first shows one Active webhook', async ({ page }) => {

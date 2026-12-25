@@ -25,6 +25,14 @@ test('switch the trigger from webhook to polling every 5 min', async ({ page }) 
   await pane.getByRole('button', { name: 'Save board' }).click();
   await expect(pane).toHaveCount(0);
   await expect(block(page, 'Board').getByText('Polling every 5 min')).toBeVisible();
+  // The repository keeps its own mode (BR-9); switch it too, so both compact surfaces read Polling.
+  await expect(block(page, 'Repository').getByText('Webhook', { exact: true })).toBeVisible();
+  const repositoryPane = await edit(page, 'Repository');
+  await repositoryPane.getByRole('radio', { name: 'Polling' }).check();
+  await repositoryPane.getByRole('button', { name: 'Save repository' }).click();
+  await expect(repositoryPane).toHaveCount(0);
+  await expect(block(page, 'Repository').getByText('Polling every 5 min')).toBeVisible();
+
   // The side menu keeps the status text in the tooltip of the connected dot.
   await expect(
     page

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
 import { ids } from '../../src/mocks/dto/ids';
+import { userMappingFixtures } from '../../src/mocks/dto/userMappings';
 import {
   INVOICER_API,
   ORG,
@@ -659,6 +660,13 @@ test.describe('BR-23: a reader who may only view sees the state and cannot chang
 
 test.describe('BR-42: a repository with no board', () => {
   test('TC-42.1: Board is optional, Repository is set, and the Runs page raises no board warning', async ({ page }) => {
+    // A matched person, so the Runs page has nothing else to warn about.
+    await answerJson(page, [
+      {
+        path: `/connections/${items.githubRepositoryOnly.id}/user-mappings$`,
+        body: { items: userMappingFixtures.slice(0, 1), total: 1, page: 1, pageSize: 1 },
+      },
+    ]);
     await open(page, 'repository-only');
 
     await expect(block(page, 'Board').getByText(BOARD_OPTIONAL)).toBeVisible();

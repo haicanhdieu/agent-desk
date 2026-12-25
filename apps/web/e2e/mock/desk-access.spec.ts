@@ -80,7 +80,8 @@ async function signInWith(page: Page, extra: readonly string[]): Promise<void> {
 
 const connectionTab = (page: Page) => page.getByRole('region', { name: 'Repository and board' });
 const sideBlock = (page: Page, side: 'Repository' | 'Board') => page.getByRole('region', { name: `${side} settings` });
-const NOT_SET_UP = /^Webhook is not set up for .+ yet\.$/;
+// A reader cannot set the webhook up, so the problem says who can.
+const NOT_SET_UP = /^Webhook is not set up for GitHub yet\. Ask an admin of this project to fix it\.$/;
 const USE_POLLING = 'Use Polling, every 10 min';
 
 /** The connection answer of a project whose sides can use both modes (the stock mock lists only the saved mode). */
@@ -522,9 +523,9 @@ test.describe('BR-55: a marker on the menu item that fixes a setup problem', () 
     await openWith(page, 'orgAdmin', 'board-only', RUNS);
     const configure = projectNav(page).getByRole('list', { name: 'Configure' });
     const repoBoard = configure.getByRole('link', { name: 'Repository and board', exact: true });
-    await expect(repoBoard).toContainText('Not chosen');
+    await expect(repoBoard.getByTitle('Not chosen')).toBeVisible();
     await expect(repoBoard).toHaveAccessibleDescription("Runs can't start. Choose a repository.");
-    await expect(configure.getByRole('link', { name: /^Connections/ })).not.toContainText('Not chosen');
+    await expect(configure.getByRole('link', { name: /^Connections/ }).getByTitle('Not chosen')).toHaveCount(0);
     await expect(configure.getByRole('link', { name: /^Runners/ })).not.toContainText('Check setup');
   });
 
@@ -532,7 +533,7 @@ test.describe('BR-55: a marker on the menu item that fixes a setup problem', () 
     await openWith(page, 'orgAdmin', 'repository-only', RUNS);
     const repoBoard = projectNav(page).getByRole('link', { name: 'Repository and board', exact: true });
     await expect(repoBoard).toBeVisible();
-    await expect(repoBoard).not.toContainText(/Not chosen|No board/);
+    await expect(repoBoard.getByTitle(/Not chosen|No board/)).toHaveCount(0);
   });
 });
 

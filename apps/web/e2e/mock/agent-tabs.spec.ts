@@ -313,11 +313,15 @@ test.describe('BR-60: links land on the right destination', () => {
   }) => {
     await page.goto(`/o/${ORG}/projects`);
     const switchTo = page.getByRole('button', { name: 'Switch to polling for docs-site' });
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'docs-site', exact: true }) });
+    // Both sides of docs-site are silent; each press saves the one side the row names (BR-9: the other keeps its mode).
+    await expect(row).toContainText('Board: No webhooks for 2 days');
+    await switchTo.click();
+    await expect(row).toContainText('Repository: No webhooks for 2 days');
     await switchTo.click();
     await expect(switchTo).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
-    // The side saved Polling (trigger mode TC-11.2): its row reads Polling now.
-    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'docs-site', exact: true }) });
+    // Both sides saved Polling (trigger mode TC-11.2): the row reads Polling now.
     await expect(row).toContainText(/Polling every \d+ min/);
   });
 
