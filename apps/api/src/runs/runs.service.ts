@@ -36,7 +36,6 @@ import {
   RunStatus,
   STOPPABLE_RUN_STATUSES,
   TicketKind,
-  TicketSide,
   TranscriptKind,
   TriggerSource,
   PauseReason,
@@ -82,6 +81,7 @@ import {
   toUsageSummary,
   type AgentRegistry,
   type GateTotals,
+  boardIsRepository,
 } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
@@ -90,7 +90,7 @@ import { DB } from '../db/db.module';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { loadLimits } from '../runners/runners.service';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
-import { assembleLinkedTickets, newestLinks, newestSnapshots } from './linked-tickets';
+import { assembleLinkedTickets, newestLinks, newestSnapshots, sideKey, sideOfRun } from './linked-tickets';
 import { runSearchCondition } from './run-search';
 import { usageFor } from './run-usage';
 
@@ -144,6 +144,9 @@ interface ProjectLimits {
   /** The providers behind the project's board and code connections: the run's ticket and change request come from one. */
   boardProvider: string | null;
   codeProvider: string | null;
+  /** The board is the repository itself; `sharedConnection`: on the repository's own connection too. */
+  boardIsRepository: boolean;
+  sharedConnection: boolean;
   /** The provider of each repository connection a run of the project was stamped with (a run keeps its own, BR-38). */
   stampedCodeProviders: ReadonlyMap<string, string>;
   /** Runs at once at each runner's current size (BR-9), by runner id; the project's default runner stands in for a deleted one. */
@@ -261,7 +264,7 @@ export class RunsService {
     queuePosition: number | null,
     activity: RunActivitySummary | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
-    const ticketSide = TicketSide.parse(row.ticketSide);
+    const ticketSide = sideOfRun(row, limits?.sharedConnection ?? false);
     // The run's own repository connection when it has started (its stamp), else the project's current one. The stamp has
     // no foreign key: when its connection was deleted (a disconnect), the project's current provider stands in.
     const codeProvider =
@@ -462,6 +465,10 @@ export class RunsService {
         pausedKeepSeconds: projects.pausedKeepSeconds,
         boardProvider: board.provider,
         codeProvider: code.provider,
+        boardConnectionId: projects.boardConnectionId,
+        codeConnectionId: projects.codeConnectionId,
+        boardPath: projects.boardPath,
+        repoPath: projects.repoPath,
       })
       .from(projects)
       // A side that was cleared has no connection: its runs still read, with an unknown provider.
@@ -484,8 +491,18 @@ export class RunsService {
       ? await this.runnerSlotsFor(tx, rows[0]?.orgId ?? '', ids, runnerIds)
       : { byRunner: new Map<string, number | null>(), defaultOf: new Map<string, number | null>() };
     for (const p of found) {
+      const sameRepository =
+        p.codeProvider !== null &&
+        boardIsRepository({
+          board: p.boardProvider === null ? null : { provider: p.boardProvider },
+          code: { provider: p.codeProvider },
+          repoPath: p.repoPath,
+          boardPath: p.boardPath,
+        });
       out.set(p.id, {
         ...p,
+        boardIsRepository: sameRepository,
+        sharedConnection: sameRepository && p.boardConnectionId === p.codeConnectionId,
         stampedCodeProviders: stamped,
         runnerSlots: slots.byRunner,
         defaultRunnerSlots: slots.defaultOf.get(p.id) ?? null,
@@ -609,17 +626,31 @@ export class RunsService {
     });
   }
 
-  /** Runs each ticket has had in the project, all statuses: one grouped query for the tickets on the page. */
-  private async ticketRunCountsFor(tx: Tx, projectId: string, refs: string[]): Promise<Map<string, number>> {
+  /** Runs each ticket has had in the project, all statuses, by `sideKey`: one grouped query for the page's refs. */
+  private async ticketRunCountsFor(
+    tx: Tx,
+    projectId: string,
+    refs: string[],
+    shared: boolean,
+  ): Promise<Map<string, number>> {
     const out = new Map<string, number>();
     const unique = [...new Set(refs)];
     if (unique.length === 0) return out;
     const found = await tx
-      .select({ ref: runs.ticketRef, n: sql<number>`count(*)::int` })
+      .select({
+        ref: runs.ticketRef,
+        ticketSide: runs.ticketSide,
+        ticketKind: runs.ticketKind,
+        n: sql<number>`count(*)::int`,
+      })
       .from(runs)
       .where(and(eq(runs.projectId, projectId), inArray(runs.ticketRef, unique)))
-      .groupBy(runs.ticketRef);
-    for (const f of found) if (f.ref !== null) out.set(f.ref, f.n);
+      .groupBy(runs.ticketRef, runs.ticketSide, runs.ticketKind);
+    for (const f of found) {
+      if (f.ref === null) continue;
+      const key = sideKey(sideOfRun(f, shared), f.ref);
+      out.set(key, (out.get(key) ?? 0) + f.n);
+    }
     return out;
   }
 
@@ -633,9 +664,13 @@ export class RunsService {
       ticketRefsOf(rows.filter((r) => r.ticketKind !== 'pr')),
     );
     const linkedRefs = links.flatMap((l) => [l.ref, ...l.refs]);
-    const counts = await this.ticketRunCountsFor(tx, projectId, [...ticketRefsOf(rows), ...linkedRefs]);
-    const snapshots = await newestSnapshots(tx, projectId, linkedRefs);
-    const linked = assembleLinkedTickets(rows, links, counts, snapshots);
+    const project = {
+      shared: limits.get(projectId)?.sharedConnection ?? false,
+      boardIsRepository: limits.get(projectId)?.boardIsRepository ?? false,
+    };
+    const counts = await this.ticketRunCountsFor(tx, projectId, [...ticketRefsOf(rows), ...linkedRefs], project.shared);
+    const snapshots = await newestSnapshots(tx, projectId, linkedRefs, project.shared);
+    const linked = assembleLinkedTickets(rows, links, counts, snapshots, project);
     const usage = await usageFor(
       tx,
       rows.map((r) => r.id),
@@ -647,7 +682,7 @@ export class RunsService {
         r,
         r.agentId === null ? undefined : ag.get(r.agentId),
         limits.get(r.projectId),
-        (r.ticketRef === null ? undefined : counts.get(r.ticketRef)) ?? 1,
+        (r.ticketRef === null ? undefined : counts.get(sideKey(sideOfRun(r, project.shared), r.ticketRef))) ?? 1,
         usage.get(r.id) ?? null,
         positions.get(r.id) ?? null,
         activities.get(r.id) ?? null,

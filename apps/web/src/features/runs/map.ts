@@ -7,6 +7,7 @@ import {
   type ProviderDto,
   type RunListItem,
   type RunStatsDto,
+  type TicketSide,
 } from '@agentdesk/contracts';
 import type { BoardStatus } from '../projects/map';
 import type { TicketKind, TicketRefProviderInfo } from '@/ds/TicketRef';
@@ -181,6 +182,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
         : {
             kind: ticket.kind,
             number: numberOfRef(ticket.ref),
+            side: dto.ticketSide,
             title: ticket.title,
             labels: ticket.labels.map((l): Label => ({ name: l.name, color: labelColor(l.color) })),
             href: safeHref(ticket.url),
@@ -206,17 +208,22 @@ export const numberOfRef = (ref: string): number => {
   return m?.[1] === undefined ? 0 : Number(m[1]);
 };
 
-/** Identity of a ticket within a project (an issue and a PR can share a number on some hosts). */
-export const ticketKey = (t: { kind: string; number: number }): string => `${t.kind}:${t.number}`;
+/**
+ * Identity of a ticket within a project: an issue and a PR can share a number on some hosts, and so can a board ticket
+ * and a repository's. A ticket with no side is the board's.
+ */
+export const ticketKey = (t: { kind: string; number: number; side?: TicketSide | undefined }): string =>
+  `${t.side === 'code' ? 'code:' : ''}${t.kind}:${t.number}`;
 
-/** `ticketKey` of a ticket the API sent: its kind and the ref's number. */
-const refKey = (t: { kind: TicketKind; ref: string }): string =>
-  ticketKey({ kind: t.kind, number: numberOfRef(t.ref) });
+/** `ticketKey` of a linked ticket the API sent: its side, kind and the ref's number. */
+const refKey = (t: { kind: TicketKind; ref: string; ticketSide: TicketSide }): string =>
+  ticketKey({ kind: t.kind, number: numberOfRef(t.ref), side: t.ticketSide });
 
 /** Runs each ticket has had, by ticket key, as the server counted them (`ticketRunCount`, all statuses). */
 export function ticketRunCounts(items: RunListItem[]): Map<string, number> {
   const used = new Map<string, number>();
-  for (const r of items) if (r.ticket !== null) used.set(refKey(r.ticket), r.ticketRunCount);
+  for (const r of items)
+    if (r.ticket !== null) used.set(refKey({ ...r.ticket, ticketSide: r.ticketSide }), r.ticketRunCount);
   return used;
 }
 
@@ -225,6 +232,7 @@ export function linkedTicketOf(entry: LinkedTicketDto): Ticket {
   return {
     kind: entry.kind,
     number: numberOfRef(entry.ref),
+    side: entry.ticketSide,
     title: entry.title,
     labels: entry.labels.map((l) => ({ name: l.name, color: labelColor(l.color) })),
     href: safeHref(entry.url),
@@ -292,7 +300,7 @@ export function listRefsOf(
     groupRefsOf: (group) => {
       const head = group.ticket;
       if (head === null) return {};
-      const lead = group.runs.find((r) => r.ticket?.kind === head.kind && r.ticket.number === head.number);
+      const lead = group.runs.find((r) => r.ticket !== null && ticketKey(r.ticket) === ticketKey(head));
       const refs = lead && refsOfNumber(lead.id);
       return refs ? { ticketRef: refs.ticketRef, ticketProvider: refs.ticketProvider } : {};
     },
@@ -317,8 +325,8 @@ export function groupKeyOf(run: Pick<RunSummary, 'ticket' | 'ruleName'>, linked:
   // A ticketless run groups by the spawner name it was started with (BR-39).
   if (run.ticket === null) return `spawner:${run.ruleName ?? ''}`;
   if (run.ticket.kind !== 'pr') return ticketKey(run.ticket);
-  const issues = linked.filter((t) => t.kind === 'issue').map((t) => numberOfRef(t.ref));
-  return issues.length > 0 ? ticketKey({ kind: 'issue', number: Math.min(...issues) }) : ticketKey(run.ticket);
+  const [first] = linked.filter((t) => t.kind === 'issue').sort((a, b) => numberOfRef(a.ref) - numberOfRef(b.ref));
+  return first ? refKey(first) : ticketKey(run.ticket);
 }
 
 const kindLabel = (kind: TicketKind) => (kind === 'pr' ? 'PR' : 'Issue');
@@ -526,7 +534,7 @@ export const repoUrlOf = (repoPath: string | null): string | null =>
 export function toBoardWarning(status: BoardStatus, pageHref: string | undefined): ConnectionWarning | undefined {
   if (status.tone === 'ok') return undefined;
   return {
-    tone: 'err',
+    tone: status.tone,
     icon: 'warning',
     title: status.text,
     body: projectNoticeCopy.commandsMissed,

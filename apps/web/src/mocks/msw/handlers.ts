@@ -723,7 +723,9 @@ const withTicketRunCount = (
     linkedTickets: linkedTicketsFor(run, projectRuns),
     // A run with no ticket counts only itself (the contract's minimum is 1).
     ticketRunCount:
-      run.ticket === null ? 1 : projectRuns.filter((r) => r.ticket !== null && r.ticket.ref === run.ticket?.ref).length,
+      run.ticket === null
+        ? 1
+        : projectRuns.filter((r) => r.ticketSide === run.ticketSide && r.ticket?.ref === run.ticket?.ref).length,
   };
 };
 
