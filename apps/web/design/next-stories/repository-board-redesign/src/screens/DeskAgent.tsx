@@ -16,7 +16,7 @@ import {
   type AgentLimits,
   type LimitField,
 } from '@/screens/DeskAgentPanels';
-import { RepositoryBoardPanel, type RepositoryBoardProps } from './RepositoryBoard';
+import { RepositoryBoardDialogs, RepositoryBoardPanel, type RepositoryBoardProps } from './RepositoryBoard';
 import { SideEditPane } from '../components/SideEditPane';
 import { repositoryBoardCopy } from '../mocks/connection';
 
@@ -144,6 +144,7 @@ export function DeskAgent({
           </div>
         </div>
         {pane && <SideEditPane {...pane} />}
+        <RepositoryBoardDialogs {...repositoryBoard} />
       </main>
     );
   }

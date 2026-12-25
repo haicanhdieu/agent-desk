@@ -37,8 +37,6 @@ export function RepositoryBoardPanel({
   status,
   repository,
   board,
-  remove,
-  discard,
   lead,
 }: RepositoryBoardProps & { lead?: ReactNode }) {
   return (
@@ -78,6 +76,14 @@ export function RepositoryBoardPanel({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The page's dialogs. Drawn beside the pane, not inside the panel: below 1024px an open pane hides the panel. */
+export function RepositoryBoardDialogs({ remove, discard }: Pick<RepositoryBoardProps, 'remove' | 'discard'>) {
+  return (
+    <>
       {remove && <DisconnectDialog {...remove} />}
       {discard && (
         <Dialog
@@ -98,6 +104,6 @@ export function RepositoryBoardPanel({
           <p>{copy.discard.body}</p>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }

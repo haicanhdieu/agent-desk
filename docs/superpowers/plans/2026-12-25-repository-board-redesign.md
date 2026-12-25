@@ -1,4 +1,4 @@
-<!-- dev-plan: kind=plan id=repository-board-redesign rev=2 hash=9ddbe0b341e7 spec=docs/superpowers/specs/2026-12-25-repository-board-redesign-design.md spec-hash=213e3fbd4f60 -->
+<!-- dev-plan: kind=plan id=repository-board-redesign rev=3 hash=d0b1f6d1f834 spec=docs/superpowers/specs/2026-12-25-repository-board-redesign-design.md spec-hash=29ee461c128a -->
 # Repository and board redesign plan
 
 Spec: [repository-board-redesign-design](../specs/2026-12-25-repository-board-redesign-design.md). Source: issue #688.
@@ -72,7 +72,7 @@ graph LR
 - Modify: `apps/worker/src/activities/poll.activity.ts`
 - Modify: `apps/worker/src/activities/run.activities.impl.ts`
 - Modify: `docs/adr/0105-provider-plugins-and-connections.md`, `docs/adr/0106-ticket-intake-and-triggers.md`
-- Test: `packages/core/test/intake.int.test.ts`, `apps/worker/test/poll.int.test.ts`, `apps/web/e2e/local/mixed-project.spec.ts`
+- Test: `packages/core/test/intake.int.test.ts`, `apps/worker/test/poll.int.test.ts`, `apps/api/test/dev-fake.int.test.ts`, `apps/api/test/webhooks.int.test.ts`, `apps/web/e2e/local/mixed-project.spec.ts`, `apps/web/e2e/local/run-credential-broker.spec.ts`
 
 **Interfaces:** `commentSide(...)` returns `'board' | 'code'` for BR-1 to BR-4; `CodePart.pollChangeRequestEvents` takes `issues?: boolean`.
 
@@ -97,7 +97,7 @@ graph LR
 - Modify: `apps/worker/src/activities/poll.activity.ts`
 - Modify: `apps/web/src/features/projects/map.ts`, `apps/web/src/features/desk/mutations.ts`, `apps/web/src/features/setup/map.ts`, `apps/web/src/screens/SetupReady.tsx`, `apps/web/src/app/routes/o.$org.p.$project.desk.agent.tsx`, `apps/web/src/app/routes/o.$org.projects.index.tsx`, `apps/web/src/mocks/msw/handlers.ts`, `apps/web/src/mocks/connection.ts`
 - Modify: `docs/adr/0106-ticket-intake-and-triggers.md`
-- Test: `apps/api/test/projects.int.test.ts`, `apps/worker/test/poll.int.test.ts`, `packages/db/test/migrate.int.test.ts`, `apps/web/e2e/local/trigger-mode.spec.ts`
+- Test: `apps/api/test/projects.int.test.ts`, `apps/api/test/webhooks.int.test.ts`, `apps/worker/test/poll.int.test.ts`, `packages/db/test/migrate.int.test.ts`, `apps/web/src/features/projects/map.test.ts`, `apps/web/src/features/setup/map.test.ts`, `apps/web/e2e/local/trigger-mode.spec.ts`, `apps/web/e2e/mock/project-connections.spec.ts`
 
 - [ ] Migration with a test: a shared project on Polling misses no comment and starts no run twice.
 - [ ] API: `resolveSides` stops forcing equal values; update changes only the named side; webhook readiness checked per side; `polledSides` and schedule `sync` count both; `connection()` returns `code` whenever a repository is set; optional `side` on the poll route, in the workflow ID. Access tests: allowed, 403, 404, cross-tenant, project scope.

@@ -303,6 +303,16 @@ export const MoveBoard: Story = wide(
 );
 export const MoveBoardPhone: Story = phone(MoveBoard);
 
+export const WebhookNotOnDeployment: Story = wide(
+  'Webhooks are not set up on this deployment',
+  page({
+    pane: boardPane({
+      trigger: { ...notSetUp('polling'), webhookReady: { ready: false, reason: 'deployment_not_ready' } },
+    }),
+  }),
+);
+export const WebhookNotOnDeploymentPhone: Story = phone(WebhookNotOnDeployment);
+
 export const LeavesWebhook: Story = wide(
   'Save leaves a webhook behind',
   page({ pane: boardPane({ notes: [copy.oldWebhook('GitHub')] }) }),
@@ -364,11 +374,11 @@ const removal = {
   onConfirm: noop,
   onCancel: noop,
 };
-export const RemoveConfirm: Story = wide('Remove from project, confirm', page({ remove: removal }));
+export const RemoveConfirm: Story = wide('Remove from project, confirm', page({ pane: boardPane(), remove: removal }));
 export const RemoveConfirmPhone: Story = phone(RemoveConfirm);
 
 export const RemoveRefused: Story = wide(
   'Remove refused, runs in progress',
-  page({ remove: { ...removal, refusal: { runsInProgress: 2, runsHref } } }),
+  page({ pane: boardPane(), remove: { ...removal, refusal: { runsInProgress: 2, runsHref } } }),
 );
 export const RemoveRefusedPhone: Story = phone(RemoveRefused);

@@ -127,16 +127,20 @@ export function TriggerModeSetting({
             description={m === 'webhook' ? pane.webhookHelp(provider) : pane.pollingHelp(provider)}
           />
         ))}
-        {notReady && (
-          <span className={styles.triggerHelp}>
-            {pane.notSetUp(provider)}{' '}
-            {onSetUpWebhook && (
-              <Button size="sm" onClick={onSetUpWebhook}>
-                {repositoryBoardCopy.setUpWebhook}
-              </Button>
-            )}
-          </span>
-        )}
+        {notReady &&
+          (webhookReady.reason === 'deployment_not_ready' ? (
+            // Setup cannot fix this one: say who can, and offer no button.
+            <span className={styles.triggerHelp}>{tipText}</span>
+          ) : (
+            <span className={styles.triggerHelp}>
+              {pane.notSetUp(provider)}{' '}
+              {onSetUpWebhook && (
+                <Button size="sm" onClick={onSetUpWebhook}>
+                  {repositoryBoardCopy.setUpWebhook}
+                </Button>
+              )}
+            </span>
+          ))}
         {unavailable && (
           <span id={ids.reason} className={styles.triggerHelp}>
             <ProblemLines problem={unavailable} lead={t.unavailable(unavailable.reason)} />

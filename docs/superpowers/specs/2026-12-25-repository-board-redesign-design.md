@@ -1,4 +1,4 @@
-<!-- dev-plan: kind=spec id=repository-board-redesign rev=1 hash=213e3fbd4f60 source=issue#688 -->
+<!-- dev-plan: kind=spec id=repository-board-redesign rev=2 hash=29ee461c128a source=issue#688 -->
 # Repository and board redesign design
 
 Status: draft. Sensitive paths: webhooks (side of a delivery), migrations and RLS (`poll_cursors` backfill per org), run Job/runner (runs can now start from repository issues).
@@ -90,7 +90,8 @@ No permission or role changes. All reads and writes stay scoped to the session's
 
 | Surface | Permission | Level | Tenant data |
 | ------- | ---------- | ----- | ----------- |
-| Page `.../desk/agent` and `GET /api/projects/:projectId/connection` | `agent:read` and `connection:read` | project | project connection, modes, poll state |
+| Page `.../desk/agent` | `agent:read` and `connection:read` | project | project connection, modes, poll state |
+| `GET /api/projects/:projectId/connection` | `project:read` | project | project connection, modes, poll state |
 | Edit, Remove from project (`PATCH /api/projects/:projectId`) | `project:update` | project | project row, `poll_cursors` |
 | Webhook setup | `connection:create` | project | webhook configuration, SecretStore secret |
 | Check now (`POST /api/projects/:projectId/connection/poll`) | `run:create` | project | `poll_cursors` |
@@ -135,7 +136,7 @@ Migration: a new one in `packages/db` (step 3). Drop `projects_one_trigger_per_c
 | Method | Path | Who may call it | Change |
 | ------ | ---- | --------------- | ------ |
 | `PATCH` | `/api/projects/:projectId` | `project:update` | `triggerMode` changes only the board, `codeTriggerMode` only the repository; different values on a shared connection are accepted; each side moving to Webhook is checked, with the error on its field |
-| `GET` | `/api/projects/:projectId/connection` | `connection:read` | `code` is returned whenever a repository is set; last comment and last check count only from the current choice on |
+| `GET` | `/api/projects/:projectId/connection` | `project:read` | `code` is returned whenever a repository is set; last comment and last check count only from the current choice on |
 | `POST` | `/api/projects/:projectId/connection/poll` | `run:create` | optional `side`; without it, as today. The side is part of the manual poll's workflow ID |
 
 Webhook routes and their signature checks are unchanged.
@@ -239,3 +240,4 @@ The new page code is covered by component tests and stories added with step 4; t
 
 - Is the side rule right when the board is the same repository (issues follow Board, pull requests follow Repository)? The spec follows the issue's table; the human may change it before step 2.
 - GitLab: each project has its own webhook signing token but a connection stores one. Step 3 checks whether two GitLab projects on one connection can both use Webhook, and if not, says so next to Webhook in the pane.
+- The issue says the page needs `agent:read` and `connection:read`, but the route it reads, `GET /api/projects/:projectId/connection`, asks for `project:read` today (`packages/contracts/src/route-access.ts`). This spec changes no permission; the human decides whether that difference is wanted.
