@@ -3,7 +3,8 @@
 // "(cherry picked from commit <sha>)" trailer, which is how a later promotion knows what is already there.
 //
 // Two ways to choose what goes:
-//   --commit <sha>   every main commit up to and including <sha> that is not on stable yet
+//   --commit <sha>   every main commit up to and including <sha> that is not on stable yet. The last commit of a merged
+//                    PR's own branch stands for the commit that PR became on main.
 //   --prs <n,n,...>  only the squash commits of those PRs (subject ends with "(#n)"); "all" means every commit
 //
 // Rules it enforces:
@@ -12,19 +13,25 @@
 //     migration newer than the last one applied, so a skipped older one would later be skipped for good.
 //   - release-please's own release commits ("chore: release X.Y.Z") are never picked.
 //   - A conflict stops the promotion and names the earlier main commits, not yet on stable, that touched those files.
+//     The one exception is an ADR's "Last verified" line: it changes with every edit of the ADR, so it conflicts whenever
+//     main's history and stable's differ there. The picked commit's line is taken.
 //
 // CLI: node scripts/promote.mjs (--commit <sha> | --prs <list>) [--main <ref>] [--stable <ref>] [--branch <name>]
 //      [--report <file>] [--picks <file>]
 // With --branch, it creates that branch from stable and cherry-picks onto it; without, it only prints the plan.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MIGRATIONS = 'packages/db/migrations/';
 const RELEASE_COMMIT = /^chore(\([^)]*\))?: release \d+\.\d+\.\d+/;
 const TRAILER = /\(cherry picked from commit ([0-9a-f]{40})\)/g;
 const PR_SUFFIX = /\(#(\d+)\)\s*$/;
+const PR_HEAD = /^([0-9a-f]{40})\trefs\/pull\/(\d+)\/head$/;
+const ADR_FILE = /^docs\/adr\/[^/]+\.md$/;
+const CONFLICT = /^<{7}[^\n]*\n([\s\S]*?)^={7}\n([\s\S]*?)^>{7}[^\n]*\n/gm;
+const VERIFIED_LINE = /^- Last verified: [^\n]*\n$/;
 const OPTIONS = ['--commit', '--prs', '--main', '--stable', '--branch', '--report', '--picks'];
 
 export class PromoteError extends Error {}
@@ -70,6 +77,31 @@ export function promotedShas(cwd, mainRef, stableRef) {
   const base = git(cwd, ['merge-base', mainRef, stableRef]);
   const bodies = git(cwd, ['log', '--format=%B', `${base}..${stableRef}`]);
   return new Set([...bodies.matchAll(TRAILER)].map((m) => m[1]));
+}
+
+/**
+ * The main commit to promote up to. A squash merge gives a PR a new commit on main, so the sha copied from the PR's own
+ * page is not on main: when `wanted` is the last commit of a merged PR's branch, this is the commit that PR became.
+ */
+export function commitOnMain(cwd, commits, wanted) {
+  if (commits.some((c) => c.sha.startsWith(wanted))) return { commit: wanted };
+  let refs = '';
+  try {
+    refs = git(cwd, ['ls-remote', 'origin', 'refs/pull/*/head']);
+  } catch {
+    // No remote to ask: the plan refuses the sha.
+  }
+  const heads = nonEmpty(refs).map((line) => PR_HEAD.exec(line));
+  const prs = heads.filter((m) => m?.[1].startsWith(wanted)).map((m) => Number(m[2]));
+  if (prs.length !== 1) return { commit: wanted };
+  const merged = commits.filter((c) => c.pr === prs[0]);
+  if (merged.length !== 1) {
+    const found = `${wanted} is the branch commit of PR #${prs[0]}`;
+    throw new PromoteError(`${found}, which has no commit on main since stable's base`);
+  }
+  const { sha } = merged[0];
+  const note = `${wanted.slice(0, 8)} is the branch commit of PR #${prs[0]}: used ${sha.slice(0, 8)}, its commit on main`;
+  return { commit: sha, note };
 }
 
 /**
@@ -122,15 +154,37 @@ export function label(c) {
 }
 
 /**
+ * Settles a conflict that is only in ADRs' "Last verified" lines with the picked commit's line, and commits the pick.
+ * Returns false, with nothing written, for any other conflict.
+ */
+function settleVerifiedLines(cwd, conflicted) {
+  const settled = [];
+  for (const file of conflicted) {
+    const path = join(cwd, file);
+    if (!ADR_FILE.test(file) || !existsSync(path)) return false;
+    const before = readFileSync(path, 'utf8');
+    const hunks = [...before.matchAll(CONFLICT)];
+    // A conflict with no marked lines is about the whole file (deleted on one side, or a changed mode).
+    if (!hunks.length || !hunks.every((m) => VERIFIED_LINE.test(m[1]) && VERIFIED_LINE.test(m[2]))) return false;
+    settled.push([path, before.replace(CONFLICT, (_all, _stable, picked) => picked)]);
+  }
+  for (const [path, text] of settled) writeFileSync(path, text);
+  git(cwd, ['add', '--', ...conflicted]);
+  git(cwd, ['-c', 'core.editor=true', 'cherry-pick', '--continue']);
+  return true;
+}
+
+/**
  * Creates `branch` from stable and cherry-picks the plan onto it. A pick that turns out empty (its change is already
- * on stable) is dropped. On a conflict it aborts and throws, naming the earlier open commits that touched those files.
+ * on stable) is dropped. On a conflict in more than an ADR's "Last verified" line it aborts and throws, naming the
+ * earlier open commits that touched those files.
  */
 export function apply(cwd, stableRef, branch, picks, open) {
   git(cwd, ['switch', '--create', branch, stableRef]);
   const applied = [];
   const empty = [];
   for (const c of picks) {
-    if (tryGit(cwd, ['cherry-pick', '-x', c.sha])) {
+    if (tryGit(cwd, ['-c', 'merge.conflictStyle=merge', 'cherry-pick', '-x', c.sha])) {
       applied.push(c);
       continue;
     }
@@ -139,6 +193,10 @@ export function apply(cwd, stableRef, branch, picks, open) {
       // Nothing to commit: the change is already on stable (for example a fix promoted on its own earlier).
       git(cwd, ['cherry-pick', '--skip']);
       empty.push(c);
+      continue;
+    }
+    if (settleVerifiedLines(cwd, conflicted)) {
+      applied.push(c);
       continue;
     }
     git(cwd, ['cherry-pick', '--abort']);
@@ -152,8 +210,13 @@ export function apply(cwd, stableRef, branch, picks, open) {
   return { applied, empty };
 }
 
-export function report({ applied, empty, leftOut }) {
-  const lines = ['## Promoted to stable', '', ...applied.map((c) => `- ${label(c)}`)];
+export function report({ applied, empty, leftOut, note }) {
+  const lines = [
+    ...(note ? [`${note}.`, ''] : []),
+    '## Promoted to stable',
+    '',
+    ...applied.map((c) => `- ${label(c)}`),
+  ];
   if (empty.length) lines.push('', '## Already on stable (dropped as empty)', '', ...empty.map((c) => `- ${label(c)}`));
   if (leftOut.length) lines.push('', '## Still only on main', '', ...leftOut.map((c) => `- ${label(c)}`));
   lines.push('', 'Merge this PR with **Rebase and merge**, so each commit keeps its own title in the changelog.');
@@ -193,13 +256,13 @@ export function run(cwd, argv) {
   const args = parseArgs(argv);
   const commits = mainCommits(cwd, args.main, args.stable);
   const promoted = promotedShas(cwd, args.main, args.stable);
-  const choice = args.commit ? { commit: args.commit } : { prs: args.prs };
+  const { note, ...choice } = args.commit ? commitOnMain(cwd, commits, args.commit) : { prs: args.prs };
   const { picks, leftOut } = plan(commits, promoted, choice);
-  if (!args.branch) return { picks, leftOut, applied: [], empty: [] };
+  if (!args.branch) return { picks, leftOut, applied: [], empty: [], note };
   const open = commits.filter((c) => !promoted.has(c.sha) && !c.release);
   const { applied, empty } = apply(cwd, args.stable, args.branch, picks, open);
   if (!applied.length) throw new PromoteError('every chosen change is already on stable');
-  const result = { picks, leftOut, applied, empty };
+  const result = { picks, leftOut, applied, empty, note };
   if (args.report) writeFileSync(args.report, report(result));
   if (args.picks) {
     const shas = applied.map((c) => c.sha);
@@ -210,7 +273,8 @@ export function run(cwd, argv) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { picks, leftOut, applied } = run(process.cwd(), process.argv.slice(2));
+    const { picks, leftOut, applied, note } = run(process.cwd(), process.argv.slice(2));
+    if (note) console.log(note);
     for (const c of applied.length ? applied : picks) console.log(`pick ${label(c)}`);
     for (const c of leftOut) console.log(`left ${label(c)}`);
   } catch (err) {
