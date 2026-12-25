@@ -1,11 +1,11 @@
-<!-- dev-plan: kind=plan id=repository-board-redesign rev=3 hash=d0b1f6d1f834 spec=docs/superpowers/specs/2026-12-25-repository-board-redesign-design.md spec-hash=29ee461c128a -->
+<!-- dev-plan: kind=plan id=repository-board-redesign rev=4 hash=f0ef0952a227 spec=docs/superpowers/specs/2026-12-25-repository-board-redesign-design.md spec-hash=29ee461c128a -->
 # Repository and board redesign plan
 
 Spec: [repository-board-redesign-design](../specs/2026-12-25-repository-board-redesign-design.md). Source: issue #688.
 
 **Goal:** repository and board are two independent sides, each with its own trigger mode, and a command works on repository issues, pull or merge requests and board tickets.
 
-Step 0 of the issue (spec, this plan, BR-35 note, next stories) is done. Each task below is its own PR and leaves `main` working.
+Step 0 of the issue (spec, this plan, BR-35 note, next stories) is done. All tasks below are built in this run's one PR.
 
 ## Global constraints
 
@@ -72,7 +72,7 @@ graph LR
 - Modify: `apps/worker/src/activities/poll.activity.ts`
 - Modify: `apps/worker/src/activities/run.activities.impl.ts`
 - Modify: `docs/adr/0105-provider-plugins-and-connections.md`, `docs/adr/0106-ticket-intake-and-triggers.md`
-- Test: `packages/core/test/intake.int.test.ts`, `apps/worker/test/poll.int.test.ts`, `apps/api/test/dev-fake.int.test.ts`, `apps/api/test/webhooks.int.test.ts`, `apps/web/e2e/local/mixed-project.spec.ts`, `apps/web/e2e/local/run-credential-broker.spec.ts`
+- Test: `packages/core/test/intake.int.test.ts`, `apps/worker/test/poll.int.test.ts`, `apps/api/test/dev-fake.int.test.ts`, `apps/api/test/webhooks.int.test.ts`, `apps/web/e2e/local/mixed-project.spec.ts`, `apps/web/e2e/local/run-credential-broker.spec.ts`, `apps/web/e2e/local/code-issue-poll.spec.ts`
 
 **Interfaces:** `commentSide(...)` returns `'board' | 'code'` for BR-1 to BR-4; `CodePart.pollChangeRequestEvents` takes `issues?: boolean`.
 
@@ -83,6 +83,9 @@ graph LR
 - [ ] Owner notice, pending triggers and run status comments post on the issue. `/reply` and the runs-per-ticket limit match `runs.ticket_side`, plus older `board` pull request runs on a shared connection.
 - [ ] Polling: add `issues` to the contract (minor version, version tests); GitHub fills `ticketKind`; GitLab reads issues with their own cursor position; the fake plugin supports the option; the poll asks for issues when the board is not that repository.
 - [ ] Release note: commands on repository issues now start runs. ADRs 0105 and 0106.
+- [ ] A command works on repository issues, pull or merge requests and board tickets; on a repository issue it starts a run and gets its result on that issue, with the board elsewhere and with no board.
+- [ ] Turn `code-issue-poll.spec.ts`, which asserts the old BR-35 rule, to the new rule.
+- [ ] The checks on a comment's author (trusted, matched member, `run:create`) stay as they are on every side.
 
 ### Task 3: Each side's trigger mode is independent
 
@@ -105,6 +108,12 @@ graph LR
 - [ ] Failing test first for two gaps: change request comments not read on one shared polling connection, and resume after a rate limit in a repository-only project.
 - [ ] Today's page saves only the switched side.
 - [ ] Check open point 2 of the spec (GitLab signing token per project).
+- [ ] One connection can have Webhook on one side and Polling on the other, tested both ways round: each comment starts one run, through its own side.
+- [ ] Test: both sides polling the same repository start one run per comment.
+- [ ] Test: changing one side never changes the other side's mode, interval or cursor.
+- [ ] Existing projects keep their modes and intervals, and the current version runs on the new schema.
+- [ ] Each side's last comment and last check are returned, counted only from its current choice on.
+- [ ] Check now refusal reasons are answered per side, for the polled side only.
 
 ### Task 4: Promote next stories
 
@@ -132,6 +141,7 @@ graph LR
 - Delete: `apps/web/design/next-stories/repository-board-redesign/`
 
 - [ ] `node .agent/skills/dev-plan/scripts/next-stories.mjs promote repository-board-redesign`, resolve conflicts, `--finish`.
+- [ ] Every state of the spec's States table and its "Also" list has a story, wide and phone.
 
 ### Task 5: Build the new page
 
@@ -142,6 +152,8 @@ graph LR
 - Modify: `apps/web/src/app/routes/o.$org.p.$project.desk.agent.tsx`
 - Modify: `apps/web/src/features/projects/map.ts`, `apps/web/src/features/desk/mutations.ts`
 - Modify: `apps/web/src/components/SideEditPane.tsx`
+- Modify: `apps/web/src/screens/RepositoryBoard.tsx`, `apps/web/src/components/SideBlock.tsx`, `apps/web/src/components/SidePicker.tsx`, `apps/web/src/components/TriggerModeSetting.tsx`, `apps/web/src/components/DisconnectDialog.tsx`
+- Modify: `apps/web/src/features/chrome/nav.ts`, `apps/web/src/features/runs/map.ts`, `apps/web/src/components/ProjectNotices.tsx`
 - Test: `apps/web/src/features/projects/map.test.ts`, `apps/web/e2e/mock/project-connections.spec.ts`, `apps/web/e2e/local/repository-board.spec.ts`
 
 - [ ] Wire the route to `RepositoryBoardPanel`, `SideEditPane`, `DisconnectDialog` (remove) and `WebhookConfigDialog`.
@@ -151,6 +163,40 @@ graph LR
 - [ ] Focus to the pane on open and back to the block on close; Escape closes; unsaved changes ask first.
 - [ ] Provider names, tips and guide links come from the plugin.
 - [ ] One e2e case per action, by role, including a view-only role.
+- [ ] Each block shows its own choice, plugin, account, path, connection status, trigger mode, interval, last comment or last and next check, and problems.
+- [ ] The board reads as optional and the repository as required.
+- [ ] "Webhook set up" is never shown as working before a comment arrives.
+- [ ] Nothing advises deleting a webhook that the other side still uses.
+- [ ] Every problem has its fix next to it, or says who can fix it.
+- [ ] Every row of the issue's "Where today's features go" table works on the new page.
+- [ ] State "Nothing connected": "Not set up yet. Connect a plugin first." with Open Connections.
+- [ ] State "No repository": "Runs can't start. Choose a repository." with Choose repository, which opens the pane.
+- [ ] State "No board": no warning; the block says it is optional, with Choose board, which opens the pane.
+- [ ] State "Repository needs reconnect": "Runs can't start. Reconnect {provider}." with Reconnect.
+- [ ] State "Board needs reconnect": tickets aren't picked up and repository comments still work, with Reconnect.
+- [ ] State "Plugin not installed": "{provider} is unavailable", asking the operator to add it back.
+- [ ] State "Webhook chosen, not set up" (hook not working): Set up webhook and Use Polling, every 10 min, on the block that has the problem.
+- [ ] State "Nobody matched to a member": Match people on the block.
+- [ ] State "Polling paused": commands are delayed, with the reason and when checks start again.
+- [ ] State "Last check failed": when Agent Desk tries again, with Check now.
+- [ ] State "Webhook, no comment yet": "Ready. Waiting for the first comment on the {side}."
+- [ ] State "Polling, first check not done": "Ready. First check within {interval}." with Check now.
+- [ ] State "All good": "Working. New comments reach Agent Desk." with See ignored commands.
+- [ ] Page loading state, and page load error with Retry and request ID.
+- [ ] The pane's list has loading, failed and empty states, and search when it has more than 8 items.
+- [ ] A new connection in the pane empties the choice; if it cannot use Webhook, Polling is picked and the reason shows next to Webhook.
+- [ ] Each mode in the pane shows its help, provider tip, setup guide and why Webhook is off; Set up webhook opens the dialog and keeps the picks.
+- [ ] Saving state and save errors show in the pane, and what was picked is kept.
+- [ ] A change or removal refused while runs are in progress shows the count and View runs in progress, in the pane and the confirm.
+- [ ] Remove from project replaces Clear; its confirm says what stops and that the connection stays.
+- [ ] The old-webhook note shows only before a Save that leaves a webhook behind, and says to keep it when the other side uses it.
+- [ ] Check now is on each side that polls, checks that side only, and shows its refusal reasons.
+- [ ] A shared connection's problem shows once, on Repository; the pane says the webhook is set up once for both and the mode is for this side only.
+- [ ] The trigger mode label follows the side rule, with "pull request" or "merge request" from the plugin.
+- [ ] If two GitLab projects on one connection cannot both use Webhook (open point 2), the pane says so next to Webhook.
+- [ ] Runner setup warning on top, and the page works at phone width.
+- [ ] Keyboard and screen reader support and the view-only text are kept; a view-only role sees no Edit or fix buttons.
+- [ ] Permissions unchanged: page `agent:read` + `connection:read`, Edit `project:update`, webhook setup `connection:create`, Check now `run:create`, matched people `connection-user-mapping:read`.
 
 ### Task 6: Clean up
 
