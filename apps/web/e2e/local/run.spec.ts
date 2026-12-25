@@ -382,7 +382,9 @@ test.describe('pause and resume', () => {
 test.describe('run identity', () => {
   /** The pod's stdout so far (the fake cluster keeps it in the run's pod dir while the pod exists). */
   async function podLog(runId: string): Promise<string> {
-    return readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, 'utf8').catch(() => '');
+    // A two-phase pod writes its prepare lines (the git identity among them) to setup-log, the agent phase to log.
+    const read = (name: string) => readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/${name}`, 'utf8').catch(() => '');
+    return `${await read('setup-log')}${await read('log')}`;
   }
   const identityLine = (log: string) => log.split('\n').find((l) => l.startsWith('agentdesk: git identity '));
 

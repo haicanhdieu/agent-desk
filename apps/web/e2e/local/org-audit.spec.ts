@@ -330,7 +330,7 @@ test('TC-22.1: O renames the org from X to Y on General; the Audit log reads "O 
     await expect(h1(page, 'General')).toBeVisible();
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue(w.org.name);
     await page.getByLabel('Name', { exact: true }).fill(renamed);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('region', { name: 'Organization' }).getByRole('button', { name: 'Save', exact: true }).click();
     await expect(toastOf(page, 'Organization updated')).toBeVisible();
 
     await openAudit(page, w.org.slug);
@@ -350,7 +350,7 @@ test('TC-22.2: O changes the URL from old to new; the Audit log at the new URL r
     await page.goto(generalUrl(w.org.slug));
     await expect(h1(page, 'General')).toBeVisible();
     await page.getByLabel('URL', { exact: true }).fill(fresh);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('region', { name: 'Organization' }).getByRole('button', { name: 'Save', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Change the organization URL?' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Change URL', exact: true }).click();
