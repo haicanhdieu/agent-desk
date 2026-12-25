@@ -139,6 +139,8 @@ export function createTranscriptSink(deps: {
   runId: string;
   now(): Date;
   warn(msg: string, fields: Record<string, unknown>): void;
+  /** Default: `TRANSCRIPT_FLUSH_DELAY_MS`. */
+  flushDelayMs?: number;
 }): {
   buffer(entry: TranscriptWireEntry, secrets: string[]): Promise<void>;
   flush(): Promise<void>;
@@ -275,7 +277,7 @@ export function createTranscriptSink(deps: {
       timer = setTimeout(() => {
         timer = undefined;
         void flush().catch(() => undefined);
-      }, TRANSCRIPT_FLUSH_DELAY_MS);
+      }, deps.flushDelayMs ?? TRANSCRIPT_FLUSH_DELAY_MS);
       timer.unref();
     }
   };

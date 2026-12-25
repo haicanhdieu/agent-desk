@@ -93,14 +93,14 @@ function collect(name: string) {
   return { lines, ac, done };
 }
 
-/** The pod's current screen, read through an attach session. */
-async function gwPane(name: string): Promise<string> {
+/** Waits until the pod's screen, read through an attach session, shows `text`. */
+async function paneShows(name: string, text: string): Promise<void> {
   const s = await gw.exec(name, ['tmux', 'attach', '-t', 'agent'], { tty: true });
+  sessions.push(s);
   let screen = '';
   s.onData((d) => (screen += decoder.decode(d)));
-  await sleep(120);
+  await until(async () => screen.includes(text));
   s.close();
-  return screen;
 }
 
 const decoder = new TextDecoder();
@@ -175,7 +175,7 @@ describe('FakeKubeGateway', () => {
     await gw.ensureVolumeClaim(name, { size: '1Gi' }, labels);
     await gw.ensureJob(job(id, 'remember this'));
     await until(async () => (await gw.getRunPod(name))?.phase === 'Running');
-    await until(async () => (await gw.getRunPod(name)) && (await gwPane(name)).includes('remember this'));
+    await paneShows(name, 'remember this');
     await gw.deleteJob(name); // the idle stop: the pod is gone, the volume stays
 
     await gw.ensureJob(jobFor(id, '', true));
@@ -187,7 +187,7 @@ describe('FakeKubeGateway', () => {
       'agentdesk: session resumed',
       'agentdesk: session started',
     ]);
-    expect(await gwPane(name)).toContain('remember this');
+    await paneShows(name, 'remember this');
     c.ac.abort();
     await c.done;
     await gw.deleteJob(name);
@@ -966,11 +966,16 @@ describe('FakeKubeGateway cluster outage switch', () => {
     await gw.ensureJob(job(id, 'x'));
     const name = `run-${id}`;
     const outage = join(dir, '.outage');
-    const stream = gw.streamLogs(name, new AbortController().signal)[Symbol.asyncIterator]();
-    const first = stream.next();
-    await writeFile(outage, '');
+    // Reads on past any line the pod logs first. The rejection is expected from the start: it can come while the outage
+    // file is still being written, and a promise nobody listens to yet fails the whole test run.
+    const failed = expect(
+      (async () => {
+        for await (const line of gw.streamLogs(name, new AbortController().signal)) void line;
+      })(),
+    ).rejects.toMatchObject({ message: 'fetch failed' });
     try {
-      await expect(first).rejects.toMatchObject({ message: 'fetch failed' });
+      await writeFile(outage, '');
+      await failed;
     } finally {
       await rm(outage, { force: true });
       await gw.deleteJob(name);

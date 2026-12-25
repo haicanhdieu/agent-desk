@@ -19,6 +19,7 @@ import {
   waitParked,
   startHarness,
   stopHarness,
+  cancelRun,
 } from './helpers/run-workflow-harness';
 
 beforeAll(startHarness, 240_000);
@@ -52,7 +53,7 @@ describe('RunWorkflow', () => {
       expect(s.parkReasons).toEqual(['idle_timeout']);
       expect((await state(h)).terminalAttached).toBe(0);
       captured['run-attach-leases'] = h;
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -95,7 +96,7 @@ describe('RunWorkflow', () => {
       // completes once. So first-attempt completions are at most one per signal; an extra task per signal, or any command,
       // timer or activity that needs its own task, would push this over the bound and fail the test.
       expect(firstAttemptCompletedTasks(added)).toBeLessThanOrEqual(SIGNALS);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -116,7 +117,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'endSession')).toBe(0);
       await h.signal(signals.terminalDetached);
       await waitPhase(h, 'parked');
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
   });
@@ -143,7 +144,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'endSession')).toBe(6);
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(statuses(s)).not.toContain('failed');
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     }, 90_000);
   });

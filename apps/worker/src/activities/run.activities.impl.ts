@@ -190,6 +190,8 @@ export interface RunActivityTiming {
   pollMs?: number;
   /** followPodLogs heartbeat interval (10 s). */
   heartbeatMs?: number;
+  /** How long a buffered transcript entry waits for the next log line before it is stored (250 ms). */
+  transcriptFlushMs?: number;
   /** How long the cluster may stay unreachable before the follower gives up (default: `RUN_RECONNECT_WINDOW_SECONDS`). */
   reconnectWindowMs?: number;
 }
@@ -1947,6 +1949,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       runId: ctx.runId,
       now: () => clock.now(),
       warn: (msg, fields) => log.warn(msg, fields),
+      ...(deps.timing?.transcriptFlushMs === undefined ? {} : { flushDelayMs: deps.timing.transcriptFlushMs }),
     });
     // Usage entries also go to their own table; a replayed line only raises counters (never lowers) there.
     const usageSink = createUsageSink({

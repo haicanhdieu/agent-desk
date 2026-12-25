@@ -5,7 +5,14 @@ import { Worker } from '@temporalio/worker';
 import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure } from '@temporalio/activity';
 import { WorkflowNotFoundError, type WorkflowHandle } from '@temporalio/client';
-import { ENDING_DEADLINE_SECONDS, IDLE_END_SECONDS, QUERY, resourceGateWorkflowId } from '@agentdesk/core';
+import {
+  ENDING_DEADLINE_SECONDS,
+  IDLE_END_SECONDS,
+  QUERY,
+  TASK_QUEUE,
+  WORKFLOW,
+  resourceGateWorkflowId,
+} from '@agentdesk/core';
 import * as signals from '../src/workflows/signals';
 import { ENDING_DEADLINE_SECONDS_DEFAULT, IDLE_END_SECONDS_DEFAULT } from '../src/workflows/run.workflow';
 import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
@@ -30,6 +37,7 @@ import {
   expectFinishOnce,
   firstAttemptCompletedTasks,
   waitParked,
+  cancelRun,
   startHarness,
   stopHarness,
 } from './helpers/run-workflow-harness';
@@ -346,7 +354,7 @@ describe('RunWorkflow', () => {
     // The phase is set before the request goes out; a fresh gate rebuilds its leases first, so the run is only waiting
     // once it has recorded why. A cancel that lands during the request skips that record.
     await waitFor(() => statuses(s).includes('queued'), 'queued status recorded');
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     const out = await h.result();
     expect(out.status).toBe('cancelled');
     // The queued run recorded why it waited before it was cancelled.
@@ -358,10 +366,20 @@ describe('RunWorkflow', () => {
     expectFinishOnce(s);
     await gateForgot(s);
     // A slot opening up later must not grant (or start) anything for this run.
-    await env.client.workflow.getHandle(resourceGateWorkflowId).signal(signals.setAllocation, {
-      orgId: s.ctx.orgId,
-      projectId: s.ctx.projectId,
-      limits: { cpu: { guaranteed: 0, maximum: 500 }, memory: { guaranteed: 0, maximum: 1024 } },
+    // Signalled as the API does it, which also works when the gate has ended: with no run left, the test server's skipped
+    // time can reach the gate's own time limit.
+    await env.client.workflow.signalWithStart(WORKFLOW.resourceGate, {
+      workflowId: resourceGateWorkflowId,
+      taskQueue: TASK_QUEUE,
+      args: [],
+      signal: signals.setAllocation,
+      signalArgs: [
+        {
+          orgId: s.ctx.orgId,
+          projectId: s.ctx.projectId,
+          limits: { cpu: { guaranteed: 0, maximum: 500 }, memory: { guaranteed: 0, maximum: 1024 } },
+        },
+      ],
     });
     await gateForgot(s);
     expect(count(s, 'createRunSecretAndJob')).toBe(0);
@@ -850,7 +868,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'endSession')).toBe(0);
       expect(statuses(s)).toEqual(['starting', 'running']);
       captured['run-pod-lost'] = h;
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
       expect(count(s, 'deleteRunVolume')).toBe(1);
     });
@@ -864,7 +882,7 @@ describe('RunWorkflow', () => {
       await waitPhase(h, 'parked');
       expect(s.parkReasons).toEqual(['pod_lost']);
       expect(count(s, 'deleteRunVolume')).toBe(0);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -879,7 +897,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'parkRun:needs_input')).toBe(1);
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(statuses(s)).not.toContain('failed');
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -917,7 +935,7 @@ describe('RunWorkflow', () => {
       await h.signal(signals.agentState, 'needs_input');
       await waitPhase(h, 'parked');
       expect(s.parkReasons).toEqual(['idle_timeout']);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       await h.result();
     });
 
@@ -942,7 +960,7 @@ describe('RunWorkflow', () => {
       await h.signal(signals.sessionStarted);
       await waitFor(() => statuses(s).at(-1) === 'idle', 'idle after resume');
       await h.signal(signals.terminalAttached);
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
     });
 
@@ -968,7 +986,7 @@ describe('RunWorkflow', () => {
       await h.signal(signals.agentState, 'needs_input');
       await s.endSessionCalled.promise;
       expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
       expect(count(s, 'deleteRunVolume')).toBe(1);
       expect(count(s, 'createRunSecretAndJob')).toBe(1);
@@ -988,7 +1006,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(statuses(s)).not.toContain('failed');
       captured['run-follower-reconnect'] = h;
-      await h.signal(signals.cancel);
+      await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
     });
 
@@ -1055,7 +1073,7 @@ describe('RunWorkflow question comment (ticket reply)', () => {
     // Parking posts the paused comment, not another question.
     expect(count(s, 'postComment:paused')).toBe(1);
     expect(count(s, 'postComment:question')).toBe(1);
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     await h.result();
   });
 
@@ -1071,7 +1089,7 @@ describe('RunWorkflow question comment (ticket reply)', () => {
     await waitPhase(h, 'running');
     await h.signal(signals.agentState, 'needs_input');
     await waitFor(() => count(s, 'postComment:question') === 2, 'second question');
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     await h.result();
   });
 
@@ -1084,7 +1102,7 @@ describe('RunWorkflow question comment (ticket reply)', () => {
     await waitPhase(h, 'agent_done');
     await sleepReal(300);
     expect(count(s, 'postComment:question')).toBe(0);
-    await h.signal(signals.cancel);
+    await cancelRun(h);
     await h.result();
   });
 });
