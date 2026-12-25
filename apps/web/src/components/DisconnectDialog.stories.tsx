@@ -36,9 +36,9 @@ export const NotUsed: Story = { args: { serves: { code: false, board: false } } 
 export const WithWebhookNote: Story = { args: { webhookNote: true } };
 /** A managed provider: Agent Desk removes its own webhook when the connection goes. */
 export const ManagedDisconnect: Story = { args: { provider: 'Trello', managedWebhook: true, variant: 'disconnect' } };
-/** Clearing a section of a managed provider. */
+/** Removing a side that uses a managed provider: the webhook stays at the provider. */
 export const ManagedClear: Story = {
-  args: { mode: 'clear', side: 'board', provider: 'Trello', managedWebhook: true, variant: 'clear' },
+  args: { mode: 'remove', side: 'board', provider: 'Trello', managedWebhook: true, variant: 'clear' },
 };
 /** The webhook-mode read has not settled: Disconnect waits. */
 export const CheckingWebhook: Story = { args: { webhookCheck: 'checking' } };
@@ -49,13 +49,6 @@ export const Busy: Story = { args: { busy: true } };
 export const Refused: Story = {
   args: { refusal: { runsInProgress: 3, runsHref: '/o/harbor-labs/p/invoicer/runs' } },
 };
-export const ClearRepository: Story = { args: { mode: 'clear', side: 'code' } };
-export const ClearBoard: Story = { args: { mode: 'clear', side: 'board', provider: 'Jira' } };
-export const ClearBusy: Story = { args: { mode: 'clear', side: 'code', busy: true } };
-export const ClearRefused: Story = {
-  args: { mode: 'clear', side: 'code', refusal: { runsInProgress: 1, runsHref: '/o/harbor-labs/p/invoicer/runs' } },
-};
-
 export const RemoveBoard: Story = {
   args: {
     open: true,

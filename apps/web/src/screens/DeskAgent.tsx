@@ -1,16 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { PageHeader, agentDestinationTitle } from '@/components';
-import { DEFAULT_POLL_INTERVAL } from '@/mocks/connection';
-import type { ConnectionStatus, PollInterval, TriggerMode } from '@/mocks/types';
 import styles from './Screens.module.css';
 import { SetupWarningBanner, type DeskFrameData } from './DeskFrame';
 import {
-  ConnectionPanel,
   DangerPanel,
-  GitHubPanel,
   LimitsPanel,
   useLimitsForm,
-  type ConnectionPanelProps,
   type LimitsCapacity,
   type LimitsPanelProps,
   type AgentLimits,
@@ -29,33 +24,8 @@ export interface DeskAgentProps {
   frame: DeskFrameData;
   /** The open destination; without it the screen shows Repository and board. */
   tab?: DeskAgentTab;
-  /** GitHub connection rows. A Trigger mode row is added after Repository. Not needed with `connectionPanel`. */
-  github?: { term: string; value: ReactNode }[];
-  /** The repository and board blocks. With it the destination is "Repository and board" and `github` is not drawn. */
-  connectionPanel?: Omit<
-    ConnectionPanelProps,
-    'state' | 'error' | 'onRetry' | 'onCheckNow' | 'checkingNow' | 'checkNowError' | 'lead'
-  >;
-  /** The redesigned "Repository and board" page; with it `connectionPanel` and `github` are not drawn. */
+  /** The "Repository and board" page. */
   repositoryBoard?: RepositoryBoardProps;
-  /** The GitHub panel could not load, or is loading. */
-  githubState?: 'ready' | 'loading' | 'error';
-  githubError?: { requestId?: string };
-  onRetryGithub?(): void;
-  /** Project connection; its mode is the initial trigger mode. Shown in the side nav. */
-  connection?: ConnectionStatus;
-  pollInterval?: PollInterval;
-  /** The trigger mode shown, when the caller owns it (e.g. back to the saved mode after a failed change). */
-  trigger?: { mode: TriggerMode; interval: PollInterval };
-  onTriggerChange?(trigger: { mode: TriggerMode; interval: PollInterval }): void;
-  /** Why the last trigger mode change failed. */
-  triggerError?: string;
-  /** Check now (polling mode): poll the connection right away. */
-  onCheckNow?(): void;
-  /** A check is running: Check now is disabled and says so. */
-  checkingNow?: boolean;
-  /** Why the last check failed or was refused (e.g. polling is paused), with what to do about it. */
-  checkNowError?: string;
   /** The project-wide limits as saved. */
   limits: AgentLimits;
   onSaveLimits?(limits: AgentLimits): void;
@@ -80,10 +50,9 @@ export interface DeskAgentProps {
 const destinationMeta = (copy: string): ReactNode => <span className={`muted ${styles.helpLine13}`}>{copy}</span>;
 
 const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
-  github: destinationMeta('A command in a comment on either one can start a run.'),
+  github: destinationMeta(repositoryBoardCopy.meta),
   limits: destinationMeta('Applies to every agent in this project.'),
 };
-const CONNECTION_PANEL_META = destinationMeta('A command in a comment on either one can start a run.');
 
 /** The Limits destination with its own form state: leaving it drops unsaved edits (BR-58), saved values stay. */
 function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPanelProps, 'form'>) {
@@ -94,20 +63,7 @@ function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPa
 export function DeskAgent({
   frame,
   tab,
-  github,
-  connectionPanel,
   repositoryBoard,
-  githubState,
-  githubError,
-  onRetryGithub,
-  connection,
-  pollInterval = DEFAULT_POLL_INTERVAL,
-  trigger,
-  onTriggerChange,
-  triggerError,
-  onCheckNow,
-  checkingNow = false,
-  checkNowError,
   limits,
   onSaveLimits,
   capacity,
@@ -121,17 +77,6 @@ export function DeskAgent({
   // without the right (a project admin) falls back to Repository and board.
   const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'github' : (tab ?? 'github');
 
-  const [ownMode, setMode] = useState<TriggerMode>(connection?.mode ?? 'webhook');
-  const [ownInterval, setPollEvery] = useState(pollInterval);
-  const mode = trigger?.mode ?? ownMode;
-  const interval = trigger?.interval ?? ownInterval;
-  const pick = (next: { mode: TriggerMode; interval: PollInterval }) => {
-    setMode(next.mode);
-    setPollEvery(next.interval);
-    onTriggerChange?.(next);
-  };
-
-  const withConnectionPanel = active === 'github' && connectionPanel !== undefined;
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
   if (active === 'github' && repositoryBoard !== undefined) {
     const { pane } = repositoryBoard;
@@ -152,39 +97,8 @@ export function DeskAgent({
   return (
     <main id="main" className={styles.shellSplitMain}>
       <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
-        <PageHeader
-          title={withConnectionPanel ? 'Repository and board' : agentDestinationTitle(active)}
-          meta={withConnectionPanel ? CONNECTION_PANEL_META : DESTINATION_META[active]}
-        />
+        <PageHeader title={agentDestinationTitle(active)} meta={DESTINATION_META[active]} />
         <div className={styles.agentPanel}>
-          {active === 'github' && connectionPanel !== undefined && (
-            <ConnectionPanel
-              {...connectionPanel}
-              state={githubState}
-              error={githubError}
-              onRetry={onRetryGithub}
-              onCheckNow={onCheckNow}
-              checkingNow={checkingNow}
-              checkNowError={checkNowError}
-              lead={lead}
-            />
-          )}
-          {active === 'github' && connectionPanel === undefined && (
-            <GitHubPanel
-              state={githubState}
-              error={githubError}
-              onRetry={onRetryGithub}
-              items={github ?? []}
-              mode={mode}
-              interval={interval}
-              onTriggerChange={pick}
-              triggerError={triggerError}
-              onCheckNow={onCheckNow}
-              checkingNow={checkingNow}
-              checkNowError={checkNowError}
-              lead={lead}
-            />
-          )}
           {active === 'limits' && (
             <LimitsTab
               limits={limits}

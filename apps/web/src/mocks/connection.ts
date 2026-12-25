@@ -91,9 +91,6 @@ export const connectionCopy = {
   // Project settings (Desk, Agent & settings).
   triggerModeTerm: 'Trigger mode',
   triggerModeHelp: 'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
-  lastEventTerm: 'Last event',
-  lastCheckedTerm: 'Last checked',
-  nextCheckTerm: 'Next check',
 
   // Actions.
   switchToPolling: 'Switch to polling',
@@ -164,19 +161,8 @@ export function webhookReasonCopy(
 
 /** The per-side copy of the Repository and board tab. */
 export const triggerSideCopy = {
-  repositoryLabel: 'Repository trigger mode',
-  boardLabel: 'Board trigger mode',
-  sameConnectionHelp:
-    'Covers the repository and the board. Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
-  modeHelp:
-    'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later. Only the chosen mode starts runs.',
   unavailable: (reason: string) => `Webhook is not available for this connection: ${reason}.`,
   settingUp: 'Setting up the webhook…',
-  warningTitle: (provider: string) => `No webhook on ${provider}`,
-  warningBody: (noun: SideNoun, reason: string, fix: string, tip?: string) =>
-    [`Comments on this ${noun} do not start runs.`, `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, fix, tip]
-      .filter(Boolean)
-      .join(' '),
   setupGuide: 'Setup guide',
   // The (i) beside the mode control (its name says why Webhook is off, when it is), and the shared-connection hint.
   modeTipLabel: 'About trigger modes',
@@ -188,10 +174,6 @@ export const triggerSideCopy = {
   } satisfies Record<WebhookNotReady, string>,
   sharedConnectionHint: 'Repository and board share this connection, so the change applies to both.',
   webhookNotConfiguredError: 'Webhook is not configured for this connection yet. Configure it first, or use Polling.',
-  checkNowCaption: 'Checks only the sides on Polling.',
-  lastEventNone: 'none yet',
-  loading: { repository: 'Loading the repository connection', board: 'Loading the board connection' },
-  loadError: 'Could not load the connection. Try again.',
   pollingReadOnly: (interval: PollInterval) => `Polling · check every ${interval}`,
   webhookReadOnly: 'Webhook',
   webhookNotReady: 'Webhook is not ready.',
@@ -278,11 +260,9 @@ export function usedForLabel(usedBy: { code: boolean; board: boolean }): string 
   return 'Not used';
 }
 
-/** The copy of the Disconnect and Clear confirm dialogs. */
+/** The copy of the Disconnect confirm dialog. */
 export const disconnectCopy = {
   disconnectTitle: (provider: string) => `Disconnect ${provider}?`,
-  clearTitle: { code: 'Clear the repository?', board: 'Clear the board?' },
-  clearBody: 'The connection stays on Connections.',
   body: (serves: { code: boolean; board: boolean }) => {
     if (serves.code && serves.board) return "It serves this project's repository and board. Both will be cleared.";
     if (serves.code) return "It serves this project's repository. It will be cleared.";

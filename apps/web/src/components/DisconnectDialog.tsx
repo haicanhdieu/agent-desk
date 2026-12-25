@@ -5,15 +5,15 @@ import styles from './ConnectPane.module.css';
 export interface DisconnectDialogProps {
   open: boolean;
   /**
-   * `disconnect`: remove a connection (Connections page). `clear`: clear one section (Repository and board).
+   * `disconnect`: remove a connection (Connections page).
    * `remove`: "Remove from project" in a side's Edit pane.
    */
-  mode: 'disconnect' | 'clear' | 'remove';
+  mode: 'disconnect' | 'remove';
   /** The provider's display name. */
   provider: string;
   /** The sections the connection serves; `disconnect` names them. */
   serves: { code: boolean; board: boolean };
-  /** The section a `clear` or `remove` clears. */
+  /** The section a `remove` clears. */
   side?: 'code' | 'board';
   /** A section that will be cleared is in Webhook mode: the old webhook stays at the provider. */
   webhookNote: boolean;
@@ -40,7 +40,7 @@ const managedNotes = {
   clear: (p: string) => `The webhook stays at ${p}. Remove it with Configure webhook on Connections.`,
 } as const;
 
-/** The confirm of Disconnect (Connections) and of Clear (Repository and board). A refusal keeps it open. */
+/** The confirm of Disconnect (Connections) and of "Remove from project" (Repository and board). A refusal keeps it open. */
 export function DisconnectDialog({
   open,
   mode,
@@ -57,17 +57,12 @@ export function DisconnectDialog({
   onCancel,
 }: DisconnectDialogProps) {
   const removing = mode === 'remove';
-  const clear = mode === 'clear';
   const noteClear = (variant ?? mode) === 'clear';
   const check = managedWebhook ? undefined : webhookCheck;
   const target = side ?? 'code';
-  const title = removing
-    ? repositoryBoardCopy.remove.title[target]
-    : clear
-      ? disconnectCopy.clearTitle[target]
-      : disconnectCopy.disconnectTitle(provider);
-  const confirm = removing ? repositoryBoardCopy.remove.confirm : clear ? 'Clear' : 'Disconnect';
-  const busyLabel = removing ? repositoryBoardCopy.remove.busy : clear ? 'Clearing…' : 'Disconnecting…';
+  const title = removing ? repositoryBoardCopy.remove.title[target] : disconnectCopy.disconnectTitle(provider);
+  const confirm = removing ? repositoryBoardCopy.remove.confirm : 'Disconnect';
+  const busyLabel = removing ? repositoryBoardCopy.remove.busy : 'Disconnecting…';
   return (
     <Dialog
       open={open}
@@ -105,11 +100,7 @@ export function DisconnectDialog({
           </Banner>
         )}
         <p className={styles.text}>
-          {removing
-            ? repositoryBoardCopy.remove.body[target]
-            : clear
-              ? disconnectCopy.clearBody
-              : disconnectCopy.body(serves)}
+          {removing ? repositoryBoardCopy.remove.body[target] : disconnectCopy.body(serves)}
         </p>
         {check === 'checking' && <p className={styles.note}>{disconnectCopy.webhookChecking}</p>}
         {check === 'failed' && (
