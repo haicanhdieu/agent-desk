@@ -1,0 +1,146 @@
+import type { ConnectionHealth } from '@agentdesk/contracts';
+import { Banner, Button, Icon, InlineStatus, Skeleton } from '@/ds';
+import { repositoryBoardCopy as copy } from '../mocks/connection';
+import styles from './SideBlock.module.css';
+
+export interface BlockAction {
+  label: string;
+  href?: string;
+  onClick?(): void;
+  primary?: boolean;
+}
+
+export interface BlockProblem {
+  tone: 'warn' | 'off';
+  text: string;
+  /** The fix next to the problem; none when only someone else can fix it (the text says who). */
+  actions?: BlockAction[];
+}
+
+export interface SideBlockProps {
+  title: string;
+  description: string;
+  state?: 'ready' | 'loading';
+  /** The chosen repository or board with its plugin, account and connection health. */
+  choice?: { name: string; provider: string; account: string; health: ConnectionHealth };
+  /** Nothing chosen: what the side is for and the one thing to do. */
+  empty?: { text: string; action?: BlockAction };
+  trigger?: {
+    label: string;
+    mode: string;
+    /** Last comment, or last and next check. */
+    activity?: string;
+    /** Only on a side that polls. */
+    checkNow?: { label: string; busy?: boolean; error?: string; onClick(): void };
+  };
+  problems?: BlockProblem[];
+  /** Absent for a person who may only view, and while nothing is chosen. */
+  onEdit?: (() => void) | undefined;
+}
+
+const HEALTH = {
+  working: { tone: 'ok', icon: 'check' },
+  needs_reconnect: { tone: 'idle', icon: 'warning' },
+  unavailable: { tone: 'off', icon: 'info' },
+} as const;
+
+function Action({ action }: { action: BlockAction }) {
+  return (
+    <Button
+      size="sm"
+      {...(action.primary && { variant: 'primary' as const })}
+      {...(action.href ? { href: action.href } : { onClick: action.onClick })}
+    >
+      {action.label}
+    </Button>
+  );
+}
+
+/** One side of "Repository and board": what is chosen, how comments are noticed, and each problem with its fix. */
+export function SideBlock({ title, description, state = 'ready', choice, empty, trigger, problems, onEdit }: SideBlockProps) {
+  return (
+    <section className={styles.block} aria-label={`${title} settings`}>
+      <div className={styles.part}>
+        <div className={styles.head}>
+          <div className={styles.row}>
+            <h2>{title}</h2>
+            <span className={`muted ${styles.meta}`}>{description}</span>
+          </div>
+          {state === 'ready' && choice && onEdit && (
+            <Button size="sm" onClick={onEdit} aria-label={`${copy.edit} ${title.toLowerCase()}`}>
+              {copy.edit}
+            </Button>
+          )}
+        </div>
+        {state === 'loading' && (
+          <div role="status" aria-busy="true" aria-label={`Loading ${title.toLowerCase()}`}>
+            <Skeleton variant="text" lines={3} width="70%" />
+          </div>
+        )}
+        {state === 'ready' && empty && (
+          <>
+            <p className="muted">{empty.text}</p>
+            {empty.action && (
+              <div className={styles.row}>
+                <Action action={empty.action} />
+              </div>
+            )}
+          </>
+        )}
+        {state === 'ready' && choice && (
+          <>
+            <p className={`mono ${styles.name}`}>{choice.name}</p>
+            <div className={styles.meta}>
+              <span>{`${choice.provider} · ${choice.account}`}</span>
+              <InlineStatus
+                tone={HEALTH[choice.health].tone}
+                icon={<Icon name={HEALTH[choice.health].icon} size={12} />}
+              >
+                {copy.health[choice.health]}
+              </InlineStatus>
+            </div>
+          </>
+        )}
+        {state === 'ready' &&
+          problems?.map((problem) => (
+            <Banner
+              key={problem.text}
+              tone={problem.tone}
+              icon={<Icon name={problem.tone === 'off' ? 'info' : 'warning'} size={16} />}
+              actionsPlacement="below"
+              actions={problem.actions?.map((action) => <Action key={action.label} action={action} />)}
+            >
+              {problem.text}
+            </Banner>
+          ))}
+      </div>
+      {state === 'ready' && choice && trigger && (
+        <div className={styles.part}>
+          <span className={`muted ${styles.meta}`}>{trigger.label}</span>
+          <div className={`${styles.row} ${styles.spread}`}>
+            <strong>{trigger.mode}</strong>
+            {trigger.activity && <span className={`muted ${styles.meta}`}>{trigger.activity}</span>}
+          </div>
+          {trigger.checkNow && (
+            <div className={styles.row}>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="refresh"
+                disabled={trigger.checkNow.busy}
+                onClick={trigger.checkNow.onClick}
+              >
+                {trigger.checkNow.label}
+              </Button>
+            </div>
+          )}
+          {trigger.checkNow?.error && (
+            <Banner tone="err" icon={<Icon name="warning" size={16} />} live="assertive">
+              {trigger.checkNow.error}
+            </Banner>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
