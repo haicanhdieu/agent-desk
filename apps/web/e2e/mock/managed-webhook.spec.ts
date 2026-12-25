@@ -182,6 +182,8 @@ test.describe('BR-3: valid values connect and create no webhook', () => {
     await expect(boards.getByRole('radio', { name: 'Backlog' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
+    // The picked connection is not saved, so leaving the page asks first.
+    await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
     const hook = await openWebhook(page);
     await expect(hook.getByText('Not created', { exact: true })).toBeVisible();
   });
