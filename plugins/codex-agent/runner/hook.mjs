@@ -106,6 +106,10 @@ try {
   process.exit(0);
 }
 if (!input || typeof input !== 'object' || Array.isArray(input)) process.exit(0);
+// Codex runs its side requests (the thread title) as throwaway threads that fire the same hooks and write no session
+// log: `transcript_path` is null. They are not the run: handled, they would clear the main turn's declaration, block
+// the side thread's Stop and report needs_input while the agent is still working.
+if (input.transcript_path === null) process.exit(0);
 
 // Hooks of one run can overlap: take the state lock (released at exit) so the read-then-rename of state.json and
 // activity-state.json cannot lose an update. Best effort: without the line builder module or past the wait, go on.
