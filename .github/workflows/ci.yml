@@ -5,8 +5,10 @@ on:
   push:
     branches: [main, stable]
 
+# A push gets a group of its own: GitHub keeps only one waiting run per group and cancels the others, and a main commit
+# without a finished gate can never be promoted (docs/runbooks/releases.md). A new push to a PR replaces its old run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

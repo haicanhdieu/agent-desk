@@ -170,6 +170,66 @@ describe('promote on a real repository', () => {
     expect(message).toMatch(/touched those files: \w+ feat: change the app \(#1\)/);
   });
 
+  const ADR = 'docs/adr/0001-app.md';
+  const adr = (verified: string, rule = 'The app MUST start.') =>
+    `# App\n\n- Status: Accepted\n- Last verified: ${verified}\n\n## Scope\n\n${'Unchanged line.\n'.repeat(8)}\n- ${rule}\n`;
+
+  it("takes the picked commit's line when an ADR conflicts only in its Last verified line", () => {
+    const { dir, g, put } = repo();
+    put(ADR, adr('2026-01-01 against aaaa'), 'docs: verify the app (#1)');
+    put(ADR, adr('2026-01-02 against bbbb', 'The app MUST stop.'), 'feat: stop the app (#2)');
+    g('switch', '-q', 'stable');
+    put(ADR, adr('2026-01-03 against cccc'), 'docs: verify the app on stable');
+    g('switch', '-q', 'main');
+    const result = run(dir, ['--prs', '2', '--main', 'main', '--stable', 'stable', '--branch', 'promote/1']);
+    expect(result.applied.map((c: Commit) => c.pr)).toEqual([2]);
+    expect(g('show', `promote/1:${ADR}`)).toBe(g('show', `main:${ADR}`));
+    // The commit is main's own, with the trailer the next promotion reads.
+    expect(g('log', '-1', '--format=%B', 'promote/1')).toBe(
+      `feat: stop the app (#2)\n\n(cherry picked from commit ${g('rev-parse', 'main')})`,
+    );
+  });
+
+  it('still stops when an ADR conflicts in more than its Last verified line', () => {
+    const { dir, g, put } = repo();
+    put(ADR, adr('2026-01-01 against aaaa'), 'docs: verify the app (#1)');
+    put(ADR, adr('2026-01-02 against bbbb', 'The app MUST stop.'), 'feat: stop the app (#2)');
+    g('switch', '-q', 'stable');
+    put(ADR, adr('2026-01-03 against cccc', 'The app MUST wait.'), 'docs: change the app on stable');
+    g('switch', '-q', 'main');
+    expect(() => run(dir, ['--prs', '2', '--main', 'main', '--stable', 'stable', '--branch', 'promote/1'])).toThrow(
+      /feat: stop the app \(#2\) conflicts on stable in docs\/adr\/0001-app\.md/,
+    );
+    expect(g('status', '--porcelain')).toBe('');
+  });
+
+  it("takes a merged PR's branch commit as that PR's commit on main, and names one that is not merged", () => {
+    const { dir, g, put } = repo();
+    g('remote', 'add', 'origin', dir);
+    const branchCommit = (name: string, pr: number) => {
+      g('switch', '-q', '-c', name, 'main');
+      const head = put(`${name}.txt`, `${name}\n`, `feat: ${name}`);
+      g('update-ref', `refs/pull/${pr}/head`, head);
+      g('switch', '-q', 'main');
+      return head;
+    };
+    const merged = branchCommit('a', 1);
+    const waiting = branchCommit('w', 9);
+    const onMain = put('a.txt', 'a\n', 'feat: add a (#1)');
+    put('b.txt', 'b\n', 'feat: add b (#2)');
+    const refs = ['--main', 'main', '--stable', 'stable'];
+
+    const result = run(dir, ['--commit', merged, ...refs]);
+    expect(result.picks.map((c: Commit) => c.sha)).toEqual([onMain]);
+    expect(result.note).toBe(
+      `${merged.slice(0, 8)} is the branch commit of PR #1: used ${onMain.slice(0, 8)}, its commit on main`,
+    );
+    expect(() => run(dir, ['--commit', waiting, ...refs])).toThrow(
+      /branch commit of PR #9, which has no commit on main/,
+    );
+    expect(() => run(dir, ['--commit', 'abc1234', ...refs])).toThrow(/not a commit of main/);
+  });
+
   it('writes a report that lists what stayed on main', () => {
     const text = report({ applied: [commit(1)], empty: [], leftOut: [commit(2)] });
     expect(text).toContain('## Still only on main');
