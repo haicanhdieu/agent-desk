@@ -406,10 +406,9 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
           ? { state: 'error', list: [] }
           : { state: 'ready', list };
     const canSave = dirty && edit.connectionId !== null && edit.path !== null;
-    const notes = [
-      sharedNoteOf(project, side, edit.connectionId),
-      canSave ? oldWebhookNoteOf(facts, side, edit) : undefined,
-    ].filter((note): note is string => note !== undefined);
+    const notes = [sharedNoteOf(facts, side, edit), canSave ? oldWebhookNoteOf(facts, side, edit) : undefined].filter(
+      (note): note is string => note !== undefined,
+    );
     const webhookNote = webhookNoteOf(project, providerList, side, edit);
     return {
       side,

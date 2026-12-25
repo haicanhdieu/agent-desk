@@ -578,6 +578,21 @@ export function webhookReadyForPick(connection: Pick<ProjectConnectionItemDto, '
 }
 
 /**
+ * Whether each repository on this connection has its own webhook: the provider makes it or issues its secret, or a
+ * person's own credential has it added by hand. Another repository's is then another hook.
+ */
+function hookPerRepository(facts: BoardFacts, providerId: string | null, connectionId: string | null): boolean {
+  const provider = facts.providers.find((p) => p.id === providerId);
+  const methodId = facts.connections?.find((c) => c.id === connectionId)?.method?.id;
+  const setup = provider?.webhookSetup;
+  return (
+    setup?.managed !== undefined ||
+    setup?.issuedSecret !== undefined ||
+    provider?.connect.find((m) => m.id === methodId)?.personCredential === true
+  );
+}
+
+/**
  * The webhook that stays at the provider when a side leaves it: `managed` (Agent Desk made it, so it exists whatever the
  * mode), `manual` (made by hand for a side on Webhook), `shared` (the other side still uses it), or none.
  */
@@ -587,11 +602,7 @@ export function webhookLeftBy(facts: BoardFacts, side: TriggerSide): 'managed' |
   const state = sideStateOf(facts.connection, side);
   const setup = facts.providers.find((p) => p.id === own.provider)?.webhookSetup;
   const managed = setup?.managed !== undefined;
-  // One hook per repository (the provider makes it or issues its secret, or a person's own credential has it added by
-  // hand): another repository's is another hook.
-  const methodId = facts.connections?.find((c) => c.id === own.connectionId)?.method?.id;
-  const method = facts.providers.find((p) => p.id === own.provider)?.connect.find((m) => m.id === methodId);
-  const perRepository = managed || setup?.issuedSecret !== undefined || method?.personCredential === true;
+  const perRepository = hookPerRepository(facts, own.provider, own.connectionId);
   if (!state.webhookReady.ready || (!managed && state.mode !== 'webhook')) return undefined;
   const other = sideOf(facts.project, OTHER[side]);
   if (
@@ -618,11 +629,15 @@ export function oldWebhookNoteOf(facts: BoardFacts, side: TriggerSide, next: Sid
 }
 
 /** Said in the pane when the picked connection also serves the other side. */
-export function sharedNoteOf(project: ProjectDto, side: TriggerSide, connectionId: string | null): string | undefined {
-  const other = sideOf(project, OTHER[side]);
-  return other.chosen && other.connectionId === connectionId
-    ? repositoryBoardCopy.shared(NOUN[OTHER[side]], NOUN[side])
-    : undefined;
+export function sharedNoteOf(
+  facts: BoardFacts,
+  side: TriggerSide,
+  pick: Pick<SidePick, 'connectionId' | 'path'>,
+): string | undefined {
+  const other = sideOf(facts.project, OTHER[side]);
+  if (!other.chosen || other.connectionId !== pick.connectionId) return undefined;
+  const own = other.path !== pick.path && hookPerRepository(facts, other.provider, other.connectionId);
+  return repositoryBoardCopy[own ? 'sharedPerRepository' : 'shared'](NOUN[OTHER[side]], NOUN[side]);
 }
 
 /**

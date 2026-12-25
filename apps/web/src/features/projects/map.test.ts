@@ -775,8 +775,9 @@ describe('the Edit pane notes', () => {
 
   it('says the other side uses the connection too', () => {
     const p = sidesProject({ boardConnectionId: gh.id });
-    expect(sharedNoteOf(p, 'code', gh.id)).toBe(repositoryBoardCopy.shared('board', 'repository'));
-    expect(sharedNoteOf(sidesProject(), 'code', gh.id)).toBeUndefined();
+    const pick = { connectionId: gh.id, path: 'harbor-labs/invoicer-api' };
+    expect(sharedNoteOf(facts({ project: p }), 'code', pick)).toBe(repositoryBoardCopy.shared('board', 'repository'));
+    expect(sharedNoteOf(facts(), 'code', pick)).toBeUndefined();
   });
 
   it('a picked connection takes Webhook only when its webhook is configured', () => {
@@ -853,6 +854,17 @@ describe('one personal token, two repositories: a webhook each', () => {
     expect(webhookLeftBy(two('pat', 'acme/other'), 'code')).toBe('manual');
     expect(webhookLeftBy(two('pat', 'harbor-labs/invoicer-api'), 'code')).toBe('shared');
     expect(webhookLeftBy(two('app', 'acme/other'), 'code')).toBe('shared');
+  });
+
+  it('the pane says each repository needs its own webhook, not one for both', () => {
+    const note = (method: string, path: string | null) =>
+      sharedNoteOf(two(method, 'acme/other'), 'code', { connectionId: gh.id, path });
+    const own = repositoryBoardCopy.sharedPerRepository('board', 'repository');
+    const once = repositoryBoardCopy.shared('board', 'repository');
+    expect(note('pat', 'harbor-labs/invoicer-api')).toBe(own);
+    expect(note('pat', null)).toBe(own);
+    expect(note('pat', 'acme/other')).toBe(once);
+    expect(note('app', 'harbor-labs/invoicer-api')).toBe(once);
   });
 });
 

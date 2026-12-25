@@ -363,6 +363,8 @@ export const repositoryBoardCopy = {
   search: { code: 'Search repositories', board: 'Search boards', none: 'Nothing matches your search.' },
   shared: (other: 'board' | 'repository', own: 'board' | 'repository') =>
     `The ${other} uses this connection too. The webhook is set up once for both, but this trigger mode is only for the ${own}.`,
+  sharedPerRepository: (other: 'board' | 'repository', own: 'board' | 'repository') =>
+    `The ${other} uses this connection too. Each repository needs its own webhook, and this trigger mode is only for the ${own}.`,
   oldWebhook: (provider: string) =>
     `Agent Desk cannot remove old webhooks at ${provider}. Delete the old webhook in ${provider}'s settings.`,
   keepWebhook: (provider: string, other: 'board' | 'repository') =>

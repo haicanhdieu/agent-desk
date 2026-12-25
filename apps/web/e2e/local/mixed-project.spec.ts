@@ -820,6 +820,30 @@ test.describe('BR-6, BR-14: one connection for both sides', () => {
     await expect(pane).not.toContainText('Keep the webhook');
   });
 
+  test('BR-13: a personal token on two repositories is told each repository needs its own webhook', async () => {
+    const page = world.owner.page;
+    const { projectId, code } = await createProjectWith(page, {
+      connect: { method: 'token' },
+      repo: REPO_P1,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
+    });
+    for (const data of [{ board: { connectionId: code.id, path: 'dev/demo-3' } }, { triggerMode: 'webhook' }]) {
+      await ok(await page.request.patch(`/api/projects/${projectId}`, { data }), 200, 'board on another repository');
+    }
+    await openAgent(page, world.slug, projectId, 'github');
+
+    const pane = await openSidePane(page, 'Board');
+    const note =
+      'The repository uses this connection too. Each repository needs its own webhook, and this trigger mode is only for the board.';
+    await expect(pane).toContainText(note);
+    await expect(pane).not.toContainText('set up once for both');
+
+    await paneMode(page, 'Board', 'Polling').check();
+    await expect(pane).toContainText("Delete the old webhook in Fake's settings.");
+    await expect(pane).toContainText(note);
+  });
+
   test('BR-14: a check whose saved position is later than the check still shows as Last checked', async () => {
     const p = await sharedProject('polling');
     const client = new pg.Client({ connectionString: DATABASE_URL });
