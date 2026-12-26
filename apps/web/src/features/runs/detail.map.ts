@@ -20,7 +20,7 @@ import {
   dateTime,
   duration,
   formatDuration,
-  idleEndMinutes,
+  durationWords,
   idleEndsAt,
   idleSlotNote,
   isFinal,
@@ -106,16 +106,18 @@ export function terminalArea(
 }
 
 /** Why a run is paused, as the end of a sentence about when it paused ("Paused 2 min ago, <this>"). */
-export function pauseReasonText(reason: PauseReason): string {
+export function pauseReasonText(reason: PauseReason, idleEndSeconds: number): string {
   switch (reason) {
     case 'idle_timeout':
-      return 'after 30 min with nobody attached';
+      return `after ${durationWords(idleEndSeconds)} without activity`;
     case 'pod_lost':
       return 'the pod stopped unexpectedly (out of memory / evicted)';
     case 'agent_crashed':
       return 'the agent crashed';
     case 'stopped':
       return 'stopped by you';
+    case 'time_limit':
+      return 'at the run time limit';
   }
 }
 
@@ -590,7 +592,9 @@ function sessionOf(run: RunCore, events: RunEventDto[], now: Date): RunDetailDat
     const stopped = reason === 'stopped';
     const resumable = (crashed || lost) && left !== undefined ? `Can be resumed for ${left}.` : undefined;
     const when =
-      run.pausedAt === null ? undefined : `Paused ${relativeTime(run.pausedAt, now)}, ${pauseReasonText(reason)}`;
+      run.pausedAt === null
+        ? undefined
+        : `Paused ${relativeTime(run.pausedAt, now)}, ${pauseReasonText(reason, run.idleEndSeconds)}`;
     const stoppedDetail = run.pausedAt === null ? undefined : `Stopped by you ${relativeTime(run.pausedAt, now)}.`;
     const detail = stopped
       ? stoppedDetail
@@ -719,8 +723,8 @@ export function toRunDetail(
       run.idleSince && {
         idle: {
           since: clockSeconds(run.idleSince),
-          endsAt: idleEndsAt(run.idleSince, run.idleEndSeconds),
-          endMinutes: idleEndMinutes(run.idleEndSeconds),
+          ...(run.idleEndsAt !== null && { endsAt: idleEndsAt(run.idleEndsAt) }),
+          after: durationWords(run.idleEndSeconds),
           slotNote: idleSlotNote(
             run.runnerMaxConcurrentRuns ?? project.maxConcurrentRuns,
             undefined,

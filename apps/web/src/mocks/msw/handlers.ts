@@ -192,7 +192,7 @@ import {
   requireProjectScope,
   setProjectRole,
 } from './projectSpaceScenarios';
-import { appendRunEvent, endSetupTest, rememberSetupTestScript, scriptRun, setRunStatus } from './live';
+import { appendRunEvent, endSetupTest, keepSession, rememberSetupTestScript, scriptRun, setRunStatus } from './live';
 
 // One handler per contracts route, implementing list/get/create/update/delete over the in-memory store. Every
 // handler requires a session (401 otherwise), scopes reads to the active org (another org's record is a 404, as
@@ -1688,7 +1688,7 @@ const impl: Impl = {
       timeoutSeconds: 86400,
       pausedKeepSeconds: 604800,
       doneKeepSeconds: 86400,
-      idleEndSeconds: 1800,
+      idleEndSeconds: 300,
       autoResumeMax: 5,
       setupStep: 'agent',
       createdAt: now(),
@@ -1728,7 +1728,7 @@ const impl: Impl = {
       timeoutSeconds: 1800,
       pausedKeepSeconds: 604800,
       doneKeepSeconds: 86400,
-      idleEndSeconds: 1800,
+      idleEndSeconds: 300,
       autoResumeMax: 5,
       credential: { set: false, type: null, updatedAt: null, setBy: null },
       accountLabel: null,
@@ -2287,6 +2287,14 @@ const impl: Impl = {
     endRun(run, 'succeeded', `Finish clicked by ${user.handle}`);
     return null;
   },
+  'runs.extendSession': ({ params }) => {
+    const run = runOf(params.runId);
+    if (run.sessionEndingAt !== null) throw conflict('The session is already ending');
+    if (run.status !== 'idle' && run.status !== 'done') throw conflict('Only a waiting or done run can be kept');
+    if (run.sessionExtensionsLeft === 0) throw conflict('The session was already kept twice in a row');
+    keepSession(run);
+    return null;
+  },
   'runs.closeSession': ({ params }) => {
     const { user } = session();
     const run = runOf(params.runId);
@@ -2589,6 +2597,7 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'runs.cancel': 202,
   'runs.stop': 202,
   'runs.finish': 202,
+  'runs.extendSession': 202,
   'runs.closeSession': 202,
   'setupTests.end': 202,
   'assignments.create': 201,

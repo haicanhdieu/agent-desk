@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, Inject, NotImplementedException, Param, Post, Query } from '@nestjs/common';
 import {
   routes,
   type AgentActivity,
@@ -96,6 +96,12 @@ export class RunsController {
   async stop(@CurrentOrg() org: OrgContext, @Param(RunParam) p: { runId: string }): Promise<null> {
     await this.service.stop(org, p.runId);
     return null;
+  }
+
+  @Post(routePath(routes.runs.extendSession))
+  @HttpCode(202)
+  extendSession(): Promise<null> {
+    throw new NotImplementedException('not implemented: Task 9');
   }
 
   @Post(routePath(routes.runs.closeSession))

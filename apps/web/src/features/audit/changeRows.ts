@@ -13,6 +13,8 @@ const LABELS: Record<string, string> = {
   pausedKeepSeconds: 'Paused run kept (seconds)',
   doneKeepSeconds: 'Finished run kept (seconds)',
   idleEndSeconds: 'Idle end (seconds)',
+  keptDoneSessionsMax: 'Finished runs kept',
+  autoRequeue: 'Auto requeue',
   autoResumeMax: 'Automatic resumes',
   command: 'Command',
   labelFilter: 'Label filter',

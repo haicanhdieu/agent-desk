@@ -134,6 +134,10 @@ export const RunDto = z.object({
   /** The agent's paused keep time: how long a paused or stopped run can be resumed. */
   pausedKeepSeconds: z.number().int(),
   idleSince: Timestamp.nullable(),
+  /** When the run pauses or ends for lack of activity; null while the idle time is not counting. */
+  idleEndsAt: Timestamp.nullable(),
+  /** "Keep session" uses left in a row. */
+  sessionExtensionsLeft: z.number().int().min(0).max(2),
   /** Set while the run is Running only because background work is pending. */
   waitingOn: WaitingOn.nullable(),
   /** Latest one-line note from the agent, if any. */

@@ -16,6 +16,7 @@ import {
   RunListResponse,
   UpdateProjectRequest,
   flattenRoutes,
+  routeAccess,
   routes,
 } from './index';
 
@@ -531,5 +532,13 @@ describe('runner routes', () => {
     expect(routes.runnerEnv.removeSecret.params.safeParse({ runnerId: P, name: 'PATH' }).success).toBe(false);
     expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '3' }).success).toBe(true);
     expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '0' }).success).toBe(false);
+  });
+});
+
+describe('keep session route', () => {
+  it('is POST session-extensions on the run, with project run:update', () => {
+    const route = flattenRoutes(routes)['runs.extendSession'];
+    expect([route?.method, route?.path]).toEqual(['POST', '/api/runs/:runId/session-extensions']);
+    expect(routeAccess['runs.extendSession']).toEqual({ scope: 'project', permission: 'run:update', param: 'runId' });
   });
 });

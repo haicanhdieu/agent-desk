@@ -11,7 +11,9 @@ const base = {
   timeoutSeconds: 86400,
   pausedKeepSeconds: 604800,
   doneKeepSeconds: 86400,
-  idleEndSeconds: 1800,
+  idleEndSeconds: 300,
+  keptDoneSessionsMax: 10,
+  autoRequeue: false,
   autoResumeMax: 5,
   setupStep: 'ready',
   // The size of one run; null until a project admin sets it (the default applies). `maxConcurrentRuns` above is derived.

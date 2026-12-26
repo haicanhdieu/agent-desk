@@ -330,6 +330,9 @@ export class RunsService {
       idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,
       pausedKeepSeconds: limits?.pausedKeepSeconds ?? AGENT_PAUSED_KEEP_SECONDS_DEFAULT,
       idleSince: row.idleSince?.toISOString() ?? null,
+      // Placeholders until Task 9 reads the run's idle deadline.
+      idleEndsAt: null,
+      sessionExtensionsLeft: 0,
       waitingOn: row.waitingOn === null ? null : WaitingOn.parse(row.waitingOn),
       agentNote: row.agentNote,
       pausedAt: row.pausedAt?.toISOString() ?? null,

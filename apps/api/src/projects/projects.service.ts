@@ -582,6 +582,9 @@ export class ProjectsService {
       doneKeepSeconds: row.doneKeepSeconds,
       idleEndSeconds: row.idleEndSeconds,
       autoResumeMax: row.autoResumeMax,
+      // Placeholders until Task 10 reads and writes these settings.
+      keptDoneSessionsMax: 10,
+      autoRequeue: false,
       setupStep: SetupStep.parse(row.setupStep),
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
