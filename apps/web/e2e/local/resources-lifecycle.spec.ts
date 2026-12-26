@@ -194,7 +194,14 @@ async function release(org: Org, runId: string): Promise<void> {
 /** Cancels what is left and gives the limits back, so one spec run does not use up the platform's guarantees. */
 async function teardown(org: Org | undefined): Promise<void> {
   if (!org) return;
+  // Each run may take up to a minute to settle below, so the 30 s hook default is too short for an org with several runs.
+  test.setTimeout(240_000);
   for (const runId of org.runs) await org.owner.api.post(`/api/runs/${runId}/cancel`).catch(() => null);
+  // A parked `done` run (for example a reopened one) ignores a cancel (ADR 0108), so finish it to give its unit back.
+  for (const runId of org.runs) {
+    const run = await runOf(org.owner.page, runId).catch(() => null);
+    if (run?.status === 'done') await org.owner.api.post(`/api/runs/${runId}/finish`).catch(() => null);
+  }
   // Wait until the reservations are really given back, so the next describe measures the platform at rest.
   for (const runId of org.runs) {
     await expect
