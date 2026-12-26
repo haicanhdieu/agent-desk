@@ -154,9 +154,9 @@ This is a blocker from the spec, not an ordering preference: no UI is implemente
 
 - Produces (read by Tasks 2 and 13): `RunTerminalArea` and `RunDetail` props `onKeepSession?(): void`, `keepPending?: boolean` (`inactiveBody` removed); `RunDetailData.countdown?: { secondsLeft; extensionsLeft; keepsNothing? }`, `idle: { since; endsAt?; after; slotNote? }`, `time.over?: true`, `session.timeLimitHref?: string`; `AgentLimits` with `idleEndSeconds`, `keptDoneSessionsMax`, `autoRequeue: boolean`.
 
-- [ ] Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote idle-pod-release`. On `CONFLICT=` lines resolve the markers in those files only, then `promote idle-pod-release --finish`. Never copy or retype a next file.
-- [ ] Run the stories and tests of the touched files, by case. Expected `pnpm typecheck` errors: only in `apps/web/src/features/**`, the run route and `screens/repositoryBoard.stories.tsx` (they still use the old view-model fields); Tasks 2 and 13 fix them. Any other error is a failure of this task.
-- [ ] Commit `feat(web): promote the idle pod release stories`.
+- [x] Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote idle-pod-release`. On `CONFLICT=` lines resolve the markers in those files only, then `promote idle-pod-release --finish`. Never copy or retype a next file.
+- [x] Run the stories and tests of the touched files, by case. Expected `pnpm typecheck` errors: only in `apps/web/src/features/**`, the run route and `screens/repositoryBoard.stories.tsx` (they still use the old view-model fields); Tasks 2 and 13 fix them. Any other error is a failure of this task.
+- [x] Commit `feat(web): promote the idle pod release stories`.
 
 Agent call: Task 1 may leave those feature files failing typecheck, because its file list is exactly what the promote script moves.
 

@@ -905,7 +905,9 @@ const agentLimits: AgentLimits = {
   timeoutMinutes: 30,
   pausedKeepMinutes: 1440,
   doneKeepMinutes: 120,
-  idleEndMinutes: 10,
+  idleEndSeconds: 300,
+  keptDoneSessionsMax: 10,
+  autoRequeue: false,
   maxConcurrent: 2,
   maxRunsPerTicket: 10,
   autoResumeMax: 5,
@@ -927,10 +929,14 @@ const agentBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['
 const limitsBoard = (name: string, props: Partial<DeskAgentProps>): Story =>
   agentBoard(name, { tab: 'limits', ...props });
 export const DeskAgentLimits: Story = limitsBoard('Limits, project-wide', {});
+export const DeskAgentLimitsAutoRequeue: Story = limitsBoard('Limits, Auto requeue on, all finished runs kept', {
+  limits: { ...agentLimits, autoRequeue: true, keptDoneSessionsMax: 0 },
+});
 export const DeskAgentLimitsSaving: Story = limitsBoard('Limits, saving', { savingLimits: true });
 export const DeskAgentLimitsFieldErrors: Story = limitsBoard('Limits, field errors', {
-  limits: { ...agentLimits, autoResumeMax: 12 },
+  limits: { ...agentLimits, autoResumeMax: 12, idleEndSeconds: 900 },
   limitsErrors: {
+    idleEndSeconds: 'Idle runs must pause after 30 to 600 whole seconds',
     timeoutMinutes: 'Too big: expected number to be <=10080',
     autoResumeMax: 'Automatic resumes must be between 0 and 10',
   },
