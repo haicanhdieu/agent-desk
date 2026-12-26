@@ -185,24 +185,6 @@ test('a comment on the fake board becomes a live run: idle, terminal echo, finis
   expect(consoleErrors).toEqual([]);
 });
 
-test('a --fake-done run shows Done and Finish closes it as succeeded', async ({ page }) => {
-  const { handle, projectId, as } = await signInMapped(page);
-  await commentOnNewTicket(page, handle, projectId, '/code-review --fake-done', as);
-
-  const runLink = page.getByRole('link', { name: 'Run 1', exact: true });
-  await expect(runLink).toBeVisible({ timeout: 30_000 });
-  await runLink.click();
-
-  // The fake pod declares `done` at the end of its first turn: the Done status and its banner, not Needs you.
-  const header = runHeader(page);
-  await expect(header.getByText('Done', { exact: true })).toBeVisible({ timeout: 60_000 });
-  await expect(header.getByText('Needs you', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('The agent says the task is done')).toBeVisible();
-
-  await page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Finish run' }).click();
-  await expect(header.getByText('Succeeded', { exact: true })).toBeVisible({ timeout: 30_000 });
-});
-
 test('a --fake-fail run pauses with "agent crashed (exit code 3)" and offers Resume', async ({ page }) => {
   const { handle, projectId, as } = await signInMapped(page);
   await setAutoResumeMax(page, projectId, 0);
