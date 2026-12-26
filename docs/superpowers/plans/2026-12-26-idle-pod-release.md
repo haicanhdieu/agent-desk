@@ -154,9 +154,9 @@ This is a blocker from the spec, not an ordering preference: no UI is implemente
 
 - Produces (read by Tasks 2 and 13): `RunTerminalArea` and `RunDetail` props `onKeepSession?(): void`, `keepPending?: boolean` (`inactiveBody` removed); `RunDetailData.countdown?: { secondsLeft; extensionsLeft; keepsNothing? }`, `idle: { since; endsAt?; after; slotNote? }`, `time.over?: true`, `session.timeLimitHref?: string`; `AgentLimits` with `idleEndSeconds`, `keptDoneSessionsMax`, `autoRequeue: boolean`.
 
-- [ ] Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote idle-pod-release`. On `CONFLICT=` lines resolve the markers in those files only, then `promote idle-pod-release --finish`. Never copy or retype a next file.
-- [ ] Run the stories and tests of the touched files, by case. Expected `pnpm typecheck` errors: only in `apps/web/src/features/**`, the run route and `screens/repositoryBoard.stories.tsx` (they still use the old view-model fields); Tasks 2 and 13 fix them. Any other error is a failure of this task.
-- [ ] Commit `feat(web): promote the idle pod release stories`.
+- [x] Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote idle-pod-release`. On `CONFLICT=` lines resolve the markers in those files only, then `promote idle-pod-release --finish`. Never copy or retype a next file.
+- [x] Run the stories and tests of the touched files, by case. Expected `pnpm typecheck` errors: only in `apps/web/src/features/**`, the run route and `screens/repositoryBoard.stories.tsx` (they still use the old view-model fields); Tasks 2 and 13 fix them. Any other error is a failure of this task.
+- [x] Commit `feat(web): promote the idle pod release stories`.
 
 Agent call: Task 1 may leave those feature files failing typecheck, because its file list is exactly what the promote script moves.
 
@@ -193,15 +193,15 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - Audit fields `keptDoneSessionsMax`, `autoRequeue`.
   - `durationWords(seconds: number): string` exported from `features/runs/map.ts` ("30 s", "5 min", "1 min 30 s").
 
-- [ ] **Failing contract tests.** `projects.test.ts`: `it('bounds the idle time to 30..600 whole seconds')` asserts 30 and 600 pass, 29, 601 and 45.5 fail with "Idle runs must pause after 30 to 600 whole seconds" (the message on `int`, `min` and `max`); `it('takes keptDoneSessionsMax and autoRequeue')` asserts 0 and 25 pass, -1 and 2.5 fail. `agents.test.ts`: constants equal `[30, 600, 300]`. `runs.test.ts`: `sessionExtensionsLeft: 3` fails, `idleEndsAt: null` passes. `events.test.ts`: `it('carries the idle deadline and extensions left')`. `routes.test.ts`: the new route's method, path and access entry. `session.test.ts`: `time_limit` is a `PauseReason`.
-- [ ] Run those cases; expect FAIL. Implement the contract changes; run again; expect PASS.
-- [ ] **Placeholders** (no db columns yet): `RunsController.extendSession` (202) throws `NotImplementedException('not implemented: Task 9')`; `runs.service.ts` and `sse.service.ts` return `idleEndsAt: null, sessionExtensionsLeft: 0` (replaced by Task 9); `projects.service.ts` returns `keptDoneSessionsMax: 10, autoRequeue: false` (replaced by Task 10).
-- [ ] **Mocks.** Project fixtures: `idleEndSeconds: 300`, `autoRequeue: false`, `keptDoneSessionsMax: 10`. Run fixtures and status frames: the two new fields (waiting, done and reopened mock runs get a deadline `idleSince + idleEndSeconds`, `sessionExtensionsLeft: 2`; all others `null`). MSW handler for `runs.extendSession`: 202, moves the deadline to now + idle, decrements the count, 409 when not waiting or done or 0 left.
-- [ ] **Failing web tests.** `agent.form.test.ts`: `it('sends idle seconds, the kept count and auto requeue only when changed')` (`{ idleEndSeconds: 90, keptDoneSessionsMax: 0, autoRequeue: true }`; an empty kept field gives 0); `it('maps the field pointers')` for `/idleEndSeconds`, `/keptDoneSessionsMax`, `/autoRequeue`. `desk.test.tsx`: the Limits fields per the spec's grid order, read-only disables the checkbox. `detail.map.test.ts`: `it('writes the time-limit pause reason')` and the idle block `{ after: '5 min' }` with `endsAt` only when `idleEndsAt` is set.
-- [ ] Implement: `limitsOf`/`limitsRequests` (`idleEndSeconds` replaces `idleEndMinutes`, no unit conversion); `changeRows.ts` labels "Auto requeue", "Finished runs kept"; `map.ts` `statusNote` and `idleSlotNote` with the spec's list copy and `durationWords`, `idleEndsAt(iso)` formats the server deadline (`HH:mm:ss`); `detail.map.ts` idle block and `pauseReasonText` (`time_limit`: "at the run time limit"; `idle_timeout`: "after {d} without activity"). `sessionOf` time-limit headline is Task 13.
-- [ ] **Existing tests of the old range and copy.** `agents.int.test.ts`: default 300; the saved value 400 instead of 900; 29 and 601 give 400 with pointer `/idleEndSeconds`. `map.test.ts`, `runs.test.tsx`, `detail.route.test.tsx`: the new list, slot and paused copy. `agent.route.test.tsx` and the mock specs: label "Pause idle runs after", values in seconds within 30..600, the new field error and copy. `repositoryBoard.stories.tsx`: `idleEndSeconds: 300`, `autoRequeue: false`, `keptDoneSessionsMax: 10`.
-- [ ] Run the added and changed cases (mock specs with `-g`) and `pnpm typecheck`. Expected: only the run route may still fail typecheck (Task 13).
-- [ ] Commit `feat(contracts): idle deadline, keep session and requeue settings`.
+- [x] **Failing contract tests.** `projects.test.ts`: `it('bounds the idle time to 30..600 whole seconds')` asserts 30 and 600 pass, 29, 601 and 45.5 fail with "Idle runs must pause after 30 to 600 whole seconds" (the message on `int`, `min` and `max`); `it('takes keptDoneSessionsMax and autoRequeue')` asserts 0 and 25 pass, -1 and 2.5 fail. `agents.test.ts`: constants equal `[30, 600, 300]`. `runs.test.ts`: `sessionExtensionsLeft: 3` fails, `idleEndsAt: null` passes. `events.test.ts`: `it('carries the idle deadline and extensions left')`. `routes.test.ts`: the new route's method, path and access entry. `session.test.ts`: `time_limit` is a `PauseReason`.
+- [x] Run those cases; expect FAIL. Implement the contract changes; run again; expect PASS.
+- [x] **Placeholders** (no db columns yet): `RunsController.extendSession` (202) throws `NotImplementedException('not implemented: Task 9')`; `runs.service.ts` and `sse.service.ts` return `idleEndsAt: null, sessionExtensionsLeft: 0` (replaced by Task 9); `projects.service.ts` returns `keptDoneSessionsMax: 10, autoRequeue: false` (replaced by Task 10).
+- [x] **Mocks.** Project fixtures: `idleEndSeconds: 300`, `autoRequeue: false`, `keptDoneSessionsMax: 10`. Run fixtures and status frames: the two new fields (waiting, done and reopened mock runs get a deadline `idleSince + idleEndSeconds`, `sessionExtensionsLeft: 2`; all others `null`). MSW handler for `runs.extendSession`: 202, moves the deadline to now + idle, decrements the count, 409 when not waiting or done or 0 left.
+- [x] **Failing web tests.** `agent.form.test.ts`: `it('sends idle seconds, the kept count and auto requeue only when changed')` (`{ idleEndSeconds: 90, keptDoneSessionsMax: 0, autoRequeue: true }`; an empty kept field gives 0); `it('maps the field pointers')` for `/idleEndSeconds`, `/keptDoneSessionsMax`, `/autoRequeue`. `desk.test.tsx`: the Limits fields per the spec's grid order, read-only disables the checkbox. `detail.map.test.ts`: `it('writes the time-limit pause reason')` and the idle block `{ after: '5 min' }` with `endsAt` only when `idleEndsAt` is set.
+- [x] Implement: `limitsOf`/`limitsRequests` (`idleEndSeconds` replaces `idleEndMinutes`, no unit conversion); `changeRows.ts` labels "Auto requeue", "Finished runs kept"; `map.ts` `statusNote` and `idleSlotNote` with the spec's list copy and `durationWords`, `idleEndsAt(iso)` formats the server deadline (`HH:mm:ss`); `detail.map.ts` idle block and `pauseReasonText` (`time_limit`: "at the run time limit"; `idle_timeout`: "after {d} without activity"). `sessionOf` time-limit headline is Task 13.
+- [x] **Existing tests of the old range and copy.** `agents.int.test.ts`: default 300; the saved value 400 instead of 900; 29 and 601 give 400 with pointer `/idleEndSeconds`. `map.test.ts`, `runs.test.tsx`, `detail.route.test.tsx`: the new list, slot and paused copy. `agent.route.test.tsx` and the mock specs: label "Pause idle runs after", values in seconds within 30..600, the new field error and copy. `repositoryBoard.stories.tsx`: `idleEndSeconds: 300`, `autoRequeue: false`, `keptDoneSessionsMax: 10`.
+- [x] Run the added and changed cases (mock specs with `-g`) and `pnpm typecheck`. Expected: only the run route may still fail typecheck (Task 13).
+- [x] Commit `feat(contracts): idle deadline, keep session and requeue settings`.
 
 ---
 
@@ -219,11 +219,11 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Produces: `projects.idleEndSeconds` default 300; `projects.keptDoneSessionsMax` (integer, not null, 10); `projects.autoRequeue` (boolean, not null, false); `runs.idleEndsAt` (timestamptz, null); `runs.sessionExtensionsUsed` (integer, not null, 0). Constraints `projects_idle_end_check` (30..600), `projects_kept_done_check` (>= 0), `runs_session_extensions_check` (0..2), `runs_pause_reason_check` adds `time_limit`. The `agents` table is untouched.
 
-- [ ] **Failing test** in `migrate.int.test.ts`, existing-data pattern: apply to 0093, seed two orgs with projects at 1800, 604800, 900, 600, 300, apply the rest. `it('clamps stored idle times per org')` expects 300, 600, 600, 600, 300. `it('adds the kept count, auto requeue and deadline columns with defaults and checks')` expects 10, false, null, 0; inserts of idle 29 and 601, count -1, extensions 3 fail with `23514`; `pause_reason='time_limit'` passes. Update the existing assertions that expect the old projects default or range.
-- [ ] Run the cases; expect FAIL.
-- [ ] Schema, then generate the migrations. 0095 is a per-org loop like 0048 (FORCE RLS): `1800 -> 300`, then `> 600 -> 600`. It runs before 0096 adds `projects_idle_end_check` (drop the old check in 0094). 0096 adds constraints `NOT VALID` then `VALIDATE`.
-- [ ] Run the cases; expect PASS. Append the three hashes to `applied-migrations.sha256`.
-- [ ] Commit `feat(db): idle release columns and backfill`.
+- [x] **Failing test** in `migrate.int.test.ts`, existing-data pattern: apply to 0093, seed two orgs with projects at 1800, 604800, 900, 600, 300, apply the rest. `it('clamps stored idle times per org')` expects 300, 600, 600, 600, 300. `it('adds the kept count, auto requeue and deadline columns with defaults and checks')` expects 10, false, null, 0; inserts of idle 29 and 601, count -1, extensions 3 fail with `23514`; `pause_reason='time_limit'` passes. Update the existing assertions that expect the old projects default or range.
+- [x] Run the cases; expect FAIL.
+- [x] Schema, then generate the migrations. 0095 is a per-org loop like 0048 (FORCE RLS): `1800 -> 300`, then `> 600 -> 600`. It runs before 0096 adds `projects_idle_end_check` (drop the old check in 0094). 0096 adds constraints `NOT VALID` then `VALIDATE`.
+- [x] Run the cases; expect PASS. Append the three hashes to `applied-migrations.sha256`.
+- [x] Commit `feat(db): idle release columns and backfill`.
 
 ---
 
@@ -256,11 +256,11 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
     ```
   - `FinishDetails.timeLimit?: { agentWaiting: boolean }`, used as `postComment(ctx, 'paused', { status: 'paused', timeLimit })`.
 
-- [ ] **Failing tests.** `real-gateway.test.ts`: `it('patches the Job deadline with a merge patch')` (body `{ spec: { activeDeadlineSeconds: 7320 } }`), 404 resolves, 403 throws the cluster-permanent error, 409 is retried or thrown as transient, matching the neighbouring calls. `fake-gateway.test.ts`: the call is recorded. `job-spec.test.ts`: a resume with `continueTask` has `RUN_CONTINUE=1` and no `RESUME_NOTE`; a new Job has no `RUN_CONTINUE` and `activeDeadlineSeconds = limit + 120`. `fake-pod.test.ts`: `--fake-long-turn` keeps the turn open until a `release-turn` file; a resume with `RUN_CONTINUE=1` starts a turn without input. `config.test.ts` and `run.workflow.test.ts`: the default is 300.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement. `KubeBatchApi` adds `patchNamespacedJob` with `setHeaderOptions('Content-Type', 'application/merge-patch+json')`. `createRunSecretAndJob` maps a `continue` note to `continueTask: true`.
-- [ ] Placeholders in `run.activities.impl.ts`: the three new activities throw `new Error('not implemented: Task 5')`. The harness gets no-op fakes recording their inputs (`extendTimeLimit` returns `{ extended: false }`). The `KubeGateway` stub in `activity-deps.ts` gains `setJobDeadline`.
-- [ ] Run the cases and `pnpm typecheck`; expect PASS. Commit `feat(core): job deadline, continue resume and idle release names`.
+- [x] **Failing tests.** `real-gateway.test.ts`: `it('patches the Job deadline with a merge patch')` (body `{ spec: { activeDeadlineSeconds: 7320 } }`), 404 resolves, 403 throws the cluster-permanent error, 409 is retried or thrown as transient, matching the neighbouring calls. `fake-gateway.test.ts`: the call is recorded. `job-spec.test.ts`: a resume with `continueTask` has `RUN_CONTINUE=1` and no `RESUME_NOTE`; a new Job has no `RUN_CONTINUE` and `activeDeadlineSeconds = limit + 120`. `fake-pod.test.ts`: `--fake-long-turn` keeps the turn open until a `release-turn` file; a resume with `RUN_CONTINUE=1` starts a turn without input. `config.test.ts` and `run.workflow.test.ts`: the default is 300.
+- [x] Run the cases; expect FAIL.
+- [x] Implement. `KubeBatchApi` adds `patchNamespacedJob` with `setHeaderOptions('Content-Type', 'application/merge-patch+json')`. `createRunSecretAndJob` maps a `continue` note to `continueTask: true`.
+- [x] Placeholders in `run.activities.impl.ts`: the three new activities throw `new Error('not implemented: Task 5')`. The harness gets no-op fakes recording their inputs (`extendTimeLimit` returns `{ extended: false }`). The `KubeGateway` stub in `activity-deps.ts` gains `setJobDeadline`.
+- [x] Run the cases and `pnpm typecheck`; expect PASS. Commit `feat(core): job deadline, continue resume and idle release names`.
 
 ---
 
@@ -279,7 +279,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: the Task 4 activity signatures, `setJobDeadline`, the Task 3 columns.
 - Produces: the same signatures, implemented. `RUN_KEPT_DONE_SESSIONS_PER_PROJECT` no longer exists.
 
-- [ ] **Failing tests** (real `withOrg`/RLS, two orgs):
+- [x] **Failing tests** (real `withOrg`/RLS, two orgs):
   - `it('setIdleDeadline writes the deadline and count and notifies')`; `it('setRunStatus clears the deadline outside idle and done')`; a run of the other org is not written.
   - `it('extendTimeLimit does nothing when auto requeue is off')` (`{ extended: false }`, no gateway call); on with `limits: 2`, timeout 3600: gateway deadline 7320; a permanent cluster error gives `{ extended: false }`; a transient one throws.
   - `it('posts the time-limit paused comment')`: both texts of spec §Worker exactly, `<limit>` = the run's own limit written as "30 min", "24 h", "2 d 3 h"; no `/reply` line when `agentWaiting` is false; the idle paused text is unchanged.
@@ -288,9 +288,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - Session cap: project count 2, three kept done runs: the oldest is dropped; count 0 drops nothing; paused and reopened runs are neither counted nor dropped; another project's runs are untouched; **count lowered from 10 to 1 with four kept: all excess signalled**; done keep 0 keeps nothing.
   - `extendTimeLimit` for org A reads only org A's project and patches only its run's Job (two orgs, two projects).
   - Existing idle cases move inside 30..600 (default 300).
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement. `parkRun` reads `projects.keptDoneSessionsMax`; also works from a `paused` row with kind `done` (Finish on a paused run). `extendTimeLimit` reads `projects.autoRequeue` scoped by project. The CA is `30 * 24 * 3600 * 1000` ms. Remove the env from config, its type picks, its tests (including the config passed in `session.activity.test.ts`) and `.env.example`; set the `RUN_IDLE_END_SECONDS` comment to default 300.
-- [ ] Run the cases; expect PASS. Commit `feat(worker): idle deadline, time limit and per-project kept cap activities`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement. `parkRun` reads `projects.keptDoneSessionsMax`; also works from a `paused` row with kind `done` (Finish on a paused run). `extendTimeLimit` reads `projects.autoRequeue` scoped by project. The CA is `30 * 24 * 3600 * 1000` ms. Remove the env from config, its type picks, its tests (including the config passed in `session.activity.test.ts`) and `.env.example`; set the `RUN_IDLE_END_SECONDS` comment to default 300.
+- [x] Run the cases; expect PASS. Commit `feat(worker): idle deadline, time limit and per-project kept cap activities`.
 
 ---
 
@@ -309,7 +309,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `slotOvertime`, `yieldSlot` from `signals.ts`.
 - Produces: the gate handles `slotOvertime(runId, overSinceMs)` and signals `yieldSlot` (no arguments) to `run-{id}`. In the algorithm: `pickYields(snap: GateSnapshot, over: Record<string, number>, yielded: Record<string, string>): { runId: string; forRunId: string }[]`. `ResourceGateInput` adds `over?` and `yielded?` (yielded run id to waiter run id).
 
-- [ ] **Failing tests**, one case per rule:
+- [x] **Failing tests**, one case per rule:
   - `it('yields the most recently over-run lease that shares the full level')` with distinct `overSinceMs`.
   - `it('stops only as many as the waiter needs, newest first')`; `it('stops none when all together would not fit it')`.
   - `it('counts leases already asked to yield as freed')` (a second pass signals nothing more).
@@ -318,9 +318,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - `it('keeps over-run order across a re-signal and continueAsNew')`; a re-sent `slotOvertime` after a reset restores the mark.
   - `it('sends yieldSlot with no arguments, only to the yielded run')` (no other tenant's run id in its signal).
   - Replay: the existing gate histories replay unchanged; a pre-patch gate never yields.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement behind `patched('gate-yields-overrun')`: handler stays synchronous; the main loop calls `pickYields` after `runPass` over the capacity-blocked waiters in queue order (platform level shared by all, org by org, project by project). `releaseSlot` clears the over mark; the `yielded` entry clears when the waiter leaves the queue.
-- [ ] Record the new history fixture; run the cases; expect PASS. Commit `feat(worker): over-run runs yield their pod to a waiting run`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement behind `patched('gate-yields-overrun')`: handler stays synchronous; the main loop calls `pickYields` after `runPass` over the capacity-blocked waiters in queue order (platform level shared by all, org by org, project by project). `releaseSlot` clears the over mark; the `yielded` entry clears when the waiter leaves the queue.
+- [x] Record the new history fixture; run the cases; expect PASS. Commit `feat(worker): over-run runs yield their pod to a waiting run`.
 
 ---
 
@@ -339,7 +339,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `keepSession`, `personInput(atMs)`, `setIdleDeadline`.
 - Produces in `agent-phase.ts`: `MAX_SESSION_EXTENSIONS = 2`; `keepSessionRejection(i: { patched: boolean; phase: RunPhase; ending: boolean; used: number }): string | undefined`; `ReplyRejectionInput` gains `typedSinceIdle: boolean` (used instead of `attached` when patched). In the workflow: `idleDeadlineMs: number | undefined`, `extensionsUsed: number`, flag `idleRelease`.
 
-- [ ] **Failing tests** (short `idleEndSeconds`, real time as the harness does):
+- [x] **Failing tests** (short `idleEndSeconds`, real time as the harness does):
   - `it('pauses an idle run with a terminal attached')`; attach, detach and lease signals do not move the recorded `idleEndsAt`.
   - Typing moves the deadline; a done run ends succeeded; a reopened session ends succeeded and never paused; a working agent longer than the idle time stays running.
   - `it('keepSession moves the deadline one idle time from now')`, the third in a row is rejected `NotKeepable`; typing, reply, agent working and resume reset the count; rejected when running, ending, or unpatched.
@@ -347,9 +347,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - Reply: delivered with a terminal attached when nothing was typed; `personInput` with `atMs` before the idle start does not block; with `atMs` after it, refused; entering idle clears the flag; the park closes the session.
   - Every deadline change calls `setIdleDeadline` with `{ idleEndsAt, extensionsUsed }`; a run from before the patch calls it never and keeps the old attach rule.
   - `intake.int.test.ts`: `/reply` accepted and refused cases (BR-20, BR-21).
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement under `patched('idle-release')`, read after `loadRun`. The deadline is set on reaching idle or done, on typing, on Keep session and on resume up; the main loop waits on `deadline - now` and writes changes through `setIdleDeadline`. `keepSession` is an update with a validator, as `stopSession` is.
-- [ ] Run the cases; expect PASS. Commit `feat(worker): explicit idle deadline with keep session`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement under `patched('idle-release')`, read after `loadRun`. The deadline is set on reaching idle or done, on typing, on Keep session and on resume up; the main loop waits on `deadline - now` and writes changes through `setIdleDeadline`. `keepSession` is an update with a validator, as `stopSession` is.
+- [x] Run the cases; expect PASS. Commit `feat(worker): explicit idle deadline with keep session`.
 
 ---
 
@@ -369,7 +369,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `extendTimeLimit`, `recordAutoRequeue`, `FinishDetails.timeLimit`, `slotOvertime`, `yieldSlot`, `{ kind: 'continue' }` note.
 - Produces: park reason `time_limit`; the harness stub gate records `slotOvertime` and can send `yieldSlot`.
 
-- [ ] **Failing tests** (all with `idle-release`):
+- [x] **Failing tests** (all with `idle-release`):
   - Limit, setting off: working and waiting park paused `time_limit` with the matching comment; done and reopened end succeeded and kept; before the agent started stays `timed_out`, volume deleted; a resume still starting restores the parked state.
   - `it('does not park twice when the limit fires while the idle park is ending')`.
   - Setting on, working: keeps running, `extendTimeLimit({ limits: 2 })`, then 3 at the next hit; sends `slotOvertime` with the first-hit time, again every 5 min (test seam) with the same time; a turn ending while over time parks at once and is not requeued (waiting: paused `time_limit` with the waiting comment; done: succeeded with the finish comment); off at the next hit parks paused `time_limit`; turned on mid-run applies at the next hit.
@@ -382,9 +382,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - `extended: false` (refused patch) parks `time_limit`; a pod killed by `DeadlineExceeded` parks `pod_lost`.
   - The log follower's timeout is 30 days + 300 s; it survives two limits. In-process cases cover the new branches for coverage.
   - Replay: all existing histories unchanged; record and replay the new one.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement: the hard timer under the patch counts `limits` (1, 2, 3...) and re-arms instead of calling `stop('timed_out')` once the agent has started. No column or state holds the extended total besides `limits`.
-- [ ] Run the cases; expect PASS. Commit `feat(worker): park at the time limit, extend or requeue`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement: the hard timer under the patch counts `limits` (1, 2, 3...) and re-arms instead of calling `stop('timed_out')` once the agent has started. No column or state holds the extended total besides `limits`.
+- [x] Run the cases; expect PASS. Commit `feat(worker): park at the time limit, extend or requeue`.
 
 ---
 
@@ -402,10 +402,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `routes.runs.extendSession`, `UPDATE.keepSession`, `runs.idleEndsAt`, `runs.sessionExtensionsUsed`.
 - Produces: `RunsService.extendSession(org: OrgContext, runId: string): Promise<void>`; DTO and status frames with `idleEndsAt` and `sessionExtensionsLeft = 2 - used`. Permission `run:update`, `any`/`own`, project level; touches only that run.
 
-- [ ] **Failing tests** through the real guard and RLS, fake Temporal: `own` 202 and `any` 202; 401; viewer 403; member on another's run 403; other project 404; other org 404; admin on P1 gets 404 on P2; 409 when not waiting or done, ending, and when the workflow fails `NotKeepable` (2 used, or a run from before the patch) or is gone. `timeoutSeconds` stays the original limit after two extensions. `status-key.test.ts`: the key changes with `idleEndsAt` and with `sessionExtensionsLeft`. Update the default-limit expectation from 1800 to 300.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement, replacing the Task 2 placeholders; map errors as `stop` does in `runs.service.ts`.
-- [ ] Run the cases; expect PASS. Commit `feat(api): keep a session and stream its idle deadline`.
+- [x] **Failing tests** through the real guard and RLS, fake Temporal: `own` 202 and `any` 202; 401; viewer 403; member on another's run 403; other project 404; other org 404; admin on P1 gets 404 on P2; 409 when not waiting or done, ending, and when the workflow fails `NotKeepable` (2 used, or a run from before the patch) or is gone. `timeoutSeconds` stays the original limit after two extensions. `status-key.test.ts`: the key changes with `idleEndsAt` and with `sessionExtensionsLeft`. Update the default-limit expectation from 1800 to 300.
+- [x] Run the cases; expect FAIL.
+- [x] Implement, replacing the Task 2 placeholders; map errors as `stop` does in `runs.service.ts`.
+- [x] Run the cases; expect PASS. Commit `feat(api): keep a session and stream its idle deadline`.
 
 ---
 
@@ -422,9 +422,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Consumes: the Task 2 DTO fields and Task 3 columns. Permission `project:update`, project level.
 
-- [ ] **Failing tests**: PATCH saves and returns `idleEndSeconds`, `keptDoneSessionsMax`, `autoRequeue` for that project only; 29, 601, 45.5 and -1 give 400 with the field pointer and save nothing; 403 without `project:update`; 404 cross-org and for a P1 admin on P2; the audit entry lists the two new fields; a new project reads 300, 10, false.
-- [ ] Run the cases; expect FAIL. Implement (replace the Task 2 constants with the columns). Run; expect PASS.
-- [ ] Commit `feat(api): idle release project settings`.
+- [x] **Failing tests**: PATCH saves and returns `idleEndSeconds`, `keptDoneSessionsMax`, `autoRequeue` for that project only; 29, 601, 45.5 and -1 give 400 with the field pointer and save nothing; 403 without `project:update`; 404 cross-org and for a P1 admin on P2; the audit entry lists the two new fields; a new project reads 300, 10, false.
+- [x] Run the cases; expect FAIL. Implement (replace the Task 2 constants with the columns). Run; expect PASS.
+- [x] Commit `feat(api): idle release project settings`.
 
 ---
 
@@ -441,10 +441,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Produces: `TerminalTarget.onPersonInput?(id: string, atMs: number): Promise<void>`; the run target signals `personInput(atMs)`; `personInputIntervalMs = 10_000` (test seam). Terminal authorization unchanged.
 
-- [ ] **Failing test first** (the latent defect), in `terminal.int.test.ts`: `it('signals typing again after 10 seconds')`, with the default interval and fake time, expects a second `personInput` after 11 s. It fails at 60 s.
-- [ ] Add: a keystroke inside the window sends one trailing signal at its end carrying the last keystroke time; `it('sends the trailing signal when the socket closes first')`; attach, detach, terminal auto-replies, focus, mouse and read-only input send none. `typing.test.ts`: those filter cases. `webhooks.int.test.ts`: `/reply` with a terminal open reaches the workflow update; a refusal stays as today.
-- [ ] Run the cases; expect FAIL. Implement: one trailing timer per `terminalKey`; it outlives the socket and is cleared on module shutdown.
-- [ ] Run; expect PASS. Commit `fix(api): signal typing often enough for a 30 second idle time`.
+- [x] **Failing test first** (the latent defect), in `terminal.int.test.ts`: `it('signals typing again after 10 seconds')`, with the default interval and fake time, expects a second `personInput` after 11 s. It fails at 60 s.
+- [x] Add: a keystroke inside the window sends one trailing signal at its end carrying the last keystroke time; `it('sends the trailing signal when the socket closes first')`; attach, detach, terminal auto-replies, focus, mouse and read-only input send none. `typing.test.ts`: those filter cases. `webhooks.int.test.ts`: `/reply` with a terminal open reaches the workflow update; a refusal stays as today.
+- [x] Run the cases; expect FAIL. Implement: one trailing timer per `terminalKey`; it outlives the socket and is cleared on module shutdown.
+- [x] Run; expect PASS. Commit `fix(api): signal typing often enough for a 30 second idle time`.
 
 ---
 
@@ -461,10 +461,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Consumes: env `RUN_CONTINUE=1` (set by the Job spec, never with `RESUME_NOTE`).
 
-- [ ] **Failing tests**, one per plugin: a resume with `RUN_CONTINUE=1` passes exactly `Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.`; without it no prompt; opencode also uses `mini`; `RESUME_NOTE` frame unchanged.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement in each `AGENT_RESUME_CMD` beside the reply-note expansion (`${RUN_CONTINUE:+"..."}`; codex after `--`, opencode as `--prompt=`); `entrypoint.sh` passes the flag only on a resume.
-- [ ] Run; expect PASS. Commit `feat(runner): continue a requeued run with a fixed prompt`.
+- [x] **Failing tests**, one per plugin: a resume with `RUN_CONTINUE=1` passes exactly `Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.`; without it no prompt; opencode also uses `mini`; `RESUME_NOTE` frame unchanged.
+- [x] Run the cases; expect FAIL.
+- [x] Implement in each `AGENT_RESUME_CMD` beside the reply-note expansion (`${RUN_CONTINUE:+"..."}`; codex after `--`, opencode as `--prompt=`); `entrypoint.sh` passes the flag only on a resume.
+- [x] Run; expect PASS. Commit `feat(runner): continue a requeued run with a fixed prompt`.
 
 ---
 
@@ -486,18 +486,18 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: the Task 1 screen props and view model, `routes.runs.extendSession`, the DTO fields. The screens and stories are already in the product; change them only if a test shows a defect.
 - Produces: `useExtendSession(org: string, projectId: string, opts: { onError?(e: unknown): void }): UseMutationResult` (no optimistic update; invalidates the run detail).
 
-- [ ] **Failing tests.** `detail.map.test.ts`:
+- [x] **Failing tests.** `detail.map.test.ts`:
   - `countdown.secondsLeft` from `idleEndsAt` for waiting, done, reopened; absent when null; `keepsNothing` with done keep 0; `extensionsLeft` from the DTO.
   - `it('clamps the countdown to 0..idle time under a skewed clock')`.
   - `it('follows idleEndsAt, not a changed idle setting')`.
   - `time.over` with `percent` 100 and `limit` = the one-run limit when elapsed is past `timeoutSeconds` while running.
   - Time-limit paused headline "Paused: reached the {limit} time limit. Can be resumed for {left}." and detail "Paused {ago}, at the run time limit"; `timeLimitHref` only with `links.agent`; idle history "Stopped after {d} without activity; session saved"; Succeeded after Finish from paused shows the kept session and no "session was deleted" line.
   - `applyEvents.test.ts`: the status frame updates both new fields. `useTerminal.test.tsx`: a hidden or idle page keeps the socket. Screen tests: Keep button states (pending, used up, no permission), `role="timer"`, one `role="status"` text, no "Finish run" on a reopened session, phone Details copy of the countdown.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement. Compute `secondsLeft` with the current time each time `idleEndsAt` changes (not the 30 s `useNow` value). Route passes `onKeepSession` only with `run:update` (`own`/`any`, as Finish) and `keepPending`; a 409 or 403 toasts and refetches. Delete the unused-terminal watch, `inactive` state and `INACTIVE_BODY`; in `phoneRun.route.test.tsx` remove the inactivity-close cases and the `TERMINAL_UNUSED_CLOSE_MS` import.
-- [ ] **Mock e2e** (`page.clock`, server deadline): `TC-12.1` (61 s: no countdown; 60 s: "This run pauses in 1:00" with "Keep session"), `TC-12.2`, `TC-14.3`, `TC-17.1`.
-- [ ] `phone-terminal.spec.ts` TC-69.6 expects "Terminal closed for inactivity", which no longer exists: rewrite it to assert that after the old 4 hours unused (`page.clock`) no such overlay shows and the terminal keys stay available.
-- [ ] Run the added cases, `playwright test e2e/mock/idle-countdown.spec.ts` and `playwright test e2e/mock/phone-terminal.spec.ts -g "TC-69.6"`; expect PASS. Commit `feat(web): idle countdown and keep session on the run page`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement. Compute `secondsLeft` with the current time each time `idleEndsAt` changes (not the 30 s `useNow` value). Route passes `onKeepSession` only with `run:update` (`own`/`any`, as Finish) and `keepPending`; a 409 or 403 toasts and refetches. Delete the unused-terminal watch, `inactive` state and `INACTIVE_BODY`; in `phoneRun.route.test.tsx` remove the inactivity-close cases and the `TERMINAL_UNUSED_CLOSE_MS` import.
+- [x] **Mock e2e** (`page.clock`, server deadline): `TC-12.1` (61 s: no countdown; 60 s: "This run pauses in 1:00" with "Keep session"), `TC-12.2`, `TC-14.3`, `TC-17.1`.
+- [x] `phone-terminal.spec.ts` TC-69.6 expects "Terminal closed for inactivity", which no longer exists: rewrite it to assert that after the old 4 hours unused (`page.clock`) no such overlay shows and the terminal keys stay available.
+- [x] Run the added cases, `playwright test e2e/mock/idle-countdown.spec.ts` and `playwright test e2e/mock/phone-terminal.spec.ts -g "TC-69.6"`; expect PASS. Commit `feat(web): idle countdown and keep session on the run page`.
 
 ---
 
@@ -512,10 +512,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 Cases (names start with the TC id), by rule: BR-1 to BR-21, BR-32, BR-36, except the mock ones. That is TC-1.1-1.3, 2.1-2.3, 3.1, 4.1-4.2, 5.1, 6.1-6.2, 7.1, 8.1-8.2, 9.1-9.3, 10.1, 11.1-11.2, 12.3-12.4, 13.1, 14.1-14.2, 15.1-15.3, 16.1-16.3, 17.2-17.3, 18.1-18.2, 19.1-19.2, 20.1-20.2, 21.1-21.2, 32.1-32.5, 36.1-36.3. Migrated old values (BR-3) are proved by Task 3.
 
-- [ ] Write the cases with each row's Given, Steps and Expected from the spec's "### Test cases". Each describe has its own org; set the idle time through the project API; build roles with `rbac-cast.ts`; assert "not paused" with `expect.poll` at 1.5 times the period. "Agent goes back to work by itself" uses `--fake-background`; a long working agent uses `--fake-long-turn`. BR-17 to BR-19 are the role-based cases.
-- [ ] `run.spec.ts`: the paused text is "after {d} without activity", and the notes that an attached terminal stops the idle timer are rewritten (it no longer does). `agents-runs.spec.ts`: the field is "Pause idle runs after", in seconds within 30..600.
-- [ ] Start the stack (`devbox run dev-bg`) and run the new spec and the changed cases of those two specs with `-g` (the `run.spec.ts` pause cases need the stack started with a short `RUN_IDLE_END_SECONDS`, as that file describes); expect PASS. A failure is a product defect: report it, do not weaken the case. If the stack cannot start, list the cases as written, not run.
-- [ ] Commit `test(web): idle release end to end`.
+- [x] Write the cases with each row's Given, Steps and Expected from the spec's "### Test cases". Each describe has its own org; set the idle time through the project API; build roles with `rbac-cast.ts`; assert "not paused" with `expect.poll` at 1.5 times the period. "Agent goes back to work by itself" uses `--fake-background`; a long working agent uses `--fake-long-turn`. BR-17 to BR-19 are the role-based cases.
+- [x] `run.spec.ts`: the paused text is "after {d} without activity", and the notes that an attached terminal stops the idle timer are rewritten (it no longer does). `agents-runs.spec.ts`: the field is "Pause idle runs after", in seconds within 30..600.
+- [x] Start the stack (`devbox run dev-bg`) and run the new spec and the changed cases of those two specs with `-g` (the `run.spec.ts` pause cases need the stack started with a short `RUN_IDLE_END_SECONDS`, as that file describes); expect PASS. A failure is a product defect: report it, do not weaken the case. If the stack cannot start, list the cases as written, not run.
+- [x] Commit `test(web): idle release end to end`.
 
 Q1 to Q3 of the spec stay open: assert only what each case states.
 
@@ -531,10 +531,10 @@ Q1 to Q3 of the spec stay open: assert only what each case states.
 
 Cases by rule: BR-22 to BR-29, BR-31, BR-33 to BR-35, BR-37 to BR-43, BR-45 to BR-50: TC-22.1-22.3, 23.1, 24.1, 25.1, 26.1-26.2, 27.1, 28.1-28.3, 29.1-29.2, 31.1-31.2, 33.1-33.2, 34.1, 35.1-35.2, 37.1-37.2, 38.1-38.3, 39.1, 40.1-40.2, 41.1, 42.1-42.4, 43.1-43.2, 45.1-45.3, 46.1, 47.1, 48.1-48.2, 49.1-49.3, 50.1-50.3. BR-30 and BR-44 are proved by Task 8's worker tests.
 
-- [ ] Write the cases from the spec's tables. Time limit 60 s through the project API; capacity as `resources-*.spec.ts` sets it; BR-39: capacity 2, run B started after A is running, then C. `--fake-exit-ok` for TC-25.1; `--fake-setup-fail` for TC-28.3; lose a pod as `auto-resume.spec.ts` does.
-- [ ] Rewrite `stop-session.spec.ts` TC-24.1 and TC-24.2: Finish on a stopped run ends Succeeded with Reopen, no "session was deleted" line.
-- [ ] Run the new cases, TC-24.1, TC-24.2, `stop-session.spec.ts` TC-6.1, TC-6.2, TC-7.1, TC-21.1 and the two `auto-resume.spec.ts` cases named in spec "## Testing", with `-g`; expect PASS.
-- [ ] Commit `test(web): time limit and requeue end to end`.
+- [x] Write the cases from the spec's tables. Time limit 60 s through the project API; capacity as `resources-*.spec.ts` sets it; BR-39: capacity 2, run B started after A is running, then C. `--fake-exit-ok` for TC-25.1; `--fake-setup-fail` for TC-28.3; lose a pod as `auto-resume.spec.ts` does.
+- [x] Rewrite `stop-session.spec.ts` TC-24.1 and TC-24.2: Finish on a stopped run ends Succeeded with Reopen, no "session was deleted" line.
+- [x] Run the new cases, TC-24.1, TC-24.2, `stop-session.spec.ts` TC-6.1, TC-6.2, TC-7.1, TC-21.1 and the two `auto-resume.spec.ts` cases named in spec "## Testing", with `-g`; expect PASS.
+- [x] Commit `test(web): time limit and requeue end to end`.
 
 ---
 
@@ -547,6 +547,6 @@ Cases by rule: BR-22 to BR-29, BR-31, BR-33 to BR-35, BR-37 to BR-43, BR-45 to B
 - Modify: `docs/adr/0107-run-sandbox-and-secrets.md`, `docs/adr/0108-run-lifecycle.md`, `docs/adr/0109-capacity-and-admission.md`, `docs/adr/0110-live-view-terminal-sse-transcript.md`
 - Modify: `docs/runbooks/tests-and-e2e.md`, `docs/runbooks/local-dev.md`
 
-- [ ] Rewrite the affected rules in place (no amendment log, no spec or plan links): 0107 the 30-day run CA, the Job deadline patch and the `patch` RBAC verb; 0108 idle deadline, Keep session, time limit, requeue, kept endings, reply rule; 0109 over-run yield; 0110 typing signal, terminal no longer holding the idle timer, the removed 4 h disconnect, new status fields. Keep the known gap (a run over-run past 30 days loses broker calls).
-- [ ] Runbooks: default 1800 to 300 (`tests-and-e2e.md` §4), and in `local-dev.md` an attached terminal no longer stops the idle timer.
-- [ ] Verify each changed claim against the code and update `Last verified`. Commit `docs: idle pod release in the run ADRs`.
+- [x] Rewrite the affected rules in place (no amendment log, no spec or plan links): 0107 the 30-day run CA, the Job deadline patch and the `patch` RBAC verb; 0108 idle deadline, Keep session, time limit, requeue, kept endings, reply rule; 0109 over-run yield; 0110 typing signal, terminal no longer holding the idle timer, the removed 4 h disconnect, new status fields. Keep the known gap (a run over-run past 30 days loses broker calls).
+- [x] Runbooks: default 1800 to 300 (`tests-and-e2e.md` §4), and in `local-dev.md` an attached terminal no longer stops the idle timer.
+- [x] Verify each changed claim against the code and update `Last verified`. Commit `docs: idle pod release in the run ADRs`.

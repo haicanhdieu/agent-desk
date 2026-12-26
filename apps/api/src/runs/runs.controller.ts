@@ -98,6 +98,13 @@ export class RunsController {
     return null;
   }
 
+  @Post(routePath(routes.runs.extendSession))
+  @HttpCode(202)
+  async extendSession(@CurrentOrg() org: OrgContext, @Param(RunParam) p: { runId: string }): Promise<null> {
+    await this.service.extendSession(org, p.runId);
+    return null;
+  }
+
   @Post(routePath(routes.runs.closeSession))
   @HttpCode(202)
   async closeSession(@CurrentOrg() org: OrgContext, @Param(RunParam) p: { runId: string }): Promise<null> {

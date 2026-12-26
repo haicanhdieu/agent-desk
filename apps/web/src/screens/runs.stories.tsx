@@ -79,8 +79,7 @@ export const Runs: Story = {
       needsYouRun={{
         run: runs.find((r) => r.id === 62)!,
         askedAgo: '3 minutes ago',
-        slotNote:
-          'It holds one of your 2 slots, so Run 63 is waiting. It ends on its own after 30 minutes with nobody attached.',
+        slotNote: 'It holds one of your 2 slots, so Run 63 is waiting. It pauses after 5 min without activity.',
         href: '/runs/62',
       }}
       onFinishIdle={() => undefined}
@@ -326,8 +325,7 @@ const pagedCounts: Record<RunsFilter, number> = { needs_you: 1, active: 2, queue
 const pagedNeedsYouRun = {
   run: runs.find((r) => r.id === 62)!,
   askedAgo: '3 minutes ago',
-  slotNote:
-    'It holds one of your 2 slots, so Run 63 is waiting. It ends on its own after 30 minutes with nobody attached.',
+  slotNote: 'It holds one of your 2 slots, so Run 63 is waiting. It pauses after 5 min without activity.',
   href: '/runs/62',
 };
 
@@ -387,13 +385,12 @@ export const RunsPageLoading: Story = {
   ),
 };
 
-const linkedRun62Note = 'Waiting 3m. Pauses after 10m unattended';
+const linkedRun62Note = 'Waiting 3m. Pauses after 10 min without activity';
 // The linked boards say the idle run ends after 10 minutes, as their prototype boards do.
 const linkedNeedsYouRun = {
   ...pagedNeedsYouRun,
   run: { ...pagedNeedsYouRun.run, statusNote: linkedRun62Note },
-  slotNote:
-    'It holds one of your 2 slots, so Run 63 is waiting. It ends on its own after 10 minutes with nobody attached.',
+  slotNote: 'It holds one of your 2 slots, so Run 63 is waiting. It pauses after 10 min without activity.',
 };
 // Run 62's own row says 10m as well, as in RunsLinked.dc.html; the shared ticketGroups keep 30m for Runs.
 const linkedTicketGroups: TicketGroup[] = ticketGroups.map((g) => ({
@@ -665,8 +662,7 @@ const runsCrumbs = [{ label: 'Runs' }];
 const idleRun = {
   run: runs.find((r) => r.id === 62)!,
   askedAgo: '3 minutes ago',
-  slotNote:
-    'It holds one of your 2 slots, so Run 63 is waiting. It ends on its own after 30 minutes with nobody attached.',
+  slotNote: 'It holds one of your 2 slots, so Run 63 is waiting. It pauses after 5 min without activity.',
   href: '/runs/62',
 };
 const shellRuns = (frame: Partial<ProjectShellFrameProps> = {}, body?: ReactNode) => (

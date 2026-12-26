@@ -122,6 +122,11 @@ afterAll(async () => {
 });
 
 describe('FakeKubeGateway', () => {
+  it('setJobDeadline records the call', async () => {
+    await gw.setJobDeadline('run-deadline', 7320);
+    expect(gw.jobDeadlines).toEqual([{ jobName: 'run-deadline', seconds: 7320 }]);
+  });
+
   it('ensureJob twice starts one process; streamLogs yields session started then the state protocol', async () => {
     const id = runId();
     const name = `run-${id}`;

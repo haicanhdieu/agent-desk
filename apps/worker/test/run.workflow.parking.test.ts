@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import * as signals from '../src/workflows/signals';
 import { type RunContext } from '../src/activities/run.activities';
 import {
-  captured,
+  replayHistory,
   fixture,
   workflowsPath,
   newRun,
@@ -14,6 +13,7 @@ import {
   count,
   state,
   sleepReal,
+  waitFor,
   waitPhase,
   gateForgot,
   expectFinishOnce,
@@ -63,6 +63,20 @@ describe('RunWorkflow', () => {
       expect((await h.result()).status).toBe('cancelled');
     });
 
+    it('done: a terminal left attached does not stop the run ending succeeded', async () => {
+      const s = newRun({ idleEndSeconds: 1 });
+      s.parkKeepSeconds = 3600;
+      const h = await start(s);
+      await s.logsStarted.promise;
+      await h.signal(signals.terminalAttached);
+      await h.signal(signals.agentState, 'done');
+      await waitPhase(h, 'parked');
+      expect(count(s, 'parkRun:done')).toBe(1);
+      expect(expectFinishOnce(s)).toMatchObject({ status: 'succeeded' });
+      await h.signal(signals.dropSession);
+      expect((await h.result()).status).toBe('succeeded');
+    });
+
     it('done: parks as done and posts the normal finish comment as succeeded', async () => {
       const { s, h } = await parkedRun('done');
       expect(count(s, 'parkRun:done')).toBe(1);
@@ -84,7 +98,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'postComment:finish')).toBe(1);
       expect(s.comments.find((c) => c.kind === 'finish')?.details).toMatchObject({ status: 'expired' });
       expect((await state(h)).phase).toBe('done');
-      captured['run-park-expire'] = h;
+      await replayHistory('run-park-expire', h);
     });
 
     it('a parked done run whose keep time passes ends its session without a second comment and stays succeeded', async () => {
@@ -116,14 +130,16 @@ describe('RunWorkflow', () => {
       await h.result();
     });
 
-    it('finishRun on a parked needs_input run is accepted: volume deleted, succeeded with no session, finish comment', async () => {
+    it('finishRun on a parked needs_input run is accepted: the kept session becomes a done one, files kept', async () => {
       const { s, h } = await parkedRun('needs_input');
       expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
-      expect((await h.result()).status).toBe('succeeded');
-      expect(count(s, 'deleteRunVolume')).toBe(1);
-      expect(s.statuses.at(-1)).toMatchObject({ status: 'succeeded', session: null });
+      await waitFor(() => count(s, 'postComment:finish') === 1, 'the finish comment');
+      expect(count(s, 'parkRun:done')).toBe(1);
+      expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(expectFinishOnce(s)).toMatchObject({ status: 'succeeded' });
       expect(count(s, 'endKeptSession:expired')).toBe(0);
+      await h.signal(signals.dropSession);
+      expect((await h.result()).status).toBe('succeeded');
     });
 
     it('finishRun on a parked done run is rejected with NotFinishable', async () => {
@@ -219,19 +235,9 @@ describe('RunWorkflow', () => {
     }, 90_000);
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-park-expire']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
-    for (const name of Object.keys(captured)) {
+    for (const name of ['run-park-expire']) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }

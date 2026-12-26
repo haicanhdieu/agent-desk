@@ -13,7 +13,7 @@ const agent = (id: string, projectId: string): AgentDto => ({
   timeoutSeconds: 1800,
   pausedKeepSeconds: 604800,
   doneKeepSeconds: 86400,
-  idleEndSeconds: 1800,
+  idleEndSeconds: 300,
   autoResumeMax: 5,
   credential: { set: true, type: 'oauth_token', updatedAt: '2026-10-12T09:30:00.000Z', setBy: 'kim-hale' },
   accountLabel: null,
@@ -34,7 +34,7 @@ const limits = {
   timeoutSeconds: 86400,
   pausedKeepSeconds: 604800,
   doneKeepSeconds: 86400,
-  idleEndSeconds: 1800,
+  idleEndSeconds: 300,
   autoResumeMax: 5,
 } as const;
 const noCredential: AgentDto['credential'] = { set: false, type: null, updatedAt: null, setBy: null };

@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import * as signals from '../src/workflows/signals';
 import {
-  captured,
+  replayHistory,
   fixture,
   workflowsPath,
   newRun,
@@ -30,10 +29,8 @@ describe('RunWorkflow', () => {
   describe('attach leases (attach-leases)', () => {
     const ID = '11111111-1111-4111-8111-111111111111';
 
-    it('an id that stops renewing stops holding the idle timer: renewed ids hold it, then the run parks', async () => {
-      // Wide margins (real time, loaded machine): the first lease would run out at 8 s; renewals at ~3, 6 and 9 s keep it
-      // to ~17 s, and the state is read at ~11 s (3 s after the first expiry, 6 s before the renewed one).
-      const s = newRun({ idleEndSeconds: 1, leaseTtlSeconds: 8 });
+    it('renewed ids are counted but never hold the idle timer: the run parks with them attached', async () => {
+      const s = newRun({ idleEndSeconds: 3, leaseTtlSeconds: 60 });
       s.parkKeepSeconds = 3600;
       const h = await start(s);
       await s.logsStarted.promise;
@@ -41,20 +38,13 @@ describe('RunWorkflow', () => {
       await h.signal(signals.agentState, 'needs_input');
       await waitPhase(h, 'idle');
       expect((await state(h)).terminalAttached).toBe(1);
-      for (let i = 0; i < 3; i++) {
-        await sleepReal(3000);
-        await h.signal(signals.terminalLease, [ID]);
-      }
-      await sleepReal(2000);
-      expect((await state(h)).terminalAttached).toBe(1);
-      expect(count(s, 'endSession')).toBe(0);
-      // No more renewals: the lease runs out, then the idle timer parks the run.
+      await h.signal(signals.terminalLease, [ID]);
       await waitPhase(h, 'parked');
       expect(s.parkReasons).toEqual(['idle_timeout']);
       expect((await state(h)).terminalAttached).toBe(0);
-      captured['run-attach-leases'] = h;
       await cancelRun(h);
       await h.result();
+      await replayHistory('run-attach-leases', h);
     });
 
     it('history cost: a lease signal adds one signal event and at most one workflow task, and starts no timer', async () => {
@@ -100,23 +90,21 @@ describe('RunWorkflow', () => {
       await h.result();
     });
 
-    it('a detach with the id releases the idle timer, and an id-less attach still counts as before', async () => {
-      const s = newRun({ idleEndSeconds: 1, leaseTtlSeconds: 60 });
-      s.parkKeepSeconds = 3600;
+    it('leases and id-less attaches are still counted, and detaching them does not move the deadline', async () => {
+      const s = newRun({ idleEndSeconds: 600, leaseTtlSeconds: 60 });
       const h = await start(s);
       await s.logsStarted.promise;
       await h.signal(signals.terminalAttached);
       await h.signal(signals.terminalAttached, ID);
       await h.signal(signals.agentState, 'needs_input');
-      await waitPhase(h, 'idle');
+      await waitFor(() => s.idleDeadlines.length === 1, 'the deadline');
       expect((await state(h)).terminalAttached).toBe(2);
       await h.signal(signals.terminalDetached, ID);
       await h.signal(signals.terminalDetached, ID);
-      await sleepReal(1800);
       expect((await state(h)).terminalAttached).toBe(1);
-      expect(count(s, 'endSession')).toBe(0);
       await h.signal(signals.terminalDetached);
-      await waitPhase(h, 'parked');
+      expect((await state(h)).terminalAttached).toBe(0);
+      expect(s.idleDeadlines).toHaveLength(1);
       await cancelRun(h);
       await h.result();
     });
@@ -149,19 +137,9 @@ describe('RunWorkflow', () => {
     }, 90_000);
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-attach-leases']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
-    for (const name of Object.keys(captured)) {
+    for (const name of ['run-attach-leases']) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }

@@ -1,9 +1,10 @@
 import type { LinkedTicketDto, PauseReason, RunDto, RunEventDto, RunStatus } from '@agentdesk/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunDetailKey } from '@/mocks/types';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { withPodTime } from '@/mocks/dto/podTime';
 import { queuedRunFixtures, runFixtures } from '@/mocks/dto/runs';
+import { sessionRunFixtures, STOP_DONE_RUN } from '@/mocks/dto/sessionRuns';
 import {
   pauseReasonText,
   plainText,
@@ -133,12 +134,13 @@ describe('terminalArea', () => {
 
 describe('pauseReasonText', () => {
   it.each([
-    ['idle_timeout', 'after 30 min with nobody attached'],
+    ['idle_timeout', 'after 5 min without activity'],
+    ['time_limit', 'at the run time limit'],
     ['pod_lost', 'the pod stopped unexpectedly (out of memory / evicted)'],
     ['agent_crashed', 'the agent crashed'],
     ['stopped', 'stopped by you'],
   ] as [PauseReason, string][])('%s → %s', (reason, text) => {
-    expect(pauseReasonText(reason)).toBe(text);
+    expect(pauseReasonText(reason, 300)).toBe(text);
   });
 });
 
@@ -212,7 +214,7 @@ describe('toRunDetail, paused, kept and expired sessions', () => {
     expect(d.session).toEqual({
       state: 'paused',
       headline: 'Paused: waiting for your answer. Can be resumed for 6 days.',
-      detail: 'Paused 2 min ago, after 30 min with nobody attached',
+      detail: 'Paused 2 min ago, after 5 min without activity',
     });
     expect(d.agentNote).toBe('Which database?');
   });
@@ -402,7 +404,7 @@ describe('toRunDetail, paused, kept and expired sessions', () => {
 
   it('paused with no stored reason (an older run): as an idle timeout', () => {
     expect(detail(paused({ pauseReason: null })).session?.detail).toBe(
-      'Paused 2 min ago, after 30 min with nobody attached',
+      'Paused 2 min ago, after 5 min without activity',
     );
   });
 
@@ -803,24 +805,34 @@ describe('toRunDetail', () => {
     });
   });
 
-  it('idle: since idleSince, ends 30 minutes later, slot note', () => {
-    const d = detail(run({ status: 'idle', idleSince: local(14, 3, 58) }));
-    expect(d.idle).toEqual({
-      since: '14:03:58',
-      endsAt: '14:33',
-      endMinutes: 30,
-      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It ends on its own after 30 minutes with nobody attached.`,
-    });
-    expect(d.time).toBeUndefined();
+  it('writes the time-limit pause reason', () => {
+    const d = detail(
+      run({
+        status: 'paused',
+        startedAt: local(14, 0),
+        finishedAt: null,
+        idleSince: null,
+        pausedAt: local(14, 10),
+        pauseReason: 'time_limit',
+      }),
+    );
+    expect(d.session?.detail).toMatch(/^Paused .*, at the run time limit$/);
   });
 
-  it('idle: ends after the run agent idle end, not a fixed 30 minutes', () => {
-    const d = detail(run({ status: 'idle', idleSince: local(14, 3, 58), idleEndSeconds: 600 }));
-    expect(d.idle).toEqual({
+  it('idle block: the idle time in words and the slot note, with endsAt only when the server counts a deadline', () => {
+    const counting = detail(run({ status: 'idle', idleSince: local(14, 3, 58), idleEndsAt: local(14, 8, 58) }));
+    expect(counting.idle).toEqual({
       since: '14:03:58',
-      endsAt: '14:13',
-      endMinutes: 10,
-      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It ends on its own after 10 minutes with nobody attached.`,
+      endsAt: '14:08:58',
+      after: '5 min',
+      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It pauses after 5 min without activity.`,
+    });
+    expect(counting.time).toBeUndefined();
+    const stopped = detail(run({ status: 'idle', idleSince: local(14, 3, 58), idleEndsAt: null, idleEndSeconds: 90 }));
+    expect(stopped.idle).toEqual({
+      since: '14:03:58',
+      after: '1 min 30 s',
+      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It pauses after 1 min 30 s without activity.`,
     });
   });
 
@@ -1120,7 +1132,6 @@ describe('terminalConnection', () => {
     expect(terminalConnection('gave_up', 'live')).toEqual({ state: 'reconnecting', label: 'Disconnected' });
     expect(terminalConnection('forbidden', 'live')).toEqual({ state: 'none', label: 'No access' });
     expect(terminalConnection('ended', 'live')).toEqual({ state: 'ended', label: 'Session ended' });
-    expect(terminalConnection('inactive', 'live')).toEqual({ state: 'none', label: 'Closed for inactivity' });
   });
 });
 
@@ -1231,6 +1242,17 @@ describe('toRunDetail, stopped and finished sessions', () => {
     it("a succeeded run that never paused keeps today's body", () => {
       const events = [status(local(11, 20), 'running'), status(local(11, 30), 'succeeded')];
       expect(detail(succeeded(), events).endNote?.body).toBe('Finished at 11:30:17.');
+    });
+
+    it('a done run parked by the idle time with nothing kept says the session was deleted', () => {
+      const events = [
+        status(local(11, 10), 'running'),
+        status(local(11, 20), 'done'),
+        status(local(11, 30), 'succeeded'),
+      ];
+      expect(detail(succeeded({ pauseReason: 'idle_timeout' }), events).endNote?.body).toBe(
+        'Finished. The session was deleted and cannot be resumed.',
+      );
     });
 
     it("a succeeded run with a kept session keeps today's body", () => {
@@ -1380,9 +1402,7 @@ describe('toRunDetail, capacity (#367)', () => {
       now,
       links,
     );
-    expect(d.idle?.slotNote).toBe(
-      'It holds one of your slots. It ends on its own after 30 minutes with nobody attached.',
-    );
+    expect(d.idle?.slotNote).toBe('It holds one of your slots. It pauses after 5 min without activity.');
   });
 
   it('a queued run with a reason gives the notice its reason and place; a blocked run gets no place', () => {
@@ -1406,5 +1426,125 @@ describe('toRunDetail, capacity (#367)', () => {
   it('a run that is not waiting for capacity has no notice', () => {
     expect(waitingOf(run({ status: 'queued', waitReason: null }))).toBeUndefined();
     expect(waitingOf(run({ status: 'running', waitReason: 'org_full', queuePosition: 1 }))).toBeUndefined();
+  });
+});
+
+describe('toRunDetail, idle release', () => {
+  const at = now.getTime();
+  const inSeconds = (s: number) => new Date(at + s * 1000).toISOString();
+  const live = (over: Partial<RunDto>) =>
+    run({
+      status: 'idle',
+      startedAt: local(14, 5),
+      finishedAt: null,
+      idleSince: local(14, 10),
+      idleEndSeconds: 300,
+      idleEndsAt: inSeconds(42),
+      sessionExtensionsLeft: 2,
+      sessionEndingAt: null,
+      ...over,
+    });
+  const mapped = (r: RunDto, p = project) => {
+    vi.setSystemTime(now);
+    return toRunDetail(r, [], p, [r], now, links);
+  };
+
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it.each([
+    ['waiting', { status: 'idle' }],
+    ['done', { status: 'done' }],
+    ['reopened', { status: 'done', reopenedAt: local(14, 8) }],
+  ] as const)('counts down to idleEndsAt on a %s run', (_name, over) => {
+    expect(mapped(live(over)).countdown).toEqual({ secondsLeft: 42, extensionsLeft: 2, deadline: inSeconds(42) });
+  });
+
+  it('has no countdown without a deadline, while the session is ending, or on a paused run', () => {
+    expect(mapped(live({ idleEndsAt: null })).countdown).toBeUndefined();
+    expect(mapped(live({ sessionEndingAt: local(14, 12) })).countdown).toBeUndefined();
+    expect(mapped(live({ status: 'paused' })).countdown).toBeUndefined();
+  });
+
+  it('keepsNothing on a done or reopened run of a project with done keep time 0, not on a waiting one', () => {
+    const none = { ...project, doneKeepSeconds: 0 };
+    expect(mapped(live({ status: 'done' }), none).countdown?.keepsNothing).toBe(true);
+    expect(mapped(live({}), none).countdown?.keepsNothing).toBeUndefined();
+    expect(mapped(live({ status: 'done', reopenedAt: local(14, 8) }), none).countdown?.keepsNothing).toBe(true);
+    expect(mapped(live({ reopenedAt: local(14, 8) }), none).countdown?.keepsNothing).toBe(true);
+  });
+
+  it('the mock done run has the deadline the countdown spec opens it before', () => {
+    const done = sessionRunFixtures.find((r) => r.number === STOP_DONE_RUN);
+    expect(done?.idleEndsAt).toBe('2026-11-19T14:24:00.000Z');
+  });
+
+  it('takes the extensions left from the run', () => {
+    expect(mapped(live({ sessionExtensionsLeft: 0 })).countdown?.extensionsLeft).toBe(0);
+  });
+
+  it('clamps the countdown to 0..idle time under a skewed clock', () => {
+    expect(mapped(live({ idleEndsAt: inSeconds(-20) })).countdown?.secondsLeft).toBe(0);
+    expect(mapped(live({ idleEndsAt: inSeconds(900) })).countdown?.secondsLeft).toBe(600);
+  });
+
+  it('follows idleEndsAt, not a changed idle setting', () => {
+    expect(mapped(live({ idleEndSeconds: 30, idleEndsAt: inSeconds(40) })).countdown?.secondsLeft).toBe(40);
+  });
+
+  it('a running run past its limit reads as over, with the one-run limit', () => {
+    const over = live({ status: 'running', startedAt: local(13, 30), idleSince: null, idleEndsAt: null });
+    expect(mapped(over).time).toMatchObject({ limit: '30 min', percent: 100, over: true });
+    expect(mapped(live({ status: 'running', startedAt: local(14, 5) })).time?.over).toBeUndefined();
+  });
+
+  const paused = (over: Partial<RunDto> = {}) =>
+    live({
+      status: 'paused',
+      idleSince: null,
+      idleEndsAt: null,
+      pausedAt: local(14, 10, 50),
+      pauseReason: 'time_limit',
+      sessionExpiresAt: new Date(at + 5 * 86_400_000).toISOString(),
+      ...over,
+    });
+
+  it('paused by the time limit: the headline names the limit and the detail when', () => {
+    expect(mapped(paused()).session).toEqual({
+      state: 'paused',
+      headline: 'Paused: reached the 30 min time limit. Can be resumed for 5 days.',
+      detail: 'Paused 2 min ago, at the run time limit',
+      timeLimitHref: '/o/alice/p/p1/desk/agent?tab=limits',
+    });
+  });
+
+  it('no Change time limit link for a viewer who may not open the Desk', () => {
+    const r = paused();
+    expect(toRunDetail(r, [], project, [r], now, { runs: links.runs }).session?.timeLimitHref).toBeUndefined();
+  });
+
+  it('shows the worker history line of an idle pause as it is', () => {
+    const text = 'Stopped after 5 min without activity; session saved';
+    const r = paused({ pauseReason: 'idle_timeout' });
+    expect(toRunDetail(r, [ev(local(14, 10), 'lifecycle', { text })], project, [r], now, links).lifecycle).toEqual([
+      { at: '14:10:00', text },
+    ]);
+  });
+
+  it('Finish from paused with a kept session: the kept line and no "session was deleted"', () => {
+    const r = live({
+      status: 'succeeded',
+      idleSince: null,
+      idleEndsAt: null,
+      finishedAt: local(14, 11),
+      sessionExpiresAt: local(15, 0),
+    });
+    const events = [
+      ev(local(14, 0), 'status', { status: 'paused' }),
+      ev(local(14, 11), 'status', { status: 'succeeded' }),
+    ];
+    const d = toRunDetail(r, events, project, [r], now, links);
+    expect(d.session?.state).toBe('kept');
+    expect(d.endNote?.body).not.toContain('deleted');
   });
 });

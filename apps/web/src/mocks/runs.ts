@@ -178,7 +178,7 @@ const run62: RunSummary = {
   id: 62,
   provider: 'opencode',
   status: 'idle',
-  statusNote: 'Waiting 3m. Pauses after 30m unattended',
+  statusNote: 'Waiting 3m. Pauses after 5 min without activity',
   command: '/code-review',
   skill: 'code-review',
   ticket: tickets.pr148,

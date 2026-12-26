@@ -1,6 +1,6 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { scrollbackText } from '@/mocks/dto/events';
 import { agentListId, ids } from '@/mocks/dto/ids';
 import { runnerIds } from '@/mocks/dto/runners';
@@ -25,6 +25,7 @@ import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { FakeEventSource } from '@/test/fakeEventSource';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
+import { idleDeadlinesAhead } from '@/test/idleDeadline';
 import { FakeXterm } from '@/test/fakeXterm';
 import { renderRoute } from '@/test/renderRoute';
 import { expectShellOwnedPage } from '@/test/shellAssert';
@@ -70,6 +71,8 @@ const runHeader = () => {
 function acceptWithoutEnding(key: 'runs.finish' | 'runs.cancel') {
   server.use(routeHandler(key, async () => jsonResponse(null, 202)));
 }
+
+beforeEach(idleDeadlinesAhead);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -211,7 +214,10 @@ describe('run detail route', () => {
 
     it('BR-19, TC-47.2: a project admin reaches the org menu with Projects and Invitations only', async () => {
       const { user } = await renderRoute(`/o/acme/p/${projectId}/runs/62`, {
-        scenario: () => scenarios.onboarding('projectAdmin'),
+        scenario: () => {
+          scenarios.onboarding('projectAdmin');
+          idleDeadlinesAhead(); // the scenario reseeds the runs
+        },
       });
       await screen.findByText('The agent is waiting for your answer');
       await user.click(screen.getByRole('button', { name: 'Expand menu' }));
@@ -226,7 +232,10 @@ describe('run detail route', () => {
 
     it('BR-18: a viewer reaches the org menu with Projects only', async () => {
       const { user } = await renderRoute(`/o/acme/p/${projectId}/runs/62`, {
-        scenario: () => scenarios.onboarding('viewer'),
+        scenario: () => {
+          scenarios.onboarding('viewer');
+          idleDeadlinesAhead(); // the scenario reseeds the runs
+        },
       });
       await screen.findByText('The agent is waiting for your answer');
       await user.click(screen.getByRole('button', { name: 'Expand menu' }));
@@ -494,7 +503,7 @@ describe('run detail route, paused runs and kept sessions', () => {
     expect(await within(runHeader()).findByText('Paused')).toBeInTheDocument();
     expect(screen.getByText(/^Paused: waiting for your answer\. Can be resumed for \d+ days?\.$/)).toBeInTheDocument();
     expect(screen.getByText('Should the export include voided invoices?')).toBeInTheDocument();
-    expect(screen.getByText(/^Paused .*, after 30 min with nobody attached$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Paused .*, after 5 min without activity$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
@@ -725,6 +734,8 @@ describe('run detail route, pausing, pause reasons and resumed runs', () => {
           sessionEndingAt: null,
           pauseReason: 'pod_lost',
           reopenedAt: null,
+          idleEndsAt: null,
+          sessionExtensionsLeft: 0,
         },
         900,
       ),
@@ -966,6 +977,8 @@ describe('run detail route, stop session and the saved Transcript', () => {
               sessionEndingAt: null,
               pauseReason: status === 'paused' ? 'pod_lost' : null,
               reopenedAt: null,
+              idleEndsAt: null,
+              sessionExtensionsLeft: 0,
             },
             seq,
           ),
@@ -1028,6 +1041,8 @@ describe('run detail route, stop session and the saved Transcript', () => {
           sessionEndingAt: null,
           pauseReason: 'stopped',
           reopenedAt: null,
+          idleEndsAt: null,
+          sessionExtensionsLeft: 0,
         },
         900,
       ),
@@ -1179,7 +1194,8 @@ describe('run detail route, PR states', () => {
     await waitFor(() => expect(mockDb.requests('GET', prStatesPath)).toBeGreaterThanOrEqual(1));
     expect(screen.queryByLabelText('Merged')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // The countdown's announcement region is always there; no status region may say anything.
+    for (const region of screen.queryAllByRole('status')) expect(region.textContent).toBe('');
   });
 
   it('the colour fills in without a reload', async () => {

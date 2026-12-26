@@ -40,7 +40,7 @@ test('TC-43.1: Limits shows the every-agent line under the page title, and the l
     'Run time limit',
     'Keep a paused run for',
     "Keep a finished run's session for",
-    'End idle runs after',
+    'Pause idle runs after',
     'Automatic resumes after a crash',
   ]) {
     await expect(page.getByLabel(label, { exact: true })).toBeVisible();
@@ -110,18 +110,18 @@ test('TC-43.2: the Connections page shows no limit field', async ({ page }) => {
     'Run time limit',
     'Keep a paused run for',
     "Keep a finished run's session for",
-    'End idle runs after',
+    'Pause idle runs after',
     'Automatic resumes after a crash',
   ]) {
     await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
   }
 });
 
-const idleField = (page: import('@playwright/test').Page) => page.getByLabel('End idle runs after');
+const idleField = (page: import('@playwright/test').Page) => page.getByLabel('Pause idle runs after');
 
-test('End idle runs after is editable, saved, and shown again after leaving the page', async ({ page }) => {
+test('Pause idle runs after is editable, saved, and shown again after leaving the page', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
-  await expect(idleField(page)).toHaveValue('30');
+  await expect(idleField(page)).toHaveValue('300');
   await expect(idleField(page)).toBeEditable();
 
   await idleField(page).fill('90');
@@ -134,34 +134,34 @@ test('End idle runs after is editable, saved, and shown again after leaving the 
   await expect(idleField(page)).toHaveValue('90');
 });
 
-test('End idle runs after under 5 minutes is refused with a message and nothing is saved', async ({ page }) => {
+test('Pause idle runs after under 30 seconds is refused with a message and nothing is saved', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
   await idleField(page).fill('2');
   await page.getByRole('button', { name: 'Save limits' }).click();
-  await expect(page.getByText('Idle runs must end after between 5 minutes and 7 days')).toBeVisible();
+  await expect(page.getByText('Idle runs must pause after 30 to 600 whole seconds')).toBeVisible();
   await expect(idleField(page)).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByText('Limits saved')).toHaveCount(0);
 });
 
-test('an idle run screen shows the End idle runs after the agent was saved with, not a fixed 30 minutes', async ({
+test('an idle run screen shows the Pause idle runs after the agent was saved with, not the default 5 min', async ({
   page,
 }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
-  await idleField(page).fill('10');
+  await idleField(page).fill('90');
   await page.getByRole('button', { name: 'Save limits' }).click();
   await expect(page.getByText('Limits saved')).toBeVisible();
 
   // Client-side navigation keeps the mock store (a reload would reseed it).
   await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: /^Runs/ }).click();
-  await expect(page.getByText(/ends on its own after 10 minutes with nobody attached/)).toBeVisible();
-  // The board can list several idle runs: every idle note must show the saved 10m, none a fixed 30m.
+  await expect(page.getByText(/It pauses after 1 min 30 s without activity/)).toBeVisible();
+  // The board can list several idle runs: every idle note must show the saved time, none the default.
   // The idle runs are listed under Needs you; the first page of the default view holds none of them.
   await page.getByRole('link', { name: /^Needs you/ }).click();
-  const anyNote = page.getByText(/Pauses after \d+m unattended/);
+  const anyNote = page.getByText(/Pauses after .+ without activity$/);
   await expect(anyNote.first()).toBeVisible();
   const total = await anyNote.count();
-  await expect(page.getByText(/Pauses after 10m unattended/)).toHaveCount(total);
-  await expect(page.getByText(/Pauses after 30m unattended/)).toHaveCount(0);
+  await expect(page.getByText(/Pauses after 1 min 30 s without activity/)).toHaveCount(total);
+  await expect(page.getByText(/Pauses after 5 min without activity/)).toHaveCount(0);
 });
 
 test('Limits holds the Capacity and no runner size or max-concurrent field (#367)', async ({ page }) => {
