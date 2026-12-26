@@ -27,6 +27,7 @@
 //     lines, and no turn markers are ever logged;
 //   - a turn logs `agentdesk: state working` and, after FAKE_TURN_MS (default 2000), ends with
 //     `agentdesk: state needs_input declared <b64>` (or `state done declared <b64>` when PROMPT contains `--fake-done`);
+//     with `--fake-long-turn` a turn stays open until a `release-turn` file exists in the state dir;
 //     with `--fake-background` the turn first logs `state waiting background`, then after FAKE_TURN_MS a wake-up
 //     `state working`, and after another FAKE_TURN_MS the normal end;
 //   - each `\r`-terminated line appended to `input` is echoed to `pane` and queues another turn after the current one;
@@ -34,7 +35,8 @@
 //     `session-started` marker there and mirrors the pane to `pane`; RUN_MODE=resume with no marker logs
 //     `agentdesk: resume failed (no saved session)` and exits 79, otherwise logs `agentdesk: session resumed`, replays
 //     the saved pane, then writes RESUME_NOTE (when set) plus `\r\n` to the pane as the continued session's first message
-//     (never executed), and waits for input (no checkout, plugins, setup or first turn), like the real runner;
+//     (never executed), and waits for input (no checkout, plugins, setup or first turn), like the real runner; with RUN_CONTINUE=1 (an
+//     auto requeue) it starts a turn at once, without input;
 //   - on `stop` (the worker's `agentdesk-end`): log the scrollback, then the runner's end line
 //     `agentdesk: session ended reason=stop_request code=0`, write `exit` 0 and exit;
 //   - on `kill` (the old `tmux kill-session` fallback): log the scrollback (begin marker, pane lines, end marker), write
@@ -620,6 +622,7 @@ if (prompt.includes('--fake-pending')) {
     const slowEnd = prompt.includes('--fake-slow-end');
     const done = prompt.includes('--fake-done');
     const background = prompt.includes('--fake-background');
+    const longTurn = prompt.includes('--fake-long-turn');
     // A turn that ends while the helper still works is not a question: the run keeps running (ADR-0108).
     const endLine = done
       ? `agentdesk: state done declared ${b64('Fake agent finished')}`
@@ -670,7 +673,8 @@ if (prompt.includes('--fake-pending')) {
     const endTurn = () => {
       turnTimer = null;
       // --fake-unflushed: the turn of the typed line stays open until `release-turn`, so no turn-end flush can send the marker.
-      if (unflushedDone && !existsSync(file('release-turn'))) {
+      // --fake-long-turn: every turn stays open the same way, like an agent still working at its time limit.
+      if ((unflushedDone || longTurn) && !existsSync(file('release-turn'))) {
         turnTimer = setTimeout(endTurn, TICK_MS);
         return;
       }
@@ -703,6 +707,8 @@ if (prompt.includes('--fake-pending')) {
     // A resume whose note is a person's answer from the ticket starts a turn, as `claude --continue "<answer>"` does.
     if (!setupTest && resume && /^Agent Desk: .* answered on the ticket:\n/.test(process.env.RESUME_NOTE ?? ''))
       scheduleTurn();
+    // An auto requeue: the runner adds its fixed prompt, so the agent works again with no input.
+    if (!setupTest && resume && process.env.RUN_CONTINUE === '1') scheduleTurn();
 
     let inputOffset = 0;
     let pending = '';

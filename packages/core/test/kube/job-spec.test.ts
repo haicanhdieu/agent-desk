@@ -289,6 +289,20 @@ describe('buildRunJob', () => {
     expect(envOf({ resume: false, resumeNote: note }).map((e) => e.name)).not.toContain('RESUME_NOTE');
   });
 
+  it('a resume with continueTask sets RUN_CONTINUE=1 and no RESUME_NOTE', () => {
+    const env =
+      buildRunJob(input({ resume: true, continueTask: true, resumeNote: 'note' })).spec?.template.spec?.containers[0]
+        ?.env ?? [];
+    expect(env).toContainEqual({ name: 'RUN_CONTINUE', value: '1' });
+    expect(env.map((e) => e.name)).not.toContain('RESUME_NOTE');
+  });
+
+  it('a new Job has no RUN_CONTINUE and a deadline of the limit plus 120', () => {
+    const job = buildRunJob(input({ deadlineSeconds: 3600, continueTask: true }));
+    expect(job.spec?.template.spec?.containers[0]?.env?.map((e) => e.name)).not.toContain('RUN_CONTINUE');
+    expect(job.spec?.activeDeadlineSeconds).toBe(3720);
+  });
+
   it('passes the run author and authorizer as env values on a fresh run and on a resume', () => {
     for (const resume of [false, true]) {
       const env = buildRunJob(input({ resume })).spec?.template.spec?.containers[0]?.env ?? [];

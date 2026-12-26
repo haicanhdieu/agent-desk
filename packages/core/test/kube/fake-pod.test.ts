@@ -46,6 +46,7 @@ const POD_ENV = [
   'OPENCODE_CONFIG_CONTENT',
   'AGENTDESK_LLM_API_KEY',
   'RESUME_NOTE',
+  'RUN_CONTINUE',
   'AGENTDESK_CREDENTIAL_ENV',
   'AGENTDESK_TOKEN_FILE',
   'HTTPS_PROXY',
@@ -720,6 +721,14 @@ describe('fake-pod.mjs', () => {
         expect(read('log')).not.toContain('agentdesk: state needs_input declared');
       });
 
+      it('a resume with RUN_CONTINUE=1 starts a turn without input', async () => {
+        await saveSession();
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1' });
+        const before = read('log');
+        advance(TURN_MS);
+        expect(read('log').slice(before.length)).toContain('agentdesk: state needs_input declared');
+      });
+
       it('a resume with no saved session writes no note', async () => {
         await expect(
           boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: 'Agent Desk: note 1' }),
@@ -763,6 +772,15 @@ describe('fake-pod.mjs', () => {
       advance(TURN_MS - 1);
       expect(stateLines()).toEqual(['agentdesk: state working']);
       advance(1);
+      expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
+    });
+
+    it('--fake-long-turn keeps the turn open until a release-turn file exists', async () => {
+      await boot({ PROMPT: '--fake-long-turn' });
+      advance(TURN_MS * 5);
+      expect(stateLines()).toEqual(['agentdesk: state working']);
+      writeFileSync(join(dir, 'release-turn'), '');
+      advance(TICK_MS);
       expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
     });
 

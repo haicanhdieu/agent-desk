@@ -256,11 +256,11 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
     ```
   - `FinishDetails.timeLimit?: { agentWaiting: boolean }`, used as `postComment(ctx, 'paused', { status: 'paused', timeLimit })`.
 
-- [ ] **Failing tests.** `real-gateway.test.ts`: `it('patches the Job deadline with a merge patch')` (body `{ spec: { activeDeadlineSeconds: 7320 } }`), 404 resolves, 403 throws the cluster-permanent error, 409 is retried or thrown as transient, matching the neighbouring calls. `fake-gateway.test.ts`: the call is recorded. `job-spec.test.ts`: a resume with `continueTask` has `RUN_CONTINUE=1` and no `RESUME_NOTE`; a new Job has no `RUN_CONTINUE` and `activeDeadlineSeconds = limit + 120`. `fake-pod.test.ts`: `--fake-long-turn` keeps the turn open until a `release-turn` file; a resume with `RUN_CONTINUE=1` starts a turn without input. `config.test.ts` and `run.workflow.test.ts`: the default is 300.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement. `KubeBatchApi` adds `patchNamespacedJob` with `setHeaderOptions('Content-Type', 'application/merge-patch+json')`. `createRunSecretAndJob` maps a `continue` note to `continueTask: true`.
-- [ ] Placeholders in `run.activities.impl.ts`: the three new activities throw `new Error('not implemented: Task 5')`. The harness gets no-op fakes recording their inputs (`extendTimeLimit` returns `{ extended: false }`). The `KubeGateway` stub in `activity-deps.ts` gains `setJobDeadline`.
-- [ ] Run the cases and `pnpm typecheck`; expect PASS. Commit `feat(core): job deadline, continue resume and idle release names`.
+- [x] **Failing tests.** `real-gateway.test.ts`: `it('patches the Job deadline with a merge patch')` (body `{ spec: { activeDeadlineSeconds: 7320 } }`), 404 resolves, 403 throws the cluster-permanent error, 409 is retried or thrown as transient, matching the neighbouring calls. `fake-gateway.test.ts`: the call is recorded. `job-spec.test.ts`: a resume with `continueTask` has `RUN_CONTINUE=1` and no `RESUME_NOTE`; a new Job has no `RUN_CONTINUE` and `activeDeadlineSeconds = limit + 120`. `fake-pod.test.ts`: `--fake-long-turn` keeps the turn open until a `release-turn` file; a resume with `RUN_CONTINUE=1` starts a turn without input. `config.test.ts` and `run.workflow.test.ts`: the default is 300.
+- [x] Run the cases; expect FAIL.
+- [x] Implement. `KubeBatchApi` adds `patchNamespacedJob` with `setHeaderOptions('Content-Type', 'application/merge-patch+json')`. `createRunSecretAndJob` maps a `continue` note to `continueTask: true`.
+- [x] Placeholders in `run.activities.impl.ts`: the three new activities throw `new Error('not implemented: Task 5')`. The harness gets no-op fakes recording their inputs (`extendTimeLimit` returns `{ extended: false }`). The `KubeGateway` stub in `activity-deps.ts` gains `setJobDeadline`.
+- [x] Run the cases and `pnpm typecheck`; expect PASS. Commit `feat(core): job deadline, continue resume and idle release names`.
 
 ---
 

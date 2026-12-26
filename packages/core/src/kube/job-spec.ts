@@ -168,6 +168,8 @@ export interface RunJobInput {
   resume: boolean;
   /** Fixed note text from resumeNoteText; env RESUME_NOTE on a resume only. */
   resumeNote?: string;
+  /** An auto requeue: env RUN_CONTINUE=1 on a resume only, and no RESUME_NOTE (the runner adds its fixed prompt). */
+  continueTask?: true;
   botName: string;
   botEmail: string;
   /**
@@ -526,7 +528,11 @@ export function buildRunJob(input: RunJobInput): V1Job {
   const env: V1EnvVar[] = input.resume
     ? [
         { name: 'RUN_MODE', value: 'resume' },
-        ...(input.resumeNote ? [{ name: 'RESUME_NOTE', value: input.resumeNote }] : []),
+        ...(input.continueTask
+          ? [{ name: 'RUN_CONTINUE', value: '1' }]
+          : input.resumeNote
+            ? [{ name: 'RESUME_NOTE', value: input.resumeNote }]
+            : []),
         ...common,
       ]
     : [

@@ -1,6 +1,7 @@
 import type { Writable } from 'node:stream';
 import { ApiException, type V1Job, type V1Pod } from '@kubernetes/client-node';
 import { describe, expect, it, vi } from 'vitest';
+import { classifyKubeError } from '../../src/kube/transient';
 import {
   RealKubeGateway,
   type ExecConnector,
@@ -18,6 +19,7 @@ function mocks() {
     createNamespacedJob: vi.fn(async (_: { namespace: string; body: V1Job }) => ({})),
     deleteNamespacedJob: vi.fn(async (_: { name: string; namespace: string; propagationPolicy?: string }) => ({})),
     listNamespacedJob: vi.fn(async (_: { namespace: string; labelSelector?: string }) => ({ items: [] as V1Job[] })),
+    patchNamespacedJob: vi.fn(async (_: { name: string; namespace: string; body: unknown }, __?: unknown) => ({})),
   };
   const core = {
     createNamespacedSecret: vi.fn(async (_: { namespace: string; body: unknown }) => ({})),
@@ -139,6 +141,28 @@ describe('RealKubeGateway', () => {
     await m.gw.deleteSecret('run-x');
     m.core.deleteNamespacedSecret.mockRejectedValueOnce(apiErr(500));
     await expect(m.gw.deleteSecret('run-x')).rejects.toThrow();
+  });
+
+  it('patches the Job deadline with a merge patch', async () => {
+    const m = mocks();
+    await m.gw.setJobDeadline('run-x', 7320);
+    expect(m.batch.patchNamespacedJob).toHaveBeenCalledWith(
+      { name: 'run-x', namespace: NS, body: { spec: { activeDeadlineSeconds: 7320 } } },
+      expect.objectContaining({ middleware: expect.any(Array) }),
+    );
+  });
+
+  it('setJobDeadline: 404 resolves, 403 stays cluster-permanent, 409 is transient', async () => {
+    const m = mocks();
+    m.batch.patchNamespacedJob.mockRejectedValueOnce(apiErr(404));
+    await expect(m.gw.setJobDeadline('run-x', 7320)).resolves.toBeUndefined();
+    m.batch.patchNamespacedJob.mockRejectedValueOnce(apiErr(403));
+    const refused = await m.gw.setJobDeadline('run-x', 7320).catch((e: unknown) => e);
+    expect(classifyKubeError(refused)).toEqual({ kind: 'permanent', status: 403 });
+    m.batch.patchNamespacedJob.mockRejectedValueOnce(apiErr(409));
+    const conflict = await m.gw.setJobDeadline('run-x', 7320).catch((e: unknown) => e);
+    expect(conflict).toBeInstanceOf(Error);
+    expect(classifyKubeError(conflict).kind).not.toBe('permanent');
   });
 
   it('readSecret decodes base64 data; 404 → null', async () => {

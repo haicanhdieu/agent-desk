@@ -207,6 +207,8 @@ export class FakeKubeGateway implements KubeGateway {
   /** Connection ids `agentdesk-detach` ran for, in order (test observation). */
   readonly detachedIds: string[] = [];
   private readonly envs = new Map<string, Record<string, string>>();
+  /** Every `setJobDeadline` call, in order (test observation; the fake enforces no Job deadline). */
+  readonly jobDeadlines: { jobName: string; seconds: number }[] = [];
 
   constructor(
     private readonly dir: string,
@@ -463,6 +465,12 @@ export class FakeKubeGateway implements KubeGateway {
       this.children.set(name, child);
       await writeFile(join(dir, 'pid'), String(child.pid));
     }
+  }
+
+  async setJobDeadline(jobName: string, seconds: number): Promise<void> {
+    this.assertReachable();
+    assertJobName(jobName);
+    this.jobDeadlines.push({ jobName, seconds });
   }
 
   async getRunPod(jobName: string): Promise<RunPod | null> {

@@ -48,7 +48,7 @@ export interface RunContext {
     orgVersion?: number;
     projectVersion?: number;
   };
-  /** Idle end, seconds. The project's idle-end setting (default `IDLE_END_SECONDS`, 1800); a field so the policy is not baked into workflow code. */
+  /** Idle end, seconds. The project's idle-end setting (default `IDLE_END_SECONDS`, 300); a field so the policy is not baked into workflow code. */
   idleEndSeconds?: number;
   /** Automatic resumes in a row after an unexpected pod end; the project's `autoResumeMax`. Read once when the run starts. */
   autoResumeMax?: number;
@@ -112,6 +112,8 @@ export interface FinishDetails {
   failureStage?: 'setup' | 'agent';
   /** Redacted tail of the final scrollback; only on failure. */
   scrollbackTail?: string;
+  /** The run was paused by its time limit; used with the `paused` comment. */
+  timeLimit?: { agentWaiting: boolean };
 }
 
 export type RecordAutoResumeInput =
@@ -206,6 +208,12 @@ export interface RunActivities {
   endSession(ctx: RunContext): Promise<void>;
   /** The ending deadline passed and the Job was deleted: appends a lifecycle event (the text says if scrollback was lost). */
   recordEndingDeadline(ctx: RunContext, input: { scrollbackSaved: boolean; at: string }): Promise<void>;
+  /** Writes the run's idle deadline (null clears it) and the Keep session count used. */
+  setIdleDeadline(ctx: RunContext, input: { idleEndsAt: string | null; extensionsUsed: number }): Promise<void>;
+  /** Reads `auto_requeue`; when on, sets the Job deadline to limits * timeoutSeconds + 120. */
+  extendTimeLimit(ctx: RunContext, input: { limits: number }): Promise<{ extended: boolean }>;
+  /** Appends the `lifecycle` event of an auto requeue. */
+  recordAutoRequeue(ctx: RunContext, input: { at: string }): Promise<void>;
   /** Deletes Job and Secret `run-{runId}`; missing → success. */
   deleteJob(ctx: RunContext): Promise<void>;
   /** After the pod exited on its own: make sure the Job is completed or gone (and the Secret deleted). */

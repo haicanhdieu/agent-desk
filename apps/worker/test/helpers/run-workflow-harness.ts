@@ -138,6 +138,12 @@ export interface Script {
   currentLogs?: Deferred<FollowPodLogsResult>;
   /** The input of every recordAutoResume call, in order. */
   autoResumes: RecordAutoResumeInput[];
+  /** The input of every setIdleDeadline call, in order. */
+  idleDeadlines: { idleEndsAt: string | null; extensionsUsed: number }[];
+  /** The input of every extendTimeLimit call, in order. */
+  timeLimitExtensions: { limits: number }[];
+  /** The input of every recordAutoRequeue call, in order. */
+  autoRequeues: { at: string }[];
   /** The login of every recordTicketReply call, in order. */
   ticketReplies: { login: string }[];
   /** The inputs of every restoreParked call. */
@@ -368,6 +374,16 @@ export function activities(): RunActivities & BrokerHealthActivities {
       s.calls.push('recordAutoResume');
       s.autoResumes.push(input);
     },
+    async setIdleDeadline(ctx, input) {
+      script(ctx.runId).idleDeadlines.push(input);
+    },
+    async extendTimeLimit(ctx, input) {
+      script(ctx.runId).timeLimitExtensions.push(input);
+      return { extended: false };
+    },
+    async recordAutoRequeue(ctx, input) {
+      script(ctx.runId).autoRequeues.push(input);
+    },
     async recordTicketReply(ctx, input) {
       const s = script(ctx.runId);
       s.calls.push('recordTicketReply');
@@ -422,6 +438,9 @@ export function newRun(
     restores: [],
     autoResumes: [],
     ticketReplies: [],
+    idleDeadlines: [],
+    timeLimitExtensions: [],
+    autoRequeues: [],
     endingDeadlines: [],
     parkReasons: [],
     parkKeepUntils: [],

@@ -13,8 +13,12 @@ export interface EndNote {
   max?: number;
 }
 
-/** What a resumed session is told: why its last pod ended, or the answer a person gave on the ticket. */
-export type ResumeNoteInput = ({ kind?: 'end' } & EndNote) | { kind: 'reply'; login: string; text: string };
+/**
+ * What a resumed session is told: why its last pod ended, or the answer a person gave on the ticket. `continue` (an auto
+ * requeue) carries no note: the runner adds its own fixed prompt.
+ */
+export type ResumeNoteInput =
+  ({ kind?: 'end' } & EndNote) | { kind: 'reply'; login: string; text: string } | { kind: 'continue' };
 
 /** A pod kill reason is a single plain word; anything else is dropped (it reaches the agent's prompt). */
 export const POD_REASON_PATTERN = /^[A-Za-z]{1,40}$/;
@@ -65,7 +69,7 @@ const plain = (v: string): string => v.replace(CONTROL_CHARS, '');
  * The note the agent reads as `RESUME_NOTE`. An end note is built only from checked values. A reply note is a fixed frame
  * around the login and the answer, both data: kept whole (no length cap of ours), control characters removed.
  */
-export function resumeNoteText(note: ResumeNoteInput, memoryLimit: string): string {
+export function resumeNoteText(note: Exclude<ResumeNoteInput, { kind: 'continue' }>, memoryLimit: string): string {
   if (note.kind === 'reply') return `Agent Desk: ${plain(note.login)} answered on the ticket:\n${plain(note.text)}`;
   const tries = usableCount(note.try) && usableCount(note.max) ? `, try ${note.try}/${note.max}` : '';
   return `Agent Desk: your last session was killed (${resumeBracket(note.end, memoryLimit)}). Resumed${tries}. Background processes and /tmp are gone.`;
