@@ -180,7 +180,7 @@ export function startPodProxy(o) {}
 
 - Run as a program (the same main guard as `endpoint-guard.mjs`), it reads the broker URL from `HTTPS_PROXY` or `https_proxy`, the lists from the two `AGENTDESK_` variables, and listens on 3130. `port` defaults to 3130.
 
-- [ ] **Step 1: Write the failing tests.** Import the module with `// @ts-expect-error plain ESM module without types`, as `scripts/runner-context.test.ts` does. Helpers in the file: `echoServer()` (a TCP server on port 0 that echoes and records connections), `brokerDouble(answer)` (a TCP server on port 0 that records the raw request head, writes `answer`, then echoes) and `connectVia(port, target, head?)` (sends a raw CONNECT and returns the status, body and socket). Close everything in `afterEach`.
+- [x] **Step 1: Write the failing tests.** Import the module with `// @ts-expect-error plain ESM module without types`, as `scripts/runner-context.test.ts` does. Helpers in the file: `echoServer()` (a TCP server on port 0 that echoes and records connections), `brokerDouble(answer)` (a TCP server on port 0 that records the raw request head, writes `answer`, then echoes) and `connectVia(port, target, head?)` (sends a raw CONNECT and returns the status, body and socket). Close everything in `afterEach`.
 
 `describe('host choice')`, one table shared with `matchRequest`:
 
@@ -222,8 +222,8 @@ it.each([
   - `a range the operator opened is reached, others are not`: `allowCidrs: '10.1.2.0/24,fd00::/8'` allows `10.1.2.3`, `::ffff:10.1.2.3` and `fd00::1`, and refuses `10.1.3.1`.
   - `public addresses are allowed`: `93.184.216.34`, `2606:2800:220:1:248:1893:25c8:1946`.
 
-- [ ] **Step 2: Run** `pnpm exec vitest run --root scripts pod-proxy.test.ts -t "host choice|paths|our infrastructure"`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement `pod-proxy.mjs`.** Decisions the tests do not fix:
+- [x] **Step 2: Run** `pnpm exec vitest run --root scripts pod-proxy.test.ts -t "host choice|paths|our infrastructure"`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement `pod-proxy.mjs`.** Decisions the tests do not fix:
   - Listen with `http.createServer` on `127.0.0.1`. A plain request, or a CONNECT whose target is not `host[:port]` with a port of 1 to 65535, gets 400. Brackets are taken off an IPv6 literal before the address check. A trailing dot is kept.
   - Broker path: open a raw `net` socket to the broker URL's host and port, write the CONNECT with `Host` and `Proxy-Authorization`, then pipe both ways without parsing, so any answer passes back unchanged.
   - Direct path: default `resolve` is `dns.lookup(host, { all: true })`. An IP literal is not resolved. If any answer is refused, nothing is dialled. Dial the checked addresses in order by address, so no second lookup happens.
@@ -232,8 +232,8 @@ it.each([
   - Policy-only ranges are the constant `POLICY_ONLY_RANGES`: `168.63.129.16/32`, `192.0.0.0/24`, `198.18.0.0/15`, `224.0.0.0/4`, `240.0.0.0/4`, `fec0::/10`. Use `net.BlockList` for them and for the allowed ranges. A malformed allowed range is ignored, so it opens nothing.
   - For the policy-only IPv4 ranges, unwrap IPv4 inside IPv6 by normalising with `new URL('http://[' + address + ']/').hostname` and matching `/^\[(?:::ffff:|64:ff9b::|::)([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/`. The allowed ranges unwrap only `::ffff:`, as the broker does.
   - Write nothing to stdout or stderr except Node's own crash output, which the entrypoint discards.
-- [ ] **Step 4: Run the same command.** Expected: PASS. Also run `pnpm --filter @agentdesk/runner lint`.
-- [ ] **Step 5: Commit** `feat(runner): add the pod proxy that picks broker or direct`.
+- [x] **Step 4: Run the same command.** Expected: PASS. Also run `pnpm --filter @agentdesk/runner lint`.
+- [x] **Step 5: Commit** `feat(runner): add the pod proxy that picks broker or direct`.
 
 ---
 
