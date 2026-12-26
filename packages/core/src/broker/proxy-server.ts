@@ -67,8 +67,9 @@ export interface BrokerLimits {
   requestMs: number;
   /** Leaf certificates kept; the oldest goes first. */
   leafCacheMax: number;
-  /** The most of one reply the broker copies to read a created comment's id, and of all open replies together. */
+  /** The most the broker copies to read a created comment's id: of one reply, of one run's open calls, and of all. */
   commentReplyMaxBytes: number;
+  commentCopyPerRunBytes: number;
   commentCopyTotalBytes: number;
 }
 
@@ -82,6 +83,7 @@ export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
   requestMs: 300_000,
   leafCacheMax: 1000,
   commentReplyMaxBytes: 512 * 1024,
+  commentCopyPerRunBytes: 4 * 1024 * 1024,
   commentCopyTotalBytes: 32 * 1024 * 1024,
 };
 
@@ -234,6 +236,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   const contexts = new WeakMap<object, Context>();
   /** Bytes copied from replies still open, all requests together. */
   let copying = 0;
+  /** The part of `copying` each run holds, by subject id: one pod's held calls cannot take the others' room. */
+  const copyingByRun = new Map<string, number>();
 
   const begin = (base: BrokerLogLine, spanName: string): ((extra: BrokerLogLine) => void) => {
     const span = tracer.startSpan(spanName, {
@@ -345,11 +349,17 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   };
 
   /** A copy of a body as it passes, within the per-body and total limits; past one it is dropped for good. */
-  const boundedCopy = (onLimit: () => void): { add(chunk: Buffer): void; text(): string | null; release(): void } => {
+  const boundedCopy = (
+    run: string,
+    onLimit: () => void,
+  ): { add(chunk: Buffer): void; text(): string | null; release(): void } => {
     let chunks: Buffer[] | null = [];
     let held = 0;
     const release = (): void => {
       copying -= held;
+      const left = (copyingByRun.get(run) ?? 0) - held;
+      if (left > 0) copyingByRun.set(run, left);
+      else copyingByRun.delete(run);
       held = 0;
       chunks = null;
     };
@@ -358,6 +368,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         if (chunks === null) return;
         if (
           held + chunk.length > limits.commentReplyMaxBytes ||
+          (copyingByRun.get(run) ?? 0) + chunk.length > limits.commentCopyPerRunBytes ||
           copying + chunk.length > limits.commentCopyTotalBytes
         ) {
           release();
@@ -367,6 +378,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         chunks.push(Buffer.from(chunk));
         held += chunk.length;
         copying += chunk.length;
+        copyingByRun.set(run, (copyingByRun.get(run) ?? 0) + chunk.length);
       },
       text: () => (chunks === null ? null : Buffer.concat(chunks).toString('utf8')),
       release,
@@ -393,7 +405,12 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     const { commentBook } = o;
     const { collectKey } = grant;
     if (commentBook === undefined || collectKey === undefined || rules.length === 0) return null;
-    const copy = boundedCopy(onLimit);
+    const copy = boundedCopy(grant.subjectId, () => {
+      // A large reply to a read is no lost comment: say nothing when what was asked can make none.
+      const query = asked();
+      const reads = query !== null && rules.every((r) => r.mutation !== undefined && !isMutationOf(query, r.mutation));
+      if (!reads) onLimit();
+    });
     const record = (): void => {
       const body = copy.text();
       if (body === null) return;
@@ -542,7 +559,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       }
     };
     // A GraphQL rule also reads what was asked.
-    const asked = replyRules.some((r) => r.mutation !== undefined) ? boundedCopy(onCopyLimit) : null;
+    const asked = replyRules.some((r) => r.mutation !== undefined) ? boundedCopy(grant.subjectId, onCopyLimit) : null;
 
     const up = httpsRequest({
       host: address,

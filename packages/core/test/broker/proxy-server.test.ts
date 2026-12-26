@@ -2113,6 +2113,67 @@ describe('createBrokerProxy: comment replies', () => {
     expect(book.list(c.collectKey)).toBeNull();
   });
 
+  it('comment reply: one run over its share of the open replies leaves the other runs their claims', async () => {
+    const limit = CREATED.length + 10;
+    const { host, book, h } = await setup({ limits: { commentCopyPerRunBytes: limit } });
+    const writer = await startChunkWriter(upstream, { status: 201 });
+    cleanups.push(() => writer.double.close());
+    const held = await collecting(h, writer.double.host);
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let written = false;
+    const first = viaProxy(h, held, {
+      target: writer.double.host,
+      trust: held.ca.certPem,
+      method: 'POST',
+      path: PATH,
+      headers: { authorization: `Bearer ${held.placeholder}` },
+      keepOpen: async () => {
+        await writer.ready;
+        // Padding keeps the scrubber from holding the whole chunk back.
+        await writer.write(' '.repeat(limit));
+        written = true;
+        await released;
+        writer.end();
+      },
+    });
+    await vi.waitFor(() => expect(written).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const other = await collecting(h, host.host, { runId: RUN_B });
+    await post(h, other, host.host);
+    expect(book.list(other.collectKey)?.ids).toEqual(['4242']);
+    const same = await collecting(h, host.host);
+    expect((await post(h, same, host.host)).body).toBe(CREATED);
+    expect(book.list(same.collectKey)).toBeNull();
+    release();
+    await first;
+    await post(h, same, host.host);
+    expect(book.list(same.collectKey)?.ids).toEqual(['4242']);
+  });
+
+  it.each([
+    ['a large read', 'query { repository { id } }', 0],
+    ['a large comment mutation', 'mutation { addComment(input: $i) { commentEdge { node { url } } } }', 1],
+  ])('comment reply: GraphQL, %s over the limit logs comment_limit %#', async (_name, query, lines) => {
+    const { host, h } = await setup({ body: JSON.stringify({ data: 'x'.repeat(600 * 1024) }) });
+    const base = await collecting(h, host.host);
+    const path = '/repos/acme/web/graphql';
+    await h.writer.write({
+      ...base.grant,
+      commentReplies: [{ host: host.host, path, at: ['data'], id: '(\\d+)', mutation: 'addComment' }],
+    });
+    await viaProxy(h, base, {
+      target: host.host,
+      trust: base.ca.certPem,
+      method: 'POST',
+      path,
+      headers: { authorization: `Bearer ${base.placeholder}` },
+      body: JSON.stringify({ query }),
+    });
+    await settled(h);
+    expect(h.logs.filter((l) => l.reason === 'comment_limit')).toHaveLength(lines);
+  });
+
   it('comment reply: over the limit of all open replies there is no claim, and the bytes are given back', async () => {
     const limit = CREATED.length + 10;
     const { host, book, h } = await setup({ limits: { commentCopyTotalBytes: limit } });
