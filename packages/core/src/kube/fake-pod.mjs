@@ -19,9 +19,12 @@
 //   - credential hash lines: for every name in AGENTDESK_CREDENTIAL_ENV (comma list the worker sets) the same `env <NAME> <hash>`
 //     line, and `agentdesk: file workspace-token <12 hex>` for the file AGENTDESK_TOKEN_FILE names; never a value;
 //   - broker calls (test seam): `--fake-broker-calls=<b64 JSON list of { name, method, url, headers?, body? }>` in PROMPT, and
-//     later lists (same encoding) in a `broker-calls` file in the state dir, each make an HTTPS request through HTTPS_PROXY
-//     (an HTTP CONNECT tunnel) always, even for a host in NO_PROXY (the one known difference from a real pod), trusting
-//     BROKER_CA_PATH, and log `agentdesk: broker-call <name> <status|error> <b64 body>`. The prompt is data, never executed;
+//     later lists (same encoding) in a `broker-calls` file in the state dir, each make an HTTPS request. When
+//     AGENTDESK_BROKER_HOSTS (comma list of host:port) is set and does not list the URL's host:port (443 when it has no
+//     port), the call goes direct, trusting the PEM at FAKE_DIRECT_CA_PATH when set. Otherwise it goes through HTTPS_PROXY
+//     (an HTTP CONNECT tunnel), even for a host in NO_PROXY (the one known difference from a real pod), trusting
+//     BROKER_CA_PATH. Each logs `agentdesk: broker-call <name> <status|error> <b64 body>`; a setup test also writes
+//     `setup| broker-call <name> <status|error>` to its prepare log. The prompt is data, never executed;
 //   - a failed setup in a real run exits 78 before `session started`, like the runner;
 //   - RUN_MODE=setup_test: session started after the setup markers (pass or fail), the pane is a shell that echoes typed
 //     lines, and no turn markers are ever logged;
@@ -342,7 +345,8 @@ const echoEnv = () => {
   log(value);
   return () => pane(`${value}\r\n`);
 };
-// Broker calls: each goes through HTTPS_PROXY with an HTTP CONNECT tunnel, even for a NO_PROXY host, trusting BROKER_CA_PATH.
+// Broker calls: a host the pod's list does not name is called direct; the rest go through HTTPS_PROXY with an HTTP
+// CONNECT tunnel, even for a NO_PROXY host, trusting BROKER_CA_PATH. An unset list sends everything through the proxy.
 const callFieldOk = (v) => typeof v === 'string' && v !== '';
 const tunnelTo = (proxyUrl, target) =>
   new Promise((resolve, reject) => {
@@ -375,26 +379,24 @@ const tunnelTo = (proxyUrl, target) =>
 const brokerCall = async (call) => {
   const target = new URL(call.url);
   if (target.protocol !== 'https:') throw new Error('https only');
-  const proxyUrl = process.env.HTTPS_PROXY ?? '';
-  if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
-  const socket = await tunnelTo(proxyUrl, target);
-  const caPath = process.env.BROKER_CA_PATH ?? '';
+  const listed = process.env.AGENTDESK_BROKER_HOSTS;
+  const direct = listed !== undefined && !listed.split(',').includes(`${target.hostname}:${target.port || '443'}`);
+  const caPath = (direct ? process.env.FAKE_DIRECT_CA_PATH : process.env.BROKER_CA_PATH) ?? '';
+  const trust = caPath !== '' ? { ca: readFileSync(caPath) } : {};
+  let route = trust;
+  if (!direct) {
+    const proxyUrl = process.env.HTTPS_PROXY ?? '';
+    if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
+    const socket = await tunnelTo(proxyUrl, target);
+    route = { createConnection: () => tlsConnect({ socket, servername: target.hostname, ...trust }) };
+  }
   return new Promise((resolve, reject) => {
-    const req = httpsRequest(
-      target,
-      {
-        method: call.method,
-        headers: call.headers ?? {},
-        createConnection: () =>
-          tlsConnect({ socket, servername: target.hostname, ...(caPath !== '' ? { ca: readFileSync(caPath) } : {}) }),
-      },
-      (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
-        res.on('error', reject);
-      },
-    );
+    const req = httpsRequest(target, { method: call.method, headers: call.headers ?? {}, ...route }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
+      res.on('error', reject);
+    });
     req.on('error', reject);
     req.setTimeout(5000, () => req.destroy(new Error('call timeout')));
     req.end(typeof call.body === 'string' ? call.body : undefined);
@@ -418,9 +420,14 @@ const runBrokerCalls = (encoded) => {
       continue;
     }
     const name = call.name.replace(LAUNCH_SAFE, '?').replace(/\s/g, '?');
+    // A setup test's log shows a person only the `setup| ` lines, so the result (never the body) goes there too.
+    const report = (result, body) => {
+      log(`agentdesk: broker-call ${name} ${result} ${body}`);
+      if (setupTest) prepLog(`setup| broker-call ${name} ${result}`);
+    };
     brokerCall(call).then(
-      (r) => log(`agentdesk: broker-call ${name} ${r.status} ${r.body.toString('base64')}`),
-      (err) => log(`agentdesk: broker-call ${name} error ${b64(String(err?.message ?? err))}`),
+      (r) => report(r.status, r.body.toString('base64')),
+      (err) => report('error', b64(String(err?.message ?? err))),
     );
   }
 };

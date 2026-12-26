@@ -344,19 +344,19 @@ fi
   - A direct call trusts the PEM at `FAKE_DIRECT_CA_PATH`. The gateway sets that to `<parent of its state dir>/dev-hosts/ca.crt` for a Job with the run CA volume, when the file exists.
   - The result line `agentdesk: broker-call <name> <status|error> <b64 body>` in `log` is unchanged for both paths. With `RUN_MODE=setup_test` the pod also writes `setup| broker-call <name> <status|error>` to its prepare log (`prepLog`), with no body.
 
-- [ ] **Step 1: Write the failing fake pod cases** in `describe('broker calls and credential hash lines')`. Add `AGENTDESK_BROKER_HOSTS` and `FAKE_DIRECT_CA_PATH` to `POD_ENV`. Add `directDouble()`: a loopback TLS server on port 0 with a leaf from its own `createRunCa`, which answers 401 and counts requests.
+- [x] **Step 1: Write the failing fake pod cases** in `describe('broker calls and credential hash lines')`. Add `AGENTDESK_BROKER_HOSTS` and `FAKE_DIRECT_CA_PATH` to `POD_ENV`. Add `directDouble()`: a loopback TLS server on port 0 with a leaf from its own `createRunCa`, which answers 401 and counts requests.
   - `sends a listed host through the proxy (BR-1)`: list `localhost:3443`; the proxy double saw `localhost:3443`.
   - `sends a host that is not listed direct, trusting the dev hosts' CA (BR-2)`: list `localhost:3443`, call `https://localhost:<direct port>/`. The line is `broker-call gw 401 …`, the proxy double saw nothing and the direct double got 1 request.
   - `treats another port of a listed host as direct (BR-2)`.
   - `an empty list sends every call direct (BR-2)`.
   - `a setup test shows each call's result in its setup output (BR-4)`: `RUN_MODE: 'setup_test'`, `RUN_PHASE: 'agent'`, `SETUP_SCRIPT: '--fake-setup-hold'`, calls queued through the `broker-calls` file. `setup-log` contains `setup| broker-call gw 401`.
-- [ ] **Step 2: Write the failing gateway cases** in `fake-gateway.test.ts`. Use a gateway of their own with state dir `<temp>/kube`, so the CA file is not shared with other cases:
+- [x] **Step 2: Write the failing gateway cases** in `fake-gateway.test.ts`. Use a gateway of their own with state dir `<temp>/kube`, so the CA file is not shared with other cases:
   - `a broker pod gets the dev hosts' CA for direct calls`: write `<temp>/dev-hosts/ca.crt`, start a Job with `{ placeholderEnv: [] }` as broker and the run CA in its Secret. The pod's env has `FAKE_DIRECT_CA_PATH` naming a file with those bytes.
   - `a pod gets no direct CA without that file, or without the broker`.
-- [ ] **Step 3: Run** `pnpm --filter @agentdesk/core exec vitest run test/kube/fake-pod.test.ts -t "BR-1|BR-2|BR-4"` and `… test/kube/fake-gateway.test.ts -t "direct c|direct CA"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** In `brokerCall`, choose the path before the `HTTPS_PROXY` check. A direct call is a plain `https.request` with `ca` from `FAKE_DIRECT_CA_PATH` when set and the same 5 s timeout. Update the "broker calls" paragraph of the header comment. In the gateway, set the variable in the block that hands over `BROKER_CA_PATH`.
-- [ ] **Step 5: Run the same commands, plus** `… fake-pod.test.ts -t "makes a call from the prompt through the proxy|even when NO_PROXY holds localhost|broker-calls state file"` and `… fake-gateway.test.ts -t "BROKER_CA_PATH"`. Expected: PASS.
-- [ ] **Step 6: Commit** `test(core): let the fake pod call hosts directly`.
+- [x] **Step 3: Run** `pnpm --filter @agentdesk/core exec vitest run test/kube/fake-pod.test.ts -t "BR-1|BR-2|BR-4"` and `… test/kube/fake-gateway.test.ts -t "direct c|direct CA"`. Expected: FAIL.
+- [x] **Step 4: Implement.** In `brokerCall`, choose the path before the `HTTPS_PROXY` check. A direct call is a plain `https.request` with `ca` from `FAKE_DIRECT_CA_PATH` when set and the same 5 s timeout. Update the "broker calls" paragraph of the header comment. In the gateway, set the variable in the block that hands over `BROKER_CA_PATH`.
+- [x] **Step 5: Run the same commands, plus** `… fake-pod.test.ts -t "makes a call from the prompt through the proxy|even when NO_PROXY holds localhost|broker-calls state file"` and `… fake-gateway.test.ts -t "BROKER_CA_PATH"`. Expected: PASS.
+- [x] **Step 6: Commit** `test(core): let the fake pod call hosts directly`.
 
 ---
 
