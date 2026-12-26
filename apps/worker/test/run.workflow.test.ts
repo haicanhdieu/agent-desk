@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
 import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure } from '@temporalio/activity';
@@ -21,7 +21,7 @@ import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
 import {
   deferred,
   env,
-  captured,
+  replayHistory,
   fixture,
   TOKEN,
   workflowsPath,
@@ -133,7 +133,7 @@ describe('RunWorkflow', () => {
     await gateForgot(s);
     expect((await state(h)).phase).toBe('done');
     lastSuccessHandle = h;
-    captured['run-success'] = h;
+    await replayHistory('run-success', h);
   });
 
   it('idle → finish → endSession → logs complete 0 → succeeded; finish while running is ignored', async () => {
@@ -197,7 +197,7 @@ describe('RunWorkflow', () => {
     expect(count(s, 'refreshWorkspaceToken')).toBe(after);
     expect(statuses(s)).toEqual(['starting', 'running', 'succeeded']);
     await gateForgot(s);
-    captured['run-token-refresh'] = h;
+    await replayHistory('run-token-refresh', h);
   });
 
   it('a transient refresh failure is retried and the run is untouched', async () => {
@@ -415,9 +415,9 @@ describe('RunWorkflow', () => {
     expect(count(s, 'deleteJob')).toBe(1);
     expect(count(s, 'ensureJobGone')).toBe(0);
     await waitFor(() => s.logsCancelled, 'followPodLogs cancelled');
-    captured['run-cancel-starting'] = h;
     expect(expectFinishOnce(s)).toMatchObject({ status: 'cancelled' });
     await gateForgot(s);
+    await replayHistory('run-cancel-starting', h);
   });
 
   it('cancel while createRunSecretAndJob is in flight → deleteJob, cancelled, no start comment', async () => {
@@ -567,7 +567,7 @@ describe('RunWorkflow', () => {
     expect(count(s, 'requestSlot')).toBe(0);
     expect(count(s, 'deleteJob') + count(s, 'ensureJobGone')).toBe(0);
     s.loadHold.resolve();
-    captured['run-cancel-loading'] = h;
+    await replayHistory('run-cancel-loading', h);
   });
 
   it('cancel while loadRun is in flight for a run that is already final → no status write, no comment', async () => {
@@ -684,7 +684,7 @@ describe('RunWorkflow', () => {
     expect((await h.result()).status).toBe('succeeded');
     expect(count(s, 'endSession')).toBe(1);
     expect(statuses(s)).toEqual(['starting', 'running', 'succeeded']);
-    captured['run-idle-finish'] = h;
+    await replayHistory('run-idle-finish', h);
   });
 
   it('agentState done → done status; idle timer → endSession → succeeded', async () => {
@@ -859,10 +859,10 @@ describe('RunWorkflow', () => {
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(count(s, 'endSession')).toBe(0);
       expect(statuses(s)).toEqual(['starting', 'running']);
-      captured['run-pod-lost'] = h;
       await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
       expect(count(s, 'deleteRunVolume')).toBe(1);
+      await replayHistory('run-pod-lost', h);
     });
 
     it('a pod that vanished while the agent worked parks as pod_lost', async () => {
@@ -999,9 +999,9 @@ describe('RunWorkflow', () => {
       expect(s.parkReasons).toEqual(['pod_lost']);
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(statuses(s)).not.toContain('failed');
-      captured['run-follower-reconnect'] = h;
       await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
+      await replayHistory('run-follower-reconnect', h);
     });
 
     it('followPodLogs throws ClusterPermanentError: failed at once, Job and volume cleaned up', async () => {
@@ -1024,8 +1024,11 @@ describe('RunWorkflow', () => {
     });
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual([
+    // Review Focus 5: `run-idle-timer` was recorded before the pause-resume patch (idle timer, succeeded, no park). A run
+    // like it must replay on the old path: parking it now would be a non-determinism error.
+    const names = [
       'run-cancel-loading',
       'run-cancel-starting',
       'run-follower-reconnect',
@@ -1033,20 +1036,9 @@ describe('RunWorkflow', () => {
       'run-pod-lost',
       'run-success',
       'run-token-refresh',
-    ]);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-    // Review Focus 5: `run-idle-timer` was recorded before the pause-resume patch (idle timer, succeeded, no park). A run
-    // like it must replay on the old path: parking it now would be a non-determinism error.
-
-    for (const name of [...Object.keys(captured), 'run-idle-timer']) {
+      'run-idle-timer',
+    ];
+    for (const name of names) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }

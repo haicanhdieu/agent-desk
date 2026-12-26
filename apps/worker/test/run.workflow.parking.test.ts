@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import * as signals from '../src/workflows/signals';
 import { type RunContext } from '../src/activities/run.activities';
 import {
-  captured,
+  replayHistory,
   fixture,
   workflowsPath,
   newRun,
@@ -99,7 +98,7 @@ describe('RunWorkflow', () => {
       expect(count(s, 'postComment:finish')).toBe(1);
       expect(s.comments.find((c) => c.kind === 'finish')?.details).toMatchObject({ status: 'expired' });
       expect((await state(h)).phase).toBe('done');
-      captured['run-park-expire'] = h;
+      await replayHistory('run-park-expire', h);
     });
 
     it('a parked done run whose keep time passes ends its session without a second comment and stays succeeded', async () => {
@@ -236,19 +235,9 @@ describe('RunWorkflow', () => {
     }, 90_000);
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-park-expire']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
-    for (const name of Object.keys(captured)) {
+    for (const name of ['run-park-expire']) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }

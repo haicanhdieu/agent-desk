@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure } from '@temporalio/activity';
 import * as signals from '../src/workflows/signals';
 import {
   deferred,
-  captured,
+  replayHistory,
   fixture,
   workflowsPath,
   newRun,
@@ -44,9 +43,9 @@ describe('RunWorkflow', () => {
       expect(count(s, 'parkRun:needs_input')).toBe(1);
       expect(s.endingDeadlines).toEqual([{ scrollbackSaved: false }]);
       expect(statuses(s)).toEqual(['starting', 'running']);
-      captured['run-ending-deadline'] = h;
       await cancelRun(h);
       await h.result();
+      await replayHistory('run-ending-deadline', h);
     });
 
     it('after Finish the deadline ends the run succeeded, not parked', async () => {
@@ -178,9 +177,9 @@ describe('RunWorkflow', () => {
       expect(s.autoRequeues).toHaveLength(1);
       expect(s.parkReasons).toEqual(['time_limit', 'idle_timeout']);
       expect(s.comments.map((c) => c.kind)).toEqual(['start', 'finish']);
-      captured['run-idle-release'] = h;
       await h.signal(signals.dropSession);
       expect((await h.result()).status).toBe('succeeded');
+      await replayHistory('run-idle-release', h);
     });
   });
 
@@ -201,19 +200,9 @@ describe('RunWorkflow', () => {
     }, 90_000);
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-ending-deadline', 'run-idle-release']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
-    for (const name of Object.keys(captured)) {
+    for (const name of ['run-ending-deadline', 'run-idle-release']) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }
