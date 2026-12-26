@@ -486,7 +486,8 @@ describe('project limits', () => {
       { timeoutSeconds: 59 },
       { pausedKeepSeconds: 3599 },
       { doneKeepSeconds: 604801 },
-      { idleEndSeconds: 299 },
+      { idleEndSeconds: 29 },
+      { idleEndSeconds: 601 },
       { autoResumeMax: 11 },
     ]) {
       expect(UpdateProjectRequest.safeParse(bad).success).toBe(false);

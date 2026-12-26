@@ -46,7 +46,7 @@ export const SIGNAL = {
   terminalLease: 'terminalLease',
   /** RunWorkflow: a person typed into the run's terminal; resets the automatic-resume count. No args. */
   personInput: 'personInput',
-  /** ResourceGateWorkflow: a run is past its time limit and may be asked to yield. Args: [runId, overSinceMs]. */
+  /** ResourceGateWorkflow: a run is past its time limit and may be asked to yield. Args: [runId, overSinceMs, latestHitMs?]; the last is when a later limit was hit. */
   slotOvertime: 'slotOvertime',
   /** RunWorkflow: the gate asks an over-time run to give its capacity to a waiting run. No args. */
   yieldSlot: 'yieldSlot',
