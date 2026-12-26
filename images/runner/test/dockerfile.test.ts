@@ -40,6 +40,14 @@ describe('runner Dockerfile', () => {
     expect(chmod).toContain('/usr/local/lib/agentdesk/bin/agentdesk-tool');
   });
 
+  it('token env: the image sources token-env.sh from login and interactive shells', async () => {
+    const joined = (await readFile(dockerfile, 'utf8')).replace(/\\\n/g, ' ');
+    const installed = '/usr/local/lib/agentdesk/shell/token-env.sh';
+    expect(joined).toContain(`COPY shell/token-env.sh ${installed}`);
+    expect(joined).toContain(`ln -s ${installed} /etc/profile.d/agentdesk-token-env.sh`);
+    expect(joined).toContain(`'. ${installed}' >> /etc/bash.bashrc`);
+  });
+
   it('copies the baked home into a skeleton folder owned by 10001, and ships the agent files', async () => {
     const text = await readFile(dockerfile, 'utf8');
     expect(text).toContain('/usr/local/share/agentdesk/home-skel');

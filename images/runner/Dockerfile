@@ -38,6 +38,9 @@ COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool
 # Rotating workspace token: git credential helper + `gh` wrapper (first on PATH) read $AGENTDESK_TOKEN_FILE per call.
 COPY git-credential-agentdesk /usr/local/lib/agentdesk/git-credential-agentdesk
 COPY bin/gh /usr/local/lib/agentdesk/bin/gh
+# The same token in the env var of every other CLI: the entrypoint points BASH_ENV at it for `bash -c`; login shells
+# read it from /etc/profile.d and interactive ones from /etc/bash.bashrc (below).
+COPY shell/token-env.sh /usr/local/lib/agentdesk/shell/token-env.sh
 # git hook: adds the bot as a Co-Authored-By trailer (the run's commits are authored by the person who triggered it).
 COPY hooks/prepare-commit-msg /usr/local/lib/agentdesk/hooks/prepare-commit-msg
 # One named tmux attach client per terminal (pid file under /run/agentdesk, an in-memory volume in the pod).
@@ -78,6 +81,9 @@ RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/lib/agentdesk/git-credent
     /usr/local/lib/agentdesk/bin/agentdesk-end \
  && chmod 0644 /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/pod-proxy.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
     /etc/claude-code/managed-settings.json /etc/codex/requirements.toml /etc/opencode/opencode.json \
+    /usr/local/lib/agentdesk/shell/token-env.sh \
+ && ln -s /usr/local/lib/agentdesk/shell/token-env.sh /etc/profile.d/agentdesk-token-env.sh \
+ && printf '%s\n' '. /usr/local/lib/agentdesk/shell/token-env.sh' >> /etc/bash.bashrc \
  && find /usr/local/lib/agentdesk/agents -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} + \
  && chown -R root:root /usr/local/lib/agentdesk/agents \
  && printf '#!/bin/sh\nexec node /usr/local/lib/agentdesk/agentdesk-status.mjs "$@"\n' > /usr/local/bin/agentdesk-status \

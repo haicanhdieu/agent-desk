@@ -451,6 +451,36 @@ describe('runner tools in the run Job', () => {
     expect(entry?.value).toBe('[]');
   });
 
+  it('token names: code plugin and tools, no repeats, also on resume', () => {
+    const tools = [tool(), tool({ name: 'gh', tokenEnv: 'GH_TOKEN' }), tool({ name: 'lab' })];
+    for (const resume of [false, true]) {
+      const env = envOf(buildRunJob(input({ resume, runnerTools: tools })));
+      expect(env).toContainEqual({ name: 'AGENTDESK_CLI_TOKEN_ENV', value: 'GH_TOKEN,GITLAB_TOKEN' });
+    }
+  });
+
+  it("token names: a project secret with a tool's token name is refused", () => {
+    for (const resume of [false, true]) {
+      for (const projectEnv of [
+        { plain: [], secretNames: ['GITLAB_TOKEN'] },
+        { plain: [{ name: 'GITLAB_TOKEN', value: 'v' }], secretNames: [] },
+      ]) {
+        const build = () => buildRunJob(input({ resume, runnerTools: [tool()], projectEnv }));
+        expect(build).toThrow(ProjectEnvClashError);
+        expect(build).toThrow('GITLAB_TOKEN');
+      }
+    }
+    const setup = () =>
+      buildRunJob(
+        input({
+          runnerTools: [tool()],
+          setupScript: 'true',
+          setupOnlySecrets: [{ name: 'GITLAB_TOKEN', key: 'setup-only-0' }],
+        }),
+      );
+    expect(setup).toThrow(ProjectEnvClashError);
+  });
+
   it('a tool name with a shell metacharacter throws', () => {
     for (const name of ['glab; id', '$(id)', 'Glab', '-glab', '', 'a'.repeat(33)]) {
       expect(() => buildRunJob(input({ runnerTools: [tool({ name })] }))).toThrow();

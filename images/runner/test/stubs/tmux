@@ -7,7 +7,7 @@ import { appendFileSync } from 'node:fs';
 const argv = process.argv.slice(2);
 appendFileSync(
   process.env.STUB_LOG,
-  `${JSON.stringify({ cmd: 'tmux', argv, setupScript: process.env.SETUP_SCRIPT ?? null })}\n`,
+  `${JSON.stringify({ cmd: 'tmux', argv, setupScript: process.env.SETUP_SCRIPT ?? null, toolToken: process.env.FIX_TOKEN ?? null })}\n`,
 );
 const mode = process.env.STUB_TMUX_MODE ?? 'dead';
 // Session-level commands take a SESSION target: `=agent` is valid, anything else is not.

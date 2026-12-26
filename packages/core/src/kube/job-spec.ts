@@ -377,7 +377,8 @@ function podJob(o: {
   secretEnvKeys: string[];
   gitUsername: string;
   gitHost: string;
-  cliTokenEnvName: string;
+  /** Every env var name a CLI in the pod reads its token from; the first is the code host CLI's. */
+  cliTokenEnvNames: readonly string[];
   activeDeadlineSeconds: number;
   /** A per-run claim to mount as the workspace; without it the workspace is an `emptyDir` (setup-test pods). */
   workspaceClaim?: string;
@@ -401,10 +402,11 @@ function podJob(o: {
     { name: 'AGENTDESK_TOKEN_FILE', value: `${TOKEN_DIR}/${TOKEN_FILE}` },
     { name: 'AGENTDESK_GIT_USERNAME', value: o.gitUsername },
     { name: 'AGENTDESK_GIT_HOST', value: o.gitHost },
-    { name: 'AGENTDESK_CLI_TOKEN_ENV', value: o.cliTokenEnvName },
+    // A comma list: the runner exports the workspace token under each (images/runner/shell/token-env.sh).
+    { name: 'AGENTDESK_CLI_TOKEN_ENV', value: o.cliTokenEnvNames.join(',') },
     ...o.env,
   ];
-  const platformNames = [...platformEnv.map((e) => e.name), o.cliTokenEnvName, WORKSPACE_TOKEN_KEY];
+  const platformNames = [...platformEnv.map((e) => e.name), ...o.cliTokenEnvNames, WORKSPACE_TOKEN_KEY];
   const setupOnlyNames = (o.setup?.secrets ?? []).map((s) => s.name);
   const clash = setupOnlyNames.find((n, i) => platformNames.includes(n) || setupOnlyNames.indexOf(n) !== i);
   if (clash !== undefined) throw new ProjectEnvClashError(clash);
@@ -572,7 +574,8 @@ export function buildRunJob(input: RunJobInput): V1Job {
     secretEnvKeys: input.credentialEnvKeys,
     gitUsername: input.gitUsername,
     gitHost: input.gitHost,
-    cliTokenEnvName: input.cliTokenEnvName,
+    // Tools are installed on a fresh start only, but a resumed pod still has them on its volume.
+    cliTokenEnvNames: [...new Set([input.cliTokenEnvName, ...runnerTools.map((t) => t.tokenEnv)])],
     activeDeadlineSeconds: deadline + DEADLINE_MARGIN_SECONDS,
     workspaceClaim: runVolumeName(input.runId),
     pod: input.pod,
@@ -651,7 +654,7 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     secretEnvKeys: [],
     gitUsername: input.gitUsername,
     gitHost: input.gitHost,
-    cliTokenEnvName: input.cliTokenEnvName,
+    cliTokenEnvNames: [input.cliTokenEnvName],
     activeDeadlineSeconds: input.setupTimeoutSeconds + SETUP_TEST_DEADLINE_MARGIN_SECONDS,
     pod: input.pod,
     runnerSize: setupTestReservation(input.pod, input.runnerSize),
