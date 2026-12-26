@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { type WorkflowHandle } from '@temporalio/client';
 import * as signals from '../src/workflows/signals';
 import { type RunContext } from '../src/activities/run.activities';
@@ -427,9 +426,6 @@ describe('RunWorkflow', () => {
   });
 });
 
-/** The run of the first replyRun test: its history carries the `ticket-reply` marker and the `replyRun` update. */
-let ticketReplyHandle: WorkflowHandle | undefined;
-
 describe('RunWorkflow replyRun (ticket answer)', () => {
   const reply = (over: Partial<signals.RunReplyArg> = {}): signals.RunReplyArg => ({
     text: 'Use Postgres',
@@ -471,9 +467,10 @@ describe('RunWorkflow replyRun (ticket answer)', () => {
     await waitFor(() => s.ticketReplies.length === 1, 'ticket reply event');
     expect(s.ticketReplies).toEqual([{ login: 'octo' }]);
     expect(statuses(s).at(-1)).toBe('idle');
-    ticketReplyHandle = h;
     await cancelRun(h);
     expect((await h.result()).status).toBe('cancelled');
+    // Its history carries the `ticket-reply` marker and the `replyRun` update.
+    await replayHistory('run-ticket-reply', h);
   });
 
   it('an idle run with its pod up parks now and resumes with the reply, without a paused comment', async () => {
@@ -581,18 +578,7 @@ describe('RunWorkflow replyRun (ticket answer)', () => {
   });
 
   it('replay: a history with the ticket-reply marker and the replyRun update replays without nondeterminism', async () => {
-    const h = ticketReplyHandle;
-    expect(h, 'the first replyRun test ran').toBeDefined();
-    if (!h) return;
-    await Worker.runReplayHistory({ workflowsPath }, await h.fetchHistory(), h.workflowId);
     const name = 'run-ticket-reply';
-    if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-      const json = historyToJSON(await h.fetchHistory()).replace(
-        /"identity": "[^"]*"/g,
-        '"identity": "replay-fixture"',
-      );
-      await writeFile(fixture(name), json + '\n');
-    }
     const stored: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
     await Worker.runReplayHistory({ workflowsPath }, stored, `fixture-${name}`);
   });

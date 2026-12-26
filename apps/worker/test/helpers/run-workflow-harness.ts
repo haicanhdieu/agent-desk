@@ -176,8 +176,6 @@ export const scripts = new Map<string, Script>();
 export let env: TestWorkflowEnvironment;
 let worker: Worker;
 let running: Promise<void>;
-/** Histories captured during the run, replayed (and, with UPDATE_REPLAY_FIXTURES=1, written as fixtures) at the end. */
-export const captured: Record<string, WorkflowHandle> = {};
 export const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}-history.json`, import.meta.url));
 
 /**

@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import * as signals from '../src/workflows/signals';
 import {
-  captured,
+  replayHistory,
   fixture,
   workflowsPath,
   newRun,
@@ -43,9 +42,9 @@ describe('RunWorkflow', () => {
       await waitPhase(h, 'parked');
       expect(s.parkReasons).toEqual(['idle_timeout']);
       expect((await state(h)).terminalAttached).toBe(0);
-      captured['run-attach-leases'] = h;
       await cancelRun(h);
       await h.result();
+      await replayHistory('run-attach-leases', h);
     });
 
     it('history cost: a lease signal adds one signal event and at most one workflow task, and starts no timer', async () => {
@@ -138,19 +137,9 @@ describe('RunWorkflow', () => {
     }, 90_000);
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-attach-leases']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
-    for (const name of Object.keys(captured)) {
+    for (const name of ['run-attach-leases']) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }
