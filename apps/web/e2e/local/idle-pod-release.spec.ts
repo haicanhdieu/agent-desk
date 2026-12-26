@@ -1044,16 +1044,17 @@ async function commentsSince(page: Page, ticket: number, from = 0): Promise<stri
 }
 
 /**
- * The one pause comment the ticket gets once the run is paused. Picked by its text: a waiting run's question comment can
- * arrive late, and it is not a pause comment.
+ * The one comment the ticket gets from the pause. Every comment since before it counts, except a waiting run's question
+ * comment, which can arrive late.
  */
 async function pausedComment(page: Page, run: Started): Promise<string> {
-  const pauses = async () =>
-    (await commentsSince(page, run.ticket)).filter((body) => /Agent Desk run #\d+ is paused:/.test(body));
+  const before = (await commentsSince(page, run.ticket)).length;
+  const added = async () =>
+    (await commentsSince(page, run.ticket, before)).filter((body) => !body.includes('is waiting for your answer.'));
   await waitForStatus(page, run.runId, 'paused', 120_000);
-  await expect.poll(pauses, { timeout: 30_000 }).not.toEqual([]);
+  await expect.poll(added, { timeout: 30_000 }).not.toEqual([]);
   await page.waitForTimeout(3_000);
-  const posted = await pauses();
+  const posted = await added();
   expect(posted).toHaveLength(1);
   return posted[0] ?? '';
 }
