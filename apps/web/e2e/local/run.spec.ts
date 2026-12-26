@@ -228,13 +228,13 @@ test('a --fake-fail run pauses with "agent crashed (exit code 3)" and offers Res
 
 /*
  * Pause and resume (ADR 0108). Needs a stack whose worker has a short idle time, which would break the tests above (a
- * pod would be stopped between idle and attach), so it only runs when asked:
+ * pod would be stopped while they are still using it), so it only runs when asked:
  *
  *   RUN_IDLE_END_SECONDS=5 devbox run dev-bg   # then
  *   E2E_IDLE_END_SECONDS=5 devbox run e2e-local
  *
- * The run page is not opened while waiting for the pause: attaching a terminal stops the idle timer. The stale-terminal
- * test below also wants short attach leases (a terminal that never closes cleanly is dropped after the lease time):
+ * An attached terminal does not stop the idle timer (only typing, a reply, agent work or Keep session move it). The
+ * killed-tab test below runs with short attach leases, so the server also drops the dead terminal:
  *
  *   RUN_IDLE_END_SECONDS=5 RUN_LEASE_TTL_SECONDS=4 TERMINAL_LEASE_INTERVAL_MS=1000 devbox run dev-bg
  */
@@ -270,7 +270,7 @@ test.describe('pause and resume', () => {
     const second = await commentOnNewTicket(page, handle, projectId, '/code-review', as);
     await expect.poll(() => statusOf(page, second), { timeout: 30_000 }).toBe('queued');
 
-    // The first run asks its question (needs you), nobody attaches, and the idle time stops its pod.
+    // The first run asks its question (needs you), nobody types, and the idle time stops its pod.
     await expect.poll(() => statusOf(page, first), { timeout: waitMs }).toBe('paused');
     expect(existsSync(`${FAKE_STATE_DIR}/kube/run-${first}`), 'the paused run still has a pod').toBe(false);
 
@@ -330,7 +330,7 @@ test.describe('pause and resume', () => {
     });
     await tab.close({ runBeforeUnload: false });
 
-    // The dead terminal must not hold the idle timer: the run pauses after the idle time (plus the lease time).
+    // The dead terminal does not hold the idle timer: the run pauses after the idle time.
     await expect.poll(() => statusOf(page, runId), { timeout: (IDLE_END_SECONDS + 60) * 1000 }).toBe('paused');
     expect(existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}`), 'the paused run still has a pod').toBe(false);
 
@@ -338,7 +338,7 @@ test.describe('pause and resume', () => {
     const header = runHeader(page);
     await expect(header.getByText('Paused', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Paused: waiting for your answer.')).toBeVisible();
-    await expect(page.getByText(/Paused .*, after .* with nobody attached/)).toBeVisible();
+    await expect(page.getByText(/Paused .*, after .* without activity/)).toBeVisible();
 
     // Resume, answer, and the answer starts a new turn.
     await page.getByRole('button', { name: 'Resume' }).click();

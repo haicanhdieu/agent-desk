@@ -577,7 +577,7 @@ test.describe('BR-45: limits are project-wide', () => {
     const a = await readAgent(page, projectId);
     const b = await createAgent(page.request, handle, projectId, { provider: 'claude', name: `B-${rand()}` });
     await openAgent(page, handle, projectId, 'limits');
-    const field = page.getByLabel('End idle runs after', { exact: true });
+    const field = page.getByLabel('Pause idle runs after', { exact: true });
     const before = await field.inputValue();
     const changed = before === '45' ? '50' : '45';
     await field.fill(changed);
@@ -586,7 +586,7 @@ test.describe('BR-45: limits are project-wide', () => {
 
     await page.reload();
     await openAgent(page, handle, projectId, 'limits');
-    await expect(page.getByLabel('End idle runs after', { exact: true })).toHaveValue(changed);
+    await expect(page.getByLabel('Pause idle runs after', { exact: true })).toHaveValue(changed);
     for (const agent of [a, b]) {
       await openAgentPane(page, handle, projectId, agent.id);
       const pane = agentPane(page);
@@ -594,7 +594,7 @@ test.describe('BR-45: limits are project-wide', () => {
         'Run time limit',
         'Keep a paused run for',
         "Keep a finished run's session for",
-        'End idle runs after',
+        'Pause idle runs after',
         'Concurrent runs',
         'Runs per ticket',
         'Automatic resumes after a crash',
@@ -617,9 +617,9 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
     const r1 = await ruleFor(page, handle, projectId, a.id);
     const r2 = await ruleFor(page, handle, projectId, b.id);
 
-    // Step 1: the Limits tab, the shortest value the field allows (5 minutes), Save limits.
+    // Step 1: the Limits tab, the shortest value the field allows (30 seconds), Save limits.
     await openAgent(page, handle, projectId, 'limits');
-    await page.getByLabel('End idle runs after', { exact: true }).fill('5');
+    await page.getByLabel('Pause idle runs after', { exact: true }).fill('30');
     await page.getByRole('button', { name: 'Save limits' }).click();
     await expect(page.getByText('Limits saved')).toBeVisible();
 
