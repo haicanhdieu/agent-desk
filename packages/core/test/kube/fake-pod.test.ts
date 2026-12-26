@@ -729,6 +729,18 @@ describe('fake-pod.mjs', () => {
         expect(read('log').slice(before.length)).toContain('agentdesk: state needs_input declared');
       });
 
+      it("a resume with RUN_CONTINUE=1 writes the runner's continue prompt from commands.sh to the pane", async () => {
+        const saved = await saveSession();
+        const runner = join(dir, 'runner');
+        mkdirSync(runner);
+        writeFileSync(
+          join(runner, 'commands.sh'),
+          `AGENT_RESUME_CMD='exec agent --continue \${RUN_CONTINUE:+"Agent Desk: carry on. /tmp is gone."}'\n`,
+        );
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1', FAKE_AGENT_RUNNER_DIR: runner });
+        expect(read('pane')).toBe(`${saved}Agent Desk: carry on. /tmp is gone.\r\n`);
+      });
+
       it('a ticket-reply resume of a --fake-long-turn run keeps its turn open, with no prompt', async () => {
         await saveSession('--fake-long-turn');
         const answer = 'Agent Desk: octo answered on the ticket:\nUse Postgres';

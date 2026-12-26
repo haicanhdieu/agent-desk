@@ -36,7 +36,8 @@
 //     `agentdesk: resume failed (no saved session)` and exits 79, otherwise logs `agentdesk: session resumed`, replays
 //     the saved pane, then writes RESUME_NOTE (when set) plus `\r\n` to the pane as the continued session's first message
 //     (never executed), and waits for input (no checkout, plugins, setup or first turn), like the real runner; with RUN_CONTINUE=1 (an
-//     auto requeue) it starts a turn at once, without input; a RESUME_NOTE that is a ticket answer starts a turn too, and
+//     auto requeue) it writes the continue prompt of $FAKE_AGENT_RUNNER_DIR/commands.sh plus `\r\n` to the pane and starts a
+//     turn at once, without input; a RESUME_NOTE that is a ticket answer starts a turn too, and
 //     in a run started with `--fake-long-turn` (kept as $FAKE_VOLUME_DIR/long-turn) that pod's turns stay open again;
 //   - on `stop` (the worker's `agentdesk-end`): log the scrollback, then the runner's end line
 //     `agentdesk: session ended reason=stop_request code=0`, write `exit` 0 and exit;
@@ -444,6 +445,13 @@ const pane = (text) => {
   if (volumeDir !== '' && !setupTest) appendFileSync(volumeFile('pane'), text);
 };
 
+// The prompt a requeued run gets, read from the agent's commands.sh (`${RUN_CONTINUE:+"..."}`), never copied here.
+const continuePrompt = () => {
+  const commands = runnerDir === '' ? '' : join(runnerDir, 'commands.sh');
+  if (commands === '' || !existsSync(commands)) return '';
+  return /\$\{RUN_CONTINUE:\+"([^"]*)"\}/.exec(readFileSync(commands, 'utf8'))?.[1] ?? '';
+};
+
 // Claude-shaped session log on the fake volume (nothing when the transcript is off, like an old image).
 const workspaceDir = () => volumeFile('workspace');
 let sessionPath = '';
@@ -573,6 +581,11 @@ if (prompt.includes('--fake-pending')) {
     // RESUME_NOTE is the continued session's first message (the runner passes it to `claude --continue`): pane text only.
     const resumeNote = process.env.RESUME_NOTE ?? '';
     if (resumeNote !== '') appendFileSync(file('pane'), `${resumeNote}\r\n`);
+    // RUN_CONTINUE: the runner's fixed prompt is the continued session's first message: pane text only, like the note.
+    if (process.env.RUN_CONTINUE === '1') {
+      const text = continuePrompt();
+      if (text !== '') appendFileSync(file('pane'), `${text}\r\n`);
+    }
     echoEnv()();
   } else {
     logIdentity();
