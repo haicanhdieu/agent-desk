@@ -1,7 +1,7 @@
 import { freshSignIn, refreshAgentSignInFile, signInPlan } from './agent-signin-refresh.activity';
 import { log } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   DEFAULT_TICKET_PROMPT_TEMPLATE,
@@ -26,6 +26,7 @@ import {
   grantSecretName,
   hashProxyKey,
   isPlaceholder,
+  newCollectKey,
   newPlaceholder,
   newProxyKey,
   PodAccessInvalidError,
@@ -43,12 +44,10 @@ import {
   TMUX_KILL,
   buildPrompt,
   classifyKubeError,
+  collects,
   promptSourceOf,
   buildRunJob,
   credentialMatchesAddress,
-  resolvePendingTrigger,
-  startRunWorkflow,
-  type PendingTriggerDeps,
   type WorkflowStarter,
   credentialSecretName,
   parseCredentialSecret,
@@ -90,11 +89,9 @@ import {
   connections,
   notifyRunStatus,
   organization,
-  pendingTriggers,
   platformOrgAllocations,
   projects,
   resourceAllocations,
-  runCommentClaims,
   runEvents,
   runs,
   setupScriptVersions,
@@ -103,6 +100,7 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import { alias } from 'drizzle-orm/pg-core';
+import { createAuthorizedByWriter, type AuthorizedByWriter } from './authorized-by';
 import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey, type LoadedGatewaySecret } from './project-env';
 import { ERROR_MESSAGE_MAX, guarded, oneLine, safeError, secretValues, sleep } from './activity-utils';
 import {
@@ -121,6 +119,8 @@ import {
   type RunStartPlan,
   type TokenRefreshPlan,
 } from '../workflows/token-refresh';
+import { storeCommentClaims, type CommentClaimDeps } from './comment-claims';
+import type { CommentCollector } from './comment-collector';
 import { appendRunEvent, currentSeq } from './run-events';
 import { setRunStatusTx } from './run-status.activity';
 import { createSessionActivities } from './session.activity';
@@ -176,6 +176,7 @@ export type RunActivityConfig = Pick<
   | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
   | 'RUN_CREDENTIAL_BROKER'
   | 'BROKER_PROXY_URL'
+  | 'BROKER_COLLECT_URL'
   | 'RUN_EGRESS_ALLOW_CIDRS'
   | 'RUN_VOLUME_STORAGE_CLASS'
   | 'RUN_IDLE_END_SECONDS'
@@ -194,6 +195,8 @@ export interface RunActivityTiming {
   heartbeatMs?: number;
   /** How long a buffered transcript entry waits for the next log line before it is stored (250 ms). */
   transcriptFlushMs?: number;
+  /** Pause between two reads of the broker's comment ids (5 s). */
+  collectMs?: number;
   /** How long the cluster may stay unreachable before the follower gives up (default: `RUN_RECONNECT_WINDOW_SECONDS`). */
   reconnectWindowMs?: number;
 }
@@ -227,6 +230,8 @@ export interface RunActivityDeps {
   grants?: GrantWriter;
   /** Reads grants back, for redaction and the token refresh. */
   grantReader?: GrantReader;
+  /** Reads the comment ids the broker saw (ADR 0107). Unset: nothing is collected and no claim waits for it. */
+  commentCollector?: CommentCollector;
   /** Where a structured warning goes (default: the activity's logger, a no-op outside an activity). */
   log?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
@@ -241,12 +246,19 @@ const PENDING_LIMIT_MS = 2 * 60 * 1000;
 const ACCOUNT_NAME_MAX = 100;
 const POLL_MS = 1000;
 const HEARTBEAT_MS = 10_000;
+const COLLECT_MS = 5000;
 /** How long to wait for the container's exit code after its log stream ended. */
 const EXIT_WAIT_MS = 60_000;
 const EXEC_CLOSE_WAIT_MS = 30_000;
 const SCROLLBACK_MAX_CHARS = 1_000_000;
 const SCROLLBACK_TAIL_CHARS = 4000;
 const TEXT_TAIL_LINES = 50;
+/** How many pushed branches one follow of a pod asks the code host about. */
+const MAX_BRANCH_LOOKUPS = 60;
+/** Of those, kept for the last lookup when the log ends. */
+const FINAL_BRANCH_LOOKUPS = 20;
+/** How often a branch with no change request is asked about while the log streams, until a change request is reported. */
+const MAX_BRANCH_MISSES = 3;
 /** The runner entrypoint's exit code for a failed (or timed out) setup in a real run. */
 const SETUP_FAILED_EXIT_CODE = 78;
 /** The runner entrypoint's exit code for a resume with no saved session on the volume. */
@@ -276,8 +288,6 @@ function limitText(seconds: number): string {
   if (minutes % 60 > 0) parts.push(`${minutes % 60} min`);
   return parts.join(' ');
 }
-/** Most comment claims one run can store. */
-export const MAX_COMMENT_CLAIMS_PER_RUN = 100;
 
 /** Why a run on a change request from a fork does not start (ADR 0107); posted to the ticket as the failure reason. */
 export const FORK_REFUSED_MESSAGE =
@@ -531,6 +541,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   const pendingLimitMs = deps.timing?.pendingLimitMs ?? PENDING_LIMIT_MS;
   const pollMs = deps.timing?.pollMs ?? POLL_MS;
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
+  const collectMs = deps.timing?.collectMs ?? COLLECT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
   const now = (): string => clock.now().toISOString();
   const warn =
@@ -542,6 +553,30 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         // Not inside an activity (a direct call): there is no logger to write to.
       }
     });
+  const claimDeps: CommentClaimDeps = {
+    db,
+    host: deps.host,
+    clock,
+    config: deps.config,
+    starter: deps.starter,
+    // The activity's own logger. A direct call has none: the claim must still be stored and resolved.
+    log: {
+      info: (message, meta) => {
+        try {
+          log.info(message, meta);
+        } catch {
+          // Not inside an activity.
+        }
+      },
+      warn: (message, meta) => {
+        try {
+          log.warn(message, meta);
+        } catch {
+          // Not inside an activity.
+        }
+      },
+    },
+  };
   const agentRegistry =
     deps.agents ??
     createAgentRegistry({
@@ -835,6 +870,77 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   }
 
   /**
+   * The key that opens the run's comment ids in the broker: null when nothing collects them (no collector, or a grant
+   * without a key), undefined when the grant is missing or cannot be read.
+   */
+  async function readCollectKey(ctx: RunContext): Promise<string | null | undefined> {
+    if (!deps.commentCollector || !deps.grantReader) return null;
+    try {
+      const grant = await deps.grantReader.readFresh(runGrantName(ctx));
+      return grant === null ? undefined : (grant.collectKey ?? null);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** One read of every broker replica; stores the ids not in `stored` yet as broker claims. Never throws. */
+  async function collectClaims(ctx: RunContext, collectKey: string, stored: Set<string>): Promise<void> {
+    if (!deps.commentCollector) return;
+    try {
+      const run = { orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId };
+      const ids = (await deps.commentCollector.collect(run, collectKey)).filter((id) => !stored.has(id));
+      if (ids.length === 0) return;
+      await storeCommentClaims(claimDeps, ctx, ids, { source: 'broker' });
+      for (const id of ids) stored.add(id);
+    } catch {
+      claimDeps.log.warn('comment claim collect failed', { runId: ctx.runId });
+    }
+  }
+
+  /**
+   * Collects the run's comment ids while its pod is followed, one pass at a time. `stop` waits for the pass under way
+   * and makes a last one, so a comment posted just before the end is claimed.
+   */
+  function startCommentCollection(ctx: RunContext): {
+    awaitsBroker(): Promise<boolean>;
+    stop(): Promise<void>;
+  } {
+    let key: string | null | undefined;
+    const stored = new Set<string>();
+    // Read once; a missing or unreadable grant is read again on the next call.
+    const collectKey = async (): Promise<string | null | undefined> => {
+      if (key === undefined) {
+        const read = await readCollectKey(ctx);
+        if (key === undefined) key = read;
+      }
+      return key;
+    };
+    const pass = async (): Promise<void> => {
+      const found = await collectKey();
+      if (found) await collectClaims(ctx, found, stored);
+    };
+    let stopped = false;
+    let timer: NodeJS.Timeout | undefined;
+    let running: Promise<void>;
+    const tick = (): void => {
+      running = pass().then(() => {
+        if (!stopped && key !== null) timer = setTimeout(tick, collectMs);
+      });
+    };
+    tick();
+    return {
+      // An unknown key counts as collected: a hook claim used too early could start the command as the wrong person.
+      awaitsBroker: async () => (await collectKey()) !== null,
+      stop: async () => {
+        stopped = true;
+        clearTimeout(timer);
+        await running;
+        await pass();
+      },
+    };
+  }
+
+  /**
    * Values to redact from run output. Fails closed: a missing Secret or credential means "no values", but any read
    * error propagates (retryable), so nothing is ever persisted redacted only by the generic patterns.
    */
@@ -847,7 +953,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     );
     // The real values of a broker run live in its grant, not in the run Secret (which holds placeholders).
     const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
-    return [...new Set([...secretValues(masked), ...secretValues(grant?.values), ...(await credentialValues(ctx))])];
+    return [
+      ...new Set([
+        ...secretValues(masked),
+        ...secretValues(grant?.values),
+        ...(grant?.collectKey === undefined ? [] : [grant.collectKey]),
+        ...(await credentialValues(ctx)),
+      ]),
+    ];
   }
 
   // ---- loadRun
@@ -1359,6 +1472,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       if (brokerOn && parts.length > 0) {
         const compiled = compileGrant({ parts, run });
         known = [...known, ...secretValues(compiled.values)];
+        // Only when the worker can collect and the code host's plugin says how to read an id: without both, nothing
+        // is collected and the grant has neither field (an older broker refuses them).
+        const collect =
+          deps.config.BROKER_COLLECT_URL !== undefined && compiled.commentReplies.length > 0
+            ? { collectKey: newCollectKey(), commentReplies: compiled.commentReplies }
+            : undefined;
+        if (collect) known = [...known, collect.collectKey];
         const proxyBase = deps.config.BROKER_PROXY_URL;
         if (proxyBase === undefined) {
           throw ApplicationFailure.nonRetryable('the credential broker is on, but BROKER_PROXY_URL is not set');
@@ -1381,6 +1501,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           proxyKeySha256: hashProxyKey(proxyKey),
           ca,
           createdAt: now(),
+          ...collect,
         };
         // The token file holds the code credential's placeholder, which git sends and the broker swaps. A code part
         // with no route for this run keeps a placeholder that matches nothing.
@@ -1511,6 +1632,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         setupScript,
         runnerTools: codeHost.runnerTools,
         ...(codeHost.commentIdShapes ? { commentIdShapes: codeHost.commentIdShapes } : {}),
+        ...(codeHost.changeRequestCommands ? { changeRequestCommands: codeHost.changeRequestCommands } : {}),
+        // Refused in the pod only when nothing collects the run's ids: broker off, or a grant with no collect key.
+        ...(codeHost.commentCommands && !(grant && collects(grant))
+          ? { commentCommands: codeHost.commentCommands }
+          : {}),
         pod: runPodConfigFrom(deps.config),
         // The size the run reserved at the gate (read when it loaded), so the pod never outgrows its reservation. A
         // context recorded before the resource gate has none: it uses the project's current size.
@@ -1864,123 +1990,98 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return outputBudget(rows.map((r) => r.payload));
   }
 
-  /**
-   * The agent reported pushed branches (ADR 0108): the first one the code plugin knows a change request for fills
-   * `change_request_url` and `change_request_ref` (the provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work), and
-   * so is everything once a URL is stored. A plugin answer that is not an https URL is ignored, and a failed lookup
-   * only loses the link (the run goes on), so nothing about it reaches the log but a fixed line.
-   */
-  async function recordChangeRequest(ctx: RunContext, branches: string[]): Promise<void> {
-    const d = await mustDetails(ctx.orgId, ctx.runId);
-    if (d.changeRequestUrl !== null) return;
-    const wanted = branches.filter((b) => b !== d.checkoutRef);
-    if (wanted.length === 0) return;
-    let url: string | null = null;
-    let ref: string | null = null;
-    try {
-      const code = await codeOf(ctx.orgId, d);
-      for (const branch of wanted) {
-        const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
-        if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
-          url = found.url;
-          ref = found.ref;
-          break;
-        }
-      }
-    } catch {
-      log.warn('find change request failed', { runId: ctx.runId });
-      return;
-    }
-    if (url === null || ref === null) return;
-    const stored = { changeRequestUrl: url, changeRequestRef: ref };
-    await withOrg(db, ctx.orgId, (tx) =>
-      tx
-        .update(runs)
-        .set(stored)
-        .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
-    );
+  /** The branch lookups of one follow: a branch found once is not asked again, and a pod cannot drive more calls. */
+  interface BranchLookups {
+    left: number;
+    found: Map<string, { url: string; ref: string }>;
+    /** Lookups so far of a branch with no change request: at most MAX_BRANCH_MISSES each, so other branches still get a turn. */
+    missed: Map<string, number>;
+    /** The branches of the newest report, asked once more when the log ends. */
+    newest: string[];
   }
 
   /**
-   * The run's pod printed the ids of comments it posted: each is stored as a claim of this run (org, project and run come
-   * from the followed run, never from the line), then the held bot commands those comments name are settled. A resolve
-   * failure is logged and never fails the follow: the sweep settles it later.
+   * The agent reported pushed branches (ADR 0108): every one the code plugin knows a change request for gets the
+   * "Authorized by" line, and the first one of the run fills `change_request_url` and `change_request_ref` (the
+   * provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work).
+   * A plugin answer that is not an https URL is ignored, and a failed lookup only loses what was not yet found (the run
+   * goes on), so nothing about it reaches the log but a fixed line.
+   *
+   * With `atLogEnd`, `branches` are asked whatever they missed before, only those with no change request yet, and one found
+   * now gets the line only if it has none (the writer's `end`): an older run ending late keeps a newer run's name.
    */
-  async function storeCommentClaims(
+  async function recordChangeRequest(
     ctx: RunContext,
-    allIds: string[],
-    commandDigests: string[] | undefined,
+    branches: string[],
+    authorizedBy: AuthorizedByWriter,
+    lookups: BranchLookups,
+    atLogEnd = false,
   ): Promise<void> {
-    // A run prints a bounded number of claims: the rest of a hostile run's lines are dropped.
-    const commentIds = await withOrg(db, ctx.orgId, async (tx) => {
-      const [stored] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(runCommentClaims)
-        .where(eq(runCommentClaims.runId, ctx.runId));
-      const room = Math.max(0, MAX_COMMENT_CLAIMS_PER_RUN - (stored?.n ?? 0));
-      const ids = allIds.slice(0, room);
-      if (ids.length < allIds.length) {
-        log.warn('comment claims over the per-run cap dropped', {
-          runId: ctx.runId,
-          dropped: allIds.length - ids.length,
-        });
+    const d = await mustDetails(ctx.orgId, ctx.runId);
+    let wanted = branches.filter((b) => b !== d.checkoutRef);
+    if (atLogEnd) wanted = wanted.filter((b) => !lookups.found.has(b));
+    else lookups.newest = wanted;
+    if (wanted.length === 0) return;
+    const changeRequests: { url: string; ref: string }[] = [];
+    try {
+      const code = await codeOf(ctx.orgId, d);
+      for (const branch of wanted) {
+        let known = lookups.found.get(branch);
+        if (!known) {
+          const missed = lookups.missed.get(branch) ?? 0;
+          const spent = atLogEnd
+            ? lookups.left === 0
+            : lookups.left <= FINAL_BRANCH_LOOKUPS || missed >= MAX_BRANCH_MISSES;
+          if (spent) continue;
+          lookups.left -= 1;
+          lookups.missed.set(branch, missed + 1);
+          const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
+          if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
+            known = { url: found.url, ref: found.ref };
+            lookups.found.set(branch, known);
+          }
+        }
+        if (known) changeRequests.push(known);
       }
-      if (ids.length > 0) {
-        await tx
-          .insert(runCommentClaims)
-          .values(
-            ids.map((commentId) => ({
-              orgId: ctx.orgId,
-              projectId: ctx.projectId,
-              runId: ctx.runId,
-              commentId,
-              ...(commandDigests ? { commandDigests } : {}),
-            })),
-          )
-          .onConflictDoNothing();
-      }
-      return ids;
-    });
-    if (commentIds.length === 0) return;
-    log.info('comment claims stored', { runId: ctx.runId, count: commentIds.length });
-    const starter = deps.starter;
-    if (!starter) return;
-    const intakeLog = { warn: (obj: object, msg: string) => log.warn(msg, Object.fromEntries(Object.entries(obj))) };
-    const pending: PendingTriggerDeps = {
-      db,
-      host: deps.host,
-      clock,
-      botLogin: deps.config.BOT_NAME,
-      pod: runPodConfigFrom(deps.config),
-      log: intakeLog,
-      startRun: async (orgId, runId) => void (await startRunWorkflow(starter, db, orgId, runId, intakeLog)),
-    };
-    const waiting = await withOrg(db, ctx.orgId, (tx) =>
-      tx
-        .select({ id: pendingTriggers.id })
-        .from(pendingTriggers)
-        .where(
-          and(
-            eq(pendingTriggers.projectId, ctx.projectId),
-            inArray(pendingTriggers.commentId, commentIds),
-            or(
-              eq(pendingTriggers.status, 'waiting'),
-              and(eq(pendingTriggers.status, 'refused'), eq(pendingTriggers.reason, 'ignored_owner_unlinked')),
-            ),
-          ),
-        ),
-    );
-    for (const { id } of waiting) {
-      try {
-        await resolvePendingTrigger(pending, { orgId: ctx.orgId, projectId: ctx.projectId, pendingTriggerId: id });
-      } catch (err) {
-        log.warn('pending trigger resolve failed', {
-          pendingTriggerId: id,
-          err: err instanceof Error ? err.name : 'unknown',
-        });
-      }
+    } catch {
+      log.warn('find change request failed', { runId: ctx.runId });
+    }
+    const [first] = changeRequests;
+    if (!first) return;
+    if (d.changeRequestUrl === null) {
+      await withOrg(db, ctx.orgId, (tx) =>
+        tx
+          .update(runs)
+          .set({ changeRequestUrl: first.url, changeRequestRef: first.ref })
+          .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
+      );
+    }
+    for (const ref of new Set(changeRequests.map((c) => c.ref))) {
+      if (atLogEnd) authorizedBy.foundAtEnd(ref);
+      else await authorizedBy.pushed(ref);
     }
   }
+
+  /** The "Authorized by" line of one follow: the run's owner, repository and code connection, read at each write. */
+  const authorizedByWriterOf = (ctx: RunContext): AuthorizedByWriter =>
+    createAuthorizedByWriter({
+      load: async () => {
+        const d = await mustDetails(ctx.orgId, ctx.runId);
+        // A project moved to another repository since the run started: the run's change requests are not there.
+        const moved =
+          d.startedIn !== null &&
+          (d.codeConnectionId !== d.startedIn.codeConnectionId || d.repoPath !== d.startedIn.repoPath);
+        if (d.orgStatus === 'suspended' || moved) return null;
+        const code = await codeOf(ctx.orgId, d);
+        const author = resolveRunAuthor(
+          await ownerAuthor(ctx.orgId, d),
+          { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL },
+          code,
+        );
+        return { repoPath: d.repoPath, login: author.authorizedBy, code };
+      },
+      warn: () => warn('authorized by line not written', { runId: ctx.runId }),
+    });
 
   async function followPodLogs(ctx: RunContext, opts: { resume?: boolean } = {}): Promise<FollowPodLogsResult> {
     const resume = opts.resume === true;
@@ -2038,6 +2139,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const tailText = (): string | undefined =>
       scrollbackTail ?? (textTail.length > 0 ? textTail.join('\n').slice(-SCROLLBACK_TAIL_CHARS) : undefined);
 
+    const collection = startCommentCollection(ctx);
+    const authorizedBy = authorizedByWriterOf(ctx);
+    const branchLookups: BranchLookups = {
+      left: MAX_BRANCH_LOOKUPS,
+      found: new Map(),
+      missed: new Map(),
+      newest: [],
+    };
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
@@ -2179,9 +2288,17 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             if (inserted || status === mapped.status)
               await deps.signaller.signalRun(ctx.runId, SIGNAL.agentState, agent.state);
           } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
-            await recordChangeRequest(ctx, parsed.pushedBranches);
+            await recordChangeRequest(ctx, parsed.pushedBranches, authorizedBy, branchLookups);
+          } else if (parsed.kind === 'change_requests' && parsed.changeRequestRefs?.length) {
+            // A change request was just created or edited: a pushed branch may have one now.
+            branchLookups.missed.clear();
+            await authorizedBy.reported(parsed.changeRequestRefs);
           } else if (parsed.kind === 'posted_comments' && parsed.postedCommentIds?.length) {
-            await storeCommentClaims(ctx, parsed.postedCommentIds, parsed.postedCommandDigests);
+            await storeCommentClaims(claimDeps, ctx, parsed.postedCommentIds, {
+              source: 'hook',
+              commandDigests: parsed.postedCommandDigests,
+              awaitsBroker: await collection.awaitsBroker(),
+            });
           } else if (parsed.kind === 'scrollback_begin') {
             block = new ScrollbackBlock(index, SCROLLBACK_MAX_CHARS);
             return 'skipDurable';
@@ -2218,6 +2335,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           await pass.flushPending();
           pass.markDurable(pass.index);
           pass.beat();
+          // A change request may have been opened after the last report of its branch.
+          // A failure here must not cost the last line check: a retry does not read these lines again.
+          try {
+            await recordChangeRequest(ctx, branchLookups.newest, authorizedBy, branchLookups, true);
+          } catch {
+            log.warn('find change request failed', { runId: ctx.runId });
+          }
+          await authorizedBy.end();
           const pre = await findSetupState(
             ctx,
             typeof exitCode === 'object' ? -1 : exitCode,
@@ -2265,7 +2390,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     } finally {
       // A cancel, contact loss or error ends the pass without `afterStream`: store what is buffered before the activity
       // ends, instead of leaving it to the timer.
-      await transcriptSink.flush();
+      try {
+        await transcriptSink.flush();
+      } finally {
+        await collection.stop();
+      }
     }
   }
 
@@ -2354,6 +2483,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   async function deleteJob(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
+    // Read while the grant still exists: the last read of the broker's ids comes after the pod is gone.
+    const collectKey = await readCollectKey(ctx);
     try {
       // The grant goes first: the broker stops serving the run's credentials before its pod is gone. A refused grant
       // removal still deletes the Job (the pod must not run to its deadline), then the error is thrown.
@@ -2365,6 +2496,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
     } catch (err) {
       throw clusterError(err, 'delete run Job');
+    } finally {
+      if (collectKey) await collectClaims(ctx, collectKey, new Set());
     }
   }
 
@@ -2408,6 +2541,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   async function ensureJobGone(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
+    const collectKey = await readCollectKey(ctx);
     try {
       try {
         await removeGrant(ctx);
@@ -2420,6 +2554,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
     } catch (err) {
       throw clusterError(err, 'clean up run Job');
+    } finally {
+      if (collectKey) await collectClaims(ctx, collectKey, new Set());
     }
   }
 

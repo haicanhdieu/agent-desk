@@ -1,4 +1,5 @@
 export * from './version';
+export * from './closing-line';
 export * from './ids';
 export * from './values';
 export * from './manifest';

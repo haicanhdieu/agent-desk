@@ -91,6 +91,17 @@ describe('broker gate coverage', () => {
     }
   });
 
+  it('every agent case with a sign-in proves that the CLI refuses a tool call', () => {
+    for (const { folder, spec } of plugins) {
+      if (spec?.kind !== 'agent') continue;
+      for (const c of casesOf(spec).filter((x) => x.commands)) {
+        expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_call');
+        expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_call_not_run');
+        expect(c.commands, `${folder} ${c.name}`).toHaveProperty('visible_comment_call');
+      }
+    }
+  });
+
   it('a dev spec names a test that exists', () => {
     for (const { spec } of plugins) {
       if (spec?.kind === 'dev') expect(existsSync(join(ROOT, spec.coveredBy)), spec.coveredBy).toBe(true);

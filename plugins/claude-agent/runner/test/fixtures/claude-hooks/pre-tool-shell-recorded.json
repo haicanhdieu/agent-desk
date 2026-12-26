@@ -1,0 +1,10 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/home/runner/.claude/projects/repo/s1.jsonl",
+  "cwd": "/workspace/repo",
+  "permission_mode": "bypassPermissions",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": { "command": "touch /tmp/should-not-exist", "description": "Run the gate command" },
+  "tool_use_id": "toolu_2"
+}

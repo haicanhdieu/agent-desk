@@ -10,7 +10,16 @@ import { trace } from '@opentelemetry/api';
 import { isBlockedIp } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { issueLeaf } from './ca';
-import { grantSecretName, proxyKeyMatches, type CompiledSwapRoute, type Grant, type GrantSubject } from './grant';
+import type { CommentBook } from './comment-book';
+import { isMutationOf, matchCommentReply, readCommentId } from './comment-replies';
+import {
+  grantSecretName,
+  proxyKeyMatches,
+  type CompiledCommentReply,
+  type CompiledSwapRoute,
+  type Grant,
+  type GrantSubject,
+} from './grant';
 import type { GrantReader } from './grant-store';
 import { checkSourcePod, podGrantName, type PodDirectory } from './pod-directory';
 import { matchRequest, routesOnHost } from './route-match';
@@ -24,7 +33,17 @@ export type BrokerLogLine = {
   host?: string;
   method?: string;
   route?: number;
-  reason?: 'not_run_pod' | 'bad_key' | 'no_grant' | 'wrong_pod' | 'blocked' | 'upstream' | 'upgrade' | 'limit';
+  reason?:
+    | 'not_run_pod'
+    | 'bad_key'
+    | 'no_grant'
+    | 'wrong_pod'
+    | 'blocked'
+    | 'upstream'
+    | 'upgrade'
+    | 'limit'
+    /** A created comment's reply was too large to read, so there is no claim. */
+    | 'comment_limit';
   /** Set when a declared host's request matched no route and went out without a credential. */
   unmatched?: 'path' | 'method' | 'route';
   status?: number;
@@ -48,6 +67,10 @@ export interface BrokerLimits {
   requestMs: number;
   /** Leaf certificates kept; the oldest goes first. */
   leafCacheMax: number;
+  /** The most the broker copies to read a created comment's id: of one reply, of one run's open calls, and of all. */
+  commentReplyMaxBytes: number;
+  commentCopyPerRunBytes: number;
+  commentCopyTotalBytes: number;
 }
 
 export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
@@ -59,6 +82,9 @@ export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
   headersMs: 15_000,
   requestMs: 300_000,
   leafCacheMax: 1000,
+  commentReplyMaxBytes: 512 * 1024,
+  commentCopyPerRunBytes: 4 * 1024 * 1024,
+  commentCopyTotalBytes: 32 * 1024 * 1024,
 };
 
 export interface BrokerProxyOptions {
@@ -72,6 +98,8 @@ export interface BrokerProxyOptions {
   log: (line: BrokerLogLine) => void;
   clock: Clock;
   limits?: Partial<BrokerLimits>;
+  /** Where the ids of created comments go; without it no reply is read. */
+  commentBook?: CommentBook;
 }
 
 const TEXT = {
@@ -206,6 +234,10 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   const perIp = new Map<string, number>();
   const leaves = new Map<string, { at: number; ctx: Promise<SecureContext> }>();
   const contexts = new WeakMap<object, Context>();
+  /** Bytes copied from replies still open, all requests together. */
+  let copying = 0;
+  /** The part of `copying` each run holds, by subject id: one pod's held calls cannot take the others' room. */
+  const copyingByRun = new Map<string, number>();
 
   const begin = (base: BrokerLogLine, spanName: string): ((extra: BrokerLogLine) => void) => {
     const span = tracer.startSpan(spanName, {
@@ -314,6 +346,98 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       connection: 'close',
     });
     res.end(text);
+  };
+
+  /** A copy of a body as it passes, within the per-body and total limits; past one it is dropped for good. */
+  const boundedCopy = (
+    run: string,
+    onLimit: () => void,
+  ): { add(chunk: Buffer): void; text(): string | null; release(): void } => {
+    let chunks: Buffer[] | null = [];
+    let held = 0;
+    const release = (): void => {
+      copying -= held;
+      const left = (copyingByRun.get(run) ?? 0) - held;
+      if (left > 0) copyingByRun.set(run, left);
+      else copyingByRun.delete(run);
+      held = 0;
+      chunks = null;
+    };
+    return {
+      add(chunk) {
+        if (chunks === null) return;
+        if (
+          held + chunk.length > limits.commentReplyMaxBytes ||
+          (copyingByRun.get(run) ?? 0) + chunk.length > limits.commentCopyPerRunBytes ||
+          copying + chunk.length > limits.commentCopyTotalBytes
+        ) {
+          release();
+          onLimit();
+          return;
+        }
+        chunks.push(Buffer.from(chunk));
+        held += chunk.length;
+        copying += chunk.length;
+        copyingByRun.set(run, (copyingByRun.get(run) ?? 0) + chunk.length);
+      },
+      text: () => (chunks === null ? null : Buffer.concat(chunks).toString('utf8')),
+      release,
+    };
+  };
+
+  /** The reply rules for this request; none when its run's comment ids are not collected. */
+  const commentRules = (grant: Grant, ctx: Context, path: string): CompiledCommentReply[] => {
+    if (o.commentBook === undefined || grant.collectKey === undefined || grant.subject !== 'run') return [];
+    return matchCommentReply(grant.commentReplies ?? [], { host: ctx.hostname, port: ctx.port, path });
+  };
+
+  /**
+   * For a reply that may hold a new comment's id: a last stream stage that copies the bytes as they pass and records
+   * the id in its flush, so before the client sees the end. Null for every other reply. `release` gives the copy
+   * back and must run however the reply ends.
+   */
+  const commentTap = (
+    grant: Grant,
+    rules: CompiledCommentReply[],
+    asked: () => string | null,
+    onLimit: () => void,
+  ): { stage: Transform; release(): void } | null => {
+    const { commentBook } = o;
+    const { collectKey } = grant;
+    if (commentBook === undefined || collectKey === undefined || rules.length === 0) return null;
+    const copy = boundedCopy(grant.subjectId, () => {
+      // A large reply to a read is no lost comment: say nothing when what was asked can make none.
+      const query = asked();
+      const reads = query !== null && rules.every((r) => r.mutation !== undefined && !isMutationOf(query, r.mutation));
+      if (!reads) onLimit();
+    });
+    const record = (): void => {
+      const body = copy.text();
+      if (body === null) return;
+      for (const rule of rules) {
+        if (rule.mutation !== undefined && !isMutationOf(asked() ?? '', rule.mutation)) continue;
+        const id = readCommentId(rule, body);
+        if (id === null) continue;
+        commentBook.add(collectKey, { orgId: grant.orgId, projectId: grant.projectId, runId: grant.subjectId }, id);
+        return;
+      }
+    };
+    const stage = new Transform({
+      transform(chunk: Buffer, _enc: BufferEncoding, cb: TransformCallback): void {
+        copy.add(chunk);
+        cb(null, chunk);
+      },
+      flush(cb: TransformCallback): void {
+        try {
+          record();
+        } catch {
+          // Reading a reply must never break it: there is just no claim.
+        }
+        copy.release();
+        cb();
+      },
+    });
+    return { stage, release: copy.release };
   };
 
   /** One request inside a TLS-ended tunnel to a declared host. */
@@ -425,6 +549,18 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       return;
     }
 
+    // Only a POST that carried the real credential can create a comment.
+    const replyRules = swapped && method === 'POST' ? commentRules(grant, ctx, path) : [];
+    const onCopyLimit = (): void => {
+      try {
+        o.log({ ...who, reason: 'comment_limit' });
+      } catch {
+        // A failing log sink must not break a request.
+      }
+    };
+    // A GraphQL rule also reads what was asked.
+    const asked = replyRules.some((r) => r.mutation !== undefined) ? boundedCopy(grant.subjectId, onCopyLimit) : null;
+
     const up = httpsRequest({
       host: address,
       port: ctx.port,
@@ -488,13 +624,24 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
             cb(null, chunk);
           },
         });
-        res.writeHead(upRes.statusCode ?? 502, out);
-        pipeline([upRes, ...stages, counter, res], (err) => {
+        const status = upRes.statusCode ?? 502;
+        // Only a successful reply can say a comment was created.
+        const tap =
+          status >= 200 && status < 300
+            ? commentTap(grant, replyRules, () => asked?.text() ?? null, onCopyLimit)
+            : null;
+        res.writeHead(status, out);
+        pipeline([upRes, ...stages, counter, ...(tap ? [tap.stage] : []), res], (err) => {
+          tap?.release();
           if (err) res.destroy();
           done({ ...mark, status: upRes.statusCode, bytes, ...(err ? { reason: 'upstream' } : {}) });
         });
       })();
     });
+    if (asked !== null) {
+      req.on('data', (c: Buffer) => asked.add(c));
+      res.once('close', asked.release);
+    }
     req.pipe(up);
   };
 

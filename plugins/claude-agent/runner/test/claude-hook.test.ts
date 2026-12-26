@@ -11,6 +11,8 @@ const fixtureDir = join(import.meta.dirname, 'fixtures', 'claude-hooks');
 const BLOCK_REASON =
   'Before ending your turn, run `agentdesk-status done "<summary>"` if the task is complete, or `agentdesk-status needs_input "<the question>"` if you need an answer from the human. Then end your turn.';
 
+const HIDDEN_COMMENT_REFUSAL =
+  'This command posts a comment but hides its output, so Agent Desk cannot link the comment to this run and a command in it would not start. Nothing was posted. Run it again without hiding or capturing its output. Hiding only errors with `2>/dev/null` is fine.';
 const DEV_REVIEW_DIGEST = createHash('sha256').update('dev-review', 'utf8').digest('hex');
 
 const runnerAgents = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner', 'agents');
@@ -400,5 +402,125 @@ describe('managed settings', () => {
   it('refuses plugin sources that run a command', async () => {
     const settings = JSON.parse(await readFile(managedSettings, 'utf8')) as { disableCommandPluginSources?: boolean };
     expect(settings.disableCommandPluginSources).toBe(true);
+  });
+});
+
+describe('claude hook comment guard', () => {
+  const guard = join(runnerAgents, 'comment-guard.mjs');
+  const rules = JSON.stringify([{ words: ['hosty', 'pr', 'comment'] }]);
+  const call = async (command: string, env: Record<string, string> = {}, tool = 'Bash') => {
+    const input = await fixture('pre-tool-shell-recorded');
+    return spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({ ...input, tool_name: tool, tool_input: { command } }),
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_ACTIVITY_LINE: join(runnerAgents, 'activity-line.mjs'),
+        AGENTDESK_COMMENT_GUARD: guard,
+        AGENTDESK_COMMENT_COMMANDS: rules,
+        ...env,
+      },
+    });
+  };
+  const activity = async () => (await lines()).filter((l) => l.startsWith('agentdesk: activity '));
+  const allowed = async (r: ReturnType<typeof spawnSync>) => {
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(await activity()).not.toEqual([]);
+  };
+
+  it('comment guard: a hidden comment command is refused with the message', async () => {
+    const r = await call('hosty pr comment 5 --body x >/dev/null');
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: HIDDEN_COMMENT_REFUSAL,
+      },
+    });
+    expect(await activity()).toEqual([]);
+  });
+
+  it('comment guard: the other shell tool is checked too', async () => {
+    const r = await call('hosty pr comment 5 --body x >/dev/null', {}, 'Monitor');
+    expect(r.stdout).toContain('"permissionDecision":"deny"');
+  });
+
+  it('comment guard: a tool that is not a shell is not checked', async () => {
+    await allowed(await call('hosty pr comment 5 --body x >/dev/null', {}, 'mcp__editor__apply_patch'));
+  });
+
+  it('comment guard: a visible one prints nothing', async () => {
+    await allowed(await call('hosty pr comment 5 --body x'));
+  });
+
+  it('comment guard: 2>/dev/null is allowed', async () => {
+    await allowed(await call('hosty pr comment 5 --body x 2>/dev/null'));
+  });
+
+  it('comment guard: a missing module blocks nothing', async () => {
+    const env = { AGENTDESK_COMMENT_GUARD: join(root, 'no-such-guard.mjs') };
+    await allowed(await call('hosty pr comment 5 --body x >/dev/null', env));
+  });
+
+  it('comment guard: no rules blocks nothing', async () => {
+    await allowed(await call('hosty pr comment 5 --body x >/dev/null', { AGENTDESK_COMMENT_COMMANDS: '' }));
+  });
+});
+
+describe('claude hook change request report', () => {
+  const changeRules = JSON.stringify([
+    { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' },
+  ]);
+  const call = async (event: string, command: string, tool = 'Bash') => {
+    const input = await fixture('post-tool-bash-gh-comment');
+    return spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({
+        ...input,
+        tool_name: tool,
+        hook_event_name: event,
+        tool_input: { command },
+        tool_response: { stdout: '' },
+      }),
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_CHANGE_REQUEST_REPORT: join(runnerAgents, 'change-request-report.mjs'),
+        AGENTDESK_CHANGE_REQUEST_COMMANDS: changeRules,
+      },
+    });
+  };
+  const reported = async () => (await lines()).filter((l) => l.startsWith('agentdesk: change-request '));
+
+  it('change request: a PostToolUse reports the one the command edited', async () => {
+    const r = await call('PostToolUse', 'hosty pr edit 12 >/dev/null');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(await reported()).toEqual([`agentdesk: change-request ${b64(JSON.stringify(['12']))}`]);
+  });
+
+  it('change request: the other shell tool is reported too', async () => {
+    await call('PostToolUse', 'hosty pr edit 12', 'Monitor');
+    expect(await reported()).toHaveLength(1);
+  });
+
+  it('change request: a tool that is not a shell reports nothing', async () => {
+    const r = await call('PostToolUse', 'hosty pr edit 12', 'mcp__editor__apply_patch');
+    expect(r.status).toBe(0);
+    expect(await reported()).toEqual([]);
+  });
+
+  it('change request: nothing is reported before the tool ran', async () => {
+    await call('PreToolUse', 'hosty pr edit 12');
+    expect(await reported()).toEqual([]);
   });
 });

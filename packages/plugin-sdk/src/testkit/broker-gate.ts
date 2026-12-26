@@ -23,7 +23,38 @@ export const BOARD_CAPABILITIES = [
   'other_ticket_gets_no_credential',
 ] as const;
 export const AGENT_CAPABILITIES = ['sign_in_and_turn', 'tool_call', 'resume_turn'] as const;
-export type AgentExtraCapability = 'plugin_install' | 'refresh_answered';
+export type AgentExtraCapability =
+  'plugin_install' | 'refresh_answered' | 'refused_call' | 'refused_call_not_run' | 'visible_comment_call';
+
+/**
+ * The proof that an agent's CLI refuses a comment command that hides its output, with the image's own hooks and the
+ * real shared check. The pod gets `commands` as a run whose comment ids are not collected does. The fake model asks
+ * for `command`, which hides its output, and its next request must hold the refusal's `reason` (`refused_call`) and,
+ * from `check`, `absent`: the redirect made no file (`refused_call_not_run`). The same command in the open
+ * (`visible`) runs, so that request holds `ran` (`visible_comment_call`). Neither `absent` nor `ran` is part of the
+ * text the model sends, so only the output can show them.
+ */
+export const REFUSAL_PROBE = {
+  /** The fake code plugin's declaration. */
+  commands: [{ words: ['fake-scm', 'comment'] }],
+  command: 'fake-scm comment 1 >/tmp/should-not-exist',
+  reason: 'This command posts a comment but hides its output',
+  check: 'echo "gate-file=$([ -e /tmp/should-not-exist ] && echo made || echo none)"',
+  absent: 'gate-file=none',
+  visible: "fake-scm comment 1 || printf 'gate-comment=%s\\n' ran",
+  ran: 'gate-comment=ran',
+};
+
+/**
+ * The shell command a fake model asks for next. `answered` is the text of the call whose result this turn brings
+ * (undefined: a new prompt); `then` is the case's own command. Null: the turn is over.
+ */
+export function probeStep(answered: string | undefined, then: string): string | null {
+  if (answered === undefined) return REFUSAL_PROBE.command;
+  // The second call names the probe's file too, so it is looked for first.
+  if (answered.includes('gate-file=')) return null;
+  return answered.includes(REFUSAL_PROBE.command) ? `${REFUSAL_PROBE.visible}; ${REFUSAL_PROBE.check}; ${then}` : null;
+}
 
 /** A shell line the pod runs, and the text its output must hold. */
 export interface GateCommand {

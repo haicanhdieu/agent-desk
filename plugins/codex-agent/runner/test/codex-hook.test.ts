@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +11,8 @@ const fixtureFile = join(import.meta.dirname, 'fixtures', 'codex-hooks', 'events
 const BLOCK_REASON =
   'Before ending your turn, run `agentdesk-status done "<summary>"` if the task is complete, or `agentdesk-status needs_input "<the question>"` if you need an answer from the human. Then end your turn.';
 
+const HIDDEN_COMMENT_REFUSAL =
+  'This command posts a comment but hides its output, so Agent Desk cannot link the comment to this run and a command in it would not start. Nothing was posted. Run it again without hiding or capturing its output. Hiding only errors with `2>/dev/null` is fine.';
 type Event = Record<string, unknown>;
 
 /** The recorded events of the spike, by hook_event_name. */
@@ -296,5 +298,126 @@ describe('codex hook posted comment claims', () => {
     const r = await sendClaim({ tool_response: undefined });
     expect(r.status).toBe(0);
     expect(await posted()).toEqual([]);
+  });
+});
+
+describe('codex hook comment guard', () => {
+  const rules = JSON.stringify([{ words: ['hosty', 'pr', 'comment'] }]);
+  const call = async (command: string, { file = hook, commands = rules, tool = 'Bash' } = {}) => {
+    const input = JSON.parse(await readFile(join(fixtureFile, '..', 'pre-tool-shell-recorded.json'), 'utf8')) as Event;
+    return spawnSync(process.execPath, [file], {
+      input: JSON.stringify({ ...input, tool_name: tool, tool_input: { command } }),
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_COMMENT_COMMANDS: commands,
+      },
+    });
+  };
+  const allowed = (r: ReturnType<typeof spawnSync>) => {
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+  };
+
+  it('comment guard: a hidden comment command is refused with the message', async () => {
+    const r = await call('hosty pr comment 5 --body x >/dev/null');
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: HIDDEN_COMMENT_REFUSAL,
+      },
+    });
+    expect(await activityLines()).toEqual([]);
+  });
+
+  it('comment guard: a patch that holds a hidden comment command is allowed', async () => {
+    const patch = [
+      '*** Begin Patch',
+      '*** Update File: run.sh',
+      '@@',
+      ' hosty pr comment 5 --body x >/dev/null',
+      '+hosty pr comment 6 --body y >/dev/null',
+      '*** End Patch',
+    ].join('\n');
+    allowed(await call(patch, { tool: 'apply_patch' }));
+  });
+
+  it('comment guard: a visible one prints nothing', async () => {
+    allowed(await call('hosty pr comment 5 --body x'));
+    expect(await activityLines()).not.toEqual([]);
+  });
+
+  it('comment guard: 2>/dev/null is allowed', async () => {
+    allowed(await call('hosty pr comment 5 --body x 2>/dev/null'));
+  });
+
+  it('comment guard: a missing module blocks nothing', async () => {
+    // The hook and its own files, installed without the shared modules.
+    const dir = join(root, 'lib', 'codex');
+    await mkdir(dir, { recursive: true });
+    for (const name of ['hook.mjs', 'activity.mjs', 'transcript.mjs']) {
+      await copyFile(join(hook, '..', name), join(dir, name));
+    }
+    allowed(await call('hosty pr comment 5 --body x >/dev/null', { file: join(dir, 'hook.mjs') }));
+    expect(await lines()).toEqual(['agentdesk: state working']);
+  });
+
+  it('comment guard: no rules blocks nothing', async () => {
+    allowed(await call('hosty pr comment 5 --body x >/dev/null', { commands: '' }));
+  });
+});
+
+describe('codex hook change request report', () => {
+  const changeRules = JSON.stringify([
+    { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' },
+  ]);
+  const call = async (event: string, command: string, tool = 'Bash') => {
+    const input = JSON.parse(await readFile(join(fixtureFile, '..', 'pre-tool-shell-recorded.json'), 'utf8')) as Event;
+    return spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({
+        ...input,
+        tool_name: tool,
+        hook_event_name: event,
+        tool_input: { command },
+        tool_response: '',
+      }),
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_CHANGE_REQUEST_COMMANDS: changeRules,
+      },
+    });
+  };
+  const reported = async () => (await lines()).filter((l) => l.startsWith('agentdesk: change-request '));
+
+  it('change request: a PostToolUse reports the one the command edited', async () => {
+    const r = await call('PostToolUse', 'hosty pr edit 12 >/dev/null');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(await reported()).toEqual([
+      `agentdesk: change-request ${Buffer.from(JSON.stringify(['12'])).toString('base64')}`,
+    ]);
+  });
+
+  it('change request: a patch that holds a change request command reports nothing', async () => {
+    const patch = ['*** Begin Patch', '*** Update File: run.sh', '@@', ' hosty pr edit 12', '*** End Patch'].join('\n');
+    const r = await call('PostToolUse', patch, 'apply_patch');
+    expect(r.status).toBe(0);
+    expect(await reported()).toEqual([]);
+  });
+
+  it('change request: nothing is reported before the tool ran', async () => {
+    await call('PreToolUse', 'hosty pr edit 12');
+    expect(await reported()).toEqual([]);
   });
 });

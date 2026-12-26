@@ -3,6 +3,7 @@ import { PodAccessSchema, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import {
   GrantCompileError,
+  collects,
   compileGrant,
   decodeGrantSecret,
   encodeGrantSecret,
@@ -11,6 +12,7 @@ import {
   grantSecretName,
   hashProxyKey,
   isPlaceholder,
+  newCollectKey,
   newPlaceholder,
   newProxyKey,
   proxyKeyMatches,
@@ -285,6 +287,32 @@ describe('grant secret encoding', () => {
     expect(decodeGrantSecret(encodeGrantSecret(g))).toEqual(g);
   });
 
+  it('a grant with a collect key and comment replies round trips', () => {
+    const g: Grant = {
+      ...grant(),
+      collectKey: newCollectKey(),
+      commentReplies: [
+        { host: 'code.example.test', path: '/repos/acme/web/*/comments', at: ['notes', 0], id: '^(1)$' },
+      ],
+    };
+    expect(decodeGrantSecret(encodeGrantSecret(g))).toEqual(g);
+    expect(collects(g)).toBe(true);
+  });
+
+  it('a grant without a collect key has neither field and is not collected', () => {
+    const decoded = decodeGrantSecret(encodeGrantSecret(grant()));
+    expect(decoded).not.toHaveProperty('collectKey');
+    expect(decoded).not.toHaveProperty('commentReplies');
+    expect(collects(decoded)).toBe(false);
+  });
+
+  it('a collect key is 32 random bytes in base64url, and nothing shorter is accepted', () => {
+    const key = newCollectKey();
+    expect(Buffer.from(key, 'base64url')).toHaveLength(32);
+    expect(newCollectKey()).not.toBe(key);
+    expect(() => encodeGrantSecret({ ...grant(), collectKey: 'short' })).toThrow();
+  });
+
   it('refuses a tampered body', () => {
     const data = encodeGrantSecret(grant());
     const body = data['grant'] ?? '';
@@ -385,5 +413,40 @@ describe('compileGrant templates and answer routes', () => {
       createdAt: new Date(0).toISOString(),
     };
     expect(decodeGrantSecret(encodeGrantSecret(grant))).toEqual(grant);
+  });
+});
+
+describe('compileGrant comment replies', () => {
+  const rule = (path: string) => ({ host: 'code.example.test', path, at: ['id'], id: '^(\\d+)$' });
+  const access = PodAccessSchema.parse({
+    credentials: [],
+    routes: [],
+    env: [],
+    commentReplies: [
+      rule('/repos/{repoPath}/issues/*/comments'),
+      rule('/api/projects/{repoPathEncoded}/notes'),
+      rule('/boards/{boardPath}/comments'),
+    ],
+  });
+
+  it('fills the path of each comment reply rule of the code part', () => {
+    const out = compileGrant({ parts: [{ partKey: 'code', access }], run });
+    expect(out.commentReplies).toEqual([
+      rule('/repos/acme/web/issues/*/comments'),
+      rule('/api/projects/acme%2Fweb/notes'),
+      rule('/boards/b/board1/comments'),
+    ]);
+  });
+
+  it('drops a comment reply rule whose path names a missing value', () => {
+    const out = compileGrant({ parts: [{ partKey: 'code', access }], run: { ...run, boardPath: null } });
+    expect(out.commentReplies.map((r) => r.path)).toEqual([
+      '/repos/acme/web/issues/*/comments',
+      '/api/projects/acme%2Fweb/notes',
+    ]);
+  });
+
+  it('takes no comment reply rule from a part other than the code part', () => {
+    expect(compileGrant({ parts: [{ partKey: 'board', access }], run }).commentReplies).toEqual([]);
   });
 });

@@ -1,0 +1,11 @@
+{
+  "session_id": "s1",
+  "turn_id": "t1",
+  "transcript_path": "/home/runner/.codex/sessions/rollout-s1.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "PreToolUse",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "Bash",
+  "tool_input": { "command": "touch /tmp/should-not-exist" },
+  "tool_use_id": "exec-1"
+}

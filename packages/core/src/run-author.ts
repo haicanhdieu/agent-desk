@@ -40,8 +40,11 @@ const isSafeEmail = (v: string): boolean => {
   return parts.length === 2 && (parts[0] ?? '').length > 0 && (parts[1] ?? '').length > 0;
 };
 
-// The runner accepts authorizedBy as letters, digits and dashes, no leading dash, with an optional [bot] suffix.
-const isLoginShaped = (v: string): boolean => /^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/.test(v);
+/**
+ * Whether a name may stand in the "Authorized by" line: a provider login (letters, digits, `.`, `_`, `-`, no leading
+ * dash or dot) with an optional `[bot]` suffix. Nothing that could end the code span or the line.
+ */
+export const isAuthorizedByName = (v: string): boolean => /^[A-Za-z0-9_][A-Za-z0-9._-]*(\[bot\])?$/.test(v);
 
 /**
  * The identity a run's commits carry and the name its PR says authorized it, from the run owner only. The owner's
@@ -59,8 +62,8 @@ export function resolveRunAuthor(
 ): RunAuthor {
   const { mapping, user } = owner;
   const userUsable = user !== null && isSafeName(user.name) && isSafeEmail(user.email);
-  // authorizedBy is login-shaped (the runner checks it): the owner's mapped login, else the bot. Never a display name.
-  const authorizedBy = mapping !== null && isLoginShaped(mapping.login) ? mapping.login : bot.name;
+  // authorizedBy is login-shaped: the owner's mapped login, else the bot. Never a display name.
+  const authorizedBy = mapping !== null && isAuthorizedByName(mapping.login) ? mapping.login : bot.name;
   if (mapping !== null) {
     const identity = code.commitIdentity(mapping);
     if (identity !== null && isSafeValue(identity.name) && isSafeValue(identity.email)) {
