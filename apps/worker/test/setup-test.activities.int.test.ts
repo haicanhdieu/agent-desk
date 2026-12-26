@@ -553,6 +553,21 @@ describe('createSetupTestJob credential broker', () => {
     await acts.finalizeSetupTest(ref);
   });
 
+  it('gives the pod its code host and the opened ranges, and no real value (BR-4, BR-5)', async () => {
+    const ref = await seedTest();
+    const on = brokerDeps();
+    const acts = createSetupTestActivities({
+      ...on,
+      config: { ...on.config, RUN_EGRESS_ALLOW_CIDRS: ['10.9.0.0/16'] },
+    });
+    await acts.createSetupTestJob(ref);
+    const env = (await kube.podEnv(setupTestJobName(ref.setupTestId))) ?? {};
+    expect(env.AGENTDESK_BROKER_HOSTS).toBe('code.test:443');
+    expect(env.AGENTDESK_EGRESS_ALLOW_CIDRS).toBe('10.9.0.0/16');
+    expect(JSON.stringify(env)).not.toContain(CLONE_TOKEN);
+    await acts.finalizeSetupTest(ref);
+  });
+
   it('a provider without podAccess fails closed: a placeholder, no grant, no real token (BR-40)', async () => {
     podAccessOf = null;
     const ref = await seedTest();

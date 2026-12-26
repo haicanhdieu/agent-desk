@@ -21,6 +21,7 @@ import {
   createAgentRegistry,
   createRunCa,
   compileGrant,
+  grantHosts,
   grantSecretName,
   hashProxyKey,
   isPlaceholder,
@@ -78,6 +79,7 @@ import {
   type Clock,
   type EndReason,
   type LogLineKind,
+  type BrokerInput,
   type Config,
   type KubeGateway,
   type SecretStore,
@@ -174,6 +176,7 @@ export type RunActivityConfig = Pick<
   | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
   | 'RUN_CREDENTIAL_BROKER'
   | 'BROKER_PROXY_URL'
+  | 'RUN_EGRESS_ALLOW_CIDRS'
   | 'RUN_VOLUME_STORAGE_CLASS'
   | 'RUN_KEPT_DONE_SESSIONS_PER_PROJECT'
   | 'RUN_IDLE_END_SECONDS'
@@ -1304,7 +1307,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // hold placeholders, the broker's address (with this run's proxy key) and the run's CA certificate.
       let credentialEnvNames: string[] = [];
       let secretEnvNames: string[] = [];
-      let broker: { placeholderEnv: { name: string; value: string }[] } | undefined;
+      let broker: BrokerInput | undefined;
       let grant: Grant | undefined;
       let brokerKeys: Record<string, string> = {};
       let grantKept = false;
@@ -1390,7 +1393,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           [BROKER_CA_KEY]: ca.certPem,
         };
         Object.assign(secretData, brokerKeys);
-        broker = { placeholderEnv };
+        broker = {
+          placeholderEnv,
+          hosts: grantHosts(compiled.routes),
+          allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS,
+        };
         credentialEnvNames = compiled.env.map((e) => e.name);
         secretEnvNames = compiled.secretEnv.map((e) => e.name);
         // A retry while this run's Job is already there keeps the grant and the Secret its pod was started with.

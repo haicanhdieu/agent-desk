@@ -12,6 +12,7 @@ import { parsePodAccess } from '../../packages/core/src/providers/host';
 import { createRunCa } from '../../packages/core/src/broker/ca';
 import {
   compileGrant,
+  grantHosts,
   grantSecretName,
   hashProxyKey,
   newPlaceholder,
@@ -48,6 +49,9 @@ export const GATE_REPO: GateGitRepo = {
 };
 
 const AUTHORIZED_BY = 'gate-user';
+
+/** The fake hosts are on loopback, which the pod proxy refuses unless it is opened, as for the broker. */
+const ALLOW_CIDRS = ['127.0.0.0/8', '::1/128'];
 
 /** Longest one command may run, and the whole setup script. */
 const COMMAND_SECONDS = 60;
@@ -162,10 +166,12 @@ async function writePod(dir: string, args: string[], secret: Record<string, stri
   await writeFile(join(dir, 'ca.crt'), secret[BROKER_CA_KEY] ?? '');
 }
 
-async function writeCase(dir: string, meta: CaseMeta, grant: Grant): Promise<void> {
+/** `grant.json` holds the case's first grant, `grants.json` every one. */
+async function writeCase(dir: string, meta: CaseMeta, grants: [Grant, ...Grant[]]): Promise<void> {
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, 'case.json'), JSON.stringify(meta));
-  await writeFile(join(dir, 'grant.json'), JSON.stringify(grant), { mode: 0o600 });
+  await writeFile(join(dir, 'grant.json'), JSON.stringify(grants[0]), { mode: 0o600 });
+  await writeFile(join(dir, 'grants.json'), JSON.stringify(grants), { mode: 0o600 });
 }
 
 export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
@@ -231,7 +237,11 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
     gitHost: new URL(repoUrl).host,
     cliTokenEnvName: code?.cliTokenEnvName() ?? 'GATE_TOKEN',
     pod: POD,
-    broker: { placeholderEnv: [...compiled.env, ...compiled.vars] },
+    broker: {
+      placeholderEnv: [...compiled.env, ...compiled.vars],
+      hosts: grantHosts(compiled.routes),
+      allowCidrs: ALLOW_CIDRS,
+    },
   });
 
   const args = dockerEnv(job, secret, id);
@@ -255,7 +265,7 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
     );
   }
   await writePod(out, args, secret);
-  await writeCase(out, meta, stored.grant);
+  await writeCase(out, meta, [stored.grant]);
   return { id, phase: 'setup', dir };
 }
 
@@ -284,12 +294,12 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
   const { sign_in_and_turn: signIn, tool_call: toolCall, resume_turn: resumeTurn, plugin_install } = commands;
 
   const built: BuiltCase[] = [];
-  let first: Grant | undefined;
+  const grants: Grant[] = [];
   for (const phase of PHASES) {
     // A resumed pod gets a new grant: new placeholders, proxy key and CA, on the same volume.
     const compiled = compileGrant({ parts: [{ partKey: 'agent', access }], run: noRepo });
     const stored = await writeGrant({ compiled, subject: 'run', stateDir: o.stateDir });
-    first ??= stored.grant;
+    grants.push(stored.grant);
     // A credential reaches the pod as the agent's variable holding a placeholder, or as a filled template (a sign-in
     // file). Both go in the run Secret.
     const keyed = envKey === null ? undefined : compiled.env.find((e) => e.name === envKey);
@@ -333,7 +343,11 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       setupTimeoutSeconds: SETUP_SECONDS,
       setupScript: null,
       pod: POD,
-      broker: { placeholderEnv: [...compiled.env.filter((e) => e.name !== envKey), ...compiled.vars] },
+      broker: {
+        placeholderEnv: [...compiled.env.filter((e) => e.name !== envKey), ...compiled.vars],
+        hosts: grantHosts(compiled.routes),
+        allowCidrs: ALLOW_CIDRS,
+      },
     };
     const args = dockerEnv(buildRunJob(input), secret, id);
     // The endpoint guard's own test seam: fake custom hosts resolve to loopback, which it rightly refuses.
@@ -351,6 +365,7 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
     // The broker answers a refresh itself, so its own log is the proof.
     ...(commands.refresh_answered ? { refresh_answered: { where: 'answered' as const, text: '' } } : {}),
   };
+  const [first, ...rest] = grants;
   if (first === undefined) throw new Error(`${id}: no phase was built`);
   const meta: CaseMeta = {
     id,
@@ -360,7 +375,7 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
     expectedRefusals: gateCase.expectedRefusals ?? [],
     evidence,
   };
-  await writeCase(join(o.stateDir, 'cases', id), meta, first);
+  await writeCase(join(o.stateDir, 'cases', id), meta, [first, ...rest]);
   return built;
 }
 
@@ -400,7 +415,7 @@ export async function buildEmptyAgentCase(o: BuildEmptyAgentCaseInput): Promise<
   await writeCase(
     out,
     { id, plugin: o.plugin, caseName: gateCase.name, commands: [], expectedRefusals: [], evidence: {} },
-    stored.grant,
+    [stored.grant],
   );
   return { id, phase: 'none', dir };
 }

@@ -158,6 +158,39 @@ describe('checkCase', () => {
   });
 });
 
+describe('checkCase on hosts that should go direct', () => {
+  const RESUME = '22222222-2222-4222-8222-222222222222';
+  const line = (host: string, subjectId: string) => JSON.stringify({ broker: { subjectId, host, status: 200 } });
+  const resumed: Grant = {
+    ...grant,
+    subjectId: RESUME,
+    routes: [{ ...(grant.routes[0] as CompiledSwapRoute), hosts: ['other.example.test'] }],
+  };
+  const found = (brokerLog: string, grants?: Grant[]) =>
+    checkCase(evidence({ brokerLog, ...(grants ? { grants } : {}) }), matchRequest).map((f) => [f.rule, f.detail]);
+
+  it('reports a host no grant of the case declares, once', () => {
+    const brokerLog = [line('registry.example.test:443', ID), line('registry.example.test:443', ID)].join('\n');
+    expect(found(brokerLog)).toEqual([['undeclared_via_broker', 'registry.example.test:443']]);
+  });
+
+  it('accepts a declared host, also one only the resume grant declares', () => {
+    const brokerLog = [line('api.example.test:443', ID), line('other.example.test:443', RESUME)].join('\n');
+    expect(found(brokerLog, [grant, resumed])).toEqual([]);
+  });
+
+  it('sees a host the resumed pod sent', () => {
+    const brokerLog = line('registry.example.test:443', RESUME);
+    expect(found(brokerLog, [grant, resumed])).toEqual([['undeclared_via_broker', 'registry.example.test:443']]);
+  });
+
+  it('ignores lines of another case and lines with no host', () => {
+    const noHost = JSON.stringify({ broker: { subjectId: ID, status: 200 } });
+    const brokerLog = ['noise', line('registry.example.test:443', 'another-run'), noHost].join('\n');
+    expect(found(brokerLog)).toEqual([]);
+  });
+});
+
 describe('mask', () => {
   it('hides the raw form and a base64 run that holds a value', () => {
     const out = mask(`a ${REAL} b ${basic('oauth2', REAL)} c aGVsbG8gd29ybGQgaGVsbG8=`, [REAL, '']);

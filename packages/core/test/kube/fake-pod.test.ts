@@ -51,6 +51,8 @@ const POD_ENV = [
   'HTTPS_PROXY',
   'NO_PROXY',
   'BROKER_CA_PATH',
+  'AGENTDESK_BROKER_HOSTS',
+  'FAKE_DIRECT_CA_PATH',
   'AGENTDESK_AGENT_ENDPOINT',
 ];
 
@@ -236,6 +238,36 @@ describe('fake-pod.mjs', () => {
       });
       return { port: (proxy.address() as AddressInfo).port, caPath, seen };
     }
+    // A loopback TLS server standing in for a public host: its leaf comes from its own CA (the dev hosts' CA), it
+    // answers 401 and counts the requests that reach it.
+    async function directDouble(): Promise<{ port: number; caPath: string; requests: () => number }> {
+      const clock = { now: () => new Date(Date.now() - 60_000) };
+      const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+      const leaf = await issueLeaf(ca, 'localhost', { clock });
+      const caPath = join(dir, 'direct-ca.crt');
+      writeFileSync(caPath, ca.certPem);
+      let requests = 0;
+      const server = createTlsServer({ key: leaf.keyPem, cert: leaf.certPem }, (socket) => {
+        socket.once('data', () => {
+          requests += 1;
+          socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      closers.push(() => server.close());
+      return { port: (server.address() as AddressInfo).port, caPath, requests: () => requests };
+    }
+    const gwCall = (port: number) => [{ name: 'gw', method: 'GET', url: `https://localhost:${port}/` }];
+    async function bothDoubles() {
+      const proxy = await proxyDouble();
+      const direct = await directDouble();
+      const env = {
+        HTTPS_PROXY: `http://127.0.0.1:${proxy.port}`,
+        BROKER_CA_PATH: proxy.caPath,
+        FAKE_DIRECT_CA_PATH: direct.caPath,
+      };
+      return { proxy, direct, env };
+    }
     const callsArg = (calls: unknown): string => `--fake-broker-calls=${b64(JSON.stringify(calls))}`;
     const brokerLines = (): string[] => logLines().filter((l) => l.startsWith('agentdesk: broker-call '));
 
@@ -291,6 +323,55 @@ describe('fake-pod.mjs', () => {
       advance(TICK_MS * 4);
       expect(brokerLines()[0]).toContain('broker-call later 201');
       expect(p.seen).toHaveLength(1);
+    });
+
+    it('sends a listed host through the proxy (BR-1)', async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: 'localhost:3443', PROMPT: callsArg(gwCall(3443)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(proxy.seen.map((s) => s.connect)).toEqual(['localhost:3443']);
+      expect(direct.requests()).toBe(0);
+    });
+
+    it("sends a host that is not listed direct, trusting the dev hosts' CA (BR-2)", async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: 'localhost:3443', PROMPT: callsArg(gwCall(direct.port)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toBe('agentdesk: broker-call gw 401 ');
+      expect(proxy.seen).toEqual([]);
+      expect(direct.requests()).toBe(1);
+    });
+
+    it('treats another port of a listed host as direct (BR-2)', async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      // localhost is listed on 443 only, which must not cover the direct double's port.
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: 'localhost:443', PROMPT: callsArg(gwCall(direct.port)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(proxy.seen).toEqual([]);
+      expect(direct.requests()).toBe(1);
+    });
+
+    it('an empty list sends every call direct (BR-2)', async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: '', PROMPT: callsArg(gwCall(direct.port)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toBe('agentdesk: broker-call gw 401 ');
+      expect(proxy.seen).toEqual([]);
+      expect(direct.requests()).toBe(1);
+    });
+
+    it("a setup test shows each call's result in its setup output (BR-4)", async () => {
+      const { direct, env } = await bothDoubles();
+      await boot({
+        ...env,
+        AGENTDESK_BROKER_HOSTS: '',
+        RUN_MODE: 'setup_test',
+        RUN_PHASE: 'agent',
+        SETUP_SCRIPT: '--fake-setup-hold',
+      });
+      writeFileSync(join(dir, 'broker-calls'), b64(JSON.stringify(gwCall(direct.port))));
+      advance(TICK_MS * 2);
+      await vi.waitFor(() => expect(read('setup-log').split('\n')).toContain('setup| broker-call gw 401'));
     });
 
     it('logs a failure status when the call cannot be made, without throwing', async () => {

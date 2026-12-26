@@ -115,12 +115,12 @@ async function until<T>(fn: () => Promise<T | undefined | null | false>, ms = 15
   }
 }
 
-async function asOwner<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+async function asOwner<T>(fn: (c: pg.Client) => Promise<T>, orgId: string = ORG): Promise<T> {
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
   await c.connect();
   try {
     await c.query('begin');
-    await c.query(`select set_config('app.org_id', $1, true)`, [ORG]);
+    await c.query(`select set_config('app.org_id', $1, true)`, [orgId]);
     const out = await fn(c);
     await c.query('commit');
     return out;
@@ -6333,6 +6333,26 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
+  it('gives the pod the hosts of its own grant and the opened ranges, and no real value (BR-1, BR-5)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-10');
+    const ctx = await ctxFor(runId);
+    const a = acts({ config: { ...brokerConfig(), RUN_EGRESS_ALLOW_CIDRS: ['10.9.0.0/16'] } });
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(env.AGENTDESK_BROKER_HOSTS?.split(',').sort()).toEqual([
+      'api.anthropic.com:443',
+      'board.test:443',
+      'code.test:443',
+    ]);
+    expect(env.AGENTDESK_EGRESS_ALLOW_CIDRS).toBe('10.9.0.0/16');
+    const real = Object.values(grant?.values ?? {});
+    expect(real).not.toHaveLength(0);
+    for (const v of real) expect(JSON.stringify(env)).not.toContain(v);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
   it('gives the pod the plain variables and help text a plugin declares, outside the credential env', async () => {
     boardPlain = { vars: [{ name: 'BOARD_API', value: 'https://board.test/$$x' }], help: 'call $BOARD_API' };
     const runId = await seedBrokerRun('board', 'FB-9');
@@ -7000,6 +7020,89 @@ describe('credential broker grants', () => {
       );
       await a.deleteJob(ctx);
       await a.deleteRunVolume(ctx);
+    });
+
+    /** A project of `orgId` with its own code connection, agent, credential and code-side issue run. */
+    const seedNeighbour = async (orgId: string) => {
+      const agentId = randomUUID();
+      const credentialName = `org-${orgId}-agent-${agentId}`;
+      const ids = await asOwner(async (c) => {
+        const proj = await c.query<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id,
+             max_concurrent_runs, timeout_seconds)
+           values ($1, $2, '', null, null, 3, 900) returning id`,
+          [orgId, `neighbour-${agentId}`],
+        );
+        const projectId = proj.rows[0]?.id ?? '';
+        const conn = await c.query<{ id: string }>(
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":false}', $2, 'dev', $3) returning id`,
+          [orgId, `neighbour-${agentId}`, projectId],
+        );
+        const connectionId = conn.rows[0]?.id ?? '';
+        await c.query(`update projects set repo_path = 'dev/demo', code_connection_id = $2 where id = $1`, [
+          projectId,
+          connectionId,
+        ]);
+        await c.query(
+          `insert into agents (id, org_id, project_id, name, provider, model, credential_secret_name, credential_type,
+             max_turns)
+           values ($1, $2, $3, $4, 'claude', 'sonnet', $5, 'oauth_token', 25)`,
+          [agentId, orgId, projectId, `neighbour-${agentId}`, credentialName],
+        );
+        const run = await c.query<{ id: string }>(
+          `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name,
+             ticket_ref, ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_side,
+             ticket_url)
+           values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', '12', 'issue', 12, 'main', 'x',
+             'starting', 'manual', 'code', '${TICKET_URL}') returning id`,
+          [orgId, projectId, agentId],
+        );
+        return { projectId, connectionId, runId: run.rows[0]?.id ?? '' };
+      }, orgId);
+      await secrets.put(credentialName, { type: 'oauth_token', value: CRED });
+      const remove = async () => {
+        await asOwner(async (c) => {
+          await c.query('delete from runs where project_id = $1', [ids.projectId]);
+          await c.query('delete from agents where project_id = $1', [ids.projectId]);
+          await c.query("update projects set repo_path = '', code_connection_id = null where id = $1", [ids.projectId]);
+          await c.query('delete from connections where id = $1', [ids.connectionId]);
+          await c.query('delete from projects where id = $1', [ids.projectId]);
+        }, orgId);
+        await secrets.delete(credentialName);
+      };
+      return { orgId, runId: ids.runId, remove };
+    };
+
+    it("the listed host is in the host list of its own project's pod only (BR-1)", async () => {
+      const otherOrg = randomUUID();
+      await asOwner((c) =>
+        c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Other', $2, now())`, [
+          otherOrg,
+          `other-${otherOrg}`,
+        ]),
+      );
+      const neighbours = [await seedNeighbour(ORG), await seedNeighbour(otherOrg)];
+      const hostsOfRun = async (orgId: string, runId: string) => {
+        const a = acts();
+        const ctx = await a.loadRun(orgId, runId);
+        await a.createRunSecretAndJob(ctx);
+        const hosts = (await kube.podEnv(`run-${runId}`))?.AGENTDESK_BROKER_HOSTS?.split(',') ?? [];
+        await a.deleteJob(ctx);
+        await a.deleteRunVolume(ctx);
+        return hosts;
+      };
+      try {
+        expect(await hostsOfRun(ORG, await seedBrokerRun('board', 'FB-35'))).toContain('api.example.com:443');
+        for (const n of neighbours) {
+          const hosts = await hostsOfRun(n.orgId, n.runId);
+          expect(hosts).toContain('code.test:443');
+          expect(hosts).not.toContain('api.example.com:443');
+        }
+      } finally {
+        for (const n of neighbours) await n.remove();
+        await asOwner((c) => c.query('delete from organization where id = $1', [otherOrg]));
+      }
     });
 
     it('gives the pod a placeholder under the variable name and the real value to nothing in the pod', async () => {

@@ -1110,3 +1110,44 @@ describe('setup init container for Setup only secrets', () => {
     ).toBeUndefined();
   });
 });
+
+describe('direct egress in the Job spec', () => {
+  const broker = {
+    placeholderEnv: [],
+    hosts: ['code.test:443', 'gw.test:8443'],
+    allowCidrs: ['10.1.2.0/24', 'fd00::/8'],
+  };
+
+  const expectDirectEgressEnv = (job: V1Job): void => {
+    const pod = job.spec?.template.spec;
+    expect(pod?.initContainers?.[0]?.name).toBe('setup');
+    for (const container of [pod?.initContainers?.[0], pod?.containers[0]]) {
+      expect(container?.env).toContainEqual({ name: 'AGENTDESK_BROKER_HOSTS', value: 'code.test:443,gw.test:8443' });
+      expect(container?.env).toContainEqual({ name: 'AGENTDESK_EGRESS_ALLOW_CIDRS', value: '10.1.2.0/24,fd00::/8' });
+      expect(container?.env?.find((e) => e.name === 'HTTPS_PROXY')?.valueFrom?.secretKeyRef?.key).toBe(
+        BROKER_PROXY_URL_KEY,
+      );
+    }
+  };
+
+  it('gives the setup and the agent container of a run the host list and the opened ranges', () => {
+    expectDirectEgressEnv(buildRunJob(input({ broker, setupScript: 'echo hi' })));
+  });
+
+  it('gives both containers of a setup test the same', () => {
+    expectDirectEgressEnv(buildSetupTestJob(setupInput({ broker, script: 'echo hi' })));
+  });
+
+  it('sets an empty list for a grant with no host, and no range variable when none is opened', () => {
+    const job = buildRunJob(input({ broker: { placeholderEnv: [], hosts: [], allowCidrs: [] } }));
+    const env = job.spec?.template.spec?.containers[0]?.env ?? [];
+    expect(env).toContainEqual({ name: 'AGENTDESK_BROKER_HOSTS', value: '' });
+    expect(env.map((e) => e.name)).not.toContain('AGENTDESK_EGRESS_ALLOW_CIDRS');
+  });
+
+  it('refuses a host that is not a plain host name with a port', () => {
+    for (const host of ['https://x.test/a', 'a.test,b.test']) {
+      expect(() => buildRunJob(input({ broker: { placeholderEnv: [], hosts: [host] } }))).toThrow();
+    }
+  });
+});
