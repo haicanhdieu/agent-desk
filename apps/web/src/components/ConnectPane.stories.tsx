@@ -138,8 +138,20 @@ export const MadeUpWithoutHelp: Story = {
 export const FormError: Story = { args: { formError: { requestId: 'req_01JD7Q3M8V2K' }, initialFields: typed } };
 export const FormErrorWithoutRequestId: Story = { args: { formError: { requestId: null }, initialFields: typed } };
 
-/** The GitHub App method: the setup fields the plugin declares, with a private key file pick and "Continue to GitHub". */
+/** The GitHub App method: the button to create the App and its Setup URL, then the setup fields the plugin declares, with a private key file pick and "Continue to GitHub". */
 export const AppFields: Story = { args: { provider: github, initialMethod: 'app' } };
+/** An organization typed: Create GitHub App opens that organization's form for a new App. */
+export const AppForOrganization: Story = {
+  args: { provider: github, initialMethod: 'app' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await userEvent.type(canvas.getByLabelText('GitHub organization (optional)'), 'harbor-labs');
+    await expect(canvas.getByRole('link', { name: 'Create GitHub App' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/organizations/harbor-labs/settings/apps/new?'),
+    );
+  },
+};
 /** The private key picked: only the file name shows. */
 export const AppFilePicked: Story = {
   args: { provider: github, initialMethod: 'app', initialFields: appTyped },

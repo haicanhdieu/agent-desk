@@ -5,6 +5,10 @@ import type { ProviderDto } from '@agentdesk/contracts';
 // 13.21.0 (CC0 data), https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/<name>.svg. The fake plugins send none,
 // so the web app draws the monogram for them.
 
+/** The desk's own address: what the provider list fills in for an origin to allow and for a return address. */
+export const MOCK_PUBLIC_ORIGIN = 'https://desk.example.test';
+const GITHUB_RETURN = `${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback`;
+
 const github: ProviderDto = {
   id: 'github',
   displayName: 'GitHub',
@@ -24,6 +28,23 @@ const github: ProviderDto = {
       description: 'This project uses its own GitHub App. You enter its App ID, slug and private key, then install it.',
       note: 'The App must be installed on the account that owns the repositories.',
       actsAsPerson: false,
+      registration: {
+        create: {
+          label: 'Create GitHub App',
+          help: 'Opens GitHub with the Setup URL and the permissions filled in.',
+          url: `https://github.com/settings/apps/new?setup_url=${encodeURIComponent(GITHUB_RETURN)}&contents=write`,
+        },
+        owner: {
+          label: 'GitHub organization',
+          help: 'The organization that owns the repositories. Leave this empty if they are on your own account.',
+          url: `https://github.com/organizations/{owner}/settings/apps/new?setup_url=${encodeURIComponent(GITHUB_RETURN)}&contents=write`,
+        },
+        returnAddress: {
+          label: 'Setup URL',
+          value: GITHUB_RETURN,
+          help: 'Already have an App? Enter this address as the Setup URL in its settings on GitHub.',
+        },
+      },
       setup: [
         {
           key: 'appId',
@@ -337,12 +358,8 @@ const fakeBoard: ProviderDto = {
   docsUrl: null,
 };
 
-/**
- * The origin the provider list supplies for a provider that asks the person to allow one (public origin, no path).
- * The texts below are data: a Trello-like provider repeats the Trello plugin manifest copy so the screens can be
- * proven against it; no component reads a provider name.
- */
-export const MOCK_PUBLIC_ORIGIN = 'https://desk.example.test';
+// The texts below are data: a Trello-like provider repeats the Trello plugin manifest copy so the screens can be
+// proven against it; no component reads a provider name.
 
 /** A Trello-like provider whose webhook the desk creates itself, with every help text of the Trello manifest. */
 export const trelloManaged: ProviderDto = {

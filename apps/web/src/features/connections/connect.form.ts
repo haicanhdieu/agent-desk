@@ -3,7 +3,13 @@ import {
   PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
   SECRET_FILE_MAX_BYTES,
 } from '@agentdesk/contracts';
-import type { ConnectFieldDto, ConnectFormRequest, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
+import type {
+  ConnectFieldDto,
+  ConnectFormRequest,
+  ConnectMethodDto,
+  ConnectRegistrationDto,
+  ProviderDto,
+} from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { z } from 'zod';
 
@@ -158,6 +164,14 @@ export function fieldLink(
   if (unusable || !href.startsWith('https://')) return undefined;
   if (missing !== undefined) return { kind: 'hint', text: `Enter the ${missing.label} to get the link.` };
   return { kind: 'link', label, href };
+}
+
+/** The provider's form for a new app: the organization's own form once one is typed, else the person's. */
+export function registrationHref(registration: ConnectRegistrationDto, owner: string): string {
+  const name = owner.trim();
+  return name === '' || registration.owner === undefined
+    ? registration.create.url
+    : registration.owner.url.replaceAll('{owner}', encodeURIComponent(name));
 }
 
 /** A form method's required fields (not `optional`) that are empty or only spaces, in the plugin's own words. */

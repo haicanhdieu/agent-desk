@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const fakeManifest: ProviderManifest = {
   id: 'fake',
-  contractVersion: '2.4.0',
+  contractVersion: '2.14.0',
   displayName: 'Fake',
   logo: null,
   changeRequestLabel: 'Pull request',
@@ -13,6 +13,19 @@ export const fakeManifest: ProviderManifest = {
       description: 'Agent Desk acts as an app on the repositories you choose.',
       kind: 'redirect',
       actsAsPerson: false,
+      registration: {
+        create: {
+          label: 'Create fake app',
+          help: 'For tests: a real provider opens its form for a new app here.',
+          url: 'https://fake.example.test/apps/new?return={returnAddress}',
+        },
+        owner: {
+          label: 'Fake organization',
+          help: 'For tests. Leave this empty for your own account.',
+          url: 'https://fake.example.test/orgs/{owner}/apps/new?return={returnAddress}',
+        },
+        returnAddress: { label: 'Return address', help: 'Where the provider sends you back.' },
+      },
       setup: [
         { key: 'appId', label: 'App ID', type: 'text', pattern: '^[0-9]+$' },
         { key: 'privateKey', label: 'Private key', type: 'secret-file', accept: '.pem' },

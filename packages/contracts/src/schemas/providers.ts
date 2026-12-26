@@ -53,6 +53,22 @@ const methodBase = {
   note: z.string().min(1).optional(),
 };
 
+const RegistrationLinkDto = z.object({
+  label: z.string().min(1),
+  help: z.string().min(1),
+  url: z.string().refine((u) => u.startsWith('https://'), { message: 'link url must use https' }),
+});
+
+/** Mirrors the plugin SDK `ConnectRegistration`, with the desk's own addresses filled in: how to register the app first. */
+export const ConnectRegistrationDto = z.object({
+  /** Where the provider must send the person back; `value` is this desk's callback address. */
+  returnAddress: z.object({ label: z.string().min(1), value: z.string().min(1), help: z.string().min(1) }),
+  create: RegistrationLinkDto,
+  /** `url` holds `{owner}`: the organization the person types. */
+  owner: RegistrationLinkDto.optional(),
+});
+export type ConnectRegistrationDto = z.infer<typeof ConnectRegistrationDto>;
+
 /** Mirrors the plugin SDK `ConnectMethod`: a redirect to the provider, or a form of fields the person fills in. */
 export const ConnectMethodDto = z.discriminatedUnion('kind', [
   z.object({
@@ -61,6 +77,8 @@ export const ConnectMethodDto = z.discriminatedUnion('kind', [
     actsAsPerson: z.boolean(),
     /** Fields the person fills in before the redirect (for example an App's identity). */
     setup: z.array(ConnectFieldDto).optional(),
+    /** How to register the app those fields describe, shown above them. */
+    registration: ConnectRegistrationDto.optional(),
   }),
   z.object({
     ...methodBase,
