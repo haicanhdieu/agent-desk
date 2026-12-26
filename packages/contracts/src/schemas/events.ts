@@ -20,6 +20,8 @@ export const RunStatusEvent = z.object({
   sessionEndingAt: Timestamp.nullable(),
   pauseReason: PauseReason.nullable(),
   reopenedAt: Timestamp.nullable(),
+  idleEndsAt: Timestamp.nullable(),
+  sessionExtensionsLeft: z.number().int().min(0).max(2),
 });
 export type RunStatusEvent = z.infer<typeof RunStatusEvent>;
 

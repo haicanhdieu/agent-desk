@@ -1,5 +1,5 @@
 {
-  "id": "987f4b9c-c261-4eaf-b544-a06c1dc19ce1",
+  "id": "c687cb4c-4e32-4078-b4bb-406d82d44434",
   "prevId": "b1a5be19-b64e-4339-a1b9-ecc40834ffe2",
   "version": "7",
   "dialect": "postgresql",
@@ -2500,7 +2500,21 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 1800
+          "default": 300
+        },
+        "kept_done_sessions_max": {
+          "name": "kept_done_sessions_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10
+        },
+        "auto_requeue": {
+          "name": "auto_requeue",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "auto_resume_max": {
           "name": "auto_resume_max",
@@ -2682,7 +2696,11 @@
         },
         "projects_idle_end_check": {
           "name": "projects_idle_end_check",
-          "value": "\"projects\".\"idle_end_seconds\" between 300 and 604800"
+          "value": "\"projects\".\"idle_end_seconds\" between 30 and 600"
+        },
+        "projects_kept_done_check": {
+          "name": "projects_kept_done_check",
+          "value": "\"projects\".\"kept_done_sessions_max\" >= 0"
         },
         "projects_auto_resume_max_check": {
           "name": "projects_auto_resume_max_check",
@@ -3609,20 +3627,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'hook'"
-        },
-        "awaits_broker": {
-          "name": "awaits_broker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3732,14 +3736,6 @@
         "run_comment_claims_command_digests_value_check": {
           "name": "run_comment_claims_command_digests_value_check",
           "value": "\"run_comment_claims\".\"command_digests\" is null or array_to_string(\"run_comment_claims\".\"command_digests\", ',', '*') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$'"
-        },
-        "run_comment_claims_source_check": {
-          "name": "run_comment_claims_source_check",
-          "value": "\"run_comment_claims\".\"source\" in ('broker','hook')"
-        },
-        "run_comment_claims_awaits_broker_check": {
-          "name": "run_comment_claims_awaits_broker_check",
-          "value": "not (\"run_comment_claims\".\"source\" = 'broker' and \"run_comment_claims\".\"awaits_broker\")"
         }
       },
       "isRLSEnabled": false
@@ -4636,6 +4632,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "idle_ends_at": {
+          "name": "idle_ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_extensions_used": {
+          "name": "session_extensions_used",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "exit_code": {
           "name": "exit_code",
           "type": "integer",
@@ -5193,7 +5202,11 @@
         },
         "runs_pause_reason_check": {
           "name": "runs_pause_reason_check",
-          "value": "\"runs\".\"pause_reason\" in ('idle_timeout','pod_lost','agent_crashed','stopped')"
+          "value": "\"runs\".\"pause_reason\" in ('idle_timeout','pod_lost','agent_crashed','stopped','time_limit')"
+        },
+        "runs_session_extensions_check": {
+          "name": "runs_session_extensions_check",
+          "value": "\"runs\".\"session_extensions_used\" between 0 and 2"
         },
         "runs_waiting_on_check": {
           "name": "runs_waiting_on_check",

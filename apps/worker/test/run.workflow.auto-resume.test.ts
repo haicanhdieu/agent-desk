@@ -1,15 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import * as signals from '../src/workflows/signals';
 import {
   type Script,
-  captured,
   count,
-  fixture,
   newRun,
+  replayHistory,
   start,
   startHarness,
   stopHarness,
@@ -66,7 +64,7 @@ describe('RunWorkflow automatic resume (auto-resume)', () => {
     await h.signal(signals.terminalAttached);
     await cancelRun(h);
     expect((await h.result()).status).toBe('cancelled');
-    captured['run-auto-resume'] = h;
+    await replayHistory('run-auto-resume', h);
   });
 
   it('at the limit (max 1) a second loss leaves the run paused with gave_up and the paused comment', async () => {
@@ -103,17 +101,6 @@ describe('RunWorkflow automatic resume (auto-resume)', () => {
   });
 
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-auto-resume']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
     // Every checked-in run fixture, including those recorded before this patch existed.
     const dir = fileURLToPath(new URL('./fixtures/', import.meta.url));
     const names = (await readdir(dir)).filter((f) => /^run-.*-history\.json$/.test(f));

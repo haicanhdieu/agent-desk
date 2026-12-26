@@ -30,7 +30,7 @@ const base: RunSummary = {
   duration: '6m 12s',
 };
 const notes: Partial<Record<string, string>> = {
-  idle: 'Waiting 3m. Pauses after 10m unattended',
+  idle: 'Waiting 3m. Pauses after 10 min without activity',
   failed: 'API authentication failed (401)',
   cancelled: 'Cancelled by kim-hale',
   queued: 'Next in line. 2 of 2 slots busy (1 needs you)',
@@ -391,7 +391,7 @@ export const Usage: Story = {
 };
 
 // Run activity: the optional task line above the status note Plain text, one line, full text in the tooltip.
-const idleNote = 'Waiting 3m. Pauses after 10m unattended';
+const idleNote = 'Waiting 3m. Pauses after 10 min without activity';
 /** Running: the task text alone. */
 export const RunningTask: Story = {
   args: {

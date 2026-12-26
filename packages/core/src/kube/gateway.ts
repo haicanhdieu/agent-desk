@@ -121,6 +121,8 @@ export interface KubeGateway {
   listRunVolumeClaims(): Promise<RunVolumeRef[]>;
   ensureJob(spec: V1Job): Promise<void>;
   getRunPod(jobName: string): Promise<RunPod | null>;
+  /** Sets the Job's `activeDeadlineSeconds` (absolute, so a retry is safe); a missing Job is success. */
+  setJobDeadline(jobName: string, seconds: number): Promise<void>;
   /**
    * Log lines of one container from its start, following until it ends or `signal` aborts. `container` defaults to
    * `RUN_CONTAINER`; a pod with a setup container also has `setup`.

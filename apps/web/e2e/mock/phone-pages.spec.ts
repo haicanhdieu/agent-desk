@@ -1169,7 +1169,7 @@ async function openDestination(page: Page, name: string): Promise<void> {
 
 /** "Save limits" stays pinned under the scrolling panel and inside the window; the save works. */
 async function saveLimits(page: Page): Promise<void> {
-  const idle = page.getByLabel('End idle runs after');
+  const idle = page.getByLabel('Pause idle runs after');
   await idle.scrollIntoViewIfNeeded();
   await idle.fill('90');
   const save = page.getByRole('button', { name: 'Save limits' });
@@ -1275,7 +1275,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
 
     await openDestination(page, 'Limits');
     const field = await boxOf(page.getByLabel('Run time limit', { exact: true }));
-    const other = await boxOf(page.getByLabel('End idle runs after'));
+    const other = await boxOf(page.getByLabel('Pause idle runs after'));
     expect(other.y).toBeGreaterThan(field.y);
     expect(Math.abs(other.x - field.x)).toBeLessThanOrEqual(1);
     await saveLimits(page);

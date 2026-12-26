@@ -179,7 +179,6 @@ export type RunActivityConfig = Pick<
   | 'BROKER_COLLECT_URL'
   | 'RUN_EGRESS_ALLOW_CIDRS'
   | 'RUN_VOLUME_STORAGE_CLASS'
-  | 'RUN_KEPT_DONE_SESSIONS_PER_PROJECT'
   | 'RUN_IDLE_END_SECONDS'
   | 'RUN_ENDING_DEADLINE_SECONDS'
   | 'RUN_LEASE_TTL_SECONDS'
@@ -268,6 +267,24 @@ const QUESTION_NOTE_CHARS = 500;
 /** Every line terminator a quoted note is split at (CR, LF, U+2028, U+2029). */
 const QUOTE_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
 const REPLY_HINT = 'To answer, comment `/reply <your answer>` on this ticket.';
+/** The history line of an auto requeue: fixed text only. */
+const AUTO_REQUEUE_TEXT = 'Requeued automatically: the pod was freed at the time limit for a waiting run.';
+/** The run CA cannot be renewed in a running pod (ADR 0107), so it outlives any run that keeps extending its limit. */
+const RUN_CA_VALID_MS = 30 * 24 * 3600 * 1000;
+
+/** A run limit as the run page writes it: "30 min", "24 h", "2 d 3 h" (days from two days on). */
+function limitText(seconds: number): string {
+  if (seconds < 60) return `${Math.floor(seconds)} s`;
+  let minutes = Math.round(seconds / 60);
+  const parts: string[] = [];
+  if (minutes >= 2 * 24 * 60) {
+    parts.push(`${Math.floor(minutes / (24 * 60))} d`);
+    minutes %= 24 * 60;
+  }
+  if (minutes >= 60) parts.push(`${Math.floor(minutes / 60)} h`);
+  if (minutes % 60 > 0) parts.push(`${minutes % 60} min`);
+  return parts.join(' ');
+}
 
 /** Why a run on a change request from a fork does not start (ADR 0107); posted to the ticket as the failure reason. */
 export const FORK_REFUSED_MESSAGE =
@@ -412,6 +429,7 @@ interface RunDetails {
   /** The agent's last note (already capped and redacted when stored) and when the run last became idle; null when unset. */
   agentNote: string | null;
   idleSince: Date | null;
+  pausedAt: Date | null;
 }
 
 /** Env names of a pasted credentials file and its version marker (the runner reads both; see images/runner/entrypoint.sh). */
@@ -627,6 +645,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ownerUserId: runs.ownerUserId,
         agentNote: runs.agentNote,
         idleSince: runs.idleSince,
+        pausedAt: runs.pausedAt,
       })
       .from(runs)
       .innerJoin(projects, eq(projects.id, runs.projectId))
@@ -686,6 +705,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       ownerUserId: r.ownerUserId,
       agentNote: r.agentNote,
       idleSince: r.idleSince,
+      pausedAt: r.pausedAt,
     };
   }
 
@@ -942,6 +962,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   // ---- loadRun
 
+  /** The project's setting. RUN_IDLE_END_SECONDS is a test seam: only a value away from its default overrides it. */
+  const idleSecondsFor = (projectSeconds: number): number =>
+    deps.config.RUN_IDLE_END_SECONDS !== IDLE_END_SECONDS ? deps.config.RUN_IDLE_END_SECONDS : projectSeconds;
+
   async function loadRun(orgId: string, runId: string): Promise<RunContext> {
     const row = await withOrg(db, orgId, async (tx) => {
       const [r] = await tx
@@ -989,6 +1013,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         })
         .from(platformOrgAllocations)
         .where(eq(platformOrgAllocations.targetOrgId, orgId));
+      // The run keeps the idle time it starts with, so its page must say that one after the project setting changes.
+      await tx
+        .update(runs)
+        .set({ idleEndSeconds: idleSecondsFor(r.idleEndSeconds) })
+        .where(and(eq(runs.id, runId), eq(runs.projectId, r.projectId)));
       return { ...r, runner, projectRows, orgRows };
     });
     if (!row) throw ApplicationFailure.nonRetryable('run not found');
@@ -1003,9 +1032,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       status: RunStatus.parse(row.status),
       timeoutSeconds: row.timeoutSeconds,
       maxConcurrentRuns: row.maxConcurrentRuns,
-      // The project's setting. RUN_IDLE_END_SECONDS is a test seam: only a value away from its default overrides it.
-      idleEndSeconds:
-        deps.config.RUN_IDLE_END_SECONDS !== IDLE_END_SECONDS ? deps.config.RUN_IDLE_END_SECONDS : row.idleEndSeconds,
+      idleEndSeconds: idleSecondsFor(row.idleEndSeconds),
       autoResumeMax: row.autoResumeMax,
       endingDeadlineSeconds: deps.config.RUN_ENDING_DEADLINE_SECONDS,
       leaseTtlSeconds: deps.config.RUN_LEASE_TTL_SECONDS,
@@ -1458,10 +1485,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         const proxyUrl = new URL(proxyBase);
         proxyUrl.username = grantName;
         proxyUrl.password = proxyKey;
-        const ca = await createRunCa({
-          clock,
-          validForMs: ((opts.deadlineSeconds ?? ctx.timeoutSeconds) + 120) * 1000,
-        });
+        const ca = await createRunCa({ clock, validForMs: RUN_CA_VALID_MS });
         grant = {
           version: 1,
           orgId: ctx.orgId,
@@ -1589,7 +1613,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ...(broker ? { broker } : {}),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
-        resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
+        ...(opts.note?.kind === 'continue'
+          ? { continueTask: true as const }
+          : {
+              resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
+            }),
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,
         author: resolveRunAuthor(
@@ -1696,6 +1724,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const via = d.prompt !== null ? 'custom prompt' : `skill \`${oneLine(d.skillName ?? '')}\``;
       return `Agent Desk started run #${d.number} (\`/${oneLine(d.command ?? '')}\`, ${via}).\n\nFollow it here: ${link}`;
     }
+    if (kind === 'paused' && fd?.timeLimit) {
+      const limit = limitText(ctx.timeoutSeconds);
+      return fd.timeLimit.agentWaiting
+        ? `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped at the ${limit} time limit.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`
+        : `Agent Desk run #${d.number} is paused: it reached the ${limit} time limit before the agent finished.\n\nResume it here: ${link}`;
+    }
     if (kind === 'paused') {
       return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`;
     }
@@ -1756,7 +1790,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ? `question:${d.idleSince?.toISOString() ?? ''}`
         : kind === 'reply_failed'
           ? `reply_failed:${now()}`
-          : kind;
+          : kind === 'paused' && fd?.timeLimit
+            ? // Its own marker per pause (each park stamps paused_at): neither an earlier idle pause nor an earlier time
+              // limit of the run silences this one, and a retry of the same pause posts nothing twice.
+              `paused:time_limit:${d.pausedAt?.toISOString() ?? ''}`
+            : kind;
     const stored = d.outbox[key];
     if (stored !== undefined) {
       const storedStatus = FinishMarker.safeParse(stored).data?.status;
@@ -2499,6 +2537,55 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     }
   }
 
+  async function setIdleDeadline(
+    ctx: RunContext,
+    input: { idleEndsAt: string | null; extensionsUsed: number },
+  ): Promise<void> {
+    const idleEndsAt = input.idleEndsAt === null ? null : new Date(input.idleEndsAt);
+    if (idleEndsAt && Number.isNaN(idleEndsAt.getTime())) {
+      throw ApplicationFailure.nonRetryable('invalid timestamp');
+    }
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const written = await tx
+        .update(runs)
+        .set({ idleEndsAt, sessionExtensionsUsed: input.extensionsUsed })
+        .where(and(eq(runs.id, ctx.runId), eq(runs.projectId, ctx.projectId)))
+        .returning({ id: runs.id });
+      if (written.length === 0) throw ApplicationFailure.nonRetryable('run not found');
+      await notifyRunStatus(tx, { orgId: ctx.orgId, runId: ctx.runId, seq: await currentSeq(tx, ctx.runId) });
+    });
+  }
+
+  async function extendTimeLimit(ctx: RunContext, input: { limits: number }): Promise<{ extended: boolean }> {
+    const [project] = await withOrg(db, ctx.orgId, (tx) =>
+      tx.select({ autoRequeue: projects.autoRequeue }).from(projects).where(eq(projects.id, ctx.projectId)),
+    );
+    if (!project?.autoRequeue) return { extended: false };
+    try {
+      // An absolute value counted from the pod start, so a retry changes nothing.
+      await kube.setJobDeadline(runJobName(ctx.runId), input.limits * ctx.timeoutSeconds + 120);
+    } catch (err) {
+      // The cluster refuses for good: the run parks at its limit, files kept.
+      if (classifyKubeError(err).kind === 'permanent') return { extended: false };
+      throw safeError(err, [], 'extend time limit');
+    }
+    return { extended: true };
+  }
+
+  async function recordAutoRequeue(ctx: RunContext, input: { at: string }): Promise<void> {
+    const ts = new Date(input.at);
+    if (Number.isNaN(ts.getTime())) throw ApplicationFailure.nonRetryable('invalid timestamp');
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const ev = await appendRunEvent(tx, ctx.orgId, {
+        runId: ctx.runId,
+        type: 'lifecycle',
+        payload: { kind: 'auto_requeue', text: AUTO_REQUEUE_TEXT },
+        ts,
+      });
+      if (!ev) throw ApplicationFailure.nonRetryable('run not found');
+    });
+  }
+
   const session = createSessionActivities({
     db,
     config: deps.config,
@@ -2516,6 +2603,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     endSession: guarded('end session', endSession),
     deleteJob: guarded('delete run Job', deleteJob),
     recordEndingDeadline: guarded('record ending deadline', recordEndingDeadline),
+    setIdleDeadline: guarded('set idle deadline', setIdleDeadline),
+    extendTimeLimit: guarded('extend time limit', extendTimeLimit),
+    recordAutoRequeue: guarded('record auto requeue', recordAutoRequeue),
     recordAutoResume: guarded('record auto resume', session.recordAutoResume),
     recordTicketReply: guarded('record ticket reply', session.recordTicketReply),
     ensureJobGone: guarded('clean up run Job', ensureJobGone),
