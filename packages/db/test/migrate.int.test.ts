@@ -3755,7 +3755,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(56);
+    expect(expected).toHaveLength(57);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -5336,5 +5336,76 @@ describe('migration 0093: each side has its own trigger mode', () => {
       { name: 'shared', trigger_mode: 'polling', code_trigger_mode: 'polling', chosen: false },
       { name: 'webhook', trigger_mode: 'webhook', code_trigger_mode: 'webhook', chosen: false },
     ]);
+  });
+});
+
+describe('migration 0094: a comment claim records where it came from', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const ids = { project: '', run: '' };
+  /** Runs one statement as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  }
+  const insertClaim = (commentId: string, source: string, awaitsBroker: boolean) =>
+    asOrg(
+      `insert into run_comment_claims (org_id, project_id, run_id, comment_id, source, awaits_broker)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [orgId, ids.project, ids.run, commentId, source, awaitsBroker],
+    );
+
+  beforeAll(async () => {
+    old = await startPgAt('0093_side_trigger_modes');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    ids.project =
+      (
+        await asOrg<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+           values ($1, 'p', '', null, null) returning id`,
+          [orgId],
+        )
+      )[0]?.id ?? '';
+    ids.run =
+      (
+        await asOrg<{ id: string }>(
+          `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+           values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+          [orgId, ids.project],
+        )
+      )[0]?.id ?? '';
+    await asOrg(`insert into run_comment_claims (org_id, project_id, run_id, comment_id) values ($1, $2, $3, 'old')`, [
+      orgId,
+      ids.project,
+      ids.run,
+    ]);
+    await old.migrateRest();
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0094: a claim stored before the migration becomes a hook claim that does not wait', async () => {
+    const rows = await asOrg(`select source, awaits_broker from run_comment_claims where comment_id = 'old'`);
+    expect(rows).toEqual([{ source: 'hook', awaits_broker: false }]);
+  });
+
+  it('0094: a source other than broker or hook, and a waiting broker claim, are refused', async () => {
+    await expect(insertClaim('c-other', 'other', false)).rejects.toMatchObject({ code: '23514' });
+    await expect(insertClaim('c-wait', 'broker', true)).rejects.toMatchObject({ code: '23514' });
+    await insertClaim('c-broker', 'broker', false);
+    await insertClaim('c-hook', 'hook', true);
   });
 });

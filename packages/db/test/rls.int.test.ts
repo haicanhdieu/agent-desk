@@ -786,3 +786,25 @@ const pgCode0 = (p: Promise<unknown>) =>
     () => undefined,
     (e: unknown) => pgCode(e),
   );
+
+describe('RLS on run_comment_claims.source', () => {
+  it('org B can neither read nor upgrade a claim of org A', async () => {
+    await withOrg(db, ORG_A, (tx) =>
+      tx.execute(sql`insert into run_comment_claims (org_id, project_id, run_id, comment_id, source, awaits_broker)
+        values (${ORG_A}, ${a.projectId}, ${a.runId}, 'rls-source', 'hook', true)`),
+    );
+
+    const asB = await withOrg(db, ORG_B, async (tx) => ({
+      read: await tx.execute(sql`select source from run_comment_claims where comment_id = 'rls-source'`),
+      upgraded: await tx.execute(sql`update run_comment_claims set source = 'broker', awaits_broker = false
+        where comment_id = 'rls-source'`),
+    }));
+    expect(asB.read.rows).toEqual([]);
+    expect(asB.upgraded.rowCount).toBe(0);
+
+    const asA = await withOrg(db, ORG_A, (tx) =>
+      tx.execute(sql`select source, awaits_broker from run_comment_claims where comment_id = 'rls-source'`),
+    );
+    expect(asA.rows).toEqual([{ source: 'hook', awaits_broker: true }]);
+  });
+});

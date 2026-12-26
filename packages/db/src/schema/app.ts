@@ -750,7 +750,8 @@ export const runActivityState = pgTable(
 
 /**
  * The comment ids a run posted, reported by its pod and stored by the worker. A bot command's run is the owner of the
- * one run that claimed its comment. Never changed after insert; removed with the run or project.
+ * one run that claimed its comment. A hook claim may become a broker claim, never the reverse; removed with the run or
+ * project.
  */
 export const runCommentClaims = pgTable(
   'run_comment_claims',
@@ -766,6 +767,10 @@ export const runCommentClaims = pgTable(
     commentId: text('comment_id').notNull(),
     /** SHA-256 hex digests of the command words of the call that posted the comment; null for a single-post claim. */
     commandDigests: text('command_digests').array(),
+    /** Who reported the claim: the broker saw the host create the comment, the hook only saw its id in some output. */
+    source: text('source').$type<'broker' | 'hook'>().notNull().default('hook'),
+    /** Only the hook saw this, in a run whose broker may still report it. */
+    awaitsBroker: boolean('awaits_broker').notNull().default(false),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
   (t) => [
@@ -781,6 +786,8 @@ export const runCommentClaims = pgTable(
       'run_comment_claims_command_digests_value_check',
       sql`${t.commandDigests} is null or array_to_string(${t.commandDigests}, ',', '*') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$'`,
     ),
+    check('run_comment_claims_source_check', sql`${t.source} in ('broker','hook')`),
+    check('run_comment_claims_awaits_broker_check', sql`not (${t.source} = 'broker' and ${t.awaitsBroker})`),
     orgPolicy(),
   ],
 );
