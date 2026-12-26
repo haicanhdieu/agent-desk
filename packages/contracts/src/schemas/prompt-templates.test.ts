@@ -57,40 +57,23 @@ describe('validateTemplate', () => {
 });
 
 describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
-  it('carries the board text, the rules and the status line, with no provider name', () => {
+  it('is the agreed ticket and args lines, then the report, RAM and status lines (#694)', () => {
+    expect(DEFAULT_TICKET_PROMPT_TEMPLATE.split('\n')).toEqual([
+      'Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change.',
+      'Arguments from the user: {{user_args}}',
+      'When done, report back on the ticket. Never start a comment with a slash: a comment that starts with / is a command to Agent Desk.',
+      'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
+      'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
+    ]);
+  });
+
+  it('no longer says how to read a ticket on the code host or on a board, and names no provider (#694)', () => {
     const t = DEFAULT_TICKET_PROMPT_TEMPLATE;
-    for (const part of [
-      'Read it and all its comments',
-      'report back on the ticket',
-      '/sys/fs/cgroup/memory.max',
-      'delete temp files',
-      'agentdesk-status done',
-      'agentdesk-status needs_input',
-      '{{ticket_url}}',
-      '{{repository}}',
-      '{{user_args}}',
-    ]) {
-      expect(t).toContain(part);
+    for (const gone of ['command-line client', "board's own API", 'AGENTDESK_ACCESS_HELP', 'do not guess']) {
+      expect(t).not.toContain(gone);
     }
     expect(t).not.toContain('{{cli}}');
     expect(t.toLowerCase()).not.toContain('github');
-    expect(t.split('\n')).toHaveLength(5);
-  });
-
-  it('sends a board ticket to the board with its own credentials, and re-reads it while working (#532)', () => {
-    const t = DEFAULT_TICKET_PROMPT_TEMPLATE;
-    expect(t).toContain('read it again as you work');
-    expect(t).toContain(
-      "for a ticket on a board use the board's own API with the credentials your environment gives you",
-    );
-    expect(t).toContain('(the environment variable AGENTDESK_ACCESS_HELP, when set, says how)');
-    expect(t).toContain('Never start a comment with a slash');
-  });
-
-  it('tells the agent to say so, not guess, when its environment gives no credentials for the board (#532)', () => {
-    const t = DEFAULT_TICKET_PROMPT_TEMPLATE;
-    expect(t).not.toContain('the credentials in your environment');
-    expect(t).toContain('if your environment gives none for that board, say so in your report and do not guess');
   });
 });
 
