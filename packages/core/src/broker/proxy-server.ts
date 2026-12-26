@@ -10,6 +10,8 @@ import { trace } from '@opentelemetry/api';
 import { isBlockedIp } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { issueLeaf } from './ca';
+import type { CommentBook } from './comment-book';
+import { matchCommentReply, readCommentId } from './comment-replies';
 import { grantSecretName, proxyKeyMatches, type CompiledSwapRoute, type Grant, type GrantSubject } from './grant';
 import type { GrantReader } from './grant-store';
 import { checkSourcePod, podGrantName, type PodDirectory } from './pod-directory';
@@ -24,7 +26,17 @@ export type BrokerLogLine = {
   host?: string;
   method?: string;
   route?: number;
-  reason?: 'not_run_pod' | 'bad_key' | 'no_grant' | 'wrong_pod' | 'blocked' | 'upstream' | 'upgrade' | 'limit';
+  reason?:
+    | 'not_run_pod'
+    | 'bad_key'
+    | 'no_grant'
+    | 'wrong_pod'
+    | 'blocked'
+    | 'upstream'
+    | 'upgrade'
+    | 'limit'
+    /** A created comment's reply was too large to read, so there is no claim. */
+    | 'comment_limit';
   /** Set when a declared host's request matched no route and went out without a credential. */
   unmatched?: 'path' | 'method' | 'route';
   status?: number;
@@ -48,6 +60,9 @@ export interface BrokerLimits {
   requestMs: number;
   /** Leaf certificates kept; the oldest goes first. */
   leafCacheMax: number;
+  /** The most of one reply the broker copies to read a created comment's id, and of all open replies together. */
+  commentReplyMaxBytes: number;
+  commentCopyTotalBytes: number;
 }
 
 export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
@@ -59,6 +74,8 @@ export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
   headersMs: 15_000,
   requestMs: 300_000,
   leafCacheMax: 1000,
+  commentReplyMaxBytes: 512 * 1024,
+  commentCopyTotalBytes: 32 * 1024 * 1024,
 };
 
 export interface BrokerProxyOptions {
@@ -72,6 +89,8 @@ export interface BrokerProxyOptions {
   log: (line: BrokerLogLine) => void;
   clock: Clock;
   limits?: Partial<BrokerLimits>;
+  /** Where the ids of created comments go; without it no reply is read. */
+  commentBook?: CommentBook;
 }
 
 const TEXT = {
@@ -206,6 +225,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   const perIp = new Map<string, number>();
   const leaves = new Map<string, { at: number; ctx: Promise<SecureContext> }>();
   const contexts = new WeakMap<object, Context>();
+  /** Bytes copied from replies still open, all requests together. */
+  let copying = 0;
 
   const begin = (base: BrokerLogLine, spanName: string): ((extra: BrokerLogLine) => void) => {
     const span = tracer.startSpan(spanName, {
@@ -314,6 +335,69 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       connection: 'close',
     });
     res.end(text);
+  };
+
+  /**
+   * For a reply that may hold a new comment's id: a last stream stage that copies the bytes as they pass and records
+   * the id in its flush, so before the client sees the end. Null for every other reply. `release` gives the copy
+   * back and must run however the reply ends.
+   */
+  const commentTap = (
+    grant: Grant,
+    ctx: Context,
+    path: string,
+    onLimit: () => void,
+  ): { stage: Transform; release(): void } | null => {
+    const { commentBook } = o;
+    const { collectKey } = grant;
+    if (commentBook === undefined || collectKey === undefined || grant.subject !== 'run') return null;
+    const rules = matchCommentReply(grant.commentReplies ?? [], { host: ctx.hostname, port: ctx.port, path });
+    if (rules.length === 0) return null;
+    let chunks: Buffer[] | null = [];
+    let held = 0;
+    const release = (): void => {
+      copying -= held;
+      held = 0;
+      chunks = null;
+    };
+    const record = (): void => {
+      if (chunks === null) return;
+      const body = Buffer.concat(chunks).toString('utf8');
+      for (const rule of rules) {
+        const id = readCommentId(rule, body);
+        if (id === null) continue;
+        commentBook.add(collectKey, { orgId: grant.orgId, projectId: grant.projectId, runId: grant.subjectId }, id);
+        return;
+      }
+    };
+    const stage = new Transform({
+      transform(chunk: Buffer, _enc: BufferEncoding, cb: TransformCallback): void {
+        if (chunks !== null) {
+          if (
+            held + chunk.length > limits.commentReplyMaxBytes ||
+            copying + chunk.length > limits.commentCopyTotalBytes
+          ) {
+            release();
+            onLimit();
+          } else {
+            chunks.push(Buffer.from(chunk));
+            held += chunk.length;
+            copying += chunk.length;
+          }
+        }
+        cb(null, chunk);
+      },
+      flush(cb: TransformCallback): void {
+        try {
+          record();
+        } catch {
+          // Reading a reply must never break it: there is just no claim.
+        }
+        release();
+        cb();
+      },
+    });
+    return { stage, release };
   };
 
   /** One request inside a TLS-ended tunnel to a declared host. */
@@ -488,8 +572,21 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
             cb(null, chunk);
           },
         });
-        res.writeHead(upRes.statusCode ?? 502, out);
-        pipeline([upRes, ...stages, counter, res], (err) => {
+        const status = upRes.statusCode ?? 502;
+        // Only a reply to a POST that carried the real credential and succeeded can say a comment was created.
+        const tap =
+          swapped && method === 'POST' && status >= 200 && status < 300
+            ? commentTap(grant, ctx, path, () => {
+                try {
+                  o.log({ ...who, reason: 'comment_limit' });
+                } catch {
+                  // A failing log sink must not break a request.
+                }
+              })
+            : null;
+        res.writeHead(status, out);
+        pipeline([upRes, ...stages, counter, ...(tap ? [tap.stage] : []), res], (err) => {
+          tap?.release();
           if (err) res.destroy();
           done({ ...mark, status: upRes.statusCode, bytes, ...(err ? { reason: 'upstream' } : {}) });
         });
