@@ -281,7 +281,7 @@ describe('RunDetail paused, kept and expired sessions', () => {
     show('RunPaused');
     const text = screen.getByText(/^Paused: waiting for your answer\. Can be resumed for/);
     const note = screen.getByText(runDetails.RunPaused.agentNote ?? 'missing note');
-    const since = screen.getByText(/^Paused .*, after 30 min with nobody attached$/);
+    const since = screen.getByText(/^Paused .*, after 5 min without activity$/);
     expect(text.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(note.compareDocumentPosition(since) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
@@ -485,10 +485,9 @@ describe('RunDetail per state', () => {
     expect(screen.getByText('The agent is waiting for your answer')).toBeInTheDocument();
     expect(container.querySelector('[class*="cursor"]')).not.toBeNull();
     expect(screen.getByText('Waiting for you')).toBeInTheDocument();
-    expect(screen.getByText('Timer paused')).toBeInTheDocument();
+    expect(screen.getByText('Pauses at 14:18:58')).toBeInTheDocument();
     expect(screen.getByText('14:13:58')).toBeInTheDocument();
-    expect(screen.getByText('14:44')).toBeInTheDocument();
-    expect(screen.getByText(/pauses after 30 minutes/)).toBeInTheDocument();
+    expect(screen.getByText(/With no typing or reply it pauses after 5 min and can be resumed\./)).toBeInTheDocument();
     expect(screen.getByText('It holds 1 of 2 slots. Run 63 is queued behind it.')).toBeInTheDocument();
   });
 
@@ -615,23 +614,6 @@ describe('RunDetail pausing, resumed and pause reasons', () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(banner.querySelector('b')).toBeNull();
-  });
-
-  it('closed for inactivity: a status region with the text and a Reconnect button, no "connection lost" overlay', async () => {
-    const onReconnect = vi.fn();
-    const body = 'Nobody used this page for <b>4 hours</b>, so the terminal was closed.';
-    render(<RunDetail data={idle} lines={linesFor('RunIdle')} inactiveBody={body} onReconnect={onReconnect} />);
-    const region = screen.getByRole('status', { name: 'Terminal closed for inactivity' });
-    expect(within(region).getByText(body)).toBeInTheDocument();
-    expect(region.querySelector('b')).toBeNull();
-    expect(screen.queryByText('Connection to the terminal lost')).not.toBeInTheDocument();
-    await userEvent.click(within(region).getByRole('button', { name: 'Reconnect' }));
-    expect(onReconnect).toHaveBeenCalledTimes(1);
-  });
-
-  it('not inactive: no inactivity overlay', () => {
-    show('RunIdle');
-    expect(screen.queryByText('Terminal closed for inactivity')).not.toBeInTheDocument();
   });
 
   it('no resumed text: no resumed banner', () => {
