@@ -3755,7 +3755,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(56);
+    expect(expected).toHaveLength(59);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -5336,5 +5336,108 @@ describe('migration 0093: each side has its own trigger mode', () => {
       { name: 'shared', trigger_mode: 'polling', code_trigger_mode: 'polling', chosen: false },
       { name: 'webhook', trigger_mode: 'webhook', code_trigger_mode: 'webhook', chosen: false },
     ]);
+  });
+});
+
+describe('migrations 0094 to 0096: idle pod release', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgA = randomUUID();
+  const orgB = randomUUID();
+  const STORED = [1800, 604800, 900, 600, 300];
+  const projects = new Map<string, string>();
+  const owner = async <T extends pg.QueryResultRow>(org: string, sql: string, params: unknown[] = []): Promise<T[]> => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [org]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  };
+  const addRun = async (org: string): Promise<string> =>
+    (
+      await owner<{ id: string }>(
+        org,
+        `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref,
+           trigger_source, status, model)
+         values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual', 'paused', 'opus') returning id`,
+        [org, projects.get(org)],
+      )
+    )[0]?.id ?? '';
+
+  beforeAll(async () => {
+    old = await startPgAt('0093_side_trigger_modes');
+    for (const org of [orgA, orgB]) {
+      await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+        org,
+      ]);
+      for (const seconds of STORED) {
+        const rows = await owner<{ id: string }>(
+          org,
+          `insert into projects (org_id, name, repo_path, idle_end_seconds) values ($1, $2, '', $3) returning id`,
+          [org, `idle-${seconds}`, seconds],
+        );
+        projects.set(org, rows[0]?.id ?? '');
+      }
+    }
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('clamps stored idle times per org', async () => {
+    for (const org of [orgA, orgB]) {
+      const rows = await owner<{ name: string; idle_end_seconds: number }>(
+        org,
+        'select name, idle_end_seconds from projects where org_id = $1',
+        [org],
+      );
+      const byName = new Map(rows.map((r) => [r.name, r.idle_end_seconds]));
+      expect(STORED.map((s) => byName.get(`idle-${s}`))).toEqual([300, 600, 600, 600, 300]);
+    }
+  });
+
+  it('adds the kept count, auto requeue and deadline columns with defaults and checks', async () => {
+    const [added] = await owner(
+      orgA,
+      `insert into projects (org_id, name, repo_path) values ($1, 'new', '')
+       returning idle_end_seconds, kept_done_sessions_max, auto_requeue`,
+      [orgA],
+    );
+    expect(added).toEqual({ idle_end_seconds: 300, kept_done_sessions_max: 10, auto_requeue: false });
+    const run = await addRun(orgA);
+    const [deadline] = await owner(orgA, 'select idle_ends_at, session_extensions_used from runs where id = $1', [run]);
+    expect(deadline).toEqual({ idle_ends_at: null, session_extensions_used: 0 });
+
+    const refused: [string, string, number, string][] = [
+      ['projects', 'idle_end_seconds', 29, 'projects_idle_end_check'],
+      ['projects', 'idle_end_seconds', 601, 'projects_idle_end_check'],
+      ['projects', 'kept_done_sessions_max', -1, 'projects_kept_done_check'],
+      ['runs', 'session_extensions_used', 3, 'runs_session_extensions_check'],
+      ['runs', 'session_extensions_used', -1, 'runs_session_extensions_check'],
+    ];
+    for (const [table, column, value, constraint] of refused) {
+      await expect(owner(orgA, `update ${table} set ${column} = $1`, [value])).rejects.toMatchObject({
+        code: '23514',
+        constraint,
+      });
+    }
+    await owner(orgA, 'update projects set idle_end_seconds = 30, kept_done_sessions_max = 0');
+    await owner(orgA, `update runs set pause_reason = 'time_limit', session_extensions_used = 2 where id = $1`, [run]);
+    await expect(owner(orgA, `update runs set pause_reason = 'other' where id = $1`, [run])).rejects.toMatchObject({
+      code: '23514',
+    });
+    const unvalidated = await query(
+      old.ownerUrl,
+      `select conname from pg_constraint where not convalidated
+       and conname in ('projects_idle_end_check','projects_kept_done_check','runs_session_extensions_check','runs_pause_reason_check')`,
+    );
+    expect(unvalidated).toEqual([]);
   });
 });

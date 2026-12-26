@@ -156,8 +156,12 @@ export const projects = pgTable(
     // Paused sessions are kept 1 h to 30 days, default 7 days; done ones 0 to 7 days, default 24 h.
     pausedKeepSeconds: integer('paused_keep_seconds').notNull().default(604800),
     doneKeepSeconds: integer('done_keep_seconds').notNull().default(86400),
-    // Idle end: 5 minutes to 7 days, default 30 minutes.
-    idleEndSeconds: integer('idle_end_seconds').notNull().default(1800),
+    // Idle end: 30 seconds to 10 minutes, default 5 minutes.
+    idleEndSeconds: integer('idle_end_seconds').notNull().default(300),
+    // Done runs whose files are kept per project; 0 = unlimited.
+    keptDoneSessionsMax: integer('kept_done_sessions_max').notNull().default(10),
+    // At the run time limit, requeue the run or extend it instead of pausing it.
+    autoRequeue: boolean('auto_requeue').notNull().default(false),
     // Automatic resumes after an unexpected pod end: 0 (off) to 10, default 5.
     autoResumeMax: integer('auto_resume_max').notNull().default(5),
     // Runner size (pod limits). Null means the RUN_POD_* default.
@@ -181,7 +185,8 @@ export const projects = pgTable(
     check('projects_timeout_check', sql`${t.timeoutSeconds} between 60 and 604800`),
     check('projects_paused_keep_check', sql`${t.pausedKeepSeconds} between 3600 and 2592000`),
     check('projects_done_keep_check', sql`${t.doneKeepSeconds} between 0 and 604800`),
-    check('projects_idle_end_check', sql`${t.idleEndSeconds} between 300 and 604800`),
+    check('projects_idle_end_check', sql`${t.idleEndSeconds} between 30 and 600`),
+    check('projects_kept_done_check', sql`${t.keptDoneSessionsMax} >= 0`),
     check('projects_auto_resume_max_check', sql`${t.autoResumeMax} between 0 and 10`),
     check('projects_runner_cpu_check', sql`${t.runnerCpuMillicores} > 0`),
     check('projects_runner_memory_check', sql`${t.runnerMemoryMib} > 0`),
@@ -529,6 +534,10 @@ export const runs = pgTable(
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
     idleSince: ts('idle_since'),
+    /** When the idle time frees the pod; null while it is not counting. */
+    idleEndsAt: ts('idle_ends_at'),
+    /** "Keep session" uses in a row, at most 2. */
+    sessionExtensionsUsed: integer('session_extensions_used').notNull().default(0),
     exitCode: integer('exit_code'),
     failureReason: text('failure_reason'),
     costUsd: numeric('cost_usd', { precision: 12, scale: 4 }),
@@ -605,7 +614,11 @@ export const runs = pgTable(
       sql`${t.status} in ('queued','starting','running','idle','paused','done','succeeded','failed','cancelled','timed_out','expired')`,
     ),
     // Literals mirror PauseReason in @agentdesk/contracts.
-    check('runs_pause_reason_check', sql`${t.pauseReason} in ('idle_timeout','pod_lost','agent_crashed','stopped')`),
+    check(
+      'runs_pause_reason_check',
+      sql`${t.pauseReason} in ('idle_timeout','pod_lost','agent_crashed','stopped','time_limit')`,
+    ),
+    check('runs_session_extensions_check', sql`${t.sessionExtensionsUsed} between 0 and 2`),
     check('runs_waiting_on_check', sql`${t.waitingOn} in ('background')`),
     check('runs_ticket_kind_check', sql`${t.ticketKind} in ('issue','pr')`),
     check('runs_ticket_side_check', sql`${t.ticketSide} in ('board','code')`),

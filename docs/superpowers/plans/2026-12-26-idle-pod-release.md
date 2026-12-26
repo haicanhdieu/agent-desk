@@ -219,11 +219,11 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Produces: `projects.idleEndSeconds` default 300; `projects.keptDoneSessionsMax` (integer, not null, 10); `projects.autoRequeue` (boolean, not null, false); `runs.idleEndsAt` (timestamptz, null); `runs.sessionExtensionsUsed` (integer, not null, 0). Constraints `projects_idle_end_check` (30..600), `projects_kept_done_check` (>= 0), `runs_session_extensions_check` (0..2), `runs_pause_reason_check` adds `time_limit`. The `agents` table is untouched.
 
-- [ ] **Failing test** in `migrate.int.test.ts`, existing-data pattern: apply to 0093, seed two orgs with projects at 1800, 604800, 900, 600, 300, apply the rest. `it('clamps stored idle times per org')` expects 300, 600, 600, 600, 300. `it('adds the kept count, auto requeue and deadline columns with defaults and checks')` expects 10, false, null, 0; inserts of idle 29 and 601, count -1, extensions 3 fail with `23514`; `pause_reason='time_limit'` passes. Update the existing assertions that expect the old projects default or range.
-- [ ] Run the cases; expect FAIL.
-- [ ] Schema, then generate the migrations. 0095 is a per-org loop like 0048 (FORCE RLS): `1800 -> 300`, then `> 600 -> 600`. It runs before 0096 adds `projects_idle_end_check` (drop the old check in 0094). 0096 adds constraints `NOT VALID` then `VALIDATE`.
-- [ ] Run the cases; expect PASS. Append the three hashes to `applied-migrations.sha256`.
-- [ ] Commit `feat(db): idle release columns and backfill`.
+- [x] **Failing test** in `migrate.int.test.ts`, existing-data pattern: apply to 0093, seed two orgs with projects at 1800, 604800, 900, 600, 300, apply the rest. `it('clamps stored idle times per org')` expects 300, 600, 600, 600, 300. `it('adds the kept count, auto requeue and deadline columns with defaults and checks')` expects 10, false, null, 0; inserts of idle 29 and 601, count -1, extensions 3 fail with `23514`; `pause_reason='time_limit'` passes. Update the existing assertions that expect the old projects default or range.
+- [x] Run the cases; expect FAIL.
+- [x] Schema, then generate the migrations. 0095 is a per-org loop like 0048 (FORCE RLS): `1800 -> 300`, then `> 600 -> 600`. It runs before 0096 adds `projects_idle_end_check` (drop the old check in 0094). 0096 adds constraints `NOT VALID` then `VALIDATE`.
+- [x] Run the cases; expect PASS. Append the three hashes to `applied-migrations.sha256`.
+- [x] Commit `feat(db): idle release columns and backfill`.
 
 ---
 
