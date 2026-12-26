@@ -1,15 +1,18 @@
 // Installs the CLI tools the connection plugins declare (ADR 0107). Fresh start only, before the agent runs.
 // Input: AGENTDESK_RUNNER_TOOLS, JSON [{name, version, tokenEnv, artifacts: [{arch, url, sha256}]}], validated again
 // here (the control plane already did). For each tool: pick the artifact for `uname -m`, download it to a temp file,
-// check its sha256, extract the binary named <name> into $HOME/.agentdesk/tools/<name>/, record the token variable
-// name next to it and link the agentdesk-tool wrapper as <name> in $HOME/.agentdesk/bin (put on PATH by the entrypoint).
-// Any failure prints only `agentdesk: tool <name> failed` and exits 86: no URL, no tool output.
+// check its sha256, extract the binary named <name> into $HOME/.agentdesk/tools/<name>/ and link it as <name> in
+// $HOME/.agentdesk/bin (put on PATH by the entrypoint). Any failure prints only `agentdesk: tool <name> failed` and
+// exits 86: no URL, no tool output.
+// `--relink` (every resume): only replaces the links of the tools already on the volume, because an older image linked
+// a wrapper that is gone. It reads no list, downloads nothing, deletes no tool and never fails.
 // Test seams: AGENTDESK_TOOLS_ARCH (replaces `uname -m`), AGENTDESK_TOOLS_LOCAL_DIR (artifact files are read from this
-// folder by file name instead of downloaded), AGENTDESK_TOOL_WRAPPER (the link target).
+// folder by file name instead of downloaded).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -97,7 +100,35 @@ function findBinary(dir, name) {
   return null;
 }
 
-async function install(tool, home, wrapper) {
+// Relative, so the link holds wherever the volume is mounted.
+function linkTool(home, name) {
+  const binDir = join(home, '.agentdesk', 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const link = join(binDir, name);
+  rmSync(link, { force: true });
+  symlinkSync(join('..', 'tools', name, name), link);
+}
+
+function relink(home) {
+  const toolsDir = join(home, '.agentdesk', 'tools');
+  let entries;
+  try {
+    entries = readdirSync(toolsDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !NAME.test(entry.name)) continue;
+    try {
+      const binary = lstatSync(join(toolsDir, entry.name, entry.name));
+      if (binary.isFile() && (binary.mode & 0o111) !== 0) linkTool(home, entry.name);
+    } catch {
+      // This tool stays as it was; the others are still relinked.
+    }
+  }
+}
+
+async function install(tool, home) {
   const arch = currentArch();
   const artifact = tool.artifacts.find((a) => a.arch === arch);
   if (!artifact) throw new Error('arch');
@@ -118,25 +149,23 @@ async function install(tool, home, wrapper) {
     const target = join(dest, tool.name);
     writeFileSync(target, readFileSync(found));
     chmodSync(target, 0o755);
-    writeFileSync(join(dest, 'token-env'), tool.tokenEnv);
-    const binDir = join(home, '.agentdesk', 'bin');
-    mkdirSync(binDir, { recursive: true });
-    const link = join(binDir, tool.name);
-    rmSync(link, { force: true });
-    symlinkSync(wrapper, link);
+    linkTool(home, tool.name);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
-const tools = parseTools(process.env.AGENTDESK_RUNNER_TOOLS || '[]');
 const home = process.env.HOME;
-if (tools.length > 0 && !home) fail('home');
-const wrapper = process.env.AGENTDESK_TOOL_WRAPPER || '/usr/local/lib/agentdesk/bin/agentdesk-tool';
-for (const tool of tools) {
-  try {
-    await install(tool, home, wrapper);
-  } catch {
-    fail(tool.name);
+if (process.argv.includes('--relink')) {
+  if (home) relink(home);
+} else {
+  const tools = parseTools(process.env.AGENTDESK_RUNNER_TOOLS || '[]');
+  if (tools.length > 0 && !home) fail('home');
+  for (const tool of tools) {
+    try {
+      await install(tool, home);
+    } catch {
+      fail(tool.name);
+    }
   }
 }

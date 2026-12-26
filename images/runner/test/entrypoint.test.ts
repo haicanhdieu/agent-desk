@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -870,6 +871,30 @@ describe('entrypoint home on the volume and resume mode', () => {
       expect(r.stdout).not.toContain('agentdesk: plugins begin');
       expect(r.stdout).not.toContain('agentdesk: setup begin');
       expect(r.exitCode).toBe(0);
+    });
+
+    it('a resume relinks tools and a fresh start does not', async () => {
+      const oldWrapper = '/usr/local/lib/agentdesk/bin/agentdesk-tool';
+      const addOldTool = (home: string) => {
+        const dir = join(home, '.agentdesk', 'tools', 'glab');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'glab'), '#!/bin/sh\n', { mode: 0o755 });
+        mkdirSync(join(home, '.agentdesk', 'bin'), { recursive: true });
+        symlinkSync(oldWrapper, join(home, '.agentdesk', 'bin', 'glab'));
+      };
+      const linkIn = (home: string) => readlinkSync(join(home, '.agentdesk', 'bin', 'glab'));
+
+      const { home, repo } = resumable();
+      addOldTool(home);
+      const resumed = await runEntrypoint({ RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
+      expect(resumed.stdout).toContain('agentdesk: session started');
+      expect(linkIn(home)).toBe('../tools/glab/glab');
+
+      const fresh = mkHome();
+      addOldTool(fresh);
+      const first = await runEntrypoint({ HOME: fresh }, {});
+      expect(first.stdout).toContain('agentdesk: session started');
+      expect(linkIn(fresh)).toBe(oldWrapper);
     });
 
     it('registers the git credential helper when a token file is set', async () => {
