@@ -402,10 +402,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `routes.runs.extendSession`, `UPDATE.keepSession`, `runs.idleEndsAt`, `runs.sessionExtensionsUsed`.
 - Produces: `RunsService.extendSession(org: OrgContext, runId: string): Promise<void>`; DTO and status frames with `idleEndsAt` and `sessionExtensionsLeft = 2 - used`. Permission `run:update`, `any`/`own`, project level; touches only that run.
 
-- [ ] **Failing tests** through the real guard and RLS, fake Temporal: `own` 202 and `any` 202; 401; viewer 403; member on another's run 403; other project 404; other org 404; admin on P1 gets 404 on P2; 409 when not waiting or done, ending, and when the workflow fails `NotKeepable` (2 used, or a run from before the patch) or is gone. `timeoutSeconds` stays the original limit after two extensions. `status-key.test.ts`: the key changes with `idleEndsAt` and with `sessionExtensionsLeft`. Update the default-limit expectation from 1800 to 300.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement, replacing the Task 2 placeholders; map errors as `stop` does in `runs.service.ts`.
-- [ ] Run the cases; expect PASS. Commit `feat(api): keep a session and stream its idle deadline`.
+- [x] **Failing tests** through the real guard and RLS, fake Temporal: `own` 202 and `any` 202; 401; viewer 403; member on another's run 403; other project 404; other org 404; admin on P1 gets 404 on P2; 409 when not waiting or done, ending, and when the workflow fails `NotKeepable` (2 used, or a run from before the patch) or is gone. `timeoutSeconds` stays the original limit after two extensions. `status-key.test.ts`: the key changes with `idleEndsAt` and with `sessionExtensionsLeft`. Update the default-limit expectation from 1800 to 300.
+- [x] Run the cases; expect FAIL.
+- [x] Implement, replacing the Task 2 placeholders; map errors as `stop` does in `runs.service.ts`.
+- [x] Run the cases; expect PASS. Commit `feat(api): keep a session and stream its idle deadline`.
 
 ---
 
