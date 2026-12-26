@@ -151,13 +151,27 @@ function CountdownBanner({
         </>
       }
     >
-      <span role="status" className="sr-only">
-        {idle ? 'This run pauses in less than a minute.' : 'This session closes in less than a minute.'}
-      </span>
       {children}
       <div>{what} Type in the terminal or press Keep session to keep it going.</div>
       {exhausted && onKeepSession && <div id={hintId}>{KEEP_EXHAUSTED_HINT}</div>}
     </Banner>
+  );
+}
+
+/**
+ * The countdown's one announcement. It stays mounted, empty, while the run has a countdown: a screen reader may not
+ * read a live region that is added already filled.
+ */
+function CountdownStatus({ data, left }: { data: RunDetailData; left: number }) {
+  const idle = data.run.status === 'idle' && !data.reopened;
+  return (
+    <span role="status" className="sr-only">
+      {left > COUNTDOWN_FROM_SECONDS
+        ? ''
+        : idle
+          ? 'This run pauses in less than a minute.'
+          : 'This session closes in less than a minute.'}
+    </span>
   );
 }
 
@@ -167,7 +181,12 @@ export function CountdownNotice(props: Omit<CountdownProps, 'actions' | 'childre
   if (!countdown) return null;
   return (
     <Ticking countdown={countdown}>
-      {(left) => (left > COUNTDOWN_FROM_SECONDS ? null : <CountdownBanner {...props} left={left} />)}
+      {(left) => (
+        <>
+          <CountdownStatus data={props.data} left={left} />
+          {left > COUNTDOWN_FROM_SECONDS ? null : <CountdownBanner {...props} left={left} />}
+        </>
+      )}
     </Ticking>
   );
 }
@@ -548,29 +567,32 @@ export function RunTerminalArea({
   const liveNotice =
     restingNotice && countdown ? (
       <Ticking countdown={countdown}>
-        {(left) =>
-          left > COUNTDOWN_FROM_SECONDS ? (
-            restingNotice
-          ) : (
-            <CountdownBanner
-              data={data}
-              left={left}
-              onKeepSession={onKeepSession}
-              keepPending={keepPending}
-              actions={
-                onFinish &&
-                !data.reopened && (
-                  <Button variant="go" icon="check" disabled={busy} onClick={onFinish}>
-                    Finish run
-                  </Button>
-                )
-              }
-            >
-              {note && <div>{note}</div>}
-              {status === 'idle' && !data.reopened && <div>{REPLY_ON_TICKET}</div>}
-            </CountdownBanner>
-          )
-        }
+        {(left) => (
+          <>
+            <CountdownStatus data={data} left={left} />
+            {left > COUNTDOWN_FROM_SECONDS ? (
+              restingNotice
+            ) : (
+              <CountdownBanner
+                data={data}
+                left={left}
+                onKeepSession={onKeepSession}
+                keepPending={keepPending}
+                actions={
+                  onFinish &&
+                  !data.reopened && (
+                    <Button variant="go" icon="check" disabled={busy} onClick={onFinish}>
+                      Finish run
+                    </Button>
+                  )
+                }
+              >
+                {note && <div>{note}</div>}
+                {status === 'idle' && !data.reopened && <div>{REPLY_ON_TICKET}</div>}
+              </CountdownBanner>
+            )}
+          </>
+        )}
       </Ticking>
     ) : (
       restingNotice

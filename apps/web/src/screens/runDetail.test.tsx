@@ -291,6 +291,15 @@ describe('RunDetail paused, kept and expired sessions', () => {
     expect(screen.getByRole('link', { name: /^View (PR|issue)$/ })).toBeInTheDocument();
   });
 
+  it('a queued run lists its lifecycle entries, such as the automatic requeue', () => {
+    const text = 'Requeued automatically: the pod was freed at the time limit for a waiting run.';
+    const data = runDetails.RunRunning;
+    render(
+      <RunDetail data={{ ...data, run: { ...data.run, status: 'queued' }, lifecycle: [{ at: '14:15:18', text }] }} />,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it('paused: the buttons call back', async () => {
     const onResume = vi.fn();
     const onFinish = vi.fn();

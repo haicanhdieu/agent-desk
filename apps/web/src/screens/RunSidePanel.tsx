@@ -242,7 +242,8 @@ export function RunSidePanel({
           <ChainTimeline steps={data.chain} />
         </Section>
       )}
-      {run.status === 'running' && data.lifecycle && (
+      {/* A queued run shows it too: an automatic requeue is read here while the run waits. */}
+      {(run.status === 'running' || run.status === 'queued') && data.lifecycle && (
         <Section title="Lifecycle">
           <EventLog events={data.lifecycle} />
         </Section>
