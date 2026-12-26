@@ -56,6 +56,35 @@ describe('change request report', () => {
     expect(report(command, URL_5)).toEqual(reported(URL_5));
   });
 
+  it.each([
+    'git push -u origin feat/x && hosty pr create --fill',
+    'git add -A && git commit -m done && git -C /workspace/app push && hosty pr create --fill',
+    'hosty pr create --fill 2>&1 | tail -1',
+    'hosty pr edit --body-file body.md 2>&1 | head -n 5',
+    'BODY=$(cat body.md); hosty pr create --body "$BODY"',
+    'set -euo pipefail; export HOSTY_PAGER=cat; hosty pr create --fill | tee /tmp/out; rm -f body.md',
+  ])('change request: a chained or piped call reports the link: %s', (command) => {
+    expect(report(command, URL_5)).toEqual(reported(URL_5));
+  });
+
+  it.each([
+    'hosty pr create --fill; hosty pr list --json url -q .[].url',
+    'hosty pr create --fill && cat links.txt',
+    'hosty pr create --fill; curl -s https://hosty.test/api | jq -r .url',
+    'hosty pr create --fill; tail -n 1 links.txt',
+    'hosty pr create --fill; git log -1 --format=%b',
+    'hosty pr create --fill; export -p',
+  ])('change request: no link when another command of the call could print one: %s', (command) => {
+    expect(report(command, URL_5)).toEqual([]);
+  });
+
+  it('change request: two creates of one call report both links', () => {
+    const other = 'https://hosty.test/acme/app/pull/6';
+    expect(report('hosty pr create -B main && hosty pr create -B rel', `${URL_5}\n${other}`)).toEqual(
+      reported(URL_5, other),
+    );
+  });
+
   it('change request: an edit with hidden output reports the number in the command', () => {
     expect(report('GH_TOKEN=x hosty pr edit 12 --body x >/dev/null')).toEqual(reported('12'));
     expect(report(`hosty pr edit ${URL_5} -b x &>/dev/null`)).toEqual(reported(URL_5));

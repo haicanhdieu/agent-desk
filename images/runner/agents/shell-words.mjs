@@ -3,7 +3,7 @@
 // enclosing group or the end of its pipe, or captured by `$(...)` or backticks. It only reads: nothing is run or
 // expanded. Anything it cannot read for sure gives no commands.
 
-const ASSIGNMENT = /^[A-Za-z_]\w*(\[[^\]]*\])?\+?=/;
+export const ASSIGNMENT = /^[A-Za-z_]\w*(\[[^\]]*\])?\+?=/;
 const MAX_INPUT_BYTES = 64 * 1024;
 const MAX_DEPTH = 16;
 const SHELLS = new Set(['bash', 'sh']);
