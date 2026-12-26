@@ -62,15 +62,12 @@ export const Pausing: Story = {
   },
 };
 
-/** Nobody used the page for hours: the browser closed the terminal, so the run can pause. Reconnect attaches again. */
-export const InactiveClosed: Story = {
+/** The last minute of the idle time: the banner counts down and offers Keep session. */
+export const Countdown: Story = {
   args: {
-    data: { ...RunIdle, connection: { state: 'none', label: 'Closed for inactivity' } },
+    data: { ...RunIdle, countdown: { secondsLeft: 42, extensionsLeft: 2 } },
     lines: terminalByRun[62],
-    inactiveBody:
-      'Nobody used this page for 4 hours, so the terminal was closed and the run can pause when it is idle. The agent keeps working; tmux holds the session. Reconnect to attach to the terminal again.',
-    onReconnect: () => {},
-    onFinish: () => {},
+    onKeepSession: () => undefined,
   },
 };
 

@@ -600,6 +600,23 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryData(runsQueries.detail(org, projectId, 60).queryKey)?.status).toBe('succeeded');
   });
 
+  it('a run status event brings idleEndsAt and sessionExtensionsLeft into the cached run', () => {
+    const qc = seeded();
+    applyRunStatus(qc, org, projectId, {
+      ...status(61, 'idle', 30),
+      waitingOn: null,
+      agentNote: null,
+      sessionEndingAt: null,
+      pauseReason: null,
+      reopenedAt: null,
+      idleEndsAt: '2026-11-12T14:35:00.000Z',
+      sessionExtensionsLeft: 1,
+    });
+    const expected = { idleEndsAt: '2026-11-12T14:35:00.000Z', sessionExtensionsLeft: 1 };
+    expect(qc.getQueryData(runsQueries.detail(org, projectId, 61).queryKey)).toMatchObject(expected);
+    expect(qc.getQueryData(L('all').queryKey)?.items.find((r) => r.number === 61)).toMatchObject(expected);
+  });
+
   it('a run status event brings pausedAt and sessionExpiresAt into the cached run', () => {
     const qc = seeded();
     const paused = {

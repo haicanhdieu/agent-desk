@@ -1,4 +1,5 @@
 import {
+  AGENT_IDLE_END_SECONDS_MAX,
   hasKeptSession,
   type LinkedTicketDto,
   type PauseReason,
@@ -20,7 +21,7 @@ import {
   dateTime,
   duration,
   formatDuration,
-  idleEndMinutes,
+  durationWords,
   idleEndsAt,
   idleSlotNote,
   isFinal,
@@ -106,16 +107,18 @@ export function terminalArea(
 }
 
 /** Why a run is paused, as the end of a sentence about when it paused ("Paused 2 min ago, <this>"). */
-export function pauseReasonText(reason: PauseReason): string {
+export function pauseReasonText(reason: PauseReason, idleEndSeconds: number): string {
   switch (reason) {
     case 'idle_timeout':
-      return 'after 30 min with nobody attached';
+      return `after ${durationWords(idleEndSeconds)} without activity`;
     case 'pod_lost':
       return 'the pod stopped unexpectedly (out of memory / evicted)';
     case 'agent_crashed':
       return 'the agent crashed';
     case 'stopped':
       return 'stopped by you';
+    case 'time_limit':
+      return 'at the run time limit';
   }
 }
 
@@ -356,9 +359,13 @@ function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNot
   };
 }
 
-/** A Finish ended a parked run: it paused before its last `succeeded` status, and no session is kept. */
-function finishedAfterPause(run: RunCore, events: RunEventDto[]): boolean {
+/**
+ * The run had a session to lose and none is kept: it was parked (a park records its reason, also when it keeps
+ * nothing), or it paused before its last `succeeded` status (a resume clears the reason).
+ */
+function sessionDeleted(run: RunCore, events: RunEventDto[]): boolean {
   if (run.sessionExpiresAt !== null) return false;
+  if (run.pauseReason !== null) return true;
   const statuses = events.flatMap((e) => {
     const status = e.type === 'status' ? StatusPayload.safeParse(e.payload).data?.status : undefined;
     return status === undefined ? [] : [status];
@@ -388,7 +395,7 @@ function endNote(
       const next = ticketRuns.filter((r) => r.number > run.number).sort((a, b) => a.number - b.number)[0];
       return {
         title: `Succeeded in ${took}.`,
-        body: finishedAfterPause(run, events)
+        body: sessionDeleted(run, events)
           ? 'Finished. The session was deleted and cannot be resumed.'
           : endedAt
             ? `Finished at ${endedAt}.`
@@ -457,8 +464,6 @@ export function terminalConnection(terminal: TerminalState, stream: ConnectionSt
       return { state: 'none', label: 'No access' };
     case 'ended':
       return { state: 'ended', label: 'Session ended' };
-    case 'inactive':
-      return { state: 'none', label: 'Closed for inactivity' };
   }
 }
 
@@ -562,8 +567,29 @@ function resumeFailure(events: RunEventDto[]): string | undefined {
   return failed.data.reason ? `Resume failed: ${failed.data.reason}` : 'Resume failed';
 }
 
+/**
+ * Whole seconds until the idle deadline by the browser's clock. The deadline is the server's, so a changed idle setting
+ * never shortens it; the clamp to 0..the largest idle time only keeps a skewed clock from showing nonsense.
+ */
+export function secondsLeftOf(idleEndsAt: string, atMs: number): number {
+  return Math.min(AGENT_IDLE_END_SECONDS_MAX, Math.max(0, Math.ceil((Date.parse(idleEndsAt) - atMs) / 1000)));
+}
+
+/** The last-minute countdown of a waiting, done or reopened run; none while the server counts no deadline. */
+function countdownOf(run: RunCore, project: ProjectDto): RunDetailData['countdown'] {
+  if (run.idleEndsAt === null || (run.status !== 'idle' && run.status !== 'done')) return undefined;
+  if (terminalArea(run) !== 'live') return undefined;
+  const keepsNothing = (run.status === 'done' || run.reopenedAt !== null) && project.doneKeepSeconds === 0;
+  return {
+    secondsLeft: secondsLeftOf(run.idleEndsAt, Date.now()),
+    deadline: run.idleEndsAt,
+    extensionsLeft: run.sessionExtensionsLeft,
+    ...(keepsNothing && { keepsNothing: true as const }),
+  };
+}
+
 /** The kept (paused, or succeeded with a session that is still kept) or expired session of a run (ADR 0108). */
-function sessionOf(run: RunCore, events: RunEventDto[], now: Date): RunDetailData['session'] {
+function sessionOf(run: RunCore, events: RunEventDto[], now: Date, links: RunDetailLinks): RunDetailData['session'] {
   if (run.status === 'expired') {
     const days =
       run.pausedAt !== null && run.finishedAt !== null
@@ -588,9 +614,12 @@ function sessionOf(run: RunCore, events: RunEventDto[], now: Date): RunDetailDat
     const code = crashed ? agentExitCode(events) : undefined;
     // A crashed or lost run's headline says what happened; the keep time moves to the line below it.
     const stopped = reason === 'stopped';
+    const timedUp = reason === 'time_limit';
     const resumable = (crashed || lost) && left !== undefined ? `Can be resumed for ${left}.` : undefined;
     const when =
-      run.pausedAt === null ? undefined : `Paused ${relativeTime(run.pausedAt, now)}, ${pauseReasonText(reason)}`;
+      run.pausedAt === null
+        ? undefined
+        : `Paused ${relativeTime(run.pausedAt, now)}, ${pauseReasonText(reason, run.idleEndSeconds)}`;
     const stoppedDetail = run.pausedAt === null ? undefined : `Stopped by you ${relativeTime(run.pausedAt, now)}.`;
     const detail = stopped
       ? stoppedDetail
@@ -603,17 +632,20 @@ function sessionOf(run: RunCore, events: RunEventDto[], now: Date): RunDetailDat
       ? left === undefined
         ? undefined
         : `Stopped: can be resumed for ${left}.`
-      : crashed
-        ? `Paused: agent crashed${code === undefined ? '' : ` (exit code ${code})`}`
-        : lost
-          ? lostPodHeadline(podExitCode(events))
-          : left === undefined
-            ? undefined
-            : `Paused: waiting for your answer. Can be resumed for ${left}.`;
+      : timedUp
+        ? `Paused: reached the ${formatLimit(run.timeoutSeconds)} time limit.${left === undefined ? '' : ` Can be resumed for ${left}.`}`
+        : crashed
+          ? `Paused: agent crashed${code === undefined ? '' : ` (exit code ${code})`}`
+          : lost
+            ? lostPodHeadline(podExitCode(events))
+            : left === undefined
+              ? undefined
+              : `Paused: waiting for your answer. Can be resumed for ${left}.`;
     const gaveUp = crashed || lost ? autoResumeGaveUpLine(events) : undefined;
     return {
       state: 'paused',
       ...(stopped && { stopped: true as const }),
+      ...(timedUp && links.agent !== undefined && { timeLimitHref: `${links.agent}?tab=limits` }),
       ...(headline !== undefined && { headline }),
       ...(detail !== undefined && { detail }),
       ...(gaveUp !== undefined && { autoResumeGaveUp: gaveUp }),
@@ -670,7 +702,9 @@ export function toRunDetail(
   const timed = run.startedAt !== null && (run.status === 'running' || run.status === 'timed_out');
   const end = final && run.finishedAt ? clockSeconds(run.finishedAt) : undefined;
   const note = endNote(run, ticketRuns, links, now, events);
-  const session = sessionOf(run, events, now);
+  const session = sessionOf(run, events, now, links);
+  const countdown = countdownOf(run, project);
+  const over = run.status === 'running' && elapsedMs > run.timeoutSeconds * 1000;
   const resumed = resumedNote(run, events);
   const linkedPr = linkedTickets
     .filter((t) => t.kind === 'pr')
@@ -719,8 +753,8 @@ export function toRunDetail(
       run.idleSince && {
         idle: {
           since: clockSeconds(run.idleSince),
-          endsAt: idleEndsAt(run.idleSince, run.idleEndSeconds),
-          endMinutes: idleEndMinutes(run.idleEndSeconds),
+          ...(run.idleEndsAt !== null && { endsAt: idleEndsAt(run.idleEndsAt) }),
+          after: durationWords(run.idleEndSeconds),
           slotNote: idleSlotNote(
             run.runnerMaxConcurrentRuns ?? project.maxConcurrentRuns,
             undefined,
@@ -733,11 +767,13 @@ export function toRunDetail(
         elapsed: clock(elapsedMs),
         limit: formatLimit(run.timeoutSeconds),
         percent: Math.min(100, Math.round((elapsedMs / (run.timeoutSeconds * 1000)) * 100)),
+        ...(over && { over: true as const }),
       },
     }),
     ...((run.status === 'idle' || run.status === 'done' || run.status === 'paused' || session?.state === 'kept') &&
       run.agentNote !== null && { agentNote: run.agentNote }),
     ...(session && { session }),
+    ...(countdown && { countdown }),
     ...(run.reopenedAt !== null && { reopened: true as const }),
     ...(terminalArea(run) === 'pausing' && { pausing: true as const }),
     ...(terminalArea(run, events) === 'resuming' && { resuming: true as const }),

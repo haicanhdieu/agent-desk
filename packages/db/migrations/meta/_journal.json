@@ -656,8 +656,36 @@
     {
       "idx": 93,
       "version": "7",
-      "when": 1798307607631,
-      "tag": "0094_transcript_results_and_subagents",
+      "when": 1798264077668,
+      "tag": "0094_idle_pod_release",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798264078179,
+      "tag": "0095_idle_pod_release_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798264078669,
+      "tag": "0096_idle_pod_release_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798304309125,
+      "tag": "0097_runs_add_idle_end_seconds",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798309529375,
+      "tag": "0098_transcript_results_and_subagents",
       "breakpoints": true
     }
   ]

@@ -331,7 +331,7 @@ describe('AgentPane add', () => {
     setup();
     await pick('Claude Code');
     expect(document.body.textContent).not.toMatch(
-      /Run time limit|Keep a paused run|End idle runs|Concurrent runs|Runs per ticket|resumes/i,
+      /Run time limit|Keep a paused run|Pause idle runs|Concurrent runs|Runs per ticket|resumes/i,
     );
   });
 

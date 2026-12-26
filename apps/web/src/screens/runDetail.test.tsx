@@ -10,6 +10,7 @@ import {
   terminalByRun,
   transcriptFixtures,
 } from '@/mocks';
+import { setViewportWidth } from '@/test/fakeMatchMedia';
 import type { RunDetailKey } from '@/mocks';
 import { RunDetail as RunDetailScreen, waitNote } from './RunDetail';
 import { ProjectShellFrame } from './projectShellFrame';
@@ -281,13 +282,22 @@ describe('RunDetail paused, kept and expired sessions', () => {
     show('RunPaused');
     const text = screen.getByText(/^Paused: waiting for your answer\. Can be resumed for/);
     const note = screen.getByText(runDetails.RunPaused.agentNote ?? 'missing note');
-    const since = screen.getByText(/^Paused .*, after 30 min with nobody attached$/);
+    const since = screen.getByText(/^Paused .*, after 5 min without activity$/);
     expect(text.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(note.compareDocumentPosition(since) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^View (PR|issue)$/ })).toBeInTheDocument();
+  });
+
+  it('a queued run lists its lifecycle entries, such as the automatic requeue', () => {
+    const text = 'Requeued automatically: the pod was freed at the time limit for a waiting run.';
+    const data = runDetails.RunRunning;
+    render(
+      <RunDetail data={{ ...data, run: { ...data.run, status: 'queued' }, lifecycle: [{ at: '14:15:18', text }] }} />,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
   it('paused: the buttons call back', async () => {
@@ -485,10 +495,9 @@ describe('RunDetail per state', () => {
     expect(screen.getByText('The agent is waiting for your answer')).toBeInTheDocument();
     expect(container.querySelector('[class*="cursor"]')).not.toBeNull();
     expect(screen.getByText('Waiting for you')).toBeInTheDocument();
-    expect(screen.getByText('Timer paused')).toBeInTheDocument();
+    expect(screen.getByText('Pauses at 14:18:58')).toBeInTheDocument();
     expect(screen.getByText('14:13:58')).toBeInTheDocument();
-    expect(screen.getByText('14:44')).toBeInTheDocument();
-    expect(screen.getByText(/pauses after 30 minutes/)).toBeInTheDocument();
+    expect(screen.getByText(/With no typing or reply it pauses after 5 min and can be resumed\./)).toBeInTheDocument();
     expect(screen.getByText('It holds 1 of 2 slots. Run 63 is queued behind it.')).toBeInTheDocument();
   });
 
@@ -615,23 +624,6 @@ describe('RunDetail pausing, resumed and pause reasons', () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(banner.querySelector('b')).toBeNull();
-  });
-
-  it('closed for inactivity: a status region with the text and a Reconnect button, no "connection lost" overlay', async () => {
-    const onReconnect = vi.fn();
-    const body = 'Nobody used this page for <b>4 hours</b>, so the terminal was closed.';
-    render(<RunDetail data={idle} lines={linesFor('RunIdle')} inactiveBody={body} onReconnect={onReconnect} />);
-    const region = screen.getByRole('status', { name: 'Terminal closed for inactivity' });
-    expect(within(region).getByText(body)).toBeInTheDocument();
-    expect(region.querySelector('b')).toBeNull();
-    expect(screen.queryByText('Connection to the terminal lost')).not.toBeInTheDocument();
-    await userEvent.click(within(region).getByRole('button', { name: 'Reconnect' }));
-    expect(onReconnect).toHaveBeenCalledTimes(1);
-  });
-
-  it('not inactive: no inactivity overlay', () => {
-    show('RunIdle');
-    expect(screen.queryByText('Terminal closed for inactivity')).not.toBeInTheDocument();
   });
 
   it('no resumed text: no resumed banner', () => {
@@ -1342,5 +1334,24 @@ describe('RunDetail Runner fact (BR-37)', () => {
     );
     expect(screen.queryByText('Runner', { selector: 'dt' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Open Runners' })).toBeInTheDocument();
+  });
+});
+
+describe('RunDetail countdown on a phone', () => {
+  afterEach(() => setViewportWidth(1024));
+
+  it('the Details view carries its own copy with Keep session only', async () => {
+    setViewportWidth(390);
+    const data = { ...runDetails.RunIdle, countdown: { secondsLeft: 42, extensionsLeft: 2 } };
+    render(<RunDetail data={data} onKeepSession={() => undefined} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Details' }));
+    // The terminal pane's copy (hidden with the pane) and the page notice's copy.
+    const timers = screen.getAllByRole('timer', { hidden: true });
+    expect(timers).toHaveLength(2);
+    const copy = timers.find((t) => t.closest('[hidden]') === null);
+    expect(copy).toHaveTextContent('0:42');
+    expect(screen.getAllByRole('button', { name: 'Keep session', hidden: true })).toHaveLength(2);
+    // Only the terminal pane's banner has the reply line.
+    expect(screen.getAllByText('Or comment /reply <your answer> on the issue or pull request.')).toHaveLength(1);
   });
 });

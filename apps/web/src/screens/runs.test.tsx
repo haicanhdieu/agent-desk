@@ -35,8 +35,7 @@ const needsYouRun = {
   run: runs.find((r) => r.id === 62)!,
   askedAgo: '3 minutes ago',
   href: '/runs/62',
-  slotNote:
-    'It holds one of your 2 slots, so Run 63 is waiting. It ends on its own after 30 minutes with nobody attached.',
+  slotNote: 'It holds one of your 2 slots, so Run 63 is waiting. It pauses after 5 min without activity.',
 };
 const runIds = () =>
   screen.queryAllByRole('link', { name: /^Run \d+$/ }).map((a) => Number(a.textContent!.replace('Run ', '')));

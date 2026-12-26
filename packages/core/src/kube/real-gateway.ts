@@ -2,7 +2,15 @@ import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
 import type { Writable } from 'node:stream';
 import { z } from 'zod';
-import { BatchV1Api, CoreV1Api, KubeConfig, type V1ContainerStatus, type V1Pod } from '@kubernetes/client-node';
+import {
+  BatchV1Api,
+  CoreV1Api,
+  KubeConfig,
+  PatchStrategy,
+  setHeaderOptions,
+  type V1ContainerStatus,
+  type V1Pod,
+} from '@kubernetes/client-node';
 // Not re-exported from the package index; the package has no exports map, so the deep path is stable for v2.
 import { WebSocketHandler } from '@kubernetes/client-node/dist/web-socket-handler.js';
 import {
@@ -29,7 +37,10 @@ import { FollowLog } from './follow-log';
 import { SETUP_CONTAINER } from './job-spec';
 
 /** Slices of the generated clients this gateway uses (object-parameter style of @kubernetes/client-node v2). */
-export type KubeBatchApi = Pick<BatchV1Api, 'createNamespacedJob' | 'deleteNamespacedJob' | 'listNamespacedJob'>;
+export type KubeBatchApi = Pick<
+  BatchV1Api,
+  'createNamespacedJob' | 'deleteNamespacedJob' | 'listNamespacedJob' | 'patchNamespacedJob'
+>;
 export type KubeCoreApi = Pick<
   CoreV1Api,
   | 'createNamespacedSecret'
@@ -199,6 +210,21 @@ export class RealKubeGateway implements KubeGateway {
 
   async ensureJob(spec: V1Job): Promise<void> {
     await this.deps.batch.createNamespacedJob({ namespace: this.ns, body: spec }).then(() => undefined, ignore(409));
+  }
+
+  async setJobDeadline(jobName: string, seconds: number): Promise<void> {
+    try {
+      await this.deps.batch.patchNamespacedJob(
+        { name: jobName, namespace: this.ns, body: { spec: { activeDeadlineSeconds: seconds } } },
+        setHeaderOptions('Content-Type', PatchStrategy.MergePatch),
+      );
+    } catch (err) {
+      const status = kubeStatusOf(err);
+      if (status === 404) return;
+      // The patch carries no resourceVersion, so a conflict is a passing one: a plain error, which callers retry.
+      if (status === 409) throw new Error('job deadline patch conflict', { cause: err });
+      throw err;
+    }
   }
 
   async getRunPod(jobName: string): Promise<RunPod | null> {

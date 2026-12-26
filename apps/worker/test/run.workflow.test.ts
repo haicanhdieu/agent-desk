@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
 import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure } from '@temporalio/activity';
@@ -8,6 +8,8 @@ import { WorkflowNotFoundError, type WorkflowHandle } from '@temporalio/client';
 import {
   ENDING_DEADLINE_SECONDS,
   IDLE_END_SECONDS,
+  SIGNAL,
+  UPDATE,
   QUERY,
   TASK_QUEUE,
   WORKFLOW,
@@ -19,7 +21,7 @@ import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
 import {
   deferred,
   env,
-  captured,
+  replayHistory,
   fixture,
   TOKEN,
   workflowsPath,
@@ -93,11 +95,18 @@ describe('RunWorkflow', () => {
     expect(ENDING_DEADLINE_SECONDS).toBe(90);
   });
 
-  it('constants: idle end defaults to 30 minutes; the state query name is shared', () => {
+  it('constants: idle end defaults to 5 minutes; the state query name is shared', () => {
     expect(IDLE_END_SECONDS_DEFAULT).toBe(IDLE_END_SECONDS);
-    expect(IDLE_END_SECONDS).toBe(1800);
+    expect(IDLE_END_SECONDS).toBe(300);
     expect(signals.runState.name).toBe(QUERY.runState);
     expect(signals.gateState.name).toBe(QUERY.gateState);
+  });
+
+  it('idle release names mirror core', () => {
+    expect(signals.personInput.name).toBe(SIGNAL.personInput);
+    expect(signals.slotOvertime.name).toBe(SIGNAL.slotOvertime);
+    expect(signals.yieldSlot.name).toBe(SIGNAL.yieldSlot);
+    expect(signals.keepSession.name).toBe(UPDATE.keepSession);
   });
 
   it('success: exit 0 → starting, running, succeeded; one finish comment; slot released', async () => {
@@ -124,7 +133,7 @@ describe('RunWorkflow', () => {
     await gateForgot(s);
     expect((await state(h)).phase).toBe('done');
     lastSuccessHandle = h;
-    captured['run-success'] = h;
+    await replayHistory('run-success', h);
   });
 
   it('idle → finish → endSession → logs complete 0 → succeeded; finish while running is ignored', async () => {
@@ -176,27 +185,6 @@ describe('RunWorkflow', () => {
     expect(count(s, 'postComment:paused')).toBe(1);
   });
 
-  it('idle timer does not fire while a terminal is attached; fires idle-end after the last detach', async () => {
-    const s = newRun({ idleEndSeconds: 1 });
-    const h = await start(s);
-    await s.logsStarted.promise;
-    await h.signal(signals.terminalAttached);
-    await h.signal(signals.terminalAttached);
-    await h.signal(signals.turnFinished);
-    await waitPhase(h, 'idle');
-    expect((await state(h)).terminalAttached).toBe(2);
-    await sleepReal(1800);
-    expect(count(s, 'endSession')).toBe(0);
-    await h.signal(signals.terminalDetached);
-    await sleepReal(1500);
-    expect(count(s, 'endSession')).toBe(0);
-    const detachedAt = Date.now();
-    await h.signal(signals.terminalDetached);
-    expect((await h.result()).status).toBe('succeeded');
-    expect(count(s, 'endSession')).toBe(1);
-    expect((s.endSessionAt ?? 0) - detachedAt).toBeGreaterThanOrEqual(900);
-  });
-
   it('refreshes the workspace token on an interval while the pod runs, and stops when the run ends', async () => {
     const s = newRun({ tokenRefreshSeconds: 1 });
     const h = await start(s);
@@ -209,7 +197,7 @@ describe('RunWorkflow', () => {
     expect(count(s, 'refreshWorkspaceToken')).toBe(after);
     expect(statuses(s)).toEqual(['starting', 'running', 'succeeded']);
     await gateForgot(s);
-    captured['run-token-refresh'] = h;
+    await replayHistory('run-token-refresh', h);
   });
 
   it('a transient refresh failure is retried and the run is untouched', async () => {
@@ -296,8 +284,9 @@ describe('RunWorkflow', () => {
     const logsScheduled = events.find(
       (e) => e.activityTaskScheduledEventAttributes?.activityType?.name === 'followPodLogs',
     );
+    // With the idle release the follower may outlive the limit (an extended run): 30 days, the run CA's life.
     expect(String(logsScheduled?.activityTaskScheduledEventAttributes?.startToCloseTimeout?.seconds)).toBe(
-      String(week + 300),
+      String(30 * 24 * 3600 + 300),
     );
     s.logs.resolve({ exitCode: 0 });
     expect((await h.result()).status).toBe('succeeded');
@@ -305,7 +294,7 @@ describe('RunWorkflow', () => {
 
   it('a history near the limit ends the run as failed with a plain reason, and cleanup runs', async () => {
     // 72: the startup history grew by the `reopen-keeps-result`, `ticket-reply` and the `resource-gate` patch marker and then the `broker-health-wait` marker with its checkBrokerHealth activity and the `per-pod-limit` marker (72 was too low, 73 passes); the limit must stay just above it.
-    const s = newRun({ historyEventLimit: 73 });
+    const s = newRun({ historyEventLimit: 75 });
     const h = await start(s);
     await s.logsStarted.promise;
     await waitPhase(h, 'running');
@@ -426,9 +415,9 @@ describe('RunWorkflow', () => {
     expect(count(s, 'deleteJob')).toBe(1);
     expect(count(s, 'ensureJobGone')).toBe(0);
     await waitFor(() => s.logsCancelled, 'followPodLogs cancelled');
-    captured['run-cancel-starting'] = h;
     expect(expectFinishOnce(s)).toMatchObject({ status: 'cancelled' });
     await gateForgot(s);
+    await replayHistory('run-cancel-starting', h);
   });
 
   it('cancel while createRunSecretAndJob is in flight → deleteJob, cancelled, no start comment', async () => {
@@ -578,7 +567,7 @@ describe('RunWorkflow', () => {
     expect(count(s, 'requestSlot')).toBe(0);
     expect(count(s, 'deleteJob') + count(s, 'ensureJobGone')).toBe(0);
     s.loadHold.resolve();
-    captured['run-cancel-loading'] = h;
+    await replayHistory('run-cancel-loading', h);
   });
 
   it('cancel while loadRun is in flight for a run that is already final → no status write, no comment', async () => {
@@ -695,7 +684,7 @@ describe('RunWorkflow', () => {
     expect((await h.result()).status).toBe('succeeded');
     expect(count(s, 'endSession')).toBe(1);
     expect(statuses(s)).toEqual(['starting', 'running', 'succeeded']);
-    captured['run-idle-finish'] = h;
+    await replayHistory('run-idle-finish', h);
   });
 
   it('agentState done → done status; idle timer → endSession → succeeded', async () => {
@@ -825,7 +814,7 @@ describe('RunWorkflow', () => {
     expect((await h.result()).status).toBe('succeeded');
   });
 
-  it('hard timeout while done → succeeded; while idle → timed_out', async () => {
+  it('time limit while done → succeeded; while idle → paused as time_limit', async () => {
     const d = newRun({ timeoutSeconds: 2 });
     const hd = await start(d);
     await d.logsStarted.promise;
@@ -839,7 +828,10 @@ describe('RunWorkflow', () => {
     await i.logsStarted.promise;
     await hi.signal(signals.agentState, 'needs_input');
     await waitPhase(hi, 'idle');
-    expect((await hi.result()).status).toBe('timed_out');
+    // Nothing is kept in this script, so the park ends the run at once.
+    await hi.result();
+    expect(i.parkReasons).toEqual(['time_limit']);
+    expect(statuses(i)).not.toContain('timed_out');
   });
 
   it('finalize deletes the run volume once, after the Job is gone', async () => {
@@ -867,10 +859,10 @@ describe('RunWorkflow', () => {
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(count(s, 'endSession')).toBe(0);
       expect(statuses(s)).toEqual(['starting', 'running']);
-      captured['run-pod-lost'] = h;
       await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
       expect(count(s, 'deleteRunVolume')).toBe(1);
+      await replayHistory('run-pod-lost', h);
     });
 
     it('a pod that vanished while the agent worked parks as pod_lost', async () => {
@@ -922,7 +914,9 @@ describe('RunWorkflow', () => {
       const h = await start(s);
       await s.logsStarted.promise;
       s.logs.resolve({ exitCode: 0, endReason: 'agent_exit', agentStarted: true });
-      expect(await h.result()).toMatchObject({ status: 'succeeded', exitCode: 0 });
+      // It parks as done; nothing is kept in this script, so the volume goes and the run ends.
+      expect(await h.result()).toMatchObject({ status: 'succeeded' });
+      expect(count(s, 'parkRun:done')).toBe(1);
       expect(count(s, 'parkRun:needs_input')).toBe(0);
       expect(count(s, 'deleteRunVolume')).toBe(1);
     });
@@ -1005,9 +999,9 @@ describe('RunWorkflow', () => {
       expect(s.parkReasons).toEqual(['pod_lost']);
       expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(statuses(s)).not.toContain('failed');
-      captured['run-follower-reconnect'] = h;
       await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
+      await replayHistory('run-follower-reconnect', h);
     });
 
     it('followPodLogs throws ClusterPermanentError: failed at once, Job and volume cleaned up', async () => {
@@ -1030,8 +1024,11 @@ describe('RunWorkflow', () => {
     });
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual([
+    // Review Focus 5: `run-idle-timer` was recorded before the pause-resume patch (idle timer, succeeded, no park). A run
+    // like it must replay on the old path: parking it now would be a non-determinism error.
+    const names = [
       'run-cancel-loading',
       'run-cancel-starting',
       'run-follower-reconnect',
@@ -1039,23 +1036,226 @@ describe('RunWorkflow', () => {
       'run-pod-lost',
       'run-success',
       'run-token-refresh',
-    ]);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-    // Review Focus 5: `run-idle-timer` was recorded before the pause-resume patch (idle timer, succeeded, no park). A run
-    // like it must replay on the old path: parking it now would be a non-determinism error.
-
-    for (const name of [...Object.keys(captured), 'run-idle-timer']) {
+      'run-idle-timer',
+    ];
+    for (const name of names) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }
+  });
+});
+
+describe('RunWorkflow idle deadline (idle-release)', () => {
+  const ID = '22222222-2222-4222-8222-222222222222';
+  const notKeepable = { cause: { type: 'NotKeepable' } };
+  const answer = (commentId: string) => ({
+    args: [{ text: 'Use Postgres', commentId, login: 'octo' }] as [signals.RunReplyArg],
+    updateId: `reply-${commentId}`,
+  });
+
+  /** A run whose pod is up and waiting at a turn boundary, with its deadline written. */
+  async function atBoundary(idleEndSeconds: number, boundary: 'needs_input' | 'done' = 'needs_input') {
+    const s = newRun({ idleEndSeconds });
+    s.parkKeepSeconds = 3600;
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, boundary);
+    await waitFor(() => s.idleDeadlines.length === 1, 'the first deadline');
+    return { s, h };
+  }
+  const deadlineMs = (s: { idleDeadlines: { idleEndsAt: string | null }[] }): number =>
+    Date.parse(s.idleDeadlines.at(-1)?.idleEndsAt ?? '');
+  async function close(h: WorkflowHandle): Promise<void> {
+    await cancelRun(h);
+    await h.result();
+  }
+
+  it('records the deadline one idle time ahead on reaching idle', async () => {
+    // The workflow runs on the test server's clock, which earlier cases may have skipped ahead.
+    const before = await env.currentTimeMs();
+    const { s, h } = await atBoundary(600);
+    expect(s.idleDeadlines[0]?.extensionsUsed).toBe(0);
+    expect(deadlineMs(s)).toBeGreaterThanOrEqual(before + 599_000);
+    expect(deadlineMs(s)).toBeLessThanOrEqual((await env.currentTimeMs()) + 601_000);
+    await close(h);
+  });
+
+  it('pauses an idle run with a terminal attached', async () => {
+    const { s, h } = await atBoundary(2);
+    const recorded = s.idleDeadlines[0];
+    await h.signal(signals.terminalAttached);
+    await h.signal(signals.terminalAttached, ID);
+    await h.signal(signals.terminalLease, [ID]);
+    await h.signal(signals.terminalDetached);
+    await waitPhase(h, 'parked');
+    expect(s.idleDeadlines).toEqual([recorded]);
+    expect(s.parkReasons).toEqual(['idle_timeout']);
+    await close(h);
+  });
+
+  it('typing moves the deadline one idle time from now', async () => {
+    const { s, h } = await atBoundary(600);
+    const first = deadlineMs(s);
+    await sleepReal(300);
+    await h.signal(signals.personInput, Date.now());
+    await waitFor(() => s.idleDeadlines.length === 2, 'the moved deadline');
+    expect(deadlineMs(s)).toBeGreaterThan(first);
+    await close(h);
+  });
+
+  it('a working agent longer than the idle time stays running, and the deadline is cleared', async () => {
+    const { s, h } = await atBoundary(1);
+    await h.signal(signals.agentState, 'working');
+    await waitPhase(h, 'running');
+    await waitFor(() => s.idleDeadlines.at(-1)?.idleEndsAt === null, 'the cleared deadline');
+    await sleepReal(1800);
+    expect(count(s, 'endSession')).toBe(0);
+    expect((await state(h)).phase).toBe('running');
+    s.logs.resolve({ exitCode: 0 });
+    expect((await h.result()).status).toBe('succeeded');
+  });
+
+  it('keepSession moves the deadline one idle time from now; the third in a row is NotKeepable', async () => {
+    const { s, h } = await atBoundary(600);
+    for (const used of [1, 2]) {
+      const before = deadlineMs(s);
+      await sleepReal(200);
+      expect(await h.executeUpdate(signals.keepSession)).toEqual({ accepted: true });
+      await waitFor(() => s.idleDeadlines.at(-1)?.extensionsUsed === used, `extension ${used}`);
+      expect(deadlineMs(s)).toBeGreaterThan(before);
+    }
+    await expect(h.executeUpdate(signals.keepSession)).rejects.toMatchObject(notKeepable);
+    expect(s.idleDeadlines.at(-1)?.extensionsUsed).toBe(2);
+    await close(h);
+  });
+
+  it('a kept run outlives its first deadline', async () => {
+    const { s, h } = await atBoundary(3, 'done');
+    await sleepReal(2000);
+    await h.executeUpdate(signals.keepSession);
+    await sleepReal(2000);
+    expect(count(s, 'endSession')).toBe(0);
+    await waitPhase(h, 'parked');
+    await h.signal(signals.dropSession);
+    await h.result();
+  });
+
+  it('typing, a reply and the agent working each reset the Keep session count', async () => {
+    const { s, h } = await atBoundary(600);
+    const useBoth = async () => {
+      await h.executeUpdate(signals.keepSession);
+      await h.executeUpdate(signals.keepSession);
+      await waitFor(() => s.idleDeadlines.at(-1)?.extensionsUsed === 2, 'both used');
+    };
+    await useBoth();
+    await h.signal(signals.personInput, Date.now());
+    await waitFor(() => s.idleDeadlines.at(-1)?.extensionsUsed === 0, 'reset by typing');
+
+    await h.signal(signals.agentState, 'working');
+    await waitPhase(h, 'running');
+    await h.signal(signals.agentState, 'needs_input');
+    await waitPhase(h, 'idle');
+    await useBoth();
+    await h.signal(signals.agentState, 'working');
+    await waitFor(() => s.idleDeadlines.at(-1)?.idleEndsAt === null, 'cleared by working');
+    expect(s.idleDeadlines.at(-1)?.extensionsUsed).toBe(0);
+    await h.signal(signals.agentState, 'needs_input');
+    await waitPhase(h, 'idle');
+
+    await useBoth();
+    // The reply parks the idle run and resumes it: the new pod starts its count again.
+    await h.executeUpdate(signals.replyRun, answer('keep-1'));
+    await waitFor(() => count(s, 'createRunSecretAndJob') === 2, 'resume Job');
+    const writes = s.idleDeadlines.length;
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => s.idleDeadlines.length > writes, 'the deadline after the resume');
+    expect(s.idleDeadlines.at(-1)?.extensionsUsed).toBe(0);
+    expect(deadlineMs(s)).toBeGreaterThan(Date.now());
+    await close(h);
+  });
+
+  it('keepSession is rejected while running and while ending', async () => {
+    const s = newRun({}, { endSessionExits: false });
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await waitPhase(h, 'running');
+    await expect(h.executeUpdate(signals.keepSession)).rejects.toMatchObject(notKeepable);
+    await h.signal(signals.agentState, 'needs_input');
+    await waitPhase(h, 'idle');
+    await h.signal(signals.finish);
+    await waitPhase(h, 'ending');
+    await expect(h.executeUpdate(signals.keepSession)).rejects.toMatchObject(notKeepable);
+    s.logs.resolve({ exitCode: 0 });
+    expect((await h.result()).status).toBe('succeeded');
+  });
+
+  it('race: Keep against expiry is either refused and the run parks, or accepted and the run stays', async () => {
+    const { s, h } = await atBoundary(2);
+    await sleepReal(Math.max(0, deadlineMs(s) - Date.now() - 20));
+    const accepted = await h.executeUpdate(signals.keepSession).then(
+      () => true,
+      () => false,
+    );
+    if (accepted) {
+      await waitFor(() => s.idleDeadlines.at(-1)?.extensionsUsed === 1, 'the extension');
+      expect(count(s, 'endSession')).toBe(0);
+    }
+    await waitPhase(h, 'parked');
+    expect(count(s, 'endSession')).toBe(1);
+    await close(h);
+  });
+
+  it('race: three Keeps at once count two, never three', async () => {
+    const { s, h } = await atBoundary(600);
+    const results = await Promise.allSettled([1, 2, 3].map(() => h.executeUpdate(signals.keepSession)));
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+    await waitFor(() => s.idleDeadlines.at(-1)?.extensionsUsed === 2, 'both extensions');
+    expect(Math.max(...s.idleDeadlines.map((d) => d.extensionsUsed))).toBe(2);
+    await close(h);
+  });
+
+  it('a reply is delivered with a terminal attached when nothing was typed, and the park closes the session', async () => {
+    const { s, h } = await atBoundary(600);
+    await h.signal(signals.terminalAttached);
+    expect(await h.executeUpdate(signals.replyRun, answer('r-1'))).toEqual({ accepted: true });
+    await waitFor(() => count(s, 'createRunSecretAndJob') === 2, 'resume Job');
+    expect(count(s, 'endSession')).toBe(1);
+    expect(count(s, 'parkRun:needs_input')).toBe(1);
+    expect((await state(h)).terminalAttached).toBe(0);
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => s.ticketReplies.length === 1, 'ticket reply event');
+    await close(h);
+  });
+
+  it('a keystroke from before the run started waiting does not block a reply', async () => {
+    const before = (await env.currentTimeMs()) - 60_000;
+    const { s, h } = await atBoundary(600);
+    await h.signal(signals.personInput, before);
+    expect(await h.executeUpdate(signals.replyRun, answer('r-2'))).toEqual({ accepted: true });
+    // Only a resume that is up can be cancelled away.
+    await waitFor(() => count(s, 'createRunSecretAndJob') === 2, 'resume Job');
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => s.ticketReplies.length === 1, 'ticket reply event');
+    await close(h);
+  });
+
+  it('a keystroke since the run started waiting refuses a reply, until it starts waiting again', async () => {
+    const { s, h } = await atBoundary(600);
+    // The API stamps the keystroke with its clock; here the workflow runs on the test server's.
+    await h.signal(signals.personInput, await env.currentTimeMs());
+    await expect(h.executeUpdate(signals.replyRun, answer('r-3'))).rejects.toMatchObject({
+      cause: { type: 'NotWaiting' },
+    });
+    expect(count(s, 'endSession')).toBe(0);
+    await h.signal(signals.agentState, 'working');
+    await waitPhase(h, 'running');
+    await h.signal(signals.agentState, 'needs_input');
+    await waitPhase(h, 'idle');
+    expect(await h.executeUpdate(signals.replyRun, answer('r-4'))).toEqual({ accepted: true });
+    await waitFor(() => count(s, 'createRunSecretAndJob') === 2, 'resume Job');
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => s.ticketReplies.length === 1, 'ticket reply event');
+    await close(h);
   });
 });
 

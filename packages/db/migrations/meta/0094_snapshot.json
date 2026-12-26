@@ -1,5 +1,5 @@
 {
-  "id": "3198a1c7-7137-4c7e-9934-49eeaa4b062e",
+  "id": "c687cb4c-4e32-4078-b4bb-406d82d44434",
   "prevId": "b1a5be19-b64e-4339-a1b9-ecc40834ffe2",
   "version": "7",
   "dialect": "postgresql",
@@ -2500,7 +2500,21 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 1800
+          "default": 300
+        },
+        "kept_done_sessions_max": {
+          "name": "kept_done_sessions_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10
+        },
+        "auto_requeue": {
+          "name": "auto_requeue",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "auto_resume_max": {
           "name": "auto_resume_max",
@@ -2682,7 +2696,11 @@
         },
         "projects_idle_end_check": {
           "name": "projects_idle_end_check",
-          "value": "\"projects\".\"idle_end_seconds\" between 300 and 604800"
+          "value": "\"projects\".\"idle_end_seconds\" between 30 and 600"
+        },
+        "projects_kept_done_check": {
+          "name": "projects_kept_done_check",
+          "value": "\"projects\".\"kept_done_sessions_max\" >= 0"
         },
         "projects_auto_resume_max_check": {
           "name": "projects_auto_resume_max_check",
@@ -3885,43 +3903,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "call_id": {
-          "name": "call_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parent_call_id": {
-          "name": "parent_call_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failed": {
-          "name": "failed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "format": {
-          "name": "format",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "more_lines": {
-          "name": "more_lines",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3936,34 +3917,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "run_transcript_entries_parent_idx": {
-          "name": "run_transcript_entries_parent_idx",
-          "columns": [
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "parent_call_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"run_transcript_entries\".\"parent_call_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4018,11 +3971,7 @@
       "checkConstraints": {
         "run_transcript_entries_kind_check": {
           "name": "run_transcript_entries_kind_check",
-          "value": "\"run_transcript_entries\".\"kind\" in ('user','agent','tool','result','notice')"
-        },
-        "run_transcript_entries_format_check": {
-          "name": "run_transcript_entries_format_check",
-          "value": "\"run_transcript_entries\".\"format\" in ('diff')"
+          "value": "\"run_transcript_entries\".\"kind\" in ('user','agent','tool','notice')"
         }
       },
       "isRLSEnabled": false
@@ -4683,6 +4632,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "idle_ends_at": {
+          "name": "idle_ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_extensions_used": {
+          "name": "session_extensions_used",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "exit_code": {
           "name": "exit_code",
           "type": "integer",
@@ -5240,7 +5202,11 @@
         },
         "runs_pause_reason_check": {
           "name": "runs_pause_reason_check",
-          "value": "\"runs\".\"pause_reason\" in ('idle_timeout','pod_lost','agent_crashed','stopped')"
+          "value": "\"runs\".\"pause_reason\" in ('idle_timeout','pod_lost','agent_crashed','stopped','time_limit')"
+        },
+        "runs_session_extensions_check": {
+          "name": "runs_session_extensions_check",
+          "value": "\"runs\".\"session_extensions_used\" between 0 and 2"
         },
         "runs_waiting_on_check": {
           "name": "runs_waiting_on_check",

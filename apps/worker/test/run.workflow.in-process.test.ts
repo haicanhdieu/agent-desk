@@ -17,7 +17,7 @@ import {
 
 vi.mock('@temporalio/workflow', () => import('./helpers/fake-workflow-runtime'));
 
-import { ApplicationFailure } from '@temporalio/workflow';
+import { ActivityFailure, ApplicationFailure } from '@temporalio/workflow';
 import { HISTORY_TOO_LONG_REASON, RunWorkflow, type RunOutcome } from '../src/workflows/run.workflow';
 import {
   agentState,
@@ -31,6 +31,7 @@ import {
   runState,
   sessionStarted,
   stopSession,
+  yieldSlot,
   terminalAttached,
   terminalDetached,
   terminalLease,
@@ -43,6 +44,7 @@ import type {
   FollowPodLogsResult,
   ParkResult,
   RunContext,
+  RunActivities,
 } from '../src/activities/run.activities';
 import type { SetRunStatusInput } from '../src/activities/run-status.activity';
 import type { ResumeNoteInput } from '@agentdesk/core';
@@ -70,8 +72,18 @@ interface Harness {
   parks: { kind: string; reason?: string; resumeQueued?: boolean; keepUntil?: string; closed?: string }[];
   restores: { kind: string; sessionExpiresAt: string; reason: string }[];
   kept: string[];
+  /** The input of every setIdleDeadline call, in order. */
+  deadlines: Parameters<RunActivities['setIdleDeadline']>[1][];
   /** `parkRun` keeps the session this many seconds; undefined keeps nothing. */
   keepSeconds: number | undefined;
+  /** What `extendTimeLimit` answers (the project's Auto requeue), or the failure it throws. */
+  autoRequeue: boolean | Error;
+  /** The `limits` of every extendTimeLimit call, in order. */
+  extensions: number[];
+  /** The kind of every slot request, in order. */
+  slotKinds: string[];
+  /** endSession leaves the pod running. */
+  endSessionHangs: boolean;
   /** A resume's createRunSecretAndJob throws this. */
   resumeCreateError: Error | undefined;
   /** The first start's createRunSecretAndJob throws this. */
@@ -124,6 +136,11 @@ function start(
     parks: [],
     restores: [],
     kept: [],
+    deadlines: [],
+    autoRequeue: false,
+    extensions: [],
+    slotKinds: [],
+    endSessionHangs: false,
     keepSeconds: config.keepSeconds === null ? undefined : (config.keepSeconds ?? KEEP),
     resumeCreateError: undefined,
     startCreateError: undefined,
@@ -142,7 +159,22 @@ function start(
     h.calls.push('loadRun');
     return config.loadRun ? config.loadRun() : Promise.resolve(h.ctx);
   };
-  a.requestSlot = () => {
+  a.setIdleDeadline = (_c: RunContext, input: Harness['deadlines'][number]) => {
+    h.deadlines.push(input);
+    return Promise.resolve();
+  };
+  a.extendTimeLimit = (_c: RunContext, input: { limits: number }) => {
+    h.extensions.push(input.limits);
+    h.calls.push('extendTimeLimit');
+    if (h.autoRequeue instanceof Error) return Promise.reject(h.autoRequeue);
+    return Promise.resolve({ extended: h.autoRequeue });
+  };
+  a.recordAutoRequeue = () => {
+    h.calls.push('recordAutoRequeue');
+    return Promise.resolve();
+  };
+  a.requestSlot = (input: { kind?: string }) => {
+    h.slotKinds.push(input.kind ?? '');
     h.slotRequests += 1;
     h.calls.push('requestSlot');
     const queued = h.firstSlotQueued && h.slotRequests === 1;
@@ -181,7 +213,7 @@ function start(
   a.endSession = () => {
     h.calls.push('endSession');
     // As the runner does: ending the session makes the pod exit cleanly.
-    h.pods[h.pods.length - 1]?.exit({ exitCode: 0, agentStarted: true });
+    if (!h.endSessionHangs) h.pods[h.pods.length - 1]?.exit({ exitCode: 0, agentStarted: true });
     return Promise.resolve();
   };
   for (const name of ['deleteJob', 'ensureJobGone', 'deleteRunVolume', 'refreshWorkspaceToken']) {
@@ -294,7 +326,60 @@ describe('an answer from the ticket (replyRun)', () => {
     expect(h.parks[0]).toMatchObject({ kind: 'needs_input', resumeQueued: true });
   });
 
-  it('a reply is refused while running, while a person is attached to an idle run, and when sent twice', async () => {
+  it('a resumed agent that starts working before the resume is done stays running with no deadline', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    const sessionEnds = h.calls.filter((c) => c === 'endSession').length;
+    await sendUpdate(replyRun, answer);
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    // The follower reports both at once: the reply starts a turn as soon as the session is up.
+    sendSignal(sessionStarted);
+    sendSignal(agentState, 'working');
+    await waitFor('event recorded', () => h.ticketReplies.length === 1);
+    await settle();
+    expect(phase()).toBe('running');
+    expect(h.statuses.at(-1)?.status).toBe('running');
+    expect(h.deadlines.at(-1)?.idleEndsAt ?? null).toBeNull();
+    expect(h.calls.filter((c) => c === 'endSession')).toHaveLength(sessionEnds);
+  });
+
+  it('a turn that already ended when the resume is done is written as it ended', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    const sessionEnds = h.calls.filter((c) => c === 'endSession').length;
+    await sendUpdate(replyRun, answer);
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    sendSignal(sessionStarted);
+    sendSignal(agentState, 'working');
+    sendSignal(agentState, 'done');
+    await waitFor('event recorded', () => h.ticketReplies.length === 1);
+    await settle();
+    expect(phase()).toBe('agent_done');
+    expect(h.statuses.at(-1)?.status).toBe('done');
+    expect(h.deadlines.at(-1)?.idleEndsAt).toEqual(expect.any(String));
+    expect(h.calls.filter((c) => c === 'endSession')).toHaveLength(sessionEnds);
+  });
+
+  it('a reply is refused while running, after a person typed, and when sent twice; an open terminal is no block', async () => {
+    const h = start();
+    await toRunning(h);
+    await expect(sendUpdate(replyRun, answer)).rejects.toThrow('not waiting for an answer');
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    sendSignal(terminalAttached);
+    sendSignal(personInput, Date.now());
+    await expect(sendUpdate(replyRun, answer)).rejects.toThrow('typed');
+    // The agent worked again and waits again: nothing typed since, and the terminal is still open.
+    sendSignal(agentState, 'working');
+    vi.setSystemTime(new Date(T0.getTime() + 1000));
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle again', () => phase() === 'idle');
+    await expect(sendUpdate(replyRun, answer)).resolves.toEqual({ accepted: true });
+    await expect(sendUpdate(replyRun, { ...answer, commentId: 'c2' })).rejects.toThrow('already being resumed');
+  });
+
+  it('a pre-patch run refuses a reply while a person is attached to an idle run', async () => {
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toRunning(h);
     await expect(sendUpdate(replyRun, answer)).rejects.toThrow('not waiting for an answer');
@@ -361,6 +446,7 @@ describe('an answer from the ticket (replyRun)', () => {
   });
 
   it('a Finish accepted in the same window as the answer wins: the run ends and the answer is not resumed', async () => {
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toRunning(h);
     sendSignal(agentState, 'needs_input');
@@ -519,7 +605,22 @@ describe('parking on idle', () => {
     expect(h.statuses.map((s) => s.status)).toEqual(['starting']);
   });
 
-  it('a person attached to the terminal holds the idle timer off', async () => {
+  it('an attached terminal does not hold the idle timer off', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle timer', () => pendingTimers().includes(600_000));
+    sendSignal(terminalAttached, '11111111-1111-4111-8111-111111111111');
+    await settle();
+    expect(pendingTimers()).toContain(600_000);
+    expect(pendingTimers()).not.toContain(300_000);
+    expect(h.deadlines).toEqual([{ idleEndsAt: new Date(T0.getTime() + 600_000).toISOString(), extensionsUsed: 0 }]);
+    fireTimer(600_000);
+    await waitFor('parked', () => phase() === 'parked');
+  });
+
+  it('a pre-patch run never calls setIdleDeadline and keeps the attach rule', async () => {
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toRunning(h);
     sendSignal(agentState, 'needs_input');
@@ -528,6 +629,7 @@ describe('parking on idle', () => {
     await settle();
     expect(pendingTimers()).not.toContain(600_000);
     expect(phase()).toBe('idle');
+    expect(h.deadlines).toEqual([]);
   });
 });
 
@@ -610,6 +712,8 @@ describe('cancel and finish while parked', () => {
   });
 
   it('a person Finish on a paused run ends it succeeded, deleting the volume and clearing the session', async () => {
+    // Runs from before the idle release; a later run keeps its files (see "kept endings").
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toParked(h, 'needs_input');
     await expect(sendUpdate(finishRun)).resolves.toEqual({ accepted: true });
@@ -679,8 +783,13 @@ describe('resume', () => {
   it('a run that started before finish-reparks existed still deletes the volume on Finish after a done Re-open', async () => {
     runtime.unpatched.add('finish-reparks');
     runtime.unpatched.add('reopen-keeps-result');
+    runtime.unpatched.add('idle-release');
     const h = start();
-    await toParked(h, 'done');
+    await toRunning(h);
+    sendSignal(agentState, 'done');
+    await waitFor('idle timer', () => pendingTimers().includes(600_000));
+    fireTimer(600_000);
+    await waitFor('parked', () => phase() === 'parked');
     await resumeToSessionUp(h);
     await expect(sendUpdate(finishRun)).resolves.toEqual({ accepted: true });
     h.pods[1]?.exit({ exitCode: 0, agentStarted: true });
@@ -843,6 +952,7 @@ describe('resume', () => {
   });
 
   it('the resumed run then ends like any run: exit 0 finalizes succeeded and deletes the volume', async () => {
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toParked(h, 'needs_input');
     await resumeToSessionUp(h);
@@ -927,6 +1037,14 @@ describe('resume', () => {
     expect(h.restores).toEqual([]);
   });
 });
+
+/** The run ended succeeded with its files kept: parked as done, nothing deleted. */
+async function keptAsDone(h: Harness): Promise<void> {
+  await waitFor('kept as done', () => phase() === 'parked' && h.parks.at(-1)?.kind === 'done');
+  await settle();
+  expect(h.calls).not.toContain('deleteRunVolume');
+  expect(h.outcome).toBeUndefined();
+}
 
 async function resumeToSessionUp3(h: Harness): Promise<void> {
   await expect(sendUpdate(resumeRun)).resolves.toEqual({ accepted: true });
@@ -1108,6 +1226,15 @@ describe('the ending deadline', () => {
     await waitFor('ending', () => phase() === 'ending');
   }
 
+  /** Finish on a waiting run keeps the session as done: the workflow is over once the keep time runs out. */
+  async function passKeepTime(h: Harness): Promise<void> {
+    await waitFor('kept as done', () => phase() === 'parked' && h.parks.at(-1)?.kind === 'done');
+    await waitFor('keep timer', () => pendingTimers().includes(KEEP * 1000));
+    expect(h.comments.at(-1)).toEqual({ kind: 'finish', details: { status: 'succeeded' } });
+    vi.setSystemTime(new Date(Date.now() + (KEEP + 1) * 1000));
+    fireTimer(KEEP * 1000);
+  }
+
   it('a pod still running when the deadline passes is abandoned: Job deleted, event recorded, run succeeds', async () => {
     const h = start({ endingDeadlineSeconds: 120 });
     const recorded: { scrollbackSaved: boolean; at: string }[] = [];
@@ -1118,6 +1245,7 @@ describe('the ending deadline', () => {
     };
     await finishWithStuckPod(h);
     await passDeadlineAndGrace();
+    await passKeepTime(h);
 
     await expect(h.done).resolves.toEqual({ status: 'succeeded' });
     expect(afterCalls(h, 'endSession').slice(0, 2)).toEqual(['deleteJob', 'recordEndingDeadline']);
@@ -1141,6 +1269,7 @@ describe('the ending deadline', () => {
     await finishWithStuckPod(h);
     await waitFor('deadline timer', () => pendingTimers().includes(DEADLINE_MS));
     fireTimer(DEADLINE_MS);
+    await passKeepTime(h);
 
     await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
     expect(recorded).toEqual([{ scrollbackSaved: true, at: expect.any(String) }]);
@@ -1168,6 +1297,7 @@ describe('the ending deadline', () => {
     };
     await finishWithStuckPod(h);
     await passDeadlineAndGrace();
+    await passKeepTime(h);
 
     await expect(h.done).resolves.toEqual({ status: 'succeeded' });
     expect(h.calls).toContain('recordEndingDeadline');
@@ -1276,6 +1406,7 @@ describe('a pod that ends without being asked to', () => {
   });
 
   it('an agent that exits 0 still succeeds and the run is finalized', async () => {
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toRunning(h);
     h.pods[0]?.exit({ exitCode: 0, endReason: 'agent_exit', agentStarted: true });
@@ -1415,7 +1546,7 @@ describe('the session ending', () => {
     await expect(sendUpdate(resumeRun)).rejects.toThrow('being finished');
 
     h.pods[0]?.exit({ exitCode: 0, agentStarted: true });
-    await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
+    await keptAsDone(h);
   });
 
   it('a resume is refused while a run that cannot park is ending (it started before pause and resume existed)', async () => {
@@ -1446,6 +1577,11 @@ describe('attach leases (attach-leases)', () => {
   const at = (seconds: number): void => {
     vi.setSystemTime(new Date(T0.getTime() + seconds * 1000));
   };
+
+  // Leases hold the idle timer only for runs from before the idle release; a new run ignores open terminals.
+  beforeEach(() => {
+    runtime.unpatched.add('idle-release');
+  });
 
   /** A running pod that needs a person, with the idle timer armed. */
   async function idleRun(overrides: Partial<RunContext> = {}): Promise<Harness> {
@@ -1637,7 +1773,7 @@ describe('stop session', () => {
     },
   );
 
-  it('a stopped run resumes as Needs you and Finish then ends it succeeded with the volume deleted', async () => {
+  it('a stopped run resumes as Needs you and Finish then ends it succeeded with the files kept', async () => {
     const h = start();
     await toStoppable(h);
     await sendUpdate(stopSession);
@@ -1646,8 +1782,7 @@ describe('stop session', () => {
     expect(phase()).toBe('idle');
 
     await expect(sendUpdate(finishRun)).resolves.toEqual({ accepted: true });
-    await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
-    expect(h.calls).toContain('deleteRunVolume');
+    await keptAsDone(h);
   });
 
   it('a second stopSession before the main loop runs is rejected as already ending', async () => {
@@ -1688,8 +1823,8 @@ describe('stop session', () => {
     await waitFor('ending', () => phase() === 'ending');
     await expect(sendUpdate(stopSession)).rejects.toThrow('The session is already ending');
     h.pods[0]?.exit({ exitCode: 0, agentStarted: true });
-    await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
-    expect(h.parks).toEqual([]);
+    await keptAsDone(h);
+    expect(h.parks).toEqual([expect.objectContaining({ kind: 'done' })]);
   });
 
   it('the idle timer ending first makes stopSession fail as already ending and parks with idle_timeout', async () => {
@@ -2030,7 +2165,7 @@ describe('automatic resume after an unexpected pod end', () => {
     sendSignal(agentState, 'needs_input');
     await waitFor('idle', () => phase() === 'idle');
     await sendUpdate(finishRun);
-    await expect(finished.done).resolves.toMatchObject({ status: 'succeeded' });
+    await keptAsDone(finished);
     expect(finished.autoResumes).toEqual([]);
   });
 
@@ -2218,7 +2353,7 @@ describe('retrying an automatic try whose pod could not start', () => {
     await toRetryWait(h);
     await sendUpdate(finishRun);
 
-    await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
+    await keptAsDone(h);
     if (pendingTimers().includes(60_000)) fireTimer(60_000);
     await settle();
     expect(tries(h)).toEqual([1]);
@@ -2276,5 +2411,405 @@ describe('retrying an automatic try whose pod could not start', () => {
 
     await expect(h.done).resolves.toMatchObject({ status: 'expired' });
     expect(h.kept).toEqual(['expired']);
+  });
+});
+
+const LIMIT = 7200 * 1000;
+const paused = (agentWaiting: boolean) => ({
+  kind: 'paused',
+  details: { status: 'paused', timeLimit: { agentWaiting } },
+});
+
+/** A first pod whose agent session is up and working. */
+async function working(overrides: Partial<RunContext> = {}): Promise<Harness> {
+  const h = start(overrides);
+  await toRunning(h);
+  sendSignal(sessionStarted);
+  return h;
+}
+async function hitLimit(): Promise<void> {
+  await waitFor('hard timer', () => pendingTimers().includes(LIMIT));
+  fireTimer(LIMIT);
+  await settle();
+}
+const parkedTimes = (h: Harness, n = 1) => waitFor('parked', () => h.parks.length === n && phase() === 'parked');
+const overtimeSignals = () => runtime.externalSignals.filter((s) => s.startsWith('resource-gate:slotOvertime'));
+
+/** A run that is over its limit (Auto requeue on) and still working. */
+async function overRun(overrides: Partial<RunContext> = {}): Promise<Harness> {
+  const h = await working(overrides);
+  h.autoRequeue = true;
+  await hitLimit();
+  await waitFor('gate told', () => overtimeSignals().length === 1);
+  return h;
+}
+
+describe('the time limit (idle-release)', () => {
+  it('pauses a working run as time_limit with the working comment and keeps its files', async () => {
+    const h = await working();
+    await hitLimit();
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ kind: 'needs_input', reason: 'time_limit' });
+    expect(h.comments.at(-1)).toEqual(paused(false));
+    expect(h.extensions).toEqual([2]);
+    expect(h.calls).not.toContain('deleteRunVolume');
+    expect(h.outcome).toBeUndefined();
+  });
+
+  it('pauses a waiting run as time_limit with the waiting comment', async () => {
+    const h = await working();
+    sendSignal(agentState, 'needs_input');
+    await hitLimit();
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ kind: 'needs_input', reason: 'time_limit' });
+    expect(h.comments.at(-1)).toEqual(paused(true));
+    expect(h.extensions).toEqual([]);
+  });
+
+  it('ends a done run succeeded with its session kept', async () => {
+    const h = await working();
+    sendSignal(agentState, 'done');
+    await hitLimit();
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ kind: 'done' });
+    expect(h.comments.at(-1)).toEqual({ kind: 'finish', details: { status: 'succeeded' } });
+    expect(h.calls).not.toContain('deleteRunVolume');
+  });
+
+  it('restores the parked state when the limit fires while a resume is still starting', async () => {
+    const h = await working();
+    await hitLimit();
+    await parkedTimes(h);
+    await sendUpdate(resumeRun);
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    await hitLimit();
+    await waitFor('restored', () => h.restores.length === 1);
+    expect(h.outcome).toBeUndefined();
+  });
+
+  it('does not park twice when the limit fires while the idle park is ending', async () => {
+    const h = await working();
+    h.endSessionHangs = true;
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle timer', () => pendingTimers().includes(600_000));
+    fireTimer(600_000);
+    await waitFor('ending', () => phase() === 'ending');
+    await hitLimit();
+    h.pods[0]?.exit({ exitCode: 0, agentStarted: true });
+    await parkedTimes(h);
+    expect(h.parks).toEqual([expect.objectContaining({ kind: 'needs_input', reason: 'idle_timeout' })]);
+    expect(h.calls.filter((c) => c.startsWith('postComment:paused'))).toEqual(['postComment:paused']);
+    expect(h.calls.filter((c) => c === 'endSession')).toHaveLength(1);
+    expect(h.calls).not.toContain('recordAutoRequeue');
+  });
+
+  it('parks when the extension fails', async () => {
+    const h = await working();
+    h.autoRequeue = failedActivity('extendTimeLimit', 'refused');
+    await hitLimit();
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ reason: 'time_limit' });
+  });
+
+  it('does not park on a transient failure: asks again and counts the next limit from when this one was due', async () => {
+    const h = await working();
+    h.autoRequeue = new ActivityFailure(
+      'Activity task timed out',
+      'extendTimeLimit',
+      '1',
+      'TIMEOUT',
+      'worker',
+      ApplicationFailure.retryable('extend time limit: fetch failed'),
+    );
+    await hitLimit();
+    await waitFor('asks again', () => pendingTimers().includes(10_000) || h.parks.length > 0);
+    expect(h.parks).toEqual([]);
+    expect(phase()).toBe('running');
+    h.autoRequeue = true;
+    vi.setSystemTime(new Date(T0.getTime() + 100_000));
+    fireTimer(10_000);
+    await waitFor('gate told', () => overtimeSignals().length === 1);
+    expect(h.extensions).toEqual([2, 2]);
+    expect(overtimeSignals()).toEqual([`resource-gate:slotOvertime:run1,${T0.getTime()}`]);
+    expect(pendingTimers()).toContain(LIMIT - 100_000);
+    expect(h.parks).toEqual([]);
+  });
+
+  // The Job's own deadline (the backstop, hit after a long cluster outage) kills the pod before the workflow's timer
+  // does anything: the pod is either already deleted, or still there with the kill's exit code.
+  it.each([
+    ['deleted', { exitCode: -1, podLost: true as const }],
+    ['still readable', { exitCode: 137 }],
+  ])('parks a pod killed by its Job deadline (%s) as pod_lost and keeps its files', async (_pod, end) => {
+    const h = await working();
+    h.pods[0]?.exit({ ...end, agentStarted: true, podReason: 'DeadlineExceeded' });
+    await parkedTimes(h);
+    expect(h.parks).toEqual([expect.objectContaining({ kind: 'needs_input', reason: 'pod_lost' })]);
+    expect(h.calls).not.toContain('deleteRunVolume');
+    expect(h.outcome).toBeUndefined();
+  });
+
+  it('a run from before the patch still ends timed_out and deletes its files', async () => {
+    runtime.unpatched.add('idle-release');
+    const h = await working();
+    await hitLimit();
+    await expect(h.done).resolves.toEqual({ status: 'timed_out' });
+    expect(h.calls).toContain('deleteRunVolume');
+  });
+});
+
+describe('over the time limit with Auto requeue on', () => {
+  it('keeps working, extends one limit at a time and tells the gate since when, every 5 minutes', async () => {
+    const h = await overRun();
+    const first = `resource-gate:slotOvertime:run1,${T0.getTime()}`;
+    expect(overtimeSignals()).toEqual([first]);
+    expect(h.extensions).toEqual([2]);
+    expect(h.calls).not.toContain('endSession');
+    vi.setSystemTime(new Date(T0.getTime() + 300_000));
+    fireTimer(300_000);
+    await waitFor('told again', () => overtimeSignals().length === 2);
+    await hitLimit();
+    expect(h.extensions).toEqual([2, 3]);
+    // The later hit is told at once, with its time.
+    await waitFor('told the later hit', () => overtimeSignals().length === 3);
+    expect(overtimeSignals()).toEqual([first, first, `${first},${T0.getTime() + 300_000}`]);
+    expect(phase()).toBe('running');
+  });
+
+  it('tells the gate the time of a later limit hit at once, keeping the first as when it went over', async () => {
+    const h = await overRun();
+    vi.setSystemTime(new Date(T0.getTime() + LIMIT));
+    await hitLimit();
+    await waitFor('told the later hit', () => overtimeSignals().length === 2);
+    expect(h.extensions).toEqual([2, 3]);
+    expect(overtimeSignals()[1]).toBe(`resource-gate:slotOvertime:run1,${T0.getTime()},${T0.getTime() + LIMIT}`);
+  });
+
+  it('pauses at the next hit once the setting is off', async () => {
+    const h = await overRun();
+    h.autoRequeue = false;
+    await hitLimit();
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ reason: 'time_limit' });
+    expect(h.comments.at(-1)).toEqual(paused(false));
+    expect(h.calls).not.toContain('recordAutoRequeue');
+  });
+
+  it('parks at once when a turn ends over time, waiting with the waiting comment', async () => {
+    const h = await overRun();
+    sendSignal(agentState, 'needs_input');
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ kind: 'needs_input', reason: 'time_limit' });
+    expect(h.comments.at(-1)).toEqual(paused(true));
+    expect(h.calls).not.toContain('recordAutoRequeue');
+  });
+
+  it('ends succeeded at once when the agent declares done over time', async () => {
+    const h = await overRun();
+    sendSignal(agentState, 'done');
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ kind: 'done' });
+    expect(h.comments.at(-1)).toEqual({ kind: 'finish', details: { status: 'succeeded' } });
+  });
+
+  it('a yield parks with no comment and requeues with the continue note, running again', async () => {
+    const h = await overRun();
+    h.autoRequeue = false;
+    sendSignal(yieldSlot);
+    await waitFor('requeued pod', () => h.pods.length === 2);
+    expect(h.parks[0]).toMatchObject({ kind: 'needs_input', reason: 'time_limit' });
+    expect(h.calls).toContain('recordAutoRequeue');
+    expect(h.comments.map((c) => c.kind)).toEqual(['start']);
+    expect(h.slotKinds.at(-1)).toBe('resume');
+    expect(h.createOpts[1]).toEqual({ resume: true, deadlineSeconds: 7200, note: { kind: 'continue' } });
+    sendSignal(sessionStarted);
+    await waitFor('running', () => h.statuses.at(-1)?.status === 'running');
+    expect(phase()).toBe('running');
+    expect(h.statuses.at(-1)).toMatchObject({ status: 'running', session: null });
+  });
+
+  it('has no cap on repeated requeues', async () => {
+    const h = await overRun({ autoResumeMax: 1 });
+    for (const n of [2, 3, 4]) {
+      sendSignal(yieldSlot);
+      await waitFor('requeued pod', () => h.pods.length === n);
+      sendSignal(sessionStarted);
+      await waitFor('running', () => phase() === 'running');
+      await hitLimit();
+      await waitFor('over again', () => h.extensions.length === n);
+      await settle();
+    }
+    expect(h.calls.filter((c) => c === 'recordAutoRequeue')).toHaveLength(3);
+  });
+
+  it('retries a requeue pod that cannot start, then stays paused with the time-limit comment', async () => {
+    const h = await overRun({ autoResumeMax: 2 });
+    h.resumeCreateError = failedActivity('createRunSecretAndJob', 'quota', 'StartFailed');
+    sendSignal(yieldSlot);
+    await waitFor('backoff', () => pendingTimers().includes(60_000));
+    expect(h.comments.map((c) => c.kind)).toEqual(['start']);
+    fireTimer(60_000);
+    await waitFor('gave up', () => h.comments.length === 2);
+    expect(h.comments.at(-1)).toEqual(paused(false));
+    expect(h.createOpts[2]).toMatchObject({ note: { kind: 'continue' } });
+    expect(h.autoResumes).toEqual([expect.objectContaining({ event: 'gave_up', tries: 2 })]);
+    expect(phase()).toBe('parked');
+  });
+
+  it('ignores a yield when the run is not over its limit', async () => {
+    const h = await working();
+    sendSignal(yieldSlot);
+    await settle();
+    expect(h.calls).not.toContain('endSession');
+  });
+
+  it('requeues a yielded run when its limit hit is pending in the same pass, with Auto requeue now off', async () => {
+    const h = await overRun();
+    h.autoRequeue = false;
+    fireTimer(LIMIT);
+    // Microtasks only: the hard timer's callback has run, the main loop has not been woken yet.
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    sendSignal(yieldSlot);
+    await waitFor('parked', () => h.parks.length === 1);
+    await settle();
+    expect(h.calls).toContain('recordAutoRequeue');
+    expect(h.comments.map((c) => c.kind)).toEqual(['start']);
+    expect(h.pods).toHaveLength(2);
+  });
+
+  const settledSignals = () => runtime.externalSignals.filter((s) => s === 'resource-gate:yieldSettled:run1');
+
+  it('tells the gate the yield is over once the requeued session is up', async () => {
+    const h = await overRun();
+    sendSignal(yieldSlot);
+    await waitFor('requeued pod', () => h.pods.length === 2);
+    expect(settledSignals()).toEqual([]);
+    sendSignal(sessionStarted);
+    await waitFor('running', () => phase() === 'running');
+    await settle();
+    expect(settledSignals()).toHaveLength(1);
+  });
+
+  it('keeps the yield open while a requeue pod is retried, and closes it when it gives up', async () => {
+    const h = await overRun({ autoResumeMax: 2 });
+    h.resumeCreateError = failedActivity('createRunSecretAndJob', 'quota', 'StartFailed');
+    sendSignal(yieldSlot);
+    await waitFor('backoff', () => pendingTimers().includes(60_000));
+    expect(settledSignals()).toEqual([]);
+    fireTimer(60_000);
+    await waitFor('gave up', () => h.comments.length === 2);
+    await settle();
+    expect(settledSignals()).toHaveLength(1);
+  });
+
+  it('closes the yield when the queued requeue is cancelled', async () => {
+    const h = await overRun();
+    h.holdResumeSlot = true;
+    sendSignal(yieldSlot);
+    await waitFor('queued', () => h.slotRequests === 2);
+    sendSignal(cancel);
+    await expect(h.done).resolves.toEqual({ status: 'cancelled' });
+    expect(settledSignals()).toHaveLength(1);
+  });
+
+  it('closes a yield it does not act on because the turn just ended', async () => {
+    const h = await overRun();
+    sendSignal(agentState, 'needs_input');
+    sendSignal(yieldSlot);
+    await parkedTimes(h);
+    await settle();
+    expect(settledSignals()).toHaveLength(1);
+  });
+
+  it('does not requeue when the turn ends as the yield arrives', async () => {
+    const h = await overRun();
+    sendSignal(agentState, 'needs_input');
+    sendSignal(yieldSlot);
+    await parkedTimes(h);
+    expect(h.pods).toHaveLength(1);
+    expect(h.calls).not.toContain('recordAutoRequeue');
+  });
+
+  it('does not requeue a run a person stops over time', async () => {
+    const h = await overRun();
+    const stopped = sendUpdate(stopSession);
+    sendSignal(yieldSlot);
+    await expect(stopped).resolves.toEqual({ accepted: true });
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ reason: 'stopped' });
+    expect(h.calls).not.toContain('recordAutoRequeue');
+  });
+
+  it('a cancel against a queued requeue cancels the run', async () => {
+    const h = await overRun();
+    h.holdResumeSlot = true;
+    sendSignal(yieldSlot);
+    await waitFor('queued', () => h.slotRequests === 2);
+    sendSignal(cancel);
+    await expect(h.done).resolves.toEqual({ status: 'cancelled' });
+    expect(h.pods).toHaveLength(1);
+  });
+
+  it('a lost pod over time pauses as pod_lost and restarts automatically', async () => {
+    const h = await overRun({ autoResumeMax: 1 });
+    h.pods[0]?.exit({ exitCode: -1, agentStarted: true, podLost: true });
+    await waitFor('restart', () => h.pods.length === 2);
+    expect(h.parks[0]).toMatchObject({ reason: 'pod_lost' });
+    expect(h.slotKinds.at(-1)).toBe('restart');
+    expect(h.calls).not.toContain('recordAutoRequeue');
+  });
+});
+
+describe('kept endings (idle-release)', () => {
+  it('parks done when the agent program exits 0', async () => {
+    const h = await working();
+    h.pods[0]?.exit({ exitCode: 0, agentStarted: true, endReason: 'agent_exit' });
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ kind: 'done' });
+    expect(h.calls).not.toContain('deleteRunVolume');
+  });
+
+  it('a Finish on a waiting run ends it succeeded with its files kept', async () => {
+    const h = await working();
+    sendSignal(agentState, 'needs_input');
+    await expect(sendUpdate(finishRun)).resolves.toEqual({ accepted: true });
+    await parkedTimes(h);
+    expect(h.parks[0]).toMatchObject({ kind: 'done' });
+    expect(h.calls).not.toContain('deleteRunVolume');
+  });
+
+  it('a Finish on a paused run rewrites the kept session to done and keeps it', async () => {
+    const h = await working();
+    await hitLimit();
+    await parkedTimes(h);
+    await expect(sendUpdate(finishRun)).resolves.toEqual({ accepted: true });
+    await waitFor('rewritten', () => h.comments.at(-1)?.kind === 'finish');
+    await settle();
+    expect(h.parks.at(-1)).toMatchObject({ kind: 'done' });
+    expect(h.calls).not.toContain('deleteRunVolume');
+    expect(h.outcome).toBeUndefined();
+    await expect(sendUpdate(finishRun)).rejects.toThrow('already finished');
+    await resumeToSessionUp(h);
+    expect(h.slotKinds.at(-1)).toBe('reopen');
+  });
+
+  it('a Finish on a paused run with a done keep time of 0 keeps nothing', async () => {
+    const h = await working();
+    await hitLimit();
+    await parkedTimes(h);
+    h.keepSeconds = undefined;
+    await sendUpdate(finishRun);
+    await expect(h.done).resolves.toEqual({ status: 'succeeded' });
+    expect(h.calls).toContain('deleteRunVolume');
+  });
+
+  it('a kept run whose keep time is over cannot be resumed', async () => {
+    const h = await working();
+    await hitLimit();
+    await parkedTimes(h);
+    vi.setSystemTime(new Date(T0.getTime() + (KEEP + 1) * 1000));
+    fireTimer(KEEP * 1000);
+    await expect(h.done).resolves.toEqual({ status: 'expired' });
+    await expect(sendUpdate(resumeRun)).rejects.toThrow('Only a paused run');
   });
 });
