@@ -463,6 +463,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let resumeAbortReason: string | undefined;
   /** The resumed session reported it started. */
   let sessionUp = false;
+  /** Agent states that arrived between that report and the end of the resume; applied once the run is out of `resuming`. */
+  let turnsWhileResuming: TurnEvent[] = [];
   const stop = (reason: 'cancelled' | 'timed_out'): void => {
     if (stopReason !== undefined || phase === 'finalizing' || phase === 'done') return;
     // The result of a succeeded run is fixed: in its reopened session a cancel does nothing, and the time limit closes
@@ -523,6 +525,11 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   // The decisions live in ./agent-phase (pure, unit-tested); this only applies the result and restarts the idle timer.
   const onTurn = (event: TurnEvent): void => {
     agentSeen = true;
+    // A turn starts as soon as the session is up (a ticket reply), so it can be reported while still `resuming`.
+    if (idleRelease && phase === 'resuming' && sessionUp) {
+      turnsWhileResuming.push(event);
+      return;
+    }
     const next = nextTurnState({ phase, finishRequested, resumePending, wroteRunningSinceTurn, idleFixPending }, event);
     if (next === undefined) return;
     const wasIdle = phase === 'idle';
@@ -1569,6 +1576,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   async function resumeAttempt(c: RunContext, kind: ParkKind, expiresAt: string): Promise<Pod | undefined> {
     sessionStartedFlag = false;
     podSessionStarted = false;
+    turnsWhileResuming = [];
     let pod: Pod | undefined;
     let reason: string | undefined;
     let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'forbidden' | 'aborted' = 'could_not_start';
@@ -1672,6 +1680,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       }
       resumedKeep = { kind, expiresAt };
       epoch += 1;
+      const early = turnsWhileResuming.splice(0);
+      for (const event of early) onTurn(event);
+      // The status written below is the kept one: a turn that already ended differently is written again.
+      if (early.length > 0 && atTurnBoundary(currentPhase())) idleFixPending = true;
       await status(continuing ? 'running' : statusOfParkKind(kind), { keepAgentNote: true, session: null });
       if (pendingReply !== undefined) {
         const answered = pendingReply;
