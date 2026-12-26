@@ -16,7 +16,7 @@ import { mkdtempSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runEntrypoint as runWithLib } from './harness.js';
 
 // The image layout (Dockerfile): images/runner/agents/ holds the neutral files, and each plugins/<id>-agent/runner dir
@@ -1729,6 +1729,17 @@ describe('entrypoint prepare and agent phases', () => {
 });
 
 describe('entrypoint direct egress', () => {
+  // The entrypoint's pod proxy listens on the fixed port 3130. Something already there (in an Agent Desk run pod, the
+  // real pod proxy) would answer in its place, so fail with the reason instead.
+  beforeAll(async () => {
+    const probe = createServer();
+    await new Promise<void>((free, busy) => {
+      probe.once('error', () => busy(new Error('port 3130 is already taken; these cases need it free')));
+      probe.listen(3130, '127.0.0.1', free);
+    });
+    await new Promise((closed) => probe.close(closed));
+  });
+
   const servers: Server[] = [];
   afterEach(() => {
     for (const s of servers.splice(0)) s.close();

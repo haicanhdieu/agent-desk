@@ -273,6 +273,58 @@ describe('paths', () => {
     expect((await connectVia(port, 'registry.example.test:443')).status).toBe(200);
   });
 
+  /** A dial whose socket stays unconnected, and a promise for the moment it is dialled. */
+  const heldDial = () => {
+    const pending = new Socket();
+    let dialled: () => void = () => {};
+    const dialling = new Promise<void>((done) => (dialled = done));
+    const dial = () => {
+      dialled();
+      return pending;
+    };
+    return { pending, dialling, dial };
+  };
+
+  it('closes the upstream of a tool that reset while it connected (BR-2)', async () => {
+    const echo = await echoServer();
+    const { pending, dialling, dial } = heldDial();
+    const port = await proxy({ dial });
+    const gone = sendConnect(port, 'registry.example.test:443');
+    await dialling;
+    gone.resetAndDestroy();
+    // Lets the proxy see the reset before its upstream connects.
+    await new Promise((done) => setTimeout(done, 50));
+    pending.connect(echo.port, '127.0.0.1');
+    await vi.waitFor(() => expect(pending.destroyed).toBe(true));
+  });
+
+  it('gives each address a share of the limit, so a silent one does not use it all (BR-2)', async () => {
+    const echo = await echoServer();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { pending, dialling, dial: silent } = heldDial();
+    const port = await proxy({
+      resolve: async () => [PUBLIC, '93.184.216.35'],
+      dial: (address) => (address === PUBLIC ? silent() : connect(echo.port, '127.0.0.1')),
+    });
+    const answer = connectVia(port, 'registry.example.test:443');
+    await dialling;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(pending.destroyed).toBe(true);
+    expect((await answer).status).toBe(200);
+  });
+
+  it('gives an address 2 s before the next, however many there are (BR-2)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { pending, dialling, dial } = heldDial();
+    const port = await proxy({ resolve: async () => Array.from({ length: 10 }, () => PUBLIC), dial });
+    sendConnect(port, 'registry.example.test:443');
+    await dialling;
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(pending.destroyed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pending.destroyed).toBe(true);
+  });
+
   it.each([
     ['a blocked address', async (): Promise<Options> => ({ resolve: async () => ['10.0.0.5'] })],
     [

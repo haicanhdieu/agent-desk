@@ -8,6 +8,7 @@ import { isBlockedAddress } from './agents/endpoint-guard.mjs';
 
 const LISTEN_PORT = 3130;
 const CONNECT_TIMEOUT_MS = 10_000;
+const MIN_ATTEMPT_MS = 2_000;
 const CANNOT_REACH = 'the run could not reach this host';
 
 // Ranges the NetworkPolicy blocks and endpoint-guard.mjs does not.
@@ -82,6 +83,8 @@ function finish(socket) {
 
 /** Pipes both ways; either side closing closes the other. @param {import('node:stream').Duplex} a @param {import('node:net').Socket} b */
 function join(a, b) {
+  // `a` may have closed while `b` connected; its 'close' is over, so nothing else would close `b`.
+  if (a.destroyed) return void b.destroy();
   a.on('close', () => finish(b));
   b.on('close', () => finish(a));
   a.pipe(b);
@@ -89,11 +92,13 @@ function join(a, b) {
 }
 
 /**
- * One time limit over a lookup and every dial that follows it.
- * @returns {{ within: <T>(step: Promise<T>) => Promise<T>, open: (socket: import('node:net').Socket) => Promise<import('node:net').Socket>, expired: () => boolean, done: () => void }}
+ * One time limit over a lookup and every dial that follows it. With `left` addresses still to try, a dial gets an equal
+ * share of the time left, at least 2 s, so a silent address leaves time for the next one.
+ * @returns {{ within: <T>(step: Promise<T>) => Promise<T>, open: (socket: import('node:net').Socket, left?: number) => Promise<import('node:net').Socket>, expired: () => boolean, done: () => void }}
  */
 function deadline() {
   let over = false;
+  const ends = Date.now() + CONNECT_TIMEOUT_MS;
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
   /** @type {Promise<never>} */
@@ -108,7 +113,9 @@ function deadline() {
   const within = (step) => Promise.race([step, limit]);
   return {
     within,
-    async open(socket) {
+    async open(socket, left = 1) {
+      const share = Math.max(MIN_ATTEMPT_MS, (ends - Date.now()) / left);
+      const attempt = left > 1 ? setTimeout(() => socket.destroy(new Error('attempt timeout')), share) : undefined;
       try {
         await within(
           new Promise((resolve, reject) => {
@@ -120,6 +127,8 @@ function deadline() {
       } catch (error) {
         socket.destroy();
         throw error;
+      } finally {
+        clearTimeout(attempt);
       }
     },
     expired: () => over,
@@ -177,11 +186,11 @@ export function startPodProxy(o) {
       const addresses = isIP(bare) ? [bare] : await limit.within(resolve(bare));
       if (addresses.some((address) => isRefusedAddress(address, o.allowCidrs))) throw new Error('refused address');
       // By address, so no second lookup can answer differently from the one checked.
-      for (const address of addresses) {
+      for (const [index, address] of addresses.entries()) {
         if (client.destroyed || limit.expired()) break;
         let upstream;
         try {
-          upstream = await limit.open(dial(address, port));
+          upstream = await limit.open(dial(address, port), addresses.length - index);
         } catch {
           continue;
         }
