@@ -326,6 +326,40 @@ describe('an answer from the ticket (replyRun)', () => {
     expect(h.parks[0]).toMatchObject({ kind: 'needs_input', resumeQueued: true });
   });
 
+  it('a resumed agent that starts working before the resume is done stays running with no deadline', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    const sessionEnds = h.calls.filter((c) => c === 'endSession').length;
+    await sendUpdate(replyRun, answer);
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    // The follower reports both at once: the reply starts a turn as soon as the session is up.
+    sendSignal(sessionStarted);
+    sendSignal(agentState, 'working');
+    await waitFor('event recorded', () => h.ticketReplies.length === 1);
+    await settle();
+    expect(phase()).toBe('running');
+    expect(h.statuses.at(-1)?.status).toBe('running');
+    expect(h.deadlines.at(-1)?.idleEndsAt ?? null).toBeNull();
+    expect(h.calls.filter((c) => c === 'endSession')).toHaveLength(sessionEnds);
+  });
+
+  it('a turn that already ended when the resume is done is written as it ended', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    const sessionEnds = h.calls.filter((c) => c === 'endSession').length;
+    await sendUpdate(replyRun, answer);
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    sendSignal(sessionStarted);
+    sendSignal(agentState, 'working');
+    sendSignal(agentState, 'done');
+    await waitFor('event recorded', () => h.ticketReplies.length === 1);
+    await settle();
+    expect(phase()).toBe('agent_done');
+    expect(h.statuses.at(-1)?.status).toBe('done');
+    expect(h.deadlines.at(-1)?.idleEndsAt).toEqual(expect.any(String));
+    expect(h.calls.filter((c) => c === 'endSession')).toHaveLength(sessionEnds);
+  });
+
   it('a reply is refused while running, after a person typed, and when sent twice; an open terminal is no block', async () => {
     const h = start();
     await toRunning(h);
