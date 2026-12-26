@@ -1,13 +1,17 @@
 import { createHmac } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
+import { WebSocket } from 'ws';
 import { and, eq } from 'drizzle-orm';
 import { connections, projects, providerUserMappings, runCommentClaims, runs, withOrg } from '@agentdesk/db';
 import {
+  SIGNAL,
   connectionWebhookSecretName,
   runPodConfigFrom,
   settleWaitingPendingTriggers,
   systemClock,
+  type KubeGateway,
   type PluginAvailability,
   type PluginHost,
   type SecretStore,
@@ -15,6 +19,7 @@ import {
 import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake-scm';
 import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
 import { IntakeService } from '../src/intake/intake.service';
+import { KUBE_GATEWAY } from '../src/kube/kube-gateway.module';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { PLUGIN_AVAILABILITY } from '../src/plugins/plugins.service';
 import { SECRET_STORE } from '../src/secrets/secret-store.module';
@@ -645,6 +650,64 @@ describe('POST /webhooks/:provider', () => {
     expect(updates).toHaveLength(1);
     expect(updates[0]?.workflowId).toBe(`run-${waiting?.id}`);
     expect(updates[0]?.args[0]).toBe('replyRun');
+  });
+
+  it('a /reply with a terminal open reaches the workflow update, and a workflow refusal is ignored_reply_not_waiting', async () => {
+    t.temporal.reset();
+    const aliceId = await userIdOf(t, 'alice');
+    const [waiting] = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .insert(runs)
+        .values({
+          orgId,
+          projectId,
+          command: 'fix',
+          ticketRef: '#12',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'idle',
+          idleSince: new Date(Date.now() - 3_600_000),
+          ownerUserId: aliceId,
+        })
+        .returning({ id: runs.id }),
+    );
+    if (!waiting) throw new Error('no row');
+    // A pod and an exec session that stays open, so a real terminal socket attaches to the run.
+    const kube = t.app.get<KubeGateway>(KUBE_GATEWAY);
+    const getRunPod = vi.spyOn(kube, 'getRunPod').mockResolvedValue({ name: 'pod', phase: 'Running' });
+    const exec = vi.spyOn(kube, 'exec').mockResolvedValue({
+      write: () => undefined,
+      resize: () => undefined,
+      onData: () => undefined,
+      onClose: () => undefined,
+      close: () => undefined,
+    });
+    await t.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = t.app.getHttpServer().address() as AddressInfo;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/runs/${waiting.id}/terminal`, {
+      headers: { cookie: alice, origin: 'http://localhost:5173' },
+    });
+    try {
+      await vi.waitFor(() => expect(t.temporal.callsOfKind('signal')[0]?.args[0]).toBe(SIGNAL.terminalAttached), {
+        timeout: 8000,
+      });
+
+      const res = await webhook({ ticketRef: '#12', body: '/reply Use Postgres' }).send();
+      expect(res.json()).toEqual({ outcome: 'reply_delivered' });
+      expect(t.temporal.callsOfKind('update').map((u) => [u.workflowId, u.args[0]])).toEqual([
+        [`run-${waiting.id}`, 'replyRun'],
+      ]);
+
+      t.temporal.updateFailure = () => Object.assign(new Error('refused'), { cause: { type: 'NotWaiting' } });
+      const refused = await webhook({ ticketRef: '#12', body: '/reply Use MySQL' }).send();
+      expect(refused.json()).toEqual({ outcome: 'ignored_reply_not_waiting' });
+    } finally {
+      t.temporal.updateFailure = undefined;
+      ws.close();
+      getRunPod.mockRestore();
+      exec.mockRestore();
+    }
   });
 
   it('one delivery for an installation two orgs link starts a run in each org and nothing leaks between them', async () => {
