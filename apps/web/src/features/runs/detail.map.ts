@@ -359,9 +359,13 @@ function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNot
   };
 }
 
-/** A Finish ended a parked run: it paused before its last `succeeded` status, and no session is kept. */
-function finishedAfterPause(run: RunCore, events: RunEventDto[]): boolean {
+/**
+ * The run had a session to lose and none is kept: it was parked (a park records its reason, also when it keeps
+ * nothing), or it paused before its last `succeeded` status (a resume clears the reason).
+ */
+function sessionDeleted(run: RunCore, events: RunEventDto[]): boolean {
   if (run.sessionExpiresAt !== null) return false;
+  if (run.pauseReason !== null) return true;
   const statuses = events.flatMap((e) => {
     const status = e.type === 'status' ? StatusPayload.safeParse(e.payload).data?.status : undefined;
     return status === undefined ? [] : [status];
@@ -391,7 +395,7 @@ function endNote(
       const next = ticketRuns.filter((r) => r.number > run.number).sort((a, b) => a.number - b.number)[0];
       return {
         title: `Succeeded in ${took}.`,
-        body: finishedAfterPause(run, events)
+        body: sessionDeleted(run, events)
           ? 'Finished. The session was deleted and cannot be resumed.'
           : endedAt
             ? `Finished at ${endedAt}.`

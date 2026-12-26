@@ -1244,6 +1244,17 @@ describe('toRunDetail, stopped and finished sessions', () => {
       expect(detail(succeeded(), events).endNote?.body).toBe('Finished at 11:30:17.');
     });
 
+    it('a done run parked by the idle time with nothing kept says the session was deleted', () => {
+      const events = [
+        status(local(11, 10), 'running'),
+        status(local(11, 20), 'done'),
+        status(local(11, 30), 'succeeded'),
+      ];
+      expect(detail(succeeded({ pauseReason: 'idle_timeout' }), events).endNote?.body).toBe(
+        'Finished. The session was deleted and cannot be resumed.',
+      );
+    });
+
     it("a succeeded run with a kept session keeps today's body", () => {
       const events = [status(local(11, 10), 'paused'), status(local(11, 30), 'succeeded')];
       const r = succeeded({ sessionExpiresAt: aheadMs(60 * MIN) });
