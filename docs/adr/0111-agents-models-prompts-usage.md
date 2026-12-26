@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-26 against 91b2c371 plus the two-line default change
+- Last verified: 2026-12-26 against 91b2c371 plus the two-line default change; the project-wide limit columns re-checked against 95936ad6
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
@@ -45,7 +45,7 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 - Exactly one is the default: a partial unique index allows at most one, the service keeps at least one. Writers lock the project row first. `packages/db/migrations/0047_agent_configs.sql`
 - A spawner (command or schedule, [0106](0106-ticket-intake-and-triggers.md)) may name an agent; otherwise the project default applies. A firing freezes agent id, agent name, model (spawner model, else agent model) and effort on the run. `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/intake/process-spawner-firing.ts`
 - The agent's address, credential and max turns are read when the pod starts or resumes, not frozen. `apps/worker/src/activities/run.activities.impl.ts`
-- Run time limit, paused keep, finished keep, idle end and automatic resumes are project-wide columns on `projects`. Max turns is per agent. The old limit columns on `agents` are unread. `apps/api/src/agents/agents.service.ts`
+- Run time limit, paused keep, finished keep, idle end, automatic resumes, the kept finished-run count (`kept_done_sessions_max`) and Auto requeue (`auto_requeue`) are project-wide columns on `projects`. Max turns is per agent. The old limit columns on `agents` are unread. `apps/api/src/agents/agents.service.ts`
 - Delete is refused (409) for the only agent, the default, an agent a spawner names, or one used by a run that is not final or has a kept session. The spawner refusal says how many spawners name it and lists up to five, a command spawner by its command and a schedule spawner by its name. Old runs keep the frozen name. `apps/api/src/agents/blocking-runs.ts`, `apps/api/src/agents/agents.service.ts`
 - Other providers are listed as "coming soon" and are not plugins; the API refuses them on `/provider` (422). `packages/contracts/src/agent-coming-soon.ts`, `apps/api/src/agents/agents.service.ts`
 
