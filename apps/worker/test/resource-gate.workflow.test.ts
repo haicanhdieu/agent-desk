@@ -17,7 +17,16 @@ import { createTimeSkippingTestEnv } from './helpers/temporal-env';
 import * as signals from '../src/workflows/signals';
 import { gateTotals, resourceGateState, type ResourceGateState } from '../src/workflows/signals';
 import { CONTINUE_AS_NEW_AFTER } from '../src/workflows/resource-gate.workflow';
-import type { GateSeed, GateTotals, RunKind } from '../src/workflows/resource-gate-algo';
+import {
+  pickYields,
+  runPass,
+  type GateSeed,
+  type GateSnapshot,
+  type GateTotals,
+  type Lease,
+  type RunKind,
+  type Waiter,
+} from '../src/workflows/resource-gate-algo';
 import { grantsQuery } from './stub-workflows';
 
 let env: TestWorkflowEnvironment;
@@ -575,5 +584,246 @@ describe('limit versions (R1-2)', () => {
     expect(st.leases).toEqual(c.ids('r1'));
     expect(queued(st)).toEqual(c.ids('r2'));
     await latest.terminate();
+  });
+});
+
+const lease = (runId: string, projectId = 'p1', orgId = ORG, size = 1): Lease => ({
+  runId,
+  orgId,
+  projectId,
+  vector: pods(size),
+});
+const waiter = (runId: string, over: Partial<Waiter> & { size?: number } = {}): Waiter => {
+  const { size = 1, ...rest } = over;
+  return { runId, orgId: ORG, projectId: 'p1', vector: pods(size), kind: 'new', seq: 1, ...rest };
+};
+const snap = (s: Partial<GateSnapshot> = {}): GateSnapshot => ({
+  pool: pods(10),
+  orgLimits: { [ORG]: limits(0, 10), 'org-b': limits(0, 10) },
+  projectLimits: {},
+  leases: [],
+  queue: [],
+  ...s,
+});
+
+describe('pickYields', () => {
+  it('yields the most recently over-run lease that shares the full level', () => {
+    const over = { a: 100, b: 200, c: 300 };
+    const full = snap({
+      projectLimits: { [`${ORG}/p1`]: limits(0, 2) },
+      leases: [lease('a'), lease('b'), lease('c', 'p2')],
+      queue: [waiter('w')],
+    });
+    expect(pickYields(full, over, {})).toEqual([{ runId: 'b', forRunId: 'w' }]);
+    // The org is full: any of its projects shares the level, another org does not.
+    const orgFull = snap({
+      orgLimits: { [ORG]: limits(0, 2), 'org-b': limits(0, 10) },
+      leases: [lease('a'), lease('c', 'p2'), lease('d', 'p9', 'org-b')],
+      queue: [waiter('w')],
+    });
+    expect(pickYields(orgFull, { ...over, d: 900 }, {})).toEqual([{ runId: 'c', forRunId: 'w' }]);
+    // The platform is full: every over-run lease shares it, another tenant's too.
+    const platformFull = snap({
+      pool: pods(2),
+      leases: [lease('a'), lease('d', 'p9', 'org-b')],
+      queue: [waiter('w')],
+    });
+    expect(pickYields(platformFull, { a: 100, d: 900 }, {})).toEqual([{ runId: 'd', forRunId: 'w' }]);
+  });
+
+  it('stops only as many as the waiter needs, newest first', () => {
+    const s = snap({
+      pool: pods(4),
+      leases: [lease('a'), lease('b'), lease('c'), lease('d')],
+      queue: [waiter('w', { size: 2 })],
+    });
+    expect(pickYields(s, { a: 100, b: 200, c: 300 }, {})).toEqual([
+      { runId: 'c', forRunId: 'w' },
+      { runId: 'b', forRunId: 'w' },
+    ]);
+  });
+
+  it('does not stop a newer run whose capacity the waiter turns out not to need', () => {
+    // Platform and project are both full: the project's own lease frees both, so the other org's run keeps its pod.
+    const s = snap({
+      pool: pods(2),
+      projectLimits: { [`${ORG}/p1`]: limits(0, 1) },
+      leases: [lease('a'), lease('d', 'p9', 'org-b')],
+      queue: [waiter('w')],
+    });
+    expect(pickYields(s, { a: 100, d: 900 }, {})).toEqual([{ runId: 'a', forRunId: 'w' }]);
+  });
+
+  it('stops none when all together would not fit it', () => {
+    const s = snap({ pool: pods(3), leases: [lease('a'), lease('b'), lease('c')], queue: [waiter('w', { size: 2 })] });
+    expect(pickYields(s, { a: 100 }, {})).toEqual([]);
+  });
+
+  it('counts leases already asked to yield as freed', () => {
+    const s = snap({ pool: pods(2), leases: [lease('a'), lease('b')], queue: [waiter('w')] });
+    const over = { a: 100, b: 200 };
+    expect(pickYields(s, over, { b: 'w' })).toEqual([]);
+    // The freed capacity is spoken for by the first waiter, so a second one still needs its own.
+    const two = snap({ ...s, queue: [waiter('w'), waiter('x', { seq: 2 })] });
+    expect(pickYields(two, over, { b: 'w' })).toEqual([{ runId: 'a', forRunId: 'x' }]);
+  });
+
+  it('does not yield for broker_unavailable, pool_unset, no allocation, or another project full limit', () => {
+    const over = { a: 100 };
+    const held = [lease('a')];
+    // A run waiting on the broker never asks the gate, so nothing is queued for it here.
+    expect(pickYields(snap({ pool: pods(1), leases: held }), over, {})).toEqual([]);
+    expect(pickYields(snap({ pool: null, leases: held, queue: [waiter('w')] }), over, {})).toEqual([]);
+    const noOrg = snap({ pool: pods(1), leases: held, queue: [waiter('w', { orgId: 'org-none' })] });
+    expect(pickYields(noOrg, over, {})).toEqual([]);
+    const noProject = snap({
+      pool: pods(1),
+      projectLimits: { [`${ORG}/p2`]: limits(0, 0) },
+      leases: held,
+      queue: [waiter('w', { projectId: 'p2' })],
+    });
+    expect(pickYields(noProject, over, {})).toEqual([]);
+    const otherProject = snap({
+      projectLimits: { [`${ORG}/p2`]: limits(0, 1) },
+      leases: [lease('a'), lease('b', 'p2')],
+      queue: [waiter('w', { projectId: 'p2' })],
+    });
+    expect(pickYields(otherProject, over, {})).toEqual([]);
+  });
+
+  it('a yielded requeue is held back over-run and is not a waiting lender', () => {
+    // `a` sits inside its guarantee, so as an ordinary waiter it would go first and stop `x` borrowing.
+    const s = snap({
+      pool: pods(2),
+      orgLimits: { [ORG]: limits(1, 2), 'org-b': limits(0, 3) },
+      projectLimits: { [`${ORG}/p1`]: limits(1, 2) },
+      queue: [
+        waiter('a', { kind: 'resume', seq: 1 }),
+        waiter('w', { orgId: 'org-b', projectId: 'p9', size: 3, seq: 2 }),
+        waiter('x', { orgId: 'org-b', projectId: 'p9', seq: 3 }),
+      ],
+      yielded: { a: 'w' },
+    });
+    const pass = runPass({ ...s, pool: pods(3), leases: [lease('h', 'p9', 'org-b')] });
+    expect(pass.granted).toEqual(['x']);
+    expect(pass.waiting.map((q) => q.runId).sort()).toEqual(['a', 'w']);
+  });
+});
+
+/** The `yieldSlot` signals a run got, as their argument counts, read from its history. */
+async function yieldSignals(c: Ctx, name: string): Promise<number[]> {
+  const history = await c.stubs[name]!.fetchHistory();
+  return (history.events ?? [])
+    .map((e) => e.workflowExecutionSignaledEventAttributes)
+    .filter((a) => a?.signalName === 'yieldSlot')
+    .map((a) => a?.input?.payloads?.length ?? 0);
+}
+
+async function untilYield(c: Ctx, name: string): Promise<void> {
+  for (let i = 0; i < 200; i += 1) {
+    if ((await yieldSignals(c, name)).length > 0) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`run ${name} was not asked to yield`);
+}
+
+const overtime = (c: Ctx, name: string, sinceMs: number) =>
+  c.gate.signal(signals.slotOvertime, c.ids(name)[0]!, sinceMs);
+
+async function fullGate(pool: number, names: string[], holders: string[]): Promise<Ctx> {
+  const c = await startGate(pool, names);
+  await allocate(c, null, limits(0, 10));
+  await allocate(c, 'p1', limits(0, 10));
+  for (const name of holders) await request(c, name);
+  for (const name of holders) await untilGrants(c, name, 1);
+  return c;
+}
+
+describe('ResourceGateWorkflow over-run runs', () => {
+  it('sends yieldSlot with no arguments, only to the yielded run', async () => {
+    const c = await fullGate(2, ['r1', 'r2', 'r3'], ['r1', 'r2']);
+    await overtime(c, 'r1', 100);
+    await request(c, 'r3');
+    await untilYield(c, 'r1');
+    await settle(c.gate);
+    // A re-signal and a second pass ask nothing more.
+    await overtime(c, 'r1', 100);
+    await settle(c.gate);
+    expect(await yieldSignals(c, 'r1')).toEqual([0]);
+    expect([await yieldSignals(c, 'r2'), await yieldSignals(c, 'r3')]).toEqual([[], []]);
+    await c.gate.terminate();
+  });
+
+  it('does not grant a yielded run its requeue while the run it yielded for is queued', async () => {
+    const c = await fullGate(2, ['r1', 'r2', 'w'], ['r1', 'r2']);
+    await overtime(c, 'r1', 100);
+    await overtime(c, 'r2', 200);
+    await request(c, 'w', { size: 2 });
+    await untilYield(c, 'r1');
+    await untilYield(c, 'r2');
+    // r2 parks first and queues its resume: the free pod is not enough for `w`, and r2 must not take it back.
+    await c.gate.signal(signals.releaseSlot, c.ids('r2')[0]);
+    await request(c, 'r2', { kind: 'resume' });
+    let st = await settle(c.gate);
+    expect(st.leases).toEqual(c.ids('r1'));
+    expect(queued(st)).toEqual(c.ids('w', 'r2'));
+    await c.gate.signal(signals.releaseSlot, c.ids('r1')[0]);
+    await untilGrants(c, 'w', 1);
+    st = await settle(c.gate);
+    expect(st.leases).toEqual(c.ids('w'));
+    expect(queued(st)).toEqual(c.ids('r2'));
+    await c.gate.signal(signals.releaseSlot, c.ids('w')[0]);
+    await untilGrants(c, 'r2', 2);
+    await c.gate.terminate();
+  });
+
+  it('keeps over-run order across a re-signal and continueAsNew', async () => {
+    const c = await fullGate(2, ['r1', 'r2', 'r3'], ['r1', 'r2']);
+    await overtime(c, 'r2', 200);
+    await overtime(c, 'r1', 100);
+    await overtime(c, 'r2', 200);
+    await settle(c.gate);
+    const noise = Array.from({ length: GATE_CONTINUE_AS_NEW_AFTER }, (_, i) => `noise-${i}`);
+    for (let i = 0; i < noise.length; i += 50) {
+      await Promise.all(noise.slice(i, i + 50).map((id) => c.gate.signal(signals.releaseSlot, id)));
+    }
+    const latest = env.client.workflow.getHandle(c.gate.workflowId);
+    await untilNewRun(latest, c.gate.firstExecutionRunId);
+    await latest.signal(signals.requestResourceSlot, {
+      runId: c.ids('r3')[0]!,
+      orgId: ORG,
+      projectId: 'p1',
+      vector: pods(1),
+      kind: 'new',
+    });
+    await untilYield(c, 'r2');
+    await settle(latest);
+    expect(await yieldSignals(c, 'r1')).toEqual([]);
+    await latest.terminate();
+  });
+
+  it('a re-sent slotOvertime after a reset restores the mark', async () => {
+    const c = await startGate(1, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 10));
+    await allocate(c, 'p1', limits(0, 10));
+    // The fresh gate hears the mark before the restored lease.
+    await overtime(c, 'r1', 100);
+    await c.gate.signal(signals.restoreLeases, { leases: [lease(c.ids('r1')[0]!)] });
+    await request(c, 'r2');
+    await untilYield(c, 'r1');
+    await c.gate.terminate();
+  });
+
+  it('forgets an over-run run it could not ask to yield and gives its capacity to the waiter', async () => {
+    const c = await startGate(1, ['r2']);
+    await allocate(c, null, limits(0, 10));
+    await allocate(c, 'p1', limits(0, 10));
+    const ghost = `${c.ids('r2')[0]}-ghost`;
+    await c.gate.signal(signals.restoreLeases, { leases: [lease(ghost)] });
+    await c.gate.signal(signals.slotOvertime, ghost, 100);
+    await request(c, 'r2');
+    await untilGrants(c, 'r2', 1);
+    expect((await settle(c.gate)).leases).toEqual(c.ids('r2'));
+    await c.gate.terminate();
   });
 });

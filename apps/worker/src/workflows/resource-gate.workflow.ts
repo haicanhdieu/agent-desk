@@ -18,9 +18,12 @@ import {
   resourceGateState,
   restoreLeases,
   setAllocation,
+  slotOvertime,
   waitReasonChanged,
+  yieldSlot,
 } from './signals';
 import {
+  pickYields,
   projectKey,
   runPass,
   seedReplaces,
@@ -45,6 +48,10 @@ export interface ResourceGateInput {
   seq?: number;
   /** Version of the limits held per tenant (`org:{orgId}` or the project key), where one is known. */
   versions?: Record<string, number>;
+  /** Over-run runs: run id to when it went over its time limit (epoch ms). */
+  over?: Record<string, number>;
+  /** Over-run runs asked to yield: run id to the waiter it yielded for. */
+  yielded?: Record<string, string>;
   /** Set on continue-as-new: this gate carries its state over, so it must not rebuild its leases again. */
   rebuilt?: boolean;
 }
@@ -68,6 +75,8 @@ const GATE_SIGNALS_REASON_PATCH = 'gate-signals-reason';
 const GATE_REASON_ORDER_PATCH = 'gate-reason-order';
 /** Gates the lease rebuild of a fresh gate: an execution recorded before it replays without the activity. */
 const GATE_REBUILDS_LEASES_PATCH = 'gate-rebuilds-leases';
+/** Gates stopping over-run runs for waiting ones: an execution recorded before it never yields. */
+const GATE_YIELDS_PATCH = 'gate-yields-overrun';
 const POOL_POLL_INTERVAL = '30 seconds';
 
 /** Mirrors GATE_CONTINUE_AS_NEW_AFTER in @agentdesk/core (workflow code cannot import core). */
@@ -76,8 +85,8 @@ export const CONTINUE_AS_NEW_AFTER = 1000;
 /**
  * The one platform-wide resource gate (id `resource-gate`): admits runs against the project, org and platform
  * allocations, so a run reserves its runner size at every level or waits. Handlers are synchronous and only mutate
- * state; the main loop admits, so ordering is deterministic. Nothing is ever preempted: lowering a limit changes only
- * future admissions. Grants signal `granted` to `run-{id}`; state carries through `continueAsNew`.
+ * state; the main loop admits, so ordering is deterministic. Only a run over its time limit is ever asked to give up
+ * its capacity (`yieldSlot`): lowering a limit changes only future admissions. Grants signal `granted` to `run-{id}`; state carries through `continueAsNew`.
  */
 export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promise<void> {
   let pool: ResourceVector | null = input.pool ?? null;
@@ -88,6 +97,10 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   const failed: Record<string, 'run_exceeds_allocation'> = { ...(input.failed ?? {}) };
   const reasons: Record<string, WaitReason> = { ...(input.reasons ?? {}) };
   let seq = input.seq ?? 0;
+  const over: Record<string, number> = { ...(input.over ?? {}) };
+  const yielded: Record<string, string> = { ...(input.yielded ?? {}) };
+  // Over-run runs picked to yield and not told yet.
+  const toYield: string[] = [];
   // Version (newest `updated_at`, epoch ms) of the limits held per tenant key, where one is known.
   const versions: Record<string, number> = { ...(input.versions ?? {}) };
   const setVersion = (key: string, version: number | undefined): void => {
@@ -132,7 +145,8 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     queue: queue.map((w) => ({ runId: w.runId, reason: reasons[w.runId] ?? null })),
     leases: leases.map((l) => l.runId),
     failed: { ...failed },
-    settled: !dirty && toGrant.length === 0 && toTell.length === 0 && granting === 0 && !rolloverDue(),
+    settled:
+      !dirty && toGrant.length === 0 && toTell.length === 0 && toYield.length === 0 && granting === 0 && !rolloverDue(),
   }));
   setHandler(gateTotals, () => {
     const byOrg: Record<string, ResourceVector> = {};
@@ -182,7 +196,14 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     handled += 1;
     dirty = true;
     releasedDuringRebuild?.add(runId);
+    delete over[runId];
     forget(runId);
+  });
+  // A run re-sends this while it is over its limit, so a gate that was reset learns it again.
+  setHandler(slotOvertime, (runId, overSinceMs) => {
+    handled += 1;
+    dirty = true;
+    over[runId] = overSinceMs;
   });
   setHandler(setAllocation, (p) => {
     handled += 1;
@@ -241,6 +262,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     }
     dirty = false;
     const snapshot: GateSnapshot = {
+      yielded,
       pool,
       orgLimits,
       projectLimits,
@@ -277,6 +299,17 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       }
     }
 
+    // A yield is remembered while its waiter is queued, and while the yielded run still holds what it was asked for.
+    for (const [runId, forRunId] of Object.entries(yielded)) {
+      if (!queue.some((w) => w.runId === forRunId) && !leases.some((l) => l.runId === runId)) delete yielded[runId];
+    }
+    if (Object.keys(over).length > 0 && patched(GATE_YIELDS_PATCH)) {
+      for (const y of pickYields({ ...snapshot, leases, queue }, over, yielded)) {
+        yielded[y.runId] = y.forRunId;
+        toYield.push(y.runId);
+      }
+    }
+
     while (toGrant.length > 0) {
       const runId = toGrant.shift();
       if (runId === undefined) break;
@@ -306,6 +339,25 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         granting -= 1;
       }
     }
+    while (toYield.length > 0) {
+      const runId = toYield.shift();
+      if (runId === undefined) break;
+      granting += 1;
+      try {
+        await getExternalWorkflowHandle(targetOf(runId)).signal(yieldSlot);
+      } catch {
+        // The run workflow is gone: its reservation is of no use to anyone.
+        delete over[runId];
+        delete yielded[runId];
+        const l = leases.findIndex((x) => x.runId === runId);
+        if (l >= 0) {
+          leases.splice(l, 1);
+          dirty = true;
+        }
+      } finally {
+        granting -= 1;
+      }
+    }
     if (rolloverDue() && !dirty) {
       await continueAsNew<typeof ResourceGateWorkflow>({
         pool,
@@ -316,6 +368,8 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         failed: { ...failed },
         reasons: { ...reasons },
         seq,
+        over: { ...over },
+        yielded: { ...yielded },
         versions: { ...versions },
         rebuilt: true,
       });

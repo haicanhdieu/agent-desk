@@ -154,6 +154,8 @@ export interface GateSnapshot {
   queue: Waiter[];
   /** True while replaying a gate recorded before the reason order changed (see `admit`). */
   legacyReasonOrder?: boolean;
+  /** Over-run runs asked to give up their capacity: yielded run id to the waiter it yielded for. */
+  yielded?: Record<string, string>;
 }
 
 export interface PassResult {
@@ -206,6 +208,45 @@ function nodesFor(snap: GateSnapshot, leases: Lease[], orgId: string, projectId:
   return { project, org, pool };
 }
 
+/** Whether this waiter is a yielded run whose requeue must wait: the run it yielded for is still queued. */
+const heldBack = (snap: GateSnapshot, queue: Waiter[], runId: string): boolean => {
+  const forRunId = snap.yielded?.[runId];
+  return forRunId !== undefined && queue.some((q) => q.runId === forRunId);
+};
+
+/** Why a held-back requeue waits: the level that is full once the run it yielded for is counted in. */
+function heldReason(snap: GateSnapshot, leases: Lease[], queue: Waiter[], w: Waiter): WaitReason {
+  const first = queue.find((q) => q.runId === snap.yielded?.[w.runId]);
+  const reserved = first === undefined ? leases : [...leases, first];
+  const verdict = admit({
+    vector: w.vector,
+    kind: 'new',
+    ...nodesFor(snap, reserved, w.orgId, w.projectId),
+    lenderWaiting: false,
+  });
+  return verdict.kind === 'wait' ? verdict.reason : 'platform_full';
+}
+
+function queueEntries(snap: GateSnapshot, leases: Lease[], queue: Waiter[]): QueueEntry[] {
+  return queue.map((w) => {
+    const n = nodesFor(snap, leases, w.orgId, w.projectId);
+    return {
+      runId: w.runId,
+      orgId: w.orgId,
+      projectId: w.projectId,
+      vector: w.vector,
+      seq: w.seq,
+      withinGuarantee: withinGuaranteeOf(n.project, w.vector) && withinGuaranteeOf(n.org, w.vector),
+    };
+  });
+}
+
+/** A lender waits when another tenant's run is queued and would sit inside its own guarantee. */
+const lenderWaitingFor = (entry: QueueEntry, others: QueueEntry[]): boolean =>
+  others.some(
+    (o) => o.runId !== entry.runId && o.withinGuarantee && (o.orgId !== entry.orgId || o.projectId !== entry.projectId),
+  );
+
 /**
  * One scheduling pass over the queue. Pure: reserves each grant against a copy of the leases and re-evaluates until
  * nothing more fits. A run inside its guarantee goes first, then the oldest; a run that does not fit never blocks a
@@ -219,18 +260,8 @@ export function runPass(snap: GateSnapshot): PassResult {
   let waiting: PassResult['waiting'];
 
   for (;;) {
-    const entries: QueueEntry[] = queue.map((w) => {
-      const n = nodesFor(snap, leases, w.orgId, w.projectId);
-      return {
-        runId: w.runId,
-        orgId: w.orgId,
-        projectId: w.projectId,
-        vector: w.vector,
-        seq: w.seq,
-        withinGuarantee: withinGuaranteeOf(n.project, w.vector) && withinGuaranteeOf(n.org, w.vector),
-      };
-    });
-    const ordered = orderQueue(entries);
+    const ordered = orderQueue(queueEntries(snap, leases, queue));
+    const eligible = ordered.filter((e) => !heldBack(snap, queue, e.runId));
     const byRun = new Map(queue.map((w) => [w.runId, w]));
     waiting = [];
     let progressed = false;
@@ -238,12 +269,12 @@ export function runPass(snap: GateSnapshot): PassResult {
     for (const entry of ordered) {
       const w = byRun.get(entry.runId);
       if (w === undefined) continue;
+      if (heldBack(snap, queue, w.runId)) {
+        waiting.push({ runId: w.runId, reason: heldReason(snap, leases, queue, w) });
+        continue;
+      }
       const n = nodesFor(snap, leases, w.orgId, w.projectId);
-      // A lender waits when another tenant's run is queued and would sit inside its own guarantee.
-      const lenderWaiting = ordered.some(
-        (o) =>
-          o.runId !== entry.runId && o.withinGuarantee && (o.orgId !== entry.orgId || o.projectId !== entry.projectId),
-      );
+      const lenderWaiting = lenderWaitingFor(entry, eligible);
       const verdict = admit({
         vector: w.vector,
         kind: w.kind,
@@ -269,6 +300,76 @@ export function runPass(snap: GateSnapshot): PassResult {
     if (!progressed) break;
   }
   return { granted, failed, waiting };
+}
+
+export interface Yield {
+  runId: string;
+  forRunId: string;
+}
+
+const CAPACITY_REASONS: readonly WaitReason[] = ['platform_full', 'org_full', 'project_full'];
+
+/** Whether `lease` holds capacity at a level that is too full for `w`. */
+function sharesFullLevel(snap: GateSnapshot, leases: Lease[], w: Waiter, lease: Lease): boolean {
+  const n = nodesFor(snap, leases, w.orgId, w.projectId);
+  const full = (node: TenantNode | null) => node !== null && !fitsWithin(add(node.reserved, w.vector), node.maximum);
+  if (full(n.pool)) return true;
+  if (lease.orgId !== w.orgId) return false;
+  return full(n.org) || (full(n.project) && lease.projectId === w.projectId);
+}
+
+/**
+ * The over-run runs (`over`: run id to the time it went over) to stop so that queued runs blocked on capacity fit, in
+ * queue order. A waiter takes the most recently over-run leases that share a full level, and none when all of them
+ * would not fit it. Leases already asked to yield (`yielded`) count as freed, and each waiter that fits keeps its
+ * capacity reserved from the ones behind it.
+ */
+export function pickYields(snap: GateSnapshot, over: Record<string, number>, yielded: Record<string, string>): Yield[] {
+  const view = { ...snap, yielded };
+  let leases = snap.leases.filter((l) => yielded[l.runId] === undefined);
+  const byRun = new Map(snap.queue.map((w) => [w.runId, w]));
+  let pending = orderQueue(queueEntries(snap, leases, snap.queue)).filter((e) => !heldBack(view, snap.queue, e.runId));
+  const picks: Yield[] = [];
+
+  for (const entry of [...pending]) {
+    const w = byRun.get(entry.runId);
+    if (w === undefined) continue;
+    const lenderWaiting = lenderWaitingFor(entry, pending);
+    const verdictWith = (held: Lease[]) =>
+      admit({ vector: w.vector, kind: w.kind, ...nodesFor(snap, held, w.orgId, w.projectId), lenderWaiting });
+    const fits = (held: Lease[]) => verdictWith(held).kind === 'grant';
+    const verdict = verdictWith(leases);
+    let rest = leases;
+
+    if (verdict.kind !== 'grant') {
+      if (verdict.kind !== 'wait' || !CAPACITY_REASONS.includes(verdict.reason)) continue;
+      const newestFirst = leases
+        .flatMap((l) => {
+          const since = over[l.runId];
+          return since === undefined ? [] : [{ lease: l, since }];
+        })
+        .sort((a, b) => b.since - a.since || (a.lease.runId < b.lease.runId ? -1 : 1));
+      let chosen: Lease[] = [];
+      for (const { lease } of newestFirst) {
+        if (fits(rest)) break;
+        if (!sharesFullLevel(snap, rest, w, lease)) continue;
+        rest = rest.filter((l) => l !== lease);
+        chosen.push(lease);
+      }
+      if (!fits(rest)) continue;
+      // A later pick can make an earlier one needless (one lease frees two full levels): give those back, oldest first.
+      for (const lease of [...chosen].reverse()) {
+        if (!fits([...rest, lease])) continue;
+        rest = [...rest, lease];
+        chosen = chosen.filter((c) => c !== lease);
+      }
+      picks.push(...chosen.map((c) => ({ runId: c.runId, forRunId: w.runId })));
+    }
+
+    leases = [...rest, { runId: w.runId, orgId: w.orgId, projectId: w.projectId, vector: w.vector }];
+    pending = pending.filter((e) => e.runId !== entry.runId);
+  }
+  return picks;
 }
 
 /** Payload of the `requestSlot` signal to the resource gate (mirrors `RequestSlotPayload` in core). */

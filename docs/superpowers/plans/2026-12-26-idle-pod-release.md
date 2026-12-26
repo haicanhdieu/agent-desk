@@ -309,7 +309,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `slotOvertime`, `yieldSlot` from `signals.ts`.
 - Produces: the gate handles `slotOvertime(runId, overSinceMs)` and signals `yieldSlot` (no arguments) to `run-{id}`. In the algorithm: `pickYields(snap: GateSnapshot, over: Record<string, number>, yielded: Record<string, string>): { runId: string; forRunId: string }[]`. `ResourceGateInput` adds `over?` and `yielded?` (yielded run id to waiter run id).
 
-- [ ] **Failing tests**, one case per rule:
+- [x] **Failing tests**, one case per rule:
   - `it('yields the most recently over-run lease that shares the full level')` with distinct `overSinceMs`.
   - `it('stops only as many as the waiter needs, newest first')`; `it('stops none when all together would not fit it')`.
   - `it('counts leases already asked to yield as freed')` (a second pass signals nothing more).
@@ -318,9 +318,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - `it('keeps over-run order across a re-signal and continueAsNew')`; a re-sent `slotOvertime` after a reset restores the mark.
   - `it('sends yieldSlot with no arguments, only to the yielded run')` (no other tenant's run id in its signal).
   - Replay: the existing gate histories replay unchanged; a pre-patch gate never yields.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement behind `patched('gate-yields-overrun')`: handler stays synchronous; the main loop calls `pickYields` after `runPass` over the capacity-blocked waiters in queue order (platform level shared by all, org by org, project by project). `releaseSlot` clears the over mark; the `yielded` entry clears when the waiter leaves the queue.
-- [ ] Record the new history fixture; run the cases; expect PASS. Commit `feat(worker): over-run runs yield their pod to a waiting run`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement behind `patched('gate-yields-overrun')`: handler stays synchronous; the main loop calls `pickYields` after `runPass` over the capacity-blocked waiters in queue order (platform level shared by all, org by org, project by project). `releaseSlot` clears the over mark; the `yielded` entry clears when the waiter leaves the queue.
+- [x] Record the new history fixture; run the cases; expect PASS. Commit `feat(worker): over-run runs yield their pod to a waiting run`.
 
 ---
 
