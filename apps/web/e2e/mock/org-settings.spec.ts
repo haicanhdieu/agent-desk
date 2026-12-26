@@ -74,7 +74,9 @@ async function openGeneral(page: Page): Promise<{ sent: () => number; statuses: 
 
 const nameInput = (page: Page): Locator => page.getByLabel('Name', { exact: true });
 const slugInput = (page: Page): Locator => page.getByLabel('URL', { exact: true });
-const save = (page: Page): Locator => page.getByRole('button', { name: 'Save', exact: true });
+// The page has a second Save (Runner secrets); this one belongs to the Organization section (name and URL).
+const save = (page: Page): Locator =>
+  page.getByRole('region', { name: 'Organization' }).getByRole('button', { name: 'Save', exact: true });
 const confirmDialog = (page: Page): Locator => page.getByRole('dialog', { name: 'Change the organization URL?' });
 
 const NAME_EMPTY = 'Enter a name.';

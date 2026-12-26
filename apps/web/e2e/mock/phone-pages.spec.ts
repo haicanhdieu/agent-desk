@@ -1610,7 +1610,8 @@ test.describe('BR-65: org General at 390', () => {
     expect(urlBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
 
     await name.fill('Alice Phone');
-    const save = page.getByRole('button', { name: 'Save', exact: true });
+    // The page has a second Save (Runner secrets); this one belongs to the Organization section.
+    const save = page.getByRole('region', { name: 'Organization' }).getByRole('button', { name: 'Save', exact: true });
     await save.scrollIntoViewIfNeeded();
     await expect(save).toBeEnabled();
     const saveBox = await boxOf(save);
