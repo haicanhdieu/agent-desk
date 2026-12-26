@@ -72,6 +72,7 @@ import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/acti
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
 import { PostedComments, TEST_BROKER_NAMESPACE, memoryGrants, runPluginHost } from './helpers/activity-deps';
 import { noteRefreshedSecret } from '../src/activities/follow-core';
+import { storeCommentClaims, type CommentClaimSource } from '../src/activities/comment-claims';
 import { setupOnlyKey } from '../src/activities/project-env';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
@@ -5888,6 +5889,89 @@ describe('comment claims', () => {
     expect((await triggersOf(w))[0]).toMatchObject({ status: 'started' });
     expect((await runsOfWorld(w)).filter((r) => r.id !== w.runId)).toHaveLength(1);
     expect(notices).toHaveLength(1);
+  });
+
+  const digestOf = (word: string): string => createHash('sha256').update(word, 'utf8').digest('hex');
+  const BROKER: CommentClaimSource = { source: 'broker' };
+  const hook = (commandDigests?: string[]): CommentClaimSource => ({
+    source: 'hook',
+    commandDigests,
+    awaitsBroker: false,
+  });
+  const storeFor = async (w: World, runId: string, ids: string[], from: CommentClaimSource): Promise<void> => {
+    const d = deps({ host: chainHost(), starter });
+    const ctx = await createRunActivities(d).loadRun(w.orgId, runId);
+    const quiet = { info: () => undefined, warn: () => undefined };
+    await storeCommentClaims({ ...d, log: quiet }, ctx, ids, from);
+  };
+  /** The run already has `count` hook claims, `known-0` to `known-<count - 1>`. */
+  const seedClaims = (w: World, runId: string, count: number) =>
+    withOrg(db, w.orgId, (tx) =>
+      tx.insert(runCommentClaims).values(
+        Array.from({ length: count }, (_, i) => ({
+          orgId: w.orgId,
+          projectId: w.projectId,
+          runId,
+          commentId: `known-${i}`,
+        })),
+      ),
+    );
+  const chainedOf = async (w: World & { runId: string }) => (await runsOfWorld(w)).filter((r) => r.id !== w.runId);
+
+  it.each([
+    ['broker then hook', [BROKER, hook([digestOf('code-review')])]],
+    ['hook then broker', [hook([digestOf('code-review')]), BROKER]],
+  ])('comment claims: both sources give one broker claim and one run (%s)', async (_order, sources) => {
+    const w = await world();
+    expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-both'), 'webhook')).outcome).toBe('pending_owner');
+    for (const from of sources) await storeFor(w, w.runId, ['c-both'], from);
+    const claims = await claimsOf(w);
+    expect(claims).toHaveLength(1);
+    expect(claims[0]).toMatchObject({ source: 'broker', commandDigests: null, awaitsBroker: false });
+    expect(await chainedOf(w)).toHaveLength(1);
+  });
+
+  it('comment claims: a broker claim removes the command limit of the hook claim', async () => {
+    const w = await world();
+    expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-limit'), 'webhook')).outcome).toBe('pending_owner');
+    await storeFor(w, w.runId, ['c-limit'], hook([digestOf('dev-build')]));
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'waiting' });
+    expect(await chainedOf(w)).toHaveLength(0);
+    await storeFor(w, w.runId, ['c-limit'], BROKER);
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'started' });
+    expect(await chainedOf(w)).toHaveLength(1);
+  });
+
+  it('comment claims: a broker batch naming one id twice stores it once', async () => {
+    const w = await world();
+    await storeFor(w, w.runId, ['c-twice', 'c-twice'], BROKER);
+    expect(await claimsOf(w)).toMatchObject([{ commentId: 'c-twice', source: 'broker' }]);
+  });
+
+  it('comment claims: a duplicate does not use up the limit', async () => {
+    const w = await world();
+    await seedClaims(w, w.runId, 99);
+    await storeFor(w, w.runId, ['known-0', 'new-1'], hook());
+    const ids = (await claimsOf(w)).map((c) => c.commentId);
+    expect(ids).toHaveLength(100);
+    expect(ids).toContain('new-1');
+  });
+
+  it('comment claims: at the limit a known id is still upgraded and a new one is dropped', async () => {
+    const w = await world();
+    await seedClaims(w, w.runId, 100);
+    await storeFor(w, w.runId, ['new-1', 'known-99'], BROKER);
+    const claims = await claimsOf(w);
+    expect(claims).toHaveLength(100);
+    expect(claims.find((c) => c.commentId === 'known-99')).toMatchObject({ source: 'broker' });
+    expect(claims.map((c) => c.commentId)).not.toContain('new-1');
+  });
+
+  it('comment claims: two stores at once never pass the limit', async () => {
+    const w = await world();
+    await seedClaims(w, w.runId, 99);
+    await Promise.all(['a', 'b', 'c', 'd'].map((id) => storeFor(w, w.runId, [id], BROKER)));
+    expect(await claimsOf(w)).toHaveLength(100);
   });
 
   it('comment claims: the pod env holds the comment id shapes of the code plugin', async () => {
