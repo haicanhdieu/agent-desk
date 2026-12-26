@@ -8019,8 +8019,53 @@ describe('followPodLogs: the Authorized by line', () => {
       ...Array.from({ length: 4 }, () => marker('pushed', without)),
       marker('pushed', [...without, 'feature/x']),
     ]);
-    expect(asked.filter((b) => b === 'a0')).toHaveLength(3);
+    // Three while the log streams and one more when it ends.
+    expect(asked.filter((b) => b === 'a0')).toHaveLength(4);
     expect(t.bodies.get('#6')).toBe(lineOf('dana'));
+  });
+
+  /** A code host where the change request of `feature/x` (#6) exists only once `opened()` ran. */
+  const openedLater = () => {
+    const t = host();
+    let open = false;
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      findChangeRequest: (_connection, _repo, branch) =>
+        open && branch === 'feature/x' ? { ref: '#6', url: 'https://git.example/dev/demo/pull/6' } : null,
+    });
+    const opened = () => {
+      open = true;
+    };
+    const pushed = marker('pushed', ['feature/x']);
+    const writesOfLate = () => t.writes.filter((w) => w.ref === '#6').map((w) => w.onlyIfMissing);
+    return { t, plugin, opened, pushed, writesOfLate };
+  };
+  const changeRequestUrlOf = async (runId: string) => (await load(runId)).run?.changeRequestUrl;
+
+  it('authorized by: a PR opened after 4 reports with none is linked and gets its line at log end', async () => {
+    const { t, plugin, opened, pushed, writesOfLate } = openedLater();
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, plugin, [pushed, pushed, pushed, pushed, opened]);
+    expect(await changeRequestUrlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
+    expect(t.bodies.get('#6')).toBe(lineOf('dana'));
+    expect(writesOfLate()).toEqual([true]);
+  });
+
+  it('authorized by: after a change-request line a late PR is linked at the next report', async () => {
+    const { plugin, opened, pushed, writesOfLate } = openedLater();
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, plugin, [pushed, pushed, pushed, opened, marker('change-request', [link(5)]), pushed]);
+    // Replaced at the report, then checked at log end.
+    expect(writesOfLate()).toEqual([false, true]);
+  });
+
+  it('authorized by: the final lookup keeps the name a newer run wrote', async () => {
+    const { t, plugin, opened, pushed } = openedLater();
+    const runId = await seedOwnedBy('dana');
+    t.bodies.set('#6', lineOf('newer'));
+    await followLog(runId, plugin, [pushed, pushed, pushed, pushed, opened]);
+    expect(await changeRequestUrlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
+    expect(t.bodies.get('#6')).toBe(lineOf('newer'));
   });
 
   it('authorized by: at most 60 branch lookups per follow', async () => {

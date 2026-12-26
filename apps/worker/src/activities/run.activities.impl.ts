@@ -255,6 +255,9 @@ const SCROLLBACK_TAIL_CHARS = 4000;
 const TEXT_TAIL_LINES = 50;
 /** How many pushed branches one follow of a pod asks the code host about. */
 const MAX_BRANCH_LOOKUPS = 60;
+/** Of those, kept for the last lookup when the log ends. */
+const FINAL_BRANCH_LOOKUPS = 20;
+/** How often a branch with no change request is asked about while the log streams, until a change request is reported. */
 const MAX_BRANCH_MISSES = 3;
 /** The runner entrypoint's exit code for a failed (or timed out) setup in a real run. */
 const SETUP_FAILED_EXIT_CODE = 78;
@@ -1993,6 +1996,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     found: Map<string, { url: string; ref: string }>;
     /** Lookups so far of a branch with no change request: at most MAX_BRANCH_MISSES each, so other branches still get a turn. */
     missed: Map<string, number>;
+    /** The branches of the newest report, asked once more when the log ends. */
+    newest: string[];
   }
 
   /**
@@ -2001,15 +2006,21 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
    * provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work).
    * A plugin answer that is not an https URL is ignored, and a failed lookup only loses what was not yet found (the run
    * goes on), so nothing about it reaches the log but a fixed line.
+   *
+   * With `atLogEnd`, `branches` are asked whatever they missed before, only those with no change request yet, and one found
+   * now gets the line only if it has none (the writer's `end`): an older run ending late keeps a newer run's name.
    */
   async function recordChangeRequest(
     ctx: RunContext,
     branches: string[],
     authorizedBy: AuthorizedByWriter,
     lookups: BranchLookups,
+    atLogEnd = false,
   ): Promise<void> {
     const d = await mustDetails(ctx.orgId, ctx.runId);
-    const wanted = branches.filter((b) => b !== d.checkoutRef);
+    let wanted = branches.filter((b) => b !== d.checkoutRef);
+    if (atLogEnd) wanted = wanted.filter((b) => !lookups.found.has(b));
+    else lookups.newest = wanted;
     if (wanted.length === 0) return;
     const changeRequests: { url: string; ref: string }[] = [];
     try {
@@ -2018,7 +2029,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         let known = lookups.found.get(branch);
         if (!known) {
           const missed = lookups.missed.get(branch) ?? 0;
-          if (lookups.left === 0 || missed >= MAX_BRANCH_MISSES) continue;
+          const spent = atLogEnd
+            ? lookups.left === 0
+            : lookups.left <= FINAL_BRANCH_LOOKUPS || missed >= MAX_BRANCH_MISSES;
+          if (spent) continue;
           lookups.left -= 1;
           lookups.missed.set(branch, missed + 1);
           const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
@@ -2042,7 +2056,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
       );
     }
-    for (const ref of new Set(changeRequests.map((c) => c.ref))) await authorizedBy.pushed(ref);
+    for (const ref of new Set(changeRequests.map((c) => c.ref))) {
+      if (atLogEnd) authorizedBy.foundAtEnd(ref);
+      else await authorizedBy.pushed(ref);
+    }
   }
 
   /** The "Authorized by" line of one follow: the run's owner, repository and code connection, read at each write. */
@@ -2124,7 +2141,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
     const collection = startCommentCollection(ctx);
     const authorizedBy = authorizedByWriterOf(ctx);
-    const branchLookups: BranchLookups = { left: MAX_BRANCH_LOOKUPS, found: new Map(), missed: new Map() };
+    const branchLookups: BranchLookups = {
+      left: MAX_BRANCH_LOOKUPS,
+      found: new Map(),
+      missed: new Map(),
+      newest: [],
+    };
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
@@ -2268,6 +2290,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
             await recordChangeRequest(ctx, parsed.pushedBranches, authorizedBy, branchLookups);
           } else if (parsed.kind === 'change_requests' && parsed.changeRequestRefs?.length) {
+            // A change request was just created or edited: a pushed branch may have one now.
+            branchLookups.missed.clear();
             await authorizedBy.reported(parsed.changeRequestRefs);
           } else if (parsed.kind === 'posted_comments' && parsed.postedCommentIds?.length) {
             await storeCommentClaims(claimDeps, ctx, parsed.postedCommentIds, {
@@ -2311,6 +2335,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           await pass.flushPending();
           pass.markDurable(pass.index);
           pass.beat();
+          // A change request may have been opened after the last report of its branch.
+          await recordChangeRequest(ctx, branchLookups.newest, authorizedBy, branchLookups, true);
           await authorizedBy.end();
           const pre = await findSetupState(
             ctx,

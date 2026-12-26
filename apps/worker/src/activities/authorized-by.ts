@@ -23,6 +23,8 @@ export interface AuthorizedByWriter {
   reported(texts: string[]): Promise<void>;
   /** The code plugin found this change request for a pushed branch: the line is replaced, once per follow. */
   pushed(ref: string): Promise<void>;
+  /** A change request first found when the log ended: not replaced, `end` gives it the line if it has none. */
+  foundAtEnd(ref: string): void;
   /** The log ended: every change request of this follow that has no line gets one. */
   end(): Promise<void>;
 }
@@ -71,11 +73,17 @@ export function createAuthorizedByWriter(o: {
     }
   };
 
+  /** Keeps `ref` for `end`; false when the follow already has its full number of change requests. */
+  const remember = (ref: string): boolean => {
+    if (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS) return false;
+    seen.add(ref);
+    return true;
+  };
+
   /** True when the line was replaced now. */
   const replace = async (target: AuthorizedByTarget, ref: string): Promise<boolean> => {
-    if (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS) return false;
     // Remembered also past the replacement limit: `end` still gives it a line if it has none.
-    seen.add(ref);
+    if (!remember(ref)) return false;
     if (replacements >= MAX_REPLACEMENTS) return false;
     replacements += 1;
     return ensure(target, ref, false);
@@ -98,6 +106,7 @@ export function createAuthorizedByWriter(o: {
       withTarget(async (target) => {
         if (!followed.has(ref) && (await replace(target, ref))) followed.add(ref);
       }),
+    foundAtEnd: (ref) => void remember(ref),
     end: async () => {
       if (seen.size === 0) return;
       await withTarget(async (target) => {

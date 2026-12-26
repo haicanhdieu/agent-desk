@@ -54,7 +54,8 @@ import { REPO_P1 } from './rbac-cast';
  * would print (the pushed branch, the edited change request). TC-703.7 is the same line on the change request of a
  * second branch the run pushes. TC-703.8 runs the real `agentdesk-status` of the runner image in a temporary git
  * checkout, so a branch that someone else moved and a fetch brought in is not reported and its change request is not
- * written.
+ * written. TC-703.9 opens the change request only after its branch was reported: the lookup at the end of the log
+ * finds it.
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -498,5 +499,32 @@ test.describe('the Authorized by line', () => {
     // The run's own change request has the line, so the report was handled.
     await expect.poll(() => descriptionOf(mine), { timeout: 60_000 }).toBe(`My work.\n\nAuthorized by \`${login}\``);
     expect(await descriptionOf(theirs), 'the fetched branch is not written').toBe(before);
+  });
+
+  test('TC-703.9: a change request opened after several reports of its branch is linked and gets the line when the run ends', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const login = w.codeAccount?.providerLogin ?? '';
+    expect(login, 'A has a code mapping').not.toBe('');
+
+    const run = await startCodeRun(w);
+    const branch = `e2e/authorized-late-${randomBytes(4).toString('hex')}`;
+    for (let i = 0; i < 4; i++) await reportPushedBranches(run.runId, [branch]);
+    // The status change after the reports shows that the worker has handled them.
+    await appendFile(`${FAKE_STATE_DIR}/kube/run-${run.runId}/log`, 'agentdesk: state working\n');
+    await waitForStatus(w.a.page, run.runId, 'running', 60_000);
+
+    await openChangeRequest(run, branch, 'Opened late.');
+    expect(await descriptionOf(branch), 'no line before the run ends').toBe('Opened late.');
+    expect((await runOf(w.a.page, run.runId)).changeRequest).toBeNull();
+
+    // The pod ends, and with it the log.
+    await writeFile(`${FAKE_STATE_DIR}/kube/run-${run.runId}/kill`, '');
+    await expect
+      .poll(() => descriptionOf(branch), { timeout: 60_000 })
+      .toBe(`Opened late.\n\nAuthorized by \`${login}\``);
+    expect((await runOf(w.a.page, run.runId)).changeRequest, 'the run shows its change request').not.toBeNull();
   });
 });
