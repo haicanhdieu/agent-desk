@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
 import { runnerIds } from '../../src/mocks/dto/runners';
 import type { MockLists } from '../../src/mocks/msw/e2eLists';
+import { customTemplateText } from '../../src/mocks/dto/promptTemplates';
 import {
   INVOICER_API,
   ORG,
@@ -13,6 +14,7 @@ import {
   seedAgents,
   seedLists,
   seedOnboarding,
+  useMockPromptTemplateScenario as seedPromptTemplates,
 } from './mock';
 
 /*
@@ -1810,4 +1812,20 @@ test.describe('BR-49 and BR-53: a new default runner and the spawner rows', () =
     await expect(rowButton(page, ON_PROJECT_DEFAULT)).toBeVisible();
     await expect(noChip(page, ON_PROJECT_DEFAULT)).toHaveCount(0);
   });
+});
+
+test('a scheduled spawner previews the schedule lines, not the saved ticket template', async ({ page }) => {
+  await seedPromptTemplates(page, 'customized');
+  const p = await openNew(page);
+  await scheduled(p, 'Weekly sweep');
+  await p.getByRole('radio', { name: 'Custom prompt' }).click();
+
+  const added = p.getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
+  await expect(added).toContainText(
+    'Repository: harbor-labs/invoicer-api. This run was started by a schedule and has no ticket.',
+  );
+  await expect(added).toContainText('RULE: RAM is capped');
+  await expect(added).toContainText('agentdesk-status done');
+  await expect(added).not.toContainText('Ticket:');
+  await expect(added).not.toContainText(customTemplateText.split('\n')[0] ?? '');
 });
