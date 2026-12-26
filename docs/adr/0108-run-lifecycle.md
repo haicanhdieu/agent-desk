@@ -1,7 +1,7 @@
 # 0108. Run lifecycle
 
 - Status: Accepted
-- Last verified: 2026-12-26 against c43168a6 for the time limit extension rule; only that rule re-checked (earlier: 2026-12-26 against cfbd2656 for the idle end, Keep session, time limit, requeue, kept ending and ticket reply rules, and against ca51aeda with the #694 change for the status command instruction; 2026-12-25 against f54e3d07 plus #684)
+- Last verified: 2026-12-26 against 0da830c0 for the stored idle time (`runs.idle_end_seconds`) and telling the gate at each limit hit; only those rules re-checked (earlier: 2026-12-26 against c43168a6 for the time limit extension rule; only that rule re-checked; 2026-12-26 against cfbd2656 for the idle end, Keep session, time limit, requeue, kept ending and ticket reply rules, and against ca51aeda with the #694 change for the status command instruction; 2026-12-25 against f54e3d07 plus #684)
 - Replaces: ADR-0009, ADR-0020, ADR-0021 (time limit part), ADR-0022, ADR-0023, ADR-0024, ADR-0025, ADR-0029, ADR-0030, ADR-0032 (old numbers, for search)
 
 ## Scope
