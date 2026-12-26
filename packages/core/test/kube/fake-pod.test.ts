@@ -1121,7 +1121,17 @@ describe('fake-pod.mjs', () => {
       PROMPT,
       ...extra,
     });
-    type Wire = { id: string; kind: string; text: string; tool?: string; truncated?: boolean };
+    type Wire = {
+      id: string;
+      kind: string;
+      text: string;
+      tool?: string;
+      truncated?: boolean;
+      call?: string;
+      parent?: string;
+      failed?: boolean;
+      moreLines?: number;
+    };
     const decode = (l: string): Wire =>
       JSON.parse(Buffer.from(l.slice('agentdesk: transcript '.length), 'base64').toString('utf8')) as Wire;
     const wires = (): Wire[] =>
@@ -1210,15 +1220,43 @@ describe('fake-pod.mjs', () => {
       expect(wires().map((w) => w.text)).toContain('Fake agent reply 1');
     });
 
-    it('--fake-tools sends tool steps with their summaries and no tool output', async () => {
+    it('--fake-tools sends tool steps with their summaries and the start of what each gave back', async () => {
       await boot(tEnv({ PROMPT: `${PROMPT} --fake-tools` }));
       advance(TURN_MS);
       const tools = wires().filter((w) => w.kind === 'tool');
-      expect(tools.map((w) => w.tool)).toEqual(['Bash', 'Edit', 'Write', 'Read', 'Grep', 'Grep']);
+      expect(tools.map((w) => w.tool)).toEqual(['Bash', 'Update', 'Write', 'Read', 'Search', 'Search', 'Bash']);
       expect(tools[0]?.text).toBe('dotnet test');
-      expect(tools.slice(4).map((w) => w.text.length)).toEqual([200, 200]);
-      expect(readFileSync(sessionFile(), 'utf8')).toContain('OUTPUT-MARKER');
-      expect(JSON.stringify(wires())).not.toContain('OUTPUT-MARKER');
+      expect(tools.slice(4, 6).map((w) => w.text.length)).toEqual([200, 200]);
+      const results = wires().filter((w) => w.kind === 'result');
+      expect(results.map((w) => w.call)).toEqual([
+        'toolu_bash',
+        'toolu_edit',
+        'toolu_write',
+        'toolu_read',
+        'toolu_failed',
+      ]);
+      expect(results[0]?.text).toMatch(/^OUTPUT-MARKER\noutput line 1\n/);
+      expect(results[0]?.moreLines).toBeGreaterThan(600);
+      expect(results.at(-1)).toMatchObject({ failed: true, text: 'Error: Exit code 2\nno such folder' });
+      // What was read is counted, never sent.
+      expect(readFileSync(sessionFile(), 'utf8')).toContain('READ-MARKER');
+      expect(JSON.stringify(wires())).not.toContain('READ-MARKER');
+    });
+
+    it('--fake-subagent sends the subagent thread under its call and a notice that it finished', async () => {
+      await boot(tEnv({ PROMPT: `${PROMPT} --fake-subagent` }));
+      advance(TURN_MS);
+      const child = wires().filter((w) => w.parent === 'toolu_agent');
+      expect(child.map((w) => w.text)).toEqual([
+        'SUBAGENT-TASK',
+        'Searching.',
+        'grep -rn total src',
+        'src/a.cs:3',
+        'SUBAGENT-ANSWER',
+      ]);
+      const main = wires().filter((w) => w.parent === undefined);
+      expect(main.map(pair)).toContainEqual(['notice', '● Agent "Find callers" finished']);
+      expect(main.find((w) => w.kind === 'tool')).toMatchObject({ tool: 'Agent', call: 'toolu_agent' });
     });
 
     it('--fake-long-replies sends an 8,000-byte reply whole and cuts the 8,001-byte one', async () => {

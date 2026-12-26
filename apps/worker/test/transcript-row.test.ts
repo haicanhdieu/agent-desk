@@ -81,6 +81,12 @@ describe('toTranscriptRow secret and NUL safety', () => {
     expect(row.text).toBe('a *** b');
   });
 
+  it('drops a private key that a cut output shows only the start of', () => {
+    const cut = `cat key.pem\n-----BEGIN RSA PRIVATE KEY-----\n${'MADEUPLINE\n'.repeat(5)}`.trimEnd();
+    const row = toTranscriptRow(wire(cut, { kind: 'result', truncated: true, moreLines: 20 }), [], NOW);
+    expect(row).toMatchObject({ text: 'cat key.pem', truncated: true, moreLines: 20 });
+  });
+
   it('replaces a NUL character, which Postgres text rejects', () => {
     expect(toTranscriptRow(wire('a\u0000b'), [], NOW).text).toBe('a�b');
   });

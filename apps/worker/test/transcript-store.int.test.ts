@@ -1,7 +1,12 @@
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { TRANSCRIPT_ENTRY_CAP, TRANSCRIPT_LIMIT_NOTICE, type TranscriptWireEntry } from '@agentdesk/contracts';
+import {
+  TRANSCRIPT_ENTRY_CAP,
+  TRANSCRIPT_LIMIT_NOTICE,
+  TRANSCRIPT_SUBAGENT_LIMIT_NOTICE,
+  type TranscriptWireEntry,
+} from '@agentdesk/contracts';
 import { createDb, runTranscriptEntries, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import {
@@ -9,6 +14,7 @@ import {
   insertTranscriptEntry,
   toTranscriptRow,
   TRANSCRIPT_LIMIT_SOURCE_ID,
+  TRANSCRIPT_SUBAGENT_LIMIT_SOURCE_ID,
 } from '../src/activities/transcript-store';
 
 const ORG = '66666666-6666-4666-8666-666666666666';
@@ -212,6 +218,59 @@ describe('createTranscriptSink', () => {
     expect(rows).toHaveLength(TRANSCRIPT_ENTRY_CAP + 1);
     expect(rows.at(-1)?.sourceId).toBe(TRANSCRIPT_LIMIT_SOURCE_ID);
   }, 60_000);
+
+  it('subagent entries have a cap of their own: at it one notice lands in the main thread, which goes on', async () => {
+    const runId = await seedRun();
+    await asOwner(ORG, (c) =>
+      c.query(
+        `insert into run_transcript_entries (org_id, run_id, seq, source_id, at, kind, text, parent_call_id)
+         select $1, $2, g, 'old-' || g, now(), 'agent', 'x', 'call-1' from generate_series(1, $3::int) g`,
+        [ORG, runId, TRANSCRIPT_ENTRY_CAP - 1],
+      ),
+    );
+    const sink = sinkFor(runId);
+    await sink.buffer(wire('sub-1', 'x', { parent: 'call-1' }), []);
+    await sink.buffer(wire('sub-2', 'x', { parent: 'call-2' }), []);
+    await sink.buffer(wire('main-1'), []);
+    await sink.flush();
+    await sink.store(wire('sub-3', 'x', { parent: 'call-1' }), []);
+    await sink.store(wire('main-2'), []);
+    const added = (await rowsOf(runId)).slice(TRANSCRIPT_ENTRY_CAP - 1);
+    expect(added.map((r) => [r.sourceId, r.parentCallId])).toEqual([
+      ['sub-1', 'call-1'],
+      ['main-1', null],
+      [TRANSCRIPT_SUBAGENT_LIMIT_SOURCE_ID, null],
+      ['main-2', null],
+    ]);
+    expect(added[2]).toMatchObject({ kind: 'notice', text: TRANSCRIPT_SUBAGENT_LIMIT_NOTICE });
+  }, 60_000);
+
+  it('stores what a result entry says about its call', async () => {
+    const runId = await seedRun();
+    await sinkFor(runId).store(
+      {
+        id: 'r1',
+        kind: 'result',
+        call: 'c1',
+        parent: 'p1',
+        text: '@@ -1 +1 @@',
+        format: 'diff',
+        failed: true,
+        moreLines: 4,
+        note: 'exit s3cr3t',
+      },
+      ['s3cr3t'],
+    );
+    expect((await rowsOf(runId))[0]).toMatchObject({
+      kind: 'result',
+      callId: 'c1',
+      parentCallId: 'p1',
+      format: 'diff',
+      failed: true,
+      moreLines: 4,
+      note: 'exit ***',
+    });
+  });
 
   it('stores a large burst in a few transactions, not one per entry (a Stop must not wait behind a backlog)', async () => {
     const runId = await seedRun();

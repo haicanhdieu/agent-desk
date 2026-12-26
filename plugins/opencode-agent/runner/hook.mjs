@@ -6,7 +6,7 @@
 // execution.succeeded|failed|interrupted -> the declared done / needs_input (agentdesk-status), else `waiting background`
 // while an experimental.job.updated job still runs, else needs_input undeclared with the last text.
 // session.step.ended -> a rate-limited usage flush (one at a time, a trailing one); session ids seen on events and
-// subagent jobs' childSessionID go to $AGENTDESK_STATE_DIR/sessions.json, so the flush exports them for usage only.
+// subagent jobs' childSessionID go to $AGENTDESK_STATE_DIR/sessions.json, so the flush exports them too (their transcript and usage).
 // Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
 import { spawn } from 'node:child_process';
 import {
@@ -243,7 +243,7 @@ export async function consume(events, env = process.env) {
   };
   const sendTranscript = () => schedule(true);
   // Child (subagent) sessions are not in the CLI's session list: their ids, seen on events, go to the state dir for the
-  // flush to export for usage only (here and in the entrypoint's final flush, also after a resume).
+  // flush to export too (here and in the entrypoint's final flush, also after a resume).
   const seenSessions = new Set(/** @type {string[]} */ (readIds(p.sessionsFile)));
   // Child sessions whose job ended: the flush exports each once more, then stops (each export starts a CLI server).
   const doneSessions = new Set(/** @type {string[]} */ (readIds(p.sessionsFile, 'done')));

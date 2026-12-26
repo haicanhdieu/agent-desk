@@ -17,12 +17,14 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TEXT_MAX_BYTES = 8000;
 const BASE64_MAX = 12000;
 const TOOL_SUMMARY_MAX = 200;
+// A result is a preview of what the CLI prints under the call, not a copy of the output.
+const RESULT_MAX_BYTES = 4000;
 const LOCK_STALE_MS = 30_000;
 // The final flush waits briefly for a concurrent flush and reaps a lock left by a killed one sooner, all well inside the
 // entrypoint's timeout (5 s for the first flush, 15 s for the final one). Resends are safe: the store dedupes by entry id.
@@ -35,7 +37,7 @@ const WAIT_STEP_MS = 50;
 // a cold start (plus the lock wait, still under the limit) and each call's timeout is whatever is left of it.
 const CLI_BUDGET_MS = 3000;
 const MAX_SESSIONS = 20;
-// Child (subagent) sessions the plugin saw by event: the CLI's list has top-level sessions only. Exported for usage only.
+// Child (subagent) sessions the plugin saw by event: the CLI's list has top-level sessions only.
 const MAX_EXTRA_SESSIONS = 200;
 // The detached flush the plugin starts (AGENTDESK_FLUSH_BUDGET_MS) has no entrypoint limit, so it may spend longer on many sessions.
 const LIVE_BUDGET_MAX_MS = 60_000;
@@ -45,7 +47,7 @@ const liveBudget = () => {
   return Number.isFinite(n) && n > CLI_BUDGET_MS ? Math.min(n, LIVE_BUDGET_MAX_MS) : CLI_BUDGET_MS;
 };
 // Entry ids and usage ids are capped apart: a long run of entries must not push usage ids out (they would be re-sent).
-const MAX_SENT_IDS = 5000;
+const MAX_SENT_IDS = 20_000;
 const PREFIX = 'agentdesk: transcript ';
 const USAGE_PREFIX = 'agentdesk: usage ';
 const USAGE_BASE64_MAX = 1000;
@@ -54,7 +56,7 @@ const USAGE_SENT = 'usage:';
 const STATE_VERSION = 1;
 const PLAIN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
-/** @typedef {{ id: string; at?: string; kind: 'user' | 'agent' | 'tool' | 'notice'; text: string; tool?: string; truncated?: boolean }} WireEntry */
+/** @typedef {{ id: string; at?: string; kind: 'user' | 'agent' | 'tool' | 'result' | 'notice'; text: string; tool?: string; truncated?: boolean; call?: string; parent?: string; failed?: boolean; format?: 'diff'; moreLines?: number; note?: string }} WireEntry */
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -67,76 +69,401 @@ export const sessionPrefix = (id) => id.replace(/[^A-Za-z0-9._:-]/g, '-').slice(
 
 /**
  * The rows of one export: the messages of the whole-JSON `{ info, messages }` document the CLI prints (verified against
- * CLI 2.4.1). Anything else gives [].
+ * CLI 2.6.7). Anything else gives [].
  * @param {string} text
  * @returns {unknown[]}
  */
-export function rowsOf(text) {
+export const rowsOf = (text) => documentOf(text).messages;
+
+/** @param {string} text @returns {{ info: Record<string, unknown>; messages: unknown[] }} */
+function documentOf(text) {
   try {
     const whole = JSON.parse(text);
-    if (isRecord(whole) && Array.isArray(whole.messages)) return whole.messages;
+    if (isRecord(whole) && Array.isArray(whole.messages)) {
+      return { info: isRecord(whole.info) ? whole.info : {}, messages: whole.messages };
+    }
   } catch {
     // Not JSON.
   }
-  return [];
+  return { info: {}, messages: [] };
 }
 
-/** @param {unknown} part a tool part: { type: 'tool', id, name, state: { status, input, ... } } @returns {{ text: string; cut: boolean }} */
-const toolText = (part) => {
-  const input = isRecord(part) && isRecord(part.state) ? part.state.input : undefined;
-  if (input === undefined) return { text: '', cut: false };
-  /** @param {string} whole */
-  const capped = (whole) => ({ text: whole.slice(0, TOOL_SUMMARY_MAX), cut: whole.length > TOOL_SUMMARY_MAX });
-  if (isRecord(input) && typeof input.command === 'string') return capped(input.command);
-  try {
-    return capped(JSON.stringify(input) ?? '');
-  } catch {
-    return { text: '', cut: false };
-  }
-};
+/** @param {unknown} v @returns {string} */
+const str = (v) => (typeof v === 'string' ? v : '');
+
+/** @param {unknown} v @returns {Record<string, unknown>} */
+const rec = (v) => (isRecord(v) ? v : {});
+
+/** @param {unknown} v @returns {Record<string, unknown>[]} */
+const records = (v) => (Array.isArray(v) ? v.filter(isRecord) : []);
+
+/** @param {string} name @returns {string} an agent's name as the CLI prints it: "general" -> "General" */
+const titled = (name) => name.replace(/(^|[\s_-])([a-z])/g, (_, gap, c) => gap + c.toUpperCase());
+
+// Terminal control sequences: CSI (colours, cursor moves), OSC (titles, links) and the two-character escapes.
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])/g;
 
 /**
- * One export row to wire entries; unknown shapes give []. A user message is one row; an assistant message is sent once it
- * has completed: its text parts are one agent row, each tool part a tool row. Reasoning and idle markers are skipped.
+ * Output as a terminal would leave it: no control sequences, and of a line redrawn with carriage returns only the last
+ * drawing.
+ * @param {string} text
+ * @returns {string}
+ */
+export const plainOutput = (text) =>
+  text
+    .replace(ANSI, '')
+    .replace(/\r+\n/g, '\n')
+    .split('\n')
+    .map((line) => line.slice(line.lastIndexOf('\r') + 1))
+    .join('\n');
+
+/**
+ * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is
+ * left to `wireLine`, which cuts inside it.
+ * @param {string} text
+ * @returns {{ text: string; truncated?: true; moreLines?: number }}
+ */
+export function preview(text) {
+  const lines = text.trimEnd().split('\n');
+  let bytes = 0;
+  let kept = 0;
+  for (const line of lines) {
+    bytes += Buffer.byteLength(line) + 1;
+    if (kept > 0 && bytes > RESULT_MAX_BYTES) break;
+    kept += 1;
+  }
+  if (kept === lines.length) return { text: lines.join('\n') };
+  return { text: lines.slice(0, kept).join('\n'), truncated: true, moreLines: lines.length - kept };
+}
+
+/** @param {number} ms @returns {string} "661ms", "1.2s", "2m 5s", "1h 2m" */
+function duration(ms) {
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ${Math.floor((ms % 60_000) / 1000)}s`;
+  return `${Math.floor(ms / 3_600_000)}h ${Math.floor((ms % 3_600_000) / 60_000)}m`;
+}
+
+/** @param {unknown} patch @returns {string} a unified diff from its first hunk on, without the file header */
+function hunksOf(patch) {
+  const lines = str(patch).replace(/\n$/, '').split('\n');
+  const from = lines.findIndex((l) => l.startsWith('@@'));
+  return from < 0
+    ? ''
+    : lines
+        .slice(from)
+        .filter((l) => !l.startsWith('\\'))
+        .join('\n');
+}
+
+/** @param {string} text @returns {Pick<WireEntry, 'text' | 'truncated'>} */
+const summary = (text) => ({
+  text: text.slice(0, TOOL_SUMMARY_MAX),
+  ...(text.length > TOOL_SUMMARY_MAX ? { truncated: true } : {}),
+});
+
+/** @typedef {Omit<WireEntry, 'id' | 'at' | 'parent' | 'call'>} Drawn what one block of the CLI's session view holds */
+/** @typedef {{ call?: string; tool: Drawn; result?: Drawn }} DrawnCall */
+
+/** What the CLI prints before each todo. */
+const TODO_MARKS = new Map([
+  ['completed', '✓'],
+  ['in_progress', '•'],
+]);
+
+/**
+ * A tool part as the CLI's session view draws it: a block with the output under it for a shell command, an edit, a
+ * written file and the todos, one line for everything else (what was read or searched is not printed there).
+ * @param {Record<string, unknown>} part { type: 'tool', id, name, state: { status, input, content, metadata, error } }
+ * @param {(path: string) => string} shown
+ * @returns {DrawnCall[]} more than one for a patch of several files
+ */
+function drawnCalls(part, shown) {
+  const name = str(part.name);
+  const state = rec(part.state);
+  const input = rec(state.input);
+  const metadata = rec(state.metadata);
+  const output = records(state.content)
+    .filter((c) => c.type === 'text' && typeof c.text === 'string')
+    // A note to the model that a call was corrected: the CLI does not print it.
+    .map((c) => str(c.text).replace(/^<tool-repair>[\s\S]*?<\/tool-repair>\n?/, ''))
+    .filter((t, i, all) => t !== '' || all.length === 1);
+  const done = state.status === 'completed';
+  const path = shown(str(input.path) || str(input.filePath));
+  /** @type {Drawn | undefined} */
+  const failure =
+    state.status === 'error'
+      ? {
+          kind: 'result',
+          ...preview(plainOutput(str(rec(state.error).message) || str(state.error) || 'The tool call failed')),
+          failed: true,
+        }
+      : undefined;
+  /** @param {string} tool @param {string} text @param {Drawn} [result] @returns {DrawnCall[]} */
+  const draw = (tool, text, result = undefined) => {
+    const under = failure ?? result;
+    return [{ tool: { kind: 'tool', tool: tool.slice(0, 64), text }, ...(under ? { result: under } : {}) }];
+  };
+  const where = str(input.path) === '' ? '' : ` in ${path}`;
+  /** @param {unknown} n */
+  const matches = (n) => (isCount(n) ? ` (${n} ${n === 1 ? 'match' : 'matches'})` : '');
+
+  switch (name) {
+    case 'shell':
+    case 'bash': {
+      const last = output.at(-1)?.trim() ?? '';
+      const exit = output.length > 1 && /^Exit code: -?\d+$/.test(last) ? last : undefined;
+      const text = plainOutput((exit ? output.slice(0, -1) : output).join('\n'));
+      const failed = isCount(metadata.exit) && metadata.exit !== 0;
+      const note = exit ?? (metadata.status === 'running' ? 'Background' : undefined);
+      const shownOutput = text.trim() === '' ? '(no output)' : text;
+      return draw(
+        '$',
+        `${str(input.workdir) === '' ? '' : `cd ${shown(str(input.workdir))} && `}${str(input.command)}`,
+        done
+          ? { kind: 'result', ...preview(shownOutput), ...(failed ? { failed: true } : {}), ...(note ? { note } : {}) }
+          : undefined,
+      );
+    }
+    case 'read': {
+      const from = isCount(input.offset) && input.offset > 0 ? input.offset : 1;
+      const range =
+        input.offset === undefined && input.limit === undefined
+          ? ''
+          : `:${from}-${isCount(input.limit) ? from + input.limit - 1 : ''}`;
+      return draw('→ Read', `${path}${range}`);
+    }
+    case 'list':
+      return draw('→ List', path);
+    case 'glob':
+      return draw('✱ Glob', `"${str(input.pattern)}"${where}${matches(metadata.count)}`);
+    case 'grep':
+      return draw('✱ Grep', `"${str(input.pattern)}"${where}${matches(metadata.matches)}`);
+    case 'webfetch':
+      return draw('% WebFetch', str(input.url));
+    case 'websearch':
+      return draw('◈ Web Search', `"${str(input.query)}"`);
+    case 'skill':
+      return draw('→ Skill', `"${str(metadata.name) || str(input.id) || str(input.name)}"`);
+    case 'subagent':
+    case 'task': {
+      const child = str(metadata.sessionID) || str(metadata.sessionId);
+      const again = str(input.sessionID) !== '';
+      const label = again
+        ? '↳ Continue subagent —'
+        : `${titled(str(input.agent) || str(input.subagent_type) || 'general')} Subagent —`;
+      const [drawn] = draw(label, str(input.description) || 'Subagent');
+      // The child session's entries name it as their parent. Only the call that started it opens its thread.
+      return drawn ? [{ ...drawn, ...(child !== '' && !again ? { call: sessionPrefix(child) } : {}) }] : [];
+    }
+    case 'edit': {
+      const hunks = hunksOf(records(metadata.files)[0]?.patch ?? metadata.diff);
+      return draw('← Edit', path, hunks === '' ? undefined : { kind: 'result', ...preview(hunks), format: 'diff' });
+    }
+    case 'write': {
+      const lines = str(input.content).split('\n');
+      const body = [`@@ -1,${lines.length} +1,${lines.length} @@`, ...lines.map((l) => ` ${l}`)].join('\n');
+      return draw('# Wrote', path, done ? { kind: 'result', ...preview(body), format: 'diff' } : undefined);
+    }
+    case 'patch':
+    case 'apply_patch': {
+      const verbs = new Map([
+        ['added', '# Created'],
+        ['deleted', '# Deleted'],
+        ['moved', '# Moved'],
+      ]);
+      const files = records(metadata.files);
+      if (files.length === 0) return draw('← Patch', '');
+      return files.flatMap((f) => {
+        const hunks = hunksOf(f.patch);
+        const to = shown(str(f.file));
+        return draw(
+          verbs.get(str(f.status)) ?? '← Patched',
+          str(f.from) === '' ? to : `${shown(str(f.from))} → ${to}`,
+          hunks === '' ? undefined : { kind: 'result', ...preview(hunks), format: 'diff' },
+        );
+      });
+    }
+    case 'todowrite': {
+      const todos = records(Array.isArray(metadata.todos) ? metadata.todos : input.todos);
+      const text = todos.map((t) => `[${TODO_MARKS.get(str(t.status)) ?? ' '}] ${str(t.content)}`).join('\n');
+      return text === '' ? draw('⚙ Cleared todos', '') : draw('# Todos', '', { kind: 'result', ...preview(text) });
+    }
+    case 'question': {
+      const questions = records(input.questions);
+      const answers = Array.isArray(metadata.answers) ? metadata.answers : undefined;
+      if (!answers) return draw('→ Asked', `${questions.length} question${questions.length === 1 ? '' : 's'}`);
+      const text = questions
+        .map((q, i) => {
+          const given = Array.isArray(answers[i])
+            ? answers[i].filter((/** @type {unknown} */ a) => typeof a === 'string')
+            : [];
+          return `${str(q.question)}\n${given.length === 0 ? '(no answer)' : given.join(', ')}`;
+        })
+        .join('\n\n');
+      return draw('# Questions', '', text === '' ? undefined : { kind: 'result', ...preview(text) });
+    }
+    case 'execute': {
+      const failed = metadata.error === true;
+      const calls = records(metadata.toolCalls).map(
+        (c) => `${c.status === 'error' ? '✗' : '›'} ${str(c.tool)} ${summary(JSON.stringify(c.input ?? {})).text}`,
+      );
+      const lines = [...calls, ...(failed ? [`↳ ${plainOutput(output.join('\n')).trim()}`] : [])].join('\n');
+      return draw(
+        failed || failure ? '✗ execute' : '✓ execute',
+        '',
+        lines === '' ? undefined : { kind: 'result', ...preview(lines), ...(failed ? { failed: true } : {}) },
+      );
+    }
+    default: {
+      const args = Object.keys(input).length === 0 ? '' : JSON.stringify(input);
+      const [drawn] = draw(`⚙ ${name}`, '');
+      return drawn ? [{ ...drawn, tool: { ...drawn.tool, ...summary(args) } }] : [];
+    }
+  }
+}
+
+/** What the rows before one say about it. @typedef {{ parent?: string; cwd?: string; turnStart?: number }} Thread */
+
+/**
+ * One export row to wire entries; unknown shapes give []. An assistant message is sent once it has completed. Reasoning
+ * and idle markers are skipped.
  * @param {unknown} row
  * @param {string} sessionId
+ * @param {Thread} [thread]
  * @returns {WireEntry[]}
  */
-export function mapEntry(row, sessionId) {
+export function mapEntry(row, sessionId, thread = {}) {
   if (!isRecord(row) || typeof row.id !== 'string' || row.id === '') return [];
   const prefix = sessionPrefix(sessionId);
-  const time = isRecord(row.time) ? row.time : {};
+  const time = rec(row.time);
   const at = toAt(time.created);
-  /** @param {string} suffix @param {Omit<WireEntry, 'id' | 'at'>} rest @returns {WireEntry} */
-  const make = (suffix, rest) => ({ id: `${prefix}:${row.id}${suffix}`, ...(at ? { at } : {}), ...rest });
+  /** @param {string} suffix @param {Omit<WireEntry, 'id' | 'at' | 'parent'>} rest @returns {WireEntry} */
+  const make = (suffix, rest) => ({
+    id: `${prefix}:${row.id}${suffix}`,
+    ...(at ? { at } : {}),
+    ...rest,
+    ...(thread.parent ? { parent: thread.parent } : {}),
+  });
+  /** @param {string} path @returns {string} the path as the CLI prints it: relative inside the session's directory */
+  const shown = (path) => {
+    if (thread.cwd === undefined || !path.startsWith('/')) return path;
+    const rel = relative(thread.cwd, path);
+    return rel === '' || rel.startsWith('..') ? path : rel;
+  };
+  /** @param {DrawnCall} drawn @param {string} suffix @returns {WireEntry[]} */
+  const drawnEntries = (drawn, suffix) => {
+    // Not the model's own call id: some models start counting again in every message.
+    const call = drawn.call ?? `${row.id}${suffix}`.replace(/[^A-Za-z0-9._:-]/g, '-').slice(-128);
+    return [
+      make(suffix, { ...drawn.tool, call }),
+      ...(drawn.result ? [make(`${suffix}:r`, { ...drawn.result, call })] : []),
+    ];
+  };
 
-  if (row.type === 'user') {
-    return typeof row.text === 'string' && row.text.trim() !== '' ? [make('', { kind: 'user', text: row.text })] : [];
+  switch (row.type) {
+    case 'user': {
+      // The first line of a subagent's task is written by the CLI, not by the agent that started it.
+      const text = thread.parent
+        ? str(row.text).replace(/^You are a subagent spawned by another session\.\n/, '')
+        : str(row.text);
+      return text.trim() === '' ? [] : [make('', { kind: 'user', text })];
+    }
+    case 'synthetic': {
+      // Something the CLI told the agent: a background job that ended has its own line, the rest a description.
+      const metadata = rec(row.metadata);
+      const description = str(row.description).replace(/\s+/g, ' ').trim();
+      const jobs = new Map([
+        ['subagent', titled(str(metadata.agent) || 'Subagent')],
+        ['shell', 'Shell'],
+        ['codemode', 'Script'],
+      ]);
+      const job = jobs.get(str(metadata.source));
+      if (!job) return description === '' ? [] : [make('', { kind: 'notice', text: `◈ ${description}` })];
+      const ended =
+        new Map([
+          ['completed', 'finished'],
+          ['error', 'failed'],
+        ]).get(str(metadata.state)) ??
+        (str(metadata.state) || 'finished');
+      const mark = metadata.state === 'completed' ? '↳' : '!';
+      return [
+        make('', { kind: 'notice', text: `${mark} ${job} ${ended}${description === '' ? '' : ` · ${description}`}` }),
+      ];
+    }
+    case 'skill':
+      return str(row.name) === '' ? [] : [make('', { kind: 'notice', text: `→ Skill ${str(row.name)}` })];
+    case 'compaction':
+      return row.status === 'completed' ? [make('', { kind: 'notice', text: 'Compaction' })] : [];
+    case 'shell': {
+      // A command a person ran with `!`.
+      if (row.status === 'running') return [];
+      const text = plainOutput(str(rec(row.output).output));
+      return drawnEntries(
+        {
+          tool: { kind: 'tool', tool: '$', text: str(row.command) },
+          ...(text.trim() === '' ? {} : { result: { kind: 'result', ...preview(text) } }),
+        },
+        '',
+      );
+    }
+    case 'assistant':
+      break;
+    default:
+      return [];
   }
-  if (row.type === 'assistant' && time.completed !== undefined && Array.isArray(row.content)) {
-    const parts = row.content.filter(isRecord);
-    const text = parts
-      .filter((p) => p.type === 'text' && typeof p.text === 'string')
-      .map((p) => /** @type {string} */ (p.text))
-      .join('\n');
-    /** @type {WireEntry[]} */
-    const entries = text.trim() === '' ? [] : [make('', { kind: 'agent', text })];
-    parts.forEach((p, i) => {
-      if (p.type === 'tool' && typeof p.name === 'string' && p.name !== '') {
-        const { text: summary, cut } = toolText(p);
-        entries.push(
-          make(`:${i}`, {
-            kind: 'tool',
-            tool: p.name.slice(0, 64),
-            text: summary,
-            ...(cut ? { truncated: true } : {}),
-          }),
-        );
-      }
-    });
-    return entries;
+
+  if (time.completed === undefined || !Array.isArray(row.content)) return [];
+  const parts = row.content.filter(isRecord);
+  const entries = parts.flatMap((p, i) => {
+    if (p.type === 'text')
+      return str(p.text).trim() === '' ? [] : [make(`:${i}`, { kind: 'agent', text: str(p.text) })];
+    if (p.type !== 'tool' || str(p.name) === '') return [];
+    const drawn = drawnCalls(p, shown);
+    return drawn.flatMap((d, n) => drawnEntries(d, drawn.length === 1 ? `:${i}` : `:${i}.${n}`));
+  });
+  const error = str(rec(row.error).message).trim();
+  if (error !== '') entries.push(make(':e', { kind: 'notice', text: `Error: ${error}` }));
+  // The line under a turn's last message: which agent and model, and how long since the prompt.
+  if (
+    entries.length > 0 &&
+    str(row.finish) !== '' &&
+    row.finish !== 'tool-calls' &&
+    !parts.some((p) => p.type === 'tool')
+  ) {
+    const model = str(rec(row.model).id);
+    const took =
+      thread.turnStart !== undefined && typeof time.completed === 'number'
+        ? duration(time.completed - thread.turnStart)
+        : '';
+    const footer = [titled(str(row.agent)), model, took].filter((t) => t !== '').join(' · ');
+    if (footer !== '') entries.push(make(':f', { kind: 'notice', text: footer }));
   }
-  return [];
+  return entries;
+}
+
+/**
+ * The wire entries of a whole export, oldest first.
+ * @param {string} text
+ * @param {string} sessionId
+ * @param {boolean} [child] the export is a subagent's session
+ * @returns {WireEntry[]}
+ */
+export function entriesOf(text, sessionId, child = false) {
+  const { info, messages } = documentOf(text);
+  const cwd = str(rec(info.location).directory) || str(info.directory);
+  /** @type {Thread} */
+  const thread = {
+    ...(child || str(info.parentID) !== '' ? { parent: sessionPrefix(sessionId) } : {}),
+    ...(cwd === '' ? {} : { cwd }),
+  };
+  return messages.flatMap((row) => {
+    if (isRecord(row) && row.type === 'user' && typeof rec(row.time).created === 'number') {
+      thread.turnStart = /** @type {number} */ (rec(row.time).created);
+    }
+    return mapEntry(row, sessionId, thread);
+  });
 }
 
 /** @typedef {{ id: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; cacheWriteLongTokens: number; reasoningTokens: number }} UsageWire */
@@ -287,9 +614,9 @@ function acquire(lock, waitMs, staleMs) {
 
 /**
  * Sends the entries of the given exports that were not sent before; holds the lock; returns the number of lines written.
- * An export marked `usageOnly` (a subagent session) sends usage lines only, never its prompts and replies.
+ * An export marked `child` is a subagent's session: its entries go out under the call that started it.
  * `outcome.locked` is set when the lock was held, so the exports were handled and not dropped.
- * @param {{ exports: { id: string; text: string; usageOnly?: boolean }[]; stateDir: string; out: string; waitMs?: number; staleMs?: number; outcome?: { locked: boolean } }} args
+ * @param {{ exports: { id: string; text: string; child?: boolean }[]; stateDir: string; out: string; waitMs?: number; staleMs?: number; outcome?: { locked: boolean } }} args
  * @returns {number}
  */
 export function sendAll({ exports, stateDir, out, waitMs = 0, staleMs = LOCK_STALE_MS, outcome }) {
@@ -304,14 +631,14 @@ export function sendAll({ exports, stateDir, out, waitMs = 0, staleMs = LOCK_STA
     const wire = [];
     /** @type {string[]} */
     const fresh = [];
-    for (const { id, text, usageOnly } of exports) {
+    for (const { id, text, child } of exports) {
+      for (const entry of entriesOf(text, id, child)) {
+        if (known.has(entry.id)) continue;
+        known.add(entry.id);
+        fresh.push(entry.id);
+        wire.push(wireLine(entry));
+      }
       for (const row of rowsOf(text)) {
-        for (const entry of usageOnly ? [] : mapEntry(row, id)) {
-          if (known.has(entry.id)) continue;
-          known.add(entry.id);
-          fresh.push(entry.id);
-          wire.push(wireLine(entry));
-        }
         const u = mapUsage(row, id);
         const line = u && !known.has(USAGE_SENT + u.id) ? usageLine(u) : undefined;
         if (u && line) {
@@ -430,18 +757,18 @@ function readCursor(stateDir) {
 /**
  * Lists and exports the CLI's sessions within one time budget: each call gets what is left of it, and the exports stop
  * when it is spent. A session that cannot be exported does not hide the others; a failed list throws. `extraIds` are
- * sessions the list does not show (subagents): exported after the listed ones, marked `usageOnly`, starting at
+ * sessions the list does not show (subagents): exported after the listed ones, marked `child`, starting at
  * `extraStart` so a short budget does not starve the same ones every flush; `stats.extraTried` counts the attempts and
  * `stats.extraDone` lists the ids exported. With extras, the listed sessions get at most half of the budget, so many
  * listed sessions cannot use it all.
  * @param {{ run: (args: string[], timeoutMs: number) => string; budgetMs: number; extraIds?: string[]; extraStart?: number; stats?: { extraTried: number; extraDone?: string[] } }} args
- * @returns {{ id: string; text: string; usageOnly?: boolean }[]}
+ * @returns {{ id: string; text: string; child?: boolean }[]}
  */
 export function collectExports({ run, budgetMs, extraIds = [], extraStart = 0, stats }) {
   const started = Date.now();
   const deadline = started + budgetMs;
   const left = () => Math.max(1, deadline - Date.now());
-  /** @type {{ id: string; text: string; usageOnly?: boolean }[]} */
+  /** @type {{ id: string; text: string; child?: boolean }[]} */
   const exports = [];
   const listed = sessionIds(run(['session', 'list', '--standalone', '--format', 'json'], left()));
   const extras = extraIds.filter((id) => PLAIN_ID.test(id) && !listed.includes(id)).slice(-MAX_EXTRA_SESSIONS);
@@ -465,7 +792,7 @@ export function collectExports({ run, budgetMs, extraIds = [], extraStart = 0, s
     const id = extras[(extraStart + n) % extras.length];
     if (stats) stats.extraTried += 1;
     try {
-      exports.push({ id, text: run(['session', 'export', '--standalone', id], left()), usageOnly: true });
+      exports.push({ id, text: run(['session', 'export', '--standalone', id], left()), child: true });
       stats?.extraDone?.push(id);
     } catch {
       // A child that cannot be exported does not hide the others.

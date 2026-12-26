@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
 import {
   API,
@@ -97,7 +97,7 @@ async function stopIdle(page: Page): Promise<void> {
 
 /** The text of every entry the Transcript shows, in order. */
 async function shownTexts(page: Page): Promise<string[]> {
-  return log(page).locator('p, div > span').allInnerTexts();
+  return log(page).locator('[data-entry] p, [data-entry="user"] span').allInnerTexts();
 }
 
 /** Records, from now on, whether `text` was ever on the page. */
@@ -130,14 +130,6 @@ async function runSecrets(runId: string): Promise<{ workspaceToken: string; cred
   expect(workspaceToken, 'the run Secret has no workspace token').toBeTruthy();
   expect(credential, 'the run Secret has no agent credential').toBeTruthy();
   return { workspaceToken: workspaceToken ?? '', credential: credential ?? '' };
-}
-
-/** A notice is a centred line between rules: a rule before and after its text, in a muted colour. */
-async function noticeLook(notice: Locator): Promise<{ rules: string[]; centred: boolean }> {
-  return notice.evaluate((el) => ({
-    rules: [getComputedStyle(el, '::before').borderTopWidth, getComputedStyle(el, '::after').borderTopWidth],
-    centred: getComputedStyle(el).alignItems === 'center',
-  }));
 }
 
 const LIMIT_NOTICE = 'Transcript limit reached; later messages were not saved';
@@ -197,29 +189,60 @@ test.describe('BR-37: a run paused by the idle timeout', () => {
 });
 
 test.describe('BR-40: tool steps', () => {
-  test('TC-40.3 an "other" tool input of exactly 200 characters is shown whole, one of 201 is cut to 200', async ({
+  test('TC-40.3 an "other" tool\'s arguments of exactly 200 characters are shown whole, 201 are cut to 200', async ({
     page,
   }) => {
     await openLive(page, '--fake-tools');
     await stopIdle(page);
     await expect(log(page)).toBeVisible();
-    const exact200 = JSON.stringify({ pattern: 'x'.repeat(186) });
-    const over201 = JSON.stringify({ pattern: 'y'.repeat(187) });
+    const exact200 = `pattern: "${'x'.repeat(189)}"`;
+    const over201 = `pattern: "${'y'.repeat(190)}"`;
     expect(exact200).toHaveLength(200);
     expect(over201).toHaveLength(201);
-    await expect(log(page).getByText(exact200, { exact: true })).toBeVisible();
-    await expect(log(page).getByText(over201.slice(0, 200), { exact: true })).toBeVisible();
-    await expect(log(page).getByText(over201, { exact: true })).toHaveCount(0);
+    await expect(log(page).getByText(`Search(${exact200})`, { exact: true })).toBeVisible();
+    await expect(log(page).getByText(`Search(${over201.slice(0, 200)}…)`, { exact: true })).toBeVisible();
+    await expect(log(page).getByText(over201)).toHaveCount(0);
   });
 
-  test('TC-40.4 a tool step is shown as a line and its output text is not', async ({ page }) => {
+  test('TC-40.4 a tool step shows the start of its output, and what a file read gave the agent is not kept', async ({
+    page,
+  }) => {
     const s = await openLive(page, '--fake-tools');
     await stopIdle(page);
-    await expect(log(page)).toBeVisible();
-    await expect(log(page).getByText('Bash', { exact: true })).toBeVisible();
-    await expect(log(page).getByText('dotnet test', { exact: true })).toBeVisible();
-    await expect(page.getByText('OUTPUT-MARKER')).toHaveCount(0);
-    expect((await transcriptOf(page, s.runId)).map((e) => e.text).join('\n')).not.toContain('OUTPUT-MARKER');
+    const step = (text: string) => log(page).locator('[data-entry="tool"]', { hasText: text });
+    const bash = step('Bash(dotnet test)');
+    await expect(bash.getByText('OUTPUT-MARKER', { exact: true })).toBeVisible();
+    await expect(bash.getByText('output line 19', { exact: true })).toBeVisible();
+    await expect(bash.getByText('output line 20', { exact: true })).toHaveCount(0);
+    await bash.getByRole('button', { name: /^… \+\d+ lines$/ }).click();
+    await expect(bash.getByText('output line 20', { exact: true })).toBeVisible();
+    // Only the start is stored: the rest is counted.
+    await expect(bash.getByText(/^… \+\d+ lines not saved$/)).toBeVisible();
+    await expect(step('Update(src/Edit.cs)')).toContainText('8-old');
+    await expect(step('Update(src/Edit.cs)')).toContainText('8+new');
+    await expect(step('Bash(ls missing)')).toContainText('Error: Exit code 2');
+    await expect(step('Read(src/Read.cs)')).toContainText('Read 1 line');
+    const stored = await transcriptOf(page, s.runId);
+    const output = stored.find((e) => e.text.startsWith('OUTPUT-MARKER'));
+    expect(Buffer.byteLength(output?.text ?? '')).toBeLessThanOrEqual(4000);
+    expect(JSON.stringify(stored)).not.toContain('READ-MARKER');
+  });
+
+  test("TC-40.5 a subagent's transcript is under its call, not in the main one, and its end is a notice", async ({
+    page,
+  }) => {
+    const s = await openLive(page, '--fake-subagent');
+    await stopIdle(page);
+    const call = log(page).locator('[data-entry="tool"]', { hasText: 'Agent(Find callers)' });
+    await expect(call).toBeVisible();
+    await expect(log(page).getByText('● Agent "Find callers" finished', { exact: true })).toBeVisible();
+    await expect(page.getByText('SUBAGENT-ANSWER')).toHaveCount(0);
+    expect((await transcriptOf(page, s.runId)).map((e) => e.text)).not.toContain('SUBAGENT-TASK');
+    await call.getByRole('button', { name: 'Subagent transcript, 5 messages' }).click();
+    await expect(call.getByText('SUBAGENT-TASK', { exact: true })).toBeVisible();
+    await expect(call.getByText('Bash(grep -rn total src)', { exact: true })).toBeVisible();
+    await expect(call.getByText('src/a.cs:3', { exact: true })).toBeVisible();
+    await expect(call.getByText('SUBAGENT-ANSWER', { exact: true })).toBeVisible();
   });
 });
 
@@ -250,7 +273,7 @@ test.describe('BR-44: long entries are cut', () => {
     await expect(marker).toHaveCount(1);
     await expect(marker).toBeVisible();
     const entry = marker.locator('xpath=..');
-    expect(await entry.innerText()).toMatch(/^b{1,8000}\s+… \(cut\)$/);
+    expect(await entry.innerText()).toMatch(/^Claude\s+b{1,8000}\s+… \(cut\)$/);
   });
 });
 
@@ -481,7 +504,7 @@ test.describe('BR-55: malformed transcript marker lines', () => {
 });
 
 test.describe('BR-56: agent-side error notice', () => {
-  test('TC-56.2 a run that fails with a rejected credential shows the API error as a centred notice under the prompt', async ({
+  test('TC-56.2 a run that fails with a rejected credential shows the API error as a notice under the prompt', async ({
     page,
   }) => {
     await setAutoResumeMax(page, (await projectFor(page)).projectId, 0);
@@ -490,10 +513,9 @@ test.describe('BR-56: agent-side error notice', () => {
     await openRun(page, s);
     const notice = log(page).getByText('API Error: 401 invalid credential', { exact: true });
     await expect(notice).toBeVisible({ timeout: 15_000 });
-    expect(await noticeLook(notice)).toEqual({ rules: ['1px', '1px'], centred: true });
-    const prompt = await log(page).locator('p').first().boundingBox();
+    const prompt = await log(page).locator('[data-entry="user"]').first().boundingBox();
     const error = await notice.boundingBox();
     expect(error?.y ?? 0).toBeGreaterThan(prompt?.y ?? Infinity);
-    await expect(log(page).locator('p').first()).toContainText('Use the skill "code-review"');
+    await expect(log(page).locator('[data-entry="user"]').first()).toContainText('Use the skill "code-review"');
   });
 });

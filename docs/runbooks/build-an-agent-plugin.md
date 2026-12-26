@@ -45,6 +45,7 @@ Add a new agent CLI (like Claude Code, Codex or OpenCode) as a plugin: its packa
 - `install.version` MUST be an exact version. `install.sha256` (optional) is the digest of the package tarball; `install-agents.mjs` refuses a mismatch. No built-in plugin sets it yet, so the version pin is the only check (open item).
 - `managedConfigs[].target` MUST be an absolute path under `/etc`; the Dockerfile refuses anything else.
 - Declare in `activity.mjs` which kinds the CLI can report (`tasks`, `subagents`, `background`: `reported` or `unsupported`). An agent that cannot report a kind says `unsupported`, which the worker stores and the API returns as such, so the page can tell it from an empty list.
+- `transcript.mjs` sends what the CLI's full transcript view shows, tool results and subagent threads included, within the limits in [ADR 0110](../adr/0110-live-view-terminal-sse-transcript.md). Say how the CLI draws it in the manifest's `transcript` (`src/manifest.ts`); without it the page uses a neutral look.
 - The activity mapper MUST NOT put a shell command, tool output or file content on the wire; send ids, a short title and a status.
 
 ## 3. Tests

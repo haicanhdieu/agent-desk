@@ -105,6 +105,11 @@ export const SCROLLBACK_ENDED_RUN = 95;
 export const NOTHING_ENDED_RUN = 96;
 export const NOTHING_PAUSED_RUN = 97;
 export const PAUSED_TRANSCRIPT_RUN = 98;
+/** One job as each agent's CLI shows it, with outputs and subagents, and a run saved before either was kept. */
+export const TRANSCRIPT_CLAUDE_RUN = 130;
+export const TRANSCRIPT_CODEX_RUN = 131;
+export const TRANSCRIPT_OPENCODE_RUN = 132;
+export const TRANSCRIPT_OLD_RUN = 133;
 /** Failed at start because its agent had no credential: the end note offers Replace credential (dto/sessionRuns.ts). */
 export const NO_CREDENTIAL_RUN = 121;
 /** An idle run (Needs you) that has a live terminal. */

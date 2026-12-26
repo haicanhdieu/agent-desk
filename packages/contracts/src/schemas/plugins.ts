@@ -24,6 +24,19 @@ export type OrgPluginSettingDto = PluginSettingDto;
 export const UpdatePluginSettingRequest = z.strictObject({ enabled: z.boolean() });
 export type UpdatePluginSettingRequest = z.infer<typeof UpdatePluginSettingRequest>;
 
+const TranscriptMark = z.string().max(2);
+
+/** How an agent's CLI draws a conversation; mirrors the manifest's `transcript`. */
+export const AgentTranscriptStyle = z.object({
+  userMark: TranscriptMark,
+  agentMark: TranscriptMark,
+  toolMark: TranscriptMark,
+  resultMark: TranscriptMark,
+  toolLabel: z.enum(['call', 'words']),
+  layout: z.enum(['lines', 'panels']),
+});
+export type AgentTranscriptStyle = z.infer<typeof AgentTranscriptStyle>;
+
 /** An agent plugin's manifest capability data, as the web app needs it to build agent forms and pickers. */
 export const AgentPluginDto = z.object({
   id: ProviderId,
@@ -54,6 +67,7 @@ export const AgentPluginDto = z.object({
   /** Env name prefixes the agent's CLI owns; mirrors the manifest. */
   reservedEnvPrefixes: z.array(z.string().min(1)),
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
+  transcript: AgentTranscriptStyle.optional(),
   agentPlugins: z.object({ settingsPath: z.string().min(1) }).optional(),
 });
 export type AgentPluginDto = z.infer<typeof AgentPluginDto>;

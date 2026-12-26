@@ -219,8 +219,7 @@ test.describe('BR-8: stopping in the middle of a step keeps what was written', (
     await expect(stoppedHeadline(page)).toBeVisible({ timeout: 30_000 });
     const log = transcriptLog(page);
     await expect(log.getByText('Fake agent reply 1', { exact: true })).toBeVisible();
-    await expect(log.getByText('Bash', { exact: true })).toBeVisible();
-    await expect(log.getByText('dotnet test', { exact: true })).toBeVisible();
+    await expect(log.getByText('Bash(dotnet test)', { exact: true })).toBeVisible();
     // The first turn plus six typed lines queued seven turns (replies 1 to 7), each recorded only when it ends. The stop
     // came while turns were still queued, so the cut turn's reply and every later one must be missing: fewer replies
     // than turns queued, numbered without a gap from 1.

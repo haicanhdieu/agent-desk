@@ -1319,21 +1319,29 @@ describe('MSW handler semantics', () => {
     if (!stored) throw new Error('run 61 missing');
     stored.status = 'idle';
     stored.sessionEndingAt = null;
-    mockDb.state.runTranscripts[live.id] = [1, 2, 3, 4, 5].map((seq) => ({
+    mockDb.state.runTranscripts[live.id] = [1, 2, 3, 4, 5, 6].map((seq) => ({
       seq,
       at: '2026-11-19T14:00:00.000Z',
-      kind: 'agent',
+      kind: 'agent' as const,
       tool: null,
       text: `message ${seq}`,
       truncated: false,
+      callId: null,
+      failed: false,
+      format: null,
+      moreLines: null,
+      note: null,
+      subagentEntries: 0,
+      parent: seq === 6 ? 'call-1' : null,
     }));
-    const page = async (query: { before?: number; limit?: number }) => {
+    const page = async (query: { before?: number; limit?: number; parent?: string }) => {
       const r = await api.runs.transcript({ params: { runId: live.id }, query: { limit: 200, ...query } });
       return { seqs: r.items.map((i) => i.seq), nextBefore: r.nextBefore };
     };
     await expect(page({ limit: 2 })).resolves.toEqual({ seqs: [4, 5], nextBefore: 4 });
     await expect(page({ before: 4, limit: 2 })).resolves.toEqual({ seqs: [2, 3], nextBefore: 2 });
     await expect(page({ before: 2 })).resolves.toEqual({ seqs: [1], nextBefore: null });
+    await expect(page({ parent: 'call-1' })).resolves.toEqual({ seqs: [6], nextBefore: null });
     await expect(api.runs.stop({ params: { runId: live.id } })).resolves.toBeNull();
     const refused = await rejection(api.runs.stop({ params: { runId: paused.id } }));
     expect(refused).toMatchObject({ status: 409, title: 'Only a live session can be stopped' });

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { transcriptFixtures } from '@/mocks';
-import { Transcript } from './Transcript';
+import { cliTranscriptFixtures, transcriptFixtures, type CliTranscript } from '@/mocks';
+import { Transcript, type TranscriptProps } from './Transcript';
+import { TranscriptThread } from './TranscriptThread';
 
 const meta = {
   title: 'Components/Transcript',
@@ -17,6 +18,20 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** An agent's look with its subagents' threads behind their calls. */
+const cli = ({ look, items, subagents }: CliTranscript): TranscriptProps => ({
+  state: 'ready',
+  items,
+  ...(look && { look }),
+  renderSubagent: (call) => <TranscriptThread state="ready" items={subagents[call] ?? []} {...(look && { look })} />,
+});
+
+export const Claude: Story = { args: cli(cliTranscriptFixtures.claude) };
+export const Codex: Story = { args: cli(cliTranscriptFixtures.codex) };
+export const OpenCode: Story = { args: cli(cliTranscriptFixtures.opencode) };
+/** Saved before outputs and subagents were: notices and commands still read as the CLI prints them. */
+export const OldRun: Story = { args: cli(cliTranscriptFixtures.old) };
+/** An agent whose manifest gives no look. */
 export const Default: Story = { args: { state: 'ready', items: transcriptFixtures.default } };
 export const Long: Story = { args: { state: 'ready', items: transcriptFixtures.long, hasEarlier: true } };
 export const Truncated: Story = { args: { state: 'ready', items: transcriptFixtures.truncated } };

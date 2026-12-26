@@ -1,4 +1,9 @@
-import type { TranscriptItem } from '@/components/Transcript';
+import type { AgentTranscriptStyle } from '@agentdesk/contracts';
+import type { TranscriptItem } from '@/components/TranscriptThread';
+import { transcriptItems } from '@/features/runs/transcript';
+import { claudeSpecs, codexSpecs, oldSpecs, opencodeSpecs, type CliSpec } from './dto/cliTranscripts';
+import { agentPluginDtos } from './dto/plugins';
+import { entriesFrom } from './dto/sessionRuns';
 
 const msg = (
   key: string,
@@ -109,6 +114,32 @@ export const transcriptFixtures: {
   notices: TranscriptItem[];
   markdown: TranscriptItem[];
 } = { default: defaultItems, long, truncated, toolSteps, notices, markdown };
+
+/** One job as each agent's CLI shows it: its look, its main thread and its subagents' threads by call id. */
+export interface CliTranscript {
+  look: AgentTranscriptStyle | undefined;
+  items: TranscriptItem[];
+  subagents: Record<string, TranscriptItem[]>;
+}
+
+function cliTranscript(provider: string, name: string, specs: CliSpec[]): CliTranscript {
+  const entries = entriesFrom('2026-11-19T14:00:00.000Z', specs);
+  const thread = (parent: string | null) =>
+    transcriptItems([{ items: entries.filter((e) => e.parent === parent), nextBefore: null }], name);
+  const parents = new Set(entries.flatMap((e) => (e.parent === null ? [] : [e.parent])));
+  return {
+    look: agentPluginDtos.find((p) => p.id === provider)?.transcript,
+    items: thread(null),
+    subagents: Object.fromEntries([...parents].map((p) => [p, thread(p)])),
+  };
+}
+
+export const cliTranscriptFixtures: Record<'claude' | 'codex' | 'opencode' | 'old', CliTranscript> = {
+  claude: cliTranscript('claude', 'Claude', claudeSpecs),
+  codex: cliTranscript('codex', 'Codex', codexSpecs),
+  opencode: cliTranscript('opencode', 'OpenCode', opencodeSpecs),
+  old: cliTranscript('claude', 'Claude', oldSpecs),
+};
 
 const row = (key: string, kind: TranscriptItem['kind'], over: Partial<TranscriptItem>): TranscriptItem => ({
   key,

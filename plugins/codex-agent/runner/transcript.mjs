@@ -17,12 +17,14 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TEXT_MAX_BYTES = 8000;
 const BASE64_MAX = 12000;
 const OTHER_TOOL_SUMMARY_MAX = 200;
+// A result is a preview of what the CLI prints under the call, not a copy of the output.
+const RESULT_MAX_BYTES = 4000;
 const LOCK_STALE_MS = 30_000;
 // The final flush runs after the last hook: it waits briefly for a hook holding the lock and reaps a lock left by a
 // killed hook sooner, all well inside the entrypoint's 5 s timeout. Resends are safe: the store dedupes by entry id.
@@ -32,7 +34,8 @@ const WAIT_STEP_MS = 50;
 const PREFIX = 'agentdesk: transcript ';
 const STATE_VERSION = 1;
 
-/** @typedef {{ id: string; at?: string; kind: 'user' | 'agent' | 'tool' | 'notice'; text: string; tool?: string; truncated?: boolean }} WireEntry */
+/** @typedef {{ id: string; at?: string; kind: 'user' | 'agent' | 'tool' | 'result' | 'notice'; text: string; tool?: string; truncated?: boolean; call?: string; parent?: string; failed?: boolean; format?: 'diff'; moreLines?: number; note?: string }} WireEntry */
+/** What the first line of a session file says about it. `parent`: set for a subagent's file, whose entries hang under the call of that id. @typedef {{ id?: string; cwd?: string; parent?: string }} Session */
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -68,73 +71,285 @@ const textOf = (blocks, type) =>
         .join('\n')
     : '';
 
-/** @param {unknown} command a shell command as an argv array or a string @returns {string} */
-const commandText = (command) =>
-  Array.isArray(command)
-    ? command.filter((c) => typeof c === 'string').join(' ')
-    : typeof command === 'string'
-      ? command
-      : '';
+/** @param {unknown} v @returns {string} */
+const str = (v) => (typeof v === 'string' ? v : '');
+
+/** @param {unknown} v @returns {v is number} */
+const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
+/** @param {unknown} v @returns {string | undefined} a call id reduced to the characters the wire takes */
+const callId = (v) => (typeof v === 'string' && v !== '' ? v.replace(/[^A-Za-z0-9._:-]/g, '-').slice(-128) : undefined);
+
+// Terminal control sequences: CSI (colours, cursor moves), OSC (titles, links) and the two-character escapes.
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])/g;
 
 /**
- * Codex log row (one parsed JSONL line) to wire entries; unknown shapes give []. The conversation text comes from the
- * event_msg item_completed rows (the response_item message rows repeat it and also carry instructions, so they are
- * skipped); tool calls come from response_item rows.
+ * Output as a terminal would leave it: no control sequences, and of a line redrawn with carriage returns only the last
+ * drawing.
+ * @param {string} text
+ * @returns {string}
+ */
+export const plainOutput = (text) =>
+  text
+    .replace(ANSI, '')
+    .replace(/\r+\n/g, '\n')
+    .split('\n')
+    .map((line) => line.slice(line.lastIndexOf('\r') + 1))
+    .join('\n');
+
+/**
+ * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is
+ * left to `wireLine`, which cuts inside it.
+ * @param {string} text
+ * @returns {{ text: string; truncated?: true; moreLines?: number }}
+ */
+export function preview(text) {
+  const lines = text.trimEnd().split('\n');
+  let bytes = 0;
+  let kept = 0;
+  for (const line of lines) {
+    bytes += Buffer.byteLength(line) + 1;
+    if (kept > 0 && bytes > RESULT_MAX_BYTES) break;
+    kept += 1;
+  }
+  if (kept === lines.length) return { text: lines.join('\n') };
+  return { text: lines.slice(0, kept).join('\n'), truncated: true, moreLines: lines.length - kept };
+}
+
+/** @param {unknown} command an argv array or a string @returns {string} the command as the CLI prints it: without the shell that runs it */
+const commandText = (command) => {
+  if (!Array.isArray(command)) return str(command);
+  const argv = command.filter((c) => typeof c === 'string');
+  return argv.length === 3 && /^-\w*c$/.test(argv[1] ?? '') ? /** @type {string} */ (argv[2]) : argv.join(' ');
+};
+
+/** @param {unknown} d the log's `{ secs, nanos }` @returns {string | undefined} "12ms", "1.16s", "1m 02s" */
+function elapsed(d) {
+  if (!isRecord(d) || typeof d.secs !== 'number' || typeof d.nanos !== 'number') return undefined;
+  const ms = d.secs * 1000 + Math.floor(d.nanos / 1e6);
+  if (ms < 1000) return `${ms}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(2)}s`;
+  const secs = Math.floor(ms / 1000);
+  return `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`;
+}
+
+/** @param {number} ms @returns {string} how long a turn took: "<1s", "2s", "1m 05s", "1h 02m 03s" */
+function workedFor(ms) {
+  const secs = Math.floor(ms / 1000);
+  if (secs < 1) return '<1s';
+  const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  if (secs < 60) return `${secs}s`;
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ${two(secs % 60)}s`;
+  return `${Math.floor(secs / 3600)}h ${two(Math.floor((secs % 3600) / 60))}m ${two(secs % 60)}s`;
+}
+
+/** @param {string} path @param {string | undefined} cwd @returns {string} the path as the CLI prints it: relative inside the working directory */
+function shownPath(path, cwd) {
+  if (cwd === undefined || !path.startsWith('/')) return path;
+  const rel = relative(cwd, path);
+  return rel === '' || rel.startsWith('..') ? path : rel;
+}
+
+/** @param {unknown} change one file of a `FileChange` item @returns {{ verb: string; hunks: string; added: number; removed: number } | undefined} */
+function fileChange(change) {
+  if (!isRecord(change)) return undefined;
+  if (change.type === 'update') {
+    const lines = str(change.unified_diff).replace(/\n$/, '').split('\n');
+    const from = lines.findIndex((l) => l.startsWith('@@'));
+    const kept = from < 0 ? [] : lines.slice(from).filter((l) => !l.startsWith('\\'));
+    return {
+      verb: 'Edited',
+      hunks: kept.join('\n'),
+      added: kept.filter((l) => l.startsWith('+')).length,
+      removed: kept.filter((l) => l.startsWith('-')).length,
+    };
+  }
+  if (change.type !== 'add' && change.type !== 'delete') return undefined;
+  const content = str(change.content).replace(/\n$/, '');
+  const lines = content === '' ? [] : content.split('\n');
+  const add = change.type === 'add';
+  const mark = add ? '+' : '-';
+  const header = add ? `@@ -0,0 +1,${lines.length} @@` : `@@ -1,${lines.length} +0,0 @@`;
+  return {
+    verb: add ? 'Added' : 'Deleted',
+    hunks: lines.length === 0 ? '' : [header, ...lines.map((l) => mark + l)].join('\n'),
+    added: add ? lines.length : 0,
+    removed: add ? 0 : lines.length,
+  };
+}
+
+/** @typedef {Omit<WireEntry, 'id' | 'at' | 'parent' | 'call'>} Drawn what one line of the CLI's transcript view holds */
+/** @typedef {{ call?: string; tool: Drawn; result?: Drawn }} DrawnCall */
+
+/** @param {Record<string, unknown>} item @param {string | undefined} cwd @returns {DrawnCall | undefined} */
+function fileChangeCall(item, cwd) {
+  const files = Object.entries(isRecord(item.changes) ? item.changes : {})
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([path, change]) => {
+      const c = fileChange(change);
+      const to = isRecord(change) ? str(change.move_path) : '';
+      const shown = shownPath(path, cwd) + (to === '' ? '' : ` → ${shownPath(to, cwd)}`);
+      return c ? [{ ...c, label: `${shown} (+${c.added} -${c.removed})` }] : [];
+    });
+  const [first] = files;
+  if (!first) return undefined;
+  const sum = (/** @type {'added' | 'removed'} */ k) => files.reduce((n, f) => n + f[k], 0);
+  const one = files.length === 1;
+  const diff = one ? first.hunks : files.map((f) => `└ ${f.label}${f.hunks === '' ? '' : `\n${f.hunks}`}`).join('\n\n');
+  /** @type {Drawn | undefined} */
+  const result =
+    item.status === 'completed'
+      ? diff === ''
+        ? undefined
+        : { kind: 'result', ...preview(diff), format: 'diff' }
+      : {
+          kind: 'result',
+          ...preview(plainOutput(str(item.stderr) || str(item.stdout) || 'Not applied')),
+          failed: true,
+        };
+  return {
+    tool: {
+      kind: 'tool',
+      tool: `• ${one ? first.verb : 'Edited'}`,
+      text: one ? first.label : `${files.length} files (+${sum('added')} -${sum('removed')})`,
+    },
+    ...(result ? { result } : {}),
+  };
+}
+
+/** @param {string} text @returns {Pick<WireEntry, 'text' | 'truncated'>} */
+const summary = (text) => ({
+  text: text.slice(0, OTHER_TOOL_SUMMARY_MAX),
+  ...(text.length > OTHER_TOOL_SUMMARY_MAX ? { truncated: true } : {}),
+});
+
+/**
+ * A call as the CLI's transcript view draws it, or undefined for an item it draws nothing for.
+ * @param {Record<string, unknown>} item
+ * @param {string | undefined} cwd
+ * @returns {DrawnCall | undefined}
+ */
+function drawnCall(item, cwd) {
+  switch (item.type) {
+    case 'CommandExecution': {
+      const output = plainOutput(str(item.aggregated_output));
+      const ok = item.exit_code === 0;
+      const took = elapsed(item.duration);
+      const mark = ok ? '✓' : `✗${isCount(item.exit_code) ? ` (${item.exit_code})` : ''}`;
+      return {
+        tool: { kind: 'tool', tool: '$', text: commandText(item.command) },
+        result: {
+          kind: 'result',
+          ...preview(output.trim() === '' ? '(no output)' : output),
+          ...(ok ? {} : { failed: true }),
+          note: took === undefined ? mark : `${mark} • ${took}`,
+        },
+      };
+    }
+    case 'FileChange':
+      return fileChangeCall(item, cwd);
+    case 'SubAgentActivity':
+      if (item.kind !== 'started') return undefined;
+      return {
+        // The subagent's own session file has this id: its entries name it as their parent.
+        call: callId(item.agent_thread_id),
+        tool: { kind: 'tool', tool: '• Started', text: `\`${str(item.agent_path)}\`` },
+      };
+    case 'McpToolCall': {
+      const name = [str(item.server), str(item.tool)].filter((n) => n !== '').join('.');
+      const failed = item.status === 'failed' || isRecord(item.error);
+      const output = plainOutput(
+        isRecord(item.error)
+          ? str(item.error.message)
+          : textOf(isRecord(item.result) ? item.result.content : undefined, 'text'),
+      );
+      return {
+        tool: { kind: 'tool', tool: '• Called', ...summary(`${name}(${JSON.stringify(item.arguments ?? {})})`) },
+        ...(output.trim() === ''
+          ? {}
+          : { result: { kind: 'result', ...preview(output), ...(failed ? { failed: true } : {}) } }),
+      };
+    }
+    case 'WebSearch':
+      return { tool: { kind: 'tool', tool: '• Searched the web', ...summary(str(item.query)) } };
+    case 'ImageView':
+      return { tool: { kind: 'tool', tool: '• Viewed Image', text: shownPath(str(item.path), cwd) } };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Codex log row (one parsed JSONL line) to wire entries; unknown shapes give []. Everything comes from the event_msg
+ * rows: `item_completed` is one finished item of the conversation, the way the CLI draws it. The response_item rows
+ * repeat it in the model's own form (a command can be a script around the call) and also carry instructions, so they are
+ * skipped.
  * @param {unknown} row
  * @param {string} prefix id prefix of the session file
+ * @param {Session} [session]
  * @returns {WireEntry[]}
  */
-export function mapEntry(row, prefix) {
+export function mapEntry(row, prefix, session = {}) {
   if (!isRecord(row) || !isRecord(row.payload) || !Number.isInteger(row.ordinal)) return [];
+  if (row.type !== 'event_msg') return [];
   const payload = row.payload;
+  // A subagent started with its parent's history has the parent's rows copied into its file.
+  if (typeof payload.thread_id === 'string' && session.id !== undefined && payload.thread_id !== session.id) return [];
   const at = toAt(row.timestamp);
-  /** @param {Omit<WireEntry, 'id' | 'at'>} rest @returns {WireEntry[]} */
-  const make = (rest) => [{ id: `${prefix}:${row.ordinal}`, ...(at ? { at } : {}), ...rest }];
+  const id = `${prefix}:${row.ordinal}`;
+  /** @param {string} entryId @param {Omit<WireEntry, 'id' | 'at' | 'parent'>} rest @returns {WireEntry} */
+  const make = (entryId, rest) => ({
+    id: entryId,
+    ...(at ? { at } : {}),
+    ...rest,
+    ...(session.parent ? { parent: session.parent } : {}),
+  });
 
-  if (row.type === 'event_msg' && payload.type === 'item_completed' && isRecord(payload.item)) {
-    const item = payload.item;
+  if (payload.type === 'task_complete') {
+    const error = isRecord(payload.error) ? str(payload.error.message).trim() : '';
+    return [
+      ...(error === '' ? [] : [make(`${id}:e`, { kind: 'notice', text: `■ ${error}` })]),
+      ...(isCount(payload.duration_ms)
+        ? [make(id, { kind: 'notice', text: `Worked for ${workedFor(payload.duration_ms)}` })]
+        : []),
+    ];
+  }
+  if (payload.type === 'turn_aborted') return [make(id, { kind: 'notice', text: '■ Conversation interrupted' })];
+  if (payload.type !== 'item_completed' || !isRecord(payload.item)) return [];
+
+  const item = payload.item;
+  if (item.type === 'UserMessage' || item.type === 'AgentMessage') {
     const text = textOf(item.content, 'text');
-    if (text.trim() === '') return [];
-    if (item.type === 'UserMessage') return make({ kind: 'user', text });
-    if (item.type === 'AgentMessage') return make({ kind: 'agent', text });
-    return [];
+    return text.trim() === '' ? [] : [make(id, { kind: item.type === 'UserMessage' ? 'user' : 'agent', text })];
   }
-  if (row.type === 'response_item') {
-    if (payload.type === 'local_shell_call') {
-      const action = isRecord(payload.action) ? payload.action : {};
-      return make({ kind: 'tool', tool: 'shell', text: commandText(action.command) });
-    }
-    if (
-      (payload.type === 'function_call' || payload.type === 'custom_tool_call') &&
-      typeof payload.name === 'string' &&
-      payload.name !== ''
-    ) {
-      const raw =
-        typeof payload.arguments === 'string'
-          ? payload.arguments
-          : typeof payload.input === 'string'
-            ? payload.input
-            : '';
-      let text = raw.slice(0, OTHER_TOOL_SUMMARY_MAX);
-      let cut = raw.length > OTHER_TOOL_SUMMARY_MAX;
-      if (payload.name === 'shell' || payload.name === 'exec_command') {
-        try {
-          const args = JSON.parse(raw);
-          if (isRecord(args)) {
-            const command = commandText(args.command ?? args.cmd);
-            if (command !== '') {
-              text = command;
-              cut = false;
-            }
-          }
-        } catch {
-          // Not JSON: the raw text stays as the summary.
-        }
-      }
-      return make({ kind: 'tool', tool: payload.name.slice(0, 64), text, ...(cut ? { truncated: true } : {}) });
-    }
+  if (item.type === 'SubAgentActivity' && item.kind === 'completed') {
+    return [make(id, { kind: 'notice', text: `• Completed \`${str(item.agent_path)}\`` })];
   }
-  return [];
+  if (item.type === 'CollabAgentToolCall' && item.tool === 'wait') {
+    return [make(id, { kind: 'notice', text: '• Waited' })];
+  }
+  if (item.type === 'ContextCompaction') return [make(id, { kind: 'notice', text: '• Context compacted' })];
+  const drawn = drawnCall(item, session.cwd);
+  if (!drawn) return [];
+  const call = drawn.call ?? callId(item.id);
+  return [
+    make(id, { ...drawn.tool, ...(call ? { call } : {}) }),
+    ...(drawn.result ? [make(`${id}:r`, { ...drawn.result, ...(call ? { call } : {}) })] : []),
+  ];
+}
+
+/** @param {unknown} row @returns {Session | undefined} what a session file's first line says about it */
+export function sessionOf(row) {
+  if (!isRecord(row) || row.type !== 'session_meta' || !isRecord(row.payload)) return undefined;
+  const meta = row.payload;
+  const id = callId(meta.id);
+  const subagent = meta.thread_source === 'subagent' || typeof meta.parent_thread_id === 'string';
+  return {
+    ...(id ? { id } : {}),
+    ...(typeof meta.cwd === 'string' ? { cwd: meta.cwd } : {}),
+    ...(subagent && id ? { parent: id } : {}),
+  };
 }
 
 /**
@@ -186,15 +401,21 @@ export function wireLine(entry) {
 /** @param {string} stateDir */
 const stateFileOf = (stateDir) => join(stateDir, 'transcript.json');
 
-/** @param {string} stateDir @returns {Record<string, { offset: number }>} */
+/** @typedef {{ offset: number; session?: Session }} FileState */
+
+/** @param {string} stateDir @returns {Record<string, FileState>} */
 function readState(stateDir) {
   try {
     const parsed = JSON.parse(readFileSync(stateFileOf(stateDir), 'utf8'));
     const files = isRecord(parsed) && parsed.version === STATE_VERSION && isRecord(parsed.files) ? parsed.files : {};
-    /** @type {Record<string, { offset: number }>} */
+    /** @type {Record<string, FileState>} */
     const result = {};
     for (const [path, v] of Object.entries(files)) {
-      result[path] = { offset: isRecord(v) && typeof v.offset === 'number' && v.offset >= 0 ? v.offset : 0 };
+      const session = isRecord(v) && isRecord(v.session) ? /** @type {Session} */ (v.session) : undefined;
+      result[path] = {
+        offset: isRecord(v) && typeof v.offset === 'number' && v.offset >= 0 ? v.offset : 0,
+        ...(session ? { session } : {}),
+      };
     }
     return result;
   } catch {
@@ -278,6 +499,7 @@ export function sendNew({ paths, stateDir, out, waitMs = 0, staleMs = LOCK_STALE
       try {
         const { lines, offset } = readNew(path, state.offset);
         const prefix = sessionPrefix(path);
+        let session = state.session;
         /** @type {string[]} */
         const wire = [];
         for (const line of lines) {
@@ -287,11 +509,14 @@ export function sendNew({ paths, stateDir, out, waitMs = 0, staleMs = LOCK_STALE
           } catch {
             continue;
           }
-          for (const e of mapEntry(row, prefix)) wire.push(wireLine(e));
+          // Only the first: a file that starts with its parent's history repeats the parent's line.
+          session ??= sessionOf(row);
+          for (const e of mapEntry(row, prefix, session)) wire.push(wireLine(e));
         }
         if (wire.length > 0) appendFileSync(out, `${wire.join('\n')}\n`);
         written += wire.length;
         state.offset = offset;
+        if (session) state.session = session;
       } catch {
         // A missing or unreadable file, or an unwritable output: its offset stays, so the next call retries.
       }

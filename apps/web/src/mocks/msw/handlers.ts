@@ -9,6 +9,7 @@ import {
   PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
   PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
   ProblemSchema,
+  RunTranscriptEntryDto,
   can,
   nextFireTimes,
   holdsAnywhere,
@@ -2316,10 +2317,10 @@ const impl: Impl = {
       throw new Problem({ ...failure, requestId: 'req-123' });
     }
     // As the API: the newest window below `before`, oldest first; nextBefore is the window's first seq when older ones remain.
-    const all = db().runTranscripts[run.id] ?? [];
-    const { before } = query;
+    const { before, parent = null } = query;
+    const all = (db().runTranscripts[run.id] ?? []).filter((e) => e.parent === parent);
     const below = before === undefined ? all : all.filter((e) => e.seq < before);
-    const items = below.slice(Math.max(0, below.length - query.limit));
+    const items = below.slice(Math.max(0, below.length - query.limit)).map((e) => RunTranscriptEntryDto.parse(e));
     const first = items[0];
     return { items, nextBefore: items.length < below.length && first ? first.seq : null };
   },

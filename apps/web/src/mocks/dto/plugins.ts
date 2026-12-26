@@ -44,6 +44,14 @@ const claude = AgentPluginDto.parse({
     effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   skillFolder: '.claude/skills',
+  transcript: {
+    userMark: '❯',
+    agentMark: '●',
+    toolMark: '●',
+    resultMark: '⎿',
+    toolLabel: 'call',
+    layout: 'lines',
+  },
   reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
   agentPlugins: { settingsPath: '.claude/settings.json' },
 });
@@ -78,6 +86,14 @@ const codex = AgentPluginDto.parse({
     effortLevels: ['low', 'medium', 'high', 'xhigh'],
   },
   skillFolder: '.agents/skills',
+  transcript: {
+    userMark: '›',
+    agentMark: '•',
+    toolMark: '',
+    resultMark: '',
+    toolLabel: 'words',
+    layout: 'lines',
+  },
   reservedEnvPrefixes: ['CODEX_'],
 });
 
@@ -114,6 +130,14 @@ const opencode = AgentPluginDto.parse({
     effortLevels: [],
   },
   skillFolder: '.opencode/skills',
+  transcript: {
+    userMark: '',
+    agentMark: '',
+    toolMark: '',
+    resultMark: '',
+    toolLabel: 'words',
+    layout: 'panels',
+  },
   reservedEnvPrefixes: ['OPENCODE_'],
   terminal: { themeRemap: '232' },
 });

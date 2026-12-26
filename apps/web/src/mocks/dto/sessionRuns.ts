@@ -1,6 +1,7 @@
 import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto, RunTranscriptEntryDto } from '@agentdesk/contracts';
 import { TRANSCRIPT_LIMIT_NOTICE } from '@agentdesk/contracts';
+import { claudeSpecs, codexSpecs, oldSpecs, opencodeSpecs, type CliSpec } from './cliTranscripts';
 import { ids } from './ids';
 import { runFixtures } from './runs';
 
@@ -42,6 +43,11 @@ export const SCROLLBACK_ENDED_RUN = 95;
 export const NOTHING_ENDED_RUN = 96;
 export const NOTHING_PAUSED_RUN = 97;
 export const PAUSED_TRANSCRIPT_RUN = 98;
+/** The same job as each agent's CLI shows it, with results and a subagent, and a run saved before either was kept. */
+export const TRANSCRIPT_CLAUDE_RUN = 130;
+export const TRANSCRIPT_CODEX_RUN = 131;
+export const TRANSCRIPT_OPENCODE_RUN = 132;
+export const TRANSCRIPT_OLD_RUN = 133;
 /** Failed at start because its agent had no credential: the end note offers Replace credential (BR-60). */
 export const NO_CREDENTIAL_RUN = 121;
 
@@ -216,6 +222,14 @@ const sessionRunFixturesRaw: RunDto[] = [
     sessionExpiresAt: ago(-6 * DAY_MS),
     agentNote: 'Which database?',
   }),
+  stopped(TRANSCRIPT_CLAUDE_RUN, issue('Exports that open in Excel, by Claude'), 5 * MIN_MS),
+  stopped(TRANSCRIPT_CODEX_RUN, issue('Exports that open in Excel, by Codex'), 5 * MIN_MS, {
+    agent: { ...base.agent, name: 'Codex', model: 'gpt-6-sol', provider: 'codex' },
+  }),
+  stopped(TRANSCRIPT_OPENCODE_RUN, issue('Exports that open in Excel, by OpenCode'), 5 * MIN_MS, {
+    agent: { ...base.agent, name: 'OpenCode', model: 'org/model-a', provider: 'opencode' },
+  }),
+  stopped(TRANSCRIPT_OLD_RUN, issue('A run saved before outputs were kept'), 5 * MIN_MS),
   session(NO_CREDENTIAL_RUN, issue('Failed for a missing credential'), {
     status: 'failed',
     finishedAt: ago(20 * MIN_MS),
@@ -275,16 +289,18 @@ export const sessionEventFixtures: Record<string, RunEventDto[]> = Object.fromEn
   sessionRunFixtures.map((run) => [run.id, eventsOf(run)]),
 );
 
-type Spec = Pick<RunTranscriptEntryDto, 'kind' | 'text'> &
-  Partial<Pick<RunTranscriptEntryDto, 'tool' | 'truncated'>> & {
-    /** Seconds after the run started; the default is 20 s apart. */
-    at?: number;
-  };
+type Spec = CliSpec & {
+  /** Seconds after the run started; the default is 20 s apart. */
+  at?: number;
+};
+
+/** A stored entry: what the route sends plus the subagent thread it belongs to (null is the main one). */
+export type StoredTranscriptEntry = RunTranscriptEntryDto & { parent: string | null };
 
 const PROMPT = 'Add a refunds column to the weekly report. Read the ticket and its comments first.';
 
 /** Entries with seq 1, 2, ... and times from `from`. */
-function entriesFrom(from: string, specs: Spec[]): RunTranscriptEntryDto[] {
+export function entriesFrom(from: string, specs: Spec[]): StoredTranscriptEntry[] {
   // 20 s apart, squeezed so that even 1,000 entries end within the run's 25 minutes.
   const step = Math.min(20, 1500 / specs.length);
   return specs.map((s, i) => ({
@@ -294,6 +310,13 @@ function entriesFrom(from: string, specs: Spec[]): RunTranscriptEntryDto[] {
     tool: s.tool ?? null,
     text: s.text,
     truncated: s.truncated ?? false,
+    callId: s.call ?? null,
+    failed: s.failed ?? false,
+    format: s.format ?? null,
+    moreLines: s.moreLines ?? null,
+    note: s.note ?? null,
+    subagentEntries: s.kind === 'tool' && s.call ? specs.filter((o) => o.parent === s.call).length : 0,
+    parent: s.parent ?? null,
   }));
 }
 
@@ -364,6 +387,14 @@ const specsOf = (run: RunDto): Spec[] | undefined => {
       return defaultSpecs(true);
     case TRANSCRIPT_RICH_RUN:
       return richSpecs(run.startedAt ?? run.queuedAt);
+    case TRANSCRIPT_CLAUDE_RUN:
+      return claudeSpecs;
+    case TRANSCRIPT_CODEX_RUN:
+      return codexSpecs;
+    case TRANSCRIPT_OPENCODE_RUN:
+      return opencodeSpecs;
+    case TRANSCRIPT_OLD_RUN:
+      return oldSpecs;
     case TRANSCRIPT_LONG_RUN:
       return longSpecs();
     case TRANSCRIPT_FAILED_RUN:
@@ -389,7 +420,7 @@ const specsOf = (run: RunDto): Spec[] | undefined => {
 };
 
 /** Saved transcripts by run id. */
-export const sessionTranscriptFixtures: Record<string, RunTranscriptEntryDto[]> = Object.fromEntries(
+export const sessionTranscriptFixtures: Record<string, StoredTranscriptEntry[]> = Object.fromEntries(
   sessionRunFixtures.flatMap((run) => {
     const specs = specsOf(run);
     return specs === undefined ? [] : [[run.id, entriesFrom(run.startedAt ?? run.queuedAt, specs)]];

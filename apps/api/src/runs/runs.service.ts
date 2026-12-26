@@ -36,6 +36,7 @@ import {
   RunStatus,
   STOPPABLE_RUN_STATUSES,
   TicketKind,
+  TranscriptFormat,
   TranscriptKind,
   TriggerSource,
   PauseReason,
@@ -946,24 +947,41 @@ export class RunsService {
     });
   }
 
-  /** The saved transcript, newest page first by `seq desc` and returned oldest first; `nextBefore` pages further back. */
+  /**
+   * One thread of the saved transcript: the main one, or with `parent` that of the subagent the call started. Newest page
+   * first by `seq desc` and returned oldest first; `nextBefore` pages further back.
+   */
   async transcript(org: OrgContext, runId: string, q: RunTranscriptQuery): Promise<RunTranscriptResponse> {
     return withOrg(this.db, org.orgId, async (tx) => {
       await this.loadRun(tx, runId);
-      const where =
-        q.before === undefined
-          ? eq(runTranscriptEntries.runId, runId)
-          : and(eq(runTranscriptEntries.runId, runId), lt(runTranscriptEntries.seq, q.before));
+      const thread = and(
+        eq(runTranscriptEntries.runId, runId),
+        q.parent === undefined
+          ? isNull(runTranscriptEntries.parentCallId)
+          : eq(runTranscriptEntries.parentCallId, q.parent),
+      );
       const rows = await tx
         .select()
         .from(runTranscriptEntries)
-        .where(where)
+        .where(q.before === undefined ? thread : and(thread, lt(runTranscriptEntries.seq, q.before)))
         .orderBy(desc(runTranscriptEntries.seq))
         .limit(q.limit + 1);
       const more = rows.length > q.limit;
       if (more) rows.pop();
       const nextBefore = more ? (rows.at(-1)?.seq ?? null) : null;
       rows.reverse();
+      const calls = [...new Set(rows.flatMap((e) => (e.kind === 'tool' && e.callId !== null ? [e.callId] : [])))];
+      const subagents = new Map(
+        calls.length === 0
+          ? []
+          : (
+              await tx
+                .select({ call: runTranscriptEntries.parentCallId, n: sql<number>`count(*)::int` })
+                .from(runTranscriptEntries)
+                .where(and(eq(runTranscriptEntries.runId, runId), inArray(runTranscriptEntries.parentCallId, calls)))
+                .groupBy(runTranscriptEntries.parentCallId)
+            ).map((r) => [r.call, r.n] as const),
+      );
       return {
         items: rows.map((e) => ({
           seq: e.seq,
@@ -972,6 +990,12 @@ export class RunsService {
           tool: e.tool,
           text: e.text,
           truncated: e.truncated,
+          callId: e.callId,
+          failed: e.failed,
+          format: TranscriptFormat.nullable().parse(e.format),
+          moreLines: e.moreLines,
+          note: e.note,
+          subagentEntries: e.kind === 'tool' ? (subagents.get(e.callId) ?? 0) : 0,
         })),
         nextBefore,
       };
