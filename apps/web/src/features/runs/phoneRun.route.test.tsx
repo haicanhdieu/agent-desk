@@ -292,6 +292,8 @@ describe('run page, the terminal size in the bar (TC-65.7)', () => {
       sessionEndingAt: null,
       pauseReason: state === 'paused' ? 'pod_lost' : null,
       reopenedAt: null,
+      idleEndsAt: null,
+      sessionExtensionsLeft: 2,
     });
     // The server has the run in this status by the time it streams it (the status change refetches the run).
     const settle = (state: 'paused' | 'running') =>

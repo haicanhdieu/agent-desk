@@ -1194,7 +1194,8 @@ describe('run detail route, PR states', () => {
     await waitFor(() => expect(mockDb.requests('GET', prStatesPath)).toBeGreaterThanOrEqual(1));
     expect(screen.queryByLabelText('Merged')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // The countdown's announcement region is always there; no status region may say anything.
+    for (const region of screen.queryAllByRole('status')) expect(region.textContent).toBe('');
   });
 
   it('the colour fills in without a reload', async () => {
