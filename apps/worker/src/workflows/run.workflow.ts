@@ -93,7 +93,7 @@ import {
 } from './agent-phase';
 
 /** Mirrors IDLE_END_SECONDS in @agentdesk/core (workflow code cannot import core); used when loadRun gives none. */
-export const IDLE_END_SECONDS_DEFAULT = 1800;
+export const IDLE_END_SECONDS_DEFAULT = 300;
 
 /** Mirrors END_REASONS / EndReason in @agentdesk/core (workflow code cannot import core); a test asserts equality. */
 export const END_REASONS = ['stop_request', 'agent_exit', 'session_gone', 'signal'] as const;

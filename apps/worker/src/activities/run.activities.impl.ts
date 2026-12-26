@@ -1471,7 +1471,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ...(broker ? { broker } : {}),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
-        resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
+        ...(opts.note?.kind === 'continue'
+          ? { continueTask: true as const }
+          : {
+              resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
+            }),
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,
         author: resolveRunAuthor(
@@ -2394,6 +2398,16 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     }
   }
 
+  async function setIdleDeadline(): Promise<void> {
+    throw new Error('not implemented: Task 5');
+  }
+  async function extendTimeLimit(): Promise<{ extended: boolean }> {
+    throw new Error('not implemented: Task 5');
+  }
+  async function recordAutoRequeue(): Promise<void> {
+    throw new Error('not implemented: Task 5');
+  }
+
   const session = createSessionActivities({
     db,
     config: deps.config,
@@ -2411,6 +2425,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     endSession: guarded('end session', endSession),
     deleteJob: guarded('delete run Job', deleteJob),
     recordEndingDeadline: guarded('record ending deadline', recordEndingDeadline),
+    setIdleDeadline: guarded('set idle deadline', setIdleDeadline),
+    extendTimeLimit: guarded('extend time limit', extendTimeLimit),
+    recordAutoRequeue: guarded('record auto requeue', recordAutoRequeue),
     recordAutoResume: guarded('record auto resume', session.recordAutoResume),
     recordTicketReply: guarded('record ticket reply', session.recordTicketReply),
     ensureJobGone: guarded('clean up run Job', ensureJobGone),

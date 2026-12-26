@@ -8,6 +8,8 @@ import { WorkflowNotFoundError, type WorkflowHandle } from '@temporalio/client';
 import {
   ENDING_DEADLINE_SECONDS,
   IDLE_END_SECONDS,
+  SIGNAL,
+  UPDATE,
   QUERY,
   TASK_QUEUE,
   WORKFLOW,
@@ -93,11 +95,18 @@ describe('RunWorkflow', () => {
     expect(ENDING_DEADLINE_SECONDS).toBe(90);
   });
 
-  it('constants: idle end defaults to 30 minutes; the state query name is shared', () => {
+  it('constants: idle end defaults to 5 minutes; the state query name is shared', () => {
     expect(IDLE_END_SECONDS_DEFAULT).toBe(IDLE_END_SECONDS);
-    expect(IDLE_END_SECONDS).toBe(1800);
+    expect(IDLE_END_SECONDS).toBe(300);
     expect(signals.runState.name).toBe(QUERY.runState);
     expect(signals.gateState.name).toBe(QUERY.gateState);
+  });
+
+  it('idle release names mirror core', () => {
+    expect(signals.personInput.name).toBe(SIGNAL.personInput);
+    expect(signals.slotOvertime.name).toBe(SIGNAL.slotOvertime);
+    expect(signals.yieldSlot.name).toBe(SIGNAL.yieldSlot);
+    expect(signals.keepSession.name).toBe(UPDATE.keepSession);
   });
 
   it('success: exit 0 → starting, running, succeeded; one finish comment; slot released', async () => {

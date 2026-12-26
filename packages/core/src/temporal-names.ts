@@ -46,6 +46,10 @@ export const SIGNAL = {
   terminalLease: 'terminalLease',
   /** RunWorkflow: a person typed into the run's terminal; resets the automatic-resume count. No args. */
   personInput: 'personInput',
+  /** ResourceGateWorkflow: a run is past its time limit and may be asked to yield. Args: [runId, overSinceMs]. */
+  slotOvertime: 'slotOvertime',
+  /** RunWorkflow: the gate asks an over-time run to give its capacity to a waiting run. No args. */
+  yieldSlot: 'yieldSlot',
   finish: 'finish',
   cancel: 'cancel',
   /** SetupTestWorkflow: end the test now (cancels setup, then deletes the workspace). */
@@ -61,6 +65,8 @@ export const UPDATE = {
   stopSession: 'stopSession',
   /** RunWorkflow: answer a waiting run (idle, or parked on a question) from a ticket comment; fails `NotWaiting`. */
   replyRun: 'replyRun',
+  /** RunWorkflow: give an idle or done run one more idle period; fails `NotKeepable`. */
+  keepSession: 'keepSession',
 } as const;
 
 export const QUERY = {
@@ -72,8 +78,8 @@ export const QUERY = {
   gateTotals: 'gateTotals',
 } as const;
 
-/** RunWorkflow ends an idle session after this long with no terminal attached. */
-export const IDLE_END_SECONDS = 1800;
+/** RunWorkflow ends an idle session after this long with no activity. */
+export const IDLE_END_SECONDS = 300;
 
 /** The API tells a run's workflow which terminal sockets are open this often (seconds). */
 export const TERMINAL_LEASE_INTERVAL_SECONDS = 120;
