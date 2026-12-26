@@ -8068,6 +8068,26 @@ describe('followPodLogs: the Authorized by line', () => {
     expect(t.bodies.get('#6')).toBe(lineOf('newer'));
   });
 
+  it('authorized by: a failing final lookup still leaves the last line check', async () => {
+    const t = host();
+    let open = false;
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      // Postgres takes no NUL byte, so storing what the final lookup found fails.
+      findChangeRequest: () => (open ? { ref: '\u0000', url: 'https://git.example/dev/demo/pull/6' } : null),
+    });
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, plugin, [
+      marker('change-request', [link(5)]),
+      marker('pushed', ['feature/x']),
+      () => {
+        open = true;
+        t.bodies.set('#5', 'Rewritten.');
+      },
+    ]);
+    expect(t.bodies.get('#5')).toBe(`Rewritten.\n\n${lineOf('dana')}`);
+  });
+
   it('authorized by: at most 60 branch lookups per follow', async () => {
     const asked: string[] = [];
     const runId = await seedOwnedBy('dana');

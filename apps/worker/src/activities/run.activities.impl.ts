@@ -2336,7 +2336,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           pass.markDurable(pass.index);
           pass.beat();
           // A change request may have been opened after the last report of its branch.
-          await recordChangeRequest(ctx, branchLookups.newest, authorizedBy, branchLookups, true);
+          // A failure here must not cost the last line check: a retry does not read these lines again.
+          try {
+            await recordChangeRequest(ctx, branchLookups.newest, authorizedBy, branchLookups, true);
+          } catch {
+            log.warn('find change request failed', { runId: ctx.runId });
+          }
           await authorizedBy.end();
           const pre = await findSetupState(
             ctx,
