@@ -22,7 +22,7 @@ export const promptSystemLines = [
  * a repository line, no ticket line, then the RAM and agentdesk-status lines of the schedule template.
  */
 export const scheduleSystemLines = [
-  'Repository: harbor-labs/invoicer-api. Work on its default branch. There is no ticket.',
+  'Repository: harbor-labs/invoicer-api. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
   'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
   'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
 ];

@@ -4,14 +4,11 @@ import type { PromptPreview } from '@/components/PromptSystemPart';
 import { deskQueries } from './queries';
 
 /**
- * The system lines of a scheduled spawner's run: the repository line, then the rest of the built-in schedule template.
- * A scheduled run never reads the ticket template, so the server's ticket lines play no part here.
+ * The system lines of a scheduled spawner's run: the built-in schedule template, with the repository filled in. A
+ * scheduled run never reads the ticket template, so the server's ticket lines play no part here.
  */
 export function scheduleSystemLines(repository: string): string[] {
-  return [
-    `Repository: ${repository}. Work on its default branch. There is no ticket.`,
-    ...DEFAULT_SCHEDULE_PROMPT_TEMPLATE.split('\n').slice(1),
-  ];
+  return DEFAULT_SCHEDULE_PROMPT_TEMPLATE.replace('{{repository}}', () => repository).split('\n');
 }
 
 /**

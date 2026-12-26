@@ -337,6 +337,12 @@ test.describe('The org rules form shows the active template', () => {
 
     await saveTemplate(pa, `${marker}\n${PLACEHOLDERS}`);
     await expect(await systemPart()).toContainText(marker);
+    // A scheduled spawner never reads the ticket template.
+    const scheduled = await systemPart();
+    await page.getByRole('radio', { name: 'On a schedule' }).check();
+    await expect(scheduled).toContainText(`Repository: ${REPO}. This run was started by a schedule`);
+    await expect(scheduled).toContainText('agentdesk-status done');
+    await expect(scheduled).not.toContainText(marker);
 
     await restoreDefault(pa);
     const restored = await systemPart();

@@ -41,7 +41,7 @@ describe('usePromptPreview', () => {
     const ready = schedule.result.current;
     if (ready.state !== 'ready') throw new Error('expected ready');
     expect(ready.systemLines).toEqual([
-      'Repository: harbor-labs/invoicer-api. Work on its default branch. There is no ticket.',
+      'Repository: harbor-labs/invoicer-api. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
       expect.stringMatching(/^RULE: RAM is capped/),
       expect.stringMatching(/^Before you end a turn, run `agentdesk-status done/),
     ]);

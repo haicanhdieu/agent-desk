@@ -104,7 +104,7 @@ describe('PromptSystemPart', () => {
     render(<PromptSystemPart preview={{ state: 'ready', systemLines: scheduleSystemLines }} />);
     const block = screen.getByRole('group');
     expect(block).toHaveTextContent(
-      'Repository: harbor-labs/invoicer-api. Work on its default branch. There is no ticket.',
+      'Repository: harbor-labs/invoicer-api. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
     );
     expect(block).not.toHaveTextContent('Ticket:');
     expect(block).not.toHaveTextContent('Arguments from the user');
