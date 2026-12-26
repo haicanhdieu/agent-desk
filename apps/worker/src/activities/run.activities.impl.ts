@@ -256,6 +256,7 @@ const SCROLLBACK_TAIL_CHARS = 4000;
 const TEXT_TAIL_LINES = 50;
 /** How many pushed branches one follow of a pod asks the code host about. */
 const MAX_BRANCH_LOOKUPS = 60;
+const MAX_BRANCH_MISSES = 3;
 /** The runner entrypoint's exit code for a failed (or timed out) setup in a real run. */
 const SETUP_FAILED_EXIT_CODE = 78;
 /** The runner entrypoint's exit code for a resume with no saved session on the volume. */
@@ -1952,6 +1953,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   interface BranchLookups {
     left: number;
     found: Map<string, { url: string; ref: string }>;
+    /** Lookups so far of a branch with no change request: at most MAX_BRANCH_MISSES each, so other branches still get a turn. */
+    missed: Map<string, number>;
   }
 
   /**
@@ -1976,8 +1979,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       for (const branch of wanted) {
         let known = lookups.found.get(branch);
         if (!known) {
-          if (lookups.left === 0) continue;
+          const missed = lookups.missed.get(branch) ?? 0;
+          if (lookups.left === 0 || missed >= MAX_BRANCH_MISSES) continue;
           lookups.left -= 1;
+          lookups.missed.set(branch, missed + 1);
           const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
           if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
             known = { url: found.url, ref: found.ref };
@@ -2081,7 +2086,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
     const collection = startCommentCollection(ctx);
     const authorizedBy = authorizedByWriterOf(ctx);
-    const branchLookups: BranchLookups = { left: MAX_BRANCH_LOOKUPS, found: new Map() };
+    const branchLookups: BranchLookups = { left: MAX_BRANCH_LOOKUPS, found: new Map(), missed: new Map() };
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,

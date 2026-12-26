@@ -22,6 +22,9 @@ const git = (cwd: string, ...args: string[]) =>
 
 describe('agentdesk-status pushed branches', () => {
   const sha = (repo: string) => git(repo, 'rev-parse', 'HEAD').stdout.trim();
+  /** Moves a remote-tracking ref the way `git push` records it. */
+  const push = (repo: string, branch: string) =>
+    git(repo, 'update-ref', '-m', 'update by push', `refs/remotes/origin/${branch}`, 'HEAD');
   /** A repo with commit A and origin/main at A, plus the baseline the entrypoint would have recorded then. */
   const setup = async (clonedBranches: string[]) => {
     const repo = await mkdtemp(join(tmpdir(), 'agentdesk-repo-'));
@@ -48,14 +51,33 @@ describe('agentdesk-status pushed branches', () => {
 
   it('reports a branch pushed after the clone and not the ones that existed then', async () => {
     const { repo, dir } = await setup(['main', 'old/branch']);
-    git(repo, 'update-ref', 'refs/remotes/origin/feat/one', 'HEAD');
+    push(repo, 'feat/one');
     expect(await report(repo, dir)).toEqual(['feat/one']);
   });
 
   it('reports a branch that existed at clone time but moved', async () => {
     const { repo, dir } = await setup(['main', 'feat/one']);
-    git(repo, 'update-ref', 'refs/remotes/origin/feat/one', 'HEAD');
+    push(repo, 'feat/one');
     expect(await report(repo, dir)).toEqual(['feat/one']);
+  });
+
+  it('does not report branches a fetch moved or brought in, only the pushed one', async () => {
+    const { repo, dir } = await setup([]);
+    const remote = await mkdtemp(join(tmpdir(), 'agentdesk-remote-'));
+    git(remote, 'init', '-q', '--bare');
+    git(repo, 'remote', 'add', 'origin', remote);
+    const colleague = await mkdtemp(join(tmpdir(), 'agentdesk-colleague-'));
+    git(colleague, 'clone', '-q', remote, '.');
+    git(colleague, 'commit', '-q', '--allow-empty', '-m', 'theirs first');
+    git(colleague, 'push', '-q', 'origin', 'HEAD:refs/heads/colleague/old');
+    git(repo, 'fetch', '-q', 'origin');
+    const cloned = git(repo, 'rev-parse', 'refs/remotes/origin/colleague/old').stdout.trim();
+    await writeFile(join(dir, 'branches-baseline'), `${cloned} colleague/old\n`);
+    git(colleague, 'commit', '-q', '--allow-empty', '-m', 'theirs');
+    git(colleague, 'push', '-q', 'origin', 'HEAD:refs/heads/colleague/old', 'HEAD:refs/heads/colleague/new');
+    git(repo, 'fetch', '-q', 'origin');
+    git(repo, 'push', '-q', 'origin', 'HEAD:refs/heads/feat/mine');
+    expect(await report(repo, dir)).toEqual(['feat/mine']);
   });
 
   it('reports nothing when only baseline branches exist, however many (the agent pushed nothing)', async () => {
@@ -67,7 +89,7 @@ describe('agentdesk-status pushed branches', () => {
   it('applies the cap after the filter: the agent branch survives 25 older branches', async () => {
     const many = Array.from({ length: 25 }, (_, i) => `a${String(i).padStart(2, '0')}`);
     const { repo, dir } = await setup(many);
-    git(repo, 'update-ref', 'refs/remotes/origin/zz-agent', 'HEAD');
+    push(repo, 'zz-agent');
     expect(await report(repo, dir)).toEqual(['zz-agent']);
   });
 

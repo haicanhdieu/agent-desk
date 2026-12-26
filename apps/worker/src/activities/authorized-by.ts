@@ -68,9 +68,11 @@ export function createAuthorizedByWriter(o: {
   };
 
   const replace = async (target: AuthorizedByTarget, ref: string): Promise<void> => {
-    if (replacements >= MAX_REPLACEMENTS || (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS)) return;
-    replacements += 1;
+    if (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS) return;
+    // Remembered also past the replacement limit: `end` still gives it a line if it has none.
     seen.add(ref);
+    if (replacements >= MAX_REPLACEMENTS) return;
+    replacements += 1;
     await ensure(target, ref, false);
   };
 

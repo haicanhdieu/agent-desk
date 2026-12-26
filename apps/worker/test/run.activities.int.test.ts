@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7901,6 +7902,91 @@ describe('followPodLogs: the Authorized by line', () => {
     t.bodies.set('#6', 'Rewritten from a script.');
     await followLog(runId, plugin, [marker('pushed', ['feature/x'])]);
     expect(t.bodies.get('#6')).toBe(`Rewritten from a script.\n\n${lineOf('dana')}`);
+  });
+
+  /** What `agentdesk-status` reports in a real checkout where a colleague's branch was fetched and one was pushed. */
+  const reportedByRunner = async (): Promise<string[]> => {
+    const root = await mkdtemp(join(tmpdir(), 'agentdesk-pushed-'));
+    const remote = join(root, 'remote');
+    const repo = join(root, 'repo');
+    const colleague = join(root, 'colleague');
+    const env = { PATH: process.env.PATH, HOME: root, AGENTDESK_STATE_DIR: root };
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+        cwd,
+        env,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+    git(root, 'init', '-q', '--bare', '--initial-branch=main', remote);
+    git(root, 'clone', '-q', remote, colleague);
+    git(colleague, 'commit', '-q', '--allow-empty', '-m', 'a');
+    git(colleague, 'push', '-q', 'origin', 'HEAD:refs/heads/main', 'HEAD:refs/heads/feature/x');
+    git(root, 'clone', '-q', remote, repo);
+    const refs = git(repo, 'for-each-ref', '--format=%(objectname) %(refname:lstrip=3)', 'refs/remotes/origin');
+    await writeFile(join(root, 'branches-baseline'), refs);
+    git(colleague, 'commit', '-q', '--allow-empty', '-m', 'theirs');
+    git(colleague, 'push', '-q', 'origin', 'HEAD:refs/heads/feature/x');
+    git(repo, 'fetch', '-q', 'origin');
+    git(repo, 'push', '-q', 'origin', 'HEAD:refs/heads/feature/y');
+    const script = fileURLToPath(new URL('../../../images/runner/agentdesk-status.mjs', import.meta.url));
+    execFileSync(process.execPath, [script, 'done', 'ok'], { cwd: repo, env, stdio: 'pipe' });
+    const state = JSON.parse(await readFile(join(root, 'state.json'), 'utf8')) as {
+      declared: { pushedBranches: string[] };
+    };
+    await rm(root, { recursive: true, force: true });
+    return state.declared.pushedBranches;
+  };
+
+  it('authorized by: a PR of a fetched branch the run did not push is not written', async () => {
+    const t = host();
+    t.bodies.set('#6', 'Theirs.');
+    const runId = await seedOwnedBy('dana');
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      findChangeRequest: (_connection, _repo, branch) => pulls[branch] ?? null,
+    });
+    await followLog(runId, plugin, [marker('pushed', await reportedByRunner())]);
+    expect(t.bodies.get('#6')).toBe('Theirs.');
+    expect(t.writes.map((w) => w.ref)).toEqual(['#7', '#7']);
+    expect((await load(runId)).run?.changeRequestRef).toBe('#7');
+  });
+
+  it('authorized by: a PR first reported after the replacement limit still gets the line', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const repeats = Array.from({ length: 8 }, () =>
+      marker(
+        'change-request',
+        [1, 2, 3, 4, 5].map((n) => link(n)),
+      ),
+    );
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [
+      ...repeats,
+      marker('change-request', [link(6)]),
+    ]);
+    expect(t.writes.filter((w) => !w.onlyIfMissing)).toHaveLength(40);
+    expect(t.bodies.get('#6')).toBe(lineOf('dana'));
+  });
+
+  it('authorized by: branches with no PR do not use up the lookups of a later branch', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const asked: string[] = [];
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      findChangeRequest: (_connection, _repo, branch) => {
+        asked.push(branch);
+        return pulls[branch] ?? null;
+      },
+    });
+    const without = Array.from({ length: 19 }, (_, i) => `a${i}`);
+    await followLog(runId, plugin, [
+      ...Array.from({ length: 4 }, () => marker('pushed', without)),
+      marker('pushed', [...without, 'feature/x']),
+    ]);
+    expect(asked.filter((b) => b === 'a0')).toHaveLength(3);
+    expect(t.bodies.get('#6')).toBe(lineOf('dana'));
   });
 
   it('authorized by: at most 60 branch lookups per follow', async () => {
