@@ -1,5 +1,11 @@
-import type { ConnectionHealth, ProviderDto } from '@agentdesk/contracts';
+import type { ConnectRegistrationDto, ConnectionHealth, ProviderDto } from '@agentdesk/contracts';
+import type { ConnectRegistration } from '@agentdesk/plugin-sdk';
 import type { InstalledProvider, ProviderRegistry } from './registry';
+
+/** Where a provider sends the browser back after a redirect connect: the callback route of the desk at `publicOrigin`. */
+export function connectReturnAddress(publicOrigin: string, providerId: string): string {
+  return `${publicOrigin}/api/connections/${encodeURIComponent(providerId)}/callback`;
+}
 
 /** The API shape of an installed provider. Copies only the data fields, never the runtime or secret shapes. */
 export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: string }): ProviderDto {
@@ -20,7 +26,15 @@ export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: stri
           : { ...c, fields };
       }
       // A redirect method carries the fields the person fills in before the redirect.
-      return c.setup ? { ...c, setup: c.setup.map((f) => ({ ...f })) } : { ...c };
+      const { registration, ...method } = c;
+      return {
+        ...method,
+        ...(c.setup ? { setup: c.setup.map((f) => ({ ...f })) } : {}),
+        // Left out while the desk's own address is unknown: a link without it would register a broken app.
+        ...(registration && opts?.publicOrigin && origin !== null
+          ? { registration: registrationOf(registration, origin, connectReturnAddress(opts.publicOrigin, m.id)) }
+          : {}),
+      };
     }),
     intake: [...m.intake],
     webhookSetup: m.webhookSetup
@@ -41,6 +55,22 @@ export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: stri
       : null,
     webhookTip: m.webhookTip ?? null,
     docsUrl: m.docsUrl ?? null,
+  };
+}
+
+/** The registration with the desk's addresses in place of `{origin}` and `{returnAddress}`; `{owner}` stays for the web. */
+function registrationOf(r: ConnectRegistration, origin: string, returnAddress: string): ConnectRegistrationDto {
+  const link = (l: ConnectRegistration['create']) => ({
+    label: l.label,
+    help: l.help,
+    url: l.url
+      .replaceAll('{origin}', encodeURIComponent(origin))
+      .replaceAll('{returnAddress}', encodeURIComponent(returnAddress)),
+  });
+  return {
+    returnAddress: { ...r.returnAddress, value: returnAddress },
+    create: link(r.create),
+    ...(r.owner ? { owner: link(r.owner) } : {}),
   };
 }
 

@@ -391,6 +391,48 @@ describe('ConnectPane data-driven help', () => {
     expect(screen.getByText(/must be installed on the account that owns the repositories/)).toBeInTheDocument();
   });
 
+  it('opens the form for a new app in a new tab, for the organization once one is typed, with the address to copy', async () => {
+    const onStart = vi.fn();
+    render(<ConnectPane {...appDialog({ onStart })} />);
+    const setupUrl = encodeURIComponent(`${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback`);
+    const create = linkNamed('Create GitHub App');
+    expect(create).toHaveAttribute('href', expect.stringContaining('https://github.com/settings/apps/new?'));
+    expect(create).toHaveAttribute('href', expect.stringContaining(`setup_url=${setupUrl}`));
+    expect(create).toHaveAttribute('target', '_blank');
+    expect(create).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText(`${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy Setup URL' })).toBeInTheDocument();
+    expect(screen.getByText(/Already have an App\?/)).toBeInTheDocument();
+
+    // Enter in the organization does not send the form, which is still empty.
+    await userEvent.type(field('GitHub organization (optional)'), 'harbor-labs{Enter}');
+    expect(linkNamed('Create GitHub App')).toHaveAttribute(
+      'href',
+      expect.stringContaining('https://github.com/organizations/harbor-labs/settings/apps/new?setup_url='),
+    );
+    expect(screen.queryByText('Enter the numeric App ID.')).toBeNull();
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('the organization only builds the link: it is not sent with the setup', async () => {
+    const onStart = vi.fn();
+    render(<ConnectPane {...appDialog({ onStart })} />);
+    await userEvent.type(field('GitHub organization (optional)'), 'harbor-labs');
+    await userEvent.type(field('App ID'), '1');
+    await userEvent.type(field('App slug'), 's');
+    await userEvent.upload(field('Private key'), pemFile());
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    expect(JSON.stringify(onStart.mock.calls)).not.toContain('harbor-labs');
+    expect(onStart).toHaveBeenCalledOnce();
+  });
+
+  it('a field that may stay empty says so', () => {
+    render(<ConnectPane {...appDialog()} />);
+    expect(field('Client ID (optional)')).toBeInTheDocument();
+    expect(field('Client secret (optional)')).toBeInTheDocument();
+    expect(field('App ID')).toBeInTheDocument();
+  });
+
   it('a provider with no help and no origin shows none', () => {
     render(<ConnectPane {...props({ provider: acme })} />);
     expect(screen.queryByRole('button', { name: /^Copy / })).toBeNull();

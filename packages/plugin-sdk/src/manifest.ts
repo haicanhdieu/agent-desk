@@ -49,6 +49,29 @@ const methodBase = {
   note: z.string().min(1).optional(),
 };
 
+/** A link to a provider form for a new app. The url holds each placeholder in `needs`, so the prefill is never lost. */
+const registrationLink = (needs: readonly string[]) =>
+  z.object({
+    label: z.string().min(1),
+    help: z.string().min(1),
+    url: HttpsUrlSchema.refine((u) => needs.every((p) => u.includes(p)), `must hold ${needs.join(' and ')}`),
+  });
+
+/**
+ * How a person registers their own app at the provider before they fill in `setup`; shown above those fields. The host
+ * fills in two placeholders, URL-encoded: `{returnAddress}` (where the provider must send the person back) and
+ * `{origin}` (the desk's own address).
+ */
+export const ConnectRegistrationSchema = z.object({
+  /** What the provider calls the return address, and what to do with it on an app that already exists. */
+  returnAddress: z.object({ label: z.string().min(1), help: z.string().min(1) }),
+  /** Opens the provider's form for a new app with everything Agent Desk needs filled in. */
+  create: registrationLink(['{returnAddress}']),
+  /** The same form for an organization the person names, asked for in a field called `label`; the url also holds `{owner}`. */
+  owner: registrationLink(['{returnAddress}', '{owner}']).optional(),
+});
+export type ConnectRegistration = z.infer<typeof ConnectRegistrationSchema>;
+
 export const ConnectMethodSchema = z.discriminatedUnion('kind', [
   z.object({
     ...methodBase,
@@ -56,6 +79,8 @@ export const ConnectMethodSchema = z.discriminatedUnion('kind', [
     actsAsPerson: z.boolean(),
     /** Inputs collected before the redirect (for example a project's own App). */
     setup: z.array(ConnectFieldSchema).min(1).optional(),
+    /** How to register the app those inputs describe; needs `setup`, which it is shown with. */
+    registration: ConnectRegistrationSchema.optional(),
   }),
   z.object({
     ...methodBase,

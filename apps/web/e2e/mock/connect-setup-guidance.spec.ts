@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { gitlabWithLinks, providerFixtures } from '../../src/mocks/dto/providers';
+import { MOCK_PUBLIC_ORIGIN, gitlabWithLinks, providerFixtures } from '../../src/mocks/dto/providers';
 import { INVOICER_API, ORG, answerJson } from './mock';
 
 /*
@@ -33,6 +33,20 @@ async function expectNewTab(link: Locator, href: string): Promise<void> {
 }
 
 test.describe('GitHub App setup guidance (#625)', () => {
+  test('Create GitHub App opens the form for a new App with the Setup URL filled in, for the organization typed', async ({
+    page,
+  }) => {
+    const pane = await openGithubApp(page);
+    const back = `${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback`;
+    const query = `setup_url=${encodeURIComponent(back)}&contents=write`;
+    const create = pane.getByRole('link', { name: 'Create GitHub App' });
+    await expectNewTab(create, `https://github.com/settings/apps/new?${query}`);
+    await pane.getByLabel('GitHub organization (optional)').fill('harbor-labs');
+    await expectNewTab(create, `https://github.com/organizations/harbor-labs/settings/apps/new?${query}`);
+    await expect(pane.getByText(back)).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Copy Setup URL' })).toBeVisible();
+  });
+
   test('the App ID shows its help, its link and a further link, each in a new tab', async ({ page }) => {
     const pane = await openGithubApp(page);
     await expect(pane.getByLabel('App ID')).toHaveAccessibleDescription(/The numeric ID of your GitHub App\./);

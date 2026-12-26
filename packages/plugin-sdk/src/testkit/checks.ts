@@ -339,6 +339,12 @@ export async function runContractChecks(i: {
     add('manifest webhookTip and docsUrl parse', true, 'ok');
   }
 
+  for (const m of manifest.connect) {
+    if (m.kind !== 'redirect' || m.registration === undefined) continue;
+    const ok = m.setup !== undefined;
+    add(`${m.id} registration has setup`, ok, ok ? 'ok' : 'registration is shown with the setup fields: declare setup');
+  }
+
   if (manifest.webhookSetup !== undefined) {
     // Already enforced by the manifest schema above (usesSecret is required); recorded so a report shows it was checked.
     add('webhookSetup parses', true, 'ok');

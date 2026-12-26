@@ -135,6 +135,22 @@ describe('ProviderDto connect methods', () => {
   };
   const parse = (m: object) => ProviderDto.safeParse({ ...base, id: 'github', connect: [m] }).success;
 
+  it('keeps the registration of a redirect method, and refuses an http link or a missing address', () => {
+    const link = { label: 'Create', help: 'Opens it.', url: 'https://example.com/apps/new?back=x' };
+    const registration = {
+      create: link,
+      owner: { ...link, url: 'https://example.com/orgs/{owner}/apps/new?back=x' },
+      returnAddress: { label: 'Setup URL', value: 'https://desk.example.test/back', help: 'Enter it there.' },
+    };
+    const parsed = ProviderDto.parse({ ...base, id: 'github', connect: [{ ...redirect, registration }] });
+    expect(parsed.connect[0]).toMatchObject({ registration });
+    expect(
+      parse({ ...redirect, registration: { ...registration, create: { ...link, url: 'http://example.com' } } }),
+    ).toBe(false);
+    const returnAddress = { label: 'Setup URL', help: 'Enter it there.' };
+    expect(parse({ ...redirect, registration: { ...registration, returnAddress } })).toBe(false);
+  });
+
   it('parses both method kinds with no runs-refused flag', () => {
     expect(parse(redirect)).toBe(true);
     expect(parse(form)).toBe(true);

@@ -152,6 +152,15 @@ describe('GET /api/providers', () => {
     expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
   });
 
+  it('gives a redirect method the callback address of PUBLIC_ORIGIN to register its app with', async () => {
+    const providers = (await inject('GET', '/api/providers', admin)).json() as ProviderDto[];
+    const back = `${t.app.get<Config>(CONFIG).PUBLIC_ORIGIN}/api/connections/github/callback`;
+    const method = providers.find((p) => p.id === 'github')?.connect.find((m) => m.id === 'app');
+    const registration = method?.kind === 'redirect' ? method.registration : undefined;
+    expect(registration?.returnAddress.value).toBe(back);
+    expect(registration?.create.url).toContain(`setup_url=${encodeURIComponent(back)}`);
+  });
+
   it('gives a method that asks for an allowed origin the origin of PUBLIC_ORIGIN', async () => {
     const providers = (await inject('GET', '/api/providers', admin)).json() as ProviderDto[];
     const method = providers.find((p) => p.id === 'trello')?.connect.find((m) => m.kind === 'form');

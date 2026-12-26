@@ -5,7 +5,7 @@ import { gitlabProvider } from '@agentdesk/plugin-gitlab-scm';
 import type { ProviderPackage } from '@agentdesk/plugin-sdk';
 import { createProviderRegistry } from '../../src/providers/registry';
 import { stubProviderPackage } from '../../src/providers/testing';
-import { connectionHealth, toProviderDto } from '../../src/providers/to-dto';
+import { connectReturnAddress, connectionHealth, toProviderDto } from '../../src/providers/to-dto';
 
 const deps = () => ({
   config: {},
@@ -228,5 +228,43 @@ describe('toProviderDto setup guidance', () => {
     }
     const github = ProviderDto.parse(dtoOf(githubProvider, ['github-code']));
     expect(github.connect.find((c) => c.id === 'app')?.note).toMatch(/Contents \(Read and write\)/);
+  });
+});
+
+describe('toProviderDto app registration', () => {
+  const githubApp = (publicOrigin?: string) => {
+    const reg = createProviderRegistry({
+      enabled: ['github-code'],
+      packages: [githubProvider],
+      deps,
+      log: { warn: () => undefined },
+    });
+    const p = reg.get('github');
+    if (!p) throw new Error('github not installed');
+    const dto = ProviderDto.parse(toProviderDto(p, publicOrigin === undefined ? undefined : { publicOrigin }));
+    const app = dto.connect.find((c) => c.id === 'app');
+    if (app?.kind !== 'redirect') throw new Error('no app method');
+    return app;
+  };
+
+  it('fills the return address into the create links, encoded, and leaves the organization to the person', () => {
+    const back = connectReturnAddress('https://desk.example.test', 'github');
+    expect(back).toBe('https://desk.example.test/api/connections/github/callback');
+    const { registration } = githubApp('https://desk.example.test');
+    expect(registration?.returnAddress).toMatchObject({ label: 'Setup URL', value: back });
+    for (const url of [registration?.create.url, registration?.owner?.url]) {
+      const query = new URL(url ?? '').searchParams;
+      expect(query.get('setup_url')).toBe(back);
+      expect(query.get('url')).toBe('https://desk.example.test');
+      expect(url).not.toMatch(/\{(origin|returnAddress)\}/);
+    }
+    expect(registration?.owner?.url).toContain('/organizations/{owner}/settings/apps/new?');
+  });
+
+  it('leaves the registration out while the desk address is unknown, and keeps the setup fields', () => {
+    for (const app of [githubApp(), githubApp('not a url')]) {
+      expect(app).not.toHaveProperty('registration');
+      expect(app.setup?.length).toBeGreaterThan(0);
+    }
   });
 });
