@@ -1,5 +1,5 @@
 # Sourced by entrypoint.sh before the session starts; its output is discarded (no credential text can reach the log).
-# Delivers the status plugin, and the login when the run has one:
+# Delivers the status plugin and the status instructions, and the login when the run has one:
 #   - no credential: nothing else (no import, no file; the CLI offers its free models).
 #   - own endpoint and key: nothing to do here. The pod env already holds AGENTDESK_LLM_API_KEY and the inline provider
 #     config OPENCODE_CONFIG_CONTENT (spike.json, configDelivery: the env value is read by the pinned release).
@@ -8,6 +8,9 @@ opencode_config="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
 mkdir -p "$opencode_config/plugins"
 # OpenCode auto-loads a .js file in plugins/ (spike.json, status); copied on every start so an image update applies.
 cp -f -- "$LIB_DIR/agents/opencode/hook.mjs" "$opencode_config/plugins/agentdesk-status.js"
+# The CLI has no Stop hook to remind the agent to run agentdesk-status, and a run's prompt may not say it: OpenCode adds
+# this global instructions file to every session, next to the repository's own instructions.
+cp -f -- "$LIB_DIR/agents/opencode/instructions.md" "$opencode_config/AGENTS.md"
 
 # Preselects the run's model. The TUI has no --model flag (only `opencode run` has), but a `model` key in the user config
 # file makes it start on that model (spike.json, parityNotes.perAgentModel: verified under tmux against a mock endpoint,

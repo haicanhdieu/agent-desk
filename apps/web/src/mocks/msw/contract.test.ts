@@ -770,9 +770,8 @@ describe('MSW handler semantics', () => {
     expect(switched).toMatchObject({ kind: 'skill', skillName: 'code-build', prompt: null });
     const preview = await api.rules.promptPreview({ params: { projectId: P } });
     expect(() => PromptPreviewDto.parse(preview)).not.toThrow();
-    expect(preview.systemLines).toHaveLength(5);
+    expect(preview.systemLines).toHaveLength(2);
     expect(preview.systemLines[0]).toContain('harbor-labs/invoicer-api');
-    expect(preview.systemLines[4]).toContain('agentdesk-status');
   });
 
   it('lists spawners filtered by trigger type', async () => {

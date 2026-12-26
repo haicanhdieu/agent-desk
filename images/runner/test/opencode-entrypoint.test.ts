@@ -122,6 +122,19 @@ describe('opencode entrypoint', () => {
     expect(existsSync(join(xdg, 'opencode', 'plugins', 'agentdesk-status.js'))).toBe(true);
   });
 
+  // OpenCode has no Stop hook to remind the agent, and a prompt may not say it: the global instructions file does.
+  it('tells the agent to declare its outcome in the global instructions OpenCode loads on every start', async () => {
+    const home = newHome();
+    const file = join(home, '.config', 'opencode', 'AGENTS.md');
+    await runEntrypoint(baseEnv(home), GIT);
+    const text = readFileSync(file, 'utf8');
+    expect(text).toContain('agentdesk-status done "<summary>"');
+    expect(text).toContain('agentdesk-status needs_input "<the question>"');
+    writeFileSync(file, 'changed during the run');
+    await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume' }, {});
+    expect(readFileSync(file, 'utf8')).toBe(text);
+  });
+
   describe('model selection (the TUI has no --model flag; a user config file preselects it)', () => {
     const configFile = (home: string) => join(home, '.config', 'opencode', 'opencode.json');
 
