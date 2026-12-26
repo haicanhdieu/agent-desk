@@ -201,6 +201,17 @@ describe('claude commands.sh', () => {
     expect(argv.at(-1)).toContain('untrusted');
   });
 
+  it('adds the fixed continue prompt only when RUN_CONTINUE is set', () => {
+    const resumed = run(commands().resume, { RUN_CONTINUE: '1' });
+    expect(resumed.argv).toEqual([
+      '--permission-mode',
+      'bypassPermissions',
+      '--continue',
+      'Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.',
+    ]);
+    expect(run(commands().resume, {}).argv).toEqual(['--permission-mode', 'bypassPermissions', '--continue']);
+  });
+
   it('names the custom API address env for the launch line', () => {
     expect(commands({ ANTHROPIC_BASE_URL: 'https://gw.example.com' }).endpoint).toBe('https://gw.example.com');
     expect(commands().endpoint).toBe('');
