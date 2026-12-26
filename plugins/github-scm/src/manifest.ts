@@ -6,7 +6,7 @@ const NEW_APP_QUERY =
 
 export const githubManifest: ProviderManifest = {
   id: 'github',
-  contractVersion: '2.14.0',
+  contractVersion: '2.17.0',
   displayName: 'GitHub',
   // simple-icons 13.21.0 "github" (https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/github.svg), CC0.
   logo: {

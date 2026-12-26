@@ -670,6 +670,24 @@ describe('setRunStatus kept sessions', () => {
   });
 });
 
+describe('setRunStatus idle deadline', () => {
+  it('setRunStatus clears the deadline outside idle and done', async () => {
+    const runId = await seedRun();
+    const deadline = new Date('2026-12-26T10:05:00.000Z');
+    const set = () => withOrg(db, ORG, (tx) => tx.update(runs).set({ idleEndsAt: deadline }).where(eq(runs.id, runId)));
+    const after = async (status: SetRunStatusInput['status']) => {
+      await set();
+      await setRunStatus(db, { orgId: ORG, runId, status, at: '2026-12-26T10:00:00.000Z' });
+      return (await load(runId)).run?.idleEndsAt ?? null;
+    };
+    expect(await after('idle')).toEqual(deadline);
+    expect(await after('done')).toEqual(deadline);
+    for (const status of ['running', 'paused', 'queued', 'starting', 'succeeded'] as const) {
+      expect(await after(status)).toBeNull();
+    }
+  });
+});
+
 describe('setRunStatus pod time (#641)', () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 10, 12, 10, minute)).toISOString();
   const EXP = '2026-11-19T10:10:00.000Z';

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   Banner,
   Button,
+  Checkbox,
   Dialog,
   DurationInput,
   Field,
@@ -20,11 +21,13 @@ export type LimitField =
   | 'timeoutMinutes'
   | 'pausedKeepMinutes'
   | 'doneKeepMinutes'
-  | 'idleEndMinutes'
+  | 'idleEndSeconds'
+  | 'keptDoneSessionsMax'
+  | 'autoRequeue'
   | 'maxConcurrent'
   | 'maxRunsPerTicket'
   | 'autoResumeMax';
-export type AgentLimits = Record<LimitField, number>;
+export type AgentLimits = Record<Exclude<LimitField, 'autoRequeue'>, number> & { autoRequeue: boolean };
 
 type DurationUnit = ReturnType<typeof splitMinutes>['unit'];
 
@@ -51,12 +54,16 @@ export function useLimitsForm(initial: AgentLimits) {
     timeout: splitMinutes(initial.timeoutMinutes).value,
     pausedKeep: splitMinutes(initial.pausedKeepMinutes).value,
     doneKeep: splitMinutes(initial.doneKeepMinutes).value,
-    idle: String(initial.idleEndMinutes),
+    idle: String(initial.idleEndSeconds),
+    keptDone: String(initial.keptDoneSessionsMax),
     concurrent: String(initial.maxConcurrent),
     perTicket: String(initial.maxRunsPerTicket),
     autoResume: String(initial.autoResumeMax),
   });
+  const [autoRequeue, setAutoRequeue] = useState(initial.autoRequeue);
   return {
+    autoRequeue,
+    setAutoRequeue,
     units,
     values,
     setUnit: (k: keyof typeof units) => (unit: DurationUnit) => setUnits({ ...units, [k]: unit }),
@@ -66,7 +73,9 @@ export function useLimitsForm(initial: AgentLimits) {
       timeoutMinutes: minutesIn(values.timeout, units.timeout),
       pausedKeepMinutes: minutesIn(values.pausedKeep, units.pausedKeep),
       doneKeepMinutes: minutesIn(values.doneKeep, units.doneKeep),
-      idleEndMinutes: Number(values.idle),
+      idleEndSeconds: Number(values.idle),
+      keptDoneSessionsMax: Number(values.keptDone),
+      autoRequeue,
       maxConcurrent: Number(values.concurrent),
       maxRunsPerTicket: Number(values.perTicket),
       autoResumeMax: Number(values.autoResume),
@@ -100,7 +109,7 @@ export interface LimitsPanelProps {
 
 const narrow = { width: 90 };
 
-/** The Limits tab: the five run-lifecycle limits and the three counters, project-wide. */
+/** The Limits tab: the run-lifecycle limits, counters and Auto requeue, project-wide. */
 export function LimitsPanel({
   form,
   onSave,
@@ -190,16 +199,34 @@ export function LimitsPanel({
                   )}
                 </Field>
                 <Field
-                  label="End idle runs after"
-                  help="Only counts while no terminal is open."
-                  error={errors.idleEndMinutes}
+                  label="Finished runs to keep"
+                  help="The oldest are dropped first. Paused runs do not count. 0 or empty means unlimited."
+                  error={errors.keptDoneSessionsMax}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <TextInput
+                      numeric
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      inputMode="numeric"
+                      style={narrow}
+                      value={values.keptDone}
+                      onChange={set('keptDone')}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Pause idle runs after"
+                  help="From 30 to 600 seconds without typing, a reply or agent work. An open terminal does not count."
+                  error={errors.idleEndSeconds}
                 >
                   {({ id, describedBy, invalid }) => (
                     <UnitInput
                       id={id}
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
-                      unit="minutes unattended"
+                      unit="seconds"
                       value={values.idle}
                       onChange={set('idle')}
                     />
@@ -242,6 +269,13 @@ export function LimitsPanel({
                   )}
                 </Field>
               </div>
+              <Checkbox
+                label="Auto requeue"
+                description="When an unfinished run reaches its time limit and no run is waiting for a pod, it gets the same time again. When a run is waiting, it gives up its pod, joins the queue and continues by itself."
+                checked={form.autoRequeue}
+                disabled={readOnly}
+                onChange={form.setAutoRequeue}
+              />
             </fieldset>
           </SettingsSection>
         </div>

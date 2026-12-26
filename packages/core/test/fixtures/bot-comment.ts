@@ -42,6 +42,10 @@ export async function seedClaim(
     commentId: string;
     /** SHA-256 hex digests of the command words of a multi-post claim; omitted for a single-post claim. */
     commandDigests?: string[];
+    /** Who saw the comment; the database default (`hook`) when omitted. */
+    source?: 'broker' | 'hook';
+    /** A hook claim of a run whose broker may still report the comment; false when omitted. */
+    awaitsBroker?: boolean;
     /** Claim time in ISO form; the database default (now) when omitted. */
     createdAt?: string;
   },
@@ -53,6 +57,8 @@ export async function seedClaim(
       runId: i.runId,
       commentId: i.commentId,
       ...(i.commandDigests ? { commandDigests: i.commandDigests } : {}),
+      ...(i.source ? { source: i.source } : {}),
+      ...(i.awaitsBroker === undefined ? {} : { awaitsBroker: i.awaitsBroker }),
       ...(i.createdAt ? { createdAt: new Date(i.createdAt) } : {}),
     }),
   );

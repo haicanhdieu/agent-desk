@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { captureGroups } from './regex';
 
 /** How the credential broker attaches a credential to a request it sends on. */
 export const POD_ACCESS_ATTACH_KINDS = ['header', 'basic', 'query'] as const;
@@ -32,19 +33,56 @@ export type PodAccessAttach = z.infer<typeof PodAccessAttachSchema>;
 /** A lowercase DNS name with an optional `:port`: no scheme, path, wildcard or userinfo. */
 export const PodAccessHostSchema = z.string().regex(DNS_HOST);
 
+/** No `..`, encoding, query or whitespace, and no braces but the known placeholders. */
+function isTemplatePath(body: string): boolean {
+  if (!body.startsWith('/') || body.includes('..') || /[%\\?#\s*]/.test(body)) return false;
+  const braces = body.match(/[{}]/g) ?? [];
+  const named = body.match(/\{[^{}]*\}/g) ?? [];
+  return braces.length === named.length * 2 && named.every((n) => PLACEHOLDERS.has(n));
+}
+
 /** A request path the route covers: placeholders `{repoPath}`, `{repoPathEncoded}` (the repo path as one `%2F`-joined segment), `{ticketRef}`, `{boardPath}` only; may end in `/**`. */
 export const PodAccessPathTemplateSchema = z
   .string()
   .max(512)
-  .refine((p) => p.startsWith('/'), 'must start with /')
-  .refine((p) => !p.includes('..') && !/[%\\?#\s]/.test(p), 'must not contain .., %, \\, ?, # or whitespace')
-  .refine((p) => {
-    const body = p.endsWith('/**') ? p.slice(0, -3) : p;
-    if (body.includes('*')) return false;
-    const braces = body.match(/[{}]/g) ?? [];
-    const named = body.match(/\{[^{}]*\}/g) ?? [];
-    return braces.length === named.length * 2 && named.every((n) => PLACEHOLDERS.has(n));
-  }, 'only {repoPath}, {repoPathEncoded}, {ticketRef}, {boardPath} and a trailing /** are allowed');
+  .refine(
+    (p) => isTemplatePath(p.endsWith('/**') ? p.slice(0, -3) || '/' : p),
+    'only a /path with {repoPath}, {repoPathEncoded}, {ticketRef}, {boardPath} and a trailing /** is allowed',
+  );
+
+/**
+ * Where a code host says it created a comment, so the broker can read the new id from the reply of a `POST`. `path` is
+ * a template like a route's, where `*` is exactly one segment. `at` is the keys and indexes that lead to the value in
+ * the JSON reply, and `id` a pattern with one capture group matched on it. Name the exact place in the "created" reply:
+ * a GraphQL read is also a `POST`.
+ */
+export const CommentReplyRuleSchema = z.strictObject({
+  host: PodAccessHostSchema,
+  path: z
+    .string()
+    .max(512)
+    .refine(
+      (p) => isTemplatePath(p.replace(/(?<=\/)\*(?=\/|$)/g, 'segment')),
+      'only a /path with known placeholders and whole-segment * is allowed',
+    ),
+  at: z
+    .array(z.union([z.string().min(1).max(64), z.number().int().min(0)]))
+    .min(1)
+    .max(8),
+  id: z
+    .string()
+    .max(256)
+    .refine((p) => captureGroups(p) === 1, 'id must be a valid regex with exactly one capture group'),
+  /**
+   * GraphQL only: the rule counts only when the request is a mutation that calls this field. A read can give any
+   * field this name (an alias), so the reply alone cannot say a comment was created.
+   */
+  mutation: z
+    .string()
+    .regex(/^[_A-Za-z][_A-Za-z0-9]{0,63}$/)
+    .optional(),
+});
+export type CommentReplyRule = z.infer<typeof CommentReplyRuleSchema>;
 
 const CredentialId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 const Methods = z.array(z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']));
@@ -137,6 +175,7 @@ export const PodAccessSchema = z
       .optional(),
     /** Tells the agent how to reach the provider with what the pod holds. Plain text, never a secret. */
     help: z.string().min(1).max(800).optional(),
+    commentReplies: z.array(CommentReplyRuleSchema).max(8).optional(),
   })
   .superRefine((a, ctx) => {
     const ids = new Set(a.credentials.map((c) => c.id));

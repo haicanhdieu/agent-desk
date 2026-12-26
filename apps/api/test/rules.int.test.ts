@@ -613,9 +613,8 @@ describe('prompt preview', () => {
     expect(dto.systemLines).toEqual(
       renderPromptTemplate(DEFAULT_TICKET_PROMPT_TEMPLATE, values(repository)).split('\n'),
     );
-    expect(dto.systemLines).toHaveLength(5);
+    expect(dto.systemLines).toHaveLength(2);
     expect(dto.systemLines.join('\n')).toContain(repository);
-    expect(dto.systemLines.at(-1)).toContain('agentdesk-status');
   });
 
   it('a project with no repository previews the sample repository', async () => {

@@ -61,6 +61,16 @@ export function gitlabPodAccess(run: PodAccessRun, workspaceToken: string, baseU
       { credentialId, hosts, methods: ['POST'], paths: [`${prefix}/api/graphql`], attach: api },
     ],
     env: [{ name: 'GITLAB_TOKEN', credentialId }],
+    // A note, a discussion (its first note) and a reply to one, on a merge request or an issue.
+    commentReplies: ['merge_requests', 'issues'].flatMap((kind) => {
+      const item = `${project}/${kind}/*`;
+      const id = '^(\\d+)$';
+      return [
+        { host: url.host, path: `${item}/notes`, at: ['id'], id },
+        { host: url.host, path: `${item}/discussions`, at: ['notes', 0, 'id'], id },
+        { host: url.host, path: `${item}/discussions/*/notes`, at: ['id'], id },
+      ];
+    }),
     // `glab` otherwise reports usage and looks for updates on gitlab.com, and asks gitlab.com about a self-hosted
     // project unless it is told the host.
     vars: [

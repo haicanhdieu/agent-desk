@@ -23,28 +23,26 @@ import { AGENT_ACCOUNT_LABEL_MAX, AGENT_NAME_MAX } from '../skill-store';
 const base = { model: 'm', timeoutSeconds: 60 };
 
 describe('PutAgentRequest idle end', () => {
-  it('the bounds are 5 minutes to 7 days and the default is 30 minutes', () => {
+  it('the bounds are 30 to 600 seconds and the default is 300', () => {
     expect([AGENT_IDLE_END_SECONDS_MIN, AGENT_IDLE_END_SECONDS_MAX, AGENT_IDLE_END_SECONDS_DEFAULT]).toEqual([
-      300, 604800, 1800,
+      30, 600, 300,
     ]);
   });
 
-  it('accepts the bounds, any value between them, and an absent value', () => {
-    for (const idleEndSeconds of [300, 1234, 604800]) {
+  it('accepts the idle time bounds, a value between them, and an absent value', () => {
+    for (const idleEndSeconds of [30, 123, 600]) {
       expect(PutAgentRequest.safeParse({ ...base, idleEndSeconds }).success).toBe(true);
     }
     expect(PutAgentRequest.safeParse(base).success).toBe(true);
   });
 
-  it('rejects under 5 minutes with a plain message', () => {
-    const r = PutAgentRequest.safeParse({ ...base, idleEndSeconds: 299 });
-    expect(r.success).toBe(false);
-    expect(JSON.stringify(r.error?.issues)).toContain('Idle runs must end after between 5 minutes and 7 days');
-  });
-
-  it('rejects over 7 days and fractions', () => {
-    expect(PutAgentRequest.safeParse({ ...base, idleEndSeconds: 604801 }).success).toBe(false);
-    expect(PutAgentRequest.safeParse({ ...base, idleEndSeconds: 400.5 }).success).toBe(false);
+  it('refuses an idle time out of range or not whole with the idle message', () => {
+    for (const idleEndSeconds of [29, 601, 45.5]) {
+      const r = PutAgentRequest.safeParse({ ...base, idleEndSeconds });
+      expect(r.success ? [] : r.error.issues.map((i) => i.message)).toEqual([
+        'Idle runs must pause after 30 to 600 whole seconds',
+      ]);
+    }
   });
 });
 

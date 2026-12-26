@@ -16,6 +16,8 @@ const base: RunStatusEvent = {
   sessionEndingAt: null,
   pauseReason: null,
   reopenedAt: null,
+  idleEndsAt: null,
+  sessionExtensionsLeft: 2,
 };
 
 describe('statusFrameKey', () => {
@@ -27,6 +29,8 @@ describe('statusFrameKey', () => {
     ['sessionEndingAt (the pausing state starts)', { sessionEndingAt: '2026-11-16T10:00:00.000Z' }],
     ['pauseReason', { pauseReason: 'idle_timeout' }],
     ['reopenedAt', { reopenedAt: '2026-11-21T09:00:00.000Z' }],
+    ['idleEndsAt', { idleEndsAt: '2026-12-26T10:05:00.000Z' }],
+    ['sessionExtensionsLeft', { sessionExtensionsLeft: 1 }],
     ['status', { status: 'paused' }],
     ['seq', { seq: 6 }],
     ['exitCode', { exitCode: 1 }],

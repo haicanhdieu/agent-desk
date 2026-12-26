@@ -1,8 +1,6 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES, RuleDto, pageOf } from '@agentdesk/contracts';
-import pg from 'pg';
-import { z } from 'zod';
-import { DEFAULT_PROMPT_LINES, LEGACY_PROMPT_LINES, filledDefaultPrompt } from '../ticket-prompt';
+import { DEFAULT_PROMPT_LINES, filledDefaultPrompt } from '../ticket-prompt';
 import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 import {
   addFakeTicket,
@@ -36,24 +34,6 @@ const EDITOR = 'System prompt template';
 /** The web URL the fake provider gives a ticket (plugins/fake-scm `getTicket`). */
 const ticketUrlOf = (kind: 'issue' | 'pr', number: number): string =>
   kind === 'pr' ? fakeHostsUrl(`/fake/${REPO}/pulls/${number}`) : `http://fake.invalid/${REPO}/issues/${number}`;
-
-const DATABASE_URL =
-  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
-
-/** Given: a run created before intake stored the default, so it has no snapshot (and nothing recorded to reuse). */
-async function clearRunPrompt(runId: string): Promise<void> {
-  const id = z.uuid().parse(runId);
-  const client = new pg.Client({ connectionString: DATABASE_URL });
-  await client.connect();
-  try {
-    const result = await client.query('UPDATE runs SET prompt_template = NULL, final_prompt = NULL WHERE id = $1', [
-      id,
-    ]);
-    expect(result.rowCount, 'the run row was updated').toBe(1);
-  } finally {
-    await client.end();
-  }
-}
 
 let cast: Cast;
 let pa: APIRequestContext;
@@ -329,7 +309,7 @@ test.describe('BR-10: preview saves nothing', () => {
       expect(await savedTemplates(pa)).toHaveLength(0);
       await admin.reload();
       await expect(editorOf(admin)).toHaveValue(DEFAULT_TICKET_PROMPT_TEMPLATE, { timeout: 30_000 });
-      expect((await editorOf(admin).inputValue()).split('\n').slice(0, 2)).toEqual(DEFAULT_PROMPT_LINES.slice(0, 2));
+      expect((await editorOf(admin).inputValue()).split('\n')).toEqual([...DEFAULT_PROMPT_LINES]);
       await expect(editorOf(admin)).not.toHaveValue(/command-line client|AGENTDESK_ACCESS_HELP/);
       await expect(admin.getByText('Default', { exact: true })).toBeVisible();
     } finally {
@@ -357,6 +337,12 @@ test.describe('The org rules form shows the active template', () => {
 
     await saveTemplate(pa, `${marker}\n${PLACEHOLDERS}`);
     await expect(await systemPart()).toContainText(marker);
+    // A scheduled spawner never reads the ticket template.
+    const scheduled = await systemPart();
+    await page.getByRole('radio', { name: 'On a schedule' }).check();
+    await expect(scheduled).toContainText(`Repository: ${REPO}. This run was started by a schedule`);
+    await expect(scheduled).toContainText('agentdesk-status done');
+    await expect(scheduled).not.toContainText(marker);
 
     await restoreDefault(pa);
     const restored = await systemPart();
@@ -364,7 +350,7 @@ test.describe('The org rules form shows the active template', () => {
     await expect(restored).toContainText(ticketLine);
     await expect(restored).not.toContainText('command-line client');
     await expect(restored).not.toContainText('AGENTDESK_ACCESS_HELP');
-    await expect(restored).toContainText('agentdesk-status');
+    await expect(restored).not.toContainText('agentdesk-status');
     await expect(restored).not.toContainText(marker);
   });
 });
@@ -448,25 +434,6 @@ test.describe('BR-15: earlier runs keep their prompt', () => {
     await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).not.toBe('paused');
     expect(await promptOf(page, runId)).toBe(created);
     expect(await promptOf(page, runId)).not.toContain('AFTER-MARK');
-  });
-
-  test('TC-15.5: a run created before the default changed keeps the old text when resumed', async ({ page }) => {
-    await restoreDefault(pa);
-    await setAutoResumeMax(page, (await projectFor(page)).projectId, 0);
-    const runId = await newRun(page, 'crash ', '--fake-fail');
-    await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('paused');
-    const ticketUrl = /http:\/\/fake\.invalid\/\S+\/issues\/\d+/.exec(await promptOf(page, runId))?.[0] ?? '';
-    expect(ticketUrl, 'the ticket URL of the run').not.toBe('');
-    await clearRunPrompt(runId);
-
-    await ok(await page.request.post(`/api/runs/${runId}/resume`), 204, 'resume run');
-    await expect
-      .poll(async () => (await runOf(page, runId)).finalPrompt, { timeout: 60_000, intervals: [200, 500, 1000] })
-      .not.toBeNull();
-    // The skill line, then the whole earlier default with this run's values.
-    expect((await promptOf(page, runId)).split('\n').slice(1)).toEqual(
-      filledDefaultPrompt({ ticketUrl, repository: REPO, userArgs: 'crash --fake-fail' }, LEGACY_PROMPT_LINES),
-    );
   });
 });
 

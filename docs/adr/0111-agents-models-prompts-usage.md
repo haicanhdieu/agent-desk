@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-26 against 124a6815 plus the #694 change
+- Last verified: 2026-12-26 against 91b2c371 plus the two-line default change; the project-wide limit columns re-checked against 95936ad6
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
@@ -45,7 +45,7 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 - Exactly one is the default: a partial unique index allows at most one, the service keeps at least one. Writers lock the project row first. `packages/db/migrations/0047_agent_configs.sql`
 - A spawner (command or schedule, [0106](0106-ticket-intake-and-triggers.md)) may name an agent; otherwise the project default applies. A firing freezes agent id, agent name, model (spawner model, else agent model) and effort on the run. `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/intake/process-spawner-firing.ts`
 - The agent's address, credential and max turns are read when the pod starts or resumes, not frozen. `apps/worker/src/activities/run.activities.impl.ts`
-- Run time limit, paused keep, finished keep, idle end and automatic resumes are project-wide columns on `projects`. Max turns is per agent. The old limit columns on `agents` are unread. `apps/api/src/agents/agents.service.ts`
+- Run time limit, paused keep, finished keep, idle end, automatic resumes, the kept finished-run count (`kept_done_sessions_max`) and Auto requeue (`auto_requeue`) are project-wide columns on `projects`. Max turns is per agent. The old limit columns on `agents` are unread. `apps/api/src/agents/agents.service.ts`
 - Delete is refused (409) for the only agent, the default, an agent a spawner names, or one used by a run that is not final or has a kept session. The spawner refusal says how many spawners name it and lists up to five, a command spawner by its command and a schedule spawner by its name. Old runs keep the frozen name. `apps/api/src/agents/blocking-runs.ts`, `apps/api/src/agents/agents.service.ts`
 - Other providers are listed as "coming soon" and are not plugins; the API refuses them on `/provider` (422). `packages/contracts/src/agent-coming-soon.ts`, `apps/api/src/agents/agents.service.ts`
 
@@ -58,7 +58,7 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 - Duplicate active runs on a ticket are detected by spawner id for custom prompts and by skill name for skill spawners. `packages/core/src/router/route-event.ts`
 - The built prompt is stored once per run as `final_prompt`, redacted. `apps/worker/src/activities/run.activities.impl.ts`
 - A platform admin may replace the ticket template. It lives in `platform_prompt_templates` (no `org_id`, no RLS), one row per purpose, and MUST keep all three placeholders (at most 8000 characters). It MUST NOT hold secrets or tenant data. `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/prompt-template-store.ts`
-- Intake stores the template on every ticket run (the saved one, else the built-in `DEFAULT_TICKET_PROMPT_TEMPLATE`), so a later save or a new built-in default changes only later runs. A run with a null template was created before intake stored the default: every attempt (start, retry, resume) MUST render the frozen `LEGACY_DEFAULT_TICKET_PROMPT_TEMPLATE`, which MUST NOT change. `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/router/prompt.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- Intake stores the template on every ticket run (the saved one, else the built-in `DEFAULT_TICKET_PROMPT_TEMPLATE`), so a later save or a new built-in default changes only later runs. The built-in default is the ticket line and the arguments line only. A run with a null template renders the current built-in default. `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/router/prompt.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 - Audit entries for template changes hold the action and length, not the text. `apps/api/src/prompt-templates/prompt-templates.service.ts`
 - Effort is a closed list per agent plugin (Claude `low` to `max`, Codex `low` to `xhigh`, OpenCode none). The spawner save checks it, a firing freezes it, the worker checks it again and fails the run if the agent no longer accepts it. It is passed as `AGENT_EFFORT`. `apps/api/src/rules/rules.service.ts`, `plugins/claude-agent/src/manifest.ts`
 

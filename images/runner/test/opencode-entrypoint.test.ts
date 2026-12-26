@@ -122,6 +122,19 @@ describe('opencode entrypoint', () => {
     expect(existsSync(join(xdg, 'opencode', 'plugins', 'agentdesk-status.js'))).toBe(true);
   });
 
+  // OpenCode has no Stop hook to remind the agent, and a prompt may not say it: the global instructions file does.
+  it('tells the agent to declare its outcome in the global instructions OpenCode loads on every start', async () => {
+    const home = newHome();
+    const file = join(home, '.config', 'opencode', 'AGENTS.md');
+    await runEntrypoint(baseEnv(home), GIT);
+    const text = readFileSync(file, 'utf8');
+    expect(text).toContain('agentdesk-status done "<summary>"');
+    expect(text).toContain('agentdesk-status needs_input "<the question>"');
+    writeFileSync(file, 'changed during the run');
+    await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume' }, {});
+    expect(readFileSync(file, 'utf8')).toBe(text);
+  });
+
   describe('model selection (the TUI has no --model flag; a user config file preselects it)', () => {
     const configFile = (home: string) => join(home, '.config', 'opencode', 'opencode.json');
 
@@ -197,6 +210,18 @@ describe('opencode entrypoint', () => {
       const home = newHome();
       await runEntrypoint(baseEnv(home), GIT);
       const r = await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume' }, {});
+      expect(runSession(sessionCmd(r), {}).at(-1)!.argv).toEqual(['--continue']);
+    });
+
+    it('continues a requeued run with the minimal interface and the fixed prompt, only with RUN_CONTINUE', async () => {
+      const home = newHome();
+      await runEntrypoint(baseEnv(home), GIT);
+      const r = await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume', RUN_CONTINUE: '1' }, {});
+      expect(runSession(sessionCmd(r), { RUN_CONTINUE: '1' }).at(-1)!.argv).toEqual([
+        'mini',
+        '--continue',
+        '--prompt=Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.',
+      ]);
       expect(runSession(sessionCmd(r), {}).at(-1)!.argv).toEqual(['--continue']);
     });
   });

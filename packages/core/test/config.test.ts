@@ -30,8 +30,7 @@ describe('plugin and setup config', () => {
     const c = parseConfig(base);
     expect(c.RUN_SETUP_TIMEOUT_SECONDS).toBe(600);
     expect(c.RUN_VOLUME_STORAGE_CLASS).toBeUndefined();
-    expect(c.RUN_KEPT_DONE_SESSIONS_PER_PROJECT).toBe(10);
-    expect(c.RUN_IDLE_END_SECONDS).toBe(1800);
+    expect(c.RUN_IDLE_END_SECONDS).toBe(300);
     expect(c.RUN_ENDING_DEADLINE_SECONDS).toBe(90);
   });
 
@@ -116,20 +115,19 @@ describe('plugin and setup config', () => {
   });
   it('RUN_IDLE_END_SECONDS is a test seam: blank is the default, below 1 is refused', () => {
     expect(parseConfig({ ...base, RUN_IDLE_END_SECONDS: '5' }).RUN_IDLE_END_SECONDS).toBe(5);
-    expect(parseConfig({ ...base, RUN_IDLE_END_SECONDS: '' }).RUN_IDLE_END_SECONDS).toBe(1800);
+    expect(parseConfig({ ...base, RUN_IDLE_END_SECONDS: '' }).RUN_IDLE_END_SECONDS).toBe(300);
     expect(() => parseConfig({ ...base, RUN_IDLE_END_SECONDS: '0' })).toThrow('RUN_IDLE_END_SECONDS');
   });
-  it('parses volume settings; blank storage class is unset, zero kept sessions is allowed', () => {
+  it('has no platform kept-done cap: the project setting replaced it', () => {
+    expect(parseConfig({ ...base, RUN_KEPT_DONE_SESSIONS_PER_PROJECT: '3' })).not.toHaveProperty(
+      'RUN_KEPT_DONE_SESSIONS_PER_PROJECT',
+    );
+  });
+  it('parses volume settings; a blank storage class is unset', () => {
     expect(parseConfig({ ...base, RUN_VOLUME_STORAGE_CLASS: 'agentdesk-run-volumes' }).RUN_VOLUME_STORAGE_CLASS).toBe(
       'agentdesk-run-volumes',
     );
     expect(parseConfig({ ...base, RUN_VOLUME_STORAGE_CLASS: '' }).RUN_VOLUME_STORAGE_CLASS).toBeUndefined();
-    expect(parseConfig({ ...base, RUN_KEPT_DONE_SESSIONS_PER_PROJECT: '0' }).RUN_KEPT_DONE_SESSIONS_PER_PROJECT).toBe(
-      0,
-    );
-    expect(() => parseConfig({ ...base, RUN_KEPT_DONE_SESSIONS_PER_PROJECT: '-1' })).toThrow(
-      'RUN_KEPT_DONE_SESSIONS_PER_PROJECT',
-    );
   });
   it('parses overrides and blank falls back to defaults', () => {
     const c = parseConfig({
@@ -581,6 +579,12 @@ describe('credential broker config', () => {
     expect(c.FAKE_GATEWAY_HOST_PORT).toBe(3444);
   });
 
+  it('refuses an https broker proxy URL: the broker serves plain HTTP', () => {
+    expect(() => parseConfig({ ...base, BROKER_PROXY_URL: 'https://broker.agentdesk-broker:3128' })).toThrow(
+      /BROKER_PROXY_URL/,
+    );
+  });
+
   it('off is refused in production and allowed in development', () => {
     expect(() => assertBrokerConfig(parseConfig({ ...prod, RUN_CREDENTIAL_BROKER: 'off' }))).toThrow(
       /RUN_CREDENTIAL_BROKER=off/,
@@ -646,5 +650,26 @@ describe('credential broker config', () => {
     expect(text).toMatch(/^FAKE_HOSTS_PORT=3443$/m);
     expect(text).toMatch(/^FAKE_GATEWAY_HOST_PORT=3444$/m);
     expect(text).toMatch(/^RUN_EGRESS_ALLOW_CIDRS=127\.0\.0\.0\/8,::1\/128$/m);
+  });
+});
+
+describe('BROKER_COLLECT_URL', () => {
+  it('defaults to the local broker health address in fake mode', () => {
+    expect(parseConfig(base).BROKER_COLLECT_URL).toBe('http://127.0.0.1:3129');
+    expect(parseConfig({ ...base, BROKER_HEALTH_PORT: '4999' }).BROKER_COLLECT_URL).toBe('http://127.0.0.1:4999');
+  });
+
+  it('stays unset outside fake mode, which means no collecting', () => {
+    expect(parseConfig({ ...base, KUBE_MODE: 'kubeconfig' }).BROKER_COLLECT_URL).toBeUndefined();
+    expect(
+      parseConfig({ ...base, KUBE_MODE: 'incluster', BROKER_COLLECT_URL: ' ' }).BROKER_COLLECT_URL,
+    ).toBeUndefined();
+  });
+
+  it('takes a plain http address and refuses https and user info', () => {
+    const at = (BROKER_COLLECT_URL: string) => parseConfig({ ...base, KUBE_MODE: 'incluster', BROKER_COLLECT_URL });
+    expect(at('http://broker-collect.broker:3129').BROKER_COLLECT_URL).toBe('http://broker-collect.broker:3129');
+    expect(() => at('https://broker-collect.broker:3129')).toThrow('BROKER_COLLECT_URL');
+    expect(() => at('http://u:p@broker-collect.broker:3129')).toThrow('BROKER_COLLECT_URL');
   });
 });

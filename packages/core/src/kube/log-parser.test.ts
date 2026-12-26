@@ -115,3 +115,31 @@ describe('posted comments line', () => {
     expect(parseLogLine(line).postedCommentIds).toEqual(ids);
   });
 });
+
+describe('change request line', () => {
+  const empty = { kind: 'change_requests', text: '', changeRequestRefs: [] };
+  const link = 'https://hosty.test/acme/app/pull/5';
+
+  it('change request: parses the reported links and refs and nothing else', () => {
+    const parsed = parseLogLine(`agentdesk: change-request ${b64([link, '12'])}`);
+    expect(parsed).toEqual({ kind: 'change_requests', text: '', changeRequestRefs: [link, '12'] });
+  });
+
+  it('change request: 5 strings of 500 characters are accepted', () => {
+    const values = Array.from({ length: 5 }, () => '\u20ac'.repeat(500));
+    expect(parseLogLine(`agentdesk: change-request ${b64(values)}`).changeRequestRefs).toEqual(values);
+  });
+
+  it.each([
+    ['6 strings', `agentdesk: change-request ${b64(['1', '2', '3', '4', '5', '6'])}`],
+    ['a 501-character string', `agentdesk: change-request ${b64(['a'.repeat(501)])}`],
+    ['an empty string', `agentdesk: change-request ${b64([''])}`],
+    ['no strings', `agentdesk: change-request ${b64([])}`],
+    ['a number', `agentdesk: change-request ${b64([1])}`],
+    ['not an array', `agentdesk: change-request ${b64({ a: 1 })}`],
+    ['malformed base64', 'agentdesk: change-request !!!'],
+    ['an oversized line', `agentdesk: change-request ${'A'.repeat(20_100)}`],
+  ])('change request: %s yields an empty list and empty text', (_name, line) => {
+    expect(parseLogLine(line)).toEqual(empty);
+  });
+});

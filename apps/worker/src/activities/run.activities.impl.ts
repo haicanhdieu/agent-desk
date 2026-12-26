@@ -1,9 +1,10 @@
 import { freshSignIn, refreshAgentSignInFile, signInPlan } from './agent-signin-refresh.activity';
 import { log } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  DEFAULT_TICKET_PROMPT_TEMPLATE,
   CredentialType,
   ProviderId,
   RunStatus,
@@ -21,9 +22,11 @@ import {
   createAgentRegistry,
   createRunCa,
   compileGrant,
+  grantHosts,
   grantSecretName,
   hashProxyKey,
   isPlaceholder,
+  newCollectKey,
   newPlaceholder,
   newProxyKey,
   PodAccessInvalidError,
@@ -40,14 +43,11 @@ import {
   WORKSPACE_TOKEN_KEY,
   TMUX_KILL,
   buildPrompt,
-  LEGACY_DEFAULT_TICKET_PROMPT_TEMPLATE,
   classifyKubeError,
+  collects,
   promptSourceOf,
   buildRunJob,
   credentialMatchesAddress,
-  resolvePendingTrigger,
-  startRunWorkflow,
-  type PendingTriggerDeps,
   type WorkflowStarter,
   credentialSecretName,
   parseCredentialSecret,
@@ -78,6 +78,7 @@ import {
   type Clock,
   type EndReason,
   type LogLineKind,
+  type BrokerInput,
   type Config,
   type KubeGateway,
   type SecretStore,
@@ -88,11 +89,9 @@ import {
   connections,
   notifyRunStatus,
   organization,
-  pendingTriggers,
   platformOrgAllocations,
   projects,
   resourceAllocations,
-  runCommentClaims,
   runEvents,
   runs,
   setupScriptVersions,
@@ -101,6 +100,7 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import { alias } from 'drizzle-orm/pg-core';
+import { createAuthorizedByWriter, type AuthorizedByWriter } from './authorized-by';
 import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey, type LoadedGatewaySecret } from './project-env';
 import { ERROR_MESSAGE_MAX, guarded, oneLine, safeError, secretValues, sleep } from './activity-utils';
 import {
@@ -119,6 +119,8 @@ import {
   type RunStartPlan,
   type TokenRefreshPlan,
 } from '../workflows/token-refresh';
+import { storeCommentClaims, type CommentClaimDeps } from './comment-claims';
+import type { CommentCollector } from './comment-collector';
 import { appendRunEvent, currentSeq } from './run-events';
 import { setRunStatusTx } from './run-status.activity';
 import { createSessionActivities } from './session.activity';
@@ -174,8 +176,9 @@ export type RunActivityConfig = Pick<
   | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
   | 'RUN_CREDENTIAL_BROKER'
   | 'BROKER_PROXY_URL'
+  | 'BROKER_COLLECT_URL'
+  | 'RUN_EGRESS_ALLOW_CIDRS'
   | 'RUN_VOLUME_STORAGE_CLASS'
-  | 'RUN_KEPT_DONE_SESSIONS_PER_PROJECT'
   | 'RUN_IDLE_END_SECONDS'
   | 'RUN_ENDING_DEADLINE_SECONDS'
   | 'RUN_LEASE_TTL_SECONDS'
@@ -192,6 +195,8 @@ export interface RunActivityTiming {
   heartbeatMs?: number;
   /** How long a buffered transcript entry waits for the next log line before it is stored (250 ms). */
   transcriptFlushMs?: number;
+  /** Pause between two reads of the broker's comment ids (5 s). */
+  collectMs?: number;
   /** How long the cluster may stay unreachable before the follower gives up (default: `RUN_RECONNECT_WINDOW_SECONDS`). */
   reconnectWindowMs?: number;
 }
@@ -225,6 +230,8 @@ export interface RunActivityDeps {
   grants?: GrantWriter;
   /** Reads grants back, for redaction and the token refresh. */
   grantReader?: GrantReader;
+  /** Reads the comment ids the broker saw (ADR 0107). Unset: nothing is collected and no claim waits for it. */
+  commentCollector?: CommentCollector;
   /** Where a structured warning goes (default: the activity's logger, a no-op outside an activity). */
   log?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
@@ -239,12 +246,19 @@ const PENDING_LIMIT_MS = 2 * 60 * 1000;
 const ACCOUNT_NAME_MAX = 100;
 const POLL_MS = 1000;
 const HEARTBEAT_MS = 10_000;
+const COLLECT_MS = 5000;
 /** How long to wait for the container's exit code after its log stream ended. */
 const EXIT_WAIT_MS = 60_000;
 const EXEC_CLOSE_WAIT_MS = 30_000;
 const SCROLLBACK_MAX_CHARS = 1_000_000;
 const SCROLLBACK_TAIL_CHARS = 4000;
 const TEXT_TAIL_LINES = 50;
+/** How many pushed branches one follow of a pod asks the code host about. */
+const MAX_BRANCH_LOOKUPS = 60;
+/** Of those, kept for the last lookup when the log ends. */
+const FINAL_BRANCH_LOOKUPS = 20;
+/** How often a branch with no change request is asked about while the log streams, until a change request is reported. */
+const MAX_BRANCH_MISSES = 3;
 /** The runner entrypoint's exit code for a failed (or timed out) setup in a real run. */
 const SETUP_FAILED_EXIT_CODE = 78;
 /** The runner entrypoint's exit code for a resume with no saved session on the volume. */
@@ -256,8 +270,24 @@ const QUESTION_NOTE_CHARS = 500;
 /** Every line terminator a quoted note is split at (CR, LF, U+2028, U+2029). */
 const QUOTE_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
 const REPLY_HINT = 'To answer, comment `/reply <your answer>` on this ticket.';
-/** Most comment claims one run can store. */
-export const MAX_COMMENT_CLAIMS_PER_RUN = 100;
+/** The history line of an auto requeue: fixed text only. */
+const AUTO_REQUEUE_TEXT = 'Requeued automatically: the pod was freed at the time limit for a waiting run.';
+/** The run CA cannot be renewed in a running pod (ADR 0107), so it outlives any run that keeps extending its limit. */
+const RUN_CA_VALID_MS = 30 * 24 * 3600 * 1000;
+
+/** A run limit as the run page writes it: "30 min", "24 h", "2 d 3 h" (days from two days on). */
+function limitText(seconds: number): string {
+  if (seconds < 60) return `${Math.floor(seconds)} s`;
+  let minutes = Math.round(seconds / 60);
+  const parts: string[] = [];
+  if (minutes >= 2 * 24 * 60) {
+    parts.push(`${Math.floor(minutes / (24 * 60))} d`);
+    minutes %= 24 * 60;
+  }
+  if (minutes >= 60) parts.push(`${Math.floor(minutes / 60)} h`);
+  if (minutes % 60 > 0) parts.push(`${minutes % 60} min`);
+  return parts.join(' ');
+}
 
 /** Why a run on a change request from a fork does not start (ADR 0107); posted to the ticket as the failure reason. */
 export const FORK_REFUSED_MESSAGE =
@@ -352,7 +382,7 @@ interface RunDetails {
   command: string | null;
   skillName: string | null;
   prompt: string | null;
-  /** The ticket prompt template snapshotted at intake; null on a run created before intake stored the default. */
+  /** The ticket prompt template snapshotted at intake; null means the built-in default. */
   promptTemplate: string | null;
   ticketUrl: string | null;
   /** Null for a ticketless run (a schedule or Run now run). */
@@ -402,6 +432,7 @@ interface RunDetails {
   /** The agent's last note (already capped and redacted when stored) and when the run last became idle; null when unset. */
   agentNote: string | null;
   idleSince: Date | null;
+  pausedAt: Date | null;
 }
 
 /** Env names of a pasted credentials file and its version marker (the runner reads both; see images/runner/entrypoint.sh). */
@@ -510,6 +541,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   const pendingLimitMs = deps.timing?.pendingLimitMs ?? PENDING_LIMIT_MS;
   const pollMs = deps.timing?.pollMs ?? POLL_MS;
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
+  const collectMs = deps.timing?.collectMs ?? COLLECT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
   const now = (): string => clock.now().toISOString();
   const warn =
@@ -521,6 +553,30 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         // Not inside an activity (a direct call): there is no logger to write to.
       }
     });
+  const claimDeps: CommentClaimDeps = {
+    db,
+    host: deps.host,
+    clock,
+    config: deps.config,
+    starter: deps.starter,
+    // The activity's own logger. A direct call has none: the claim must still be stored and resolved.
+    log: {
+      info: (message, meta) => {
+        try {
+          log.info(message, meta);
+        } catch {
+          // Not inside an activity.
+        }
+      },
+      warn: (message, meta) => {
+        try {
+          log.warn(message, meta);
+        } catch {
+          // Not inside an activity.
+        }
+      },
+    },
+  };
   const agentRegistry =
     deps.agents ??
     createAgentRegistry({
@@ -592,6 +648,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ownerUserId: runs.ownerUserId,
         agentNote: runs.agentNote,
         idleSince: runs.idleSince,
+        pausedAt: runs.pausedAt,
       })
       .from(runs)
       .innerJoin(projects, eq(projects.id, runs.projectId))
@@ -651,6 +708,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       ownerUserId: r.ownerUserId,
       agentNote: r.agentNote,
       idleSince: r.idleSince,
+      pausedAt: r.pausedAt,
     };
   }
 
@@ -812,6 +870,77 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   }
 
   /**
+   * The key that opens the run's comment ids in the broker: null when nothing collects them (no collector, or a grant
+   * without a key), undefined when the grant is missing or cannot be read.
+   */
+  async function readCollectKey(ctx: RunContext): Promise<string | null | undefined> {
+    if (!deps.commentCollector || !deps.grantReader) return null;
+    try {
+      const grant = await deps.grantReader.readFresh(runGrantName(ctx));
+      return grant === null ? undefined : (grant.collectKey ?? null);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** One read of every broker replica; stores the ids not in `stored` yet as broker claims. Never throws. */
+  async function collectClaims(ctx: RunContext, collectKey: string, stored: Set<string>): Promise<void> {
+    if (!deps.commentCollector) return;
+    try {
+      const run = { orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId };
+      const ids = (await deps.commentCollector.collect(run, collectKey)).filter((id) => !stored.has(id));
+      if (ids.length === 0) return;
+      await storeCommentClaims(claimDeps, ctx, ids, { source: 'broker' });
+      for (const id of ids) stored.add(id);
+    } catch {
+      claimDeps.log.warn('comment claim collect failed', { runId: ctx.runId });
+    }
+  }
+
+  /**
+   * Collects the run's comment ids while its pod is followed, one pass at a time. `stop` waits for the pass under way
+   * and makes a last one, so a comment posted just before the end is claimed.
+   */
+  function startCommentCollection(ctx: RunContext): {
+    awaitsBroker(): Promise<boolean>;
+    stop(): Promise<void>;
+  } {
+    let key: string | null | undefined;
+    const stored = new Set<string>();
+    // Read once; a missing or unreadable grant is read again on the next call.
+    const collectKey = async (): Promise<string | null | undefined> => {
+      if (key === undefined) {
+        const read = await readCollectKey(ctx);
+        if (key === undefined) key = read;
+      }
+      return key;
+    };
+    const pass = async (): Promise<void> => {
+      const found = await collectKey();
+      if (found) await collectClaims(ctx, found, stored);
+    };
+    let stopped = false;
+    let timer: NodeJS.Timeout | undefined;
+    let running: Promise<void>;
+    const tick = (): void => {
+      running = pass().then(() => {
+        if (!stopped && key !== null) timer = setTimeout(tick, collectMs);
+      });
+    };
+    tick();
+    return {
+      // An unknown key counts as collected: a hook claim used too early could start the command as the wrong person.
+      awaitsBroker: async () => (await collectKey()) !== null,
+      stop: async () => {
+        stopped = true;
+        clearTimeout(timer);
+        await running;
+        await pass();
+      },
+    };
+  }
+
+  /**
    * Values to redact from run output. Fails closed: a missing Secret or credential means "no values", but any read
    * error propagates (retryable), so nothing is ever persisted redacted only by the generic patterns.
    */
@@ -824,10 +953,21 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     );
     // The real values of a broker run live in its grant, not in the run Secret (which holds placeholders).
     const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
-    return [...new Set([...secretValues(masked), ...secretValues(grant?.values), ...(await credentialValues(ctx))])];
+    return [
+      ...new Set([
+        ...secretValues(masked),
+        ...secretValues(grant?.values),
+        ...(grant?.collectKey === undefined ? [] : [grant.collectKey]),
+        ...(await credentialValues(ctx)),
+      ]),
+    ];
   }
 
   // ---- loadRun
+
+  /** The project's setting. RUN_IDLE_END_SECONDS is a test seam: only a value away from its default overrides it. */
+  const idleSecondsFor = (projectSeconds: number): number =>
+    deps.config.RUN_IDLE_END_SECONDS !== IDLE_END_SECONDS ? deps.config.RUN_IDLE_END_SECONDS : projectSeconds;
 
   async function loadRun(orgId: string, runId: string): Promise<RunContext> {
     const row = await withOrg(db, orgId, async (tx) => {
@@ -876,6 +1016,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         })
         .from(platformOrgAllocations)
         .where(eq(platformOrgAllocations.targetOrgId, orgId));
+      // The run keeps the idle time it starts with, so its page must say that one after the project setting changes.
+      await tx
+        .update(runs)
+        .set({ idleEndSeconds: idleSecondsFor(r.idleEndSeconds) })
+        .where(and(eq(runs.id, runId), eq(runs.projectId, r.projectId)));
       return { ...r, runner, projectRows, orgRows };
     });
     if (!row) throw ApplicationFailure.nonRetryable('run not found');
@@ -890,9 +1035,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       status: RunStatus.parse(row.status),
       timeoutSeconds: row.timeoutSeconds,
       maxConcurrentRuns: row.maxConcurrentRuns,
-      // The project's setting. RUN_IDLE_END_SECONDS is a test seam: only a value away from its default overrides it.
-      idleEndSeconds:
-        deps.config.RUN_IDLE_END_SECONDS !== IDLE_END_SECONDS ? deps.config.RUN_IDLE_END_SECONDS : row.idleEndSeconds,
+      idleEndSeconds: idleSecondsFor(row.idleEndSeconds),
       autoResumeMax: row.autoResumeMax,
       endingDeadlineSeconds: deps.config.RUN_ENDING_DEADLINE_SECONDS,
       leaseTtlSeconds: deps.config.RUN_LEASE_TTL_SECONDS,
@@ -1304,7 +1447,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // hold placeholders, the broker's address (with this run's proxy key) and the run's CA certificate.
       let credentialEnvNames: string[] = [];
       let secretEnvNames: string[] = [];
-      let broker: { placeholderEnv: { name: string; value: string }[] } | undefined;
+      let broker: BrokerInput | undefined;
       let grant: Grant | undefined;
       let brokerKeys: Record<string, string> = {};
       let grantKept = false;
@@ -1329,6 +1472,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       if (brokerOn && parts.length > 0) {
         const compiled = compileGrant({ parts, run });
         known = [...known, ...secretValues(compiled.values)];
+        // Only when the worker can collect and the code host's plugin says how to read an id: without both, nothing
+        // is collected and the grant has neither field (an older broker refuses them).
+        const collect =
+          deps.config.BROKER_COLLECT_URL !== undefined && compiled.commentReplies.length > 0
+            ? { collectKey: newCollectKey(), commentReplies: compiled.commentReplies }
+            : undefined;
+        if (collect) known = [...known, collect.collectKey];
         const proxyBase = deps.config.BROKER_PROXY_URL;
         if (proxyBase === undefined) {
           throw ApplicationFailure.nonRetryable('the credential broker is on, but BROKER_PROXY_URL is not set');
@@ -1338,10 +1488,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         const proxyUrl = new URL(proxyBase);
         proxyUrl.username = grantName;
         proxyUrl.password = proxyKey;
-        const ca = await createRunCa({
-          clock,
-          validForMs: ((opts.deadlineSeconds ?? ctx.timeoutSeconds) + 120) * 1000,
-        });
+        const ca = await createRunCa({ clock, validForMs: RUN_CA_VALID_MS });
         grant = {
           version: 1,
           orgId: ctx.orgId,
@@ -1354,6 +1501,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           proxyKeySha256: hashProxyKey(proxyKey),
           ca,
           createdAt: now(),
+          ...collect,
         };
         // The token file holds the code credential's placeholder, which git sends and the broker swaps. A code part
         // with no route for this run keeps a placeholder that matches nothing.
@@ -1390,7 +1538,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           [BROKER_CA_KEY]: ca.certPem,
         };
         Object.assign(secretData, brokerKeys);
-        broker = { placeholderEnv };
+        broker = {
+          placeholderEnv,
+          hosts: grantHosts(compiled.routes),
+          allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS,
+        };
         credentialEnvNames = compiled.env.map((e) => e.name);
         secretEnvNames = compiled.secretEnv.map((e) => e.name);
         // A retry while this run's Job is already there keeps the grant and the Secret its pod was started with.
@@ -1423,7 +1575,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           : buildPrompt({
               ...promptSourceOf(d),
               ticketKind: d.ticketKind,
-              template: d.promptTemplate ?? LEGACY_DEFAULT_TICKET_PROMPT_TEMPLATE,
+              template: d.promptTemplate ?? DEFAULT_TICKET_PROMPT_TEMPLATE,
               ticketRef: d.ticketRef,
               ticketUrl: d.ticketUrl ?? '',
               repoPath: d.repoPath,
@@ -1464,7 +1616,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ...(broker ? { broker } : {}),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
-        resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
+        ...(opts.note?.kind === 'continue'
+          ? { continueTask: true as const }
+          : {
+              resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
+            }),
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,
         author: resolveRunAuthor(
@@ -1476,6 +1632,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         setupScript,
         runnerTools: codeHost.runnerTools,
         ...(codeHost.commentIdShapes ? { commentIdShapes: codeHost.commentIdShapes } : {}),
+        ...(codeHost.changeRequestCommands ? { changeRequestCommands: codeHost.changeRequestCommands } : {}),
+        // Refused in the pod only when nothing collects the run's ids: broker off, or a grant with no collect key.
+        ...(codeHost.commentCommands && !(grant && collects(grant))
+          ? { commentCommands: codeHost.commentCommands }
+          : {}),
         pod: runPodConfigFrom(deps.config),
         // The size the run reserved at the gate (read when it loaded), so the pod never outgrows its reservation. A
         // context recorded before the resource gate has none: it uses the project's current size.
@@ -1566,6 +1727,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const via = d.prompt !== null ? 'custom prompt' : `skill \`${oneLine(d.skillName ?? '')}\``;
       return `Agent Desk started run #${d.number} (\`/${oneLine(d.command ?? '')}\`, ${via}).\n\nFollow it here: ${link}`;
     }
+    if (kind === 'paused' && fd?.timeLimit) {
+      const limit = limitText(ctx.timeoutSeconds);
+      return fd.timeLimit.agentWaiting
+        ? `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped at the ${limit} time limit.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`
+        : `Agent Desk run #${d.number} is paused: it reached the ${limit} time limit before the agent finished.\n\nResume it here: ${link}`;
+    }
     if (kind === 'paused') {
       return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`;
     }
@@ -1626,7 +1793,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ? `question:${d.idleSince?.toISOString() ?? ''}`
         : kind === 'reply_failed'
           ? `reply_failed:${now()}`
-          : kind;
+          : kind === 'paused' && fd?.timeLimit
+            ? // Its own marker per pause (each park stamps paused_at): neither an earlier idle pause nor an earlier time
+              // limit of the run silences this one, and a retry of the same pause posts nothing twice.
+              `paused:time_limit:${d.pausedAt?.toISOString() ?? ''}`
+            : kind;
     const stored = d.outbox[key];
     if (stored !== undefined) {
       const storedStatus = FinishMarker.safeParse(stored).data?.status;
@@ -1819,123 +1990,98 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return outputBudget(rows.map((r) => r.payload));
   }
 
-  /**
-   * The agent reported pushed branches (ADR 0108): the first one the code plugin knows a change request for fills
-   * `change_request_url` and `change_request_ref` (the provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work), and
-   * so is everything once a URL is stored. A plugin answer that is not an https URL is ignored, and a failed lookup
-   * only loses the link (the run goes on), so nothing about it reaches the log but a fixed line.
-   */
-  async function recordChangeRequest(ctx: RunContext, branches: string[]): Promise<void> {
-    const d = await mustDetails(ctx.orgId, ctx.runId);
-    if (d.changeRequestUrl !== null) return;
-    const wanted = branches.filter((b) => b !== d.checkoutRef);
-    if (wanted.length === 0) return;
-    let url: string | null = null;
-    let ref: string | null = null;
-    try {
-      const code = await codeOf(ctx.orgId, d);
-      for (const branch of wanted) {
-        const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
-        if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
-          url = found.url;
-          ref = found.ref;
-          break;
-        }
-      }
-    } catch {
-      log.warn('find change request failed', { runId: ctx.runId });
-      return;
-    }
-    if (url === null || ref === null) return;
-    const stored = { changeRequestUrl: url, changeRequestRef: ref };
-    await withOrg(db, ctx.orgId, (tx) =>
-      tx
-        .update(runs)
-        .set(stored)
-        .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
-    );
+  /** The branch lookups of one follow: a branch found once is not asked again, and a pod cannot drive more calls. */
+  interface BranchLookups {
+    left: number;
+    found: Map<string, { url: string; ref: string }>;
+    /** Lookups so far of a branch with no change request: at most MAX_BRANCH_MISSES each, so other branches still get a turn. */
+    missed: Map<string, number>;
+    /** The branches of the newest report, asked once more when the log ends. */
+    newest: string[];
   }
 
   /**
-   * The run's pod printed the ids of comments it posted: each is stored as a claim of this run (org, project and run come
-   * from the followed run, never from the line), then the held bot commands those comments name are settled. A resolve
-   * failure is logged and never fails the follow: the sweep settles it later.
+   * The agent reported pushed branches (ADR 0108): every one the code plugin knows a change request for gets the
+   * "Authorized by" line, and the first one of the run fills `change_request_url` and `change_request_ref` (the
+   * provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work).
+   * A plugin answer that is not an https URL is ignored, and a failed lookup only loses what was not yet found (the run
+   * goes on), so nothing about it reaches the log but a fixed line.
+   *
+   * With `atLogEnd`, `branches` are asked whatever they missed before, only those with no change request yet, and one found
+   * now gets the line only if it has none (the writer's `end`): an older run ending late keeps a newer run's name.
    */
-  async function storeCommentClaims(
+  async function recordChangeRequest(
     ctx: RunContext,
-    allIds: string[],
-    commandDigests: string[] | undefined,
+    branches: string[],
+    authorizedBy: AuthorizedByWriter,
+    lookups: BranchLookups,
+    atLogEnd = false,
   ): Promise<void> {
-    // A run prints a bounded number of claims: the rest of a hostile run's lines are dropped.
-    const commentIds = await withOrg(db, ctx.orgId, async (tx) => {
-      const [stored] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(runCommentClaims)
-        .where(eq(runCommentClaims.runId, ctx.runId));
-      const room = Math.max(0, MAX_COMMENT_CLAIMS_PER_RUN - (stored?.n ?? 0));
-      const ids = allIds.slice(0, room);
-      if (ids.length < allIds.length) {
-        log.warn('comment claims over the per-run cap dropped', {
-          runId: ctx.runId,
-          dropped: allIds.length - ids.length,
-        });
+    const d = await mustDetails(ctx.orgId, ctx.runId);
+    let wanted = branches.filter((b) => b !== d.checkoutRef);
+    if (atLogEnd) wanted = wanted.filter((b) => !lookups.found.has(b));
+    else lookups.newest = wanted;
+    if (wanted.length === 0) return;
+    const changeRequests: { url: string; ref: string }[] = [];
+    try {
+      const code = await codeOf(ctx.orgId, d);
+      for (const branch of wanted) {
+        let known = lookups.found.get(branch);
+        if (!known) {
+          const missed = lookups.missed.get(branch) ?? 0;
+          const spent = atLogEnd
+            ? lookups.left === 0
+            : lookups.left <= FINAL_BRANCH_LOOKUPS || missed >= MAX_BRANCH_MISSES;
+          if (spent) continue;
+          lookups.left -= 1;
+          lookups.missed.set(branch, missed + 1);
+          const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
+          if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
+            known = { url: found.url, ref: found.ref };
+            lookups.found.set(branch, known);
+          }
+        }
+        if (known) changeRequests.push(known);
       }
-      if (ids.length > 0) {
-        await tx
-          .insert(runCommentClaims)
-          .values(
-            ids.map((commentId) => ({
-              orgId: ctx.orgId,
-              projectId: ctx.projectId,
-              runId: ctx.runId,
-              commentId,
-              ...(commandDigests ? { commandDigests } : {}),
-            })),
-          )
-          .onConflictDoNothing();
-      }
-      return ids;
-    });
-    if (commentIds.length === 0) return;
-    log.info('comment claims stored', { runId: ctx.runId, count: commentIds.length });
-    const starter = deps.starter;
-    if (!starter) return;
-    const intakeLog = { warn: (obj: object, msg: string) => log.warn(msg, Object.fromEntries(Object.entries(obj))) };
-    const pending: PendingTriggerDeps = {
-      db,
-      host: deps.host,
-      clock,
-      botLogin: deps.config.BOT_NAME,
-      pod: runPodConfigFrom(deps.config),
-      log: intakeLog,
-      startRun: async (orgId, runId) => void (await startRunWorkflow(starter, db, orgId, runId, intakeLog)),
-    };
-    const waiting = await withOrg(db, ctx.orgId, (tx) =>
-      tx
-        .select({ id: pendingTriggers.id })
-        .from(pendingTriggers)
-        .where(
-          and(
-            eq(pendingTriggers.projectId, ctx.projectId),
-            inArray(pendingTriggers.commentId, commentIds),
-            or(
-              eq(pendingTriggers.status, 'waiting'),
-              and(eq(pendingTriggers.status, 'refused'), eq(pendingTriggers.reason, 'ignored_owner_unlinked')),
-            ),
-          ),
-        ),
-    );
-    for (const { id } of waiting) {
-      try {
-        await resolvePendingTrigger(pending, { orgId: ctx.orgId, projectId: ctx.projectId, pendingTriggerId: id });
-      } catch (err) {
-        log.warn('pending trigger resolve failed', {
-          pendingTriggerId: id,
-          err: err instanceof Error ? err.name : 'unknown',
-        });
-      }
+    } catch {
+      log.warn('find change request failed', { runId: ctx.runId });
+    }
+    const [first] = changeRequests;
+    if (!first) return;
+    if (d.changeRequestUrl === null) {
+      await withOrg(db, ctx.orgId, (tx) =>
+        tx
+          .update(runs)
+          .set({ changeRequestUrl: first.url, changeRequestRef: first.ref })
+          .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
+      );
+    }
+    for (const ref of new Set(changeRequests.map((c) => c.ref))) {
+      if (atLogEnd) authorizedBy.foundAtEnd(ref);
+      else await authorizedBy.pushed(ref);
     }
   }
+
+  /** The "Authorized by" line of one follow: the run's owner, repository and code connection, read at each write. */
+  const authorizedByWriterOf = (ctx: RunContext): AuthorizedByWriter =>
+    createAuthorizedByWriter({
+      load: async () => {
+        const d = await mustDetails(ctx.orgId, ctx.runId);
+        // A project moved to another repository since the run started: the run's change requests are not there.
+        const moved =
+          d.startedIn !== null &&
+          (d.codeConnectionId !== d.startedIn.codeConnectionId || d.repoPath !== d.startedIn.repoPath);
+        if (d.orgStatus === 'suspended' || moved) return null;
+        const code = await codeOf(ctx.orgId, d);
+        const author = resolveRunAuthor(
+          await ownerAuthor(ctx.orgId, d),
+          { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL },
+          code,
+        );
+        return { repoPath: d.repoPath, login: author.authorizedBy, code };
+      },
+      warn: () => warn('authorized by line not written', { runId: ctx.runId }),
+    });
 
   async function followPodLogs(ctx: RunContext, opts: { resume?: boolean } = {}): Promise<FollowPodLogsResult> {
     const resume = opts.resume === true;
@@ -1993,6 +2139,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const tailText = (): string | undefined =>
       scrollbackTail ?? (textTail.length > 0 ? textTail.join('\n').slice(-SCROLLBACK_TAIL_CHARS) : undefined);
 
+    const collection = startCommentCollection(ctx);
+    const authorizedBy = authorizedByWriterOf(ctx);
+    const branchLookups: BranchLookups = {
+      left: MAX_BRANCH_LOOKUPS,
+      found: new Map(),
+      missed: new Map(),
+      newest: [],
+    };
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
@@ -2134,9 +2288,17 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             if (inserted || status === mapped.status)
               await deps.signaller.signalRun(ctx.runId, SIGNAL.agentState, agent.state);
           } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
-            await recordChangeRequest(ctx, parsed.pushedBranches);
+            await recordChangeRequest(ctx, parsed.pushedBranches, authorizedBy, branchLookups);
+          } else if (parsed.kind === 'change_requests' && parsed.changeRequestRefs?.length) {
+            // A change request was just created or edited: a pushed branch may have one now.
+            branchLookups.missed.clear();
+            await authorizedBy.reported(parsed.changeRequestRefs);
           } else if (parsed.kind === 'posted_comments' && parsed.postedCommentIds?.length) {
-            await storeCommentClaims(ctx, parsed.postedCommentIds, parsed.postedCommandDigests);
+            await storeCommentClaims(claimDeps, ctx, parsed.postedCommentIds, {
+              source: 'hook',
+              commandDigests: parsed.postedCommandDigests,
+              awaitsBroker: await collection.awaitsBroker(),
+            });
           } else if (parsed.kind === 'scrollback_begin') {
             block = new ScrollbackBlock(index, SCROLLBACK_MAX_CHARS);
             return 'skipDurable';
@@ -2173,6 +2335,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           await pass.flushPending();
           pass.markDurable(pass.index);
           pass.beat();
+          // A change request may have been opened after the last report of its branch.
+          // A failure here must not cost the last line check: a retry does not read these lines again.
+          try {
+            await recordChangeRequest(ctx, branchLookups.newest, authorizedBy, branchLookups, true);
+          } catch {
+            log.warn('find change request failed', { runId: ctx.runId });
+          }
+          await authorizedBy.end();
           const pre = await findSetupState(
             ctx,
             typeof exitCode === 'object' ? -1 : exitCode,
@@ -2220,7 +2390,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     } finally {
       // A cancel, contact loss or error ends the pass without `afterStream`: store what is buffered before the activity
       // ends, instead of leaving it to the timer.
-      await transcriptSink.flush();
+      try {
+        await transcriptSink.flush();
+      } finally {
+        await collection.stop();
+      }
     }
   }
 
@@ -2309,6 +2483,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   async function deleteJob(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
+    // Read while the grant still exists: the last read of the broker's ids comes after the pod is gone.
+    const collectKey = await readCollectKey(ctx);
     try {
       // The grant goes first: the broker stops serving the run's credentials before its pod is gone. A refused grant
       // removal still deletes the Job (the pod must not run to its deadline), then the error is thrown.
@@ -2320,6 +2496,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
     } catch (err) {
       throw clusterError(err, 'delete run Job');
+    } finally {
+      if (collectKey) await collectClaims(ctx, collectKey, new Set());
     }
   }
 
@@ -2363,6 +2541,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   async function ensureJobGone(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
+    const collectKey = await readCollectKey(ctx);
     try {
       try {
         await removeGrant(ctx);
@@ -2375,6 +2554,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
     } catch (err) {
       throw clusterError(err, 'clean up run Job');
+    } finally {
+      if (collectKey) await collectClaims(ctx, collectKey, new Set());
     }
   }
 
@@ -2385,6 +2566,55 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     } catch (err) {
       throw safeError(err, [], 'delete run volume');
     }
+  }
+
+  async function setIdleDeadline(
+    ctx: RunContext,
+    input: { idleEndsAt: string | null; extensionsUsed: number },
+  ): Promise<void> {
+    const idleEndsAt = input.idleEndsAt === null ? null : new Date(input.idleEndsAt);
+    if (idleEndsAt && Number.isNaN(idleEndsAt.getTime())) {
+      throw ApplicationFailure.nonRetryable('invalid timestamp');
+    }
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const written = await tx
+        .update(runs)
+        .set({ idleEndsAt, sessionExtensionsUsed: input.extensionsUsed })
+        .where(and(eq(runs.id, ctx.runId), eq(runs.projectId, ctx.projectId)))
+        .returning({ id: runs.id });
+      if (written.length === 0) throw ApplicationFailure.nonRetryable('run not found');
+      await notifyRunStatus(tx, { orgId: ctx.orgId, runId: ctx.runId, seq: await currentSeq(tx, ctx.runId) });
+    });
+  }
+
+  async function extendTimeLimit(ctx: RunContext, input: { limits: number }): Promise<{ extended: boolean }> {
+    const [project] = await withOrg(db, ctx.orgId, (tx) =>
+      tx.select({ autoRequeue: projects.autoRequeue }).from(projects).where(eq(projects.id, ctx.projectId)),
+    );
+    if (!project?.autoRequeue) return { extended: false };
+    try {
+      // An absolute value counted from the pod start, so a retry changes nothing.
+      await kube.setJobDeadline(runJobName(ctx.runId), input.limits * ctx.timeoutSeconds + 120);
+    } catch (err) {
+      // The cluster refuses for good: the run parks at its limit, files kept.
+      if (classifyKubeError(err).kind === 'permanent') return { extended: false };
+      throw safeError(err, [], 'extend time limit');
+    }
+    return { extended: true };
+  }
+
+  async function recordAutoRequeue(ctx: RunContext, input: { at: string }): Promise<void> {
+    const ts = new Date(input.at);
+    if (Number.isNaN(ts.getTime())) throw ApplicationFailure.nonRetryable('invalid timestamp');
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const ev = await appendRunEvent(tx, ctx.orgId, {
+        runId: ctx.runId,
+        type: 'lifecycle',
+        payload: { kind: 'auto_requeue', text: AUTO_REQUEUE_TEXT },
+        ts,
+      });
+      if (!ev) throw ApplicationFailure.nonRetryable('run not found');
+    });
   }
 
   const session = createSessionActivities({
@@ -2404,6 +2634,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     endSession: guarded('end session', endSession),
     deleteJob: guarded('delete run Job', deleteJob),
     recordEndingDeadline: guarded('record ending deadline', recordEndingDeadline),
+    setIdleDeadline: guarded('set idle deadline', setIdleDeadline),
+    extendTimeLimit: guarded('extend time limit', extendTimeLimit),
+    recordAutoRequeue: guarded('record auto requeue', recordAutoRequeue),
     recordAutoResume: guarded('record auto resume', session.recordAutoResume),
     recordTicketReply: guarded('record ticket reply', session.recordTicketReply),
     ensureJobGone: guarded('clean up run Job', ensureJobGone),

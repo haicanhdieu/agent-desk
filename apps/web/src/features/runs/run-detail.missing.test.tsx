@@ -1,9 +1,10 @@
 import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { applyProjectSpace } from '@/mocks/msw/projectSpaceScenarios';
 import { scenarios } from '@/mocks/msw/scenarios';
+import { idleDeadlinesAhead } from '@/test/idleDeadline';
 import { renderRoute } from '@/test/renderRoute';
 
 // BR-27: a project whose connection was removed says so on a run that is still going; BR-23: no link banner.
@@ -16,6 +17,8 @@ const setProviders = () => {
   if (!row) throw new Error('project missing');
   Object.assign(row, { boardProvider: 'jira', codeProvider: 'github' });
 };
+
+beforeEach(idleDeadlinesAhead);
 
 describe('run detail, removed connection', () => {
   it('shows the not-connected notice with Open Connections for an admin with connection:create', async () => {

@@ -44,6 +44,12 @@ const httpUrlNoUserinfo = z.string().refine((v) => {
   }
 }, 'must be an http URL without credentials');
 
+/** The broker proxy serves plain HTTP only, and the pod proxy sends the run's proxy key to it in plain TCP. */
+const plainHttpUrlNoUserinfo = httpUrlNoUserinfo.refine(
+  (v) => v.toLowerCase().startsWith('http:'),
+  'must be an http URL',
+);
+
 /** `namespace=<ns>,<k>=<v>,...`: a namespace and at least one label. */
 const podSelector = z.string().transform((raw, ctx): { namespace: string; labels: Record<string, string> } => {
   const labels: Record<string, string> = {};
@@ -138,13 +144,19 @@ export const ConfigSchema = z
      */
     RUN_POD_USER_NAMESPACE: blankDefault(bool.default(false)),
     /**
-     * The credential broker: `on` sends a run's outbound calls through the broker, which swaps placeholders for
-     * credentials, `off` is a development-only escape and is refused in production.
+     * The credential broker: `on` sends a run's calls to the hosts its grant declares through the broker, which swaps
+     * placeholders for credentials (every other host is reached directly), `off` is a development-only escape and is
+     * refused in production.
      */
     RUN_CREDENTIAL_BROKER: blankDefault(z.enum(['on', 'off']).default('on')),
     /** Where run pods reach the broker proxy and its health check (http, no credentials). Needed with the broker on. */
-    BROKER_PROXY_URL: optional(httpUrlNoUserinfo),
+    BROKER_PROXY_URL: optional(plainHttpUrlNoUserinfo),
     BROKER_HEALTH_URL: optional(httpUrlNoUserinfo),
+    /**
+     * Where the worker collects the comment ids the broker saw (plain http, the broker's health port). Unset means
+     * "do not collect"; in KUBE_MODE=fake it defaults to the local health address.
+     */
+    BROKER_COLLECT_URL: optional(plainHttpUrlNoUserinfo),
     BROKER_NAMESPACE: blankDefault(z.string().min(1).default('agentdesk-broker')),
     /** The broker pods as `namespace=<ns>,<k>=<v>,...`; the source-pod check and the NetworkPolicy use it. */
     BROKER_POD_SELECTOR: optional(podSelector),
@@ -206,8 +218,6 @@ export const ConfigSchema = z
     ),
     /** Storage class of per-run volumes; unset uses the cluster default (dev only: required in production, see below). */
     RUN_VOLUME_STORAGE_CLASS: optional(z.string()),
-    /** Finished runs per project whose kept session (volume) survives; older ones are cleaned up. */
-    RUN_KEPT_DONE_SESSIONS_PER_PROJECT: blankDefault(z.coerce.number().int().min(0).default(10)),
     /**
      * Idle time before a run's pod is stopped (the run pauses). A test seam: lower it to see a pause quickly. Any value
      * but the default overrides every agent's `idleEndSeconds`; the default leaves each agent's setting in force.
@@ -359,6 +369,8 @@ export const ConfigSchema = z
     ...cfg,
     HOST: cfg.HOST ?? (cfg.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
     BOT_NAME: cfg.BOT_NAME ?? 'agentdesk[bot]',
+    BROKER_COLLECT_URL:
+      cfg.BROKER_COLLECT_URL ?? (cfg.KUBE_MODE === 'fake' ? `http://127.0.0.1:${cfg.BROKER_HEALTH_PORT}` : undefined),
   }));
 
 export type Config = z.infer<typeof ConfigSchema>;

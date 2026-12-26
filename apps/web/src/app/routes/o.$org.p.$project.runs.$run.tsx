@@ -27,14 +27,20 @@ import {
   withDetailPrStates,
 } from '@/features/runs/detail.map';
 import { isFinal, numberOfRef, prRefsOf, runRefsOf, sideNoticesOf } from '@/features/runs/map';
-import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun } from '@/features/runs/mutations';
+import {
+  useCancelRun,
+  useCloseSession,
+  useExtendSession,
+  useFinishRun,
+  useResumeRun,
+  useStopRun,
+} from '@/features/runs/mutations';
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
 import { transcriptConnection, transcriptItems, useTranscriptReload } from '@/features/runs/transcript';
 import { useFinalLogReload, useRunEventsView } from '@/features/runs/useRunEvents';
 import { useTerminal } from '@/features/runs/useTerminal';
 import { useVisualViewportHeight } from '@/features/runs/useVisualViewportHeight';
-import { TERMINAL_UNUSED_CLOSE_MS } from '@/features/runs/unusedWatch';
 import type { RunActivityView } from '@/mocks/types';
 import { RunDetail } from '@/screens';
 
@@ -42,9 +48,6 @@ import { RunDetail } from '@/screens';
 const LiveTerminal = lazy(() => import('@/components/LiveTerminal'));
 
 const GAVE_UP_BODY = 'The agent keeps working; tmux holds the session. Reconnect to attach to the terminal again.';
-
-const UNUSED_HOURS = TERMINAL_UNUSED_CLOSE_MS / (60 * 60 * 1000);
-const INACTIVE_BODY = `Nobody used this page for ${UNUSED_HOURS} hours, so the terminal was closed and the run can pause when it is idle. The agent keeps working; tmux holds the session. Reconnect to attach to the terminal again.`;
 
 /** `$run` is the per-project run number. */
 const NO_RUNS: RunListItem[] = [];
@@ -189,6 +192,8 @@ function RunDetailRoute() {
   const stop = useStopRun(org, projectId, { onError });
   // A 409 (not reopened any more, no longer active) toasts the server's message.
   const closeSession = useCloseSession(org, projectId, { onError });
+  // A 409 (no longer waiting, ending, used up) or 403 toasts the server's message and the run is read again.
+  const extend = useExtendSession(org, projectId, { onError });
 
   const { paths } = page;
   // A run from before the upgrade has no runner: its Setup links open the Runners page on the default runner's script.
@@ -356,7 +361,7 @@ function RunDetailRoute() {
       onReconnect={live ? term.reconnect : undefined}
       reconnectOverlay={live && term.state === 'gave_up'}
       reconnectBody={live ? GAVE_UP_BODY : undefined}
-      inactiveBody={live && term.state === 'inactive' ? INACTIVE_BODY : undefined}
+      keepPending={extend.isPending}
       maxRunsPerTicket={page.dto.maxRunsPerTicket}
       links={{
         ...(page.desk.skills && { skills: paths.skills }),
@@ -392,6 +397,7 @@ function RunDetailRoute() {
           stop.mutate(target);
         },
         onCloseSession: () => closeSession.mutate(target),
+        onKeepSession: () => extend.mutate(target),
       })}
       onKey={live && term.state === 'open' && mayAttach ? onKey : undefined}
       viewportHeight={viewportHeight}

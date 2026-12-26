@@ -660,6 +660,55 @@ test.describe('#646: several runs claim one bot comment', () => {
   });
 });
 
+test.describe('#703: a broker claim beats a hook claim on one bot comment', () => {
+  /**
+   * Given: the broker reported the comment for `brokerRun` a minute ago and the hook reported it for `hookRun` now, so
+   * the hook claim is the later one. One statement, so no settle runs between the two.
+   */
+  async function claimByBrokerAndHook(brokerRun: string, hookRun: string, commentId: string): Promise<void> {
+    const claimed = await psql(
+      `INSERT INTO run_comment_claims (org_id, project_id, run_id, comment_id, source, created_at)
+       SELECT org_id, project_id, id, $3,
+              CASE WHEN id = $1 THEN 'broker' ELSE 'hook' END,
+              now() - CASE WHEN id = $1 THEN interval '1 minute' ELSE interval '0' END
+       FROM runs WHERE id IN ($1, $2)`,
+      [z.uuid().parse(brokerRun), z.uuid().parse(hookRun), commentId],
+    );
+    expect(claimed, 'both claim rows were stored').toBe(2);
+  }
+
+  test("TC-703.1: a broker claim of B's run beats a later hook claim of C's run, so the follow-up belongs to B", async () => {
+    const { o, b, p1, rb, rc } = cast;
+    await addFollowUpRule(cast);
+    const ticket = Number.parseInt(((await runOf(o.page, rb)).ticket?.ref ?? '').replace(/^#/, ''), 10);
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    expect(comment.outcome, 'the bot command is held until a run claims the comment').toBe(HELD);
+    await claimByBrokerAndHook(rb, rc, comment.commentId);
+    const followUp = await awaitNewRunOn(o, p1, ticket, [rb, rc]);
+    expect((await runOf(b.page, followUp.id)).ownerUserId, 'the follow-up shows B as its owner').toBe(b.userId);
+  });
+
+  test('TC-703.2: a broker claim of a run owned by the viewer V is refused as not permitted and starts no run', async () => {
+    const { o, v, p1, rb, rc } = cast;
+    await addFollowUpRule(cast);
+    const ticket = await newTicket(o, REPO_P1);
+    const before = await runsOnTicket(o, p1, ticket);
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    expect(comment.outcome, 'the bot command is held until a run claims the comment').toBe(HELD);
+    const owner = z.uuid().parse((await runOf(o.page, rc)).ownerUserId);
+    const was = await psql('UPDATE runs SET owner_user_id = $1 WHERE id = $2', [v.userId, z.uuid().parse(rc)]);
+    expect(was, 'the run is now owned by the viewer').toBe(1);
+    try {
+      // B's run, whose owner may start runs, holds a later hook claim: it must not stand in for the broker's.
+      await claimByBrokerAndHook(rc, rb, comment.commentId);
+      await expectIgnored(o, p1, ticket, BOT, NOT_PERMITTED);
+      expect(idsOf(await runsOnTicket(o, p1, ticket)), 'no run was added on the ticket').toEqual(idsOf(before));
+    } finally {
+      await psql('UPDATE runs SET owner_user_id = $1 WHERE id = $2', [owner, z.uuid().parse(rc)]);
+    }
+  });
+});
+
 test.describe('BR-71: a bot-written trigger without a single same-project origin starts nothing', () => {
   test('TC-71.1: the bot trigger on a P1 ticket no P1 run is active on starts no run and the ignored list shows not linked', async () => {
     const { o, p1, rb, rc } = cast;

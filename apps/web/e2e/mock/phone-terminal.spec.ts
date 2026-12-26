@@ -271,15 +271,14 @@ test.describe('BR-69: no keys, no typing when not allowed or not live', () => {
     expect(seen.early, 'the key row was there while the page said "Connecting…"').toBe(false);
   });
 
-  test('TC-69.6: no key row once the terminal was closed for inactivity', async ({ page }) => {
+  test('TC-69.6: the terminal and its keys stay after 4 unused hours', async ({ page }) => {
     await page.clock.install({ time: new Date(SESSION_MOCK_NOW) });
     await page.goto(runUrl(IDLE_RUN));
     await liveTerminal(page);
     await expect(keyRow(page)).toBeVisible();
     await page.clock.fastForward('04:00:05');
-    await expect(page.getByText('Terminal closed for inactivity')).toBeVisible();
-    await expect(keyRow(page)).toHaveCount(0);
-    await page.keyboard.type('qzxv');
-    await expect(page.getByRole('main')).not.toContainText('qzxv');
+    await expect(page.getByText('Terminal closed for inactivity')).toHaveCount(0);
+    await expect(keyRow(page).getByRole('button')).toHaveCount(KEY_NAMES.length);
+    await expect(keyButton(page, 'Enter')).toBeEnabled();
   });
 });

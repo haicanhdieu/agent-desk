@@ -1,18 +1,21 @@
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo, Server } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CoreV1Api, KubeConfig, Watch } from '@kubernetes/client-node';
 import {
   GrantReader,
+  GrantSchema,
   assertBrokerConfig,
   createBrokerProxy,
+  createCommentBook,
   createGrantBackend,
   createKubePodDirectory,
   parseConfig,
   skipPodDirectory,
   systemClock,
+  type CommentBook,
   type Config,
   type GrantBackend,
   type PodDirectory,
@@ -70,7 +73,27 @@ function closeServer(server: Server): Promise<void> {
   });
 }
 
-/** The broker process: the proxy listener and a health listener that answers only `GET /healthz`. */
+const CollectKey = GrantSchema.shape.collectKey.unwrap();
+
+/**
+ * The worker's read of one collect key's comment ids. The health port is open to every peer, so the key is the
+ * proof. An unknown key answers like a known one with no ids, and nothing is logged.
+ */
+function answerCommentIds(book: CommentBook, req: IncomingMessage, res: ServerResponse): void {
+  const key = CollectKey.safeParse(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]);
+  if (!key.success) {
+    res.statusCode = 401;
+    res.end();
+    return;
+  }
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify(book.list(key.data) ?? { ids: [] }));
+}
+
+/**
+ * The broker process: the proxy listener and a health listener that answers only `GET /healthz` and
+ * `GET /comment-ids`.
+ */
 export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}): Promise<RunningBroker> {
   if (config.RUN_CREDENTIAL_BROKER !== 'on') throw new Error('the credential broker needs RUN_CREDENTIAL_BROKER=on');
   assertBrokerConfig(config);
@@ -81,6 +104,9 @@ export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}
   const upstreamCa = fake ? await devUpstreamCa(config) : undefined;
   const createProxy = deps.createProxy ?? createBrokerProxy;
 
+  // One book: the proxy writes the ids it sees, the health listener hands them to the worker.
+  const commentBook = createCommentBook({ now: () => systemClock.now().getTime() });
+
   const proxy = createProxy({
     grants: new GrantReader(grantBackend, { ttlMs: config.BROKER_GRANT_CACHE_SECONDS * 1000, clock: systemClock }),
     pods: podDirectory,
@@ -90,11 +116,16 @@ export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}
     ...(upstreamCa ? { upstreamCa } : {}),
     log: (line) => console.log(JSON.stringify({ broker: line })),
     clock: systemClock,
+    commentBook,
   });
 
   let ready = false;
   const health = createServer((req, res) => {
     // An absolute-URI request is a proxy request: never answer it.
+    if (req.method === 'GET' && req.url === '/comment-ids') {
+      answerCommentIds(commentBook, req, res);
+      return;
+    }
     if (req.method === 'GET' && req.url === '/healthz') {
       res.statusCode = ready ? 200 : 503;
     } else {

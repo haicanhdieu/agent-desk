@@ -36,9 +36,6 @@ const RUN_60_FINAL_PROMPT = [
   'Use the skill "code-build" on issue #142 in harbor-labs/invoicer-api.',
   'Ticket: issue #142 in harbor-labs/invoicer-api. Read it and all its comments before you start, and read it again as you work, because it can change.',
   'Arguments from the user: use the existing CSV helper in src/export',
-  'When done, report on the ticket as the skill instructs.',
-  'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
-  'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
 ].join('\n');
 
 const failure: Partial<Record<RunSummary['status'], { exitCode: number | null; failureReason: string | null }>> = {
@@ -99,13 +96,15 @@ function fromSummary(r: RunSummary): MockRun {
     runnerMaxConcurrentRuns: null,
     costUsd: final ? Math.round(duration * 0.35) / 100 : null,
     timeoutSeconds: 1800,
-    idleEndSeconds: 1800,
+    idleEndSeconds: 300,
     activity: null,
     pausedKeepSeconds: 604800,
     podStartedAt: null,
     podSeconds: 0,
     lastPodSeconds: 0,
     idleSince: r.status === 'idle' ? at('14:11') : null,
+    idleEndsAt: null,
+    sessionExtensionsLeft: 0,
     waitingOn: null,
     agentNote: null,
     pausedAt: null,
@@ -165,13 +164,15 @@ const ended = (
   runnerMaxConcurrentRuns: null,
   costUsd: 1.2,
   timeoutSeconds: 1800,
-  idleEndSeconds: 1800,
+  idleEndSeconds: 300,
   activity: null,
   pausedKeepSeconds: 604800,
   podStartedAt: null,
   podSeconds: 0,
   lastPodSeconds: 0,
   idleSince: null,
+  idleEndsAt: null,
+  sessionExtensionsLeft: 0,
   waitingOn: null,
   agentNote: null,
   pausedAt: null,
@@ -240,6 +241,19 @@ export const queuedRunFixtures: Record<WaitReason, RunDto> = {
 };
 
 /** Run 64 of invoicer-api failed at admission: its runner size is larger than the project maximum (BR-17). */
+/** A waiting or done run counts its idle time down from `idleSince`, with both extensions left (as the API). */
+export function withIdleDeadline<T extends RunDto>(run: T): T {
+  const counting = run.status === 'idle' || run.status === 'done';
+  return {
+    ...run,
+    idleEndsAt:
+      counting && run.idleSince !== null
+        ? new Date(Date.parse(run.idleSince) + run.idleEndSeconds * 1000).toISOString()
+        : null,
+    sessionExtensionsLeft: counting ? 2 : 0,
+  };
+}
+
 export const tooBigRunFixture: RunDto = withPodTime({
   ...ended(
     1,
@@ -302,7 +316,7 @@ const runnerRunFixturesRaw: RunDto[] = [
   // Run from before the size was recorded: null shows no size.
   runnerRun(195, { id: null, name: 'Old build box', size: null }, true, 1),
 ];
-export const runnerRunFixtures: RunDto[] = runnerRunFixturesRaw.map(withPodTime);
+export const runnerRunFixtures: RunDto[] = runnerRunFixturesRaw.map(withPodTime).map(withIdleDeadline);
 
 /**
  * A finished run of the Monday report spawner on invoicer-api, with no ticket. `ruleName` is what the spawner was
@@ -381,7 +395,7 @@ const runFixturesRaw: MockRun[] = [
     issue(64, 'Nightly payout report'),
   ),
 ];
-export const runFixtures: MockRun[] = runFixturesRaw.map(withPodTime);
+export const runFixtures: MockRun[] = runFixturesRaw.map(withPodTime).map(withIdleDeadline);
 
 /** The provider names a ref is drawn with (the provider's own words, never a hardcoded "PR"). */
 export const refProviders = {

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_VERSION,
   CommentIdShape,
+  ChangeRequestCommands,
+  CommentCommands,
   CommentIdShapes,
   CompletedConnectionSchema,
   POD_ACCESS_ATTACH_KINDS,
@@ -272,8 +274,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.14.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.14.0');
+  it('CONTRACT_VERSION is 2.17.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.17.0');
   });
 });
 
@@ -440,6 +442,8 @@ describe('PodAccessSchema', () => {
       true,
     );
     expect(PodAccessPathTemplateSchema.safeParse('/api/**').success).toBe(true);
+    // The whole host: an agent's API route.
+    expect(PodAccessPathTemplateSchema.safeParse('/**').success).toBe(true);
   });
 
   it('rejects a route naming an undeclared credential', () => {
@@ -452,6 +456,44 @@ describe('PodAccessSchema', () => {
     const attach = (prefix: string) => ({ kind: 'header', name: 'Authorization', prefix });
     expect(ok(access({ routes: [route({ attach: attach('Bearer\r\nX: y') })] }))).toBe(false);
     expect(ok(access({ routes: [route({ attach: attach('a\nb') })] }))).toBe(false);
+  });
+});
+
+describe('CommentCommands', () => {
+  it('comment commands: takes the words of a command and the words that stop it posting', () => {
+    const commands = [{ words: ['hosty', 'pr', 'comment'], notWith: ['--web'] }, { words: ['hosty', 'note'] }];
+    expect(CommentCommands.parse(commands)).toEqual(commands);
+  });
+
+  it.each([
+    ['no words', [{ words: [] }]],
+    ['an empty word', [{ words: ['hosty', ''] }]],
+    ['an empty flag', [{ words: ['hosty'], notWith: [''] }]],
+    ['another key', [{ words: ['hosty'], run: 'x' }]],
+    ['17 commands', Array.from({ length: 17 }, () => ({ words: ['hosty'] }))],
+  ])('comment commands: refuses %s', (_name, commands) => {
+    expect(CommentCommands.safeParse(commands).success).toBe(false);
+  });
+});
+
+describe('ChangeRequestCommands', () => {
+  const rule = { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+' };
+
+  it('change request commands: takes the words, the link and ref patterns and the flags', () => {
+    const commands = [{ ...rule, notWith: ['--web'], ref: '#?\\d+', otherRepo: ['--repo'] }, rule];
+    expect(ChangeRequestCommands.parse(commands)).toEqual(commands);
+  });
+
+  it.each([
+    ['no words', [{ ...rule, words: [] }]],
+    ['no link', [{ words: ['hosty'] }]],
+    ['a link that is not a pattern', [{ ...rule, link: '(' }]],
+    ['a ref that is not a pattern', [{ ...rule, ref: '(' }]],
+    ['an empty flag', [{ ...rule, otherRepo: [''] }]],
+    ['another key', [{ ...rule, run: 'x' }]],
+    ['17 commands', Array.from({ length: 17 }, () => rule)],
+  ])('change request commands: refuses %s', (_name, commands) => {
+    expect(ChangeRequestCommands.safeParse(commands).success).toBe(false);
   });
 });
 
@@ -537,5 +579,47 @@ describe('PodAccessSchema templates and answer routes', () => {
     const a = PodAccessSchema.parse(access({ routes: [swap, answer()] }));
     expect(a.routes.map(isAnswerRoute)).toEqual([false, true]);
     expect(a.env.map(isTemplateEnv)).toEqual([true]);
+  });
+});
+
+describe('PodAccessSchema comment reply rule', () => {
+  const rule = (over: Record<string, unknown> = {}) => ({
+    host: 'api.example.com',
+    path: '/repos/{repoPath}/issues/*/comments',
+    at: ['data', 0, 'id'],
+    id: '^(\\d+)$',
+    ...over,
+  });
+  const ok = (commentReplies: unknown) =>
+    PodAccessSchema.safeParse({ credentials: [], routes: [], env: [], commentReplies }).success;
+
+  it('comment reply rule: keeps a declared rule, and none is required', () => {
+    const access = { credentials: [], routes: [], env: [] };
+    expect(PodAccessSchema.parse({ ...access, commentReplies: [rule()] }).commentReplies).toEqual([rule()]);
+    expect(PodAccessSchema.parse(access).commentReplies).toBeUndefined();
+    expect(ok([rule({ host: 'git.example.com:8443', path: '/scm/{repoPath}/comments' })])).toBe(true);
+    expect(ok(Array.from({ length: 8 }, () => rule()))).toBe(true);
+  });
+
+  it.each([
+    ['no capture group', { id: '^\\d+$' }],
+    ['two capture groups', { id: '^(a)-(b)$' }],
+    ['an invalid pattern', { id: '(' }],
+    ['** at the end of the path', { path: '/repos/**' }],
+    ['** inside the path', { path: '/repos/**/comments' }],
+    ['* that is only part of a segment', { path: '/repos/a*/comments' }],
+    ['an unknown placeholder', { path: '/repos/{other}' }],
+    ['a query in the path', { path: '/repos?x=1' }],
+    ['an empty at', { at: [] }],
+    ['9 steps in at', { at: Array.from({ length: 9 }, () => 'a') }],
+    ['a negative index', { at: [-1] }],
+    ['a wildcard host', { host: '*.example.com' }],
+    ['an extra key', { method: 'POST' }],
+  ])('comment reply rule: refuses %s', (_n, over) => {
+    expect(ok([rule(over)])).toBe(false);
+  });
+
+  it('comment reply rule: refuses 9 rules', () => {
+    expect(ok(Array.from({ length: 9 }, () => rule()))).toBe(false);
   });
 });

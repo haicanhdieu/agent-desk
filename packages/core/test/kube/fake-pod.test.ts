@@ -46,11 +46,14 @@ const POD_ENV = [
   'OPENCODE_CONFIG_CONTENT',
   'AGENTDESK_LLM_API_KEY',
   'RESUME_NOTE',
+  'RUN_CONTINUE',
   'AGENTDESK_CREDENTIAL_ENV',
   'AGENTDESK_TOKEN_FILE',
   'HTTPS_PROXY',
   'NO_PROXY',
   'BROKER_CA_PATH',
+  'AGENTDESK_BROKER_HOSTS',
+  'FAKE_DIRECT_CA_PATH',
   'AGENTDESK_AGENT_ENDPOINT',
 ];
 
@@ -236,6 +239,36 @@ describe('fake-pod.mjs', () => {
       });
       return { port: (proxy.address() as AddressInfo).port, caPath, seen };
     }
+    // A loopback TLS server standing in for a public host: its leaf comes from its own CA (the dev hosts' CA), it
+    // answers 401 and counts the requests that reach it.
+    async function directDouble(): Promise<{ port: number; caPath: string; requests: () => number }> {
+      const clock = { now: () => new Date(Date.now() - 60_000) };
+      const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+      const leaf = await issueLeaf(ca, 'localhost', { clock });
+      const caPath = join(dir, 'direct-ca.crt');
+      writeFileSync(caPath, ca.certPem);
+      let requests = 0;
+      const server = createTlsServer({ key: leaf.keyPem, cert: leaf.certPem }, (socket) => {
+        socket.once('data', () => {
+          requests += 1;
+          socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      closers.push(() => server.close());
+      return { port: (server.address() as AddressInfo).port, caPath, requests: () => requests };
+    }
+    const gwCall = (port: number) => [{ name: 'gw', method: 'GET', url: `https://localhost:${port}/` }];
+    async function bothDoubles() {
+      const proxy = await proxyDouble();
+      const direct = await directDouble();
+      const env = {
+        HTTPS_PROXY: `http://127.0.0.1:${proxy.port}`,
+        BROKER_CA_PATH: proxy.caPath,
+        FAKE_DIRECT_CA_PATH: direct.caPath,
+      };
+      return { proxy, direct, env };
+    }
     const callsArg = (calls: unknown): string => `--fake-broker-calls=${b64(JSON.stringify(calls))}`;
     const brokerLines = (): string[] => logLines().filter((l) => l.startsWith('agentdesk: broker-call '));
 
@@ -291,6 +324,55 @@ describe('fake-pod.mjs', () => {
       advance(TICK_MS * 4);
       expect(brokerLines()[0]).toContain('broker-call later 201');
       expect(p.seen).toHaveLength(1);
+    });
+
+    it('sends a listed host through the proxy (BR-1)', async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: 'localhost:3443', PROMPT: callsArg(gwCall(3443)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(proxy.seen.map((s) => s.connect)).toEqual(['localhost:3443']);
+      expect(direct.requests()).toBe(0);
+    });
+
+    it("sends a host that is not listed direct, trusting the dev hosts' CA (BR-2)", async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: 'localhost:3443', PROMPT: callsArg(gwCall(direct.port)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toBe('agentdesk: broker-call gw 401 ');
+      expect(proxy.seen).toEqual([]);
+      expect(direct.requests()).toBe(1);
+    });
+
+    it('treats another port of a listed host as direct (BR-2)', async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      // localhost is listed on 443 only, which must not cover the direct double's port.
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: 'localhost:443', PROMPT: callsArg(gwCall(direct.port)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(proxy.seen).toEqual([]);
+      expect(direct.requests()).toBe(1);
+    });
+
+    it('an empty list sends every call direct (BR-2)', async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      await boot({ ...env, AGENTDESK_BROKER_HOSTS: '', PROMPT: callsArg(gwCall(direct.port)) });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toBe('agentdesk: broker-call gw 401 ');
+      expect(proxy.seen).toEqual([]);
+      expect(direct.requests()).toBe(1);
+    });
+
+    it("a setup test shows each call's result in its setup output (BR-4)", async () => {
+      const { direct, env } = await bothDoubles();
+      await boot({
+        ...env,
+        AGENTDESK_BROKER_HOSTS: '',
+        RUN_MODE: 'setup_test',
+        RUN_PHASE: 'agent',
+        SETUP_SCRIPT: '--fake-setup-hold',
+      });
+      writeFileSync(join(dir, 'broker-calls'), b64(JSON.stringify(gwCall(direct.port))));
+      advance(TICK_MS * 2);
+      await vi.waitFor(() => expect(read('setup-log').split('\n')).toContain('setup| broker-call gw 401'));
     });
 
     it('logs a failure status when the call cannot be made, without throwing', async () => {
@@ -681,8 +763,8 @@ describe('fake-pod.mjs', () => {
     });
 
     describe('RESUME_NOTE', () => {
-      const saveSession = async (): Promise<string> => {
-        await boot({ PROMPT: 'first question', FAKE_VOLUME_DIR: volume });
+      const saveSession = async (prompt = 'first question'): Promise<string> => {
+        await boot({ PROMPT: prompt, FAKE_VOLUME_DIR: volume });
         advance(TURN_MS);
         const saved = readVolume('pane');
         writeFileSync(join(dir, 'kill'), '');
@@ -718,6 +800,41 @@ describe('fake-pod.mjs', () => {
         await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: 'Agent Desk: note 1' });
         advance(TURN_MS);
         expect(read('log')).not.toContain('agentdesk: state needs_input declared');
+      });
+
+      it('a resume with RUN_CONTINUE=1 starts a turn without input', async () => {
+        await saveSession();
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1' });
+        const before = read('log');
+        advance(TURN_MS);
+        expect(read('log').slice(before.length)).toContain('agentdesk: state needs_input declared');
+      });
+
+      it("a resume with RUN_CONTINUE=1 writes the runner's continue prompt from commands.sh to the pane", async () => {
+        const saved = await saveSession();
+        const runner = join(dir, 'runner');
+        mkdirSync(runner);
+        writeFileSync(
+          join(runner, 'commands.sh'),
+          `AGENT_RESUME_CMD='exec agent --continue \${RUN_CONTINUE:+"Agent Desk: carry on. /tmp is gone."}'\n`,
+        );
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1', FAKE_AGENT_RUNNER_DIR: runner });
+        expect(read('pane')).toBe(`${saved}Agent Desk: carry on. /tmp is gone.\r\n`);
+      });
+
+      it('a ticket-reply resume of a --fake-long-turn run keeps its turn open, with no prompt', async () => {
+        await saveSession('--fake-long-turn');
+        const answer = 'Agent Desk: octo answered on the ticket:\nUse Postgres';
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: answer });
+        advance(TURN_MS * 5);
+        expect(stateLines()).toEqual(['agentdesk: state working']);
+      });
+
+      it('a requeued resume of a --fake-long-turn run ends its turn by itself', async () => {
+        await saveSession('--fake-long-turn');
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1' });
+        advance(TURN_MS);
+        expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
       });
 
       it('a resume with no saved session writes no note', async () => {
@@ -763,6 +880,15 @@ describe('fake-pod.mjs', () => {
       advance(TURN_MS - 1);
       expect(stateLines()).toEqual(['agentdesk: state working']);
       advance(1);
+      expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
+    });
+
+    it('--fake-long-turn keeps the turn open until a release-turn file exists', async () => {
+      await boot({ PROMPT: '--fake-long-turn' });
+      advance(TURN_MS * 5);
+      expect(stateLines()).toEqual(['agentdesk: state working']);
+      writeFileSync(join(dir, 'release-turn'), '');
+      advance(TICK_MS);
       expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
     });
 

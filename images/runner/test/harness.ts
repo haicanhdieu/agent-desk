@@ -36,7 +36,7 @@ export function defaultLibDir(): Promise<string> {
 export interface EntrypointResult {
   stdout: string[];
   exitCode: number;
-  calls: { cmd: string; argv: string[]; setupScript?: string | null }[];
+  calls: { cmd: string; argv: string[]; setupScript?: string | null; toolToken?: string | null }[];
 }
 
 /**
@@ -99,6 +99,6 @@ export async function runEntrypoint(
   const calls = (await readFile(stubLog, 'utf8'))
     .split('\n')
     .filter((l) => l !== '')
-    .map((l) => JSON.parse(l) as { cmd: string; argv: string[]; setupScript?: string | null });
+    .map((l) => JSON.parse(l) as EntrypointResult['calls'][number]);
   return { stdout: stdout.split('\n').filter((l) => l !== ''), exitCode, calls };
 }

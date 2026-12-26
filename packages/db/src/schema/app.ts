@@ -156,8 +156,12 @@ export const projects = pgTable(
     // Paused sessions are kept 1 h to 30 days, default 7 days; done ones 0 to 7 days, default 24 h.
     pausedKeepSeconds: integer('paused_keep_seconds').notNull().default(604800),
     doneKeepSeconds: integer('done_keep_seconds').notNull().default(86400),
-    // Idle end: 5 minutes to 7 days, default 30 minutes.
-    idleEndSeconds: integer('idle_end_seconds').notNull().default(1800),
+    // Idle end: 30 seconds to 10 minutes, default 5 minutes.
+    idleEndSeconds: integer('idle_end_seconds').notNull().default(300),
+    // Done runs whose files are kept per project; 0 = unlimited.
+    keptDoneSessionsMax: integer('kept_done_sessions_max').notNull().default(10),
+    // At the run time limit, requeue the run or extend it instead of pausing it.
+    autoRequeue: boolean('auto_requeue').notNull().default(false),
     // Automatic resumes after an unexpected pod end: 0 (off) to 10, default 5.
     autoResumeMax: integer('auto_resume_max').notNull().default(5),
     // Runner size (pod limits). Null means the RUN_POD_* default.
@@ -181,7 +185,8 @@ export const projects = pgTable(
     check('projects_timeout_check', sql`${t.timeoutSeconds} between 60 and 604800`),
     check('projects_paused_keep_check', sql`${t.pausedKeepSeconds} between 3600 and 2592000`),
     check('projects_done_keep_check', sql`${t.doneKeepSeconds} between 0 and 604800`),
-    check('projects_idle_end_check', sql`${t.idleEndSeconds} between 300 and 604800`),
+    check('projects_idle_end_check', sql`${t.idleEndSeconds} between 30 and 600`),
+    check('projects_kept_done_check', sql`${t.keptDoneSessionsMax} >= 0`),
     check('projects_auto_resume_max_check', sql`${t.autoResumeMax} between 0 and 10`),
     check('projects_runner_cpu_check', sql`${t.runnerCpuMillicores} > 0`),
     check('projects_runner_memory_check', sql`${t.runnerMemoryMib} > 0`),
@@ -505,7 +510,7 @@ export const runs = pgTable(
     changeRequestUrl: text('change_request_url'),
     /** The change request's ref as its provider gives it (`#7`, `!7`); set with `change_request_url`, null otherwise. */
     changeRequestRef: text('change_request_ref'),
-    /** The ticket prompt template text snapshotted at intake; null only on a run created before intake stored the default. */
+    /** The ticket prompt template text snapshotted at intake; null means the built-in default. */
     promptTemplate: text('prompt_template'),
     ticketNumber: integer('ticket_number'),
     ticketTitle: text('ticket_title'),
@@ -529,6 +534,12 @@ export const runs = pgTable(
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
     idleSince: ts('idle_since'),
+    /** The idle time the run started with; a later change of the project setting does not move it. Null before it starts. */
+    idleEndSeconds: integer('idle_end_seconds'),
+    /** When the idle time frees the pod; null while it is not counting. */
+    idleEndsAt: ts('idle_ends_at'),
+    /** "Keep session" uses in a row, at most 2. */
+    sessionExtensionsUsed: integer('session_extensions_used').notNull().default(0),
     exitCode: integer('exit_code'),
     failureReason: text('failure_reason'),
     costUsd: numeric('cost_usd', { precision: 12, scale: 4 }),
@@ -605,7 +616,11 @@ export const runs = pgTable(
       sql`${t.status} in ('queued','starting','running','idle','paused','done','succeeded','failed','cancelled','timed_out','expired')`,
     ),
     // Literals mirror PauseReason in @agentdesk/contracts.
-    check('runs_pause_reason_check', sql`${t.pauseReason} in ('idle_timeout','pod_lost','agent_crashed','stopped')`),
+    check(
+      'runs_pause_reason_check',
+      sql`${t.pauseReason} in ('idle_timeout','pod_lost','agent_crashed','stopped','time_limit')`,
+    ),
+    check('runs_session_extensions_check', sql`${t.sessionExtensionsUsed} between 0 and 2`),
     check('runs_waiting_on_check', sql`${t.waitingOn} in ('background')`),
     check('runs_ticket_kind_check', sql`${t.ticketKind} in ('issue','pr')`),
     check('runs_ticket_side_check', sql`${t.ticketSide} in ('board','code')`),
@@ -750,7 +765,8 @@ export const runActivityState = pgTable(
 
 /**
  * The comment ids a run posted, reported by its pod and stored by the worker. A bot command's run is the owner of the
- * one run that claimed its comment. Never changed after insert; removed with the run or project.
+ * one run that claimed its comment. A hook claim may become a broker claim, never the reverse; removed with the run or
+ * project.
  */
 export const runCommentClaims = pgTable(
   'run_comment_claims',
@@ -766,6 +782,10 @@ export const runCommentClaims = pgTable(
     commentId: text('comment_id').notNull(),
     /** SHA-256 hex digests of the command words of the call that posted the comment; null for a single-post claim. */
     commandDigests: text('command_digests').array(),
+    /** Who reported the claim: the broker saw the host create the comment, the hook only saw its id in some output. */
+    source: text('source').$type<'broker' | 'hook'>().notNull().default('hook'),
+    /** Only the hook saw this, in a run whose broker may still report it. */
+    awaitsBroker: boolean('awaits_broker').notNull().default(false),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
   (t) => [
@@ -781,6 +801,8 @@ export const runCommentClaims = pgTable(
       'run_comment_claims_command_digests_value_check',
       sql`${t.commandDigests} is null or array_to_string(${t.commandDigests}, ',', '*') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$'`,
     ),
+    check('run_comment_claims_source_check', sql`${t.source} in ('broker','hook')`),
+    check('run_comment_claims_awaits_broker_check', sql`not (${t.source} = 'broker' and ${t.awaitsBroker})`),
     orgPolicy(),
   ],
 );

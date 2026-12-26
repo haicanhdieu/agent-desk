@@ -770,9 +770,8 @@ describe('MSW handler semantics', () => {
     expect(switched).toMatchObject({ kind: 'skill', skillName: 'code-build', prompt: null });
     const preview = await api.rules.promptPreview({ params: { projectId: P } });
     expect(() => PromptPreviewDto.parse(preview)).not.toThrow();
-    expect(preview.systemLines).toHaveLength(5);
+    expect(preview.systemLines).toHaveLength(2);
     expect(preview.systemLines[0]).toContain('harbor-labs/invoicer-api');
-    expect(preview.systemLines[4]).toContain('agentdesk-status');
   });
 
   it('lists spawners filtered by trigger type', async () => {
@@ -1577,6 +1576,29 @@ describe('MSW handler semantics', () => {
       expect(canResume(after, new Date())).toBe(true);
       // And it can be reopened and closed again.
       await expect(resume(65)).resolves.toBeNull();
+    });
+
+    it('serves an idle deadline and 2 extensions for waiting and done runs, none for the others', async () => {
+      const idle = await runOf(62);
+      expect(idle.sessionExtensionsLeft).toBe(2);
+      expect(Date.parse(idle.idleEndsAt ?? '')).toBe(Date.parse(idle.idleSince ?? '') + idle.idleEndSeconds * 1000);
+      await expect(runOf(64)).resolves.toMatchObject({ idleEndsAt: null, sessionExtensionsLeft: 0 });
+    });
+
+    it('Keep session moves the deadline to now plus the idle time, twice, then is a 409', async () => {
+      const run = await runOf(62);
+      const before = Date.now();
+      await expect(api.runs.extendSession({ params: { runId: run.id } })).resolves.toBeNull();
+      const once = await api.runs.get({ params: { runId: run.id } });
+      expect(once.sessionExtensionsLeft).toBe(1);
+      expect(Date.parse(once.idleEndsAt ?? '')).toBeGreaterThanOrEqual(before + once.idleEndSeconds * 1000);
+      await api.runs.extendSession({ params: { runId: run.id } });
+      expect(await rejection(api.runs.extendSession({ params: { runId: run.id } }))).toMatchObject({ status: 409 });
+    });
+
+    it('Keep session is a 409 on a run that is neither waiting nor done', async () => {
+      const run = await runOf(64);
+      expect(await rejection(api.runs.extendSession({ params: { runId: run.id } }))).toMatchObject({ status: 409 });
     });
 
     it('Close session is a 409 on a run that is not reopened', async () => {

@@ -173,6 +173,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
     getRunPod: (n) => kube.getRunPod(n),
+    setJobDeadline: (n, s) => kube.setJobDeadline(n, s),
     streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
     exec: (n, c, o) => kube.exec(n, c, o),
     deleteJob: (n) => kube.deleteJob(n),
@@ -550,6 +551,21 @@ describe('createSetupTestJob credential broker', () => {
     expect(hashProxyKey(decodeURIComponent(proxy.password))).toBe(grant?.proxyKeySha256);
     expect(secret[BROKER_CA_KEY]).toBe(grant?.ca.certPem);
     expect(env).toHaveProperty('HTTPS_PROXY');
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('gives the pod its code host and the opened ranges, and no real value (BR-4, BR-5)', async () => {
+    const ref = await seedTest();
+    const on = brokerDeps();
+    const acts = createSetupTestActivities({
+      ...on,
+      config: { ...on.config, RUN_EGRESS_ALLOW_CIDRS: ['10.9.0.0/16'] },
+    });
+    await acts.createSetupTestJob(ref);
+    const env = (await kube.podEnv(setupTestJobName(ref.setupTestId))) ?? {};
+    expect(env.AGENTDESK_BROKER_HOSTS).toBe('code.test:443');
+    expect(env.AGENTDESK_EGRESS_ALLOW_CIDRS).toBe('10.9.0.0/16');
+    expect(JSON.stringify(env)).not.toContain(CLONE_TOKEN);
     await acts.finalizeSetupTest(ref);
   });
 

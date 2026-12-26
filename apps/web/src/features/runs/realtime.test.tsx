@@ -53,6 +53,8 @@ const statusMsg = (n: number, status: RunDto['status'], seq: number) => ({
   sessionEndingAt: null,
   pauseReason: null,
   reopenedAt: null,
+  idleEndsAt: null,
+  sessionExtensionsLeft: 0,
 });
 const fixture = (n: number): RunDto => {
   const r = runFixtures.find((x) => x.projectId === projectId && x.number === n);

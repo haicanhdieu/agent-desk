@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -12,9 +14,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
+import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runEntrypoint as runWithLib } from './harness.js';
 
 // The image layout (Dockerfile): images/runner/agents/ holds the neutral files, and each plugins/<id>-agent/runner dir
@@ -652,6 +655,35 @@ describe('entrypoint home on the volume and resume mode', () => {
       expect(existsSync(join(home, '.agentdesk', 'resume-note.txt'))).toBe(false);
     });
 
+    it('resume with RUN_CONTINUE=1 passes exactly the fixed continue prompt', async () => {
+      const env = { RUN_CONTINUE: '1', PROMPT: 'p' };
+      const { home, repo } = resumable();
+      const r = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
+      expect(argvOf(newSession(r)?.argv.at(-1) ?? '', env)).toEqual([
+        '--permission-mode',
+        'bypassPermissions',
+        '--continue',
+        'Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.',
+      ]);
+    });
+
+    it('passes RUN_CONTINUE on to the agent only on a resume', async () => {
+      const lib = makeLib({
+        claude: {
+          'commands.sh': "AGENT_START_CMD='exec stub-agent'\nAGENT_RESUME_CMD='exec stub-agent --resume'\n",
+          'prepare.sh': 'printf \'%s\' "${RUN_CONTINUE-unset}" > "$HOME/seen-continue"\n',
+        },
+      });
+      const seen = async (mode: string) => {
+        const { home, repo } = resumable();
+        const env = { AGENTDESK_LIB_DIR: lib, RUN_CONTINUE: '1', HOME: home, AGENTDESK_REPO_DIR: repo };
+        await runEntrypoint({ ...env, RUN_MODE: mode }, {});
+        return readFileSync(join(home, 'seen-continue'), 'utf8');
+      };
+      expect(await seen('resume')).toBe('1');
+      expect(await seen('')).toBe('unset');
+    });
+
     it('a fresh start ignores RESUME_NOTE', async () => {
       const env = { RESUME_NOTE: 'a note', PROMPT: 'the prompt' };
       const r = await runEntrypoint(env, {});
@@ -868,6 +900,45 @@ describe('entrypoint home on the volume and resume mode', () => {
       expect(r.stdout).not.toContain('agentdesk: plugins begin');
       expect(r.stdout).not.toContain('agentdesk: setup begin');
       expect(r.exitCode).toBe(0);
+    });
+
+    it('a resume relinks tools and a fresh start does not', async () => {
+      const oldWrapper = '/usr/local/lib/agentdesk/bin/agentdesk-tool';
+      const addOldTool = (home: string) => {
+        const dir = join(home, '.agentdesk', 'tools', 'glab');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'glab'), '#!/bin/sh\n', { mode: 0o755 });
+        mkdirSync(join(home, '.agentdesk', 'bin'), { recursive: true });
+        symlinkSync(oldWrapper, join(home, '.agentdesk', 'bin', 'glab'));
+      };
+      const linkIn = (home: string) => readlinkSync(join(home, '.agentdesk', 'bin', 'glab'));
+
+      const { home, repo } = resumable();
+      addOldTool(home);
+      const resumed = await runEntrypoint({ RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
+      expect(resumed.stdout).toContain('agentdesk: session started');
+      expect(linkIn(home)).toBe('../tools/glab/glab');
+
+      const fresh = mkHome();
+      addOldTool(fresh);
+      const first = await runEntrypoint({ HOME: fresh }, {});
+      expect(first.stdout).toContain('agentdesk: session started');
+      expect(linkIn(fresh)).toBe(oldWrapper);
+    });
+
+    it('token env: a resumed session and a fresh start (setup script and session) get the token variables', async () => {
+      const file = join(mkHome(), 'token');
+      writeFileSync(file, 'tok-file');
+      const env = { AGENTDESK_TOKEN_FILE: file, AGENTDESK_CLI_TOKEN_ENV: 'GH_TOKEN,FIX_TOKEN' };
+      const { home, repo } = resumable();
+      const resumed = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
+      // tmux is no bash: it only has what the entrypoint exported itself.
+      expect(newSession(resumed)?.toolToken).toBe('tok-file');
+
+      const fresh = await runEntrypoint({ ...env, SETUP_SCRIPT: 'echo "seen $GH_TOKEN $FIX_TOKEN $BASH_ENV"' }, {});
+      const script = /^setup\| seen tok-file tok-file \/\S+\/shell\/token-env\.sh$/;
+      expect(fresh.stdout).toContainEqual(expect.stringMatching(script));
+      expect(newSession(fresh)?.toolToken).toBe('tok-file');
     });
 
     it('registers the git credential helper when a token file is set', async () => {
@@ -1724,4 +1795,175 @@ describe('entrypoint prepare and agent phases', () => {
     expect(r.stdout).toContain('setup| single');
     expect(started(r)).toBe(true);
   });
+});
+
+describe('entrypoint direct egress', () => {
+  // A free port for the pod proxy: in an Agent Desk run pod the real pod proxy holds the default one.
+  let podProxyPort = 0;
+  beforeAll(async () => {
+    const probe = createServer();
+    await new Promise<void>((ready) => probe.listen(0, '127.0.0.1', ready));
+    const address = probe.address();
+    podProxyPort = typeof address === 'object' && address ? address.port : 0;
+    await new Promise((closed) => probe.close(closed));
+  });
+  const podProxy = () => `http://127.0.0.1:${podProxyPort}`;
+
+  const servers: Server[] = [];
+  afterEach(() => {
+    for (const s of servers.splice(0)) s.close();
+  });
+
+  const listen = async (onSocket: (socket: Socket) => void): Promise<number> => {
+    const server = createServer((socket) => {
+      socket.on('error', () => socket.destroy());
+      onSocket(socket);
+    });
+    servers.push(server);
+    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+    const address = server.address();
+    return typeof address === 'object' && address ? address.port : 0;
+  };
+  // Records CONNECT targets; the entrypoint's bare broker-wait probe sends nothing and is not recorded.
+  const brokerDouble = async () => {
+    const targets: string[] = [];
+    const port = await listen((socket) => {
+      socket.once('data', (data) => {
+        targets.push(/^CONNECT (\S+) /.exec(data.toString())?.[1] ?? data.toString());
+        socket.end('HTTP/1.1 200 Connection Established\r\n\r\n');
+      });
+    });
+    return { port, targets };
+  };
+  const directHost = async () => {
+    const seen = { connections: 0 };
+    const port = await listen((socket) => {
+      seen.connections += 1;
+      socket.end();
+    });
+    return { port, seen };
+  };
+
+  // A setup script that sends one CONNECT per [name, target] through $HTTPS_PROXY and prints `name status`.
+  const probe = (calls: [string, string][]) => `node -e '
+const net = require("node:net");
+const proxy = new URL(process.env.HTTPS_PROXY);
+const call = ([name, target]) => new Promise((done) => {
+  const socket = net.connect(Number(proxy.port), proxy.hostname, () => {
+    socket.write("CONNECT " + target + " HTTP/1.1\\r\\nHost: " + target + "\\r\\n\\r\\n");
+  });
+  socket.once("data", (data) => {
+    console.log(name + " " + data.toString().split(" ")[1]);
+    socket.destroy();
+    done();
+  });
+});
+(async () => { for (const c of ${JSON.stringify(calls)}) await call(c); })();
+'`;
+
+  // A tmux that notes the proxy variables of the session's environment, then runs the real stub.
+  const envTmux = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'env-tmux-'));
+    const file = join(dir, 'proxy-env');
+    const stubs = join(import.meta.dirname, 'stubs');
+    writeFileSync(
+      join(dir, 'tmux'),
+      `#!/bin/sh
+for a in "$@"; do [ "$a" = new-session ] && printf '%s\\n%s\\n' "\${HTTPS_PROXY-}" "\${https_proxy-}" > '${file}'; done
+exec '${stubs}/tmux' "$@"
+`,
+    );
+    chmodSync(join(dir, 'tmux'), 0o755);
+    return { file, PATH: [dir, stubs, dirname(process.execPath), '/usr/bin', '/bin'].join(':') };
+  };
+
+  const podEnv = (brokerPort: number) => {
+    const url = `http://grant:key@127.0.0.1:${brokerPort}`;
+    return {
+      HTTPS_PROXY: url,
+      https_proxy: url,
+      AGENTDESK_BROKER_HOSTS: 'cred.example.test:443',
+      AGENTDESK_EGRESS_ALLOW_CIDRS: '127.0.0.0/8',
+      AGENTDESK_POD_PROXY_PORT: String(podProxyPort),
+    };
+  };
+
+  const bothPaths = async (mode: Record<string, string>) => {
+    const broker = await brokerDouble();
+    const direct = await directHost();
+    const script = probe([
+      ['cred', 'cred.example.test:443'],
+      ['direct', `127.0.0.1:${direct.port}`],
+    ]);
+    const r = await runEntrypoint({ ...podEnv(broker.port), ...mode, SETUP_SCRIPT: script }, {});
+    expect(r.stdout).toContain('setup| cred 200');
+    expect(r.stdout).toContain('setup| direct 200');
+    expect(broker.targets).toEqual(['cred.example.test:443']);
+    expect(direct.seen.connections).toBeGreaterThan(0);
+  };
+
+  it('a setup script reaches a credential host through the broker and another host directly (BR-3)', async () => {
+    await bothPaths({ RUN_PHASE: 'prepare' });
+  }, 15_000);
+
+  it("a setup test's script takes the same paths (BR-4)", async () => {
+    await bothPaths({ RUN_MODE: 'setup_test' });
+  }, 15_000);
+
+  it('an empty host list sends everything direct (BR-2)', async () => {
+    const broker = await brokerDouble();
+    const direct = await directHost();
+    const script = `${probe([['direct', `127.0.0.1:${direct.port}`]])}
+echo "proxy $HTTPS_PROXY"`;
+    const r = await runEntrypoint(
+      { ...podEnv(broker.port), AGENTDESK_BROKER_HOSTS: '', RUN_PHASE: 'prepare', SETUP_SCRIPT: script },
+      {},
+    );
+    expect(r.stdout).toContain('setup| direct 200');
+    expect(r.stdout).toContain(`setup| proxy ${podProxy()}`);
+    expect(broker.targets).toEqual([]);
+    expect(direct.seen.connections).toBeGreaterThan(0);
+  }, 15_000);
+
+  it('the pod proxy resolves names on more threads than the pod cap gives (BR-2)', async () => {
+    const broker = await brokerDouble();
+    const dir = mkdtempSync(join(tmpdir(), 'proxy-node-'));
+    const file = join(dir, 'threads');
+    writeFileSync(
+      join(dir, 'node'),
+      `#!/bin/sh
+case "$1" in *pod-proxy.mjs) printf '%s' "\${UV_THREADPOOL_SIZE-}" > '${file}' ;; esac
+exec '${process.execPath}' "$@"
+`,
+    );
+    chmodSync(join(dir, 'node'), 0o755);
+    const PATH = [dir, join(import.meta.dirname, 'stubs'), dirname(process.execPath), '/usr/bin', '/bin'].join(':');
+    await runEntrypoint({ ...podEnv(broker.port), PATH, UV_THREADPOOL_SIZE: '2', RUN_PHASE: 'prepare' }, {});
+    expect(readFileSync(file, 'utf8')).toBe('16');
+  }, 15_000);
+
+  it('the agent and the terminal get the pod proxy (BR-1, BR-2)', async () => {
+    const broker = await brokerDouble();
+    const tmux = envTmux();
+    const r = await runEntrypoint({ ...podEnv(broker.port), PATH: tmux.PATH }, {});
+    expect(readFileSync(tmux.file, 'utf8')).toBe(`${podProxy()}\n${podProxy()}\n`);
+    expect(r.stdout.join('\n')).not.toContain('key@');
+  }, 15_000);
+
+  it('a resumed pod gets the pod proxy (BR-1, BR-2)', async () => {
+    const broker = await brokerDouble();
+    const tmux = envTmux();
+    const home = mkdtempSync(join(tmpdir(), 'home-'));
+    mkdirSync(join(home, '.agentdesk'));
+    writeFileSync(join(home, '.agentdesk', 'session-started'), '');
+    const repo = mkdtempSync(join(tmpdir(), 'repo-'));
+    mkdirSync(join(repo, '.git'));
+    const r = await runEntrypoint(
+      { ...podEnv(broker.port), PATH: tmux.PATH, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo },
+      {},
+    );
+    expect(r.stdout).toContain('agentdesk: session resumed');
+    expect(readFileSync(tmux.file, 'utf8')).toBe(`${podProxy()}\n${podProxy()}\n`);
+    expect(r.stdout.join('\n')).not.toContain('key@');
+  }, 15_000);
 });

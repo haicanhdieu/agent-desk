@@ -116,7 +116,8 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
     }
     for (const gateCase of spec.cases) {
       const provider = pkg as ProviderPackage;
-      add(gateCase.credential, [await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state })]);
+      const built = await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state });
+      add(gateCase.credential, [built, ...(built.shells ?? [])]);
     }
   }
   if (rows.length === 0) throw new Error('no gate case to run');
@@ -154,6 +155,7 @@ function check(state: string, specSecrets: Map<string, string[]>): number {
     const dir = join(state, 'cases', id);
     const meta = JSON.parse(read(join(dir, 'case.json'))) as CaseMeta;
     const grant = JSON.parse(read(join(dir, 'grant.json'))) as Grant;
+    const grants = JSON.parse(read(join(dir, 'grants.json'))) as Grant[];
     const secrets = specSecrets.get(`${meta.plugin}/${meta.caseName}`) ?? [];
     const podLogs = pods.map((p) => read(join(p.dir, 'pod.log')));
     const podLog = podLogs.join('\n');
@@ -173,6 +175,7 @@ function check(state: string, specSecrets: Map<string, string[]>): number {
         plugin: meta.plugin,
         caseName: meta.caseName,
         grant,
+        grants,
         requests,
         expectedRefusals: meta.expectedRefusals,
         commands: meta.commands,

@@ -105,6 +105,7 @@ const ChangeRequestBody = z.object({
   message: z.string().max(20_000).default(''),
 });
 const CommentBody = z.object({ text: z.string().min(1).max(20_000) });
+const CodeCommentBody = CommentBody.extend({ ref: z.string().min(1).max(100) });
 
 class HttpAnswer extends Error {
   constructor(
@@ -152,6 +153,8 @@ function pathOf(owner: string | undefined, name: string | undefined): string {
     throw new HttpAnswer(404);
   return `${owner}/${name}`;
 }
+
+const commentView = ({ id, author, body, createdAt }: StoredComment) => ({ id, author, body, createdAt });
 
 function pushFile(store: FakeStore): string {
   return join(store.dir, 'pushed-branches.jsonl');
@@ -207,6 +210,15 @@ async function scm(store: FakeStore, req: IncomingMessage, res: ServerResponse, 
     const id = await store.addChangeRequest({ repoPath, ...body });
     return send(res, 201, { id });
   }
+  if (action === 'comments' && req.method === 'GET') {
+    const comments = (await store.listComments()).filter((c) => c.repoPath === repoPath);
+    return send(res, 200, comments.map(commentView));
+  }
+  if (action === 'comments' && req.method === 'POST') {
+    const { ref, text } = await readJson(req, CodeCommentBody);
+    const id = await store.postBotComment(repoPath, await store.canonicalRef(repoPath, ref), text);
+    return send(res, 201, { id });
+  }
   throw new HttpAnswer(404);
 }
 
@@ -240,11 +252,7 @@ async function board(store: FakeStore, req: IncomingMessage, res: ServerResponse
     const comments = (await store.listComments()).filter(
       (c) => c.repoPath === boardPath && parseTicketNumber(c.ticketRef) === number,
     );
-    return send(
-      res,
-      200,
-      comments.map((c) => ({ id: c.id, author: c.author, body: c.body, createdAt: c.createdAt })),
-    );
+    return send(res, 200, comments.map(commentView));
   }
   if (action === 'comments' && req.method === 'POST') {
     const { text } = await readJson(req, CommentBody);
@@ -270,8 +278,8 @@ function guarded(
 }
 
 /**
- * The handler for `localhost:${FAKE_HOSTS_PORT}`. Under `/scm/`: repo info, push recording, change requests and the
- * code echo endpoint, all with the workspace token. Under `/board/`: card read, comments read, comment post and the
+ * The handler for `localhost:${FAKE_HOSTS_PORT}`. Under `/scm/`: repo info, push recording, change requests,
+ * comments read and post and the code echo endpoint, all with the workspace token. Under `/board/`: card read, comments read, comment post and the
  * board echo endpoint, with the connection's key and token as query values. Echo endpoints answer with the credential
  * they received. Any other path, or a missing or wrong credential, is a 404 or a 401.
  */

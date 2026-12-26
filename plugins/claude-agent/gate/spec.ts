@@ -1,4 +1,10 @@
-import { defineBrokerGate, type GateRequest, type GateResponse } from '@agentdesk/plugin-sdk/testkit/broker-gate';
+import {
+  defineBrokerGate,
+  probeStep,
+  REFUSAL_PROBE,
+  type GateRequest,
+  type GateResponse,
+} from '@agentdesk/plugin-sdk/testkit/broker-gate';
 
 const MARKETPLACE = 'https://github.com/acme/plugins.git';
 
@@ -24,16 +30,20 @@ interface Turn {
   messages?: { role: string; content: unknown }[];
 }
 
-/** A turn that has just been given a prompt runs the status command; one given the tool's result ends. */
+/** A new prompt makes the call the hook refuses; its result, the file check and the status command; then it ends. */
 function answer(turn: Turn): Block {
   // The CLI may add messages of its own after a tool result, so look at everything since the model last spoke.
   const messages = turn.messages ?? [];
-  const since = messages.slice(messages.map((m) => m.role).lastIndexOf('assistant') + 1);
+  const spoke = messages.map((m) => m.role).lastIndexOf('assistant');
+  const since = messages.slice(spoke + 1);
   const afterTool = since.some(
     ({ content }) => Array.isArray(content) && content.some((c: { type?: string }) => c.type === 'tool_result'),
   );
-  if (afterTool || !turn.tools?.some((t) => t.name === 'Bash')) return { type: 'text', text: 'ok' };
-  const input = { command: 'agentdesk-status done "gate ok"', description: 'Report the gate turn' };
+  const command = turn.tools?.some((t) => t.name === 'Bash')
+    ? probeStep(afterTool ? JSON.stringify(messages[spoke]?.content) : undefined, 'agentdesk-status done "gate ok"')
+    : null;
+  if (command === null) return { type: 'text', text: 'ok' };
+  const input = { command, description: 'Report the gate turn' };
   return { type: 'tool_use', id: `toolu_${turn.messages?.length ?? 0}`, name: 'Bash', input };
 }
 
@@ -99,6 +109,9 @@ const commands = {
   sign_in_and_turn: { run: 'Report that the gate ran.', expect: done },
   tool_call: { run: 'Bash', expect: 'status recorded: done' },
   resume_turn: { run: 'Carry on.', expect: done },
+  refused_call: { run: REFUSAL_PROBE.command, expect: REFUSAL_PROBE.reason },
+  refused_call_not_run: { run: REFUSAL_PROBE.check, expect: REFUSAL_PROBE.absent },
+  visible_comment_call: { run: REFUSAL_PROBE.visible, expect: REFUSAL_PROBE.ran },
   plugin_install: { run: 'gate-plugin@acme', expect: 'agentdesk: plugin installed gate-plugin@acme' },
 };
 

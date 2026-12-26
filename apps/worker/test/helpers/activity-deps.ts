@@ -8,6 +8,7 @@ import {
   createProviderRegistry,
   parseConfig,
   stubProviderPackage,
+  type BoundCode,
   type BoundConnection,
   type Clock,
   type KubeGateway,
@@ -28,6 +29,7 @@ export const kube: KubeGateway = {
   deleteSecret: unused,
   ensureJob: unused,
   getRunPod: async () => null,
+  setJobDeadline: unused,
   streamLogs: () => ({ [Symbol.asyncIterator]: () => ({ next: unused }) }),
   exec: unused,
   deleteJob: unused,
@@ -121,6 +123,20 @@ export interface RunHostOptions {
   changeRequestSource?: ((connectionId: string, repoPath: string, ref: string) => 'same_repo' | 'fork') | null;
   /** What the code part lets a run pod reach (default: the part declares no podAccess). */
   codePodAccess?: (i: { connectionId: string; run: PodAccessRun; workspaceToken: string }) => PodAccess | null;
+  /** The commands the code part declares as posting a comment (default: none). */
+  commentCommands?: NonNullable<BoundCode['commentCommands']>;
+  /** The code part's change-request line methods (default: the part has neither). */
+  changeRequests?: {
+    refOf(text: string, repoPath: string): string | null;
+    ensureLine(i: {
+      connectionId: string;
+      repoPath: string;
+      ref: string;
+      prefix: string;
+      line: string;
+      onlyIfMissing: boolean;
+    }): void | Promise<void>;
+  };
   /** What the board part lets a run pod reach (default: the part declares no podAccess). */
   boardPodAccess?: (i: { connectionId: string; run: PodAccessRun }) => PodAccess | null;
 }
@@ -164,6 +180,16 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
       o.onChangeRequestComment?.({ connectionId: ctx.connectionId, repoPath: i.repoPath, ref: i.ref });
       return { commentId: await o.store.postBotComment(i.repoPath, i.ref, i.text) };
     },
+    ...(o.commentCommands ? { commentCommands: o.commentCommands } : {}),
+    ...(o.changeRequests
+      ? {
+          changeRequestRefOf: (i: { repoPath: string; text: string }) => o.changeRequests?.refOf(i.text, i.repoPath),
+          ensureChangeRequestLine: async (
+            ctx: { connectionId: string },
+            i: { repoPath: string; ref: string; prefix: string; line: string; onlyIfMissing: boolean },
+          ) => o.changeRequests?.ensureLine({ connectionId: ctx.connectionId, ...i }),
+        }
+      : {}),
     get runnerTools() {
       return o.runnerTools?.() ?? [];
     },

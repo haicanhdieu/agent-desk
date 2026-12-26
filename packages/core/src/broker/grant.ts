@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  CommentReplyRuleSchema,
   PodAccessAttachSchema,
   isAnswerRoute,
   isTemplateEnv,
@@ -56,9 +57,14 @@ const CompiledRouteSchema = z.union([
   }),
 ]);
 
+/** A plugin's "comment created" reply rule with its path filled in like a route's; `*` is one segment. */
+const CompiledCommentReplySchema = z.strictObject({ ...CommentReplyRuleSchema.shape, path: z.string() });
+export type CompiledCommentReply = z.infer<typeof CompiledCommentReplySchema>;
+
 /**
  * What the broker needs for one run or setup test: the compiled routes, the real values the routes swap in, the
- * placeholder the pod holds for each, the hash of the pod's proxy key and the run's CA.
+ * placeholder the pod holds for each, the hash of the pod's proxy key and the run's CA. A run whose comment ids the
+ * worker collects also has a collect key and the reply rules; both are optional, and an older broker refuses them.
  */
 export const GrantSchema = z.strictObject({
   version: z.literal(1),
@@ -72,6 +78,12 @@ export const GrantSchema = z.strictObject({
   proxyKeySha256: z.string().regex(/^[0-9a-f]{64}$/),
   ca: z.strictObject({ certPem: z.string(), keyPem: z.string() }),
   createdAt: z.iso.datetime(),
+  /** 32 random bytes in base64url; it opens this pod start's comment ids and nothing else. */
+  collectKey: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
+  commentReplies: z.array(CompiledCommentReplySchema).optional(),
 });
 /** The schema's type, with the routes as the union code narrows on: an answer route has no key and no slot. */
 export type Grant = Omit<z.infer<typeof GrantSchema>, 'routes'> & { routes: CompiledRoute[] };
@@ -136,6 +148,15 @@ export function newProxyKey(): string {
   return randomBytes(32).toString('base64url');
 }
 
+export function newCollectKey(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+/** True when the broker keeps this run's comment ids for the worker to collect. */
+export function collects(grant: Pick<Grant, 'collectKey'>): boolean {
+  return grant.collectKey !== undefined;
+}
+
 export function hashProxyKey(key: string): string {
   return createHash('sha256').update(key).digest('hex');
 }
@@ -157,6 +178,8 @@ export interface CompiledGrant {
   secretEnv: { name: string; value: string }[];
   /** Plain variables for the pod. Kept apart from `env`: they are not credential variables. */
   vars: { name: string; value: string }[];
+  /** The code part's reply rules, paths filled. */
+  commentReplies: CompiledCommentReply[];
 }
 
 /** The variable that carries the plugins' help text to the agent. No plugin may declare it itself. */
@@ -173,6 +196,7 @@ export function compileGrant(input: {
   const secretEnv: { name: string; value: string }[] = [];
   const vars: { name: string; value: string }[] = [];
   const help: string[] = [];
+  const commentReplies: CompiledCommentReply[] = [];
   const envNames = new Set<string>([HELP_ENV]);
   const claim = (name: string): void => {
     if (envNames.has(name)) throw new GrantCompileError(`duplicate env name ${name}`);
@@ -239,6 +263,13 @@ export function compileGrant(input: {
       routes.push({ ...base, credentialKey, attach: r.attach });
     }
 
+    if (partKey === 'code') {
+      for (const rule of access.commentReplies ?? []) {
+        const path = fillPathTemplate(rule.path, input.run);
+        if (path !== null) commentReplies.push({ ...rule, path });
+      }
+    }
+
     for (const v of access.vars ?? []) {
       claim(v.name);
       vars.push(plain(v.name, v.value));
@@ -259,7 +290,21 @@ export function compileGrant(input: {
     }
   }
   if (help.length > 0) vars.push(plain(HELP_ENV, help.join('\n')));
-  return { routes, values, placeholders, env, secretEnv, vars };
+  return { routes, values, placeholders, env, secretEnv, vars, commentReplies };
+}
+
+/** Distinct lowercase `host:port` of every route, answer routes included, in first-seen order; no port means 443. */
+export function grantHosts(routes: readonly Pick<CompiledRoute, 'hosts'>[]): string[] {
+  const out = new Set<string>();
+  for (const value of routes.flatMap((r) => r.hosts)) {
+    const lower = value.toLowerCase();
+    const at = lower.lastIndexOf(':');
+    const host = at === -1 ? lower : lower.slice(0, at);
+    const port = at === -1 ? 443 : Number(lower.slice(at + 1));
+    // No request can match a port out of range (route-match), so such a host is not one the pod sends to the broker.
+    if (port <= 65535) out.add(`${host}:${port}`);
+  }
+  return [...out];
 }
 
 const DIGEST = 'digest';

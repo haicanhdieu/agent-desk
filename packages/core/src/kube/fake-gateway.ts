@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -207,6 +207,8 @@ export class FakeKubeGateway implements KubeGateway {
   /** Connection ids `agentdesk-detach` ran for, in order (test observation). */
   readonly detachedIds: string[] = [];
   private readonly envs = new Map<string, Record<string, string>>();
+  /** Every `setJobDeadline` call, in order (test observation; the fake enforces no Job deadline). */
+  readonly jobDeadlines: { jobName: string; seconds: number }[] = [];
 
   constructor(
     private readonly dir: string,
@@ -413,6 +415,9 @@ export class FakeKubeGateway implements KubeGateway {
         await writeFile(caFile, pem);
         env.BROKER_CA_PATH = caFile;
       }
+      // A direct call to a dev host (not through the broker) trusts the dev hosts' own CA, kept beside the state dir.
+      const directCa = join(dirname(this.dir), 'dev-hosts', 'ca.crt');
+      if (existsSync(directCa)) env.FAKE_DIRECT_CA_PATH = directCa;
     }
     // The cluster mounts the workspace token from the Job's Secret volume at an absolute path the fake pod does not
     // have: give it the Secret's token as a file in its Job dir, or drop the variable so it never reads a host path.
@@ -463,6 +468,12 @@ export class FakeKubeGateway implements KubeGateway {
       this.children.set(name, child);
       await writeFile(join(dir, 'pid'), String(child.pid));
     }
+  }
+
+  async setJobDeadline(jobName: string, seconds: number): Promise<void> {
+    this.assertReachable();
+    assertJobName(jobName);
+    this.jobDeadlines.push({ jobName, seconds });
   }
 
   async getRunPod(jobName: string): Promise<RunPod | null> {

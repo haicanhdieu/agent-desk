@@ -245,12 +245,12 @@ describe('buildRunJob', () => {
       MAX_TURNS: '30',
       RUN_AUTHOR_NAME: 'alice',
       RUN_AUTHOR_EMAIL: '42+alice@users.noreply.github.com',
-      RUN_AUTHORIZED_BY: 'alice',
       AGENT: 'claude',
       AGENT_MODEL: 'claude-opus-4-1',
       ANTHROPIC_MODEL: 'claude-opus-4-1',
       AGENTDESK_RUNNER_TOOLS: '[]',
       AGENTDESK_COMMENT_ID_SHAPES: '[]',
+      AGENTDESK_CHANGE_REQUEST_COMMANDS: '[]',
       SETUP_TIMEOUT_SECONDS: '600',
       AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
       AGENTDESK_GIT_USERNAME: 'x-access-token',
@@ -289,12 +289,32 @@ describe('buildRunJob', () => {
     expect(envOf({ resume: false, resumeNote: note }).map((e) => e.name)).not.toContain('RESUME_NOTE');
   });
 
-  it('passes the run author and authorizer as env values on a fresh run and on a resume', () => {
+  it('the pod gets no RUN_AUTHORIZED_BY', () => {
+    for (const resume of [false, true]) {
+      const env = buildRunJob(input({ resume })).spec?.template.spec?.containers[0]?.env ?? [];
+      expect(env.map((e) => e.name)).not.toContain('RUN_AUTHORIZED_BY');
+    }
+  });
+
+  it('a resume with continueTask sets RUN_CONTINUE=1 and no RESUME_NOTE', () => {
+    const env =
+      buildRunJob(input({ resume: true, continueTask: true, resumeNote: 'note' })).spec?.template.spec?.containers[0]
+        ?.env ?? [];
+    expect(env).toContainEqual({ name: 'RUN_CONTINUE', value: '1' });
+    expect(env.map((e) => e.name)).not.toContain('RESUME_NOTE');
+  });
+
+  it('a new Job has no RUN_CONTINUE and a deadline of the limit plus 120', () => {
+    const job = buildRunJob(input({ deadlineSeconds: 3600, continueTask: true }));
+    expect(job.spec?.template.spec?.containers[0]?.env?.map((e) => e.name)).not.toContain('RUN_CONTINUE');
+    expect(job.spec?.activeDeadlineSeconds).toBe(3720);
+  });
+
+  it('passes the run author as env values on a fresh run and on a resume', () => {
     for (const resume of [false, true]) {
       const env = buildRunJob(input({ resume })).spec?.template.spec?.containers[0]?.env ?? [];
       expect(env).toContainEqual({ name: 'RUN_AUTHOR_NAME', value: 'alice' });
       expect(env).toContainEqual({ name: 'RUN_AUTHOR_EMAIL', value: '42+alice@users.noreply.github.com' });
-      expect(env).toContainEqual({ name: 'RUN_AUTHORIZED_BY', value: 'alice' });
       // The bot stays for the Co-Authored-By trailer.
       expect(env).toContainEqual({ name: 'BOT_NAME', value: 'agentdesk[bot]' });
     }
@@ -451,6 +471,36 @@ describe('runner tools in the run Job', () => {
     expect(entry?.value).toBe('[]');
   });
 
+  it('token names: code plugin and tools, no repeats, also on resume', () => {
+    const tools = [tool(), tool({ name: 'gh', tokenEnv: 'GH_TOKEN' }), tool({ name: 'lab' })];
+    for (const resume of [false, true]) {
+      const env = envOf(buildRunJob(input({ resume, runnerTools: tools })));
+      expect(env).toContainEqual({ name: 'AGENTDESK_CLI_TOKEN_ENV', value: 'GH_TOKEN,GITLAB_TOKEN' });
+    }
+  });
+
+  it("token names: a project secret with a tool's token name is refused", () => {
+    for (const resume of [false, true]) {
+      for (const projectEnv of [
+        { plain: [], secretNames: ['GITLAB_TOKEN'] },
+        { plain: [{ name: 'GITLAB_TOKEN', value: 'v' }], secretNames: [] },
+      ]) {
+        const build = () => buildRunJob(input({ resume, runnerTools: [tool()], projectEnv }));
+        expect(build).toThrow(ProjectEnvClashError);
+        expect(build).toThrow('GITLAB_TOKEN');
+      }
+    }
+    const setup = () =>
+      buildRunJob(
+        input({
+          runnerTools: [tool()],
+          setupScript: 'true',
+          setupOnlySecrets: [{ name: 'GITLAB_TOKEN', key: 'setup-only-0' }],
+        }),
+      );
+    expect(setup).toThrow(ProjectEnvClashError);
+  });
+
   it('a tool name with a shell metacharacter throws', () => {
     for (const name of ['glab; id', '$(id)', 'Glab', '-glab', '', 'a'.repeat(33)]) {
       expect(() => buildRunJob(input({ runnerTools: [tool({ name })] }))).toThrow();
@@ -484,6 +534,25 @@ describe('runner tools in the run Job', () => {
     const env = envOf(job);
     expect(env.some((e) => e.name === 'GITLAB_TOKEN')).toBe(false);
     expect(JSON.stringify(job)).not.toContain('"key":"GITLAB_TOKEN"');
+  });
+});
+
+describe('comment commands in the run Job', () => {
+  const commands = [{ words: ['hosty', 'pr', 'comment'], notWith: ['--web'] }];
+  const envOf = (over: Partial<RunJobInput>) => buildRunJob(input(over)).spec?.template.spec?.containers[0]?.env ?? [];
+  const valueOf = (over: Partial<RunJobInput>) =>
+    envOf(over).find((e) => e.name === 'AGENTDESK_COMMENT_COMMANDS')?.value;
+
+  it.each([false, true])('comment commands: set when passed (resume %s)', (resume) => {
+    expect(JSON.parse(valueOf({ resume, commentCommands: commands }) ?? 'null')).toEqual(commands);
+  });
+
+  it.each([false, true])('comment commands: absent when not passed (resume %s)', (resume) => {
+    expect(envOf({ resume }).map((e) => e.name)).not.toContain('AGENTDESK_COMMENT_COMMANDS');
+  });
+
+  it('comment commands: an invalid one throws before a spec is built', () => {
+    expect(() => buildRunJob(input({ commentCommands: [{ words: [] }] }))).toThrow();
   });
 });
 
@@ -1108,5 +1177,63 @@ describe('setup init container for Setup only secrets', () => {
     expect(
       podOf(buildSetupTestJob(setupInput({ script: '', setupOnlySecrets: secrets })))?.initContainers,
     ).toBeUndefined();
+  });
+});
+
+describe('direct egress in the Job spec', () => {
+  const broker = {
+    placeholderEnv: [],
+    hosts: ['code.test:443', 'gw.test:8443'],
+    allowCidrs: ['10.1.2.0/24', 'fd00::/8'],
+  };
+
+  const expectDirectEgressEnv = (job: V1Job): void => {
+    const pod = job.spec?.template.spec;
+    expect(pod?.initContainers?.[0]?.name).toBe('setup');
+    for (const container of [pod?.initContainers?.[0], pod?.containers[0]]) {
+      expect(container?.env).toContainEqual({ name: 'AGENTDESK_BROKER_HOSTS', value: 'code.test:443,gw.test:8443' });
+      expect(container?.env).toContainEqual({ name: 'AGENTDESK_EGRESS_ALLOW_CIDRS', value: '10.1.2.0/24,fd00::/8' });
+      expect(container?.env?.find((e) => e.name === 'HTTPS_PROXY')?.valueFrom?.secretKeyRef?.key).toBe(
+        BROKER_PROXY_URL_KEY,
+      );
+    }
+  };
+
+  it('gives the setup and the agent container of a run the host list and the opened ranges', () => {
+    expectDirectEgressEnv(buildRunJob(input({ broker, setupScript: 'echo hi' })));
+  });
+
+  it('gives both containers of a setup test the same', () => {
+    expectDirectEgressEnv(buildSetupTestJob(setupInput({ broker, script: 'echo hi' })));
+  });
+
+  it('sets an empty list for a grant with no host, and no range variable when none is opened', () => {
+    const job = buildRunJob(input({ broker: { placeholderEnv: [], hosts: [], allowCidrs: [] } }));
+    const env = job.spec?.template.spec?.containers[0]?.env ?? [];
+    expect(env).toContainEqual({ name: 'AGENTDESK_BROKER_HOSTS', value: '' });
+    expect(env.map((e) => e.name)).not.toContain('AGENTDESK_EGRESS_ALLOW_CIDRS');
+  });
+
+  it('refuses a host that is not a plain host name with a port', () => {
+    for (const host of ['https://x.test/a', 'a.test,b.test']) {
+      expect(() => buildRunJob(input({ broker: { placeholderEnv: [], hosts: [host] } }))).toThrow();
+    }
+  });
+});
+
+describe('change request commands in the run Job', () => {
+  const commands = [{ words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' }];
+  const valueOf = (over: Partial<RunJobInput>) =>
+    buildRunJob(input(over)).spec?.template.spec?.containers[0]?.env?.find(
+      (e) => e.name === 'AGENTDESK_CHANGE_REQUEST_COMMANDS',
+    )?.value;
+
+  it.each([false, true])('change request commands: set in every run (resume %s)', (resume) => {
+    expect(JSON.parse(valueOf({ resume, changeRequestCommands: commands }) ?? 'null')).toEqual(commands);
+    expect(valueOf({ resume })).toBe('[]');
+  });
+
+  it('change request commands: an invalid one throws before a spec is built', () => {
+    expect(() => buildRunJob(input({ changeRequestCommands: [{ words: ['hosty'], link: '(' }] }))).toThrow();
   });
 });

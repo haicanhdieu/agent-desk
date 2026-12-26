@@ -85,12 +85,49 @@ const lineBuilder =
 const commentClaims =
   process.env.AGENTDESK_COMMENT_CLAIMS ||
   join(fileURLToPath(new URL('.', import.meta.url)), '..', 'comment-claims.mjs');
+// The neutral check for a comment command that hides its output; a test points AGENTDESK_COMMENT_GUARD at it.
+const commentGuard =
+  process.env.AGENTDESK_COMMENT_GUARD || join(fileURLToPath(new URL('.', import.meta.url)), '..', 'comment-guard.mjs');
+// And the neutral report of the change requests a command created or edited; a test points
+// AGENTDESK_CHANGE_REQUEST_REPORT at it.
+const changeRequestReport =
+  process.env.AGENTDESK_CHANGE_REQUEST_REPORT ||
+  join(fileURLToPath(new URL('.', import.meta.url)), '..', 'change-request-report.mjs');
 const activityFile = join(stateDir, 'activity-map.json');
+
+// Before every tool: true when the call was refused (the decision is on stdout).
+async function guardStep(payload) {
+  if (!runsShell(payload.tool_name)) return false;
+  const { hiddenCommentMessage } = await import(pathToFileURL(commentGuard).href);
+  const reason = hiddenCommentMessage({ toolInput: payload.tool_input, env: process.env });
+  if (!reason) return false;
+  process.stdout.write(
+    `${JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
+    })}\n`,
+  );
+  return true;
+}
 
 // After every tool: one `agentdesk: posted` line when the call posted comments it can claim (ids and digests only, never output).
 async function commentStep(payload) {
   const { reportPostedComments } = await import(pathToFileURL(commentClaims).href);
   reportPostedComments({
+    toolInput: payload.tool_input,
+    toolResult: payload.tool_response,
+    env: process.env,
+    write: (line) => appendFileSync(out, `${line}\n`),
+  });
+}
+
+// The tools that run a shell command: another tool's input is not a command.
+const runsShell = (toolName) => toolName === 'Bash' || toolName === 'Monitor';
+
+// After every shell tool: one `agentdesk: change-request` line when the command created or edited one (links and refs only).
+async function changeRequestStep(payload) {
+  if (!runsShell(payload.tool_name)) return;
+  const { reportChangeRequests } = await import(pathToFileURL(changeRequestReport).href);
+  reportChangeRequests({
     toolInput: payload.tool_input,
     toolResult: payload.tool_response,
     env: process.env,
@@ -213,11 +250,26 @@ if (input.hook_event_name === 'PostToolUse') {
   } catch {
     // claims are best effort
   }
+  try {
+    await changeRequestStep(input);
+  } catch {
+    // so is this report
+  }
+}
+// Refuse a comment command that hides its output. A missing module or any failure allows the call.
+let refused = false;
+if (input.hook_event_name === 'PreToolUse') {
+  try {
+    refused = await guardStep(input);
+  } catch {
+    // never block a tool call on a failure here
+  }
 }
 // Also report what the agent works on (tasks, helpers, background jobs, the latest tool call). Like the transcript
 // step below it never changes the status above or the exit code: a missing line builder or a bad file is dropped.
+// A refused call did not run, so it gets no activity line.
 try {
-  await activityStep(input);
+  if (!refused) await activityStep(input);
 } catch {
   // activity is best effort
 }

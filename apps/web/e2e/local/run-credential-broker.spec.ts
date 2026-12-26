@@ -1,12 +1,26 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import pg from 'pg';
 import { z } from 'zod';
-import { AccessDto, AgentDto, RuleDto, RunLogResponse, SetupScriptDto } from '@agentdesk/contracts';
+import {
+  AccessDto,
+  AgentDto,
+  IgnoredEventDto,
+  RuleDto,
+  RunListResponse,
+  RunLogResponse,
+  SetupScriptDto,
+  SetupTestDto,
+  pageOf,
+} from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
+  FAKE_GATEWAY_HOST_PORT,
   FAKE_GATEWAY_SECRET_VALUE,
+  FAKE_HOSTS_PORT,
   FAKE_STATE_DIR,
   PLACEHOLDER_RE,
   REPO,
@@ -15,13 +29,16 @@ import {
   addFakeTicket,
   asPlatformAdmin,
   brokerCalls,
+  brokerLogOf,
   cancelRun,
   createProjectWith,
+  defaultRunnerId,
   echoEnv,
   fakeCardComments,
   fakeChangeRequests,
   fakeGatewayHostUrl,
   fakeHostsUrl,
+  grant,
   inviteAndSignIn,
   fakePushedBranches,
   mapProviderUser,
@@ -32,6 +49,7 @@ import {
   postFakeComment,
   projectFor,
   reportPushedBranches,
+  revoke,
   runOf,
   seedProjectLimits,
   setRunnerSize,
@@ -39,6 +57,8 @@ import {
   waitForStatus,
   type BrokerCallResult,
   type BrokerCallSpec,
+  type BrokerLogLine,
+  type PodKind,
 } from './helpers';
 
 /*
@@ -54,7 +74,8 @@ import {
  * on the code host, B2 is dev/demo-3 on the board. BR-5, BR-9 and BR-29 are not e2e (the spec's own e2e section).
  * The fake board keeps no card description and the fake code host no files, so TC-6.x put the placeholder text in the
  * comment or change request body directly. The fake pod prints no `agentdesk: pushed` line after a push (the real
- * runner does), so TC-2.1 appends it to the pod log.
+ * runner does), so TC-2.1 appends it to the pod log. Nor does it print `agentdesk: posted` for a comment posted
+ * through the broker, so in the TC-703 cases only the broker can have linked the comment to its run.
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
@@ -68,6 +89,7 @@ interface World {
   page: Page;
   handle: string;
   projectId: string;
+  codeConnectionId: string;
   codeAuthor: { providerUserId: string; providerLogin: string };
   boardAuthor: { providerUserId: string; providerLogin: string };
   /** The board connection's real key: it must never reach the pod or a comment. */
@@ -83,7 +105,11 @@ test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(300_000);
   const ready = await request.get(`${API}/readyz`).catch(() => null);
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
-  const page = await (await browser.newContext()).newPage();
+  world = await makeWorld(await (await browser.newContext()).newPage());
+});
+
+/** A new project of the shared org: code and board connected, an agent credential and the trigger rule. */
+async function makeWorld(page: Page): Promise<World> {
   const { handle } = await projectFor(page);
   const boardKey = `fake-secret-bk${randomBytes(4).toString('hex')}`;
   const { projectId, code, board } = await createProjectWith(page, {
@@ -142,8 +168,8 @@ test.beforeAll(async ({ browser, request }) => {
     login: boardAuthor.providerLogin,
     userId,
   });
-  world = { page, handle, projectId, codeAuthor, boardAuthor, boardKey, agentKey };
-});
+  return { page, handle, projectId, codeConnectionId: code.id, codeAuthor, boardAuthor, boardKey, agentKey };
+}
 
 test.afterAll(async () => {
   if (world === undefined) return;
@@ -157,8 +183,8 @@ test.afterAll(async () => {
 /**
  * A run started from the code side by a comment on a change request of R (BR-34). Its comment carries `flags`.
  */
-async function startCodeRun(flags: string): Promise<{ runId: string; ticketRef: string }> {
-  const { page, projectId, codeAuthor } = world;
+async function startCodeRun(flags: string, w: World = world): Promise<{ runId: string; ticketRef: string }> {
+  const { page, projectId, codeAuthor } = w;
   const ticketRef = String(await addFakeTicket(page, 'pr'));
   const res = await postFakeComment(page.request, {
     side: 'code',
@@ -178,10 +204,11 @@ async function startCodeRun(flags: string): Promise<{ runId: string; ticketRef: 
 async function startBoardRun(
   flags: string,
   cardOpts: { comments?: string[] } = {},
+  w: World = world,
 ): Promise<{ runId: string; card: string }> {
-  const { page, projectId, boardAuthor } = world;
+  const { page, projectId, boardAuthor } = w;
   const card = await addFakeBoardTicket(page, BOARD_B);
-  for (const body of cardOpts.comments ?? []) await commentOnCard(card, body);
+  for (const body of cardOpts.comments ?? []) await commentOnCard(card, body, w);
   const res = await postFakeComment(page.request, {
     side: 'board',
     repoPath: BOARD_B,
@@ -197,15 +224,15 @@ async function startBoardRun(
 }
 
 /** A plain comment on a board card, as a person (it starts no run: no command in it). */
-async function commentOnCard(card: string, body: string): Promise<void> {
-  await postFakeComment(world.page.request, {
+async function commentOnCard(card: string, body: string, w: World = world): Promise<void> {
+  await postFakeComment(w.page.request, {
     side: 'board',
     repoPath: BOARD_B,
     ticketRef: card,
     body,
     authorHandle: 'e2e-1',
     authorId: 'fake-user-1',
-    projectId: world.projectId,
+    projectId: w.projectId,
     deliver: 'poll',
   });
 }
@@ -221,16 +248,20 @@ async function placeholderOf(runId: string, name: string): Promise<string> {
 }
 
 /** Hands the pod `calls`, waits for each result line and returns them by call name. */
-async function callThroughBroker(runId: string, calls: BrokerCallSpec[]): Promise<Record<string, BrokerCallResult>> {
-  await addBrokerCalls(runId, calls);
+async function callThroughBroker(
+  runId: string,
+  calls: BrokerCallSpec[],
+  kind: PodKind = 'run',
+): Promise<Record<string, BrokerCallResult>> {
+  await addBrokerCalls(runId, calls, kind);
   const names = calls.map((c) => c.name);
   await expect
-    .poll(async () => (await brokerCalls(runId)).filter((r) => names.includes(r.name)).length, {
+    .poll(async () => (await brokerCalls(runId, kind)).filter((r) => names.includes(r.name)).length, {
       timeout: 90_000,
       intervals: [200, 500, 1000],
     })
     .toBe(names.length);
-  const got = await brokerCalls(runId);
+  const got = await brokerCalls(runId, kind);
   return Object.fromEntries(names.map((n) => [n, got.find((r) => r.name === n) as BrokerCallResult]));
 }
 
@@ -717,5 +748,544 @@ test.describe('Gateway and Setup only secrets', () => {
     expect(lines.some((l) => l.startsWith(`agentdesk: env ${GW_NAME} `))).toBe(true);
     expect(lines.filter((l) => l.startsWith(`agentdesk: env ${SETUP_NAME} `))).toEqual([]);
     expect(lines.join('\n')).not.toContain(setupValue);
+  });
+});
+
+/*
+ * Direct egress (spec 2026-12-26, BR-1, BR-2, BR-4, BR-5): only the hosts the pod's grant declares go through the broker;
+ * every other host is called direct and leaves no line in the broker's log. The dev Gateway host answers 401 to a call
+ * without the real credential, so that answer shows it was reached. A case that says "no line" first awaits the direct
+ * call and then waits for the line of a later credential call, so the direct call's line would be there by then.
+ */
+const CODE_HOST = `localhost:${FAKE_HOSTS_PORT}`;
+/** The dev Gateway host's name on the next port: a secret that lists it does not list the host itself. */
+const OTHER_PORT_HOST = `localhost:${Number(FAKE_GATEWAY_HOST_PORT) + 1}`;
+
+async function addGatewaySecret(w: World, name: string, hosts: string[], methods?: string[]): Promise<void> {
+  await ok(
+    await w.page.request.post(`/api/projects/${w.projectId}/env-secrets`, {
+      data: {
+        name,
+        value: FAKE_GATEWAY_SECRET_VALUE,
+        mode: 'gateway',
+        gateway: {
+          hosts,
+          attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+          ...(methods ? { methods } : {}),
+        },
+      },
+    }),
+    201,
+    'add gateway secret',
+  );
+}
+
+/** The host of every broker log line of one run or setup test. */
+const logHosts = async (id: string): Promise<(string | undefined)[]> => (await brokerLogOf(id)).map((l) => l.host);
+
+/** The broker's line for `host` of this run or setup test, once it is written. */
+async function brokerLineFor(id: string, host: string): Promise<BrokerLogLine> {
+  let line: BrokerLogLine | undefined;
+  await expect
+    .poll(async () => (line = (await brokerLogOf(id)).find((l) => l.host === host)), {
+      timeout: 60_000,
+      intervals: [200, 500, 1000],
+    })
+    .toBeDefined();
+  return line as BrokerLogLine;
+}
+
+async function openRun(w: World, runId: string): Promise<void> {
+  const { number } = await runOf(w.page, runId);
+  await w.page.goto(`/o/${w.handle}/p/${w.projectId}/runs/${number}`);
+  await expect(w.page.getByRole('group', { name: 'Claude Code terminal' })).toBeVisible({ timeout: 60_000 });
+}
+
+/** A code run of `w`, opened on its page, and the placeholder it holds in `name`. */
+async function openCodeRun(w: World, name: string): Promise<{ runId: string; placeholder: string }> {
+  const { runId } = await startCodeRun(`--fake-echo-env=${name}`, w);
+  const placeholder = await placeholderOf(runId, name);
+  await openRun(w, runId);
+  return { runId, placeholder };
+}
+
+const gatewayCall = (method: string, placeholder?: string): BrokerCallSpec => ({
+  name: 'gw',
+  method,
+  url: fakeGatewayHostUrl('/'),
+  ...(placeholder === undefined ? {} : { headers: bearer(placeholder) }),
+});
+
+/** Calls the Gateway host with no credential, then the run's own repository: only the second is in the broker's log. */
+async function directThenOwnRepository(runId: string, placeholder: string): Promise<void> {
+  const direct = await callThroughBroker(runId, [gatewayCall('GET')]);
+  expect(direct['gw']?.status, 'the host was reached without a credential').toBe(401);
+  const done = await callThroughBroker(runId, [scmCall('own', 'GET', REPO, placeholder)]);
+  expect(done['own']?.status, 'the code host accepts the placeholder').toBe(200);
+  await brokerLineFor(runId, CODE_HOST);
+  expect(await logHosts(runId)).not.toContain(GW_HOST);
+}
+
+test.describe('direct egress: runs', () => {
+  test('egress TC-1.1: a code host call for the run own repository is accepted and is in the broker log', async () => {
+    const w = await makeWorld(world.page);
+    const { runId, placeholder } = await openCodeRun(w, 'GH_TOKEN');
+    const done = await callThroughBroker(runId, [scmCall('own', 'GET', REPO, placeholder)]);
+    expect(done['own']?.status).toBe(200);
+    expect((await brokerLineFor(runId, CODE_HOST)).route).toBeDefined();
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-1.2: a call to the listed Gateway host with the placeholder gets 200 and is in the broker log', async () => {
+    const w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [GW_HOST]);
+    const { runId, placeholder } = await openCodeRun(w, GW_NAME);
+    const done = await callThroughBroker(runId, [gatewayCall('GET', placeholder)]);
+    expect(done['gw']?.status).toBe(200);
+    await brokerLineFor(runId, GW_HOST);
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-1.3: a method the Gateway secret does not allow leaves without the credential: 401, unmatched', async () => {
+    const w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [GW_HOST], ['GET']);
+    const { runId, placeholder } = await openCodeRun(w, GW_NAME);
+    const done = await callThroughBroker(runId, [gatewayCall('POST', placeholder)]);
+    expect(done['gw']?.status).toBe(401);
+    expect((await brokerLineFor(runId, GW_HOST)).unmatched).toBe('method');
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-1.4: another project Gateway host is called direct: 401 and no broker log line', async () => {
+    const a = await makeWorld(world.page);
+    await addGatewaySecret(a, GW_NAME, [GW_HOST]);
+    const b = await makeWorld(world.page);
+    const { runId, placeholder } = await openCodeRun(b, 'GH_TOKEN');
+    await directThenOwnRepository(runId, placeholder);
+    await cancelRun(b.page, runId);
+  });
+
+  test('egress TC-2.1: a host that needs no credential is reached direct and is not in the broker log', async () => {
+    const w = await makeWorld(world.page);
+    const { runId, placeholder } = await openCodeRun(w, 'GH_TOKEN');
+    await directThenOwnRepository(runId, placeholder);
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-2.2: the same host name on another port is not a credential host', async () => {
+    const w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [OTHER_PORT_HOST]);
+    const { runId, placeholder } = await openCodeRun(w, 'GH_TOKEN');
+    await directThenOwnRepository(runId, placeholder);
+    await cancelRun(w.page, runId);
+  });
+});
+
+/** The latest setup test of a runner, or null. */
+const latestSetupTest = async (w: World, runnerId: string): Promise<SetupTestDto | null> =>
+  SetupTestDto.nullable().parse(
+    await ok(await w.page.request.get(`/api/runners/${runnerId}/setup-tests/latest`), 200, 'latest setup test'),
+  );
+
+/**
+ * Saves `script` (held open by `--fake-setup-hold`) on the runner, presses "Test setup" on its Setup script tab, has the
+ * live pod call the Gateway host and then its code host, releases it and opens the test's log. Returns the test's id.
+ */
+async function setupTestWithCalls(w: World, runnerId: string, script: string): Promise<string> {
+  const api = w.page.request;
+  const before = SetupScriptDto.nullable().parse(
+    await ok(await api.get(`/api/runners/${runnerId}/setup-script`), 200, 'setup script'),
+  );
+  await ok(
+    await api.put(`/api/runners/${runnerId}/setup-script`, {
+      data: { body: `# --fake-setup-hold\n${script}`, baseVersion: before?.version ?? null },
+    }),
+    200,
+    'save setup script',
+  );
+  const previous = (await latestSetupTest(w, runnerId))?.id;
+  await w.page.goto(`/o/${w.handle}/p/${w.projectId}/desk/runners?runner=${runnerId}&tab=script`);
+  await w.page.getByRole('button', { name: 'Test setup' }).click();
+  let id: string | undefined;
+  await expect
+    .poll(async () => (id = (await latestSetupTest(w, runnerId))?.id) !== previous, { timeout: 30_000 })
+    .toBe(true);
+  if (id === undefined) throw new Error('no setup test');
+  const podDir = `${FAKE_STATE_DIR}/kube/setup-test-${id}`;
+  try {
+    let placeholder = '';
+    await expect
+      .poll(async () => (placeholder = (await readFile(`${podDir}/workspace-token`, 'utf8').catch(() => '')).trim()), {
+        timeout: 90_000,
+        intervals: [200, 500, 1000],
+      })
+      .toMatch(PLACEHOLDER_RE);
+    const direct = await callThroughBroker(id, [gatewayCall('GET')], 'setup-test');
+    expect(direct['gw']?.status, 'the host was reached without a credential').toBe(401);
+    const done = await callThroughBroker(id, [scmCall('own', 'GET', REPO, placeholder)], 'setup-test');
+    expect(done['own']?.status, 'the code host accepts the placeholder').toBe(200);
+  } finally {
+    // The pod may not have made its directory yet when a wait above failed.
+    await writeFile(`${podDir}/release-setup`, '').catch(() => null);
+  }
+  await expect(w.page.getByText(/^Last test passed/)).toBeVisible({ timeout: 90_000 });
+  await w.page.getByRole('button', { name: 'View log' }).click();
+  return id;
+}
+
+/** The log shows both calls answered, and only the code host is in the broker's log. */
+async function expectBothPaths(w: World, setupTestId: string): Promise<void> {
+  await expect(w.page.getByText('broker-call gw 401').first()).toBeVisible();
+  await expect(w.page.getByText('broker-call own 200').first()).toBeVisible();
+  await brokerLineFor(setupTestId, CODE_HOST);
+  expect(await logHosts(setupTestId)).not.toContain(GW_HOST);
+}
+
+test.describe('direct egress: setup tests', () => {
+  test('egress TC-4.1: a setup test calls its code host through the broker and another host direct', async () => {
+    const w = await makeWorld(world.page);
+    const runnerId = await defaultRunnerId(w.page.request, w.projectId);
+    const id = await setupTestWithCalls(w, runnerId, '');
+    await expectBothPaths(w, id);
+  });
+
+  test('egress TC-4.2: a setup test gets no Gateway secret, so its host is called direct', async () => {
+    const w = await makeWorld(world.page);
+    const runnerId = await defaultRunnerId(w.page.request, w.projectId);
+    await ok(
+      await w.page.request.post(`/api/runners/${runnerId}/env-secrets`, {
+        data: {
+          name: GW_NAME,
+          value: FAKE_GATEWAY_SECRET_VALUE,
+          mode: 'gateway',
+          gateway: { hosts: [GW_HOST], attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' } },
+        },
+      }),
+      201,
+      'add gateway secret to the runner',
+    );
+    const id = await setupTestWithCalls(w, runnerId, `echo "gw=$${GW_NAME}"\n`);
+    await expect(
+      w.page.getByText(`Setup tests do not get Gateway secrets, so these are not set here: ${GW_NAME}.`).first(),
+    ).toBeVisible();
+    await expect(w.page.locator('body')).not.toContainText(FAKE_GATEWAY_SECRET_VALUE);
+    await expectBothPaths(w, id);
+  });
+});
+
+const EXPOSED_NAME = 'E2E_EXPOSED';
+const exposedValue = `exposed-test-${randomBytes(6).toString('hex')}`;
+
+/** Every regular file under `dir` (none when it does not exist). */
+async function filesUnder(dir: string): Promise<string[]> {
+  const names = await readdir(dir, { recursive: true }).catch(() => [] as string[]);
+  const paths = names.map((name) => join(dir, name));
+  // A file the pod renames or removes while this reads is skipped.
+  const isFile = await Promise.all(
+    paths.map((path) =>
+      stat(path).then(
+        (s) => s.isFile(),
+        () => false,
+      ),
+    ),
+  );
+  return paths.filter((_, i) => isFile[i]);
+}
+
+test.describe('direct egress: the terminal shows placeholders', () => {
+  let w: World;
+
+  test.beforeAll(async () => {
+    test.setTimeout(300_000);
+    w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [GW_HOST]);
+    await ok(
+      await w.page.request.post(`/api/projects/${w.projectId}/env-secrets`, {
+        data: { name: EXPOSED_NAME, value: exposedValue, mode: 'exposed' },
+      }),
+      201,
+      'add exposed secret',
+    );
+  });
+
+  /** The real values the broker handles: none may show in the pod. */
+  const realValues = (): string[] => [FAKE_GATEWAY_SECRET_VALUE, w.boardKey, w.agentKey, 'fake-workspace-token'];
+  const realValueHashes = (): string[] => [...realValues(), 'fake-workspace-token\n'].map(hash12);
+
+  /** Opens the run's terminal, which must show `value` (read from the pod's echo) and no real value. */
+  async function expectOnTerminal(runId: string, value: string): Promise<void> {
+    await openRun(w, runId);
+    const terminal = w.page.getByRole('group', { name: 'Claude Code terminal' });
+    await expect(terminal).toContainText(value, { timeout: 60_000 });
+    for (const real of realValues()) await expect(terminal).not.toContainText(real);
+  }
+
+  test('egress TC-5.1: each credential variable shows a placeholder on the terminal, never a real value', async () => {
+    for (const name of ['FAKE_BOARD_TOKEN', 'ANTHROPIC_API_KEY', GW_NAME, 'GH_TOKEN']) {
+      const { runId } = await startBoardRun(`--fake-echo-env=${name}`, {}, w);
+      // placeholderOf checks the value against PLACEHOLDER_RE.
+      await expectOnTerminal(runId, await placeholderOf(runId, name));
+      const { env } = hashesOf(await podLogLines(runId));
+      expect(env.get(name), `${name} has a hash line`).toBeDefined();
+      for (const [variable, h] of env) expect(realValueHashes(), `${variable}'s hash`).not.toContain(h);
+      await cancelRun(w.page, runId);
+    }
+  });
+
+  test('egress TC-5.2: the workspace token file holds a placeholder and no file of the pod holds a real value', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`, {}, w);
+    await placeholderOf(runId, GW_NAME);
+    await openRun(w, runId);
+    const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
+    const token = await readFile(`${podDir}/workspace-token`);
+    expect(token.toString('utf8').trim()).toMatch(PLACEHOLDER_RE);
+    const fileHash = createHash('sha256').update(token).digest('hex').slice(0, 12);
+    await expect.poll(async () => hashesOf(await podLogLines(runId)).file, { timeout: 60_000 }).toBe(fileHash);
+    // The pod's own directory and its volume, where the workspace is.
+    const volumeDir = `${FAKE_STATE_DIR}/kube/.volume-data/run-${runId}`;
+    const files = [...(await filesUnder(podDir)), ...(await filesUnder(volumeDir))];
+    expect(files, 'the files were listed').toEqual(
+      expect.arrayContaining([
+        join(podDir, 'workspace-token'),
+        join(podDir, 'log'),
+        join(volumeDir, 'session-started'),
+      ]),
+    );
+    for (const path of files) {
+      // Only a file the pod removed since the listing may be missing.
+      const text = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      for (const real of realValues()) expect(text.includes(real), `${path} holds a real value`).toBe(false);
+    }
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-5.3: an Exposed secret shows its value, the Gateway secret still shows a placeholder', async () => {
+    const exposed = await startBoardRun(`--fake-echo-env=${EXPOSED_NAME}`, {}, w);
+    await expect
+      .poll(async () => echoEnv(exposed.runId, EXPOSED_NAME), { timeout: 90_000, intervals: [200, 500, 1000] })
+      .toBe(exposedValue);
+    await expectOnTerminal(exposed.runId, exposedValue);
+    const { env } = hashesOf(await podLogLines(exposed.runId));
+    expect(env.get(GW_NAME), `${GW_NAME} has a hash line`).toBeDefined();
+    expect(env.get(GW_NAME)).not.toBe(hash12(FAKE_GATEWAY_SECRET_VALUE));
+    await cancelRun(w.page, exposed.runId);
+
+    const gateway = await startBoardRun(`--fake-echo-env=${GW_NAME}`, {}, w);
+    await expectOnTerminal(gateway.runId, await placeholderOf(gateway.runId, GW_NAME));
+    await cancelRun(w.page, gateway.runId);
+  });
+});
+
+/*
+ * #703 (ADR 0106, ADR 0107): a command posted through the broker starts the next run although nothing printed its id.
+ * The broker reads the id from the fake code host's "created" reply and the worker collects it. The stored comment is
+ * then delivered by the poller, which is why the project polls for the length of each case.
+ */
+test.describe('#703: a command the broker saw being posted', () => {
+  /** A second command of the project: the router never starts a second run of one rule on a ticket with an active one. */
+  const FOLLOW_UP = '/bk-follow';
+  const BOT = 'agentdesk[bot]';
+  const DATABASE_URL =
+    process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
+
+  /** A project of its own: these cases switch it to polling and add a rule to it. */
+  let w: World;
+
+  test.beforeAll(async () => {
+    test.setTimeout(300_000);
+    w = await makeWorld(world.page);
+    RuleDto.parse(
+      await ok(
+        await w.page.request.post(`/api/projects/${w.projectId}/rules`, {
+          data: {
+            trigger: { type: 'command', command: FOLLOW_UP.slice(1), labelFilter: [], target: 'any' },
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create follow-up rule',
+      ),
+    );
+  });
+
+  /** The claims stored for a run; the run id reaches the SQL as a bound parameter. */
+  async function claimsOf(runId: string): Promise<{ comment_id: string; source: string }[]> {
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      const found = await client.query(
+        'SELECT comment_id, source FROM run_comment_claims WHERE run_id = $1 ORDER BY comment_id',
+        [z.uuid().parse(runId)],
+      );
+      return z.array(z.object({ comment_id: z.string(), source: z.string() })).parse(found.rows);
+    } finally {
+      await client.end();
+    }
+  }
+
+  /** Runs `body` while the project reads its comments by polling (30 minutes, so polls are asked for by hand). */
+  async function whilePolling(body: () => Promise<void>): Promise<void> {
+    const url = `/api/projects/${w.projectId}`;
+    await ok(
+      await w.page.request.patch(url, {
+        data: {
+          triggerMode: 'polling',
+          codeTriggerMode: 'polling',
+          pollIntervalSeconds: 1800,
+          codePollIntervalSeconds: 1800,
+        },
+      }),
+      200,
+      'switch to polling',
+    );
+    try {
+      await body();
+    } finally {
+      await w.page.request
+        .patch(url, { data: { triggerMode: 'webhook', codeTriggerMode: 'webhook' } })
+        .catch(() => null);
+    }
+  }
+
+  async function pollNow(): Promise<void> {
+    const res = await w.page.request.post(`/api/projects/${w.projectId}/connection/poll`);
+    expect(res.status(), `projects.pollNow: ${await res.text()}`).toBe(202);
+  }
+
+  const postCall = (name: string, repo: string, ticketRef: string, placeholder: string, text: string): BrokerCallSpec =>
+    scmCall(name, 'POST', `${repo}/comments`, placeholder, { ref: ticketRef, text });
+
+  /** The pod posts `text` on its own repository's change request; returns the new comment's id. */
+  async function postThroughBroker(
+    runId: string,
+    placeholder: string,
+    ticketRef: string,
+    text: string,
+  ): Promise<string> {
+    const name = `post-${randomBytes(4).toString('hex')}`;
+    const done = await callThroughBroker(runId, [postCall(name, REPO, ticketRef, placeholder, text)]);
+    expect(done[name]?.status, 'the comment was posted').toBe(201);
+    return parsed(z.object({ id: z.string() }), done[name]).id;
+  }
+
+  /** Waits until the run has a claim; every claim it then has. */
+  async function awaitClaims(runId: string): Promise<{ comment_id: string; source: string }[]> {
+    let claims: { comment_id: string; source: string }[] = [];
+    await expect
+      .poll(async () => (claims = await claimsOf(runId)).length, { timeout: 60_000, intervals: [500, 1000] })
+      .toBeGreaterThan(0);
+    return claims;
+  }
+
+  /** The project's runs on the code ticket other than `runId`. */
+  async function otherRunsOn(ticketRef: string, runId: string): Promise<RunListResponse['items']> {
+    const list = RunListResponse.parse(
+      await ok(await w.page.request.get(`/api/projects/${w.projectId}/runs?filter=all&pageSize=100`), 200, 'run list'),
+    );
+    return list.items.filter((r) => r.id !== runId && r.ticket?.ref.replace(/^#/, '') === ticketRef);
+  }
+
+  test("TC-703.3: a command posted through the broker with no output starts a follow-up run owned by the run's owner", async () => {
+    const { runId, ticketRef } = await startCodeRun('--fake-echo-env=GH_TOKEN', w);
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const owner = (await runOf(w.page, runId)).ownerUserId;
+    expect(owner, 'the run has an owner').toBeTruthy();
+    await whilePolling(async () => {
+      const commentId = await postThroughBroker(runId, placeholder, ticketRef, FOLLOW_UP);
+      expect(await awaitClaims(runId)).toEqual([{ comment_id: commentId, source: 'broker' }]);
+      expect((await podLogLines(runId)).filter((l) => l.startsWith('agentdesk: posted '))).toEqual([]);
+      await pollNow();
+      await expect
+        .poll(async () => (await otherRunsOn(ticketRef, runId)).length, { timeout: 90_000, intervals: [500, 1000] })
+        .toBe(1);
+      const followUp = (await otherRunsOn(ticketRef, runId))[0]?.id ?? '';
+      started.push(followUp);
+      expect((await runOf(w.page, followUp)).ownerUserId, "the follow-up is the run owner's").toBe(owner);
+    });
+  });
+
+  test('TC-703.4: listing comments, and a post to another repository, create no claim', async () => {
+    const { runId, ticketRef } = await startCodeRun('--fake-echo-env=GH_TOKEN', w);
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const done = await callThroughBroker(runId, [
+      scmCall('list', 'GET', `${REPO}/comments`, placeholder),
+      postCall('other', REPO_R2, ticketRef, placeholder, FOLLOW_UP),
+      // A post the host refuses (no text) on the run's own repository.
+      postCall('refused', REPO, ticketRef, placeholder, ''),
+    ]);
+    expect(done['list']?.status).toBe(200);
+    expect(
+      parsed(z.array(z.object({ id: z.string() }).passthrough()), done['list']).length,
+      'the list holds comment ids',
+    ).toBeGreaterThan(0);
+    expect(done['other']?.status).toBe(401);
+    expect(done['refused']?.status).toBe(400);
+    // A later post that is claimed shows the collector has passed over the earlier calls: its claim is the only one.
+    const commentId = await postThroughBroker(runId, placeholder, ticketRef, 'a plain comment');
+    expect(await awaitClaims(runId)).toEqual([{ comment_id: commentId, source: 'broker' }]);
+  });
+
+  test('TC-703.5: the same post from a run whose owner became a viewer is refused as not permitted', async ({
+    browser,
+  }) => {
+    const pa = await asPlatformAdmin();
+    const ctx = await browser.newContext();
+    try {
+      // Given: a member of the project, mapped on the code connection, started the run.
+      const orgId = await platformOrgIdBySlug(pa, w.handle);
+      const { userId } = await inviteAndSignIn(
+        await ctx.newPage(),
+        pa,
+        orgId,
+        `bk-own-${randomBytes(4).toString('hex')}`,
+        'member',
+        { type: 'project', projectIds: [w.projectId] },
+      );
+      const author = newProviderUser();
+      await mapProviderUser(w.page.request, {
+        projectId: w.projectId,
+        connectionId: w.codeConnectionId,
+        providerUserId: author.providerUserId,
+        login: author.providerLogin,
+        userId,
+      });
+      const { runId, ticketRef } = await startCodeRun('--fake-echo-env=GH_TOKEN', { ...w, codeAuthor: author });
+      const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+      expect((await runOf(w.page, runId)).ownerUserId, 'the member owns the run').toBe(userId);
+      const scope = { type: 'project', projectId: w.projectId } as const;
+      const member = await grant(pa, orgId, userId, 'member', scope);
+      await grant(pa, orgId, userId, 'viewer', scope);
+      await revoke(pa, orgId, member.id);
+
+      await whilePolling(async () => {
+        const commentId = await postThroughBroker(runId, placeholder, ticketRef, FOLLOW_UP);
+        expect(await awaitClaims(runId)).toEqual([{ comment_id: commentId, source: 'broker' }]);
+        await pollNow();
+        const ignored = async (): Promise<{ outcome: string; author: string | null }[]> =>
+          pageOf(IgnoredEventDto)
+            .parse(
+              await ok(
+                await w.page.request.get(`/api/projects/${w.projectId}/ignored?pageSize=100`),
+                200,
+                'ignored list',
+              ),
+            )
+            .items.filter((e) => e.author === BOT && e.ticketRef?.replace(/^#/, '') === ticketRef)
+            .map((e) => ({ outcome: e.outcome, author: e.author }));
+        // The worker's own start comment is read back as a bot entry too, so the list may hold more than the refusal.
+        await expect
+          .poll(ignored, { timeout: 90_000, intervals: [500, 1000] })
+          .toContainEqual({ outcome: 'ignored_owner_not_permitted', author: BOT });
+        expect(await otherRunsOn(ticketRef, runId), 'no run was added on the ticket').toEqual([]);
+      });
+    } finally {
+      await ctx.close().catch(() => null);
+      await pa.dispose();
+    }
   });
 });

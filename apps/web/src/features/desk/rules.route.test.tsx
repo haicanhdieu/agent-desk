@@ -349,7 +349,10 @@ describe('desk rules route', () => {
       await user.click(within(form).getByRole('radio', { name: 'Custom prompt' }));
       expect(within(form).getByLabelText('Prompt')).toBeInTheDocument();
       expect(within(form).getByText("Added by Agent Desk (can't be edited)")).toBeInTheDocument();
-      expect(await within(form).findByText(/agentdesk-status done/)).toBeInTheDocument();
+      const added = within(form).getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
+      await waitFor(() => expect(added).toHaveTextContent('Ticket: <issue or PR #number> in '));
+      expect(added).toHaveTextContent('Arguments from the user: <text after /command>');
+      expect(added).not.toHaveTextContent('agentdesk-status');
     });
 
     it('saves a custom prompt rule and lists it as Custom prompt with its first line', async () => {

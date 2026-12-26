@@ -336,7 +336,7 @@ test.describe('BR-9: duplicate name', () => {
 });
 
 test.describe('BR-44: no run limits in the editor', () => {
-  const LIMIT_FIELDS = /run time limit|keep paused|keep finished|end idle|automatic resume/i;
+  const LIMIT_FIELDS = /run time limit|keep paused|keep finished|pause idle|automatic resume/i;
 
   test('TC-44.1: no Add pane (any provider) and no Claude Code Edit pane shows a run limit field', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');

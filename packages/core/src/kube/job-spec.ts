@@ -1,5 +1,14 @@
 import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
-import { CommentIdShapes, type CommentIdShape, type RunnerTool } from '@agentdesk/plugin-sdk';
+import {
+  ChangeRequestCommands,
+  CommentCommands,
+  CommentIdShapes,
+  PodAccessHostSchema,
+  type ChangeRequestCommand,
+  type CommentCommand,
+  type CommentIdShape,
+  type RunnerTool,
+} from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 import type { Config } from '../config';
 import { runnerSizeOrDefault } from '../resources/reservation';
@@ -138,6 +147,10 @@ const BROKER_PLACEHOLDER_NAME = /^[A-Z][A-Z0-9_]*$/;
 export interface BrokerInput {
   /** Placeholder values the tools read in place of credentials: literal env values, never secrets. */
   placeholderEnv: { name: string; value: string }[];
+  /** Hosts that go through the broker (`grantHosts`); absent sends everything to it. */
+  hosts?: readonly string[];
+  /** Private ranges the operator opened (`RUN_EGRESS_ALLOW_CIDRS`). */
+  allowCidrs?: readonly string[];
 }
 
 export interface RunJobInput {
@@ -168,6 +181,8 @@ export interface RunJobInput {
   resume: boolean;
   /** Fixed note text from resumeNoteText; env RESUME_NOTE on a resume only. */
   resumeNote?: string;
+  /** An auto requeue: env RUN_CONTINUE=1 on a resume only, and no RESUME_NOTE (the runner adds its fixed prompt). */
+  continueTask?: true;
   botName: string;
   botEmail: string;
   /**
@@ -190,6 +205,13 @@ export interface RunJobInput {
   runnerTools?: readonly RunnerTool[];
   /** How the code plugin spells a posted comment's id; the runner reports ids by these shapes. Default none. */
   commentIdShapes?: readonly CommentIdShape[];
+  /**
+   * The code plugin's commands that post a comment. Given only when the run's comment ids are not collected: the runner
+   * then refuses one that hides its output.
+   */
+  commentCommands?: readonly CommentCommand[];
+  /** The code plugin's commands that create or edit a change request; the runner reports which one. Default none. */
+  changeRequestCommands?: readonly ChangeRequestCommand[];
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
 }
@@ -319,11 +341,16 @@ function projectEnvVars(
   return [...plain, ...secret];
 }
 
-/** Proxy variables (from the run Secret, never literal) and the placeholders, for a pod behind the broker. */
+/**
+ * Proxy variables (from the run Secret, never literal), the placeholders, and what the pod needs to send only the
+ * credential hosts to the broker.
+ */
 function brokerEnvVars(secretName: string, broker: BrokerInput): V1EnvVar[] {
   for (const p of broker.placeholderEnv) {
     if (!BROKER_PLACEHOLDER_NAME.test(p.name)) throw new Error(`invalid broker placeholder env name: ${p.name}`);
   }
+  // A plugin names these hosts; each is re-checked so a comma or a URL cannot change the list the pod reads.
+  const hosts = broker.hosts?.map((h) => PodAccessHostSchema.parse(h));
   const proxyRef = (name: string): V1EnvVar => ({
     name,
     valueFrom: { secretKeyRef: { name: secretName, key: BROKER_PROXY_URL_KEY } },
@@ -334,6 +361,11 @@ function brokerEnvVars(secretName: string, broker: BrokerInput): V1EnvVar[] {
     { name: 'NO_PROXY', value: BROKER_NO_PROXY },
     { name: 'no_proxy', value: BROKER_NO_PROXY },
     ...broker.placeholderEnv.map((p) => ({ name: p.name, value: p.value })),
+    // Set but empty means everything goes direct; absent means everything goes to the broker.
+    ...(hosts !== undefined ? [{ name: 'AGENTDESK_BROKER_HOSTS', value: hosts.join(',') }] : []),
+    ...(broker.allowCidrs?.length
+      ? [{ name: 'AGENTDESK_EGRESS_ALLOW_CIDRS', value: broker.allowCidrs.join(',') }]
+      : []),
   ];
 }
 
@@ -351,7 +383,8 @@ function podJob(o: {
   secretEnvKeys: string[];
   gitUsername: string;
   gitHost: string;
-  cliTokenEnvName: string;
+  /** Every env var name a CLI in the pod reads its token from; the first is the code host CLI's. */
+  cliTokenEnvNames: readonly string[];
   activeDeadlineSeconds: number;
   /** A per-run claim to mount as the workspace; without it the workspace is an `emptyDir` (setup-test pods). */
   workspaceClaim?: string;
@@ -375,10 +408,11 @@ function podJob(o: {
     { name: 'AGENTDESK_TOKEN_FILE', value: `${TOKEN_DIR}/${TOKEN_FILE}` },
     { name: 'AGENTDESK_GIT_USERNAME', value: o.gitUsername },
     { name: 'AGENTDESK_GIT_HOST', value: o.gitHost },
-    { name: 'AGENTDESK_CLI_TOKEN_ENV', value: o.cliTokenEnvName },
+    // A comma list: the runner exports the workspace token under each (images/runner/shell/token-env.sh).
+    { name: 'AGENTDESK_CLI_TOKEN_ENV', value: o.cliTokenEnvNames.join(',') },
     ...o.env,
   ];
-  const platformNames = [...platformEnv.map((e) => e.name), o.cliTokenEnvName, WORKSPACE_TOKEN_KEY];
+  const platformNames = [...platformEnv.map((e) => e.name), ...o.cliTokenEnvNames, WORKSPACE_TOKEN_KEY];
   const setupOnlyNames = (o.setup?.secrets ?? []).map((s) => s.name);
   const clash = setupOnlyNames.find((n, i) => platformNames.includes(n) || setupOnlyNames.indexOf(n) !== i);
   if (clash !== undefined) throw new ProjectEnvClashError(clash);
@@ -511,14 +545,17 @@ export function buildRunJob(input: RunJobInput): V1Job {
   // Invalid tools throw before any spec is built.
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
   const commentIdShapes = CommentIdShapes.parse(input.commentIdShapes ?? []);
+  const commentCommands = input.commentCommands && CommentCommands.parse(input.commentCommands);
+  const changeRequestCommands = ChangeRequestCommands.parse(input.changeRequestCommands ?? []);
   const common: V1EnvVar[] = [
     ...VOLUME_HOME_ENV,
+    { name: 'AGENTDESK_CHANGE_REQUEST_COMMANDS', value: JSON.stringify(changeRequestCommands) },
     { name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(commentIdShapes) },
+    ...(commentCommands ? [{ name: 'AGENTDESK_COMMENT_COMMANDS', value: JSON.stringify(commentCommands) }] : []),
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'RUN_AUTHOR_NAME', value: input.author.name },
     { name: 'RUN_AUTHOR_EMAIL', value: input.author.email },
-    { name: 'RUN_AUTHORIZED_BY', value: input.author.authorizedBy },
     { name: 'SETUP_TIMEOUT_SECONDS', value: String(input.setupTimeoutSeconds) },
     ...(input.maxTurns !== null ? [{ name: 'MAX_TURNS', value: String(input.maxTurns) }] : []),
     ...input.agentEnv.map((e) => ({ name: e.name, value: e.value })),
@@ -526,7 +563,11 @@ export function buildRunJob(input: RunJobInput): V1Job {
   const env: V1EnvVar[] = input.resume
     ? [
         { name: 'RUN_MODE', value: 'resume' },
-        ...(input.resumeNote ? [{ name: 'RESUME_NOTE', value: input.resumeNote }] : []),
+        ...(input.continueTask
+          ? [{ name: 'RUN_CONTINUE', value: '1' }]
+          : input.resumeNote
+            ? [{ name: 'RESUME_NOTE', value: input.resumeNote }]
+            : []),
         ...common,
       ]
     : [
@@ -544,7 +585,8 @@ export function buildRunJob(input: RunJobInput): V1Job {
     secretEnvKeys: input.credentialEnvKeys,
     gitUsername: input.gitUsername,
     gitHost: input.gitHost,
-    cliTokenEnvName: input.cliTokenEnvName,
+    // Tools are installed on a fresh start only, but a resumed pod still has them on its volume.
+    cliTokenEnvNames: [...new Set([input.cliTokenEnvName, ...runnerTools.map((t) => t.tokenEnv)])],
     activeDeadlineSeconds: deadline + DEADLINE_MARGIN_SECONDS,
     workspaceClaim: runVolumeName(input.runId),
     pod: input.pod,
@@ -623,7 +665,7 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     secretEnvKeys: [],
     gitUsername: input.gitUsername,
     gitHost: input.gitHost,
-    cliTokenEnvName: input.cliTokenEnvName,
+    cliTokenEnvNames: [input.cliTokenEnvName],
     activeDeadlineSeconds: input.setupTimeoutSeconds + SETUP_TEST_DEADLINE_MARGIN_SECONDS,
     pod: input.pod,
     runnerSize: setupTestReservation(input.pod, input.runnerSize),

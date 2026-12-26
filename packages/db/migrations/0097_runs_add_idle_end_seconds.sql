@@ -1,0 +1,1 @@
+ALTER TABLE "runs" ADD COLUMN "idle_end_seconds" integer;

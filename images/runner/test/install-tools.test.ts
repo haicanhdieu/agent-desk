@@ -1,6 +1,18 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, lstat, mkdtemp, readFile, readlink } from 'node:fs/promises';
+import {
+  access,
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -42,7 +54,6 @@ async function run(tools: string) {
           AGENTDESK_TOOLS_ARCH: 'x86_64',
           // Test seam: artifact files are read from this folder by file name instead of downloaded.
           AGENTDESK_TOOLS_LOCAL_DIR: fixtureDir,
-          AGENTDESK_TOOL_WRAPPER: '/usr/local/lib/agentdesk/bin/agentdesk-tool',
         },
         timeout: 15_000,
       },
@@ -55,17 +66,51 @@ async function run(tools: string) {
   return { ...result, home };
 }
 
+const exec = (file: string, args: string[], env: Record<string, string>) =>
+  new Promise<{ stdout: string; code: number }>((resolve, reject) => {
+    execFile(file, args, { env, timeout: 15_000 }, (err, stdout) => {
+      if (err && typeof err.code !== 'number') reject(err);
+      else resolve({ stdout, code: typeof err?.code === 'number' ? err.code : 0 });
+    });
+  });
+
+const OLD_WRAPPER = '/usr/local/lib/agentdesk/bin/agentdesk-tool';
+
+// A home as the old image left it: the tool under tools/<folder>/ and a link to the wrapper, which is gone now.
+async function oldHome(folders: string[]) {
+  const home = await mkdtemp(join(tmpdir(), 'relink-'));
+  await mkdir(join(home, '.agentdesk', 'bin'), { recursive: true });
+  for (const folder of folders) {
+    const dir = join(home, '.agentdesk', 'tools', folder);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, folder), `#!/bin/sh\necho "ran ${folder}"\n`);
+    await chmod(join(dir, folder), 0o755);
+    await symlink(OLD_WRAPPER, join(home, '.agentdesk', 'bin', folder));
+  }
+  return home;
+}
+
+// AGENTDESK_RUNNER_TOOLS is junk on purpose: a relink reads no list and downloads nothing.
+const relink = (home: string) =>
+  exec(process.execPath, [installer, '--relink'], {
+    PATH: process.env.PATH ?? '/usr/bin:/bin',
+    HOME: home,
+    AGENTDESK_RUNNER_TOOLS: 'junk',
+  });
+
+const linkOf = (home: string, name: string) => readlink(join(home, '.agentdesk', 'bin', name));
+const onPath = (home: string, name: string) =>
+  exec(name, [], { PATH: `${join(home, '.agentdesk', 'bin')}:/usr/bin:/bin` });
+
 describe('install-tools', () => {
-  it('installs a tool from a local fixture file with a matching sha256', async () => {
+  it('the installed tool on PATH is the verified binary itself', async () => {
     const r = await run(toolJson({ sha256: await sha256(fixtureFile) }));
     expect(r.code).toBe(0);
     const bin = join(r.home, '.agentdesk', 'tools', 'fixtool', 'fixtool');
     expect((await lstat(bin)).isFile()).toBe(true);
-    await access(bin);
-    expect(await readFile(join(r.home, '.agentdesk', 'tools', 'fixtool', 'token-env'), 'utf8')).toBe('FIX_TOKEN');
-    expect(await readlink(join(r.home, '.agentdesk', 'bin', 'fixtool'))).toBe(
-      '/usr/local/lib/agentdesk/bin/agentdesk-tool',
-    );
+    expect(await linkOf(r.home, 'fixtool')).toBe('../tools/fixtool/fixtool');
+    expect(await realpath(join(r.home, '.agentdesk', 'bin', 'fixtool'))).toBe(await realpath(bin));
+    await expect(access(join(r.home, '.agentdesk', 'tools', 'fixtool', 'token-env'))).rejects.toThrow();
   });
 
   it('a bad sha256 is refused with exit 86 and no URL in output', async () => {
@@ -81,5 +126,45 @@ describe('install-tools', () => {
     const r = await run('[]');
     expect(r.code).toBe(0);
     expect(r.stdout + r.stderr).toBe('');
+  });
+
+  it('relink: a link to the removed wrapper is replaced and the tool runs', async () => {
+    const home = await oldHome(['glab', 'other-tool']);
+    expect(await relink(home)).toEqual({ stdout: '', code: 0 });
+    expect(await linkOf(home, 'glab')).toBe('../tools/glab/glab');
+    expect(await linkOf(home, 'other-tool')).toBe('../tools/other-tool/other-tool');
+    expect(await onPath(home, 'glab')).toEqual({ stdout: 'ran glab\n', code: 0 });
+  });
+
+  it('relink: a folder name with a slash or dots, and a link instead of a binary, are skipped', async () => {
+    const home = await oldHome(['a.b', '.hidden', 'glab']);
+    const tools = join(home, '.agentdesk', 'tools');
+    // A slash can only mean a nested folder: only the first level is read.
+    await mkdir(join(tools, 'outer', 'inner'), { recursive: true });
+    await writeFile(join(tools, 'outer', 'inner', 'inner'), '#!/bin/sh\n', { mode: 0o755 });
+    await mkdir(join(tools, 'linked'));
+    await symlink(join(tools, 'glab', 'glab'), join(tools, 'linked', 'linked'));
+    await mkdir(join(tools, 'plain'));
+    await writeFile(join(tools, 'plain', 'plain'), 'not executable', { mode: 0o644 });
+    expect((await relink(home)).code).toBe(0);
+    expect(await linkOf(home, 'a.b')).toBe(OLD_WRAPPER);
+    expect(await linkOf(home, '.hidden')).toBe(OLD_WRAPPER);
+    for (const name of ['outer', 'inner', 'linked', 'plain']) await expect(linkOf(home, name)).rejects.toThrow();
+    expect(await linkOf(home, 'glab')).toBe('../tools/glab/glab');
+  });
+
+  it('relink: a tool whose link cannot be replaced does not stop the others or fail', async () => {
+    const home = await oldHome(['aaa', 'glab']);
+    const blocked = join(home, '.agentdesk', 'bin', 'aaa');
+    await rm(blocked);
+    await mkdir(blocked);
+    expect((await relink(home)).code).toBe(0);
+    expect(await linkOf(home, 'glab')).toBe('../tools/glab/glab');
+  });
+
+  it('relink: a home with no tools exits 0', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'relink-'));
+    expect(await relink(home)).toEqual({ stdout: '', code: 0 });
+    await expect(access(join(home, '.agentdesk'))).rejects.toThrow();
   });
 });

@@ -187,6 +187,36 @@ const broker = {
 };
 
 describe('buildRunNetworkPolicy broker egress', () => {
+  it("the only in-cluster destinations are DNS and the broker's proxy port", () => {
+    const egress = buildRunNetworkPolicy({ allowCidrs: [], broker }).spec?.egress ?? [];
+    const inCluster = egress.filter((r) => r.to?.some((p) => p.ipBlock === undefined));
+    expect(inCluster.map((r) => ({ to: r.to, ports: r.ports }))).toEqual([
+      {
+        to: [
+          {
+            namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'kube-system' } },
+            podSelector: { matchLabels: { 'k8s-app': 'kube-dns' } },
+          },
+        ],
+        ports: [
+          { protocol: 'UDP', port: 53 },
+          { protocol: 'TCP', port: 53 },
+        ],
+      },
+      {
+        to: [
+          {
+            namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'agentdesk-broker' } },
+            podSelector: { matchLabels: { 'app.kubernetes.io/name': 'credential-broker' } },
+          },
+        ],
+        ports: [{ protocol: 'TCP', port: 3128 }],
+      },
+    ]);
+    const cidrs = egress.flatMap((r) => r.to ?? []).flatMap((p) => (p.ipBlock ? [p.ipBlock.cidr] : []));
+    expect(cidrs).toEqual(['0.0.0.0/0', '::/0']);
+  });
+
   it('adds one rule to the broker pods on the proxy port only', () => {
     const base = buildRunNetworkPolicy({ allowCidrs: [] }).spec?.egress ?? [];
     const withBroker = buildRunNetworkPolicy({ allowCidrs: [], broker }).spec?.egress ?? [];
