@@ -12,7 +12,7 @@ interface HostPort {
 }
 
 /** Lowercases the host; no port means 443. Null for a port that is not a number in range. */
-function hostPort(value: string): HostPort | null {
+export function hostPort(value: string): HostPort | null {
   const lower = value.toLowerCase();
   const at = lower.lastIndexOf(':');
   if (at === -1) return { host: lower, port: 443 };
@@ -44,7 +44,7 @@ function decodePart(raw: string): string | null {
  * checked as above and the parts are joined with `/`, which no plain segment can hold, so it equals only a template
  * segment built the same way.
  */
-function normalisedSegments(path: string): string[] | null {
+export function normalisedSegments(path: string): string[] | null {
   const cut = path.search(/[?#]/);
   const bare = cut === -1 ? path : path.slice(0, cut);
   if (!bare.startsWith('/')) return null;

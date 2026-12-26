@@ -152,6 +152,11 @@ export const ConfigSchema = z
     /** Where run pods reach the broker proxy and its health check (http, no credentials). Needed with the broker on. */
     BROKER_PROXY_URL: optional(plainHttpUrlNoUserinfo),
     BROKER_HEALTH_URL: optional(httpUrlNoUserinfo),
+    /**
+     * Where the worker collects the comment ids the broker saw (plain http, the broker's health port). Unset means
+     * "do not collect"; in KUBE_MODE=fake it defaults to the local health address.
+     */
+    BROKER_COLLECT_URL: optional(plainHttpUrlNoUserinfo),
     BROKER_NAMESPACE: blankDefault(z.string().min(1).default('agentdesk-broker')),
     /** The broker pods as `namespace=<ns>,<k>=<v>,...`; the source-pod check and the NetworkPolicy use it. */
     BROKER_POD_SELECTOR: optional(podSelector),
@@ -364,6 +369,8 @@ export const ConfigSchema = z
     ...cfg,
     HOST: cfg.HOST ?? (cfg.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
     BOT_NAME: cfg.BOT_NAME ?? 'agentdesk[bot]',
+    BROKER_COLLECT_URL:
+      cfg.BROKER_COLLECT_URL ?? (cfg.KUBE_MODE === 'fake' ? `http://127.0.0.1:${cfg.BROKER_HEALTH_PORT}` : undefined),
   }));
 
 export type Config = z.infer<typeof ConfigSchema>;

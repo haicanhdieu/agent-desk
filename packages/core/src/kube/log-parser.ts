@@ -37,6 +37,7 @@ export type LogLineKind =
   | 'usage'
   | 'pushed_branches'
   | 'posted_comments'
+  | 'change_requests'
   | 'activity'
   | 'activity-dropped'
   | 'text';
@@ -58,6 +59,8 @@ export interface ParsedLogLine {
   postedCommentIds?: string[];
   /** Only for kind `posted_comments`: SHA-256 hex digests of the command words of a call that posted several comments; absent for the plain id array. */
   postedCommandDigests?: string[];
+  /** Only for kind `change_requests`; `text` is then empty. Untrusted links and refs, 1 to 5; empty when the line is bad. */
+  changeRequestRefs?: string[];
   /** Only for kind `activity`; `text` is then empty. A bad, oversized or schema-invalid line is `activity-dropped`. */
   line?: ActivityWireLine;
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
@@ -118,6 +121,12 @@ const POSTED_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** A printable id with no whitespace; ids are only ever compared and stored, never interpolated. */
 const COMMENT_ID = /^[\x21-\x7e]{1,64}$/;
 
+const CHANGE_REQUEST = /^agentdesk: change-request (.*)$/;
+const CHANGE_REQUEST_MAX_VALUES = 5;
+const CHANGE_REQUEST_MAX_CHARS = 500;
+/** Room for 5 strings of 500 characters, each character at its longest in JSON (6 bytes), as base64. */
+const CHANGE_REQUEST_MAX_BASE64 = 20_100;
+
 export function parseLogLine(line: string): ParsedLogLine {
   if (line.startsWith('setup| ')) return { kind: 'setup_output', text: line.slice('setup| '.length) };
   if (line.startsWith('plugin| ')) return { kind: 'plugin_output', text: line.slice('plugin| '.length) };
@@ -140,6 +149,10 @@ export function parseLogLine(line: string): ParsedLogLine {
       postedCommentIds: posted.ids,
       ...(posted.commands ? { postedCommandDigests: posted.commands } : {}),
     };
+  }
+  const changeRequest = CHANGE_REQUEST.exec(trimmed)?.[1];
+  if (changeRequest !== undefined) {
+    return { kind: 'change_requests', text: '', changeRequestRefs: parseChangeRequest(changeRequest) };
   }
   const activityBody = ACTIVITY.exec(trimmed)?.[1];
   if (activityBody !== undefined) {
@@ -246,6 +259,26 @@ function commentIds(value: unknown, min: number): string[] | undefined {
     ids.push(item);
   }
   return ids;
+}
+
+/**
+ * The links and refs of the change requests a command created or edited. A prefix match is claimed: a bad line yields
+ * none, never plain text. The host takes a value only after the code plugin accepts it for the run's repository.
+ */
+function parseChangeRequest(body: string): string[] {
+  if (body.length > CHANGE_REQUEST_MAX_BASE64 || body.length % 4 !== 0 || !POSTED_BASE64.test(body)) return [];
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(body, 'base64').toString('utf8'));
+    if (!Array.isArray(parsed) || parsed.length > CHANGE_REQUEST_MAX_VALUES) return [];
+    const values: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string' || item.length < 1 || item.length > CHANGE_REQUEST_MAX_CHARS) return [];
+      values.push(item);
+    }
+    return values;
+  } catch {
+    return [];
+  }
 }
 
 /** Same length and decode rules as `parseTranscript`; anything else is plain text. */

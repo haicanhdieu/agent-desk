@@ -130,6 +130,14 @@ describe('plugin host bind', () => {
     expect(seen[0]?.credential).toEqual({});
   });
 
+  it('closing line: changeRequestRefOf is bound without a connection context', async () => {
+    const changeRequestRefOf = vi.fn(() => '#5');
+    const { host } = setup({ code: codePart({ changeRequestRefOf }) });
+    const code = (await host.bind(row())).code();
+    expect(code.changeRequestRefOf?.({ repoPath: 'acme/widgets', text: '5' })).toBe('#5');
+    expect(changeRequestRefOf).toHaveBeenCalledWith({ repoPath: 'acme/widgets', text: '5' });
+  });
+
   it('a connection with no secret binds an empty credential', async () => {
     const seen: ConnectionContext[] = [];
     const { host } = setup({ code: codePart({ listRepos: async (ctx) => (seen.push(ctx), []) }) });

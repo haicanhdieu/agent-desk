@@ -659,6 +659,13 @@ export class FakeStore {
     return this.readLines(this.path('change-requests.jsonl'), StoredChangeRequest);
   }
 
+  /** Replaces the description of one change request. */
+  async setChangeRequestMessage(id: string, message: string): Promise<void> {
+    const all = await this.listChangeRequests();
+    const lines = all.map((c) => `${JSON.stringify(c.id === id ? { ...c, message } : c)}\n`);
+    await this.atomicWrite(this.path('change-requests.jsonl'), lines.join(''));
+  }
+
   /** The change request opened for `branch` in a repo, if any. */
   async findChangeRequest(repoPath: string, branch: string): Promise<StoredChangeRequest | null> {
     const all = await this.listChangeRequests();

@@ -15,8 +15,8 @@ if (!STATES.includes(state) || typeof summary !== 'string' || extra.length > 0) 
   process.exit(2);
 }
 
-// Branches the agent has pushed: remote-tracking refs of origin (offline; `git push` updates them) that are new or moved
-// since the clone. The entrypoint records "<sha> <branch>" for every origin branch once, right after the clone; a branch
+// Branches the agent has pushed: remote-tracking refs of origin that are new or moved since the clone and whose reflog
+// has an "update by push" entry (offline; a fetch moves these refs too, and is not a push). The entrypoint records "<sha> <branch>" for every origin branch once, right after the clone; a branch
 // that is in that baseline with the same sha was not pushed by the agent. With no baseline (nothing to compare with)
 // nothing is reported. The cap applies after that filter, only plain ref names are kept, and a failure reports none.
 const PUSHED_MAX = 20;
@@ -28,6 +28,13 @@ const parseRefs = (text) => {
   }
   return refs;
 };
+const wasPushed = (branch) => {
+  const r = spawnSync('git', ['log', '-g', '--format=%gs', `refs/remotes/origin/${branch}`, '--'], {
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  return r.status === 0 && typeof r.stdout === 'string' && r.stdout.split('\n').includes('update by push');
+};
 const pushedBranches = () => {
   try {
     const baseline = parseRefs(readFileSync(join(stateDir, 'branches-baseline'), 'utf8'));
@@ -36,11 +43,16 @@ const pushedBranches = () => {
       timeout: 5000,
     });
     if (r.status !== 0 || typeof r.stdout !== 'string') return [];
-    return [...parseRefs(r.stdout)]
+    const moved = [...parseRefs(r.stdout)]
       .filter(([b, sha]) => b !== 'HEAD' && b.length <= 200 && /^[A-Za-z0-9._/-]+$/.test(b) && baseline.get(b) !== sha)
       .map(([b]) => b)
-      .sort()
-      .slice(0, PUSHED_MAX);
+      .sort();
+    const pushed = [];
+    for (const b of moved) {
+      if (pushed.length === PUSHED_MAX) break;
+      if (wasPushed(b)) pushed.push(b);
+    }
+    return pushed;
   } catch {
     return [];
   }

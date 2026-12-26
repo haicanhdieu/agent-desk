@@ -7,6 +7,7 @@
 // while an experimental.job.updated job still runs, else needs_input undeclared with the last text.
 // session.step.ended -> a rate-limited usage flush (one at a time, a trailing one); session ids seen on events and
 // subagent jobs' childSessionID go to $AGENTDESK_STATE_DIR/sessions.json, so the flush exports them for usage only.
+// Its before-tool hook refuses a comment command that hides its output (agents/comment-guard.mjs).
 // Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
 import { spawn } from 'node:child_process';
 import {
@@ -71,6 +72,12 @@ const paths = (env) => {
     activity: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'opencode', 'activity.mjs'),
     commentClaims: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'comment-claims.mjs'),
     activityLine: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'activity-line.mjs'),
+    changeRequestReport: join(
+      env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk',
+      'agents',
+      'change-request-report.mjs',
+    ),
+    commentGuard: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'comment-guard.mjs'),
   };
 };
 
@@ -119,6 +126,40 @@ const loadCommentClaims = async (p, env, write) => {
     return undefined;
   }
 };
+
+/**
+ * Loads the neutral report of the change requests a command created or edited, once. Without it nothing is reported.
+ * @param {{ changeRequestReport: string }} p
+ * @returns {Promise<((input: unknown, result: unknown) => void) | undefined>}
+ */
+const loadChangeRequestReport = async (p, env, write) => {
+  try {
+    if (!existsSync(p.changeRequestReport)) return undefined;
+    const { reportChangeRequests } = await import(pathToFileURL(p.changeRequestReport).href);
+    return (toolInput, toolResult) => reportChangeRequests({ toolInput, toolResult, env, write });
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Loads the neutral check for a comment command that hides its output. Without it (not installed, or broken) every call
+ * is allowed.
+ * @param {{ commentGuard: string }} p
+ * @returns {Promise<((toolInput: unknown) => string | null) | undefined>}
+ */
+const loadCommentGuard = async (p, env) => {
+  try {
+    if (!existsSync(p.commentGuard)) return undefined;
+    const { hiddenCommentMessage } = await import(pathToFileURL(p.commentGuard).href);
+    return (toolInput) => hiddenCommentMessage({ toolInput, env });
+  } catch {
+    return undefined;
+  }
+};
+
+// The names the shell tool is called by: `bash` is recorded when a model asks for it and the CLI runs it as `shell`.
+const SHELL_TOOLS = new Set(['shell', 'bash']);
 
 // Remembered tool inputs by call id: at most this many (the oldest goes first).
 const MAX_CALLS = 64;
@@ -285,8 +326,14 @@ export async function consume(events, env = process.env) {
   const reportClaim = await loadCommentClaims(p, env, (/** @type {string} */ line) =>
     appendFileSync(p.out, `${line}\n`),
   );
+  const reportChangeRequest = await loadChangeRequestReport(p, env, (/** @type {string} */ line) =>
+    appendFileSync(p.out, `${line}\n`),
+  );
   /** @type {Map<string, unknown>} */
   const calls = new Map();
+  // Call ids of the shell tool: only its input is a command. The name comes with the input's start, not with the call.
+  /** @type {Set<string>} */
+  const shellCalls = new Set();
   for await (const event of events) {
     // Activity lines (tasks, subagents, background jobs, current action). Never changes a status line or the loop.
     try {
@@ -333,6 +380,13 @@ export async function consume(events, env = process.env) {
           sendTranscript();
           break;
         }
+        case 'session.tool.input.started':
+          if (typeof data.id === 'string' && typeof data.name === 'string' && SHELL_TOOLS.has(data.name)) {
+            shellCalls.add(data.id);
+            if (shellCalls.size > MAX_CALLS)
+              shellCalls.delete(/** @type {string} */ (shellCalls.values().next().value));
+          }
+          break;
         case 'session.tool.called':
           // Remember the input: the success event carries the result only.
           if (typeof data.id === 'string') {
@@ -342,11 +396,13 @@ export async function consume(events, env = process.env) {
           }
           break;
         case 'session.tool.success':
-          // One `agentdesk: posted` line when the call posted comments it can claim; an unknown call id gives none.
+          // One `agentdesk: posted` line when the call posted comments it can claim, and one
+          // `agentdesk: change-request` line when it created or edited one; an unknown call id gives none.
           if (typeof data.id === 'string' && calls.has(data.id)) {
             const toolInput = calls.get(data.id);
             calls.delete(data.id);
             if (reportClaim) reportClaim(toolInput, data.content);
+            if (reportChangeRequest && shellCalls.delete(data.id)) reportChangeRequest(toolInput, data.content);
           }
           break;
         case 'session.step.ended':
@@ -387,9 +443,25 @@ export async function consume(events, env = process.env) {
 
 export default {
   id: 'agentdesk-status',
-  /** @param {{ event: { subscribe: (opts?: unknown) => AsyncIterable<unknown> } }} ctx */
-  setup(ctx) {
+  /**
+   * @param {{
+   *   event: { subscribe: (opts?: unknown) => AsyncIterable<unknown> },
+   *   tool?: { hook: (name: 'execute.before', fn: (event: { tool?: unknown, input?: unknown }) => void) => unknown },
+   * }} ctx
+   */
+  async setup(ctx) {
     // Not awaited: the loop runs for the life of the CLI (spike.json, status.note).
     void consume(ctx.event.subscribe()).catch(() => undefined);
+    const refusal = await loadCommentGuard(paths(process.env), process.env);
+    try {
+      // Throwing is how OpenCode refuses a tool call before it runs.
+      await ctx.tool?.hook('execute.before', (event) => {
+        // Only the shell tool: another tool's input (a patch) is not a command.
+        const reason = event.tool === 'shell' ? refusal?.(event.input) : null;
+        if (reason) throw new Error(reason);
+      });
+    } catch {
+      // Without the hook the status lines still work.
+    }
   },
 };

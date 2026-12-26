@@ -1,13 +1,17 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { REFUSAL_PROBE } from '../packages/plugin-sdk/src/testkit/broker-gate';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { matchCommentReply, readCommentId } from '../packages/core/src/broker/comment-replies';
 import { grantHosts, type Grant } from '../packages/core/src/broker/grant';
 import { claudeAgent } from '../plugins/claude-agent/src/index';
 import { codexAgent } from '../plugins/codex-agent/src/index';
 import { opencodeAgent } from '../plugins/opencode-agent/src/index';
 import github from '../plugins/github-scm/gate/spec';
 import { githubProvider } from '../plugins/github-scm/src/index';
+import gitlab from '../plugins/gitlab-scm/gate/spec';
 import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
@@ -73,19 +77,40 @@ describe('broker gate pod', () => {
     expect(script).toContain('gate_run extra-1 ');
   });
 
-  // The `gh` wrapper adds the "Authorized by" line only when the pod names who authorized the run, as a run pod does.
-  it('names who authorized the run in a code case', async () => {
-    const gateCase = github.cases[0];
-    if (gateCase === undefined) throw new Error('the GitHub spec has no case');
-    const code = await buildCase({
-      plugin: 'github-scm',
-      kind: 'code',
-      gateCase,
-      provider: githubProvider,
-      stateDir: state,
-    });
-    const args = await readFile(join(state, code.dir, 'args'), 'utf8');
-    expect(args.split('\0')).toContain('RUN_AUTHORIZED_BY=gate-user');
+  it.each(['github-scm', 'gitlab-scm'] as const)(
+    '%s: a code case also starts and resumes a run pod that reads signed in, with no RUN_AUTHORIZED_BY',
+    async (plugin) => {
+      const [gate, provider] = plugin === 'github-scm' ? [github, githubProvider] : [gitlab, gitlabProvider];
+      const gateCase = gate.cases[0];
+      if (gateCase === undefined) throw new Error('the spec has no case');
+      const code = await buildCase({ plugin, kind: 'code', gateCase, provider, stateDir: state });
+      expect(code.shells?.map((p) => [p.id, p.phase])).toEqual([
+        [code.id, 'shell-start'],
+        [code.id, 'shell-resume'],
+      ]);
+      const read = (dir: string, name: string) => readFile(join(state, dir, name), 'utf8');
+      const meta = JSON.parse(await read(join('cases', code.id), 'case.json')) as CaseMeta;
+      expect(meta.commands).toEqual(
+        expect.arrayContaining(['start_agent_read', 'start_shell_read', 'resume_agent_read', 'resume_shell_read']),
+      );
+      expect(await read(code.dir, 'args')).not.toContain('RUN_AUTHORIZED_BY');
+      for (const pod of code.shells ?? []) {
+        const args = (await read(pod.dir, 'args')).split('\0');
+        expect(args.join('\n')).not.toContain('RUN_AUTHORIZED_BY');
+        expect(args.includes('RUN_MODE=resume')).toBe(pod.phase === 'shell-resume');
+        expect(args.some((v) => v.startsWith('HTTPS_PROXY='))).toBe(true);
+        // Only GitLab installs a tool at pod start (glab); gh is in the image.
+        expect(args.includes('AGENTDESK_TOOLS_LOCAL_DIR=/tools')).toBe(plugin === 'gitlab-scm');
+        expect(await read(pod.dir, 'token')).toContain('agentdesk-placeholder-');
+        expect(await read(pod.dir, 'ca.crt')).toContain('BEGIN CERTIFICATE');
+        expect(await read(pod.dir, 'read.sh')).toBe(`${gateCase.commands.issue_read?.run}\n`);
+        expect(await read(pod.dir, 'expect')).toBe(gateCase.commands.issue_read?.expect);
+      }
+    },
+  );
+
+  it('gives a board case no run pod', () => {
+    expect(built.shells).toBeUndefined();
   });
 
   // A self-hosted instance under a path prefix, with a tool the plugin installs at pod start.
@@ -141,6 +166,42 @@ describe('broker gate pod', () => {
     expect([...first, ...second].join(' ')).not.toContain(value);
     expect(first).toContain('AGENTDESK_CREDENTIAL_ENV=ANTHROPIC_API_KEY');
     expect(first).toContain('AGENTDESK_GUARD_RESOLVE={"*":["93.184.216.34"]}');
+  });
+
+  it('proves a refused tool call by what the model is sent next', async () => {
+    const step = { run: 'do it', expect: 'done' };
+    await buildAgentCase({
+      plugin: 'claude-agent',
+      gateCase: {
+        name: 'refusal',
+        method: 'api_key',
+        credential: { value: 'sk-ant-api03-invented0gate000000000000000' },
+        config: {},
+        run: { repoPath: null, ticketRef: null, boardPath: null },
+        commands: {
+          sign_in_and_turn: step,
+          tool_call: step,
+          resume_turn: step,
+          refused_call: { run: 'touch /tmp/x', expect: 'not allowed here' },
+          refused_call_not_run: { run: 'ls /tmp/x', expect: 'gate-file=none' },
+          visible_comment_call: { run: 'ls /tmp/y', expect: 'comment-ran' },
+        },
+      },
+      pkg: claudeAgent,
+      stateDir: state,
+    });
+    const meta = JSON.parse(
+      await readFile(join(state, 'cases', 'claude-agent--refusal', 'case.json'), 'utf8'),
+    ) as CaseMeta;
+    expect(meta.evidence?.refused_call).toEqual({ where: 'requests', text: 'not allowed here' });
+    expect(meta.evidence?.refused_call_not_run).toEqual({ where: 'requests', text: 'gate-file=none' });
+    expect(meta.evidence?.visible_comment_call).toEqual({ where: 'requests', text: 'comment-ran' });
+    expect(meta.commands).toEqual(expect.arrayContaining(['refused_call', 'refused_call_not_run']));
+    // The pod refuses by the rules the Job sets, on a resume too.
+    for (const phase of ['start', 'resume']) {
+      const args = await readFile(join(state, 'cases', 'claude-agent--refusal', phase, 'args'), 'utf8');
+      expect(args).toContain(`AGENTDESK_COMMENT_COMMANDS=${JSON.stringify(REFUSAL_PROBE.commands)}`);
+    }
   });
 
   it('keeps both grants of an agent case', async () => {
@@ -229,5 +290,98 @@ describe('broker gate pod', () => {
     expect(await file('ca.crt')).toContain('BEGIN CERTIFICATE');
     const meta: unknown = JSON.parse(await file('case.json'));
     expect(meta).toMatchObject({ plugin: 'trello-tracker', caseName: 'key' });
+  });
+
+  /** Builds the first case of a code plugin and reads its grant and pod env back. */
+  async function codeCase(plugin: 'github-scm' | 'gitlab-scm') {
+    const [gate, provider] = plugin === 'github-scm' ? [github, githubProvider] : [gitlab, gitlabProvider];
+    const gateCase = gate.cases[0];
+    if (gateCase === undefined) throw new Error('the spec has no case');
+    const code = await buildCase({ plugin, kind: 'code', gateCase, provider, stateDir: state });
+    const grant = JSON.parse(await readFile(join(state, code.dir, 'grant.json'), 'utf8')) as Grant;
+    const args = (await readFile(join(state, code.dir, 'args'), 'utf8')).split('\0');
+    return { gate, gateCase, grant, args };
+  }
+
+  it('gives a code case a collect key and the reply rules, so the broker keeps the comment ids it sees', async () => {
+    const { grant, args } = await codeCase('github-scm');
+    // The broker reads replies for run grants only.
+    expect(grant.subject).toBe('run');
+    expect(grant.commentReplies?.map((r) => r.path)).toContain('/graphql');
+    expect(grant.collectKey).toBeDefined();
+    expect(args).toContain(`GATE_COLLECT_KEY=${grant.collectKey}`);
+    expect(args.find((a) => a.startsWith('HTTPS_PROXY='))).not.toContain('-grant-setup-');
+  });
+
+  it.each(['github-scm', 'gitlab-scm'] as const)(
+    "%s: the comment commands hide the CLI output and expect the id from the gate's broker",
+    async (plugin) => {
+      const { gateCase } = await codeCase(plugin);
+      for (const [command, id] of [
+        [gateCase.commands.issue_comment, '"98"'],
+        [gateCase.commands.change_comment, '"99"'],
+      ] as const) {
+        expect(command.run).toMatch(/ >\/dev\/null && .*\/comment-ids$/);
+        expect(command.expect).toBe(id);
+      }
+    },
+  );
+
+  /** What the setup script sees of one change command when the CLI prints `printed`. */
+  async function changeOutput(run: string, cli: string, printed: string): Promise<string> {
+    const bin = await mkdtemp(join(tmpdir(), 'gate-cli-'));
+    await writeFile(join(bin, cli), `#!/bin/sh\nprintf '%s\\n' '${printed}'\n`, { mode: 0o755 });
+    const env = { PATH: `${bin}:${process.env.PATH ?? ''}` };
+    return spawnSync('bash', ['-c', run], { encoding: 'utf8', env }).stdout;
+  }
+
+  it.each([
+    ['github-scm', 'gh', 'https://github.com/acme/widgets/pull/1'],
+    ['gitlab-scm', 'glab', ' https://git.example.test/gl/acme/site/-/merge_requests/1'],
+  ] as const)(
+    '%s: a created or edited change request passes only when its link is a line of the output',
+    async (plugin, cli, link) => {
+      const { gateCase } = await codeCase(plugin);
+      for (const command of [gateCase.commands.change_create, gateCase.commands.change_edit]) {
+        expect(await changeOutput(command.run, cli, link)).toContain(command.expect);
+        expect(await changeOutput(command.run, cli, `Updated ${link.trim()} for you`)).not.toContain(command.expect);
+      }
+    },
+  );
+
+  /** The id the broker would read from the fake host's answer to a comment posted at `path`. */
+  function idOf(c: Awaited<ReturnType<typeof codeCase>>, host: string, path: string, body: string): string | null {
+    if (!('hosts' in c.gate)) throw new Error('the spec serves no host');
+    const headers = { authorization: `Bearer ${c.gateCase.credential.token}` };
+    const reply = c.gate.hosts
+      .find((h) => h.host === host)
+      ?.handle({ method: 'POST', host, path, query: {}, headers, body }, c.gateCase.credential);
+    const rules = matchCommentReply(c.grant.commentReplies ?? [], { host, port: 443, path });
+    return rules.map((r) => readCommentId(r, reply?.body ?? '')).find((id) => id !== null) ?? null;
+  }
+
+  const commentCreate = (subjectId: string, selection: string): string =>
+    JSON.stringify({
+      query: `mutation CommentCreate($input: AddCommentInput!){addComment(input: $input){${selection}}}`,
+      variables: { input: { subjectId, body: 'gate' } },
+    });
+
+  it("answers gh's comment with a reply the GitHub rule reads, a different id for an issue and a change", async () => {
+    const c = await codeCase('github-scm');
+    const asksUrl = 'commentEdge{node{url}}';
+    expect(idOf(c, 'api.github.com', '/graphql', commentCreate('I_12', asksUrl))).toBe('98');
+    expect(idOf(c, 'api.github.com', '/graphql', commentCreate('PR_1', asksUrl))).toBe('99');
+  });
+
+  it('gives no comment url to a GitHub mutation that does not ask for it, as the real host would not', async () => {
+    const c = await codeCase('github-scm');
+    expect(idOf(c, 'api.github.com', '/graphql', commentCreate('PR_1', 'clientMutationId'))).toBeNull();
+  });
+
+  it('answers a GitLab note with a different id for an issue and a change', async () => {
+    const c = await codeCase('gitlab-scm');
+    const project = '/api/v4/projects/acme%2Ftools';
+    expect(idOf(c, 'gitlab.com', `${project}/issues/12/notes`, '{}')).toBe('98');
+    expect(idOf(c, 'gitlab.com', `${project}/merge_requests/1/notes`, '{}')).toBe('99');
   });
 });

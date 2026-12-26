@@ -3,8 +3,15 @@ import { createServer, connect, type Server } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MemoryGrantBackend, parseConfig, skipPodDirectory, type Config } from '@agentdesk/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  MemoryGrantBackend,
+  parseConfig,
+  skipPodDirectory,
+  type BrokerProxyOptions,
+  type CommentBook,
+  type Config,
+} from '@agentdesk/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startBroker } from '../src/broker-main';
 
 let dir: string;
@@ -163,5 +170,124 @@ describe('broker entrypoint', () => {
     const seen: Seen = {};
     await start(config, seen);
     expect(seen.upstreamCa).toBeUndefined();
+  });
+});
+
+describe('broker entrypoint: GET /comment-ids', () => {
+  const keyA = 'a'.repeat(43);
+  const keyB = 'b'.repeat(43);
+  const runA = { orgId: 'org-a', projectId: 'project-a', runId: 'run-a' };
+  const runB = { orgId: 'org-b', projectId: 'project-b', runId: 'run-b' };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Starts a broker and hands back the book it gave to the proxy. */
+  async function startWithBook() {
+    const deps = fakeDeps({});
+    let book: CommentBook | undefined;
+    const b = await startBroker(cfg(), {
+      ...deps,
+      createProxy: (o: BrokerProxyOptions) => {
+        book = o.commentBook;
+        return deps.createProxy(o);
+      },
+    });
+    closers.push(() => b.close());
+    if (book === undefined) throw new Error('the proxy got no comment book');
+    return { b, book };
+  }
+
+  function get(port: number, authorization?: string, method = 'GET') {
+    return fetch(`http://127.0.0.1:${port}/comment-ids`, {
+      method,
+      ...(authorization === undefined ? {} : { headers: { authorization } }),
+    });
+  }
+
+  it('comment-ids: a known key gets its run and ids', async () => {
+    const { b, book } = await startWithBook();
+    book.add(keyA, runA, '99');
+    const res = await get(b.healthPort, `Bearer ${keyA}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/json');
+    expect(await res.json()).toEqual({ ...runA, ids: ['99'] });
+  });
+
+  it('comment-ids: an unknown key gets an empty list and nothing about any run', async () => {
+    const { b, book } = await startWithBook();
+    book.add(keyA, runA, '99');
+    const res = await get(b.healthPort, `Bearer ${keyB}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ids: [] });
+  });
+
+  it('comment-ids: an expired key gets an empty list', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { b, book } = await startWithBook();
+    book.add(keyA, runA, '99');
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const res = await get(b.healthPort, `Bearer ${keyA}`);
+    expect(await res.json()).toEqual({ ids: [] });
+  });
+
+  it.each([
+    ['no header', undefined],
+    ['another scheme', `Basic ${keyA}`],
+    ['an empty key', 'Bearer '],
+    ['a short key', `Bearer ${'a'.repeat(42)}`],
+    ['a long key', `Bearer ${'a'.repeat(44)}`],
+    ['a key with other characters', `Bearer ${'a'.repeat(42)}+`],
+  ])('comment-ids: %s gets 401 with an empty body', async (_name, authorization) => {
+    const { b, book } = await startWithBook();
+    book.add(keyA, runA, '99');
+    const res = await get(b.healthPort, authorization);
+    expect(res.status).toBe(401);
+    expect(await res.text()).toBe('');
+  });
+
+  it('comment-ids: another method or path is answered as before', async () => {
+    const { b, book } = await startWithBook();
+    book.add(keyA, runA, '99');
+    expect((await get(b.healthPort, `Bearer ${keyA}`, 'POST')).status).toBe(404);
+    const headers = { authorization: `Bearer ${keyA}` };
+    expect((await fetch(`http://127.0.0.1:${b.healthPort}/comment-ids/x`, { headers })).status).toBe(404);
+    const absolute = await raw(
+      b.healthPort,
+      `GET http://x/comment-ids HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${keyA}\r\nConnection: close\r\n\r\n`,
+    );
+    expect(absolute).toMatch(/^HTTP\/1\.1 400/);
+  });
+
+  it("comment-ids: run A's key never returns run B's ids", async () => {
+    const { b, book } = await startWithBook();
+    book.add(keyA, runA, '1');
+    book.add(keyB, runB, '2');
+    expect(await (await get(b.healthPort, `Bearer ${keyA}`)).json()).toEqual({ ...runA, ids: ['1'] });
+    expect(await (await get(b.healthPort, `Bearer ${keyB}`)).json()).toEqual({ ...runB, ids: ['2'] });
+  });
+
+  it('comment-ids: a request logs nothing', async () => {
+    const { b, book } = await startWithBook();
+    book.add(keyA, runA, '99');
+    const spies = (['log', 'info', 'warn', 'error'] as const).map((m) => vi.spyOn(console, m));
+    await get(b.healthPort, `Bearer ${keyA}`);
+    await get(b.healthPort, 'Bearer nope');
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    }
+  });
+
+  it('comment-ids: the proxy port does not answer /comment-ids', async () => {
+    const b = await startBroker(cfg(), { grantBackend: new MemoryGrantBackend(), podDirectory: skipPodDirectory() });
+    closers.push(() => b.close());
+    const out = await raw(
+      b.proxyPort,
+      `GET /comment-ids HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${keyA}\r\nConnection: close\r\n\r\n`,
+    );
+    expect(out).toMatch(/^HTTP\/1\.1 407/);
+    expect(out).not.toContain('"ids"');
   });
 });
