@@ -312,7 +312,8 @@ test.describe('BR-11: stopping while the session is already ending', () => {
     await expect(pill(page, 'Succeeded')).toBeVisible({ timeout: 30_000 });
     const run = await runOf(page, s.runId);
     expect(run.status).toBe('succeeded');
-    expect(run.pauseReason).toBeNull();
+    // A kept Finish records the idle reason; `stopped` would mean the Stop won.
+    expect(run.pauseReason).toBe('idle_timeout');
   });
 
   test('TC-11.2 a second Stop from another tab toasts "The session is already ending"; the run stops once', async ({

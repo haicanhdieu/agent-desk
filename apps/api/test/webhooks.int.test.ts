@@ -675,7 +675,13 @@ describe('POST /webhooks/:provider', () => {
     if (!waiting) throw new Error('no row');
     // A pod and an exec session that stays open, so a real terminal socket attaches to the run.
     const kube = t.app.get<KubeGateway>(KUBE_GATEWAY);
-    const getRunPod = vi.spyOn(kube, 'getRunPod').mockResolvedValue({ name: 'pod', phase: 'Running' });
+    const getRunPod = vi.spyOn(kube, 'getRunPod').mockResolvedValue({
+      name: 'pod',
+      phase: 'Running',
+      pendingSince: null,
+      reason: null,
+      exitCode: null,
+    });
     const exec = vi.spyOn(kube, 'exec').mockResolvedValue({
       write: () => undefined,
       resize: () => undefined,

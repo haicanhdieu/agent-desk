@@ -1689,6 +1689,8 @@ const impl: Impl = {
       pausedKeepSeconds: 604800,
       doneKeepSeconds: 86400,
       idleEndSeconds: 300,
+      keptDoneSessionsMax: 10,
+      autoRequeue: false,
       autoResumeMax: 5,
       setupStep: 'agent',
       createdAt: now(),

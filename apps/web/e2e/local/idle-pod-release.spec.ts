@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   AgentDto,
@@ -575,6 +575,8 @@ test.describe('idle time 60 seconds', () => {
     await w.page.goto(run.url);
     await expect(timer(w.page)).toBeVisible();
     const earlier = await deadlineOf(w.page, run.runId);
+    // `release-turn` ends every turn while it is there: removed, the reply's turn stays open (an agent still working).
+    await rm(`${FAKE_STATE_DIR}/kube/run-${run.runId}/release-turn`);
 
     const reply = await commentOn(w.page, w.projectId, run.ticket, '/reply continue');
     expect(reply.outcome).toBe('reply_delivered');
@@ -903,7 +905,8 @@ const SESSION_DELETED = 'Finished. The session was deleted and cannot be resumed
 
 const finishRunButton = (page: Page) => runHeader(page).getByRole('button', { name: 'Finish run' });
 const enabledReopen = (page: Page) => page.getByRole('button', { name: 'Reopen session', disabled: false });
-const limitHeadline = (page: Page) => page.getByText(/^Paused: reached the 1 min limit\. Can be resumed for .+\.$/);
+const limitHeadline = (page: Page) =>
+  page.getByText(/^Paused: reached the 1 min time limit\. Can be resumed for .+\.$/);
 const overLimit = (page: Page) => page.getByText('over the 1 min limit');
 
 async function patchProject(api: Page['request'], projectId: string, data: UpdateProjectRequest): Promise<void> {
@@ -1717,7 +1720,7 @@ test.describe('how a run ends and what it keeps', () => {
       const run = await startRun(own);
       await waitForStatus(own.page, run.runId, 'failed', 90_000);
       await own.page.goto(run.url);
-      await expect(status(own.page, 'Failed')).toBeVisible();
+      await expect(runHeader(own.page).getByText(/\bfailed$/i)).toBeVisible();
       await expectNoWayBack(own.page);
     } finally {
       await own.context.close();
