@@ -117,7 +117,7 @@ export interface BrokerInput {
 }
 ```
 
-- [ ] **Step 1: Write the failing `grantHosts` cases** in `grant.test.ts`, `describe('grantHosts')`:
+- [x] **Step 1: Write the failing `grantHosts` cases** in `grant.test.ts`, `describe('grantHosts')`:
 
 ```ts
 it('lists each host once, lowercase, with its port, answer routes included', () => {
@@ -138,16 +138,16 @@ it('is empty for no route and drops a port no request can match', () => {
 });
 ```
 
-- [ ] **Step 2: Write the failing Job env cases** in `job-spec.test.ts`, a new `describe('direct egress in the Job spec')`. Define `const broker = { placeholderEnv: [], hosts: ['code.test:443', 'gw.test:8443'], allowCidrs: ['10.1.2.0/24', 'fd00::/8'] }`, and use the file's `input`, `setupInput` and `RUN`:
+- [x] **Step 2: Write the failing Job env cases** in `job-spec.test.ts`, a new `describe('direct egress in the Job spec')`. Define `const broker = { placeholderEnv: [], hosts: ['code.test:443', 'gw.test:8443'], allowCidrs: ['10.1.2.0/24', 'fd00::/8'] }`, and use the file's `input`, `setupInput` and `RUN`:
   - `gives the setup and the agent container of a run the host list and the opened ranges`: `buildRunJob(input({ broker, setupScript: 'echo hi' }))`. For both `initContainers[0]` (named `setup`) and `containers[0]`, env contains `{ name: 'AGENTDESK_BROKER_HOSTS', value: 'code.test:443,gw.test:8443' }` and `{ name: 'AGENTDESK_EGRESS_ALLOW_CIDRS', value: '10.1.2.0/24,fd00::/8' }`, and `HTTPS_PROXY` is still the `secretKeyRef` with key `BROKER_PROXY_URL_KEY`.
   - `gives both containers of a setup test the same`: the same assertions on `buildSetupTestJob(setupInput({ broker, script: 'echo hi' }))`.
   - `sets an empty list for a grant with no host, and no range variable when none is opened`: with `hosts: []` and `allowCidrs: []`, the hosts entry has value `''` and no `AGENTDESK_EGRESS_ALLOW_CIDRS` entry exists.
   - `refuses a host that is not a plain host name with a port`: `hosts: ['https://x.test/a']` and `hosts: ['a.test,b.test']` both throw.
-- [ ] **Step 3: Add the network policy case (BR-6)** to `network-policy.test.ts`: `the only in-cluster destinations are DNS and the broker's proxy port`. Build with `allowCidrs: []` and the file's `broker`. Assert with `toEqual` that the egress rules having any peer without an `ipBlock`, mapped to `{ to, ports }`, are exactly the kube-dns rule (UDP and TCP 53) and the broker rule (TCP 3128), and that the only `ipBlock` CIDRs are `0.0.0.0/0` and `::/0`. This pins today's behaviour, so it passes at once.
-- [ ] **Step 4: Run them.** `pnpm --filter @agentdesk/core exec vitest run test/broker/grant.test.ts -t "grantHosts|answer-only route"`, `… test/kube/job-spec.test.ts -t "direct egress"`, `… test/kube/network-policy.test.ts -t "only in-cluster destinations"`. Expected: the first two FAIL, the third PASSES.
-- [ ] **Step 5: Implement.** Write `grantHosts` in `grant.ts` with its own host and port split; do not import from `route-match.ts`. In `job-spec.ts`, extend `BrokerInput` and make `brokerEnvVars` parse each host with `PodAccessHostSchema`, then append the hosts variable when `hosts !== undefined` and the range variable when `allowCidrs` is non-empty.
-- [ ] **Step 6: Run the same commands, plus** `… test/kube/job-spec.test.ts -t "credential broker in the Job spec"`. Expected: PASS.
-- [ ] **Step 7: Commit** `feat(core): give the pod the list of credential hosts`.
+- [x] **Step 3: Add the network policy case (BR-6)** to `network-policy.test.ts`: `the only in-cluster destinations are DNS and the broker's proxy port`. Build with `allowCidrs: []` and the file's `broker`. Assert with `toEqual` that the egress rules having any peer without an `ipBlock`, mapped to `{ to, ports }`, are exactly the kube-dns rule (UDP and TCP 53) and the broker rule (TCP 3128), and that the only `ipBlock` CIDRs are `0.0.0.0/0` and `::/0`. This pins today's behaviour, so it passes at once.
+- [x] **Step 4: Run them.** `pnpm --filter @agentdesk/core exec vitest run test/broker/grant.test.ts -t "grantHosts|answer-only route"`, `… test/kube/job-spec.test.ts -t "direct egress"`, `… test/kube/network-policy.test.ts -t "only in-cluster destinations"`. Expected: the first two FAIL, the third PASSES.
+- [x] **Step 5: Implement.** Write `grantHosts` in `grant.ts` with its own host and port split; do not import from `route-match.ts`. In `job-spec.ts`, extend `BrokerInput` and make `brokerEnvVars` parse each host with `PodAccessHostSchema`, then append the hosts variable when `hosts !== undefined` and the range variable when `allowCidrs` is non-empty.
+- [x] **Step 6: Run the same commands, plus** `… test/kube/job-spec.test.ts -t "credential broker in the Job spec"`. Expected: PASS.
+- [x] **Step 7: Commit** `feat(core): give the pod the list of credential hosts`.
 
 ---
 
@@ -180,7 +180,7 @@ export function startPodProxy(o) {}
 
 - Run as a program (the same main guard as `endpoint-guard.mjs`), it reads the broker URL from `HTTPS_PROXY` or `https_proxy`, the lists from the two `AGENTDESK_` variables, and listens on 3130. `port` defaults to 3130.
 
-- [ ] **Step 1: Write the failing tests.** Import the module with `// @ts-expect-error plain ESM module without types`, as `scripts/runner-context.test.ts` does. Helpers in the file: `echoServer()` (a TCP server on port 0 that echoes and records connections), `brokerDouble(answer)` (a TCP server on port 0 that records the raw request head, writes `answer`, then echoes) and `connectVia(port, target, head?)` (sends a raw CONNECT and returns the status, body and socket). Close everything in `afterEach`.
+- [x] **Step 1: Write the failing tests.** Import the module with `// @ts-expect-error plain ESM module without types`, as `scripts/runner-context.test.ts` does. Helpers in the file: `echoServer()` (a TCP server on port 0 that echoes and records connections), `brokerDouble(answer)` (a TCP server on port 0 that records the raw request head, writes `answer`, then echoes) and `connectVia(port, target, head?)` (sends a raw CONNECT and returns the status, body and socket). Close everything in `afterEach`.
 
 `describe('host choice')`, one table shared with `matchRequest`:
 
@@ -222,8 +222,8 @@ it.each([
   - `a range the operator opened is reached, others are not`: `allowCidrs: '10.1.2.0/24,fd00::/8'` allows `10.1.2.3`, `::ffff:10.1.2.3` and `fd00::1`, and refuses `10.1.3.1`.
   - `public addresses are allowed`: `93.184.216.34`, `2606:2800:220:1:248:1893:25c8:1946`.
 
-- [ ] **Step 2: Run** `pnpm exec vitest run --root scripts pod-proxy.test.ts -t "host choice|paths|our infrastructure"`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement `pod-proxy.mjs`.** Decisions the tests do not fix:
+- [x] **Step 2: Run** `pnpm exec vitest run --root scripts pod-proxy.test.ts -t "host choice|paths|our infrastructure"`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement `pod-proxy.mjs`.** Decisions the tests do not fix:
   - Listen with `http.createServer` on `127.0.0.1`. A plain request, or a CONNECT whose target is not `host[:port]` with a port of 1 to 65535, gets 400. Brackets are taken off an IPv6 literal before the address check. A trailing dot is kept.
   - Broker path: open a raw `net` socket to the broker URL's host and port, write the CONNECT with `Host` and `Proxy-Authorization`, then pipe both ways without parsing, so any answer passes back unchanged.
   - Direct path: default `resolve` is `dns.lookup(host, { all: true })`. An IP literal is not resolved. If any answer is refused, nothing is dialled. Dial the checked addresses in order by address, so no second lookup happens.
@@ -232,8 +232,8 @@ it.each([
   - Policy-only ranges are the constant `POLICY_ONLY_RANGES`: `168.63.129.16/32`, `192.0.0.0/24`, `198.18.0.0/15`, `224.0.0.0/4`, `240.0.0.0/4`, `fec0::/10`. Use `net.BlockList` for them and for the allowed ranges. A malformed allowed range is ignored, so it opens nothing.
   - For the policy-only IPv4 ranges, unwrap IPv4 inside IPv6 by normalising with `new URL('http://[' + address + ']/').hostname` and matching `/^\[(?:::ffff:|64:ff9b::|::)([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/`. The allowed ranges unwrap only `::ffff:`, as the broker does.
   - Write nothing to stdout or stderr except Node's own crash output, which the entrypoint discards.
-- [ ] **Step 4: Run the same command.** Expected: PASS. Also run `pnpm --filter @agentdesk/runner lint`.
-- [ ] **Step 5: Commit** `feat(runner): add the pod proxy that picks broker or direct`.
+- [x] **Step 4: Run the same command.** Expected: PASS. Also run `pnpm --filter @agentdesk/runner lint`.
+- [x] **Step 5: Commit** `feat(runner): add the pod proxy that picks broker or direct`.
 
 ---
 
@@ -252,7 +252,7 @@ it.each([
 - Consumes: `$LIB_DIR/pod-proxy.mjs` run as a program (Task 2). The test harness already copies top-level runner files into its lib dir.
 - Produces: in every phase, `HTTPS_PROXY` and `https_proxy` are `http://127.0.0.1:3130` when a broker proxy and `AGENTDESK_BROKER_HOSTS` are both set.
 
-- [ ] **Step 1: Write the failing cases**, `describe('entrypoint direct egress')`. Fixtures in the file:
+- [x] **Step 1: Write the failing cases**, `describe('entrypoint direct egress')`. Fixtures in the file:
   - `brokerDouble()`: a loopback TCP server on port 0 that records CONNECT targets and answers 200. It also takes the entrypoint's bare broker-wait probe, which it must not record.
   - `directHost()`: a loopback TCP server on port 0 that counts connections.
   - `PROBE`: a setup script of the form `node -e '…'` that sends one CONNECT for `cred.example.test:443` and one for `127.0.0.1:<direct port>` to the host and port in `$HTTPS_PROXY`, then prints `cred <status>` and `direct <status>`.
@@ -265,8 +265,8 @@ it.each([
   - `an empty host list sends everything direct (BR-2)`: `AGENTDESK_BROKER_HOSTS=''`. The script probes only the direct host and prints `$HTTPS_PROXY`, which is `http://127.0.0.1:3130`; the broker saw no CONNECT.
   - `the agent and the terminal get the pod proxy (BR-1, BR-2)`: the tmux env file has both variables as `http://127.0.0.1:3130`, and stdout never contains `key@`.
   - `a resumed pod gets the pod proxy (BR-1, BR-2)`: `RUN_MODE=resume` with a prepared home and repo, as `broker-wait.test.ts` builds them. The same assertion.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "direct egress"`. Expected: FAIL.
-- [ ] **Step 3: Implement in `entrypoint.sh`,** directly after the CA bundle block:
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "direct egress"`. Expected: FAIL.
+- [x] **Step 3: Implement in `entrypoint.sh`,** directly after the CA bundle block:
 
 ```bash
 broker_url="${HTTPS_PROXY:-${https_proxy:-}}"
@@ -292,9 +292,9 @@ fi
   - The EXIT trap is for the setup container and the tests, where nothing else stops the loop. It must not change the exit code.
   - The broker wait reads `broker_proxy="$broker_url"`, so it keeps probing the broker.
   - Add a comment above the block in the file's style (ADR 0107), and add the two variables and exit code 83 to the header comment.
-- [ ] **Step 4: Update the `Dockerfile`:** `COPY pod-proxy.mjs /usr/local/lib/agentdesk/pod-proxy.mjs` after the `install-tools.mjs` copy, and add that path to the existing `chmod 0644` list.
-- [ ] **Step 5: Run the new cases and the touched ones:** the Step 2 command; `… test/entrypoint.test.ts -t "run CA trust|prepare and agent phases"`; `… test/broker-wait.test.ts -t "waits for a broker that refuses|does not wait or probe on a resume|never answers"`; `… test/dockerfile.test.ts -t "never glues two absolute paths"`. Expected: PASS, and `pgrep -f pod-proxy.mjs` finds nothing afterwards.
-- [ ] **Step 6: Commit** `feat(runner): start the pod proxy in every phase`. These tests run in no CI job: report their results in the PR.
+- [x] **Step 4: Update the `Dockerfile`:** `COPY pod-proxy.mjs /usr/local/lib/agentdesk/pod-proxy.mjs` after the `install-tools.mjs` copy, and add that path to the existing `chmod 0644` list.
+- [x] **Step 5: Run the new cases and the touched ones:** the Step 2 command; `… test/entrypoint.test.ts -t "run CA trust|prepare and agent phases"`; `… test/broker-wait.test.ts -t "waits for a broker that refuses|does not wait or probe on a resume|never answers"`; `… test/dockerfile.test.ts -t "never glues two absolute paths"`. Expected: PASS, and `pgrep -f pod-proxy.mjs` finds nothing afterwards.
+- [x] **Step 6: Commit** `feat(runner): start the pod proxy in every phase`. These tests run in no CI job: report their results in the PR.
 
 ---
 
@@ -314,14 +314,14 @@ fi
 - Consumes: `grantHosts`, `BrokerInput` (Task 1), `Config['RUN_EGRESS_ALLOW_CIDRS']` (`string[]`).
 - Produces: each broker Job's `broker` input holds `hosts: grantHosts(compiled.routes)` and `allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS`.
 
-- [ ] **Step 1: Write the failing run cases** in `describe('credential broker grants')`, with its `acts`, `seedBrokerRun`, `ctxFor`, `grantOf` and `brokerConfig`:
+- [x] **Step 1: Write the failing run cases** in `describe('credential broker grants')`, with its `acts`, `seedBrokerRun`, `ctxFor`, `grantOf` and `brokerConfig`:
   - `gives the pod the hosts of its own grant and the opened ranges, and no real value (BR-1, BR-5)`: config adds `RUN_EGRESS_ALLOW_CIDRS: ['10.9.0.0/16']`. `kube.podEnv` has `AGENTDESK_BROKER_HOSTS` whose sorted entries equal `['api.anthropic.com:443', 'board.test:443', 'code.test:443']` and `AGENTDESK_EGRESS_ALLOW_CIDRS` equal to `10.9.0.0/16`. `JSON.stringify(env)` holds none of the grant's real values.
   - Inside `describe('Gateway secrets (BR-15)')`: `the listed host is in the host list of its own project's pod only (BR-1)`. The pod of `splitProject` lists `api.example.com:443`. A second project of `ORG`, and a project of a second organization, each with their own code connection and agent, do not list it. Assert that each of their lists still has `code.test:443`, so the check cannot pass on an empty list. Seed them as the existing cases do (`beforeAll` of this describe for a project; the "other org" case of the run author tests for an organization, with `loadRun(otherOrg, runId)` for the context), store each agent's credential under its own `org-<org>-agent-<agent>` name, and delete Jobs, volumes and rows afterwards. Go through `withOrg`/RLS as the activities do; mock no access check.
-- [ ] **Step 2: Write the failing setup-test case** in `describe('createSetupTestJob credential broker')`: `gives the pod its code host and the opened ranges, and no real value (BR-4, BR-5)`. With `RUN_EGRESS_ALLOW_CIDRS: ['10.9.0.0/16']`, env has `AGENTDESK_BROKER_HOSTS` equal to `code.test:443`, the range variable, and no `CLONE_TOKEN`.
-- [ ] **Step 3: Run** `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "hosts of its own grant|own project's pod only"` and `… test/setup-test.activities.int.test.ts -t "its code host and the opened ranges"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** Type the local `broker` in both files as `BrokerInput | undefined`, fill the two fields where `broker` is assigned, and add `'RUN_EGRESS_ALLOW_CIDRS'` to both config `Pick` types. If a test's hand-made config lacks the key, typecheck shows it; add `[]` there only when the file is one of the four above, otherwise stop and report it.
-- [ ] **Step 5: Run the same commands, plus** `… run.activities.int.test.ts -t "puts placeholders only in the run Secret|with the broker off, no grant is written"` and `… setup-test.activities.int.test.ts -t "puts placeholders only in the setup-test Secret|with the broker off there is no grant"`. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(worker): pass the grant's hosts to run and setup-test pods`.
+- [x] **Step 2: Write the failing setup-test case** in `describe('createSetupTestJob credential broker')`: `gives the pod its code host and the opened ranges, and no real value (BR-4, BR-5)`. With `RUN_EGRESS_ALLOW_CIDRS: ['10.9.0.0/16']`, env has `AGENTDESK_BROKER_HOSTS` equal to `code.test:443`, the range variable, and no `CLONE_TOKEN`.
+- [x] **Step 3: Run** `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "hosts of its own grant|own project's pod only"` and `… test/setup-test.activities.int.test.ts -t "its code host and the opened ranges"`. Expected: FAIL.
+- [x] **Step 4: Implement.** Type the local `broker` in both files as `BrokerInput | undefined`, fill the two fields where `broker` is assigned, and add `'RUN_EGRESS_ALLOW_CIDRS'` to both config `Pick` types. If a test's hand-made config lacks the key, typecheck shows it; add `[]` there only when the file is one of the four above, otherwise stop and report it.
+- [x] **Step 5: Run the same commands, plus** `… run.activities.int.test.ts -t "puts placeholders only in the run Secret|with the broker off, no grant is written"` and `… setup-test.activities.int.test.ts -t "puts placeholders only in the setup-test Secret|with the broker off there is no grant"`. Expected: PASS.
+- [x] **Step 6: Commit** `feat(worker): pass the grant's hosts to run and setup-test pods`.
 
 ---
 
@@ -344,19 +344,19 @@ fi
   - A direct call trusts the PEM at `FAKE_DIRECT_CA_PATH`. The gateway sets that to `<parent of its state dir>/dev-hosts/ca.crt` for a Job with the run CA volume, when the file exists.
   - The result line `agentdesk: broker-call <name> <status|error> <b64 body>` in `log` is unchanged for both paths. With `RUN_MODE=setup_test` the pod also writes `setup| broker-call <name> <status|error>` to its prepare log (`prepLog`), with no body.
 
-- [ ] **Step 1: Write the failing fake pod cases** in `describe('broker calls and credential hash lines')`. Add `AGENTDESK_BROKER_HOSTS` and `FAKE_DIRECT_CA_PATH` to `POD_ENV`. Add `directDouble()`: a loopback TLS server on port 0 with a leaf from its own `createRunCa`, which answers 401 and counts requests.
+- [x] **Step 1: Write the failing fake pod cases** in `describe('broker calls and credential hash lines')`. Add `AGENTDESK_BROKER_HOSTS` and `FAKE_DIRECT_CA_PATH` to `POD_ENV`. Add `directDouble()`: a loopback TLS server on port 0 with a leaf from its own `createRunCa`, which answers 401 and counts requests.
   - `sends a listed host through the proxy (BR-1)`: list `localhost:3443`; the proxy double saw `localhost:3443`.
   - `sends a host that is not listed direct, trusting the dev hosts' CA (BR-2)`: list `localhost:3443`, call `https://localhost:<direct port>/`. The line is `broker-call gw 401 …`, the proxy double saw nothing and the direct double got 1 request.
   - `treats another port of a listed host as direct (BR-2)`.
   - `an empty list sends every call direct (BR-2)`.
   - `a setup test shows each call's result in its setup output (BR-4)`: `RUN_MODE: 'setup_test'`, `RUN_PHASE: 'agent'`, `SETUP_SCRIPT: '--fake-setup-hold'`, calls queued through the `broker-calls` file. `setup-log` contains `setup| broker-call gw 401`.
-- [ ] **Step 2: Write the failing gateway cases** in `fake-gateway.test.ts`. Use a gateway of their own with state dir `<temp>/kube`, so the CA file is not shared with other cases:
+- [x] **Step 2: Write the failing gateway cases** in `fake-gateway.test.ts`. Use a gateway of their own with state dir `<temp>/kube`, so the CA file is not shared with other cases:
   - `a broker pod gets the dev hosts' CA for direct calls`: write `<temp>/dev-hosts/ca.crt`, start a Job with `{ placeholderEnv: [] }` as broker and the run CA in its Secret. The pod's env has `FAKE_DIRECT_CA_PATH` naming a file with those bytes.
   - `a pod gets no direct CA without that file, or without the broker`.
-- [ ] **Step 3: Run** `pnpm --filter @agentdesk/core exec vitest run test/kube/fake-pod.test.ts -t "BR-1|BR-2|BR-4"` and `… test/kube/fake-gateway.test.ts -t "direct c|direct CA"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** In `brokerCall`, choose the path before the `HTTPS_PROXY` check. A direct call is a plain `https.request` with `ca` from `FAKE_DIRECT_CA_PATH` when set and the same 5 s timeout. Update the "broker calls" paragraph of the header comment. In the gateway, set the variable in the block that hands over `BROKER_CA_PATH`.
-- [ ] **Step 5: Run the same commands, plus** `… fake-pod.test.ts -t "makes a call from the prompt through the proxy|even when NO_PROXY holds localhost|broker-calls state file"` and `… fake-gateway.test.ts -t "BROKER_CA_PATH"`. Expected: PASS.
-- [ ] **Step 6: Commit** `test(core): let the fake pod call hosts directly`.
+- [x] **Step 3: Run** `pnpm --filter @agentdesk/core exec vitest run test/kube/fake-pod.test.ts -t "BR-1|BR-2|BR-4"` and `… test/kube/fake-gateway.test.ts -t "direct c|direct CA"`. Expected: FAIL.
+- [x] **Step 4: Implement.** In `brokerCall`, choose the path before the `HTTPS_PROXY` check. A direct call is a plain `https.request` with `ca` from `FAKE_DIRECT_CA_PATH` when set and the same 5 s timeout. Update the "broker calls" paragraph of the header comment. In the gateway, set the variable in the block that hands over `BROKER_CA_PATH`.
+- [x] **Step 5: Run the same commands, plus** `… fake-pod.test.ts -t "makes a call from the prompt through the proxy|even when NO_PROXY holds localhost|broker-calls state file"` and `… fake-gateway.test.ts -t "BROKER_CA_PATH"`. Expected: PASS.
+- [x] **Step 6: Commit** `test(core): let the fake pod call hosts directly`.
 
 ---
 
@@ -380,26 +380,26 @@ fi
 - Consumes: `grantHosts`, `BrokerInput.hosts` and `allowCidrs` (Task 1), the runner image with the pod proxy (Task 3).
 - Produces: `CaseEvidence.grants?: Grant[]` (default `[grant]`), `FindingRule` gains `'undeclared_via_broker'`, and each case dir gains `grants.json` (every grant of the case) beside `grant.json`, which keeps the first.
 
-- [ ] **Step 1: Write the failing check cases** in `broker-gate-check.test.ts`, with `line(host, subjectId)` giving `JSON.stringify({ broker: { subjectId, host, status: 200 } })`:
+- [x] **Step 1: Write the failing check cases** in `broker-gate-check.test.ts`, with `line(host, subjectId)` giving `JSON.stringify({ broker: { subjectId, host, status: 200 } })`:
   - `reports a host no grant of the case declares, once`: two lines for `registry.example.test:443` with subject `ID` give one finding with rule `undeclared_via_broker` and detail `registry.example.test:443`.
   - `accepts a declared host, also one only the resume grant declares`: a second grant with its own `subjectId` and host `other.example.test`, passed in `grants`.
   - `sees a host the resumed pod sent`: a line with the second grant's `subjectId` and an undeclared host is reported.
   - `ignores lines of another case and lines with no host`.
-- [ ] **Step 2: Write the failing pod cases** in `broker-gate-pod.test.ts`:
+- [x] **Step 2: Write the failing pod cases** in `broker-gate-pod.test.ts`:
   - `gives the pod the grant's hosts and loopback as an opened range`: `AGENTDESK_BROKER_HOSTS` equals `grantHosts(grant.routes).join(',')` for the case's `grant.json` and does not contain `code.gate.test`; `AGENTDESK_EGRESS_ALLOW_CIDRS` equals `127.0.0.0/8,::1/128`.
   - `keeps both grants of an agent case`: `grants.json` has 2 grants with different `subjectId`s, the first equal to `grant.json`; the args of both phases have the hosts variable.
-- [ ] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-check.test.ts -t "no grant of the case declares|only the resume grant|resumed pod sent|another case"` and `… broker-gate-pod.test.ts -t "opened range|both grants"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** In `pod.ts`, pass `hosts` and `allowCidrs` in both `broker` inputs and give `writeCase` every grant. In `check.ts`, read broker lines as `answered` does, keep those whose `subjectId` belongs to one of the grants and that have a `host`, and report a host when `match(grant, { host, method: 'GET', path: '/' }).kind` is `undeclared` for all of them. In `main.ts`, read `grants.json` and pass `grants`.
-- [ ] **Step 5: Run the same commands, plus** `… broker-gate-check.test.ts -t "finds nothing in a clean case|counts an answer route"` and `… broker-gate-pod.test.ts -t "names the case|starts and one that resumes"`. Expected: PASS.
+- [x] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-check.test.ts -t "no grant of the case declares|only the resume grant|resumed pod sent|another case"` and `… broker-gate-pod.test.ts -t "opened range|both grants"`. Expected: FAIL.
+- [x] **Step 4: Implement.** In `pod.ts`, pass `hosts` and `allowCidrs` in both `broker` inputs and give `writeCase` every grant. In `check.ts`, read broker lines as `answered` does, keep those whose `subjectId` belongs to one of the grants and that have a `host`, and report a host when `match(grant, { host, method: 'GET', path: '/' }).kind` is `undeclared` for all of them. In `main.ts`, read `grants.json` and pass `grants`.
+- [x] **Step 5: Run the same commands, plus** `… broker-gate-check.test.ts -t "finds nothing in a clean case|counts an answer route"` and `… broker-gate-pod.test.ts -t "names the case|starts and one that resumes"`. Expected: PASS.
 - [ ] **Step 6: Run the gate with Docker.** Build both images from this branch as the `images / build` job of `.github/workflows/ci.yml` does, then `GATE_ONLY=trello-tracker bash scripts/smoke-broker.sh` (setup case, clones `code.gate.test`) and `GATE_ONLY=codex-agent bash scripts/smoke-broker.sh` (start, resume, `refresh_answered`). Expected: `smoke(broker): ok`. Without Docker, say so in the PR; CI runs it.
-- [ ] **Step 7: Rewrite the ADR rules in place.** No amendment log and no link to the spec or this plan. Check every claim against the code and update `Last verified` in both ADRs.
+- [x] **Step 7: Rewrite the ADR rules in place.** No amendment log and no link to the spec or this plan. Check every claim against the code and update `Last verified` in both ADRs.
   - ADR-0107 **Network:** the two fences (the policy as the boundary, the pod proxy's check for tools that honour the proxy variables), that both refuse the same ranges (the pod proxy judges IPv4 inside IPv6 by its IPv4 part), and that `RUN_EGRESS_ALLOW_CIDRS` is the one exception. An `external` policy must allow public egress.
   - ADR-0107 **Credential broker:** only hosts the grant declares go through the broker, answer-only hosts and Gateway hosts included, by host and port; the two env variables; the Job's `HTTPS_PROXY` is replaced in the pod. The broker's tunnel for undeclared hosts stays, for pods of an older image. Direct hosts have no broker log line.
   - ADR-0107 **Runner:** the pod proxy, its start in every phase, port 3130, the restart, exit 83, the fixed 502 text, and that the broker wait still probes the broker.
   - ADR-0107 **Consequences:** code that ignores the proxy variables skips the pod proxy's check, and then only a CNI that enforces the policy keeps it out; nothing checks that enforcement. The gate also fails when a host no grant declares reaches the broker.
   - ADR-0113: the gate's new rule, in the `scripts/smoke-broker.sh` bullet.
   - `docs/conventions/security.md` §4, broker bullet: direct hosts leave the pod without the broker and are held by the two fences; `pod-proxy.mjs` **MUST** refuse every range the NetworkPolicy refuses, with IPv4 inside IPv6 judged by its IPv4 part.
-- [ ] **Step 8: Commit** `test(scripts): fail the broker gate on a host that should go direct` and `docs(adr): record direct egress for run pods`.
+- [x] **Step 8: Commit** `test(scripts): fail the broker gate on a host that should go direct` and `docs(adr): record direct egress for run pods`.
 
 ---
 
@@ -434,9 +434,9 @@ export interface BrokerLogLine {
 export async function brokerLogOf(subjectId: string): Promise<BrokerLogLine[]>;
 ```
 
-- [ ] **Step 1: Write the helpers.** `brokerLogOf` reads every one of these that exists: `$RUNNER_STACK_DIR/logs/broker.log` (default `<repo>/.agentdesk/runner-stack/logs/broker.log`) and `<repo>/.devbox/compose.log`, the paths `agents-multi.spec.ts` uses. On each line it parses from the first `{"broker":` with Zod, skips lines that do not parse, and filters by `subjectId`. Logged hosts always carry the port, for example `localhost:3443`.
-- [ ] **Step 2: Let the spec file make more projects.** Extract the body of `beforeAll` into `makeWorld(page): Promise<World>`, and give `startCodeRun`, `startBoardRun` and `commentOnCard` a last parameter `w: World = world`. `callThroughBroker` gets a last parameter `kind: PodKind = 'run'`. Existing cases keep their text. Add local helpers `addGatewaySecret(w, name, hosts, methods?)` and `logHosts(id)`.
-- [ ] **Step 3: Write `describe('direct egress: runs')`.** Every case makes its own project with `makeWorld`, opens the run page, and cancels its runs at the end. `CODE_HOST` is `localhost:${FAKE_HOSTS_PORT}`. Make the direct call first and await it, then make the credential call, poll `brokerLogOf` until it has the credential call's line, then assert that no line has the direct host.
+- [x] **Step 1: Write the helpers.** `brokerLogOf` reads every one of these that exists: `$RUNNER_STACK_DIR/logs/broker.log` (default `<repo>/.agentdesk/runner-stack/logs/broker.log`) and `<repo>/.devbox/compose.log`, the paths `agents-multi.spec.ts` uses. On each line it parses from the first `{"broker":` with Zod, skips lines that do not parse, and filters by `subjectId`. Logged hosts always carry the port, for example `localhost:3443`.
+- [x] **Step 2: Let the spec file make more projects.** Extract the body of `beforeAll` into `makeWorld(page): Promise<World>`, and give `startCodeRun`, `startBoardRun` and `commentOnCard` a last parameter `w: World = world`. `callThroughBroker` gets a last parameter `kind: PodKind = 'run'`. Existing cases keep their text. Add local helpers `addGatewaySecret(w, name, hosts, methods?)` and `logHosts(id)`.
+- [x] **Step 3: Write `describe('direct egress: runs')`.** Every case makes its own project with `makeWorld`, opens the run page, and cancels its runs at the end. `CODE_HOST` is `localhost:${FAKE_HOSTS_PORT}`. Make the direct call first and await it, then make the credential call, poll `brokerLogOf` until it has the credential call's line, then assert that no line has the direct host.
 
 | Title starts with | Calls, in order | Assertions |
 | ----------------- | --------------- | ---------- |
@@ -447,16 +447,17 @@ export async function brokerLogOf(subjectId: string): Promise<BrokerLogLine[]>;
 | `egress TC-2.1` | no Gateway secret; `GET` Gateway host, then own repository | the same as TC-1.4 |
 | `egress TC-2.2` | Gateway secret for `localhost:3445` only; `GET` `localhost:3444`, then own repository | 401, then 200; log has `CODE_HOST` and not `localhost:3444` |
 
-- [ ] **Step 4: Write `describe('direct egress: setup tests')`.** Save a setup script with `# --fake-setup-hold` through the API, open `/o/<handle>/p/<projectId>/desk/runners?runner=<id>&tab=script`, press "Test setup", and poll `/api/runners/<id>/setup-tests/latest` for the test's id. Read the placeholder from `<FAKE_STATE_DIR>/kube/setup-test-<id>/workspace-token` and check it with `PLACEHOLDER_RE`. Make the Gateway host call, then the repository call, both with kind `setup-test`. Write `release-setup` in that dir in a `finally`, wait for "Last test passed", and press "View log".
+- [x] **Step 4: Write `describe('direct egress: setup tests')`.** Save a setup script with `# --fake-setup-hold` through the API, open `/o/<handle>/p/<projectId>/desk/runners?runner=<id>&tab=script`, press "Test setup", and poll `/api/runners/<id>/setup-tests/latest` for the test's id. Read the placeholder from `<FAKE_STATE_DIR>/kube/setup-test-<id>/workspace-token` and check it with `PLACEHOLDER_RE`. Make the Gateway host call, then the repository call, both with kind `setup-test`. Write `release-setup` in that dir in a `finally`, wait for "Last test passed", and press "View log".
   - `egress TC-4.1`: the page's log shows `broker-call gw 401` and `broker-call own 200`; the broker's log for the test id has `CODE_HOST` and not `GW_HOST`.
   - `egress TC-4.2`: the runner has a Gateway secret `E2E_GW_TOKEN` for `GW_HOST` and the script names `$E2E_GW_TOKEN`. The log also shows `Setup tests do not get Gateway secrets, so these are not set here: E2E_GW_TOKEN.`, `FAKE_GATEWAY_SECRET_VALUE` is nowhere on the page, and the call and broker assertions are those of TC-4.1.
-- [ ] **Step 5: Write `describe('direct egress: the terminal shows placeholders')`** on one project with a code connection, a board connection, an agent credential, a Gateway secret and an Exposed secret `E2E_EXPOSED` with a known value. The real values to look for are the Gateway value, the board key, the agent key and `fake-workspace-token`.
+- [x] **Step 5: Write `describe('direct egress: the terminal shows placeholders')`** on one project with a code connection, a board connection, an agent credential, a Gateway secret and an Exposed secret `E2E_EXPOSED` with a known value. The real values to look for are the Gateway value, the board key, the agent key and `fake-workspace-token`.
   - `egress TC-5.1`: for each of `FAKE_BOARD_TOKEN`, `ANTHROPIC_API_KEY`, `E2E_GW_TOKEN` (board runs) and `GH_TOKEN` (a code run), start a run with `--fake-echo-env=<name>` and open it. The `Claude Code terminal` group shows the value, it matches `PLACEHOLDER_RE`, and no `agentdesk: env` hash of that run equals the hash of a real value.
   - `egress TC-5.2`: in a board run, the `workspace-token` file matches `PLACEHOLDER_RE`, the `agentdesk: file workspace-token` hash equals that file's hash, and no regular file under `<FAKE_STATE_DIR>/kube/run-<id>/` contains a real value.
   - `egress TC-5.3`: with `--fake-echo-env=E2E_EXPOSED` the terminal shows the Exposed value; in the same run the hash of `E2E_GW_TOKEN` is not the hash of its real value; a second run shows that variable's placeholder on the terminal.
-- [ ] **Step 6: Start the stack from this branch** (`devbox run dev`, or `scripts/runner-stack.sh up` in a runner pod) **and run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-credential-broker.spec.ts -g "egress TC-"`. Expected: 11 passed. To see the BR-2 case fail first, run `-g "egress TC-2.1"` against a stack from `main`: the broker's log then has `localhost:3444`.
-- [ ] **Step 7: Run the existing cases the refactor touches:** the same command with `-g "TC-2.2: a push|TC-3.1|TC-15.1|TC-28.1"`. Expected: PASS. If the stack cannot start, list the specs in the PR as written but not run.
-- [ ] **Step 8: Commit** `test(web): prove direct and brokered calls end to end`.
+- [x] **Step 6: Start the stack from this branch** (`devbox run dev`, or `scripts/runner-stack.sh up` in a runner pod) **and run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-credential-broker.spec.ts -g "egress TC-"`. Expected: 11 passed. To see the BR-2 case fail first, run `-g "egress TC-2.1"` against a stack from `main`: the broker's log then has `localhost:3444`.
+  Note: the run against a stack from `main` was not done; only the run from this branch was.
+- [x] **Step 7: Run the existing cases the refactor touches:** the same command with `-g "TC-2.2: a push|TC-3.1|TC-15.1|TC-28.1"`. Expected: PASS. If the stack cannot start, list the specs in the PR as written but not run.
+- [x] **Step 8: Commit** `test(web): prove direct and brokered calls end to end`.
 
 ---
 

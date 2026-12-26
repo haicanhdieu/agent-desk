@@ -1,5 +1,5 @@
 import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
-import { CommentIdShapes, type CommentIdShape, type RunnerTool } from '@agentdesk/plugin-sdk';
+import { CommentIdShapes, PodAccessHostSchema, type CommentIdShape, type RunnerTool } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 import type { Config } from '../config';
 import { runnerSizeOrDefault } from '../resources/reservation';
@@ -138,6 +138,10 @@ const BROKER_PLACEHOLDER_NAME = /^[A-Z][A-Z0-9_]*$/;
 export interface BrokerInput {
   /** Placeholder values the tools read in place of credentials: literal env values, never secrets. */
   placeholderEnv: { name: string; value: string }[];
+  /** Hosts that go through the broker (`grantHosts`); absent sends everything to it. */
+  hosts?: readonly string[];
+  /** Private ranges the operator opened (`RUN_EGRESS_ALLOW_CIDRS`). */
+  allowCidrs?: readonly string[];
 }
 
 export interface RunJobInput {
@@ -319,11 +323,16 @@ function projectEnvVars(
   return [...plain, ...secret];
 }
 
-/** Proxy variables (from the run Secret, never literal) and the placeholders, for a pod behind the broker. */
+/**
+ * Proxy variables (from the run Secret, never literal), the placeholders, and what the pod needs to send only the
+ * credential hosts to the broker.
+ */
 function brokerEnvVars(secretName: string, broker: BrokerInput): V1EnvVar[] {
   for (const p of broker.placeholderEnv) {
     if (!BROKER_PLACEHOLDER_NAME.test(p.name)) throw new Error(`invalid broker placeholder env name: ${p.name}`);
   }
+  // A plugin names these hosts; each is re-checked so a comma or a URL cannot change the list the pod reads.
+  const hosts = broker.hosts?.map((h) => PodAccessHostSchema.parse(h));
   const proxyRef = (name: string): V1EnvVar => ({
     name,
     valueFrom: { secretKeyRef: { name: secretName, key: BROKER_PROXY_URL_KEY } },
@@ -334,6 +343,11 @@ function brokerEnvVars(secretName: string, broker: BrokerInput): V1EnvVar[] {
     { name: 'NO_PROXY', value: BROKER_NO_PROXY },
     { name: 'no_proxy', value: BROKER_NO_PROXY },
     ...broker.placeholderEnv.map((p) => ({ name: p.name, value: p.value })),
+    // Set but empty means everything goes direct; absent means everything goes to the broker.
+    ...(hosts !== undefined ? [{ name: 'AGENTDESK_BROKER_HOSTS', value: hosts.join(',') }] : []),
+    ...(broker.allowCidrs?.length
+      ? [{ name: 'AGENTDESK_EGRESS_ALLOW_CIDRS', value: broker.allowCidrs.join(',') }]
+      : []),
   ];
 }
 
