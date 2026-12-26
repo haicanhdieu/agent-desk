@@ -252,7 +252,7 @@ it.each([
 - Consumes: `$LIB_DIR/pod-proxy.mjs` run as a program (Task 2). The test harness already copies top-level runner files into its lib dir.
 - Produces: in every phase, `HTTPS_PROXY` and `https_proxy` are `http://127.0.0.1:3130` when a broker proxy and `AGENTDESK_BROKER_HOSTS` are both set.
 
-- [ ] **Step 1: Write the failing cases**, `describe('entrypoint direct egress')`. Fixtures in the file:
+- [x] **Step 1: Write the failing cases**, `describe('entrypoint direct egress')`. Fixtures in the file:
   - `brokerDouble()`: a loopback TCP server on port 0 that records CONNECT targets and answers 200. It also takes the entrypoint's bare broker-wait probe, which it must not record.
   - `directHost()`: a loopback TCP server on port 0 that counts connections.
   - `PROBE`: a setup script of the form `node -e '…'` that sends one CONNECT for `cred.example.test:443` and one for `127.0.0.1:<direct port>` to the host and port in `$HTTPS_PROXY`, then prints `cred <status>` and `direct <status>`.
@@ -265,8 +265,8 @@ it.each([
   - `an empty host list sends everything direct (BR-2)`: `AGENTDESK_BROKER_HOSTS=''`. The script probes only the direct host and prints `$HTTPS_PROXY`, which is `http://127.0.0.1:3130`; the broker saw no CONNECT.
   - `the agent and the terminal get the pod proxy (BR-1, BR-2)`: the tmux env file has both variables as `http://127.0.0.1:3130`, and stdout never contains `key@`.
   - `a resumed pod gets the pod proxy (BR-1, BR-2)`: `RUN_MODE=resume` with a prepared home and repo, as `broker-wait.test.ts` builds them. The same assertion.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "direct egress"`. Expected: FAIL.
-- [ ] **Step 3: Implement in `entrypoint.sh`,** directly after the CA bundle block:
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "direct egress"`. Expected: FAIL.
+- [x] **Step 3: Implement in `entrypoint.sh`,** directly after the CA bundle block:
 
 ```bash
 broker_url="${HTTPS_PROXY:-${https_proxy:-}}"
@@ -292,9 +292,9 @@ fi
   - The EXIT trap is for the setup container and the tests, where nothing else stops the loop. It must not change the exit code.
   - The broker wait reads `broker_proxy="$broker_url"`, so it keeps probing the broker.
   - Add a comment above the block in the file's style (ADR 0107), and add the two variables and exit code 83 to the header comment.
-- [ ] **Step 4: Update the `Dockerfile`:** `COPY pod-proxy.mjs /usr/local/lib/agentdesk/pod-proxy.mjs` after the `install-tools.mjs` copy, and add that path to the existing `chmod 0644` list.
-- [ ] **Step 5: Run the new cases and the touched ones:** the Step 2 command; `… test/entrypoint.test.ts -t "run CA trust|prepare and agent phases"`; `… test/broker-wait.test.ts -t "waits for a broker that refuses|does not wait or probe on a resume|never answers"`; `… test/dockerfile.test.ts -t "never glues two absolute paths"`. Expected: PASS, and `pgrep -f pod-proxy.mjs` finds nothing afterwards.
-- [ ] **Step 6: Commit** `feat(runner): start the pod proxy in every phase`. These tests run in no CI job: report their results in the PR.
+- [x] **Step 4: Update the `Dockerfile`:** `COPY pod-proxy.mjs /usr/local/lib/agentdesk/pod-proxy.mjs` after the `install-tools.mjs` copy, and add that path to the existing `chmod 0644` list.
+- [x] **Step 5: Run the new cases and the touched ones:** the Step 2 command; `… test/entrypoint.test.ts -t "run CA trust|prepare and agent phases"`; `… test/broker-wait.test.ts -t "waits for a broker that refuses|does not wait or probe on a resume|never answers"`; `… test/dockerfile.test.ts -t "never glues two absolute paths"`. Expected: PASS, and `pgrep -f pod-proxy.mjs` finds nothing afterwards.
+- [x] **Step 6: Commit** `feat(runner): start the pod proxy in every phase`. These tests run in no CI job: report their results in the PR.
 
 ---
 
