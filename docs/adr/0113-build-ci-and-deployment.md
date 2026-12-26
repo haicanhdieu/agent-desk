@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-25 against 9f9a01db plus the promote and CI queue fixes; only those rules re-checked
+- Last verified: 2026-12-26 against 92837032; only the broker gate rule re-checked, the rest as of 2026-12-25
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -23,7 +23,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 
 - Every image MUST run as uid 10001. `scripts/smoke-app-images.sh`
 - `api`, `worker`, `web` and `runner` MUST work with a read-only root file system and a writable `/tmp`; the smoke script runs all four that way. The `api` and `worker` smoke runs set `NODE_ENV=development`, since production refuses the fake kube mode. `scripts/smoke-app-images.sh`
-- `scripts/smoke-broker.sh` is the broker gate ([0107](0107-run-sandbox-and-secrets.md)). The `images / build` job runs it on the built `worker` and `runner` images; the `main` publish and the release run it before they push. It starts the `worker` image as the broker (`KUBE_MODE=fake`, file grants), the runner image as each case's pod with its real entrypoint, and fake hosts over HTTPS, on a network with no route out; every plugin's `gate/spec.ts` supplies its cases. It prints no credential value and masks the specs' values in the container logs it shows on failure. `scripts/smoke-broker.sh`, `scripts/broker-gate/`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`
+- `scripts/smoke-broker.sh` is the broker gate ([0107](0107-run-sandbox-and-secrets.md)). The `images / build` job runs it on the built `worker` and `runner` images; the `main` publish and the release run it before they push. It starts the `worker` image as the broker (`KUBE_MODE=fake`, file grants), the runner image as each case's pod with its real entrypoint, and fake hosts over HTTPS, on a network with no route out; every plugin's `gate/spec.ts` supplies its cases. It fails when a host that no grant of a case declares reaches the broker, since the pod should dial it directly. It prints no credential value and masks the specs' values in the container logs it shows on failure. `scripts/smoke-broker.sh`, `scripts/broker-gate/`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`
 - The API listens on 3000. `/healthz` MUST NOT need a database; `/readyz` checks Postgres and Temporal. `apps/api/src/health/health.controller.ts`
 - Database bootstrap and migration run from the `api` image with `node --import tsx src/migrate.ts`, given the admin URL and three role passwords. It is safe to repeat. `apps/api/src/migrate.ts`
 
