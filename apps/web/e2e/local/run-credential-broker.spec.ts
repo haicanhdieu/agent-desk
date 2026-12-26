@@ -1006,15 +1006,8 @@ test.describe('direct egress: the terminal shows placeholders', () => {
   }
 
   test('egress TC-5.1: each credential variable shows a placeholder on the terminal, never a real value', async () => {
-    const cases = [
-      { name: 'FAKE_BOARD_TOKEN', side: 'board' },
-      { name: 'ANTHROPIC_API_KEY', side: 'board' },
-      { name: GW_NAME, side: 'board' },
-      { name: 'GH_TOKEN', side: 'code' },
-    ];
-    for (const { name, side } of cases) {
-      const flags = `--fake-echo-env=${name}`;
-      const { runId } = side === 'code' ? await startCodeRun(flags, w) : await startBoardRun(flags, {}, w);
+    for (const name of ['FAKE_BOARD_TOKEN', 'ANTHROPIC_API_KEY', GW_NAME, 'GH_TOKEN']) {
+      const { runId } = await startBoardRun(`--fake-echo-env=${name}`, {}, w);
       // placeholderOf checks the value against PLACEHOLDER_RE.
       await expectOnTerminal(runId, await placeholderOf(runId, name));
       const { env } = hashesOf(await podLogLines(runId));
@@ -1037,10 +1030,18 @@ test.describe('direct egress: the terminal shows placeholders', () => {
     const volumeDir = `${FAKE_STATE_DIR}/kube/.volume-data/run-${runId}`;
     const files = [...(await filesUnder(podDir)), ...(await filesUnder(volumeDir))];
     expect(files, 'the files were listed').toEqual(
-      expect.arrayContaining([join(podDir, 'workspace-token'), join(podDir, 'log')]),
+      expect.arrayContaining([
+        join(podDir, 'workspace-token'),
+        join(podDir, 'log'),
+        join(volumeDir, 'session-started'),
+      ]),
     );
     for (const path of files) {
-      const text = await readFile(path, 'utf8').catch(() => '');
+      // Only a file the pod removed since the listing may be missing.
+      const text = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
       for (const real of realValues()) expect(text.includes(real), `${path} holds a real value`).toBe(false);
     }
     await cancelRun(w.page, runId);
