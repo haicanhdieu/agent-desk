@@ -369,7 +369,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `extendTimeLimit`, `recordAutoRequeue`, `FinishDetails.timeLimit`, `slotOvertime`, `yieldSlot`, `{ kind: 'continue' }` note.
 - Produces: park reason `time_limit`; the harness stub gate records `slotOvertime` and can send `yieldSlot`.
 
-- [ ] **Failing tests** (all with `idle-release`):
+- [x] **Failing tests** (all with `idle-release`):
   - Limit, setting off: working and waiting park paused `time_limit` with the matching comment; done and reopened end succeeded and kept; before the agent started stays `timed_out`, volume deleted; a resume still starting restores the parked state.
   - `it('does not park twice when the limit fires while the idle park is ending')`.
   - Setting on, working: keeps running, `extendTimeLimit({ limits: 2 })`, then 3 at the next hit; sends `slotOvertime` with the first-hit time, again every 5 min (test seam) with the same time; a turn ending while over time parks at once and is not requeued (waiting: paused `time_limit` with the waiting comment; done: succeeded with the finish comment); off at the next hit parks paused `time_limit`; turned on mid-run applies at the next hit.
@@ -382,9 +382,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - `extended: false` (refused patch) parks `time_limit`; a pod killed by `DeadlineExceeded` parks `pod_lost`.
   - The log follower's timeout is 30 days + 300 s; it survives two limits. In-process cases cover the new branches for coverage.
   - Replay: all existing histories unchanged; record and replay the new one.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement: the hard timer under the patch counts `limits` (1, 2, 3...) and re-arms instead of calling `stop('timed_out')` once the agent has started. No column or state holds the extended total besides `limits`.
-- [ ] Run the cases; expect PASS. Commit `feat(worker): park at the time limit, extend or requeue`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement: the hard timer under the patch counts `limits` (1, 2, 3...) and re-arms instead of calling `stop('timed_out')` once the agent has started. No column or state holds the extended total besides `limits`.
+- [x] Run the cases; expect PASS. Commit `feat(worker): park at the time limit, extend or requeue`.
 
 ---
 

@@ -142,6 +142,8 @@ export interface Script {
   idleDeadlines: { idleEndsAt: string | null; extensionsUsed: number }[];
   /** The input of every extendTimeLimit call, in order. */
   timeLimitExtensions: { limits: number }[];
+  /** extendTimeLimit answers true (the project's Auto requeue is on). */
+  autoRequeue?: boolean;
   /** The input of every recordAutoRequeue call, in order. */
   autoRequeues: { at: string }[];
   /** The login of every recordTicketReply call, in order. */
@@ -378,8 +380,9 @@ export function activities(): RunActivities & BrokerHealthActivities {
       script(ctx.runId).idleDeadlines.push(input);
     },
     async extendTimeLimit(ctx, input) {
-      script(ctx.runId).timeLimitExtensions.push(input);
-      return { extended: false };
+      const s = script(ctx.runId);
+      s.timeLimitExtensions.push(input);
+      return { extended: s.autoRequeue === true };
     },
     async recordAutoRequeue(ctx, input) {
       script(ctx.runId).autoRequeues.push(input);
