@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   AgentDto,
@@ -57,8 +57,9 @@ import {
 /*
  * Idle pod release (#692), local e2e: settings, idle release, countdown, Keep session, permissions and ticket replies
  * (BR-1 to BR-21, BR-32 and BR-36; the mock-only cases are in e2e/mock/idle-countdown.spec.ts), then the time limit,
- * endings, kept runs and requeue (BR-22 to BR-29, BR-31, BR-33 to BR-35, BR-37 to BR-43 and BR-45 to BR-50; BR-30 and
- * BR-44 are proved by the worker's tests).
+ * endings, kept runs and requeue (BR-22 to BR-29, BR-31, BR-33 to BR-35, BR-37 to BR-43 and BR-45 to BR-50; BR-30 for a
+ * finished run and BR-44 for a pod with no saved session; the paused keep time (1 h at least) and the retry of a pod that
+ * cannot start are proved by the worker's tests).
  *
  * The requeue cases limit their own org's capacity (guarantee 0), so the platform's pool needs that much free.
  *
@@ -718,6 +719,19 @@ test.describe('idle time 300 seconds', () => {
     await expect(status(tab, 'Needs you')).toBeVisible();
     await expect(status(tab, 'Paused')).toHaveCount(0);
     await tab.close();
+  });
+
+  test('TC-9.4: a waiting run keeps the idle time it started with after the project setting changes', async () => {
+    const run = await startRun(w);
+    await waitForStatus(w.page, run.runId, 'idle');
+    await setIdle(w.page.request, w.projectId, 30);
+    try {
+      await w.page.goto(run.url);
+      await expect(w.page.getByText(/Pauses after 5 min without activity/).first()).toBeVisible({ timeout: 30_000 });
+      expect((await runOf(w.page, run.runId)).idleEndSeconds).toBe(300);
+    } finally {
+      await setIdle(w.page.request, w.projectId, 300);
+    }
   });
 
   test('TC-20.1: a ticket reply is delivered with a terminal open and nothing typed', async () => {
@@ -1450,6 +1464,48 @@ test.describe('requeue with limited capacity', () => {
     await expect(status(w.page, 'Running')).toBeVisible();
   });
 
+  test('TC-39.2: a requeued run takes the pod of an over-run run once that run passes another limit', async () => {
+    await capacity(2);
+    const a = await track(startWorking(w));
+    const b = await track(startWorking(w));
+    await passTime((await podStartOf(w.page, b.runId)) + LIMIT_MS, 10_000);
+    // The new run keeps its pod: only A's later limit can give B one back.
+    await patchProject(w.page.request, w.projectId, { timeoutSeconds: 3600 });
+    const c = await track(startRun(w));
+    await waitForStatus(w.page, b.runId, 'queued', 60_000);
+    await expectStarted(c.runId);
+    expect(await statusOf(w.page, a.runId)).toBe('running');
+
+    await waitForStatus(w.page, a.runId, 'queued', 90_000);
+    await waitForStatus(w.page, b.runId, 'running', 90_000);
+    await w.page.goto(a.url);
+    await expect(status(w.page, 'Queued')).toBeVisible();
+  });
+
+  test('TC-44.1: a requeued run whose pod finds no session stays Paused and can be resumed later', async () => {
+    await capacity(1);
+    const a = await track(startOverRun(w));
+    const b = await track(startRun(w));
+    await waitForStatus(w.page, a.runId, 'queued', 60_000);
+    await expectStarted(b.runId);
+
+    const marker = `${FAKE_STATE_DIR}/kube/.volume-data/run-${a.runId}/session-started`;
+    const aside = `${FAKE_STATE_DIR}/kube/.volume-data/aside-${a.runId}`;
+    await rename(marker, aside);
+    try {
+      await finishByApi(w.page, b.runId);
+      await waitForStatus(w.page, a.runId, 'paused', 90_000);
+      await w.page.goto(a.url);
+      await expect(status(w.page, 'Paused')).toBeVisible();
+      await expect(resumeButton(w.page)).toBeVisible();
+    } finally {
+      await rename(aside, marker);
+    }
+
+    await resumeButton(w.page).click();
+    await expect.poll(() => statusOf(w.page, a.runId), { timeout: 90_000 }).toMatch(/^(idle|running)$/);
+  });
+
   test('TC-41.1: a requeued run starts again with the same disk and conversation and works with no input', async () => {
     await capacity(1);
     const a = await track(startOverRun(w));
@@ -1770,6 +1826,34 @@ test.describe('done keep time 0', () => {
     await finishRunButton(w.page).click();
     await expect(status(w.page, 'Succeeded')).toBeVisible({ timeout: 90_000 });
     await expect(enabledReopen(w.page)).toHaveCount(0);
+  });
+});
+
+test.describe('done keep time over', () => {
+  let w: World;
+
+  test.beforeAll(async ({ browser }) => {
+    w = await openWorld(browser, 300);
+    await patchProject(w.page.request, w.projectId, { doneKeepSeconds: 20 });
+  });
+  test.afterEach(async () => {
+    await endLiveRuns(w.page);
+  });
+  test.afterAll(async () => {
+    await w?.context.close();
+  });
+
+  test('TC-30.1: Reopen goes away when the keep time of a finished run is over', async () => {
+    const run = await startRun(w, '--fake-done');
+    await waitForStatus(w.page, run.runId, 'done');
+    await finishByApi(w.page, run.runId);
+    await w.page.goto(run.url);
+    await expect(enabledReopen(w.page)).toBeVisible({ timeout: 30_000 });
+    await expect(enabledReopen(w.page)).toHaveCount(0, { timeout: 90_000 });
+    await w.page.reload();
+    await expect(status(w.page, 'Succeeded')).toBeVisible();
+    await expect(enabledReopen(w.page)).toHaveCount(0);
+    expect((await w.page.request.post(`/api/runs/${run.runId}/reopen`)).ok()).toBe(false);
   });
 });
 

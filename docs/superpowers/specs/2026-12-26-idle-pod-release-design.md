@@ -75,7 +75,7 @@ Surface: UI (run page, run list, project Limits tab), the outermost surface the 
 | BR-35 | limit               | When paused runs exist, they are neither counted nor dropped. |
 | BR-36 | conditional-display | When a project has not changed it, `Auto requeue` is unchecked; an admin's change persists. |
 | BR-37 | state-transition    | When `Auto requeue` is on as the limit is reached (even if turned on after the run started), the agent is working and no run waits, the run keeps working for one more limit and its time reads e.g. "1h20, over the 1h limit". |
-| BR-38 | state-transition    | When `Auto requeue` is on and, at the limit or any time after, a run is waiting for a pod that this one can free, the over-run run releases its pod and shows Queued (same run). A run that released its pod this way takes a pod back only from a run that went over its limit after it was asked to yield. |
+| BR-38 | state-transition    | When `Auto requeue` is on and, at the limit or any time after, a run is waiting for a pod that this one can free, the over-run run releases its pod and shows Queued (same run). A run that released its pod this way takes a pod back only from a run that reached a time limit (its first or a later one) after it was asked to yield. |
 | BR-39 | limit               | When several runs are over-run and one run waits, only as many stop as it needs, the most recently over-run first. |
 | BR-40 | state-transition    | When an over-run run stops working, it shows Paused (waiting) or Succeeded (done) at once. |
 | BR-41 | state-transition    | When a pod is free in its turn, the requeued run starts with the same files and conversation and the agent continues with no input. |
@@ -270,7 +270,7 @@ By layer (`apps` to `core` to `db`, `contracts`; `web` to `contracts` only):
 - `Auto requeue`, agent working, setting on: the run keeps working and tells the gate it is over time. When the gate answers `yieldSlot`, the run parks (paused `time_limit`, no comment) and at once queues its own resume (kind `resume`, waits its turn), note kind `continue`. The phase after the session is up is running, not idle. A turn that ends while over time parks at once (waiting becomes paused, done becomes succeeded) and is not requeued.
 - `autoRequeue` is read by an activity at every limit hit. Off at a later limit: park paused `time_limit`, pod freed. Turned off mid-extension, the run keeps its pod until that next limit. One activity reads the setting and patches the Job.
 - A run made to yield mid-extension is requeued even if the setting was turned off since the last limit hit.
-- The over-run mark and its order date from the first limit hit; extensions do not change them. A waiting run still makes it yield at once. A turn that ends inside an extension parks at once.
+- The over-run mark and its order date from the first limit hit; extensions do not change them. Each later limit hit is also sent to the gate, at once, and only decides whether a yielded run may take that pod. A waiting run still makes it yield at once. A turn that ends inside an extension parks at once.
 - A failed requeue start uses the same backoff and limit as crash auto-resume.
 - Agent exit 0 parks done (session kept). Finish on idle or paused gives succeeded with a kept session (for paused: rewrite the kept session to done with the done keep time, then apply the cap). Done keep 0 keeps nothing.
 - Cancel and failure before the agent starts are unchanged.
@@ -319,6 +319,7 @@ RLS: unchanged.
 | Field | Type | Null | Default | Key / index | Change | Notes |
 | ----- | ---- | ---- | ------- | ----------- | ------ | ----- |
 | `idle_ends_at` | timestamptz | yes | none | | added | Null when not counting. |
+| `idle_end_seconds` | integer | yes | none | | added | The idle time the run started with (migration 0097). Null before it starts. |
 | `session_extensions_used` | integer | no | 0 | check 0..2 | added | |
 | `pause_reason` | unchanged | unchanged | unchanged | `runs_pause_reason_check` | changed (check adds `time_limit`) | |
 
@@ -686,7 +687,7 @@ Each behaviour is tested at the lowest layer that proves it (testing.md §1). `l
 | BR-27 | Finish done: unchanged | unit, e2e | worker, local spec | local |
 | BR-28 | Cancel and pre-agent failure delete | unit, e2e | worker, local spec (cancel and `--fake-setup-fail`) | local |
 | BR-29 | Resume finds the same files | unit, e2e | worker, local spec | local |
-| BR-30 | Keep time over | unit | worker | — |
+| BR-30 | Keep time over | unit, e2e | worker, local spec | local |
 | BR-31 | Done keep 0: no Reopen | unit, e2e | worker, local spec | local |
 | BR-32 | Kept count persists per project | contract, integration, component, e2e | `schemas/projects.test.ts`, `projects.int.test.ts`, desk tests, local spec | local |
 | BR-33 | Oldest done runs dropped | integration, e2e | `session.activity.int.test.ts`, local spec | local |
@@ -700,7 +701,7 @@ Each behaviour is tested at the lowest layer that proves it (testing.md §1). `l
 | BR-41 | Requeued run continues | unit, e2e | worker, runner tests in `images/runner/test` and `claude-entrypoint.test.ts`, local spec | local |
 | BR-42 | No requeue for other states | unit, e2e | worker, local spec | local |
 | BR-43 | Change applies at the next limit hit | unit, e2e | worker, local spec | local |
-| BR-44 | Requeued pod cannot start | unit | worker | — |
+| BR-44 | Requeued pod cannot start | unit, e2e | worker, local spec | local |
 | BR-45 | Time-limit paused comment | e2e | local spec | local |
 | BR-46 | No pause comment on requeue; history | integration, e2e | `run-status.activity.int.test.ts` (requeue writes), local spec | local |
 | BR-47 | Extended run, setting off: paused | unit, e2e | worker, local spec | local |
@@ -734,8 +735,8 @@ Further cases and method:
 
 ### Not provable by e2e
 
-- BR-30, keep times: the paused minimum is 1 h and done keep is in days. Worker time-skipping proves it.
-- BR-44, a pod that fails only on the requeue cannot be staged with prompt flags. A worker test proves it.
+- BR-30, the paused keep time: its minimum is 1 h. Worker time-skipping proves it (the done keep time is TC-30.1).
+- BR-44, the retry of a pod that cannot start cannot be staged with prompt flags. A worker test proves it (a pod with no saved session is TC-44.1).
 - BR-3 for migrated old values. The db integration test proves it.
 - The Kubernetes deadline extension: the fake cluster does not enforce the Job deadline, so local e2e proves the app clock only. Gateway unit and activity tests prove the call. No test can prove the `patch` permission.
 
@@ -1094,7 +1095,11 @@ Not e2e for migrated old values (30 min shows 300, above 600 shows 600): proved 
 
 #### BR-30: keep time over
 
-Not e2e: the paused keep time is at least 1 h and the done keep time is in days; proved by worker time-skipping tests (spec ## Testing).
+| Case | Type | Env | Given | Steps | Expected |
+| --- | --- | --- | --- | --- | --- |
+| TC-30.1 | boundary | local | Done keep time 20 seconds; a finished run that offers Reopen | 1. Wait more than 20 seconds | Reopen goes away and a reopen request is refused |
+
+The paused keep time is at least 1 h, so it is proved by worker time-skipping tests (spec ## Testing).
 
 #### BR-31: done keep time 0 offers no Reopen
 
@@ -1161,6 +1166,7 @@ Not e2e: the paused keep time is at least 1 h and the done keep time is in days;
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
 | TC-39.1 | boundary | local | Project run time limit 1 minute, idle time 300 seconds; `Auto requeue` on; capacity for two pods; run A started, then run B after A is running; both over their limit and working | 1. Start run C 2. Open A, B and C | B (the most recently over-run) shows Queued; A keeps running; C starts |
+| TC-39.2 | state | local | As TC-39.1, then C's run time limit long enough that it keeps its pod | 1. Wait for A to pass another limit | A shows Queued and B runs again |
 
 #### BR-40: over-run run stops working
 
@@ -1193,7 +1199,11 @@ Not e2e: the paused keep time is at least 1 h and the done keep time is in days;
 
 #### BR-44: requeued pod cannot start
 
-Not e2e: a pod that fails only on the requeue cannot be staged with prompt flags; proved by a worker test (spec ## Testing).
+| Case | Type | Env | Given | Steps | Expected |
+| --- | --- | --- | --- | --- | --- |
+| TC-44.1 | negative | local | Run time limit 1 minute, `Auto requeue` on; a requeued run queued for a pod, its saved-session marker moved aside | 1. Free the pod 2. Restore the marker 3. Press Resume | The run shows Paused with Resume; after step 3 it gets a pod |
+
+This path does not retry. The retry wait for a pod that cannot start is proved by a worker test (spec ## Testing).
 
 #### BR-45: time-limit pause comment on the ticket
 
