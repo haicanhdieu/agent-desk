@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   PluginError,
+  withClosingLine,
   type CodePart,
   type ConnectionContext,
   type PluginDeps,
@@ -40,6 +41,7 @@ const RepoList = z.array(
 const InstallationRepos = z.object({ repositories: RepoList });
 const TokenResponse = z.object({ token: z.string().min(1), expires_at: z.string() });
 const PullList = z.array(z.object({ number: z.number().int(), html_url: z.string() }));
+const PullBody = z.object({ body: z.string().nullable() });
 /** A pull request's head and base repositories; GitHub answers `head.repo: null` once a fork is deleted. */
 const PullSource = z.object({
   head: z.object({ repo: z.object({ id: z.number().int() }).nullable() }),
@@ -306,6 +308,23 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       // Compared by repository id, which a rename or transfer keeps; a deleted fork has no head repository at all.
       return pr.head.repo !== null && pr.head.repo.id === pr.base.repo.id ? 'same_repo' : 'fork';
     },
+    async ensureChangeRequestLine(ctx, { repoPath, ref, prefix, line, onlyIfMissing }) {
+      const { owner, repo } = splitRepoPath(repoPath);
+      const n = parseGithubRef(ref);
+      if (n === null) throw new PluginError('not_found');
+      const auth = client.authOf(ctx);
+      const path = `/repos/${owner}/${repo}/pulls/${n}`;
+      const res = await client.request(auth, 'GET', path);
+      const body = withClosingLine(client.parse(PullBody, res.data).body ?? '', prefix, line, onlyIfMissing);
+      if (body !== null) await client.request(auth, 'PATCH', path, { body: { body } });
+    },
+    changeRequestRefOf({ repoPath, text }) {
+      // Owner and repository names are not case sensitive on GitHub.
+      const link = `https://github.com/${repoPath}/pull/`.toLowerCase();
+      const n = parseGithubRef(text.toLowerCase().startsWith(link) ? text.slice(link.length) : text);
+      return n === null ? null : formatGithubRef(n);
+    },
+
     commentOnChangeRequest: (ctx, { repoPath, ref, text }) => board.comment(ctx, { boardPath: repoPath, ref, text }),
     async pollChangeRequestEvents(ctx, { repoPath, cursor, issues }) {
       const res = await board.pollEvents(ctx, { boardPath: repoPath, cursor });

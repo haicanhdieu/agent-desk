@@ -585,3 +585,69 @@ describe('comment commands', () => {
     for (const c of mr) expect(c.notWith).toEqual(expect.arrayContaining(quiet));
   });
 });
+
+describe('closing line', () => {
+  const mr = `${API}/projects/acme%2Fwidgets/merge_requests/5`;
+  const line = { prefix: 'Authorized by ', line: 'Authorized by `dana.b`', onlyIfMissing: false };
+  const at = { repoPath: 'acme/widgets', ref: '!5' };
+
+  it('closing line: reads, then writes once', async () => {
+    const bodies: unknown[] = [];
+    const t = recordedTransport([
+      { method: 'GET', url: mr, status: 200, body: { description: 'Fixes it.' } },
+      { method: 'PUT', url: mr, status: 200, body: {} },
+    ]);
+    const calls: string[] = [];
+    const code = gitlabProvider.create({
+      config: {},
+      fetch: (input, init) => {
+        calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+        if (typeof init?.body === 'string') bodies.push(JSON.parse(init.body));
+        return t.fetch(input, init);
+      },
+      now: () => new Date(),
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    }).code;
+    await code?.ensureChangeRequestLine?.(ctx, { ...at, ...line });
+    expect(calls).toEqual([`GET ${mr}`, `PUT ${mr}`]);
+    expect(bodies).toEqual([{ description: 'Fixes it.\n\nAuthorized by `dana.b`' }]);
+    expect(t.unmatched()).toEqual([]);
+  });
+
+  it('closing line: writes nothing when correct', async () => {
+    const { code, calls } = setup([{ method: 'GET', url: mr, status: 200, body: { description: line.line } }]);
+    await code.ensureChangeRequestLine?.(ctx, { ...at, ...line });
+    expect(calls).toEqual([`GET ${mr}`]);
+  });
+
+  it('closing line: asks nothing for a ref that is no merge request', async () => {
+    const { code, calls } = setup();
+    await expect(code.ensureChangeRequestLine?.(ctx, { ...at, ref: '#5', ...line })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('closing line: a link or a number names a merge request of this repository', () => {
+    const { code } = setup();
+    const refOf = (text: string) => code.changeRequestRefOf?.({ repoPath: 'acme/tools/cli', text });
+    expect(refOf('https://gitlab.com/acme/tools/cli/-/merge_requests/5')).toBe('!5');
+    expect(refOf('5')).toBe('!5');
+    expect(refOf('!5')).toBe('!5');
+  });
+
+  it('closing line: a link to another repository has no ref', () => {
+    const { code } = setup();
+    const refOf = (text: string) => code.changeRequestRefOf?.({ repoPath: 'acme/widgets', text });
+    for (const text of [
+      'https://gitlab.com/acme/gadgets/-/merge_requests/5',
+      'https://gitlab.com/group/acme/widgets/-/merge_requests/5',
+      'https://evil.test/acme/widgets/-/merge_requests/5',
+      'https://gitlab.com/acme/widgets/-/issues/5',
+      '#5',
+      'my-branch',
+    ])
+      expect(refOf(text), text).toBeNull();
+  });
+});

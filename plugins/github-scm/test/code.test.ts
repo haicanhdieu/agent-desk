@@ -607,3 +607,68 @@ describe('comment commands', () => {
     ]);
   });
 });
+
+describe('closing line', () => {
+  const pull = `${API}/repos/acme/widgets/pulls/7`;
+  const line = { prefix: 'Authorized by ', line: 'Authorized by `dana`', onlyIfMissing: false };
+  const at = { repoPath: 'acme/widgets', ref: '#7' };
+
+  it('closing line: reads, then writes once', async () => {
+    const t = spied([
+      mint,
+      { method: 'GET', url: pull, status: 200, body: { body: 'Fixes it.' } },
+      { method: 'PATCH', url: pull, status: 200, body: {} },
+    ]);
+    await codeOf(t.fetch).ensureChangeRequestLine?.(appConn, { ...at, ...line });
+    const calls = t.seen.filter((s) => s.url === pull);
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
+    expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({ body: 'Fixes it.\n\nAuthorized by `dana`' });
+    expect(t.unmatched()).toEqual([]);
+  });
+
+  it('closing line: a pull request with no description gets the line', async () => {
+    const t = spied([
+      mint,
+      { method: 'GET', url: pull, status: 200, body: { body: null } },
+      { method: 'PATCH', url: pull, status: 200, body: {} },
+    ]);
+    await codeOf(t.fetch).ensureChangeRequestLine?.(appConn, { ...at, ...line });
+    expect(JSON.parse(t.seen.find((s) => s.method === 'PATCH')?.body ?? '{}')).toEqual({ body: line.line });
+  });
+
+  it('closing line: writes nothing when correct', async () => {
+    const t = spied([mint, { method: 'GET', url: pull, status: 200, body: { body: `Fixes it.\r\n\r\n${line.line}` } }]);
+    await codeOf(t.fetch).ensureChangeRequestLine?.(appConn, { ...at, ...line });
+    expect(t.seen.filter((s) => s.url === pull).map((s) => s.method)).toEqual(['GET']);
+  });
+
+  it('closing line: asks nothing for a ref that is no pull request', async () => {
+    const t = spied([]);
+    await expect(
+      codeOf(t.fetch).ensureChangeRequestLine?.(appConn, { ...at, ref: '!7', ...line }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(t.seen).toEqual([]);
+  });
+
+  it('closing line: a link or a number names a pull request of this repository', () => {
+    const refOf = (text: string) => codeOf(spied([]).fetch).changeRequestRefOf?.({ repoPath: 'acme/widgets', text });
+    expect(refOf('https://github.com/acme/widgets/pull/7')).toBe('#7');
+    expect(refOf('https://github.com/Acme/Widgets/pull/7')).toBe('#7');
+    expect(refOf('7')).toBe('#7');
+    expect(refOf('#7')).toBe('#7');
+  });
+
+  it('closing line: a link to another repository has no ref', () => {
+    const refOf = (text: string) => codeOf(spied([]).fetch).changeRequestRefOf?.({ repoPath: 'acme/widgets', text });
+    for (const text of [
+      'https://github.com/acme/gadgets/pull/7',
+      'https://github.com/other/widgets/pull/7',
+      'https://evil.test/acme/widgets/pull/7',
+      'https://github.com/acme/widgets/issues/7',
+      'https://github.com/acme/widgets/pull/7/../../../gadgets/pull/1',
+      'my-branch',
+      '',
+    ])
+      expect(refOf(text), text).toBeNull();
+  });
+});

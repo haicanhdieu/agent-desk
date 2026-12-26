@@ -9,6 +9,7 @@ import {
   type Ticket,
   SKILL_STORE_FOLDER,
   skillLinkTarget,
+  withClosingLine,
 } from '@agentdesk/plugin-sdk';
 import { newComments, toEvents } from './board';
 import { linkedRefsOf } from './board';
@@ -309,6 +310,21 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
       const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
       if (!cr) throw new PluginError('not_found');
       return 'same_repo';
+    },
+
+    async ensureChangeRequestLine(ctx, { repoPath, ref, prefix, line, onlyIfMissing }) {
+      await store.assertActive(ctx.externalId);
+      const n = parseTicketNumber(ref);
+      const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
+      if (!cr) throw new PluginError('not_found');
+      const message = withClosingLine(cr.message, prefix, line, onlyIfMissing);
+      if (message !== null) await store.setChangeRequestMessage(cr.id, message);
+    },
+
+    changeRequestRefOf({ repoPath, text }) {
+      const link = changeRequestUrl(repoPath, '');
+      const n = parseTicketNumber(text.startsWith(link) ? text.slice(link.length) : text);
+      return n === null ? null : `#${n}`;
     },
 
     async commentOnChangeRequest(ctx, { repoPath, ref, text }) {

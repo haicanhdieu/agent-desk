@@ -208,6 +208,20 @@ export interface CodePart {
     i: { repoPath: string; ref: string; text: string },
   ): Promise<{ commentId: string }>;
   /**
+   * Makes the change request's description end with `line`, replacing every line that starts with `prefix`
+   * (`withClosingLine`); with `onlyIfMissing`, a description that has such a line is left alone. Writes only when the
+   * text changes. Omitted: the host writes no line.
+   */
+  ensureChangeRequestLine?(
+    ctx: ConnectionContext,
+    i: { repoPath: string; ref: string; prefix: string; line: string; onlyIfMissing: boolean },
+  ): Promise<void>;
+  /**
+   * The ref a link or a plain ref names in this repository; null for another repository or anything else. Takes no
+   * connection context and calls no one. Omitted: the host takes no ref from a run pod.
+   */
+  changeRequestRefOf?(i: { repoPath: string; text: string }): string | null;
+  /**
    * New comments on the repository's change requests since the cursor. With `issues`, comments on the repository's
    * issues too (the host asks when the board is somewhere else or not set). Each event names its `ticketKind`. A plugin
    * that keeps two positions puts the second one in the cursor's `etag`.

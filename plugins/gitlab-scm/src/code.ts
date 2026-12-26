@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   PluginError,
+  withClosingLine,
   type CodePart,
   type ConnectionContext,
   type PluginDeps,
@@ -52,6 +53,7 @@ const MergeRequest = z.object({
 /** A merge request's source and target projects: they differ when the source branch is in a fork. */
 const MergeRequestSource = z.object({ source_project_id: z.number().int(), target_project_id: z.number().int() });
 const MergeRequestFound = z.array(z.object({ iid: z.number().int(), web_url: z.string() }));
+const MergeRequestText = z.object({ description: z.string().nullable() });
 const ClosedIssues = z.array(z.object({ iid: z.number().int() }));
 const UpdatedList = z.array(z.object({ iid: z.number().int(), updated_at: z.string() }));
 const NoteList = z.array(
@@ -364,6 +366,23 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       );
       const mr = client.parse(MergeRequestSource, res.data);
       return mr.source_project_id === mr.target_project_id ? 'same_repo' : 'fork';
+    },
+
+    async ensureChangeRequestLine(ctx, { repoPath, ref, prefix, line, onlyIfMissing }) {
+      const iid = mergeRequestNumber(ref);
+      const token = client.tokenFor(ctx);
+      const path = `/projects/${projectSegment(repoPath)}/merge_requests/${iid}`;
+      const res = await client.request(token, 'GET', path);
+      const text = client.parse(MergeRequestText, res.data).description ?? '';
+      const description = withClosingLine(text, prefix, line, onlyIfMissing);
+      if (description !== null) await client.request(token, 'PUT', path, { body: { description } });
+    },
+    changeRequestRefOf({ repoPath, text }) {
+      // Project paths are not case sensitive on GitLab.
+      const link = `${client.config.baseUrl}/${repoPath}/-/merge_requests/`.toLowerCase();
+      const rest = text.toLowerCase().startsWith(link) ? text.slice(link.length) : text;
+      const n = parseMergeRequestRef(rest.startsWith('!') ? rest : `!${rest}`);
+      return n === null ? null : formatMergeRequestRef(n);
     },
 
     async commentOnChangeRequest(ctx, { repoPath, ref, text }) {
