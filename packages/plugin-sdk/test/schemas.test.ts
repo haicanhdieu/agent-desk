@@ -249,8 +249,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.13.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.13.0');
+  it('CONTRACT_VERSION is 2.14.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.14.0');
   });
 });
 
@@ -514,5 +514,47 @@ describe('PodAccessSchema templates and answer routes', () => {
     const a = PodAccessSchema.parse(access({ routes: [swap, answer()] }));
     expect(a.routes.map(isAnswerRoute)).toEqual([false, true]);
     expect(a.env.map(isTemplateEnv)).toEqual([true]);
+  });
+});
+
+describe('PodAccessSchema comment reply rule', () => {
+  const rule = (over: Record<string, unknown> = {}) => ({
+    host: 'api.example.com',
+    path: '/repos/{repoPath}/issues/*/comments',
+    at: ['data', 0, 'id'],
+    id: '^(\\d+)$',
+    ...over,
+  });
+  const ok = (commentReplies: unknown) =>
+    PodAccessSchema.safeParse({ credentials: [], routes: [], env: [], commentReplies }).success;
+
+  it('comment reply rule: keeps a declared rule, and none is required', () => {
+    const access = { credentials: [], routes: [], env: [] };
+    expect(PodAccessSchema.parse({ ...access, commentReplies: [rule()] }).commentReplies).toEqual([rule()]);
+    expect(PodAccessSchema.parse(access).commentReplies).toBeUndefined();
+    expect(ok([rule({ host: 'git.example.com:8443', path: '/scm/{repoPath}/comments' })])).toBe(true);
+    expect(ok(Array.from({ length: 8 }, () => rule()))).toBe(true);
+  });
+
+  it.each([
+    ['no capture group', { id: '^\\d+$' }],
+    ['two capture groups', { id: '^(a)-(b)$' }],
+    ['an invalid pattern', { id: '(' }],
+    ['** at the end of the path', { path: '/repos/**' }],
+    ['** inside the path', { path: '/repos/**/comments' }],
+    ['* that is only part of a segment', { path: '/repos/a*/comments' }],
+    ['an unknown placeholder', { path: '/repos/{other}' }],
+    ['a query in the path', { path: '/repos?x=1' }],
+    ['an empty at', { at: [] }],
+    ['9 steps in at', { at: Array.from({ length: 9 }, () => 'a') }],
+    ['a negative index', { at: [-1] }],
+    ['a wildcard host', { host: '*.example.com' }],
+    ['an extra key', { method: 'POST' }],
+  ])('comment reply rule: refuses %s', (_n, over) => {
+    expect(ok([rule(over)])).toBe(false);
+  });
+
+  it('comment reply rule: refuses 9 rules', () => {
+    expect(ok(Array.from({ length: 9 }, () => rule()))).toBe(false);
   });
 });

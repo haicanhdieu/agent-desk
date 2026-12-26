@@ -87,6 +87,30 @@ describe('the fake scm host', () => {
   });
 });
 
+describe('the fake scm host comments (#703)', () => {
+  it('comment reply: answers a created comment with 201 and its id, and lists it', async () => {
+    const created = await post('/scm/dev/demo/comments', { ref: '#7', text: '/dev-review' });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    expect(await fakeHostReadBacks(store).postedComments({ repoPath: 'dev/demo', ticketRef: '#7' })).toMatchObject([
+      { id, body: '/dev-review' },
+    ]);
+    const listed = await fetch(`${base}/scm/dev/demo/comments`, { headers: auth });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject([{ id, body: '/dev-review' }]);
+    const other = await fetch(`${base}/scm/dev/other/comments`, { headers: auth });
+    expect(await other.json()).toEqual([]);
+  });
+
+  it('comment reply: refuses a post and a list without the workspace token, and a bad body', async () => {
+    const body = { ref: '#7', text: 'x' };
+    expect((await post('/scm/dev/demo/comments', body, {})).status).toBe(401);
+    expect((await fetch(`${base}/scm/dev/demo/comments`)).status).toBe(401);
+    expect((await post('/scm/dev/demo/comments', { text: 'x' })).status).toBe(400);
+    expect(await store.listPosted()).toEqual([]);
+  });
+});
+
 describe('the fake board host', () => {
   const seed = () => store.addTicket({ repoPath: 'dev/demo', number: 3, kind: 'issue', title: 'Card', labels: [] });
 

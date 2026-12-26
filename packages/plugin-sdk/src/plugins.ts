@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ProviderManifest } from './manifest';
 import type { PodAccess, PodAccessRun } from './pod-access';
+import { captureGroups } from './regex';
 import type {
   BoardInfo,
   CompletedConnection,
@@ -105,17 +106,6 @@ export interface BoardPart {
    * go to the broker only, never to the pod. Omit it, or return null, when the pod needs no board access.
    */
   podAccess?(ctx: ConnectionContext, i: { run: PodAccessRun }): Promise<PodAccess | null>;
-}
-
-/** Number of capture groups of a regex source, or null when the source is not a valid regex. */
-function captureGroups(source: string): number | null {
-  try {
-    // Matching the empty string against `source|` always succeeds and lists one entry per group.
-    const m = new RegExp(`${source}|`).exec('');
-    return m ? m.length - 1 : null;
-  } catch {
-    return null;
-  }
 }
 
 /**

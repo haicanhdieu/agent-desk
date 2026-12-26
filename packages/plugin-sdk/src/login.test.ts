@@ -44,8 +44,8 @@ describe('login manifest', () => {
     expect(LoginManifestSchema.safeParse(bad).success).toBe(false);
   });
 
-  it('CONTRACT_VERSION is 2.13.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.13.0');
+  it('CONTRACT_VERSION is 2.14.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.14.0');
   });
 });
 

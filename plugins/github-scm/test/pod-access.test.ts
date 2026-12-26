@@ -97,3 +97,17 @@ describe('github podAccess (#602)', () => {
     expect(flag('app')).not.toBe(true);
   });
 });
+
+describe('github comment reply rules (#703)', () => {
+  it('comment reply: declares where GraphQL and REST put the id of a created comment', async () => {
+    expect((await access())?.commentReplies).toEqual([
+      {
+        host: 'api.github.com',
+        path: '/graphql',
+        at: ['data', 'addComment', 'commentEdge', 'node', 'url'],
+        id: '#issuecomment-(\\d+)$',
+      },
+      { host: 'api.github.com', path: '/repos/{repoPath}/issues/*/comments', at: ['id'], id: '^(\\d+)$' },
+    ]);
+  });
+});

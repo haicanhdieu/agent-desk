@@ -47,5 +47,14 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
       ]),
     ],
     env: [{ name: 'GH_TOKEN', credentialId }],
+    commentReplies: [
+      {
+        host: API_HOST,
+        path: '/graphql',
+        at: ['data', 'addComment', 'commentEdge', 'node', 'url'],
+        id: '#issuecomment-(\\d+)$',
+      },
+      { host: API_HOST, path: '/repos/{repoPath}/issues/*/comments', at: ['id'], id: '^(\\d+)$' },
+    ],
   };
 }
