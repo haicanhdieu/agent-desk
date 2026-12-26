@@ -19,7 +19,6 @@ import { mapActivity, mapRunChip } from '@/features/runs/activity.map';
 import {
   scrollbackLines,
   scrollbackText,
-  secondsLeftOf,
   streamConnection,
   terminalArea,
   terminalConnection,
@@ -195,14 +194,6 @@ function RunDetailRoute() {
   const closeSession = useCloseSession(org, projectId, { onError });
   // A 409 (no longer waiting, ending, used up) or 403 toasts the server's message and the run is read again.
   const extend = useExtendSession(org, projectId, { onError });
-  // Read from the clock when the deadline changes (not the 30 s `now`); the screen counts down from there. A changed
-  // idle setting alone does not move it. Adjusted during render, as React's docs advise for derived state.
-  const readCountdown = () => ({
-    endsAt: dto.idleEndsAt,
-    secondsLeft: dto.idleEndsAt === null ? 0 : secondsLeftOf(dto.idleEndsAt, Date.now()),
-  });
-  const [deadline, setDeadline] = useState(readCountdown);
-  if (deadline.endsAt !== dto.idleEndsAt) setDeadline(readCountdown());
 
   const { paths } = page;
   // A run from before the upgrade has no runner: its Setup links open the Runners page on the default runner's script.
@@ -242,7 +233,6 @@ function RunDetailRoute() {
     ),
     activity: activityView,
   };
-  if (mapped.countdown) mapped.countdown = { ...mapped.countdown, secondsLeft: deadline.secondsLeft };
   // No pod (final, or paused): the terminal bar says so and the saved Transcript, or else the stored scrollback, shows.
   const stored = final || dto.status === 'paused';
   const scrollbackStored = stored ? scrollbackText(events) : undefined;
