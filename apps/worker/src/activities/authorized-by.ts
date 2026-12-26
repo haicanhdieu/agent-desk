@@ -21,7 +21,7 @@ export interface AuthorizedByTarget {
 export interface AuthorizedByWriter {
   /** The agent created or edited these (links or refs from the pod, untrusted): the line is replaced. */
   reported(texts: string[]): Promise<void>;
-  /** The code plugin found this change request for a pushed branch: the line is replaced. */
+  /** The code plugin found this change request for a pushed branch: the line is replaced, once per follow. */
   pushed(ref: string): Promise<void>;
   /** The log ended: every change request of this follow that has no line gets one. */
   end(): Promise<void>;
@@ -33,6 +33,7 @@ export function createAuthorizedByWriter(o: {
   warn(): void;
 }): AuthorizedByWriter {
   const seen = new Set<string>();
+  const followed = new Set<string>();
   let warned = false;
   let replacements = 0;
   const warnOnce = (): void => {
@@ -53,7 +54,8 @@ export function createAuthorizedByWriter(o: {
     }
   };
 
-  const ensure = async (target: AuthorizedByTarget, ref: string, onlyIfMissing: boolean): Promise<void> => {
+  /** False when the code host refused; the one warning is already given. */
+  const ensure = async (target: AuthorizedByTarget, ref: string, onlyIfMissing: boolean): Promise<boolean> => {
     try {
       await target.code.ensureChangeRequestLine?.({
         repoPath: target.repoPath,
@@ -62,18 +64,21 @@ export function createAuthorizedByWriter(o: {
         line: `${PREFIX}\`${target.login}\``,
         onlyIfMissing,
       });
+      return true;
     } catch {
       warnOnce();
+      return false;
     }
   };
 
-  const replace = async (target: AuthorizedByTarget, ref: string): Promise<void> => {
-    if (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS) return;
+  /** True when the line was replaced now. */
+  const replace = async (target: AuthorizedByTarget, ref: string): Promise<boolean> => {
+    if (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS) return false;
     // Remembered also past the replacement limit: `end` still gives it a line if it has none.
     seen.add(ref);
-    if (replacements >= MAX_REPLACEMENTS) return;
+    if (replacements >= MAX_REPLACEMENTS) return false;
     replacements += 1;
-    await ensure(target, ref, false);
+    return ensure(target, ref, false);
   };
 
   return {
@@ -88,7 +93,11 @@ export function createAuthorizedByWriter(o: {
         }
         for (const ref of refs) await replace(target, ref);
       }),
-    pushed: (ref) => withTarget((target) => replace(target, ref)),
+    // Every status report names the branch again: without this a long session spends all replacements on it.
+    pushed: (ref) =>
+      withTarget(async (target) => {
+        if (!followed.has(ref) && (await replace(target, ref))) followed.add(ref);
+      }),
     end: async () => {
       if (seen.size === 0) return;
       await withTarget(async (target) => {

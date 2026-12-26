@@ -7913,6 +7913,18 @@ describe('followPodLogs: the Authorized by line', () => {
     expect((await load(runId)).run?.changeRequestRef).toBe('#6');
   });
 
+  it('authorized by: a branch reported again and again is one replacement per follow', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      findChangeRequest: (_connection, _repo, branch) => pulls[branch] ?? null,
+    });
+    const pushed = marker('pushed', ['feature/x']);
+    await followLog(runId, plugin, [pushed, pushed, pushed]);
+    expect(t.writes.map((w) => w.onlyIfMissing)).toEqual([false, true]);
+  });
+
   it('authorized by: a second follow restores the line on the change request the run already has', async () => {
     const t = host();
     const runId = await seedOwnedBy('dana');

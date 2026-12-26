@@ -37,6 +37,11 @@ describe('change request report', () => {
     expect(report('hosty pr create', `!5 title (branch)\r\n ${URL_5}\r\n`)).toEqual(reported(URL_5));
   });
 
+  it('change request: a known edited ref takes no link from the output of another command', () => {
+    const list = 'https://hosty.test/acme/app/pull/40';
+    expect(report('hosty pr edit 5 --body x; hosty pr list --json url', list)).toEqual(reported('5'));
+  });
+
   it('change request: an edit with hidden output reports the number in the command', () => {
     expect(report('GH_TOKEN=x hosty pr edit 12 --body x >/dev/null')).toEqual(reported('12'));
     expect(report(`hosty pr edit ${URL_5} -b x &>/dev/null`)).toEqual(reported(URL_5));

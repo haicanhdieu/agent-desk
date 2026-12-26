@@ -1,7 +1,7 @@
 // Neutral report of the change requests a command created or edited (knows no agent CLI and no provider). A runner's
 // after-tool hook hands it a tool call's input and result; with the commands a code plugin declared
-// (AGENTDESK_CHANGE_REQUEST_COMMANDS) it prints `agentdesk: change-request <base64 JSON>`: the links that are a line of the output
-// and the refs the command names, never any other text of either. It never throws: a hook must not fail a tool call.
+// (AGENTDESK_CHANGE_REQUEST_COMMANDS) it prints `agentdesk: change-request <base64 JSON>`: the refs the command names, else the links
+// that are a line of the output, never any other text of either. It never throws: a hook must not fail a tool call.
 
 import { flatten } from './comment-claims.mjs';
 import { matchCommand, parseCommands } from './shell-words.mjs';
@@ -59,14 +59,14 @@ export function reportChangeRequests({ toolInput, toolResult, env, write }) {
       const match = matchCommand(words, rules);
       if (!match) continue;
       const { rule, rest } = match;
-      links.add(rule.link);
       const elsewhere = (rule.otherRepo ?? []).some((flag) => words.some((w) => isFlag(w, flag)));
       const [first] = rest;
       if (!elsewhere && rule.ref && first !== undefined && new RegExp(`^(?:${rule.ref})$`).test(first)) {
+        // The ref names what was touched: a link in the output of the same call may be another command's.
         refs.push(first);
-      }
+      } else links.add(rule.link);
     }
-    if (links.size === 0) return;
+    if (links.size === 0 && refs.length === 0) return;
     // Only a link that is a whole line: a create or edit prints its result so, and a link inside other text (another
     // command's output, such as a description) names no change request this command touched.
     const lines = flatten(toolResult)
