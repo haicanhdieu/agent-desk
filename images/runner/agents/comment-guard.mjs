@@ -3,12 +3,10 @@
 // (AGENTDESK_COMMENT_COMMANDS) it answers with the refusal text, or null to allow. It never throws and writes nothing:
 // a failure here must never block a tool call.
 
-import { parseCommands } from './shell-words.mjs';
+import { matchCommand, parseCommands } from './shell-words.mjs';
 
 export const HIDDEN_COMMENT_MESSAGE =
   'This command posts a comment but hides its output, so Agent Desk cannot link the comment to this run and a command in it would not start. Nothing was posted. Run it again without hiding or capturing its output. Hiding only errors with `2>/dev/null` is fine.';
-
-const ASSIGNMENT = /^[A-Za-z_]\w*(\[[^\]]*\])?\+?=/;
 
 /** @typedef {{ words: string[], notWith?: string[] }} Rule */
 
@@ -31,13 +29,6 @@ function parseRules(envValue) {
   return Array.isArray(raw) && raw.every(isRule) ? raw : [];
 }
 
-/** @param {string[]} words @param {Rule} rule @returns {boolean} */
-function posts(words, rule) {
-  if (!rule.words.every((w, i) => words[i] === w)) return false;
-  const rest = words.slice(rule.words.length);
-  return !(rule.notWith ?? []).some((flag) => rest.some((w) => w === flag || w.startsWith(`${flag}=`)));
-}
-
 /**
  * @param {{ toolInput: unknown, env: NodeJS.ProcessEnv }} i
  * @returns {string | null} why the call is refused, or null to allow it
@@ -49,10 +40,7 @@ export function hiddenCommentMessage({ toolInput, env }) {
       return null;
     }
     const commands = parseCommands(/** @type {string | string[]} */ (toolInput.command));
-    const refused = commands.some(({ words, hidden }) => {
-      const start = words.findIndex((w) => !ASSIGNMENT.test(w));
-      return hidden && start !== -1 && rules.some((rule) => posts(words.slice(start), rule));
-    });
+    const refused = commands.some(({ words, hidden }) => hidden && matchCommand(words, rules) !== null);
     return refused ? HIDDEN_COMMENT_MESSAGE : null;
   } catch {
     return null;

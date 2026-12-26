@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { reportChangeRequests } from '../agents/change-request-report.mjs';
+
+const LINK = 'https://hosty\\.test/[\\w./-]+/pull/\\d+';
+const otherRepo = ['--repo', '-R', 'HOSTY_REPO'];
+const RULES = JSON.stringify([
+  { words: ['hosty', 'pr', 'create'], notWith: ['--web'], link: LINK, otherRepo },
+  { words: ['hosty', 'pr', 'edit'], link: LINK, ref: `#?\\d+|${LINK}`, otherRepo },
+]);
+const URL_5 = 'https://hosty.test/acme/app/pull/5';
+
+const report = (command: unknown, output: unknown = '', rules: string | undefined = RULES) => {
+  const written: string[] = [];
+  reportChangeRequests({
+    toolInput: { command },
+    toolResult: { stdout: output },
+    env: { AGENTDESK_CHANGE_REQUEST_COMMANDS: rules },
+    write: (line) => written.push(line),
+  });
+  return written;
+};
+const reported = (...values: string[]) => [
+  `agentdesk: change-request ${Buffer.from(JSON.stringify(values), 'utf8').toString('base64')}`,
+];
+
+describe('change request report', () => {
+  it('change request: the link in the output of a create is reported', () => {
+    expect(report('hosty pr create --title x', `Creating...\n${URL_5}\n`)).toEqual(reported(URL_5));
+  });
+
+  it('change request: an edit with hidden output reports the number in the command', () => {
+    expect(report('GH_TOKEN=x hosty pr edit 12 --body x >/dev/null')).toEqual(reported('12'));
+    expect(report(`hosty pr edit ${URL_5} -b x &>/dev/null`)).toEqual(reported(URL_5));
+  });
+
+  it.each([
+    'hosty pr edit 12 --repo other/x >/dev/null',
+    'hosty pr edit 12 --repo=other/x >/dev/null',
+    'hosty pr edit 12 -Rother/x >/dev/null',
+    'HOSTY_REPO=other/x hosty pr edit 12 >/dev/null',
+  ])('change request: an edit of another repository with hidden output reports nothing: %s', (command) => {
+    expect(report(command)).toEqual([]);
+  });
+
+  it('change request: with another repository only the link counts', () => {
+    expect(report('hosty pr edit 12 -R other/x', URL_5)).toEqual(reported(URL_5));
+  });
+
+  it('change request: only the word directly after the command is a ref', () => {
+    expect(report('hosty pr edit --title 7 12 >/dev/null')).toEqual([]);
+    expect(report('hosty pr edit my-branch >/dev/null')).toEqual([]);
+  });
+
+  it('change request: a view reports nothing', () => {
+    expect(report('hosty pr view 12', URL_5)).toEqual([]);
+  });
+
+  it('change request: a flag that creates nothing reports nothing', () => {
+    expect(report('hosty pr create --web', URL_5)).toEqual([]);
+  });
+
+  it('change request: the text of the output is never printed', () => {
+    const lines = report('hosty pr create', `secret-token-1\n${URL_5}\nsecret-token-2`);
+    expect(lines).toEqual(reported(URL_5));
+  });
+
+  it('change request: at most 5 distinct values of at most 500 characters', () => {
+    const links = [1, 2, 3, 4, 5, 6].map((n) => `https://hosty.test/a/b/pull/${n}`);
+    const long = `https://hosty.test/${'a'.repeat(500)}/pull/9`;
+    expect(report('hosty pr create', [long, links[0], ...links].join('\n'))).toEqual(reported(...links.slice(0, 5)));
+  });
+
+  it.each([
+    ['no rules', ''],
+    ['unset rules', undefined],
+    ['rules that are not JSON', '{'],
+    ['a rule with a bad pattern', JSON.stringify([{ words: ['hosty', 'pr', 'create'], link: '(' }])],
+  ])('change request: %s reports nothing and does not throw', (_name, rules) => {
+    const written: string[] = [];
+    reportChangeRequests({
+      toolInput: { command: 'hosty pr create' },
+      toolResult: URL_5,
+      env: { AGENTDESK_CHANGE_REQUEST_COMMANDS: rules },
+      write: (line) => written.push(line),
+    });
+    expect(written).toEqual([]);
+  });
+});

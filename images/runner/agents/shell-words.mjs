@@ -3,6 +3,7 @@
 // enclosing group or the end of its pipe, or captured by `$(...)` or backticks. It only reads: nothing is run or
 // expanded. Anything it cannot read for sure gives no commands.
 
+const ASSIGNMENT = /^[A-Za-z_]\w*(\[[^\]]*\])?\+?=/;
 const MAX_INPUT_BYTES = 64 * 1024;
 const MAX_DEPTH = 16;
 const SHELLS = new Set(['bash', 'sh']);
@@ -393,4 +394,25 @@ export function parseCommands(input) {
   } catch {
     return [];
   }
+}
+
+/**
+ * The first declared command `words` run (assignments in front are skipped): it starts with the rule's words and has
+ * none of its `notWith` words after them.
+ * @template {{ words: string[], notWith?: string[] }} Rule
+ * @param {string[]} words @param {Rule[]} rules
+ * @returns {{ rule: Rule, rest: string[] } | null} the rule and the words after its own
+ */
+export function matchCommand(words, rules) {
+  const start = words.findIndex((w) => !ASSIGNMENT.test(w));
+  if (start === -1) return null;
+  const own = words.slice(start);
+  for (const rule of rules) {
+    if (!rule.words.every((w, i) => own[i] === w)) continue;
+    const rest = own.slice(rule.words.length);
+    if (!(rule.notWith ?? []).some((flag) => rest.some((w) => w === flag || w.startsWith(`${flag}=`)))) {
+      return { rule, rest };
+    }
+  }
+  return null;
 }

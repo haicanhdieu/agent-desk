@@ -101,6 +101,9 @@ function stateOf(mr: { state: string; draft?: boolean | undefined }): PrState | 
   return undefined;
 }
 
+/** A merge request link in `glab` output, on any GitLab address: `changeRequestRefOf` checks which one. */
+const MERGE_REQUEST_LINK = 'https?://[\\w.:-]+/[\\w./-]+/-/merge_requests/\\d+';
+
 export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart {
   const skills = createSkillStore(deps, client);
   const board = createBoardPart(client);
@@ -219,6 +222,13 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       },
       { words: ['glab', 'issue', verb], notWith: ['-h', '--help'] },
     ]),
+    changeRequestCommands: ['create', 'update'].map((verb) => ({
+      words: ['glab', 'mr', verb],
+      notWith: ['-h', '--help', '-w', '--web'],
+      link: MERGE_REQUEST_LINK,
+      ...(verb === 'update' ? { ref: `!?\\d+|${MERGE_REQUEST_LINK}` } : {}),
+      otherRepo: ['--repo', '-R'],
+    })),
     runnerTools: [glabRunnerTool],
 
     async listRepos(ctx): Promise<RepoInfo[]> {

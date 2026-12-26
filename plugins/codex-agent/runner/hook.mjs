@@ -38,6 +38,16 @@ const loadCommentClaims = async () => {
   throw new Error('comment-claims.mjs not found');
 };
 
+// The neutral report of the change requests a command created or edited (agents/change-request-report.mjs).
+const loadChangeRequestReport = async () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const rel of ['../change-request-report.mjs', '../../../images/runner/agents/change-request-report.mjs']) {
+    const file = join(here, rel);
+    if (existsSync(file)) return import(pathToFileURL(file).href);
+  }
+  throw new Error('change-request-report.mjs not found');
+};
+
 // And the neutral check for a comment command that hides its output (agents/comment-guard.mjs).
 const loadCommentGuard = async () => {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -194,6 +204,18 @@ if (input.hook_event_name === 'PostToolUse') {
     });
   } catch {
     // claims are best effort
+  }
+  // And one `agentdesk: change-request` line when the command created or edited one (links and refs only).
+  try {
+    const { reportChangeRequests } = await loadChangeRequestReport();
+    reportChangeRequests({
+      toolInput: input.tool_input,
+      toolResult: input.tool_response,
+      env: process.env,
+      write: (line) => appendFileSync(out, `${line}\n`),
+    });
+  } catch {
+    // best effort, like the claims
   }
 }
 // Refuse a comment command that hides its output. A missing module or any failure allows the call.

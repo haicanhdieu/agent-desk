@@ -136,6 +136,29 @@ export const CommentCommand = z.strictObject({
 export type CommentCommand = z.infer<typeof CommentCommand>;
 export const CommentCommands = z.array(CommentCommand).max(16);
 
+const commandWords = z.array(z.string().min(1).max(64)).min(1).max(8);
+const commandFlags = z.array(z.string().min(1).max(64)).max(16);
+const pattern = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((p) => captureGroups(p) !== null, 'pattern must be a valid regex');
+
+/**
+ * A command of the provider's CLI that creates or edits a change request, as the words it starts with; with one of the
+ * `notWith` words after them it does neither. `link` finds the change request's link in the output, `ref` matches the
+ * word right after `words`, and with a flag of `otherRepo` (another repository) only the link counts.
+ */
+export const ChangeRequestCommand = z.strictObject({
+  words: commandWords,
+  notWith: commandFlags.optional(),
+  link: pattern,
+  ref: pattern.optional(),
+  otherRepo: commandFlags.optional(),
+});
+export type ChangeRequestCommand = z.infer<typeof ChangeRequestCommand>;
+export const ChangeRequestCommands = z.array(ChangeRequestCommand).max(16);
+
 export interface CodePart {
   /**
    * Shapes of the ids of comments the provider CLI posts. Data, not a method. Omitted means no comment claims (fail
@@ -147,6 +170,11 @@ export interface CodePart {
    * one that hides its output is refused before it runs. Omitted means nothing is refused.
    */
   readonly commentCommands?: readonly CommentCommand[];
+  /**
+   * The commands that create or edit a change request. Data, not a method. The run pod reports which one such a command
+   * touched. Omitted means nothing is reported.
+   */
+  readonly changeRequestCommands?: readonly ChangeRequestCommand[];
   listRepos(ctx: ConnectionContext): Promise<RepoInfo[]>;
   /**
    * What the credential broker may send on for this repository in a run, including the workspace token. The values go

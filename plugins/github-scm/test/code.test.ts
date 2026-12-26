@@ -672,3 +672,21 @@ describe('closing line', () => {
       expect(refOf(text), text).toBeNull();
   });
 });
+
+describe('change request commands', () => {
+  it('change request: names the commands that create or edit one, and finds what they touched', () => {
+    const code = codeOf(() => Promise.reject(new Error('no network')));
+    const commands = code.changeRequestCommands ?? [];
+    expect(commands.map((c) => c.words.join(' '))).toEqual(['gh pr create', 'gh pr edit']);
+    for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['--web', '-w']));
+    for (const c of commands) expect(c.otherRepo).toEqual(['--repo', '-R', 'GH_REPO']);
+    const [create, edit] = commands;
+    const found = new RegExp(create?.link ?? '(?!)').exec('Done\nhttps://github.com/acme/widgets/pull/7\n')?.[0];
+    expect(found).toBe('https://github.com/acme/widgets/pull/7');
+    expect(code.changeRequestRefOf?.({ repoPath: 'acme/widgets', text: found ?? '' })).toBe('#7');
+    expect(create?.ref).toBeUndefined();
+    const isRef = new RegExp(`^(?:${edit?.ref ?? '(?!)'})$`);
+    for (const text of ['7', '#7', 'https://github.com/acme/widgets/pull/7']) expect(isRef.test(text), text).toBe(true);
+    for (const text of ['my-branch', '--title', '$PR']) expect(isRef.test(text), text).toBe(false);
+  });
+});

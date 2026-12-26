@@ -1,0 +1,79 @@
+// Neutral report of the change requests a command created or edited (knows no agent CLI and no provider). A runner's
+// after-tool hook hands it a tool call's input and result; with the commands a code plugin declared
+// (AGENTDESK_CHANGE_REQUEST_COMMANDS) it prints `agentdesk: change-request <base64 JSON>`: the links the output shows
+// and the refs the command names, never any other text of either. It never throws: a hook must not fail a tool call.
+
+import { flatten } from './comment-claims.mjs';
+import { matchCommand, parseCommands } from './shell-words.mjs';
+
+const PREFIX = 'agentdesk: change-request ';
+const MAX_VALUES = 5;
+const MAX_VALUE_CHARS = 500;
+
+/**
+ * @typedef {{ words: string[], notWith?: string[], link: string, ref?: string, otherRepo?: string[] }} Rule
+ * `link` finds the change request's link in the output, `ref` matches the word right after `words`, and with a word of
+ * `otherRepo` (another repository) only the link counts.
+ */
+
+/** @param {unknown} v @returns {v is string[]} */
+const isWords = (v) => Array.isArray(v) && v.every((w) => typeof w === 'string' && w !== '');
+
+/** @param {unknown} v @returns {v is Rule} */
+const isRule = (v) =>
+  typeof v === 'object' &&
+  v !== null &&
+  'words' in v &&
+  isWords(v.words) &&
+  v.words.length > 0 &&
+  'link' in v &&
+  typeof v.link === 'string' &&
+  v.link !== '' &&
+  (!('notWith' in v) || v.notWith === undefined || isWords(v.notWith)) &&
+  (!('ref' in v) || v.ref === undefined || typeof v.ref === 'string') &&
+  (!('otherRepo' in v) || v.otherRepo === undefined || isWords(v.otherRepo));
+
+/** Anything invalid gives no rules. @param {string | undefined} envValue @returns {Rule[]} */
+function parseRules(envValue) {
+  /** @type {unknown} */
+  const raw = JSON.parse(envValue || '[]');
+  return Array.isArray(raw) && raw.every(isRule) ? raw : [];
+}
+
+/** `-R` also takes its value in the same word. @param {string} word @param {string} flag */
+const isFlag = (word, flag) =>
+  word === flag || word.startsWith(`${flag}=`) || (/^-[^-]$/.test(flag) && word.startsWith(flag));
+
+/**
+ * @param {{ toolInput: unknown, toolResult: unknown, env: NodeJS.ProcessEnv, write: (line: string) => void }} i
+ */
+export function reportChangeRequests({ toolInput, toolResult, env, write }) {
+  try {
+    const rules = parseRules(env.AGENTDESK_CHANGE_REQUEST_COMMANDS);
+    if (rules.length === 0 || typeof toolInput !== 'object' || toolInput === null || !('command' in toolInput)) return;
+    /** @type {string[]} */
+    const refs = [];
+    /** @type {Set<string>} */
+    const links = new Set();
+    for (const { words } of parseCommands(/** @type {string | string[]} */ (toolInput.command))) {
+      const match = matchCommand(words, rules);
+      if (!match) continue;
+      const { rule, rest } = match;
+      links.add(rule.link);
+      const elsewhere = (rule.otherRepo ?? []).some((flag) => words.some((w) => isFlag(w, flag)));
+      const [first] = rest;
+      if (!elsewhere && rule.ref && first !== undefined && new RegExp(`^(?:${rule.ref})$`).test(first)) {
+        refs.push(first);
+      }
+    }
+    if (links.size === 0) return;
+    const output = flatten(toolResult);
+    const found = [...links].flatMap((link) => [...output.matchAll(new RegExp(link, 'g'))].map((m) => m[0]));
+    const values = [...new Set([...refs, ...found])]
+      .filter((v) => v.length >= 1 && v.length <= MAX_VALUE_CHARS)
+      .slice(0, MAX_VALUES);
+    if (values.length > 0) write(`${PREFIX}${Buffer.from(JSON.stringify(values), 'utf8').toString('base64')}`);
+  } catch {
+    // a hook never fails a tool call
+  }
+}

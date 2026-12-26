@@ -562,3 +562,27 @@ describe('opencode status plugin comment guard', () => {
     await expect(call('hosty pr comment 5 --body x >/dev/null')).resolves.toBeUndefined();
   });
 });
+
+describe('opencode status plugin change request report', () => {
+  const agentsDir = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner', 'agents');
+  const changeRules = JSON.stringify([
+    { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' },
+  ]);
+  beforeEach(async () => {
+    const lib = join(root, 'lib');
+    await mkdir(join(lib, 'agents'), { recursive: true });
+    for (const name of ['change-request-report.mjs', 'comment-claims.mjs', 'shell-words.mjs']) {
+      await symlink(join(agentsDir, name), join(lib, 'agents', name));
+    }
+    env.AGENTDESK_LIB_DIR = lib;
+    env.AGENTDESK_CHANGE_REQUEST_COMMANDS = changeRules;
+  });
+
+  it('change request: a successful call reports the one the command edited', async () => {
+    await run([
+      ev('session.tool.called', { id: 'c1', input: { command: 'hosty pr edit 12 >/dev/null' } }),
+      ev('session.tool.success', { id: 'c1', content: [] }),
+    ]);
+    expect(await lines()).toEqual([`agentdesk: change-request ${b64(JSON.stringify(['12']))}`]);
+  });
+});

@@ -251,6 +251,7 @@ describe('buildRunJob', () => {
       ANTHROPIC_MODEL: 'claude-opus-4-1',
       AGENTDESK_RUNNER_TOOLS: '[]',
       AGENTDESK_COMMENT_ID_SHAPES: '[]',
+      AGENTDESK_CHANGE_REQUEST_COMMANDS: '[]',
       SETUP_TIMEOUT_SECONDS: '600',
       AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
       AGENTDESK_GIT_USERNAME: 'x-access-token',
@@ -1198,5 +1199,22 @@ describe('direct egress in the Job spec', () => {
     for (const host of ['https://x.test/a', 'a.test,b.test']) {
       expect(() => buildRunJob(input({ broker: { placeholderEnv: [], hosts: [host] } }))).toThrow();
     }
+  });
+});
+
+describe('change request commands in the run Job', () => {
+  const commands = [{ words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' }];
+  const valueOf = (over: Partial<RunJobInput>) =>
+    buildRunJob(input(over)).spec?.template.spec?.containers[0]?.env?.find(
+      (e) => e.name === 'AGENTDESK_CHANGE_REQUEST_COMMANDS',
+    )?.value;
+
+  it.each([false, true])('change request commands: set in every run (resume %s)', (resume) => {
+    expect(JSON.parse(valueOf({ resume, changeRequestCommands: commands }) ?? 'null')).toEqual(commands);
+    expect(valueOf({ resume })).toBe('[]');
+  });
+
+  it('change request commands: an invalid one throws before a spec is built', () => {
+    expect(() => buildRunJob(input({ changeRequestCommands: [{ words: ['hosty'], link: '(' }] }))).toThrow();
   });
 });

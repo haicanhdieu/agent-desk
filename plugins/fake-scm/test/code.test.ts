@@ -504,3 +504,21 @@ describe('closing line', () => {
       expect(refOf(text), text).toBeNull();
   });
 });
+
+describe('change request commands', () => {
+  it('change request: names the commands that create or edit one, and finds what they touched', () => {
+    const commands = code.changeRequestCommands ?? [];
+    expect(commands.map((c) => c.words.join(' '))).toEqual(['fake-scm pr create', 'fake-scm pr edit']);
+    for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['--web']));
+    for (const c of commands) expect(c.otherRepo).toEqual(['--repo']);
+    const [create, edit] = commands;
+    const found = new RegExp(create?.link ?? '(?!)').exec('created https://localhost:3443/fake/dev/demo/pulls/5')?.[0];
+    expect(found).toBe('https://localhost:3443/fake/dev/demo/pulls/5');
+    expect(code.changeRequestRefOf?.({ repoPath: 'dev/demo', text: found ?? '' })).toBe('#5');
+    expect(create?.ref).toBeUndefined();
+    const isRef = new RegExp(`^(?:${edit?.ref ?? '(?!)'})$`);
+    for (const text of ['5', '#5', 'https://localhost:3443/fake/dev/demo/pulls/5'])
+      expect(isRef.test(text), text).toBe(true);
+    for (const text of ['my-branch', '--title', '$PR']) expect(isRef.test(text), text).toBe(false);
+  });
+});

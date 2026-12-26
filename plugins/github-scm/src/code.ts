@@ -68,6 +68,9 @@ function graphqlErrors(raw: unknown): GraphqlError[] {
   return parsed.success ? parsed.data : [{}];
 }
 
+/** A pull request link in `gh` output. */
+const PULL_LINK = 'https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+';
+
 /**
  * `query PrStates($owner, $repo, $n0 … ) { repository(...) { p0: pullRequest(number: $n0) { … } … } }`. Variables only:
  * nothing from a ticket is ever interpolated into the query.
@@ -134,6 +137,14 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
     commentCommands: ['pr', 'issue'].map((kind) => ({
       words: ['gh', kind, 'comment'],
       notWith: ['--web', '-w', '--delete-last'],
+    })),
+    changeRequestCommands: ['create', 'edit'].map((verb) => ({
+      words: ['gh', 'pr', verb],
+      notWith: ['--web', '-w', '--dry-run', '--help'],
+      link: PULL_LINK,
+      // Only `edit` takes a number or a link; a branch name is not reported.
+      ...(verb === 'edit' ? { ref: `#?\\d+|${PULL_LINK}` } : {}),
+      otherRepo: ['--repo', '-R', 'GH_REPO'],
     })),
     runnerTools: [], // `gh` stays baked into the runner image
 

@@ -72,6 +72,11 @@ const paths = (env) => {
     activity: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'opencode', 'activity.mjs'),
     commentClaims: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'comment-claims.mjs'),
     activityLine: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'activity-line.mjs'),
+    changeRequestReport: join(
+      env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk',
+      'agents',
+      'change-request-report.mjs',
+    ),
     commentGuard: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'comment-guard.mjs'),
   };
 };
@@ -117,6 +122,21 @@ const loadCommentClaims = async (p, env, write) => {
     if (!existsSync(p.commentClaims)) return undefined;
     const { reportPostedComments } = await import(pathToFileURL(p.commentClaims).href);
     return (toolInput, toolResult) => reportPostedComments({ toolInput, toolResult, env, write });
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Loads the neutral report of the change requests a command created or edited, once. Without it nothing is reported.
+ * @param {{ changeRequestReport: string }} p
+ * @returns {Promise<((input: unknown, result: unknown) => void) | undefined>}
+ */
+const loadChangeRequestReport = async (p, env, write) => {
+  try {
+    if (!existsSync(p.changeRequestReport)) return undefined;
+    const { reportChangeRequests } = await import(pathToFileURL(p.changeRequestReport).href);
+    return (toolInput, toolResult) => reportChangeRequests({ toolInput, toolResult, env, write });
   } catch {
     return undefined;
   }
@@ -303,6 +323,9 @@ export async function consume(events, env = process.env) {
   const reportClaim = await loadCommentClaims(p, env, (/** @type {string} */ line) =>
     appendFileSync(p.out, `${line}\n`),
   );
+  const reportChangeRequest = await loadChangeRequestReport(p, env, (/** @type {string} */ line) =>
+    appendFileSync(p.out, `${line}\n`),
+  );
   /** @type {Map<string, unknown>} */
   const calls = new Map();
   for await (const event of events) {
@@ -360,11 +383,13 @@ export async function consume(events, env = process.env) {
           }
           break;
         case 'session.tool.success':
-          // One `agentdesk: posted` line when the call posted comments it can claim; an unknown call id gives none.
+          // One `agentdesk: posted` line when the call posted comments it can claim, and one
+          // `agentdesk: change-request` line when it created or edited one; an unknown call id gives none.
           if (typeof data.id === 'string' && calls.has(data.id)) {
             const toolInput = calls.get(data.id);
             calls.delete(data.id);
             if (reportClaim) reportClaim(toolInput, data.content);
+            if (reportChangeRequest) reportChangeRequest(toolInput, data.content);
           }
           break;
         case 'session.step.ended':

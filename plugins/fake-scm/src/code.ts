@@ -39,6 +39,9 @@ function skillDescription(body: string): string {
     .replace(/^(["'])(.*)\1$/, '$2');
 }
 
+/** A link the fake host gives a change request. */
+const CHANGE_REQUEST_LINK = 'https://localhost:\\d+/fake/[\\w./-]+/pulls/\\d+';
+
 export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPort?: number } = {}): CodePart {
   const conflict = (): PluginError => new PluginError('conflict');
 
@@ -100,6 +103,13 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
   return {
     commentIdShapes: [{ kind: 'link', pattern: '#fake-comment-([\\w-]+)' }],
     commentCommands: [{ words: ['fake-scm', 'comment'] }],
+    changeRequestCommands: ['create', 'edit'].map((verb) => ({
+      words: ['fake-scm', 'pr', verb],
+      notWith: ['--web'],
+      link: CHANGE_REQUEST_LINK,
+      ...(verb === 'edit' ? { ref: `#?\\d+|${CHANGE_REQUEST_LINK}` } : {}),
+      otherRepo: ['--repo'],
+    })),
     async listRepos(ctx) {
       await store.assertActive(ctx.externalId);
       return FAKE_REPOS.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main', updatedAt: null }));

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_VERSION,
   CommentIdShape,
+  ChangeRequestCommands,
   CommentCommands,
   CommentIdShapes,
   CompletedConnectionSchema,
@@ -449,6 +450,27 @@ describe('CommentCommands', () => {
     ['17 commands', Array.from({ length: 17 }, () => ({ words: ['hosty'] }))],
   ])('comment commands: refuses %s', (_name, commands) => {
     expect(CommentCommands.safeParse(commands).success).toBe(false);
+  });
+});
+
+describe('ChangeRequestCommands', () => {
+  const rule = { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+' };
+
+  it('change request commands: takes the words, the link and ref patterns and the flags', () => {
+    const commands = [{ ...rule, notWith: ['--web'], ref: '#?\\d+', otherRepo: ['--repo'] }, rule];
+    expect(ChangeRequestCommands.parse(commands)).toEqual(commands);
+  });
+
+  it.each([
+    ['no words', [{ ...rule, words: [] }]],
+    ['no link', [{ words: ['hosty'] }]],
+    ['a link that is not a pattern', [{ ...rule, link: '(' }]],
+    ['a ref that is not a pattern', [{ ...rule, ref: '(' }]],
+    ['an empty flag', [{ ...rule, otherRepo: [''] }]],
+    ['another key', [{ ...rule, run: 'x' }]],
+    ['17 commands', Array.from({ length: 17 }, () => rule)],
+  ])('change request commands: refuses %s', (_name, commands) => {
+    expect(ChangeRequestCommands.safeParse(commands).success).toBe(false);
   });
 });
 

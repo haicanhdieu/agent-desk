@@ -1596,6 +1596,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         setupScript,
         runnerTools: codeHost.runnerTools,
         ...(codeHost.commentIdShapes ? { commentIdShapes: codeHost.commentIdShapes } : {}),
+        ...(codeHost.changeRequestCommands ? { changeRequestCommands: codeHost.changeRequestCommands } : {}),
         // Refused in the pod only when nothing collects the run's ids: broker off, or a grant with no collect key.
         ...(codeHost.commentCommands && grant?.collectKey === undefined
           ? { commentCommands: codeHost.commentCommands }

@@ -1,8 +1,10 @@
 import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
 import {
+  ChangeRequestCommands,
   CommentCommands,
   CommentIdShapes,
   PodAccessHostSchema,
+  type ChangeRequestCommand,
   type CommentCommand,
   type CommentIdShape,
   type RunnerTool,
@@ -206,6 +208,8 @@ export interface RunJobInput {
    * then refuses one that hides its output.
    */
   commentCommands?: readonly CommentCommand[];
+  /** The code plugin's commands that create or edit a change request; the runner reports which one. Default none. */
+  changeRequestCommands?: readonly ChangeRequestCommand[];
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
 }
@@ -540,8 +544,10 @@ export function buildRunJob(input: RunJobInput): V1Job {
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
   const commentIdShapes = CommentIdShapes.parse(input.commentIdShapes ?? []);
   const commentCommands = input.commentCommands && CommentCommands.parse(input.commentCommands);
+  const changeRequestCommands = ChangeRequestCommands.parse(input.changeRequestCommands ?? []);
   const common: V1EnvVar[] = [
     ...VOLUME_HOME_ENV,
+    { name: 'AGENTDESK_CHANGE_REQUEST_COMMANDS', value: JSON.stringify(changeRequestCommands) },
     { name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(commentIdShapes) },
     ...(commentCommands ? [{ name: 'AGENTDESK_COMMENT_COMMANDS', value: JSON.stringify(commentCommands) }] : []),
     { name: 'BOT_NAME', value: input.botName },

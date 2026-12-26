@@ -5988,6 +5988,20 @@ describe('comment claims', () => {
     expect(JSON.parse(env?.AGENTDESK_COMMENT_ID_SHAPES ?? 'null')).toEqual(SHAPES);
   });
 
+  it('change request commands: the pod env holds the commands of the code plugin', async () => {
+    const commands = [{ words: ['fake-scm', 'pr', 'create'], link: 'https://localhost/pulls/\\d+' }];
+    const host = pluginHost();
+    const code = host.registry.get('fake')?.runtime().code;
+    Object.defineProperty(code, 'changeRequestCommands', { value: commands, configurable: true, enumerable: true });
+    const runId = await seedRun('x');
+    const acts = createRunActivities(deps({ host }));
+    const ctx = await ctxFor(runId);
+    await acts.createRunSecretAndJob(ctx);
+    const env = await kube.podEnv(`run-${runId}`);
+    await acts.deleteJob(ctx);
+    expect(JSON.parse(env?.AGENTDESK_CHANGE_REQUEST_COMMANDS ?? 'null')).toEqual(commands);
+  });
+
   describe('collected comments', () => {
     const newKey = (): string => randomBytes(32).toString('base64url');
     let broker: ReturnType<typeof memoryGrants>;

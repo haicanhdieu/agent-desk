@@ -88,6 +88,11 @@ const commentClaims =
 // The neutral check for a comment command that hides its output; a test points AGENTDESK_COMMENT_GUARD at it.
 const commentGuard =
   process.env.AGENTDESK_COMMENT_GUARD || join(fileURLToPath(new URL('.', import.meta.url)), '..', 'comment-guard.mjs');
+// And the neutral report of the change requests a command created or edited; a test points
+// AGENTDESK_CHANGE_REQUEST_REPORT at it.
+const changeRequestReport =
+  process.env.AGENTDESK_CHANGE_REQUEST_REPORT ||
+  join(fileURLToPath(new URL('.', import.meta.url)), '..', 'change-request-report.mjs');
 const activityFile = join(stateDir, 'activity-map.json');
 
 // Before every tool: true when the call was refused (the decision is on stdout).
@@ -107,6 +112,17 @@ async function guardStep(payload) {
 async function commentStep(payload) {
   const { reportPostedComments } = await import(pathToFileURL(commentClaims).href);
   reportPostedComments({
+    toolInput: payload.tool_input,
+    toolResult: payload.tool_response,
+    env: process.env,
+    write: (line) => appendFileSync(out, `${line}\n`),
+  });
+}
+
+// After every tool: one `agentdesk: change-request` line when the command created or edited one (links and refs only).
+async function changeRequestStep(payload) {
+  const { reportChangeRequests } = await import(pathToFileURL(changeRequestReport).href);
+  reportChangeRequests({
     toolInput: payload.tool_input,
     toolResult: payload.tool_response,
     env: process.env,
@@ -228,6 +244,11 @@ if (input.hook_event_name === 'PostToolUse') {
     await commentStep(input);
   } catch {
     // claims are best effort
+  }
+  try {
+    await changeRequestStep(input);
+  } catch {
+    // so is this report
   }
 }
 // Refuse a comment command that hides its output. A missing module or any failure allows the call.

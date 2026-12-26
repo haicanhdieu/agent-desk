@@ -360,3 +360,39 @@ describe('codex hook comment guard', () => {
     allowed(await call('hosty pr comment 5 --body x >/dev/null', { commands: '' }));
   });
 });
+
+describe('codex hook change request report', () => {
+  const changeRules = JSON.stringify([
+    { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' },
+  ]);
+  const call = async (event: string, command: string) => {
+    const input = JSON.parse(await readFile(join(fixtureFile, '..', 'pre-tool-shell-recorded.json'), 'utf8')) as Event;
+    return spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({ ...input, hook_event_name: event, tool_input: { command }, tool_response: '' }),
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_CHANGE_REQUEST_COMMANDS: changeRules,
+      },
+    });
+  };
+  const reported = async () => (await lines()).filter((l) => l.startsWith('agentdesk: change-request '));
+
+  it('change request: a PostToolUse reports the one the command edited', async () => {
+    const r = await call('PostToolUse', 'hosty pr edit 12 >/dev/null');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(await reported()).toEqual([
+      `agentdesk: change-request ${Buffer.from(JSON.stringify(['12'])).toString('base64')}`,
+    ]);
+  });
+
+  it('change request: nothing is reported before the tool ran', async () => {
+    await call('PreToolUse', 'hosty pr edit 12');
+    expect(await reported()).toEqual([]);
+  });
+});

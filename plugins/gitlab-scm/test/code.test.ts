@@ -651,3 +651,24 @@ describe('closing line', () => {
       expect(refOf(text), text).toBeNull();
   });
 });
+
+describe('change request commands', () => {
+  it('change request: names the commands that create or edit one, and finds what they touched', () => {
+    const { code } = setup();
+    const commands = code.changeRequestCommands ?? [];
+    expect(commands.map((c) => c.words.join(' '))).toEqual(['glab mr create', 'glab mr update']);
+    for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['-h', '--help']));
+    for (const c of commands) expect(c.otherRepo).toEqual(['--repo', '-R']);
+    const [create, edit] = commands;
+    const found = new RegExp(create?.link ?? '(?!)').exec(
+      `!5 Title\n https://gitlab.com/acme/widgets/-/merge_requests/5\n`,
+    )?.[0];
+    expect(found).toBe(`https://gitlab.com/acme/widgets/-/merge_requests/5`);
+    expect(code.changeRequestRefOf?.({ repoPath: 'acme/widgets', text: found ?? '' })).toBe('!5');
+    expect(create?.ref).toBeUndefined();
+    const isRef = new RegExp(`^(?:${edit?.ref ?? '(?!)'})$`);
+    for (const text of ['5', '!5', `https://gitlab.com/acme/widgets/-/merge_requests/5`])
+      expect(isRef.test(text), text).toBe(true);
+    for (const text of ['my-branch', '--title', '$PR']) expect(isRef.test(text), text).toBe(false);
+  });
+});
