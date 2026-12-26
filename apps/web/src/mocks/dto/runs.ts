@@ -34,7 +34,7 @@ const ruleByCommand: Record<string, string> = {
 
 const RUN_60_FINAL_PROMPT = [
   'Use the skill "code-build" on issue #142 in harbor-labs/invoicer-api.',
-  'Read the ticket and all its comments with the gh CLI before you start.',
+  'Ticket: issue #142 in harbor-labs/invoicer-api. Read it and all its comments before you start, and read it again as you work, because it can change.',
   'Arguments from the user: use the existing CSV helper in src/export',
   'When done, report on the ticket as the skill instructs.',
   'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
