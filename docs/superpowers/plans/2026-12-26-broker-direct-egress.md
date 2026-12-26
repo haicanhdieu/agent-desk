@@ -117,7 +117,7 @@ export interface BrokerInput {
 }
 ```
 
-- [ ] **Step 1: Write the failing `grantHosts` cases** in `grant.test.ts`, `describe('grantHosts')`:
+- [x] **Step 1: Write the failing `grantHosts` cases** in `grant.test.ts`, `describe('grantHosts')`:
 
 ```ts
 it('lists each host once, lowercase, with its port, answer routes included', () => {
@@ -138,16 +138,16 @@ it('is empty for no route and drops a port no request can match', () => {
 });
 ```
 
-- [ ] **Step 2: Write the failing Job env cases** in `job-spec.test.ts`, a new `describe('direct egress in the Job spec')`. Define `const broker = { placeholderEnv: [], hosts: ['code.test:443', 'gw.test:8443'], allowCidrs: ['10.1.2.0/24', 'fd00::/8'] }`, and use the file's `input`, `setupInput` and `RUN`:
+- [x] **Step 2: Write the failing Job env cases** in `job-spec.test.ts`, a new `describe('direct egress in the Job spec')`. Define `const broker = { placeholderEnv: [], hosts: ['code.test:443', 'gw.test:8443'], allowCidrs: ['10.1.2.0/24', 'fd00::/8'] }`, and use the file's `input`, `setupInput` and `RUN`:
   - `gives the setup and the agent container of a run the host list and the opened ranges`: `buildRunJob(input({ broker, setupScript: 'echo hi' }))`. For both `initContainers[0]` (named `setup`) and `containers[0]`, env contains `{ name: 'AGENTDESK_BROKER_HOSTS', value: 'code.test:443,gw.test:8443' }` and `{ name: 'AGENTDESK_EGRESS_ALLOW_CIDRS', value: '10.1.2.0/24,fd00::/8' }`, and `HTTPS_PROXY` is still the `secretKeyRef` with key `BROKER_PROXY_URL_KEY`.
   - `gives both containers of a setup test the same`: the same assertions on `buildSetupTestJob(setupInput({ broker, script: 'echo hi' }))`.
   - `sets an empty list for a grant with no host, and no range variable when none is opened`: with `hosts: []` and `allowCidrs: []`, the hosts entry has value `''` and no `AGENTDESK_EGRESS_ALLOW_CIDRS` entry exists.
   - `refuses a host that is not a plain host name with a port`: `hosts: ['https://x.test/a']` and `hosts: ['a.test,b.test']` both throw.
-- [ ] **Step 3: Add the network policy case (BR-6)** to `network-policy.test.ts`: `the only in-cluster destinations are DNS and the broker's proxy port`. Build with `allowCidrs: []` and the file's `broker`. Assert with `toEqual` that the egress rules having any peer without an `ipBlock`, mapped to `{ to, ports }`, are exactly the kube-dns rule (UDP and TCP 53) and the broker rule (TCP 3128), and that the only `ipBlock` CIDRs are `0.0.0.0/0` and `::/0`. This pins today's behaviour, so it passes at once.
-- [ ] **Step 4: Run them.** `pnpm --filter @agentdesk/core exec vitest run test/broker/grant.test.ts -t "grantHosts|answer-only route"`, `… test/kube/job-spec.test.ts -t "direct egress"`, `… test/kube/network-policy.test.ts -t "only in-cluster destinations"`. Expected: the first two FAIL, the third PASSES.
-- [ ] **Step 5: Implement.** Write `grantHosts` in `grant.ts` with its own host and port split; do not import from `route-match.ts`. In `job-spec.ts`, extend `BrokerInput` and make `brokerEnvVars` parse each host with `PodAccessHostSchema`, then append the hosts variable when `hosts !== undefined` and the range variable when `allowCidrs` is non-empty.
-- [ ] **Step 6: Run the same commands, plus** `… test/kube/job-spec.test.ts -t "credential broker in the Job spec"`. Expected: PASS.
-- [ ] **Step 7: Commit** `feat(core): give the pod the list of credential hosts`.
+- [x] **Step 3: Add the network policy case (BR-6)** to `network-policy.test.ts`: `the only in-cluster destinations are DNS and the broker's proxy port`. Build with `allowCidrs: []` and the file's `broker`. Assert with `toEqual` that the egress rules having any peer without an `ipBlock`, mapped to `{ to, ports }`, are exactly the kube-dns rule (UDP and TCP 53) and the broker rule (TCP 3128), and that the only `ipBlock` CIDRs are `0.0.0.0/0` and `::/0`. This pins today's behaviour, so it passes at once.
+- [x] **Step 4: Run them.** `pnpm --filter @agentdesk/core exec vitest run test/broker/grant.test.ts -t "grantHosts|answer-only route"`, `… test/kube/job-spec.test.ts -t "direct egress"`, `… test/kube/network-policy.test.ts -t "only in-cluster destinations"`. Expected: the first two FAIL, the third PASSES.
+- [x] **Step 5: Implement.** Write `grantHosts` in `grant.ts` with its own host and port split; do not import from `route-match.ts`. In `job-spec.ts`, extend `BrokerInput` and make `brokerEnvVars` parse each host with `PodAccessHostSchema`, then append the hosts variable when `hosts !== undefined` and the range variable when `allowCidrs` is non-empty.
+- [x] **Step 6: Run the same commands, plus** `… test/kube/job-spec.test.ts -t "credential broker in the Job spec"`. Expected: PASS.
+- [x] **Step 7: Commit** `feat(core): give the pod the list of credential hosts`.
 
 ---
 
