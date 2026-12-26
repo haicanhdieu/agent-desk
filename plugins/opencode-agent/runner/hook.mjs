@@ -7,6 +7,7 @@
 // while an experimental.job.updated job still runs, else needs_input undeclared with the last text.
 // session.step.ended -> a rate-limited usage flush (one at a time, a trailing one); session ids seen on events and
 // subagent jobs' childSessionID go to $AGENTDESK_STATE_DIR/sessions.json, so the flush exports them for usage only.
+// Its before-tool hook refuses a comment command that hides its output (agents/comment-guard.mjs).
 // Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
 import { spawn } from 'node:child_process';
 import {
@@ -71,6 +72,7 @@ const paths = (env) => {
     activity: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'opencode', 'activity.mjs'),
     commentClaims: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'comment-claims.mjs'),
     activityLine: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'activity-line.mjs'),
+    commentGuard: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'comment-guard.mjs'),
   };
 };
 
@@ -115,6 +117,22 @@ const loadCommentClaims = async (p, env, write) => {
     if (!existsSync(p.commentClaims)) return undefined;
     const { reportPostedComments } = await import(pathToFileURL(p.commentClaims).href);
     return (toolInput, toolResult) => reportPostedComments({ toolInput, toolResult, env, write });
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Loads the neutral check for a comment command that hides its output. Without it (not installed, or broken) every call
+ * is allowed.
+ * @param {{ commentGuard: string }} p
+ * @returns {Promise<((toolInput: unknown) => string | null) | undefined>}
+ */
+const loadCommentGuard = async (p, env) => {
+  try {
+    if (!existsSync(p.commentGuard)) return undefined;
+    const { hiddenCommentMessage } = await import(pathToFileURL(p.commentGuard).href);
+    return (toolInput) => hiddenCommentMessage({ toolInput, env });
   } catch {
     return undefined;
   }
@@ -387,9 +405,24 @@ export async function consume(events, env = process.env) {
 
 export default {
   id: 'agentdesk-status',
-  /** @param {{ event: { subscribe: (opts?: unknown) => AsyncIterable<unknown> } }} ctx */
-  setup(ctx) {
+  /**
+   * @param {{
+   *   event: { subscribe: (opts?: unknown) => AsyncIterable<unknown> },
+   *   tool?: { hook: (name: 'execute.before', fn: (event: { input?: unknown }) => void) => unknown },
+   * }} ctx
+   */
+  async setup(ctx) {
     // Not awaited: the loop runs for the life of the CLI (spike.json, status.note).
     void consume(ctx.event.subscribe()).catch(() => undefined);
+    const refusal = await loadCommentGuard(paths(process.env), process.env);
+    try {
+      // Throwing is how OpenCode refuses a tool call before it runs.
+      await ctx.tool?.hook('execute.before', (event) => {
+        const reason = refusal?.(event.input);
+        if (reason) throw new Error(reason);
+      });
+    } catch {
+      // Without the hook the status lines still work.
+    }
   },
 };

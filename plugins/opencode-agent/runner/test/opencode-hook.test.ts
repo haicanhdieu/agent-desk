@@ -3,9 +3,11 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin, { consume } from '../hook.mjs';
 
+const HIDDEN_COMMENT_REFUSAL =
+  'This command posts a comment but hides its output, so Agent Desk cannot link the comment to this run and a command in it would not start. Nothing was posted. Run it again without hiding or capturing its output. Hiding only errors with `2>/dev/null` is fine.';
 const fixtureFile = join(import.meta.dirname, 'fixtures', 'opencode-hooks', 'events.jsonl');
 
 type Event = { type: string; data: Record<string, unknown> };
@@ -493,5 +495,70 @@ describe('opencode status plugin posted comment claims', () => {
   it('two ids print no posted line', async () => {
     await run([called({ command: 'gh pr view' }), success('#issuecomment-5 and #issuecomment-6')]);
     expect(await posted()).toEqual([]);
+  });
+});
+
+describe('opencode status plugin comment guard', () => {
+  const agentsDir = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner', 'agents');
+  const recordedCall = join(import.meta.dirname, 'fixtures', 'opencode-hooks', 'execute-before-shell-recorded.json');
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** Installs the shared modules, loads the plugin as the CLI does and returns one call through its before-tool hook. */
+  const guarded = async ({
+    installed = true,
+    rules = JSON.stringify([{ words: ['hosty', 'pr', 'comment'] }]),
+  } = {}) => {
+    const lib = join(root, 'lib');
+    await mkdir(join(lib, 'agents'), { recursive: true });
+    if (installed) {
+      for (const name of ['comment-guard.mjs', 'shell-words.mjs']) {
+        await symlink(join(agentsDir, name), join(lib, 'agents', name));
+      }
+    }
+    for (const [name, value] of Object.entries({ ...env, AGENTDESK_LIB_DIR: lib })) vi.stubEnv(name, value);
+    vi.stubEnv('AGENTDESK_COMMENT_COMMANDS', rules);
+    const hooks = new Map<string, (event: unknown) => unknown>();
+    await plugin.setup({
+      event: { subscribe: () => feed([]) },
+      tool: {
+        hook: (name: string, fn: (event: unknown) => unknown) => {
+          hooks.set(name, fn);
+          return Promise.resolve();
+        },
+      },
+    });
+    const event = JSON.parse(await readFile(recordedCall, 'utf8')) as Record<string, unknown>;
+    return async (command: string) => {
+      const before = hooks.get('execute.before');
+      expect(before).toBeDefined();
+      await before?.({ ...event, input: { command } });
+    };
+  };
+
+  it('comment guard: a hidden comment command is refused with the message', async () => {
+    const call = await guarded();
+    await expect(call('hosty pr comment 5 --body x >/dev/null')).rejects.toThrow(new Error(HIDDEN_COMMENT_REFUSAL));
+  });
+
+  it('comment guard: a visible one prints nothing', async () => {
+    const call = await guarded();
+    await expect(call('hosty pr comment 5 --body x')).resolves.toBeUndefined();
+    expect(await lines()).toEqual([]);
+  });
+
+  it('comment guard: 2>/dev/null is allowed', async () => {
+    const call = await guarded();
+    await expect(call('hosty pr comment 5 --body x 2>/dev/null')).resolves.toBeUndefined();
+  });
+
+  it('comment guard: a missing module blocks nothing', async () => {
+    const call = await guarded({ installed: false });
+    await expect(call('hosty pr comment 5 --body x >/dev/null')).resolves.toBeUndefined();
+  });
+
+  it('comment guard: no rules blocks nothing', async () => {
+    const call = await guarded({ rules: '' });
+    await expect(call('hosty pr comment 5 --body x >/dev/null')).resolves.toBeUndefined();
   });
 });

@@ -38,6 +38,16 @@ const loadCommentClaims = async () => {
   throw new Error('comment-claims.mjs not found');
 };
 
+// And the neutral check for a comment command that hides its output (agents/comment-guard.mjs).
+const loadCommentGuard = async () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const rel of ['../comment-guard.mjs', '../../../images/runner/agents/comment-guard.mjs']) {
+    const file = join(here, rel);
+    if (existsSync(file)) return import(pathToFileURL(file).href);
+  }
+  throw new Error('comment-guard.mjs not found');
+};
+
 // Twice the stored cap (AGENT_NOTE_MAX in contracts): the worker redacts the full text, then cuts to 500.
 // 1000 chars is at most 4000 UTF-8 bytes = 5336 base64 chars, within the parser's 5400 limit.
 const NOTE_MAX = 1000;
@@ -186,7 +196,30 @@ if (input.hook_event_name === 'PostToolUse') {
     // claims are best effort
   }
 }
-// Activity lines (subagents, goal). Never changes the status above or the exit code.
+// Refuse a comment command that hides its output. A missing module or any failure allows the call.
+let refused = false;
+if (input.hook_event_name === 'PreToolUse') {
+  try {
+    const { hiddenCommentMessage } = await loadCommentGuard();
+    const reason = hiddenCommentMessage({ toolInput: input.tool_input, env: process.env });
+    if (reason) {
+      process.stdout.write(
+        `${JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: reason,
+          },
+        })}\n`,
+      );
+      refused = true;
+    }
+  } catch {
+    // never block a tool call on a failure here
+  }
+}
+// Activity lines (subagents, goal). Never changes the status above or the exit code. A refused call did not run, so it
+// gets none.
 try {
   const activityFile = join(stateDir, 'activity-state.json');
   let activityState = {};
@@ -200,13 +233,13 @@ try {
   const before = JSON.stringify(activityState);
   const ops = mapCodexHook(input, mapState);
   // The first line of the run carries the capabilities, even when this event has no op.
-  if (ops.length > 0 || !capsSent) {
+  if (!refused && (ops.length > 0 || !capsSent)) {
     const { createActivityLine } = await loadActivityLine();
     const lines = createActivityLine({ stateDir, caps: capsSent ? undefined : CODEX_CAPS }).emit(ops);
     if (lines.length > 0) appendFileSync(out, `${lines.join('\n')}\n`);
   }
   const nextState = { ...mapState, capsSent: true };
-  if (JSON.stringify(nextState) !== before) {
+  if (!refused && JSON.stringify(nextState) !== before) {
     mkdirSync(stateDir, { recursive: true });
     const tmp = `${activityFile}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(nextState));
