@@ -110,3 +110,17 @@ describe('resolveRunAuthor', () => {
     expect(keys).toHaveLength(2);
   });
 });
+
+describe('resolveRunAuthor authorizedBy', () => {
+  const authorizedBy = (login: string) =>
+    resolveRunAuthor({ mapping: { login, externalId: '1' }, user: ann }, bot, refusingHost).authorizedBy;
+
+  it('a GitLab login with a dot or underscore is used', () => {
+    for (const login of ['dana.b', 'dana_b', '_dana']) expect(authorizedBy(login), login).toBe(login);
+  });
+
+  it('a login with a backtick, space or newline gives the bot', () => {
+    for (const login of ['da`na', 'da na', 'dana\nx', '-dana', '.dana', 'dana[x]'])
+      expect(authorizedBy(login), login).toBe(bot.name);
+  });
+});

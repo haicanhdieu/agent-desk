@@ -1,4 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { AgentDto, RuleDto, RunListResponse } from '@agentdesk/contracts';
 import pg from 'pg';
@@ -6,10 +7,17 @@ import { z } from 'zod';
 import {
   AMPLE_LIMITS,
   API,
+  FAKE_STATE_DIR,
+  PLACEHOLDER_RE,
+  addBrokerCalls,
   addFakeBoardTicket,
+  brokerCalls,
   asPlatformAdmin,
   createOrg,
   createProjectWith,
+  echoEnv,
+  fakeChangeRequests,
+  fakeHostsUrl,
   inviteAndSignIn,
   mapProviderUser,
   newProviderUser,
@@ -18,6 +26,7 @@ import {
   postBotComment,
   postFakeComment,
   readIdentityLine,
+  reportPushedBranches,
   runOf,
   seedOrgLimits,
   seedProjectLimits,
@@ -35,6 +44,10 @@ import { REPO_P1 } from './rbac-cast';
  *
  * The run list does not expose a run's origin (`originRunId` lives in the database; `packages/core/test/intake.int.test.ts`
  * proves it), so the cases assert the follow-up run's owner and identity at the surface.
+ *
+ * TC-703.6 is the "Authorized by" line (ADR-0105): the pod opens a change request through the broker and the worker
+ * writes the line through the code plugin. The fake pod runs no runner hook, so the spec appends the lines the runner
+ * would print (the pushed branch, the edited change request).
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -285,5 +298,89 @@ test.describe('BR-34: the same identity across a follow-up', () => {
     expect(identity1, "run 1 shows A's Agent Desk name and email").toEqual(desk);
     expect((await runOf(w.a.page, run2)).ownerUserId, 'run 2 is owned by A').toBe(w.a.userId);
     expect(identity2, "run 2 shows A's Agent Desk name and email").toEqual(desk);
+  });
+});
+
+/** Given: someone rewrote the description of the change request of `branch` (the fake host has no edit route). */
+async function editChangeRequest(repo: string, branch: string, message: string): Promise<void> {
+  const file = `${FAKE_STATE_DIR}/change-requests.jsonl`;
+  const Row = z.object({ repoPath: z.string(), sourceBranch: z.string() }).passthrough();
+  let edited = 0;
+  const lines = (await readFile(file, 'utf8')).split('\n').map((line) => {
+    if (line.trim() === '') return line;
+    const row = Row.parse(JSON.parse(line));
+    if (row.repoPath !== repo || row.sourceBranch !== branch) return line;
+    edited += 1;
+    return JSON.stringify({ ...row, message });
+  });
+  expect(edited, 'one change request was edited').toBe(1);
+  await writeFile(file, lines.join('\n'));
+}
+
+test.describe('the Authorized by line', () => {
+  test('TC-703.6: a change request the run opens ends with one Authorized by line naming the run owner, also after an edit that removed it', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const login = w.codeAccount?.providerLogin ?? '';
+    expect(login, 'A has a code mapping').not.toBe('');
+
+    // A starts a run; its prompt makes the fake pod print the code host placeholder it holds.
+    const first = await postFakeComment(w.owner.request, {
+      side: 'board',
+      repoPath: w.boardPath,
+      ticketRef: await addFakeBoardTicket(w.owner, w.boardPath),
+      body: `${TRIGGER} --fake-echo-env=GH_TOKEN`,
+      authorHandle: w.boardAccount.providerLogin,
+      authorId: w.boardAccount.providerUserId,
+      projectId: w.projectId,
+      deliver: 'webhook',
+    });
+    expect(first.runId, `board comment outcome ${first.outcome}`).toBeTruthy();
+    const runId = first.runId ?? '';
+    started.push(runId);
+    await waitForStatus(w.a.page, runId, 'idle', 90_000);
+    let placeholder: string | null = null;
+    await expect.poll(async () => (placeholder = await echoEnv(runId, 'GH_TOKEN')), { timeout: 90_000 }).not.toBeNull();
+    expect(placeholder, 'GH_TOKEN in the pod').toMatch(PLACEHOLDER_RE);
+
+    // The pod opens a change request, with a line of its own that names someone else.
+    const branch = `e2e/authorized-${randomBytes(4).toString('hex')}`;
+    await addBrokerCalls(runId, [
+      {
+        name: 'pull',
+        method: 'POST',
+        url: fakeHostsUrl(`/scm/${REPO_P1}/pulls`),
+        headers: { Authorization: `Bearer ${placeholder ?? ''}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sourceBranch: branch,
+          targetBranch: 'main',
+          title: 'authorized by',
+          message: 'Fixes it.\n\nAuthorized by `mallory`',
+        }),
+      },
+    ]);
+    let opened: { status: number | 'error'; body: string } | undefined;
+    await expect
+      .poll(async () => (opened = (await brokerCalls(runId)).find((c) => c.name === 'pull'))?.status, {
+        timeout: 90_000,
+        intervals: [200, 500, 1000],
+      })
+      .toBe(201);
+    const { id } = z.object({ id: z.string() }).parse(JSON.parse(opened?.body ?? ''));
+
+    const description = async (): Promise<string | undefined> =>
+      (await fakeChangeRequests(REPO_P1)).find((c) => c.sourceBranch === branch)?.message;
+    const line = `Authorized by \`${login}\``;
+
+    await reportPushedBranches(runId, [branch]);
+    await expect.poll(description, { timeout: 60_000 }).toBe(`Fixes it.\n\n${line}`);
+
+    // An edit removes the line; the runner reports the edited change request.
+    await editChangeRequest(REPO_P1, branch, 'Rewritten without the line.');
+    const edited = Buffer.from(JSON.stringify([id])).toString('base64');
+    await appendFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, `agentdesk: change-request ${edited}\n`);
+    await expect.poll(description, { timeout: 60_000 }).toBe(`Rewritten without the line.\n\n${line}`);
   });
 });

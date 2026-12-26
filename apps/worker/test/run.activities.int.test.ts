@@ -7681,3 +7681,250 @@ describe('credential broker grants', () => {
     });
   });
 });
+
+describe('followPodLogs: the Authorized by line', () => {
+  const PREFIX = 'Authorized by ';
+  const lineOf = (login: string) => `${PREFIX}\`${login}\``;
+  const link = (n: number | string) => `https://fake.invalid/dev/demo/pulls/${n}`;
+  const marker = (kind: 'pushed' | 'change-request', values: string[]) =>
+    `agentdesk: ${kind} ${Buffer.from(JSON.stringify(values), 'utf8').toString('base64')}`;
+
+  /** The change requests of the stub code host: their text by ref, and every write asked for. */
+  const host = () => {
+    const bodies = new Map<string, string>();
+    const writes: { connectionId: string; repoPath: string; ref: string; onlyIfMissing: boolean }[] = [];
+    const changeRequests: NonNullable<Parameters<typeof runPluginHost>[0]['changeRequests']> = {
+      refOf: (text, repoPath) => {
+        const prefix = `https://fake.invalid/${repoPath}/pulls/`;
+        return text.startsWith(prefix) ? `#${text.slice(prefix.length)}` : null;
+      },
+      ensureLine: ({ connectionId, repoPath, ref, prefix, line, onlyIfMissing }) => {
+        writes.push({ connectionId, repoPath, ref, onlyIfMissing });
+        // What `withClosingLine` does in a plugin, which this app does not depend on.
+        const lines = (bodies.get(ref) ?? '').split('\n');
+        if (onlyIfMissing && lines.some((l) => l.startsWith(prefix))) return;
+        const rest = lines
+          .filter((l) => !l.startsWith(prefix))
+          .join('\n')
+          .trimEnd();
+        bodies.set(ref, rest === '' ? line : `${rest}\n\n${line}`);
+      },
+    };
+    return { bodies, writes, changeRequests };
+  };
+  const pluginWith = (over: Partial<Parameters<typeof runPluginHost>[0]>): PluginHost =>
+    runPluginHost({ db, secrets, clock: { now: () => new Date() }, store, ...over });
+
+  /** A pod whose log is `steps`: a string is a line, a function runs between two lines. */
+  const podLog = (steps: (string | (() => void))[]): KubeGateway =>
+    wrapKube({
+      getRunPod: async (name) => ({ name, phase: 'Succeeded', pendingSince: null, reason: null, exitCode: 0 }),
+      streamLogs: async function* () {
+        yield 'agentdesk: session started';
+        for (const step of steps) {
+          if (typeof step === 'string') yield step;
+          else step();
+        }
+      },
+      readSecret: async () => ({ x: 'y' }),
+    });
+
+  const codeConnectionId = (): Promise<string> =>
+    asOwner(async (c) => {
+      const r = await c.query<{ code_connection_id: string }>('select code_connection_id from projects where id = $1', [
+        projectId,
+      ]);
+      return r.rows[0]?.code_connection_id ?? '';
+    });
+
+  /** A run of the project owned by a new user mapped as `login` on the code connection. */
+  const seedOwnedBy = async (login: string | null): Promise<string> => {
+    const ownerId = `owner-${randomUUID()}`;
+    await asOwner((c) =>
+      c.query('insert into "user" (id, name, email, handle) values ($1, $1, $2, $1)', [
+        ownerId,
+        `${ownerId}@example.com`,
+      ]),
+    );
+    if (login !== null) {
+      await makeProviderUserMapping(db, ORG, {
+        connectionId: await codeConnectionId(),
+        providerUserId: randomUUID(),
+        userId: ownerId,
+        label: login,
+      });
+    }
+    const runId = await seedRun('x');
+    await asOwner((c) => c.query('update runs set owner_user_id = $1 where id = $2', [ownerId, runId]));
+    return runId;
+  };
+
+  const followLog = async (
+    runId: string,
+    plugin: PluginHost,
+    steps: (string | (() => void))[],
+    over: Partial<RunActivityDeps> = {},
+  ): Promise<FollowPodLogsResult> =>
+    follow(await ctxFor(runId), deps({ host: plugin, kube: podLog(steps), ...over })).promise;
+
+  it('authorized by: a created PR ends with exactly one line naming the run owner', async () => {
+    const t = host();
+    t.bodies.set('#5', 'Fixes it.');
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [marker('change-request', [link(5)])]);
+    expect(t.bodies.get('#5')).toBe(`Fixes it.\n\n${lineOf('dana')}`);
+    expect(t.writes.map((w) => [w.ref, w.repoPath, w.onlyIfMissing])).toEqual([
+      ['#5', 'dev/demo', false],
+      ['#5', 'dev/demo', true],
+    ]);
+  });
+
+  it('authorized by: a PR found for a pushed branch gets the line', async () => {
+    const t = host();
+    t.bodies.set('#6', 'Fixes it.');
+    const runId = await seedOwnedBy('dana');
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      findChangeRequest: () => ({ ref: '#6', url: 'https://git.example/dev/demo/pull/6' }),
+    });
+    await followLog(runId, plugin, [marker('pushed', ['feature/x'])]);
+    expect(t.bodies.get('#6')).toBe(`Fixes it.\n\n${lineOf('dana')}`);
+    expect(t.writes.map((w) => w.onlyIfMissing)).toEqual([false, true]);
+  });
+
+  it('authorized by: a wrong line written by the agent is replaced', async () => {
+    const t = host();
+    t.bodies.set('#5', `Fixes it.\n\n${lineOf('mallory')}`);
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [marker('change-request', [link(5)])]);
+    expect(t.bodies.get('#5')).toBe(`Fixes it.\n\n${lineOf('dana')}`);
+  });
+
+  it('authorized by: an edit that dropped the line gets it back', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [
+      marker('change-request', [link(5)]),
+      () => t.bodies.set('#5', 'Rewritten from a script.'),
+    ]);
+    expect(t.bodies.get('#5')).toBe(`Rewritten from a script.\n\n${lineOf('dana')}`);
+  });
+
+  it('authorized by: the end of an older run keeps the name a newer run wrote', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [
+      marker('change-request', [link(5)]),
+      () => t.bodies.set('#5', lineOf('newer')),
+    ]);
+    expect(t.bodies.get('#5')).toBe(lineOf('newer'));
+  });
+
+  it('authorized by: an owner with no usable login gives the bot', async () => {
+    for (const login of [null, 'bad login']) {
+      const t = host();
+      const runId = await seedOwnedBy(login);
+      await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [marker('change-request', [link(5)])]);
+      expect(t.bodies.get('#5'), String(login)).toBe(lineOf(config.BOT_NAME));
+    }
+  });
+
+  it('authorized by: a link to another repository is ignored', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [
+      marker('change-request', ['https://fake.invalid/dev/demo-2/pulls/5', '--title']),
+    ]);
+    expect(t.writes).toEqual([]);
+  });
+
+  it('authorized by: at most 20 PRs per follow', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const reports = Array.from({ length: 5 }, (_, i) =>
+      marker(
+        'change-request',
+        Array.from({ length: 5 }, (_, j) => link(i * 5 + j + 1)),
+      ),
+    );
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), reports);
+    expect(new Set(t.writes.map((w) => w.ref)).size).toBe(20);
+    expect(t.writes).toHaveLength(40);
+  });
+
+  it('authorized by: a run of org A never uses the connection of org B', async () => {
+    const otherOrg = randomUUID();
+    const c = new pg.Client({ connectionString: pgx.ownerUrl });
+    await c.connect();
+    await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'B', $2, now())`, [
+      otherOrg,
+      `b-${otherOrg}`,
+    ]);
+    await c.end();
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const own = await ctxFor(runId);
+    const plugin = pluginWith({ changeRequests: t.changeRequests });
+    await followLog(runId, plugin, [marker('change-request', [link(5)])]);
+    expect([...new Set(t.writes.map((w) => w.connectionId))]).toEqual([await codeConnectionId()]);
+    t.writes.length = 0;
+    await follow(
+      { ...own, orgId: otherOrg },
+      deps({ host: plugin, kube: podLog([marker('change-request', [link(5)])]) }),
+    ).promise.catch(() => undefined);
+    expect(t.writes).toEqual([]);
+  });
+
+  it('authorized by: a suspended organization writes nothing', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const setStatus = (status: 'active' | 'suspended') =>
+      asOwner((c) =>
+        c.query(
+          `update organization set status = $2, suspended_at = case when $2 = 'suspended' then now() end where id = $1`,
+          [ORG, status],
+        ),
+      );
+    const warn = vi.fn();
+    await setStatus('suspended');
+    try {
+      await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [marker('change-request', [link(5)])], {
+        log: { warn },
+      });
+    } finally {
+      await setStatus('active');
+    }
+    expect(t.writes).toEqual([]);
+    expect(warn.mock.calls).toEqual([['authorized by line not written', { runId }]]);
+  });
+
+  it('authorized by: a refused edit does not fail the run and logs no name', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const warn = vi.fn();
+    const refused = pluginWith({
+      changeRequests: {
+        ...t.changeRequests,
+        ensureLine: () => {
+          throw new Error(`refused to write ${lineOf('dana')} on ${link(5)}`);
+        },
+      },
+    });
+    const result = await followLog(runId, refused, [marker('change-request', [link(5), link(6)])], { log: { warn } });
+    expect(result.exitCode).toBe(0);
+    expect(warn.mock.calls).toEqual([['authorized by line not written', { runId }]]);
+  });
+
+  it('authorized by: a plugin without the method warns once and the run goes on', async () => {
+    const runId = await seedOwnedBy('dana');
+    const warn = vi.fn();
+    const result = await followLog(
+      runId,
+      pluginWith({}),
+      [marker('change-request', [link(5)]), marker('change-request', [link(6)])],
+      { log: { warn } },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(warn.mock.calls).toEqual([['authorized by line not written', { runId }]]);
+  });
+});

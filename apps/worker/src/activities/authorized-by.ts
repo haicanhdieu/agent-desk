@@ -1,0 +1,90 @@
+import { isAuthorizedByName, type BoundCode } from '@agentdesk/core';
+
+const PREFIX = 'Authorized by ';
+/** How many change requests one follow of a pod writes to: a pod cannot drive more calls to the code host. */
+const MAX_CHANGE_REQUESTS = 20;
+
+export interface AuthorizedByTarget {
+  /** The repository the run works on. */
+  repoPath: string;
+  /** `resolveRunAuthor(...).authorizedBy`; checked again before it is written. */
+  login: string;
+  code: Pick<BoundCode, 'changeRequestRefOf' | 'ensureChangeRequestLine'>;
+}
+
+/**
+ * Writes the "Authorized by" line of one follow of a run's pod on the run's change requests, through the code plugin.
+ * No method throws: a line that cannot be written costs one warning per follow and nothing else.
+ */
+export interface AuthorizedByWriter {
+  /** The agent created or edited these (links or refs from the pod, untrusted): the line is replaced. */
+  reported(texts: string[]): Promise<void>;
+  /** The code plugin found this change request for a pushed branch: the line is replaced. */
+  pushed(ref: string): Promise<void>;
+  /** The log ended: every change request of this follow that has no line gets one. */
+  end(): Promise<void>;
+}
+
+export function createAuthorizedByWriter(o: {
+  /** Read at each write. Null: nothing may be written (suspended organization, or the repository changed). */
+  load(): Promise<AuthorizedByTarget | null>;
+  warn(): void;
+}): AuthorizedByWriter {
+  const seen = new Set<string>();
+  let warned = false;
+  const warnOnce = (): void => {
+    if (warned) return;
+    warned = true;
+    o.warn();
+  };
+
+  /** Runs `write` with a target that can take the line; any failure becomes the one warning. */
+  const withTarget = async (write: (target: AuthorizedByTarget) => Promise<void>): Promise<void> => {
+    try {
+      const target = await o.load();
+      if (target?.code.ensureChangeRequestLine && isAuthorizedByName(target.login)) await write(target);
+      else warnOnce();
+    } catch {
+      // Never the error: it may quote the name, the ref or the text of the change request.
+      warnOnce();
+    }
+  };
+
+  const ensure = async (target: AuthorizedByTarget, ref: string, onlyIfMissing: boolean): Promise<void> => {
+    try {
+      await target.code.ensureChangeRequestLine?.({
+        repoPath: target.repoPath,
+        ref,
+        prefix: PREFIX,
+        line: `${PREFIX}\`${target.login}\``,
+        onlyIfMissing,
+      });
+    } catch {
+      warnOnce();
+    }
+  };
+
+  const replace = async (target: AuthorizedByTarget, ref: string): Promise<void> => {
+    if (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS) return;
+    seen.add(ref);
+    await ensure(target, ref, false);
+  };
+
+  return {
+    reported: (texts) =>
+      withTarget(async (target) => {
+        if (!target.code.changeRequestRefOf) return warnOnce();
+        for (const text of texts) {
+          const ref = target.code.changeRequestRefOf({ repoPath: target.repoPath, text });
+          if (ref !== null) await replace(target, ref);
+        }
+      }),
+    pushed: (ref) => withTarget((target) => replace(target, ref)),
+    end: async () => {
+      if (seen.size === 0) return;
+      await withTarget(async (target) => {
+        for (const ref of seen) await ensure(target, ref, true);
+      });
+    },
+  };
+}

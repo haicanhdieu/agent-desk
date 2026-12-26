@@ -99,6 +99,7 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import { alias } from 'drizzle-orm/pg-core';
+import { createAuthorizedByWriter, type AuthorizedByWriter } from './authorized-by';
 import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey, type LoadedGatewaySecret } from './project-env';
 import { ERROR_MESSAGE_MAX, guarded, oneLine, safeError, secretValues, sleep } from './activity-utils';
 import {
@@ -1950,7 +1951,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
    * so is everything once a URL is stored. A plugin answer that is not an https URL is ignored, and a failed lookup
    * only loses the link (the run goes on), so nothing about it reaches the log but a fixed line.
    */
-  async function recordChangeRequest(ctx: RunContext, branches: string[]): Promise<void> {
+  async function recordChangeRequest(
+    ctx: RunContext,
+    branches: string[],
+    authorizedBy: AuthorizedByWriter,
+  ): Promise<void> {
     const d = await mustDetails(ctx.orgId, ctx.runId);
     if (d.changeRequestUrl !== null) return;
     const wanted = branches.filter((b) => b !== d.checkoutRef);
@@ -1979,7 +1984,29 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         .set(stored)
         .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
     );
+    await authorizedBy.pushed(ref);
   }
+
+  /** The "Authorized by" line of one follow: the run's owner, repository and code connection, read at each write. */
+  const authorizedByWriterOf = (ctx: RunContext): AuthorizedByWriter =>
+    createAuthorizedByWriter({
+      load: async () => {
+        const d = await mustDetails(ctx.orgId, ctx.runId);
+        // A project moved to another repository since the run started: the run's change requests are not there.
+        const moved =
+          d.startedIn !== null &&
+          (d.codeConnectionId !== d.startedIn.codeConnectionId || d.repoPath !== d.startedIn.repoPath);
+        if (d.orgStatus === 'suspended' || moved) return null;
+        const code = await codeOf(ctx.orgId, d);
+        const author = resolveRunAuthor(
+          await ownerAuthor(ctx.orgId, d),
+          { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL },
+          code,
+        );
+        return { repoPath: d.repoPath, login: author.authorizedBy, code };
+      },
+      warn: () => warn('authorized by line not written', { runId: ctx.runId }),
+    });
 
   async function followPodLogs(ctx: RunContext, opts: { resume?: boolean } = {}): Promise<FollowPodLogsResult> {
     const resume = opts.resume === true;
@@ -2038,6 +2065,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       scrollbackTail ?? (textTail.length > 0 ? textTail.join('\n').slice(-SCROLLBACK_TAIL_CHARS) : undefined);
 
     const collection = startCommentCollection(ctx);
+    const authorizedBy = authorizedByWriterOf(ctx);
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
@@ -2179,7 +2207,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             if (inserted || status === mapped.status)
               await deps.signaller.signalRun(ctx.runId, SIGNAL.agentState, agent.state);
           } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
-            await recordChangeRequest(ctx, parsed.pushedBranches);
+            await recordChangeRequest(ctx, parsed.pushedBranches, authorizedBy);
+          } else if (parsed.kind === 'change_requests' && parsed.changeRequestRefs?.length) {
+            await authorizedBy.reported(parsed.changeRequestRefs);
           } else if (parsed.kind === 'posted_comments' && parsed.postedCommentIds?.length) {
             await storeCommentClaims(claimDeps, ctx, parsed.postedCommentIds, {
               source: 'hook',
@@ -2222,6 +2252,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           await pass.flushPending();
           pass.markDurable(pass.index);
           pass.beat();
+          await authorizedBy.end();
           const pre = await findSetupState(
             ctx,
             typeof exitCode === 'object' ? -1 : exitCode,
