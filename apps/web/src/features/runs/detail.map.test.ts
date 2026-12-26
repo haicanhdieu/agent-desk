@@ -133,12 +133,13 @@ describe('terminalArea', () => {
 
 describe('pauseReasonText', () => {
   it.each([
-    ['idle_timeout', 'after 30 min with nobody attached'],
+    ['idle_timeout', 'after 5 min without activity'],
+    ['time_limit', 'at the run time limit'],
     ['pod_lost', 'the pod stopped unexpectedly (out of memory / evicted)'],
     ['agent_crashed', 'the agent crashed'],
     ['stopped', 'stopped by you'],
   ] as [PauseReason, string][])('%s → %s', (reason, text) => {
-    expect(pauseReasonText(reason)).toBe(text);
+    expect(pauseReasonText(reason, 300)).toBe(text);
   });
 });
 
@@ -212,7 +213,7 @@ describe('toRunDetail, paused, kept and expired sessions', () => {
     expect(d.session).toEqual({
       state: 'paused',
       headline: 'Paused: waiting for your answer. Can be resumed for 6 days.',
-      detail: 'Paused 2 min ago, after 30 min with nobody attached',
+      detail: 'Paused 2 min ago, after 5 min without activity',
     });
     expect(d.agentNote).toBe('Which database?');
   });
@@ -402,7 +403,7 @@ describe('toRunDetail, paused, kept and expired sessions', () => {
 
   it('paused with no stored reason (an older run): as an idle timeout', () => {
     expect(detail(paused({ pauseReason: null })).session?.detail).toBe(
-      'Paused 2 min ago, after 30 min with nobody attached',
+      'Paused 2 min ago, after 5 min without activity',
     );
   });
 
@@ -803,24 +804,34 @@ describe('toRunDetail', () => {
     });
   });
 
-  it('idle: since idleSince, ends 30 minutes later, slot note', () => {
-    const d = detail(run({ status: 'idle', idleSince: local(14, 3, 58) }));
-    expect(d.idle).toEqual({
-      since: '14:03:58',
-      endsAt: '14:33',
-      endMinutes: 30,
-      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It ends on its own after 30 minutes with nobody attached.`,
-    });
-    expect(d.time).toBeUndefined();
+  it('writes the time-limit pause reason', () => {
+    const d = detail(
+      run({
+        status: 'paused',
+        startedAt: local(14, 0),
+        finishedAt: null,
+        idleSince: null,
+        pausedAt: local(14, 10),
+        pauseReason: 'time_limit',
+      }),
+    );
+    expect(d.session?.detail).toMatch(/^Paused .*, at the run time limit$/);
   });
 
-  it('idle: ends after the run agent idle end, not a fixed 30 minutes', () => {
-    const d = detail(run({ status: 'idle', idleSince: local(14, 3, 58), idleEndSeconds: 600 }));
-    expect(d.idle).toEqual({
+  it('idle block: the idle time in words and the slot note, with endsAt only when the server counts a deadline', () => {
+    const counting = detail(run({ status: 'idle', idleSince: local(14, 3, 58), idleEndsAt: local(14, 8, 58) }));
+    expect(counting.idle).toEqual({
       since: '14:03:58',
-      endsAt: '14:13',
-      endMinutes: 10,
-      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It ends on its own after 10 minutes with nobody attached.`,
+      endsAt: '14:08:58',
+      after: '5 min',
+      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It pauses after 5 min without activity.`,
+    });
+    expect(counting.time).toBeUndefined();
+    const stopped = detail(run({ status: 'idle', idleSince: local(14, 3, 58), idleEndsAt: null, idleEndSeconds: 90 }));
+    expect(stopped.idle).toEqual({
+      since: '14:03:58',
+      after: '1 min 30 s',
+      slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It pauses after 1 min 30 s without activity.`,
     });
   });
 
@@ -1380,9 +1391,7 @@ describe('toRunDetail, capacity (#367)', () => {
       now,
       links,
     );
-    expect(d.idle?.slotNote).toBe(
-      'It holds one of your slots. It ends on its own after 30 minutes with nobody attached.',
-    );
+    expect(d.idle?.slotNote).toBe('It holds one of your slots. It pauses after 5 min without activity.');
   });
 
   it('a queued run with a reason gives the notice its reason and place; a blocked run gets no place', () => {

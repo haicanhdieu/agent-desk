@@ -94,9 +94,9 @@ test('TC-61.3: Save limits stays pinned while the Limits panel scrolls', async (
 
   // A field the form refuses: its message sits in the scrolling panel, "Save limits" stays.
   await area.evaluate((el) => el.scrollTo(0, 0));
-  await page.getByLabel('End idle runs after').fill('2');
+  await page.getByLabel('Pause idle runs after').fill('2');
   await save.click();
-  await expect(page.getByText('Idle runs must end after between 5 minutes and 7 days').first()).toBeVisible();
+  await expect(page.getByText('Idle runs must pause after 30 to 600 whole seconds').first()).toBeVisible();
   await expectColumnFits(page);
   const save1 = await box(save);
   expect(save1.y + save1.height).toBeLessThanOrEqual(420);
@@ -148,7 +148,7 @@ test('TC-61.3: the error banner of a refused save stays pinned with Save limits 
   await openAgentDestination(page, 'Limits');
   const area = panel(page, 'Limits');
   const save = page.getByRole('button', { name: 'Save limits' });
-  await page.getByLabel('End idle runs after').fill('45');
+  await page.getByLabel('Pause idle runs after').fill('45');
   await save.click();
   const banner = page.getByRole('alert').filter({ hasText: 'Limits cannot be saved right now. Try again.' });
   await expect(banner).toBeVisible();

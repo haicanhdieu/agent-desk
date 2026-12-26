@@ -2,7 +2,7 @@ import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto, RunTranscriptEntryDto } from '@agentdesk/contracts';
 import { TRANSCRIPT_LIMIT_NOTICE } from '@agentdesk/contracts';
 import { ids } from './ids';
-import { runFixtures } from './runs';
+import { runFixtures, withIdleDeadline } from './runs';
 
 // Runs of invoicer-api for stop session and the saved Transcript (ADR-0110): stopped runs, runs with a
 // transcript in each state, and runs with only scrollback. They are seeded into the browser mock only
@@ -224,7 +224,7 @@ const sessionRunFixturesRaw: RunDto[] = [
     failureCode: 'no_credential',
   }),
 ];
-export const sessionRunFixtures: RunDto[] = sessionRunFixturesRaw.map(withPodTime);
+export const sessionRunFixtures: RunDto[] = sessionRunFixturesRaw.map(withPodTime).map(withIdleDeadline);
 
 const SCROLLBACK_LINES = 412;
 const scrollback = Array.from(

@@ -1,7 +1,7 @@
 import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto } from '@agentdesk/contracts';
 import { ids } from './ids';
-import { runFixtures } from './runs';
+import { runFixtures, withIdleDeadline } from './runs';
 
 // Runs of invoicer-api in the states of automatic resume after an unexpected pod end (ADR-0108).
 // Built like lifecycleRuns.ts: seeded into the browser mock only (startMockWorker), so the unit tests' run
@@ -67,7 +67,7 @@ const autoResumeRunFixturesRaw: RunDto[] = [
   make(AUTO_FAILED_GAVE_UP_RUN, 'Reconcile credits, last try failed', pausedLost()),
   make(AUTO_RESUMED_RUNNING_RUN, 'Reconcile payouts, resumed by itself', { status: 'running' }),
 ];
-export const autoResumeRunFixtures: RunDto[] = autoResumeRunFixturesRaw.map(withPodTime);
+export const autoResumeRunFixtures: RunDto[] = autoResumeRunFixturesRaw.map(withPodTime).map(withIdleDeadline);
 
 /** Events as the worker writes them for each case; a run's seq starts at 1. */
 function eventsOf(run: RunDto): RunEventDto[] {

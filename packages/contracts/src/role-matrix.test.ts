@@ -154,6 +154,7 @@ const MATRIX: Record<RouteKey, Row> = {
   'runs.finish': OWN_RUN,
   'runs.resume': OWN_RUN,
   'runs.stop': OWN_RUN,
+  'runs.extendSession': OWN_RUN,
   'runs.closeSession': OWN_RUN,
   'runs.transcript': ALL,
   'runs.events': ALL,

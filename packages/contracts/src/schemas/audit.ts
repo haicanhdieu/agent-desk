@@ -51,6 +51,8 @@ export const AUDIT_CHANGE_FIELDS = [
   'doneKeepSeconds',
   'idleEndSeconds',
   'autoResumeMax',
+  'keptDoneSessionsMax',
+  'autoRequeue',
   'command',
   'labelFilter',
   'target',

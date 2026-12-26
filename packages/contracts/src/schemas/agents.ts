@@ -54,10 +54,11 @@ export const AGENT_DONE_KEEP_SECONDS_MIN = 0;
 export const AGENT_DONE_KEEP_SECONDS_MAX = 604800;
 export const AGENT_DONE_KEEP_SECONDS_DEFAULT = 86400;
 
-/** How long a run may sit idle with no terminal attached before it pauses, seconds: 5 minutes to 7 days, default 30 minutes. */
-export const AGENT_IDLE_END_SECONDS_MIN = 300;
-export const AGENT_IDLE_END_SECONDS_MAX = 604800;
-export const AGENT_IDLE_END_SECONDS_DEFAULT = 1800;
+/** How long a waiting or done run may go without activity before it pauses, seconds: 30 to 600, default 300. */
+export const AGENT_IDLE_END_SECONDS_MIN = 30;
+export const AGENT_IDLE_END_SECONDS_MAX = 600;
+export const AGENT_IDLE_END_SECONDS_DEFAULT = 300;
+export const AGENT_IDLE_END_MESSAGE = 'Idle runs must pause after 30 to 600 whole seconds';
 /** Automatic resumes after an unexpected pod end, in a row (ADR-0108): 0 (off) to 10, default 5. */
 export const AGENT_AUTO_RESUME_MAX_MIN = 0;
 export const AGENT_AUTO_RESUME_MAX_MAX = 10;
@@ -152,9 +153,9 @@ export const PutAgentRequest = z.object({
   /** Absent keeps the stored value. */
   idleEndSeconds: z
     .number()
-    .int()
-    .min(AGENT_IDLE_END_SECONDS_MIN, { message: 'Idle runs must end after between 5 minutes and 7 days' })
-    .max(AGENT_IDLE_END_SECONDS_MAX, { message: 'Idle runs must end after between 5 minutes and 7 days' })
+    .int({ message: AGENT_IDLE_END_MESSAGE })
+    .min(AGENT_IDLE_END_SECONDS_MIN, { message: AGENT_IDLE_END_MESSAGE })
+    .max(AGENT_IDLE_END_SECONDS_MAX, { message: AGENT_IDLE_END_MESSAGE })
     .optional(),
   /** Absent keeps the stored value. */
   autoResumeMax: z

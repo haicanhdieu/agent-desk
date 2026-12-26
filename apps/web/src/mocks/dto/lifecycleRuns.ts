@@ -1,7 +1,7 @@
 import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto } from '@agentdesk/contracts';
 import { ids } from './ids';
-import { runFixtures } from './runs';
+import { runFixtures, withIdleDeadline } from './runs';
 
 // Runs of invoicer-api in the states of the run terminal lifecycle redesign (ADR-0108). They are
 // seeded into the browser mock only (startMockWorker), so the unit tests' run lists and counts stay as they were; the
@@ -75,7 +75,7 @@ const lifecycleRunFixturesRaw: RunDto[] = [
     agentNote: null,
   }),
 ];
-export const lifecycleRunFixtures: RunDto[] = lifecycleRunFixturesRaw.map(withPodTime);
+export const lifecycleRunFixtures: RunDto[] = lifecycleRunFixturesRaw.map(withPodTime).map(withIdleDeadline);
 
 /** Events as the worker writes them for each case; a run's seq starts at 1. */
 function eventsOf(run: RunDto): RunEventDto[] {

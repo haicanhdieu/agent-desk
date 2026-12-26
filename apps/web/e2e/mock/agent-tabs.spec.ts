@@ -42,7 +42,7 @@ const limitsField = (page: Page) => page.getByLabel('Run time limit', { exact: t
 const boardBlock = (page: Page) => page.getByRole('region', { name: 'Board settings', exact: true });
 const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 const addConnector = (page: Page) => page.getByRole('button', { name: 'Add connector' });
-const idleField = (page: Page) => page.getByLabel('End idle runs after');
+const idleField = (page: Page) => page.getByLabel('Pause idle runs after');
 
 async function openAgentPage(page: Page, search = '?tab=github', title = 'Repository and board'): Promise<void> {
   await page.goto(`${agentPage}${search}`);
@@ -242,7 +242,7 @@ test.describe('BR-58: changing destination drops the pane', () => {
 
   test('TC-58.4: an unsaved Limits edit is dropped on the way back; saved values stay', async ({ page }) => {
     await openAgentPage(page, '?tab=limits', 'Limits');
-    await expect(idleField(page)).toHaveValue('30');
+    await expect(idleField(page)).toHaveValue('300');
     await idleField(page).fill('90');
     await page.getByRole('button', { name: 'Save limits' }).click();
     await expect(page.getByText('Limits saved')).toBeVisible();
@@ -274,7 +274,7 @@ test.describe('BR-59: per-destination errors', () => {
     await openAgentPage(page, '?tab=limits', 'Limits');
     await idleField(page).fill('2');
     await page.getByRole('button', { name: 'Save limits' }).click();
-    await expect(page.getByText('Idle runs must end after between 5 minutes and 7 days')).toBeVisible();
+    await expect(page.getByText('Idle runs must pause after 30 to 600 whole seconds')).toBeVisible();
     await expect(idleField(page)).toHaveAttribute('aria-invalid', 'true');
 
     await projectNav(page).getByRole('link', { name: 'Connections', exact: true }).click();

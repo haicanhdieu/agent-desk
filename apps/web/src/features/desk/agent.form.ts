@@ -50,7 +50,9 @@ export function limitsOf(project: ProjectDto): AgentLimits {
     timeoutMinutes: Math.round(project.timeoutSeconds / 60),
     pausedKeepMinutes: Math.round(project.pausedKeepSeconds / 60),
     doneKeepMinutes: Math.round(project.doneKeepSeconds / 60),
-    idleEndMinutes: Math.round(project.idleEndSeconds / 60),
+    idleEndSeconds: project.idleEndSeconds,
+    keptDoneSessionsMax: project.keptDoneSessionsMax,
+    autoRequeue: project.autoRequeue,
     // Derived from the runner size and the project maximum, never edited; null (unlimited) reads as 0.
     maxConcurrent: project.maxConcurrentRuns ?? 0,
     maxRunsPerTicket: project.maxRunsPerTicket,
@@ -61,7 +63,14 @@ export function limitsOf(project: ProjectDto): AgentLimits {
 /** The limit fields of `UpdateProjectRequest`: every limit is project-wide and one request writes them. */
 export type LimitsRequests = Pick<
   UpdateProjectRequest,
-  'maxRunsPerTicket' | 'timeoutSeconds' | 'pausedKeepSeconds' | 'doneKeepSeconds' | 'idleEndSeconds' | 'autoResumeMax'
+  | 'maxRunsPerTicket'
+  | 'timeoutSeconds'
+  | 'pausedKeepSeconds'
+  | 'doneKeepSeconds'
+  | 'idleEndSeconds'
+  | 'keptDoneSessionsMax'
+  | 'autoRequeue'
+  | 'autoResumeMax'
 >;
 
 /**
@@ -75,7 +84,9 @@ export function limitsRequests(base: AgentLimits, next: AgentLimits): LimitsRequ
     ...(changed('timeoutMinutes') && { timeoutSeconds: Math.round(next.timeoutMinutes * 60) }),
     ...(changed('pausedKeepMinutes') && { pausedKeepSeconds: Math.round(next.pausedKeepMinutes * 60) }),
     ...(changed('doneKeepMinutes') && { doneKeepSeconds: Math.round(next.doneKeepMinutes * 60) }),
-    ...(changed('idleEndMinutes') && { idleEndSeconds: Math.round(next.idleEndMinutes * 60) }),
+    ...(changed('idleEndSeconds') && { idleEndSeconds: next.idleEndSeconds }),
+    ...(changed('keptDoneSessionsMax') && { keptDoneSessionsMax: next.keptDoneSessionsMax }),
+    ...(changed('autoRequeue') && { autoRequeue: next.autoRequeue }),
     ...(changed('autoResumeMax') && { autoResumeMax: next.autoResumeMax }),
   };
 }
@@ -85,7 +96,9 @@ export const LIMIT_POINTERS: Record<string, LimitField> = {
   '/timeoutSeconds': 'timeoutMinutes',
   '/pausedKeepSeconds': 'pausedKeepMinutes',
   '/doneKeepSeconds': 'doneKeepMinutes',
-  '/idleEndSeconds': 'idleEndMinutes',
+  '/idleEndSeconds': 'idleEndSeconds',
+  '/keptDoneSessionsMax': 'keptDoneSessionsMax',
+  '/autoRequeue': 'autoRequeue',
   '/maxRunsPerTicket': 'maxRunsPerTicket',
   '/autoResumeMax': 'autoResumeMax',
 };

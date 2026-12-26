@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PutAgentRequest, canResume, hasKeptSession, isReopened, isSettled } from '../index';
+import { PauseReason, PutAgentRequest, canResume, hasKeptSession, isReopened, isSettled } from '../index';
 
 const now = new Date('2026-11-15T12:00:00Z');
 const later = '2026-11-16T12:00:00.000Z';
@@ -89,5 +89,11 @@ describe('PutAgentRequest keep settings', () => {
   it('accepts 0 for done keep and absent values', () => {
     expect(PutAgentRequest.safeParse({ model: 'm', timeoutSeconds: 60, doneKeepSeconds: 0 }).success).toBe(true);
     expect(PutAgentRequest.safeParse({ model: 'm', timeoutSeconds: 60 }).success).toBe(true);
+  });
+});
+
+describe('PauseReason', () => {
+  it('knows the time limit pause', () => {
+    expect(PauseReason.parse('time_limit')).toBe('time_limit');
   });
 });

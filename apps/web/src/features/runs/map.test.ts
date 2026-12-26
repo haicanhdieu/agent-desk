@@ -8,6 +8,8 @@ import {
   formatDuration,
   groupByTicket,
   groupKeyOf,
+  durationWords,
+  idleEndsAt,
   idleSlotNote,
   capacityOf,
   linkedTicketsByRun,
@@ -195,12 +197,12 @@ describe('toRunSummary', () => {
       now,
     );
     expect(idle.duration).toBe('11m');
-    expect(idle.statusNote).toBe('Waiting 3m. Pauses after 30m unattended');
+    expect(idle.statusNote).toBe('Waiting 3m. Pauses after 5 min without activity');
     const tenMinutes = toRunSummary(
-      run({ status: 'idle', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17), idleEndSeconds: 600 }),
+      run({ status: 'idle', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17), idleEndSeconds: 90 }),
       now,
     );
-    expect(tenMinutes.statusNote).toBe('Waiting 3m. Pauses after 10m unattended');
+    expect(tenMinutes.statusNote).toBe('Waiting 3m. Pauses after 1 min 30 s without activity');
     const failed = toRunSummary(run({ status: 'failed', failureReason: 'API authentication failed (401)' }), now);
     expect(failed.statusNote).toBe('API authentication failed (401)');
   });
@@ -239,12 +241,12 @@ describe('toRunSummary, agent state notes', () => {
       run({ status: 'done', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17) }),
       now,
     );
-    expect(s.statusNote).toBe('Done 3m ago. Auto-finish after 30m unattended');
+    expect(s.statusNote).toBe('Done 3m ago. Ends after 5 min without activity');
     const short = toRunSummary(
-      run({ status: 'done', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17), idleEndSeconds: 900 }),
+      run({ status: 'done', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17), idleEndSeconds: 30 }),
       now,
     );
-    expect(short.statusNote).toBe('Done 3m ago. Auto-finish after 15m unattended');
+    expect(short.statusNote).toBe('Done 3m ago. Ends after 30 s without activity');
   });
 });
 
@@ -273,7 +275,7 @@ describe('toRunSummary, the task line of the run list', () => {
   it('an idle run with a question and an active helper shows both (BR-25)', () => {
     const s = note({ ...idle, agentNote: 'Which format?', ...task('Review the migration', 1) });
     expect(s.taskNote).toBe('Needs you: Which format? (still on Review the migration)');
-    expect(s.statusNote).toBe('Waiting 3m. Pauses after 30m unattended');
+    expect(s.statusNote).toBe('Waiting 3m. Pauses after 5 min without activity');
   });
 
   it('an idle run with a question only shows the question, with no suffix (BR-25)', () => {
@@ -1107,13 +1109,13 @@ describe('toRunSummary, capacity reasons (#367)', () => {
 
 describe('idleSlotNote, derived concurrency (#367)', () => {
   it('names the number of slots when the project has a limit', () => {
-    expect(idleSlotNote(1, undefined, 1800)).toContain('your only slot');
-    expect(idleSlotNote(3, undefined, 1800)).toContain('one of your 3 slots');
+    expect(idleSlotNote(1, undefined, 300)).toContain('your only slot');
+    expect(idleSlotNote(3, undefined, 300)).toContain('one of your 3 slots');
   });
 
   it('says nothing about a count when the limit is unlimited (null)', () => {
-    expect(idleSlotNote(null, undefined, 1800)).toBe(
-      'It holds one of your slots. It ends on its own after 30 minutes with nobody attached.',
+    expect(idleSlotNote(null, undefined, 300)).toBe(
+      'It holds one of your slots. It pauses after 5 min without activity.',
     );
   });
 });
@@ -1143,5 +1145,22 @@ describe('capacityOf, the Runs header line (#555)', () => {
 
   it('says so when no spawner is active', () => {
     expect(capacityOf({ ...dto, free: [] }).free).toBe('no active spawner');
+  });
+});
+
+describe('idle time copy', () => {
+  it('writes a duration in words', () => {
+    expect([30, 59, 60, 90, 300, 600].map(durationWords)).toEqual([
+      '30 s',
+      '59 s',
+      '1 min',
+      '1 min 30 s',
+      '5 min',
+      '10 min',
+    ]);
+  });
+
+  it('formats the server deadline as HH:mm:ss', () => {
+    expect(idleEndsAt(new Date(2026, 10, 12, 14, 5, 9).toISOString())).toBe('14:05:09');
   });
 });

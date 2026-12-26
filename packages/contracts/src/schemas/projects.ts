@@ -13,6 +13,7 @@ import {
   AGENT_AUTO_RESUME_MAX_MIN,
   AGENT_DONE_KEEP_SECONDS_MAX,
   AGENT_DONE_KEEP_SECONDS_MIN,
+  AGENT_IDLE_END_MESSAGE,
   AGENT_IDLE_END_SECONDS_MAX,
   AGENT_IDLE_END_SECONDS_MIN,
   AGENT_PAUSED_KEEP_SECONDS_MAX,
@@ -70,6 +71,10 @@ export const ProjectDto = z.object({
   doneKeepSeconds: z.number().int(),
   idleEndSeconds: z.number().int(),
   autoResumeMax: z.number().int(),
+  /** Finished runs whose session is kept; 0 is unlimited. */
+  keptDoneSessionsMax: z.number().int().min(0),
+  /** Whether a run at its time limit gets more time, or requeues when another run waits for a pod. */
+  autoRequeue: z.boolean(),
   setupStep: SetupStep,
   createdAt: Timestamp,
   counts: z.object({ needsYou: z.number().int(), running: z.number().int(), queued: z.number().int() }),
@@ -129,9 +134,9 @@ export const UpdateProjectRequest = z.object({
     .optional(),
   idleEndSeconds: z
     .number()
-    .int()
-    .min(AGENT_IDLE_END_SECONDS_MIN, { message: 'Idle runs must end after between 5 minutes and 7 days' })
-    .max(AGENT_IDLE_END_SECONDS_MAX, { message: 'Idle runs must end after between 5 minutes and 7 days' })
+    .int({ message: AGENT_IDLE_END_MESSAGE })
+    .min(AGENT_IDLE_END_SECONDS_MIN, { message: AGENT_IDLE_END_MESSAGE })
+    .max(AGENT_IDLE_END_SECONDS_MAX, { message: AGENT_IDLE_END_MESSAGE })
     .optional(),
   autoResumeMax: z
     .number()
@@ -139,6 +144,8 @@ export const UpdateProjectRequest = z.object({
     .min(AGENT_AUTO_RESUME_MAX_MIN, { message: 'Automatic resumes must be between 0 and 10' })
     .max(AGENT_AUTO_RESUME_MAX_MAX, { message: 'Automatic resumes must be between 0 and 10' })
     .optional(),
+  keptDoneSessionsMax: z.number().int().min(0).optional(),
+  autoRequeue: z.boolean().optional(),
   setupStep: SetupStep.optional(),
   /** Set, switch or (null) clear the repository side. */
   repository: SideTarget.nullable().optional(),

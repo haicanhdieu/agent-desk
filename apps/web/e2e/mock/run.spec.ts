@@ -453,11 +453,11 @@ test('a resumed run shows what the agent asked and what was lost, above a live t
   ).toBeVisible();
 });
 
-test('a paused run says it pauses after 30 min with nobody attached; a live idle run warns of it', async ({ page }) => {
+test('a paused run says it paused after 5 min without activity; a live idle run warns of it', async ({ page }) => {
   await page.goto(runUrl(PAUSED_RUN));
-  await expect(page.getByText(/^Paused .*, after 30 min with nobody attached/)).toBeVisible();
+  await expect(page.getByText(/^Paused .*, after 5 min without activity/)).toBeVisible();
   await page.goto(runUrl(IDLE_RUN));
-  await expect(page.getByText(/Pauses after 30 min with nobody attached\./)).toBeVisible();
+  await expect(page.getByText(/Pauses after 5 min without activity\./)).toBeVisible();
 });
 
 test('TC-13.1: the Needs you banner says a /reply comment on the ticket answers the agent', async ({ page }) => {
@@ -1185,8 +1185,7 @@ test.describe('BR-37: the Runner fact on run detail', () => {
 });
 
 test.describe('BR-46: slot texts use the run own runner size, else the project count (runners spec)', () => {
-  const idleNote = (slots: number) =>
-    `It holds one of your ${slots} slots. It ends on its own after 30 minutes with nobody attached.`;
+  const idleNote = (slots: number) => `It holds one of your ${slots} slots. It pauses after 5 min without activity.`;
 
   /** Makes Large build the default through its General tab, in the app. */
   async function makeLargeBuildDefault(page: Page): Promise<void> {

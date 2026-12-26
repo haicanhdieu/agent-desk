@@ -494,7 +494,7 @@ describe('run detail route, paused runs and kept sessions', () => {
     expect(await within(runHeader()).findByText('Paused')).toBeInTheDocument();
     expect(screen.getByText(/^Paused: waiting for your answer\. Can be resumed for \d+ days?\.$/)).toBeInTheDocument();
     expect(screen.getByText('Should the export include voided invoices?')).toBeInTheDocument();
-    expect(screen.getByText(/^Paused .*, after 30 min with nobody attached$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Paused .*, after 5 min without activity$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
@@ -725,6 +725,8 @@ describe('run detail route, pausing, pause reasons and resumed runs', () => {
           sessionEndingAt: null,
           pauseReason: 'pod_lost',
           reopenedAt: null,
+          idleEndsAt: null,
+          sessionExtensionsLeft: 0,
         },
         900,
       ),
@@ -966,6 +968,8 @@ describe('run detail route, stop session and the saved Transcript', () => {
               sessionEndingAt: null,
               pauseReason: status === 'paused' ? 'pod_lost' : null,
               reopenedAt: null,
+              idleEndsAt: null,
+              sessionExtensionsLeft: 0,
             },
             seq,
           ),
@@ -1028,6 +1032,8 @@ describe('run detail route, stop session and the saved Transcript', () => {
           sessionEndingAt: null,
           pauseReason: 'stopped',
           reopenedAt: null,
+          idleEndsAt: null,
+          sessionExtensionsLeft: 0,
         },
         900,
       ),

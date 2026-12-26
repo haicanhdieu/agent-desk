@@ -80,8 +80,13 @@ const labelColor = (color: string) => (/^[0-9a-f]{6}$/i.test(color) ? `#${color.
 
 export const isFinal = (status: RunCore['status']) => FINAL_RUN_STATUSES.some((s) => s === status);
 
-/** An agent's idle end in whole minutes (the form edits it in minutes). */
-export const idleEndMinutes = (idleEndSeconds: number): number => Math.round(idleEndSeconds / 60);
+/** A duration in words: "30 s", "5 min", "1 min 30 s". */
+export function durationWords(seconds: number): string {
+  const min = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (min === 0) return `${rest} s`;
+  return rest === 0 ? `${min} min` : `${min} min ${rest} s`;
+}
 
 function statusNote(dto: RunCore, now: Date): string | undefined {
   switch (dto.status) {
@@ -90,12 +95,12 @@ function statusNote(dto: RunCore, now: Date): string | undefined {
     case 'idle': {
       if (!dto.idleSince) return undefined;
       const waited = Math.max(0, Math.floor((now.getTime() - Date.parse(dto.idleSince)) / MIN));
-      return `Waiting ${waited}m. Pauses after ${idleEndMinutes(dto.idleEndSeconds)}m unattended`;
+      return `Waiting ${waited}m. Pauses after ${durationWords(dto.idleEndSeconds)} without activity`;
     }
     case 'done': {
       if (!dto.idleSince) return undefined;
       const ago = Math.max(0, Math.floor((now.getTime() - Date.parse(dto.idleSince)) / MIN));
-      return `Done ${ago}m ago. Auto-finish after ${idleEndMinutes(dto.idleEndSeconds)}m unattended`;
+      return `Done ${ago}m ago. Ends after ${durationWords(dto.idleEndSeconds)} without activity`;
     }
     case 'failed':
       if (dto.failureCode === 'run_exceeds_allocation') return "Failed: run size is larger than this project's maximum";
@@ -456,12 +461,14 @@ export function idleSlotNote(
         ? 'It holds your only slot'
         : `It holds one of your ${maxConcurrentRuns} slots`;
   const queue = waiting === undefined ? '' : `, so Run ${waiting} is waiting`;
-  return `${holds}${queue}. It ends on its own after ${idleEndMinutes(idleEndSeconds)} minutes with nobody attached.`;
+  return `${holds}${queue}. It pauses after ${durationWords(idleEndSeconds)} without activity.`;
 }
 
-/** Local "HH:mm" when the idle run ends on its own. */
-export const idleEndsAt = (idleSince: string, idleEndSeconds: number): string =>
-  clockTime(new Date(Date.parse(idleSince) + idleEndSeconds * 1000).toISOString());
+/** The server's idle deadline as local "HH:mm:ss". */
+export const idleEndsAt = (iso: string): string => {
+  const d = new Date(iso);
+  return `${clockTime(iso)}:${pad(d.getSeconds())}`;
+};
 
 const REASONS: Record<string, string> = {
   ignored_unauthorized: 'Not a collaborator',

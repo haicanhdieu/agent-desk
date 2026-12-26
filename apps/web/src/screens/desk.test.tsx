@@ -629,6 +629,7 @@ describe('DeskAgent', () => {
       'Run time limit',
       'Keep a paused run for',
       "Keep a finished run's session for",
+      'Finished runs to keep',
       'Pause idle runs after',
       'Runs per ticket',
       'Automatic resumes after a crash',
@@ -643,6 +644,7 @@ describe('DeskAgent', () => {
       'Run time limit',
       'Keep a paused run for',
       "Keep a finished run's session for",
+      'Finished runs to keep',
       'Pause idle runs after',
       'Runs per ticket',
       'Automatic resumes after a crash',
@@ -706,6 +708,28 @@ describe('DeskAgent', () => {
       expect(timeout).toHaveAccessibleDescription(expect.stringContaining('Max 55 minutes.'));
       expect(screen.getByRole('alert')).toHaveTextContent('Saving failed.');
       expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled();
+    });
+
+    it('orders the grid fields as the spec and puts Auto requeue under them', () => {
+      open();
+      const fields = [
+        'Run time limit',
+        'Keep a paused run for',
+        "Keep a finished run's session for",
+        'Finished runs to keep',
+        'Pause idle runs after',
+        'Runs per ticket',
+        'Automatic resumes after a crash',
+      ].map((label) => screen.getByLabelText(label));
+      const all = [...fields, screen.getByRole('checkbox', { name: 'Auto requeue' })];
+      all.slice(1).forEach((el, i) => {
+        expect(all[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      });
+    });
+
+    it('read-only disables the Auto requeue checkbox', () => {
+      open({ limitsReadOnly: true });
+      expect(screen.getByRole('checkbox', { name: 'Auto requeue' })).toBeDisabled();
     });
 
     it('Pause idle runs after is editable and its value goes to onSaveLimits', async () => {

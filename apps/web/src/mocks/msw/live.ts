@@ -56,7 +56,21 @@ export function statusMessage(run: RunDto, seq: number): RunStatusEvent {
     sessionEndingAt: run.sessionEndingAt,
     pauseReason: run.pauseReason,
     reopenedAt: run.reopenedAt,
+    idleEndsAt: run.idleEndsAt,
+    sessionExtensionsLeft: run.sessionExtensionsLeft,
   };
+}
+
+/** The idle time the run counts down: its project's setting, as the API serves it. */
+const idleSecondsOf = (run: RunDto): number =>
+  mockDb.state.projects.find((p) => p.id === run.projectId)?.idleEndSeconds ?? run.idleEndSeconds;
+
+/** "Keep session": one more idle period from now, sent to the run's open streams. */
+export function keepSession(run: RunDto): void {
+  run.idleEndsAt = new Date(Date.parse(now()) + idleSecondsOf(run) * 1000).toISOString();
+  run.sessionExtensionsLeft -= 1;
+  const seq = mockDb.state.runEvents[run.id]?.at(-1)?.seq ?? 0;
+  notify(runListeners, run.id, { event: 'status', data: statusMessage(run, seq) });
 }
 
 /** Appends a run event (next seq) and sends it to the run's open streams. */
@@ -86,7 +100,10 @@ export function setRunStatus(run: RunDto, status: RunStatus): void {
   const at = now();
   run.status = status;
   if (status !== 'queued') run.startedAt ??= at;
-  run.idleSince = status === 'idle' || status === 'done' ? at : null;
+  const counting = status === 'idle' || status === 'done';
+  run.idleSince = counting ? at : null;
+  run.idleEndsAt = counting ? new Date(Date.parse(at) + idleSecondsOf(run) * 1000).toISOString() : null;
+  run.sessionExtensionsLeft = counting ? 2 : 0;
   if (isFinal(status)) run.finishedAt ??= at;
   // Pod time as the worker records it (#641): a pod is up from the first holding status to the next status without one.
   const podUp = status === 'starting' || status === 'running' || status === 'idle' || status === 'done';

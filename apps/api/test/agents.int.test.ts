@@ -76,7 +76,7 @@ describe('agents', () => {
       baseUrl: null,
       maxTurns: 50,
       timeoutSeconds: 86400,
-      idleEndSeconds: 1800,
+      idleEndSeconds: 300,
       autoResumeMax: 5,
       credential: { set: false, type: null, updatedAt: null, setBy: null },
     });
@@ -107,21 +107,21 @@ describe('agents', () => {
   it('PUT saves the idle end, omitting it keeps the stored value, and GET returns it', async () => {
     const saved = expectContract(
       'agents.put',
-      await putAgent({ model: 'sonnet', timeoutSeconds: 86400, idleEndSeconds: 900 }),
+      await putAgent({ model: 'sonnet', timeoutSeconds: 86400, idleEndSeconds: 400 }),
     );
-    expect(saved).toMatchObject({ idleEndSeconds: 900 });
+    expect(saved).toMatchObject({ idleEndSeconds: 400 });
     const kept = expectContract('agents.put', await putAgent({ model: 'opus', timeoutSeconds: 86400 }));
-    expect(kept).toMatchObject({ idleEndSeconds: 900 });
-    expect(expectContract('agents.get', await getAgent())).toMatchObject({ idleEndSeconds: 900 });
+    expect(kept).toMatchObject({ idleEndSeconds: 400 });
+    expect(expectContract('agents.get', await getAgent())).toMatchObject({ idleEndSeconds: 400 });
   });
 
-  it('PUT with an idle end under 5 minutes or over 7 days is a 400 with pointer /idleEndSeconds', async () => {
-    for (const idleEndSeconds of [299, 604801]) {
+  it('PUT with an idle end under 30 seconds or over 600 is a 400 with pointer /idleEndSeconds', async () => {
+    for (const idleEndSeconds of [29, 601]) {
       const res = await putAgent({ model: 'sonnet', timeoutSeconds: 86400, idleEndSeconds });
       expect(res.statusCode).toBe(400);
       const errors = (res.json() as { errors: { pointer: string; detail: string }[] }).errors;
       expect(errors.map((e) => e.pointer)).toContain('/idleEndSeconds');
-      expect(errors.map((e) => e.detail).join(' ')).toMatch(/5 minutes and 7 days/);
+      expect(errors.map((e) => e.detail).join(' ')).toMatch(/pause after 30 to 600 whole seconds/);
     }
   });
 

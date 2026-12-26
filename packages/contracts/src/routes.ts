@@ -790,6 +790,8 @@ export const routes = {
     finish: { method: 'POST', path: '/api/runs/:runId/finish', params: runParams, response: empty },
     resume: { method: 'POST', path: '/api/runs/:runId/resume', params: runParams, response: empty },
     stop: { method: 'POST', path: '/api/runs/:runId/stop', params: runParams, response: empty },
+    /** "Keep session": gives a waiting or done run one more idle period. */
+    extendSession: { method: 'POST', path: '/api/runs/:runId/session-extensions', params: runParams, response: empty },
     /** Ends a reopened session: the run returns to succeeded with its disk kept for a fresh keep time. */
     closeSession: { method: 'POST', path: '/api/runs/:runId/close-session', params: runParams, response: empty },
     transcript: {

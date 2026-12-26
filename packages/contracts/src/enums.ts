@@ -28,8 +28,8 @@ export const FINISHABLE_RUN_STATUSES = ['idle', 'done', 'paused'] as const satis
 /** Statuses whose live session a person may stop (with no session end under way). */
 export const STOPPABLE_RUN_STATUSES = ['running', 'idle', 'done'] as const satisfies readonly RunStatus[];
 
-/** Why a run is paused: the idle timer stopped the pod, the pod was lost or crashed, or a person stopped the session. */
-export const PauseReason = z.enum(['idle_timeout', 'pod_lost', 'agent_crashed', 'stopped']);
+/** Why a run is paused: idle timer, lost pod, agent crash, a person stopped the session, or the run time limit. */
+export const PauseReason = z.enum(['idle_timeout', 'pod_lost', 'agent_crashed', 'stopped', 'time_limit']);
 export type PauseReason = z.infer<typeof PauseReason>;
 
 /** How a reopened session was closed: a person, the idle timer, a crashed pod or agent, or the time limit (ADR 0108). */

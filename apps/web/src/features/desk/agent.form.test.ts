@@ -15,6 +15,7 @@ import { scenarios } from '@/mocks/msw/scenarios';
 import {
   capacityOf,
   hasLimitChanges,
+  LIMIT_POINTERS,
   limitsOf,
   limitsRequests,
   REFRESH_ERROR,
@@ -66,7 +67,9 @@ describe('toAgentSettings', () => {
       timeoutMinutes: 1440,
       pausedKeepMinutes: 10080,
       doneKeepMinutes: 1440,
-      idleEndMinutes: 30,
+      idleEndSeconds: 300,
+      keptDoneSessionsMax: 10,
+      autoRequeue: false,
       maxConcurrent: 2,
       maxRunsPerTicket: 10,
       autoResumeMax: 5,
@@ -91,23 +94,30 @@ describe('limitsRequests', () => {
     expect(hasLimitChanges(limitsRequests(base, { ...base }))).toBe(false);
   });
 
-  it('the idle end comes from the project, in minutes', () => {
-    expect(limitsOf({ ...project, idleEndSeconds: 5400 }).idleEndMinutes).toBe(90);
+  it('reads idle seconds, the kept count and auto requeue from the project', () => {
+    const read = limitsOf({ ...project, idleEndSeconds: 90, keptDoneSessionsMax: 3, autoRequeue: true });
+    expect(read).toMatchObject({ idleEndSeconds: 90, keptDoneSessionsMax: 3, autoRequeue: true });
   });
 
-  it('a changed idle end is sent in seconds, with the other changed limits', () => {
-    const req = limitsRequests(base, { ...base, maxRunsPerTicket: 20, idleEndMinutes: 15 });
-    expect(req).toEqual({ maxRunsPerTicket: 20, idleEndSeconds: 900 });
-    expect(hasLimitChanges(limitsRequests(base, { ...base, idleEndMinutes: 15 }))).toBe(true);
+  it('sends idle seconds, the kept count and auto requeue only when changed', () => {
+    const next = { ...base, idleEndSeconds: 90, keptDoneSessionsMax: 0, autoRequeue: true };
+    expect(limitsRequests(base, next)).toEqual({ idleEndSeconds: 90, keptDoneSessionsMax: 0, autoRequeue: true });
+    // An empty kept field reads as 0 in the form (Number('')), which means unlimited.
+    expect(limitsRequests(base, { ...base, keptDoneSessionsMax: Number('') })).toEqual({ keptDoneSessionsMax: 0 });
+    expect(limitsRequests(base, { ...base })).toEqual({});
+  });
+
+  it('maps the field pointers', () => {
+    expect(LIMIT_POINTERS).toMatchObject({
+      '/idleEndSeconds': 'idleEndSeconds',
+      '/keptDoneSessionsMax': 'keptDoneSessionsMax',
+      '/autoRequeue': 'autoRequeue',
+    });
   });
 
   it('unlimited runs per ticket (0) is read and sent unchanged', () => {
     expect(limitsOf({ ...project, maxRunsPerTicket: 0 }).maxRunsPerTicket).toBe(0);
     expect(limitsRequests(base, { ...base, maxRunsPerTicket: 0 })).toEqual({ maxRunsPerTicket: 0 });
-  });
-
-  it('an unchanged idle end is not sent', () => {
-    expect(limitsRequests(base, { ...base, idleEndMinutes: base.idleEndMinutes })).toEqual({});
   });
 
   it('a changed timeout is sent in seconds', () => {
@@ -779,7 +789,9 @@ describe('useSaveLimits (project-wide)', () => {
         timeoutMinutes: base.timeoutMinutes + 1,
         pausedKeepMinutes: base.pausedKeepMinutes + 1,
         doneKeepMinutes: base.doneKeepMinutes + 1,
-        idleEndMinutes: base.idleEndMinutes + 1,
+        idleEndSeconds: base.idleEndSeconds + 1,
+        keptDoneSessionsMax: base.keptDoneSessionsMax + 1,
+        autoRequeue: !base.autoRequeue,
         maxConcurrent: base.maxConcurrent + 1,
         maxRunsPerTicket: base.maxRunsPerTicket + 1,
         autoResumeMax: base.autoResumeMax + 1,
@@ -788,9 +800,11 @@ describe('useSaveLimits (project-wide)', () => {
     await vi.waitFor(() => expect(sent.length).toBe(1));
     expect(sent[0]).not.toHaveProperty('runnerSize');
     expect(Object.keys(sent[0] as object).sort()).toEqual([
+      'autoRequeue',
       'autoResumeMax',
       'doneKeepSeconds',
       'idleEndSeconds',
+      'keptDoneSessionsMax',
       'maxRunsPerTicket',
       'pausedKeepSeconds',
       'timeoutSeconds',

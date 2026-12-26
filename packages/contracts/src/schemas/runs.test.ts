@@ -46,7 +46,9 @@ const run = {
   setupScriptVersion: null,
   costUsd: null,
   timeoutSeconds: 3600,
-  idleEndSeconds: 1800,
+  idleEndSeconds: 300,
+  idleEndsAt: null,
+  sessionExtensionsLeft: 0,
   pausedKeepSeconds: 604800,
   idleSince: null,
   waitingOn: null,
@@ -85,6 +87,8 @@ const event = {
   sessionEndingAt: null,
   pauseReason: null,
   reopenedAt: null,
+  idleEndsAt: null,
+  sessionExtensionsLeft: 0,
 };
 
 describe('RunDto ticket ref, side and change request', () => {
@@ -125,6 +129,13 @@ describe('RunDto ticket ref, side and change request', () => {
 });
 
 describe('RunDto idle end', () => {
+  it('takes a null or set idle deadline and at most 2 extensions left', () => {
+    expect(RunDto.safeParse({ ...run, idleEndsAt: null, sessionExtensionsLeft: 0 }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, idleEndsAt: NOW, sessionExtensionsLeft: 2 }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, sessionExtensionsLeft: 3 }).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, sessionExtensionsLeft: -1 }).success).toBe(false);
+  });
+
   it('carries the agent idle end in seconds', () => {
     const r = RunDto.safeParse({ ...run, idleEndSeconds: 600 });
     expect(r.success && r.data.idleEndSeconds).toBe(600);
