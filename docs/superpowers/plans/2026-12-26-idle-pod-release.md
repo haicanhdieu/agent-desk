@@ -339,7 +339,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: `keepSession`, `personInput(atMs)`, `setIdleDeadline`.
 - Produces in `agent-phase.ts`: `MAX_SESSION_EXTENSIONS = 2`; `keepSessionRejection(i: { patched: boolean; phase: RunPhase; ending: boolean; used: number }): string | undefined`; `ReplyRejectionInput` gains `typedSinceIdle: boolean` (used instead of `attached` when patched). In the workflow: `idleDeadlineMs: number | undefined`, `extensionsUsed: number`, flag `idleRelease`.
 
-- [ ] **Failing tests** (short `idleEndSeconds`, real time as the harness does):
+- [x] **Failing tests** (short `idleEndSeconds`, real time as the harness does):
   - `it('pauses an idle run with a terminal attached')`; attach, detach and lease signals do not move the recorded `idleEndsAt`.
   - Typing moves the deadline; a done run ends succeeded; a reopened session ends succeeded and never paused; a working agent longer than the idle time stays running.
   - `it('keepSession moves the deadline one idle time from now')`, the third in a row is rejected `NotKeepable`; typing, reply, agent working and resume reset the count; rejected when running, ending, or unpatched.
@@ -347,9 +347,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - Reply: delivered with a terminal attached when nothing was typed; `personInput` with `atMs` before the idle start does not block; with `atMs` after it, refused; entering idle clears the flag; the park closes the session.
   - Every deadline change calls `setIdleDeadline` with `{ idleEndsAt, extensionsUsed }`; a run from before the patch calls it never and keeps the old attach rule.
   - `intake.int.test.ts`: `/reply` accepted and refused cases (BR-20, BR-21).
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement under `patched('idle-release')`, read after `loadRun`. The deadline is set on reaching idle or done, on typing, on Keep session and on resume up; the main loop waits on `deadline - now` and writes changes through `setIdleDeadline`. `keepSession` is an update with a validator, as `stopSession` is.
-- [ ] Run the cases; expect PASS. Commit `feat(worker): explicit idle deadline with keep session`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement under `patched('idle-release')`, read after `loadRun`. The deadline is set on reaching idle or done, on typing, on Keep session and on resume up; the main loop waits on `deadline - now` and writes changes through `setIdleDeadline`. `keepSession` is an update with a validator, as `stopSession` is.
+- [x] Run the cases; expect PASS. Commit `feat(worker): explicit idle deadline with keep session`.
 
 ---
 

@@ -30,10 +30,8 @@ describe('RunWorkflow', () => {
   describe('attach leases (attach-leases)', () => {
     const ID = '11111111-1111-4111-8111-111111111111';
 
-    it('an id that stops renewing stops holding the idle timer: renewed ids hold it, then the run parks', async () => {
-      // Wide margins (real time, loaded machine): the first lease would run out at 8 s; renewals at ~3, 6 and 9 s keep it
-      // to ~17 s, and the state is read at ~11 s (3 s after the first expiry, 6 s before the renewed one).
-      const s = newRun({ idleEndSeconds: 1, leaseTtlSeconds: 8 });
+    it('renewed ids are counted but never hold the idle timer: the run parks with them attached', async () => {
+      const s = newRun({ idleEndSeconds: 3, leaseTtlSeconds: 60 });
       s.parkKeepSeconds = 3600;
       const h = await start(s);
       await s.logsStarted.promise;
@@ -41,14 +39,7 @@ describe('RunWorkflow', () => {
       await h.signal(signals.agentState, 'needs_input');
       await waitPhase(h, 'idle');
       expect((await state(h)).terminalAttached).toBe(1);
-      for (let i = 0; i < 3; i++) {
-        await sleepReal(3000);
-        await h.signal(signals.terminalLease, [ID]);
-      }
-      await sleepReal(2000);
-      expect((await state(h)).terminalAttached).toBe(1);
-      expect(count(s, 'endSession')).toBe(0);
-      // No more renewals: the lease runs out, then the idle timer parks the run.
+      await h.signal(signals.terminalLease, [ID]);
       await waitPhase(h, 'parked');
       expect(s.parkReasons).toEqual(['idle_timeout']);
       expect((await state(h)).terminalAttached).toBe(0);
@@ -100,23 +91,21 @@ describe('RunWorkflow', () => {
       await h.result();
     });
 
-    it('a detach with the id releases the idle timer, and an id-less attach still counts as before', async () => {
-      const s = newRun({ idleEndSeconds: 1, leaseTtlSeconds: 60 });
-      s.parkKeepSeconds = 3600;
+    it('leases and id-less attaches are still counted, and detaching them does not move the deadline', async () => {
+      const s = newRun({ idleEndSeconds: 600, leaseTtlSeconds: 60 });
       const h = await start(s);
       await s.logsStarted.promise;
       await h.signal(signals.terminalAttached);
       await h.signal(signals.terminalAttached, ID);
       await h.signal(signals.agentState, 'needs_input');
-      await waitPhase(h, 'idle');
+      await waitFor(() => s.idleDeadlines.length === 1, 'the deadline');
       expect((await state(h)).terminalAttached).toBe(2);
       await h.signal(signals.terminalDetached, ID);
       await h.signal(signals.terminalDetached, ID);
-      await sleepReal(1800);
       expect((await state(h)).terminalAttached).toBe(1);
-      expect(count(s, 'endSession')).toBe(0);
       await h.signal(signals.terminalDetached);
-      await waitPhase(h, 'parked');
+      expect((await state(h)).terminalAttached).toBe(0);
+      expect(s.idleDeadlines).toHaveLength(1);
       await cancelRun(h);
       await h.result();
     });

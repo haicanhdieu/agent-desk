@@ -43,6 +43,7 @@ import type {
   FollowPodLogsResult,
   ParkResult,
   RunContext,
+  RunActivities,
 } from '../src/activities/run.activities';
 import type { SetRunStatusInput } from '../src/activities/run-status.activity';
 import type { ResumeNoteInput } from '@agentdesk/core';
@@ -70,6 +71,8 @@ interface Harness {
   parks: { kind: string; reason?: string; resumeQueued?: boolean; keepUntil?: string; closed?: string }[];
   restores: { kind: string; sessionExpiresAt: string; reason: string }[];
   kept: string[];
+  /** The input of every setIdleDeadline call, in order. */
+  deadlines: Parameters<RunActivities['setIdleDeadline']>[1][];
   /** `parkRun` keeps the session this many seconds; undefined keeps nothing. */
   keepSeconds: number | undefined;
   /** A resume's createRunSecretAndJob throws this. */
@@ -124,6 +127,7 @@ function start(
     parks: [],
     restores: [],
     kept: [],
+    deadlines: [],
     keepSeconds: config.keepSeconds === null ? undefined : (config.keepSeconds ?? KEEP),
     resumeCreateError: undefined,
     startCreateError: undefined,
@@ -141,6 +145,10 @@ function start(
   a.loadRun = () => {
     h.calls.push('loadRun');
     return config.loadRun ? config.loadRun() : Promise.resolve(h.ctx);
+  };
+  a.setIdleDeadline = (_c: RunContext, input: Harness['deadlines'][number]) => {
+    h.deadlines.push(input);
+    return Promise.resolve();
   };
   a.requestSlot = () => {
     h.slotRequests += 1;
@@ -294,7 +302,26 @@ describe('an answer from the ticket (replyRun)', () => {
     expect(h.parks[0]).toMatchObject({ kind: 'needs_input', resumeQueued: true });
   });
 
-  it('a reply is refused while running, while a person is attached to an idle run, and when sent twice', async () => {
+  it('a reply is refused while running, after a person typed, and when sent twice; an open terminal is no block', async () => {
+    const h = start();
+    await toRunning(h);
+    await expect(sendUpdate(replyRun, answer)).rejects.toThrow('not waiting for an answer');
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    sendSignal(terminalAttached);
+    sendSignal(personInput, Date.now());
+    await expect(sendUpdate(replyRun, answer)).rejects.toThrow('typed');
+    // The agent worked again and waits again: nothing typed since, and the terminal is still open.
+    sendSignal(agentState, 'working');
+    vi.setSystemTime(new Date(T0.getTime() + 1000));
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle again', () => phase() === 'idle');
+    await expect(sendUpdate(replyRun, answer)).resolves.toEqual({ accepted: true });
+    await expect(sendUpdate(replyRun, { ...answer, commentId: 'c2' })).rejects.toThrow('already being resumed');
+  });
+
+  it('a pre-patch run refuses a reply while a person is attached to an idle run', async () => {
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toRunning(h);
     await expect(sendUpdate(replyRun, answer)).rejects.toThrow('not waiting for an answer');
@@ -519,7 +546,22 @@ describe('parking on idle', () => {
     expect(h.statuses.map((s) => s.status)).toEqual(['starting']);
   });
 
-  it('a person attached to the terminal holds the idle timer off', async () => {
+  it('an attached terminal does not hold the idle timer off', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle timer', () => pendingTimers().includes(600_000));
+    sendSignal(terminalAttached, '11111111-1111-4111-8111-111111111111');
+    await settle();
+    expect(pendingTimers()).toContain(600_000);
+    expect(pendingTimers()).not.toContain(300_000);
+    expect(h.deadlines).toEqual([{ idleEndsAt: new Date(T0.getTime() + 600_000).toISOString(), extensionsUsed: 0 }]);
+    fireTimer(600_000);
+    await waitFor('parked', () => phase() === 'parked');
+  });
+
+  it('a pre-patch run never calls setIdleDeadline and keeps the attach rule', async () => {
+    runtime.unpatched.add('idle-release');
     const h = start();
     await toRunning(h);
     sendSignal(agentState, 'needs_input');
@@ -528,6 +570,7 @@ describe('parking on idle', () => {
     await settle();
     expect(pendingTimers()).not.toContain(600_000);
     expect(phase()).toBe('idle');
+    expect(h.deadlines).toEqual([]);
   });
 });
 
@@ -1446,6 +1489,11 @@ describe('attach leases (attach-leases)', () => {
   const at = (seconds: number): void => {
     vi.setSystemTime(new Date(T0.getTime() + seconds * 1000));
   };
+
+  // Leases hold the idle timer only for runs from before the idle release; a new run ignores open terminals.
+  beforeEach(() => {
+    runtime.unpatched.add('idle-release');
+  });
 
   /** A running pod that needs a person, with the idle timer armed. */
   async function idleRun(overrides: Partial<RunContext> = {}): Promise<Harness> {

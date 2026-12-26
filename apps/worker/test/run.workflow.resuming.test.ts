@@ -50,13 +50,12 @@ describe('RunWorkflow', () => {
       expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
       await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'resume Job');
     }
-    /** A resumed run that is up and held live: a terminal is attached so the idle timer stays off. */
+    /** A resumed run that is up and live, with an idle time long enough for the case to act before it parks again. */
     async function live(kind: 'needs_input' | 'done', over: Partial<RunContext> = {}) {
-      const { s, h } = await parked(kind, over);
+      const { s, h } = await parked(kind, { idleEndSeconds: 5, ...over });
       await resume(s, h);
       await h.signal(signals.sessionStarted);
       await waitFor(() => statuses(s).at(-1) === (kind === 'done' ? 'done' : 'idle'), 'resumed status');
-      await h.signal(signals.terminalAttached);
       return { s, h };
     }
 
@@ -353,11 +352,11 @@ describe('RunWorkflow', () => {
       });
 
       it('after the original keep time has passed, Close session still keeps the run reopenable for a fresh keep time', async () => {
-        const { s, h } = await parked('done', {}, 2);
+        // The idle time outlasts the keep time, so only the person's close ends this session.
+        const { s, h } = await parked('done', { idleEndSeconds: 6 }, 2);
         await resume(s, h);
         await h.signal(signals.sessionStarted);
         await waitFor(() => statuses(s).at(-1) === 'done', 'done after resume');
-        await h.signal(signals.terminalAttached);
         await sleepReal(2500);
         expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
         s.resumeLogs.resolve({ exitCode: 0, agentStarted: true });
@@ -495,9 +494,11 @@ describe('RunWorkflow replyRun (ticket answer)', () => {
     await h.result();
   });
 
-  it('an idle run with a person attached refuses with NotWaiting', async () => {
+  it('an idle run a person has typed into refuses with NotWaiting', async () => {
     const { s, h } = await idleOnQuestion();
     await h.signal(signals.terminalAttached);
+    // No time given: the workflow stamps it with its own clock (the test server may have skipped ahead of ours).
+    await h.signal(signals.personInput);
     await expect(h.executeUpdate(signals.replyRun, { args: [reply()], updateId: 'reply-c-3' })).rejects.toMatchObject({
       cause: { type: 'NotWaiting' },
     });

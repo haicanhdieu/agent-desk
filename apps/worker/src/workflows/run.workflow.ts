@@ -30,6 +30,7 @@ import {
   finish,
   finishRun,
   granted,
+  keepSession,
   waitReasonChanged,
   personInput,
   releaseSlot,
@@ -84,6 +85,7 @@ import {
   finishRunSettled,
   idleFixStatus,
   idleTimerApplies,
+  keepSessionRejection,
   nextTurnState,
   replyRejection,
   stopSessionRejection,
@@ -168,6 +170,11 @@ const FINISH_REPARKS_PATCH = 'finish-reparks';
  * fresh Done run keeps the disk. Read once, right after `finishReparks`.
  */
 const REOPEN_KEEPS_RESULT_PATCH = 'reopen-keeps-result';
+/**
+ * Marks runs with an explicit idle deadline: typing, "Keep session" and the agent working move it, an open terminal does
+ * not. A run from before keeps the attach rule. Read once, right after `resourceGate`.
+ */
+const IDLE_RELEASE_PATCH = 'idle-release';
 /** Plain-language reason shown on the run when its history grew too long. */
 export const HISTORY_TOO_LONG_REASON =
   'The run was stopped because its activity log grew too long for the scheduler to keep tracking. Start a new run to continue.';
@@ -238,6 +245,12 @@ const settled = proxyActivities<Pick<RunActivities, 'requestSlot' | 'createRunSe
  * the long retry window: two short tries, then the run goes on without the comment (it is best effort).
  */
 const questionAct = proxyActivities<Pick<RunActivities, 'postComment'>>({
+  startToCloseTimeout: '30 seconds',
+  retry: { maximumAttempts: 2, initialInterval: '2 seconds' },
+});
+
+/** The idle deadline is only a mirror for the UI, so a database outage must not hold the main loop up for long. */
+const deadlineAct = proxyActivities<Pick<RunActivities, 'setIdleDeadline'>>({
   startToCloseTimeout: '30 seconds',
   retry: { maximumAttempts: 2, initialInterval: '2 seconds' },
 });
@@ -323,6 +336,17 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let ticketReply = false;
   /** `patched('resource-gate')`, read once right after `ticketReply`; false keeps the per-project gate for runs that started before. */
   let resourceGate = false;
+  /** `patched('idle-release')`, read once right after `resourceGate`; false keeps the attach rule and writes no deadline. */
+  let idleRelease = false;
+  /** When the idle run is paused (workflow time, ms); set only at a turn boundary of an `idle-release` run. */
+  let idleDeadlineMs: number | undefined;
+  /** "Keep session" presses in a row. */
+  let extensionsUsed = 0;
+  /** When the agent started waiting; a keystroke before it does not block a ticket reply. */
+  let waitingSinceMs = 0;
+  let typedSinceIdle = false;
+  /** The deadline or the count changed and the run row does not say so yet; the main loop writes it. */
+  let deadlineDirty = false;
   /** `patched('wait-reason-follows-gate')`, read only when a run really queues (a run that starts at once records no marker); false keeps the reason written once. */
   let waitReasonFollowsGate = false;
   /** The newest reason the gate sent that the run has not written yet (kept from a signal that lands before the wait starts). */
@@ -457,12 +481,36 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   setHandler(waitReasonChanged, (reason) => {
     if (!isGranted) pendingWaitReason = reason;
   });
+  const idleMs = (): number => (ctx?.idleEndSeconds ?? IDLE_END_SECONDS_DEFAULT) * 1000;
+  /** Sets the deadline one idle time from now. */
+  const armDeadline = (): void => {
+    if (!idleRelease) return;
+    idleDeadlineMs = Date.now() + idleMs();
+    deadlineDirty = true;
+  };
+  /** The run started waiting (or declared done) after the agent or a resume: a fresh count and nothing typed yet. */
+  const startWaiting = (): void => {
+    extensionsUsed = 0;
+    typedSinceIdle = false;
+    waitingSinceMs = Date.now();
+    armDeadline();
+  };
   // The decisions live in ./agent-phase (pure, unit-tested); this only applies the result and restarts the idle timer.
   const onTurn = (event: TurnEvent): void => {
     const next = nextTurnState({ phase, finishRequested, resumePending, wroteRunningSinceTurn, idleFixPending }, event);
     if (next === undefined) return;
     const wasIdle = phase === 'idle';
+    const wasWaiting = atTurnBoundary(phase);
     ({ phase, resumePending, wroteRunningSinceTurn, idleFixPending } = next);
+    if (idleRelease) {
+      if (!atTurnBoundary(phase)) {
+        idleDeadlineMs = undefined;
+        extensionsUsed = 0;
+        deadlineDirty = true;
+      } else if (!wasWaiting) startWaiting();
+      // Declared done while waiting: the idle time counts from here.
+      else armDeadline();
+    }
     // One question comment per entry into Needs you; the main loop posts it (the agent's note is stored before this signal).
     if (ticketReply && event === 'needs_input' && !wasIdle && phase === 'idle') questionPending = true;
     epoch += 1;
@@ -591,6 +639,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     replyRun,
     (arg: RunReplyArg) => {
       pendingReply = arg;
+      extensionsUsed = 0;
       if (phase === 'idle') replyRequested = true;
       else if (phase !== 'ending') phase = 'resuming';
       resumeAccepted = true;
@@ -608,7 +657,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       validator: (arg: RunReplyArg) => {
         const rejection = replyRejection({
           phase,
-          attached: attached(),
+          // An open terminal is no activity for an `idle-release` run: only typing is.
+          attached: idleRelease ? 0 : attached(),
+          typedSinceIdle: idleRelease && typedSinceIdle,
           ending,
           finishRequested,
           stopRequested,
@@ -632,10 +683,34 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     // From here a cancel ends the run instead of only giving up the resume.
     sessionUp = true;
   });
-  // A person typing starts the automatic-resume count again; nothing else changes (no epoch bump: the idle timer is not restarted).
-  setHandler(personInput, () => {
+  // A person typing starts the automatic-resume count again, and with the idle release moves the deadline (a run from
+  // before it keeps its timer: no epoch bump).
+  setHandler(personInput, (atMs?: number) => {
     if (autoResume) autoResumeStreak = 0;
+    if (!idleRelease || !atTurnBoundary(phase) || ending) return;
+    if ((atMs ?? Date.now()) >= waitingSinceMs) typedSinceIdle = true;
+    extensionsUsed = 0;
+    armDeadline();
   });
+  setHandler(
+    keepSession,
+    () => {
+      extensionsUsed += 1;
+      armDeadline();
+      return { accepted: true as const };
+    },
+    {
+      validator: () => {
+        const rejection = keepSessionRejection({
+          patched: idleRelease,
+          phase,
+          ending: ending || finishRequested || stopRequested || replyRequested,
+          used: extensionsUsed,
+        });
+        if (rejection !== undefined) throw ApplicationFailure.nonRetryable(rejection, 'NotKeepable');
+      },
+    },
+  );
   setHandler(cancel, () => stop('cancelled'));
   // Only a done run's kept session is dropped (the per-project cap, a deleted project); a paused run keeps its own.
   setHandler(dropSession, () => {
@@ -758,6 +833,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     reopenKeeps = patched(REOPEN_KEEPS_RESULT_PATCH);
     ticketReply = patched(TICKET_REPLY_PATCH);
     resourceGate = patched(RESOURCE_GATE_PATCH);
+    idleRelease = patched(IDLE_RELEASE_PATCH);
     if (c.leaseTtlSeconds !== undefined) leaseTtlMs = c.leaseTtlSeconds * 1000;
 
     // 1. Acquire a slot.
@@ -792,8 +868,17 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     // One pass per pod: a parked run that is resumed comes back here with the new pod.
     for (;;) {
       // 5. Main loop.
-      const idleMs = (c.idleEndSeconds ?? IDLE_END_SECONDS_DEFAULT) * 1000;
       const current = pod;
+      /** The idle time passed: end the session the way the park path expects. */
+      const endIdle = async (): Promise<void> => {
+        // Recorded before `ending`: once the session end has begun nothing may bring the run back to `running`.
+        if (pauseResume) parkKind = parkKindOf(currentPhase());
+        if (reopenKeeps && reopened) closeHow ??= 'idle';
+        ending = true;
+        endingStartedMs = Date.now();
+        phase = 'ending';
+        await kubeAct().endSession(c);
+      };
       while (!current.done) {
         // Temporal ends a workflow at 51,200 events with no cleanup; finish as failed well before that (history size).
         if (historyTooLong(workflowInfo().historyLength, c.historyEventLimit)) {
@@ -854,6 +939,12 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await kubeAct().endSession(c);
           continue;
         }
+        if (deadlineDirty && !ending) {
+          deadlineDirty = false;
+          const idleEndsAt = idleDeadlineMs === undefined ? null : new Date(idleDeadlineMs).toISOString();
+          await attempt('setIdleDeadline', () => deadlineAct.setIdleDeadline(c, { idleEndsAt, extensionsUsed }));
+          continue;
+        }
         // An id nobody renewed stops counting, even if no timer was running when it ran out (the run was busy).
         if (attachLeases) leases = expireLeases(leases, Date.now());
         const seen = epoch;
@@ -867,24 +958,22 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           (replyRequested && !ending) ||
           questionPending ||
           resumePending ||
-          idleFixPending;
+          idleFixPending ||
+          (deadlineDirty && !ending);
         // phase is read through a call: signal handlers change it between awaits, which TS narrowing cannot see.
         const p = currentPhase();
-        if (idleTimerApplies(p, attached(), ending)) {
-          if (!(await condition(wake, idleMs))) {
-            // Recorded before `ending`: once the session end has begun nothing may bring the run back to `running`.
-            if (pauseResume) parkKind = parkKindOf(currentPhase());
-            if (reopenKeeps && reopened) closeHow ??= 'idle';
-            ending = true;
-            endingStartedMs = Date.now();
-            phase = 'ending';
-            await kubeAct().endSession(c);
-          }
+        const deadline = idleDeadlineMs;
+        if (idleRelease && !ending && atTurnBoundary(p) && deadline !== undefined) {
+          const left = deadline - Date.now();
+          // A deadline moved while the timer ran out (typing, Keep session) stands.
+          if (left <= 0 || (!(await condition(wake, left)) && idleDeadlineMs === deadline)) await endIdle();
+        } else if (!idleRelease && idleTimerApplies(p, attached(), ending)) {
+          if (!(await condition(wake, idleMs()))) await endIdle();
         } else if (ending && endingDeadline) {
           const left =
             endingStartedMs + (c.endingDeadlineSeconds ?? ENDING_DEADLINE_SECONDS_DEFAULT) * 1000 - Date.now();
           if (left <= 0 || !(await condition(wake, left))) await abandonPod(c, current);
-        } else if (attachLeases && !ending && leases.size > 0 && atTurnBoundary(p)) {
+        } else if (!idleRelease && attachLeases && !ending && leases.size > 0 && atTurnBoundary(p)) {
           // Only where the idle timer would otherwise run: while the agent works no timer is needed (each costs history
           // events), and the `expireLeases` above drops ids that ran out the next time the loop runs.
           // Wake when the earliest lease runs out (its id may have been renewed meanwhile: the next pass re-reads it).
@@ -1161,6 +1250,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     leases = new Map();
     sessionUp = false;
     podSessionStarted = false;
+    idleDeadlineMs = undefined;
+    extensionsUsed = 0;
+    typedSinceIdle = false;
+    deadlineDirty = false;
     log.info('run parked', { usedSeconds });
     await kubeAct().deleteJob(c);
     slotRequested = false;
@@ -1372,6 +1465,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       resumePending = false;
       idleFixPending = false;
       phase = phaseOfParkKind(kind);
+      startWaiting();
       resumedKeep = { kind, expiresAt };
       epoch += 1;
       await status(statusOfParkKind(kind), { keepAgentNote: true, session: null });
