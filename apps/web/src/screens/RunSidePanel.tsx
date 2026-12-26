@@ -178,15 +178,14 @@ export function RunSidePanel({
               </>
             }
             right={
-              <InlineStatus tone="idle" icon={<Icon name="pause" size={13} />}>
-                Timer paused
-              </InlineStatus>
+              data.idle.endsAt && (
+                <InlineStatus tone="idle" icon={<Icon name="pause" size={13} />}>
+                  Pauses at {data.idle.endsAt}
+                </InlineStatus>
+              )
             }
           />
-          <Note>
-            With nobody attached it pauses after {data.idle.endMinutes} minutes and can be resumed. Close this tab now
-            and it pauses at <b>{data.idle.endsAt}</b>.
-          </Note>
+          <Note>With no typing or reply it pauses after {data.idle.after} and can be resumed.</Note>
           <Note>{data.idle.slotNote}</Note>
         </Section>
       )}
@@ -207,7 +206,9 @@ export function RunSidePanel({
             }
             right={
               <span className="faint">
-                limit <span className="num">{data.time.limit}</span>
+                {data.time.over ? 'over the ' : 'limit '}
+                <span className="num">{data.time.limit}</span>
+                {data.time.over && ' limit'}
               </span>
             }
           />
