@@ -1524,9 +1524,9 @@ test.describe('requeue with limited capacity', () => {
     const a = await track(startOverRun(w));
     await track(startRun(w));
     await waitForStatus(w.page, a.runId, 'queued', 60_000);
-    await expect
-      .poll(async () => (await lifecycleTexts(w.page, a.runId)).some((t) => /requeued/i.test(t)), { timeout: 30_000 })
-      .toBe(true);
+    await w.page.goto(a.url);
+    await expect(status(w.page, 'Queued')).toBeVisible();
+    await expect(w.page.getByText(/requeued automatically/i)).toBeVisible({ timeout: 30_000 });
     await w.page.waitForTimeout(5_000);
     expect((await commentsSince(w.page, a.ticket)).filter((body) => /is paused|time limit/.test(body))).toEqual([]);
   });

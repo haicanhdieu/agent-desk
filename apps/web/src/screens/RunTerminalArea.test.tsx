@@ -45,6 +45,20 @@ describe('RunTerminalArea: the last-minute countdown', () => {
     expect(onKeepSession).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['the terminal banner', RunTerminalArea],
+    ['the phone Details copy', CountdownNotice],
+  ])('%s keeps one empty status region and fills it when the last minute starts', (_name, Countdown) => {
+    vi.useFakeTimers({ now: Date.parse('2026-11-12T14:15:18.000Z') });
+    render(<Countdown data={{ ...data, countdown: { secondsLeft: 62, extensionsLeft: 2 } }} />);
+    const region = screen.getAllByRole('status').find((s) => s.classList.contains('sr-only'));
+    expect(region).toBeEmptyDOMElement();
+    act(() => void vi.advanceTimersByTime(3_000));
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent('This run pauses in less than a minute.');
+    vi.useRealTimers();
+  });
+
   it('a keep in flight disables the button', () => {
     show({ keepPending: true });
     expect(keep()).toBeDisabled();

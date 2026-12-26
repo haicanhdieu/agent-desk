@@ -1466,11 +1466,12 @@ describe('toRunDetail, idle release', () => {
     expect(mapped(live({ status: 'paused' })).countdown).toBeUndefined();
   });
 
-  it('keepsNothing on a done run of a project with done keep time 0, not on a waiting or reopened one', () => {
+  it('keepsNothing on a done or reopened run of a project with done keep time 0, not on a waiting one', () => {
     const none = { ...project, doneKeepSeconds: 0 };
     expect(mapped(live({ status: 'done' }), none).countdown?.keepsNothing).toBe(true);
     expect(mapped(live({}), none).countdown?.keepsNothing).toBeUndefined();
-    expect(mapped(live({ status: 'done', reopenedAt: local(14, 8) }), none).countdown?.keepsNothing).toBeUndefined();
+    expect(mapped(live({ status: 'done', reopenedAt: local(14, 8) }), none).countdown?.keepsNothing).toBe(true);
+    expect(mapped(live({ reopenedAt: local(14, 8) }), none).countdown?.keepsNothing).toBe(true);
   });
 
   it('the mock done run has the deadline the countdown spec opens it before', () => {

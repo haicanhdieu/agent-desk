@@ -579,7 +579,7 @@ export function secondsLeftOf(idleEndsAt: string, atMs: number): number {
 function countdownOf(run: RunCore, project: ProjectDto): RunDetailData['countdown'] {
   if (run.idleEndsAt === null || (run.status !== 'idle' && run.status !== 'done')) return undefined;
   if (terminalArea(run) !== 'live') return undefined;
-  const keepsNothing = run.status === 'done' && run.reopenedAt === null && project.doneKeepSeconds === 0;
+  const keepsNothing = (run.status === 'done' || run.reopenedAt !== null) && project.doneKeepSeconds === 0;
   return {
     secondsLeft: secondsLeftOf(run.idleEndsAt, Date.now()),
     deadline: run.idleEndsAt,
