@@ -36,7 +36,8 @@
 //     `agentdesk: resume failed (no saved session)` and exits 79, otherwise logs `agentdesk: session resumed`, replays
 //     the saved pane, then writes RESUME_NOTE (when set) plus `\r\n` to the pane as the continued session's first message
 //     (never executed), and waits for input (no checkout, plugins, setup or first turn), like the real runner; with RUN_CONTINUE=1 (an
-//     auto requeue) it starts a turn at once, without input;
+//     auto requeue) it starts a turn at once, without input; a RESUME_NOTE that is a ticket answer starts a turn too, and
+//     in a run started with `--fake-long-turn` (kept as $FAKE_VOLUME_DIR/long-turn) that pod's turns stay open again;
 //   - on `stop` (the worker's `agentdesk-end`): log the scrollback, then the runner's end line
 //     `agentdesk: session ended reason=stop_request code=0`, write `exit` 0 and exit;
 //   - on `kill` (the old `tmux kill-session` fallback): log the scrollback (begin marker, pane lines, end marker), write
@@ -600,6 +601,7 @@ if (prompt.includes('--fake-pending')) {
         mkdirSync(volumeDir, { recursive: true });
         writeFileSync(volumeFile('pane'), '');
         writeFileSync(volumeFile('session-started'), new Date().toISOString());
+        if (prompt.includes('--fake-long-turn')) writeFileSync(volumeFile('long-turn'), '');
       }
       echoToPane();
       initSession();
@@ -622,7 +624,10 @@ if (prompt.includes('--fake-pending')) {
     const slowEnd = prompt.includes('--fake-slow-end');
     const done = prompt.includes('--fake-done');
     const background = prompt.includes('--fake-background');
-    const longTurn = prompt.includes('--fake-long-turn');
+    // A resume whose note is a person's answer from the ticket starts a turn, as `claude --continue "<answer>"` does.
+    const replyResume = resume && /^Agent Desk: .* answered on the ticket:\n/.test(process.env.RESUME_NOTE ?? '');
+    // A resumed pod gets no prompt: an answered agent is still working when the run was started with --fake-long-turn.
+    const longTurn = prompt.includes('--fake-long-turn') || (replyResume && existsSync(volumeFile('long-turn')));
     // A turn that ends while the helper still works is not a question: the run keeps running (ADR-0108).
     const endLine = done
       ? `agentdesk: state done declared ${b64('Fake agent finished')}`
@@ -704,9 +709,7 @@ if (prompt.includes('--fake-pending')) {
       } else turnTimer = setTimeout(endTurn, turnMs);
     };
     if (!setupTest && !resume) scheduleTurn();
-    // A resume whose note is a person's answer from the ticket starts a turn, as `claude --continue "<answer>"` does.
-    if (!setupTest && resume && /^Agent Desk: .* answered on the ticket:\n/.test(process.env.RESUME_NOTE ?? ''))
-      scheduleTurn();
+    if (!setupTest && replyResume) scheduleTurn();
     // An auto requeue: the runner adds its fixed prompt, so the agent works again with no input.
     if (!setupTest && resume && process.env.RUN_CONTINUE === '1') scheduleTurn();
 

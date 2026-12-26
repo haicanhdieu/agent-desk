@@ -682,8 +682,8 @@ describe('fake-pod.mjs', () => {
     });
 
     describe('RESUME_NOTE', () => {
-      const saveSession = async (): Promise<string> => {
-        await boot({ PROMPT: 'first question', FAKE_VOLUME_DIR: volume });
+      const saveSession = async (prompt = 'first question'): Promise<string> => {
+        await boot({ PROMPT: prompt, FAKE_VOLUME_DIR: volume });
         advance(TURN_MS);
         const saved = readVolume('pane');
         writeFileSync(join(dir, 'kill'), '');
@@ -727,6 +727,21 @@ describe('fake-pod.mjs', () => {
         const before = read('log');
         advance(TURN_MS);
         expect(read('log').slice(before.length)).toContain('agentdesk: state needs_input declared');
+      });
+
+      it('a ticket-reply resume of a --fake-long-turn run keeps its turn open, with no prompt', async () => {
+        await saveSession('--fake-long-turn');
+        const answer = 'Agent Desk: octo answered on the ticket:\nUse Postgres';
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: answer });
+        advance(TURN_MS * 5);
+        expect(stateLines()).toEqual(['agentdesk: state working']);
+      });
+
+      it('a requeued resume of a --fake-long-turn run ends its turn by itself', async () => {
+        await saveSession('--fake-long-turn');
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1' });
+        advance(TURN_MS);
+        expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
       });
 
       it('a resume with no saved session writes no note', async () => {
