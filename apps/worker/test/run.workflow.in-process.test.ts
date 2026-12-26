@@ -1226,6 +1226,15 @@ describe('the ending deadline', () => {
     await waitFor('ending', () => phase() === 'ending');
   }
 
+  /** Finish on a waiting run keeps the session as done: the workflow is over once the keep time runs out. */
+  async function passKeepTime(h: Harness): Promise<void> {
+    await waitFor('kept as done', () => phase() === 'parked' && h.parks.at(-1)?.kind === 'done');
+    await waitFor('keep timer', () => pendingTimers().includes(KEEP * 1000));
+    expect(h.comments.at(-1)).toEqual({ kind: 'finish', details: { status: 'succeeded' } });
+    vi.setSystemTime(new Date(Date.now() + (KEEP + 1) * 1000));
+    fireTimer(KEEP * 1000);
+  }
+
   it('a pod still running when the deadline passes is abandoned: Job deleted, event recorded, run succeeds', async () => {
     const h = start({ endingDeadlineSeconds: 120 });
     const recorded: { scrollbackSaved: boolean; at: string }[] = [];
@@ -1236,6 +1245,7 @@ describe('the ending deadline', () => {
     };
     await finishWithStuckPod(h);
     await passDeadlineAndGrace();
+    await passKeepTime(h);
 
     await expect(h.done).resolves.toEqual({ status: 'succeeded' });
     expect(afterCalls(h, 'endSession').slice(0, 2)).toEqual(['deleteJob', 'recordEndingDeadline']);
@@ -1259,6 +1269,7 @@ describe('the ending deadline', () => {
     await finishWithStuckPod(h);
     await waitFor('deadline timer', () => pendingTimers().includes(DEADLINE_MS));
     fireTimer(DEADLINE_MS);
+    await passKeepTime(h);
 
     await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
     expect(recorded).toEqual([{ scrollbackSaved: true, at: expect.any(String) }]);
@@ -1286,6 +1297,7 @@ describe('the ending deadline', () => {
     };
     await finishWithStuckPod(h);
     await passDeadlineAndGrace();
+    await passKeepTime(h);
 
     await expect(h.done).resolves.toEqual({ status: 'succeeded' });
     expect(h.calls).toContain('recordEndingDeadline');

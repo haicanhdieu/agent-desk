@@ -455,8 +455,10 @@ describe('endKeptSession', () => {
   it('dropped on a paused run changes nothing', async () => {
     const p = await seedProject();
     const runId = await seedRun(p, 'paused', atPlus(100));
+    // Loading the context records the run's idle time, so it comes before the snapshot.
+    const ctx = await ctxFor(runId);
     const before = await load(runId);
-    await acts().endKeptSession(await ctxFor(runId), 'dropped', atPlus(50));
+    await acts().endKeptSession(ctx, 'dropped', atPlus(50));
     const after = await load(runId);
     expect(after.run).toEqual(before.run);
     expect(after.events).toHaveLength(before.events.length);
