@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-26 against 21f854a2; only the rules on direct egress (Network, Credential broker, Runner, Consequences) re-checked, the rest as of 2026-12-24
+- Last verified: 2026-12-26 against 02c9c6c1; only the rules on direct egress (Network, Credential broker, Runner, Consequences) re-checked, the rest as of 2026-12-24
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
