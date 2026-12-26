@@ -1420,14 +1420,33 @@ describe('createRunSecretAndJob prompt', () => {
       await acts.deleteJob(await ctxFor(runId));
     });
 
-    it('a run with no snapshot renders the built-in default template', async () => {
+    // A null snapshot marks a run created before intake stored the default: it keeps the text it was created with.
+    const earlierDefault = [
+      `Ticket: ${TICKET_URL} in dev/demo. Read it and all its comments before you start, and read it again as you work, because it can change. For a ticket on the code host use its command-line client (for example gh); for a ticket on a board use the board's own API with the credentials your environment gives you (the environment variable AGENTDESK_ACCESS_HELP, when set, says how); if your environment gives none for that board, say so in your report and do not guess.`,
+      'Arguments from the user: please fix',
+      'When done, report back on the ticket. Never start a comment with a slash: a comment that starts with / is a command to Agent Desk.',
+      'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
+      'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
+    ].join('\n');
+
+    it('a run with no snapshot keeps the earlier default on start, retry and resume', async () => {
       const runId = await seedRun('please fix');
+      const ctx = await ctxFor(runId);
       const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(await ctxFor(runId));
-      const prompt = await promptOf(runId);
-      expect(prompt).toContain(`Ticket: ${TICKET_URL} in dev/demo.`);
-      expect(prompt).toContain('Arguments from the user: please fix');
-      await acts.deleteJob(await ctxFor(runId));
+      const expected = `Use the skill "fix" on issue 7 in dev/demo.\n${earlierDefault}`;
+      await acts.createRunSecretAndJob(ctx);
+      expect(await promptOf(runId)).toBe(expected);
+      expect((await load(runId)).run?.finalPrompt).toBe(expected);
+      // A retry and a resume build the prompt again; a cleared record shows what each attempt built.
+      await acts.deleteJob(ctx);
+      await setRun(runId, 'final_prompt', null);
+      await acts.createRunSecretAndJob(ctx);
+      expect(await promptOf(runId)).toBe(expected);
+      await acts.deleteJob(ctx);
+      await setRun(runId, 'final_prompt', null);
+      await acts.createRunSecretAndJob(ctx, { resume: true, deadlineSeconds: 5000 });
+      expect((await load(runId)).run?.finalPrompt).toBe(expected);
+      await acts.deleteJob(ctx);
     });
 
     it('a template saved after the run was seeded does not change its PROMPT', async () => {

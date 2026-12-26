@@ -20,6 +20,7 @@ import {
   type ProviderId,
   type RunReply,
   type TicketSide,
+  DEFAULT_TICKET_PROMPT_TEMPLATE,
 } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import type { RunPodConfig } from '../kube/job-spec';
@@ -1050,8 +1051,9 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
     .where(and(eq(rules.id, decision.rule.id), eq(rules.projectId, projectId)))
     .limit(1);
   const runner = await intakeRunner(tx, { projectId, runnerId: ruleRunner?.runnerId ?? null });
-  // Freeze the platform's ticket prompt template on the run (null: the built-in default), so a later save changes only later runs.
-  const promptTemplate = await loadTicketPromptTemplate(tx);
+  // Freeze the ticket prompt template on the run (the platform's, else the built-in default), so a later save or a new
+  // built-in default changes only later runs.
+  const promptTemplate = (await loadTicketPromptTemplate(tx)) ?? DEFAULT_TICKET_PROMPT_TEMPLATE;
 
   try {
     // A savepoint: a unique violation must not abort the surrounding transaction.
