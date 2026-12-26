@@ -1,4 +1,3 @@
-import type { CodePart } from '@agentdesk/plugin-sdk';
 import {
   FakePluginAvailability,
   GrantReader,
@@ -9,6 +8,7 @@ import {
   createProviderRegistry,
   parseConfig,
   stubProviderPackage,
+  type BoundCode,
   type BoundConnection,
   type Clock,
   type KubeGateway,
@@ -123,7 +123,7 @@ export interface RunHostOptions {
   /** What the code part lets a run pod reach (default: the part declares no podAccess). */
   codePodAccess?: (i: { connectionId: string; run: PodAccessRun; workspaceToken: string }) => PodAccess | null;
   /** The commands the code part declares as posting a comment (default: none). */
-  commentCommands?: NonNullable<CodePart['commentCommands']>;
+  commentCommands?: NonNullable<BoundCode['commentCommands']>;
   /** The code part's change-request line methods (default: the part has neither). */
   changeRequests?: {
     refOf(text: string, repoPath: string): string | null;

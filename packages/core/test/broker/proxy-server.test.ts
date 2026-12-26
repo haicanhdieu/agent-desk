@@ -2184,17 +2184,13 @@ describe('comment commands: a code plugin for a new host is data only', () => {
     await h.writer.write(grant);
     const token = compiled.env[0];
     if (token === undefined) throw new Error('the stub got no placeholder');
-    const reply = await viaProxy(
-      h,
-      { ...added, grant },
-      {
-        target: host.host,
-        trust: added.ca.certPem,
-        method: 'POST',
-        path: '/api/acme/web/notes',
-        headers: { authorization: `Bearer ${token.value}` },
-      },
-    );
+    const reply = await viaProxy(h, added, {
+      target: host.host,
+      trust: added.ca.certPem,
+      method: 'POST',
+      path: '/api/acme/web/notes',
+      headers: { authorization: `Bearer ${token.value}` },
+    });
     expect(reply.status).toBe(201);
     expect(book.list(collectKey)?.ids).toEqual(['77']);
 
