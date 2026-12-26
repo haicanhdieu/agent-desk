@@ -23,7 +23,7 @@ export {
   type InstalledProvider,
   type ProviderRegistry,
 } from './registry';
-export { connectionHealth, toProviderDto } from './to-dto';
+export { connectReturnAddress, connectionHealth, toProviderDto } from './to-dto';
 export { triggerModesOf, webhookAvailableOf, webhookReadyOf } from './trigger-modes';
 export { stubProviderPackage } from './testing';
 export { MAX_LINKED_REFS, MAX_LINKED_REF_LENGTH, normalizeLinkedRefs } from './linked-refs';

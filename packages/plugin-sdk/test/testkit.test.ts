@@ -500,8 +500,27 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.13.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.13.0');
+  it('a registration is recorded, and fails without the setup fields it is shown with', async () => {
+    const link = { label: 'Create', help: 'Opens it.', url: 'https://example.test/new?back={returnAddress}' };
+    const method = {
+      id: 'app',
+      label: 'App',
+      description: 'An app.',
+      kind: 'redirect' as const,
+      actsAsPerson: false,
+      registration: { create: link, returnAddress: { label: 'Setup URL', help: 'Enter it there.' } },
+    };
+    const withSetup = { ...method, setup: [{ key: 'appId', label: 'App ID', type: 'text' as const }] };
+    const run = (connect: ProviderManifest['connect']) =>
+      runContractChecks({ pkg: stubPackage({ manifest: { ...manifest, connect } }), deps, fixtures });
+    const good = await run([withSetup]);
+    expect(failed(good)).not.toContain('app registration has setup');
+    expect(good.checks.map((c) => c.name)).toContain('app registration has setup');
+    expect(failed(await run([method]))).toContain('app registration has setup');
+  });
+
+  it('the SDK contract version is 2.14.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.14.0');
   });
 
   it('issuedSecret with usesSecret is recorded', async () => {

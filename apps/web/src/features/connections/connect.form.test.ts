@@ -7,6 +7,7 @@ import {
   connectFormSchema,
   fieldErrorsFromProblem,
   fieldLink,
+  registrationHref,
   requiredFieldErrors,
   setupFieldErrors,
 } from './connect.form';
@@ -229,5 +230,22 @@ describe('required form fields', () => {
       b: 'Enter the API token.',
     });
     expect(requiredFieldErrors(method, { a: 'x', b: 'y' })).toEqual({});
+  });
+});
+
+describe('registrationHref', () => {
+  const link = (url: string) => ({ label: 'L', help: 'H', url });
+  const registration = {
+    create: link('https://example.test/apps/new?back=b'),
+    returnAddress: { label: 'Setup URL', value: 'b', help: 'H' },
+  };
+  const owner = link('https://example.test/orgs/{owner}/apps/new?back=b');
+
+  it('goes to the form of the organization typed, encoded, else to the own account', () => {
+    expect(registrationHref({ ...registration, owner }, '  ')).toBe(registration.create.url);
+    expect(registrationHref({ ...registration, owner }, ' harbor/labs? ')).toBe(
+      'https://example.test/orgs/harbor%2Flabs%3F/apps/new?back=b',
+    );
+    expect(registrationHref(registration, 'harbor')).toBe(registration.create.url);
   });
 });

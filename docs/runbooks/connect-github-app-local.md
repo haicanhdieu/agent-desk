@@ -6,7 +6,9 @@ Use a real GitHub repo instead of the fake provider while developing. Most work 
 
 ## 1. Create a GitHub App (once, on your own account)
 
-GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**:
+Quickest: in the project's **Connections**, choose GitHub, then **GitHub App**, and select **Create GitHub App**. GitHub opens its form with the homepage, the Setup URL and the repository permissions filled in; type the organization first if it owns the repositories. Add the other rows below only if you need them.
+
+By hand: GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**:
 
 | Field                     | Value                                                                                                                                                           |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -28,6 +30,8 @@ There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_
 1. Open the project, then **Connections**, and choose GitHub.
 2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id and client secret are optional. There is no webhook field: the webhook is set up afterwards with **Configure webhook**, and only if GitHub can reach Agent Desk.
 3. Install the App through the project's slug when GitHub opens, on a **throwaway test repo**. A run can push to it.
+
+If GitHub leaves you on the App's installation page after the install, the App has no **Setup URL**. Set it as in section 1, then connect again.
 
 If the App is already installed (exactly one installation), there is no install step: Agent Desk connects to that installation and returns to Connections. With a client id and secret it goes through GitHub's authorization page first, so add `http://localhost:5173/api/connections/github/callback` to the App's **Callback URL** list.
 

@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ConnectFieldDto, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
+import type { ConnectFieldDto, ConnectMethodDto, ConnectRegistrationDto, ProviderDto } from '@agentdesk/contracts';
 import { Banner, Button, Field, Icon, RadioCard, TextInput } from '@/ds';
 import {
   fieldLink,
+  registrationHref,
   connectFieldErrors,
   requiredFieldErrors,
   setupFieldErrors,
@@ -70,6 +71,9 @@ const fieldsOf = (method: ConnectMethodDto | undefined): ConnectFieldDto[] =>
 
 const without = (record: Record<string, string>, key: string) =>
   Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+
+/** A field the person may leave empty says so, as everywhere else in the app. */
+const fieldLabel = (field: ConnectFieldDto) => (field.optional === true ? `${field.label} (optional)` : field.label);
 
 const isSecret = (field: ConnectFieldDto) => field.type === 'secret' || field.type === 'secret-file';
 
@@ -244,6 +248,7 @@ function ConnectPaneBody({
   };
 
   const origin = method?.kind === 'form' ? method.origin : undefined;
+  const registration = method?.kind === 'redirect' ? method.registration : undefined;
   const refused = method?.kind === 'form' ? method.messages?.refused : undefined;
   const banner =
     error === 'unavailable'
@@ -318,6 +323,7 @@ function ConnectPaneBody({
             <p className={styles.note}>{origin.help}</p>
           </div>
         )}
+        {step === 'fields' && registration && <AppRegistration registration={registration} readOnly={saving} />}
         {step === 'choose' ? (
           <Field label="How should Agent Desk connect?" labelAs="span">
             {({ labelId }) => (
@@ -368,6 +374,55 @@ function ConnectPaneBody({
 }
 
 /**
+ * Registering the app first: a button that opens the provider's form with the desk's address filled in (for the
+ * organization the person types, when they type one), and that address to copy into an app that already exists. The
+ * organization only builds the link, so it is never sent with the setup fields.
+ */
+function AppRegistration({ registration, readOnly }: { registration: ConnectRegistrationDto; readOnly: boolean }) {
+  const [owner, setOwner] = useState('');
+  const { create, owner: forOwner, returnAddress } = registration;
+  return (
+    <div className={styles.registration}>
+      {forOwner && (
+        <Field label={`${forOwner.label} (optional)`} help={forOwner.help}>
+          {({ id, describedBy }) => (
+            <TextInput
+              id={id}
+              autoComplete="off"
+              spellCheck={false}
+              value={owner}
+              readOnly={readOnly}
+              aria-describedby={describedBy}
+              onChange={(e) => setOwner(e.target.value)}
+              // Enter here would send the form below, which is not filled in yet.
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
+            />
+          )}
+        </Field>
+      )}
+      <div className={styles.origin}>
+        <Button
+          className={styles.create}
+          iconRight="external"
+          href={registrationHref(registration, owner)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {create.label}
+        </Button>
+        <p className={styles.note}>{create.help}</p>
+      </div>
+      <div className={styles.origin}>
+        <CopyValue label={returnAddress.label} value={returnAddress.value} />
+        <p className={styles.note}>{returnAddress.help}</p>
+      </div>
+    </div>
+  );
+}
+
+/**
  * The pane title once a plugin is chosen: "Add connection" or "Reconnect", then the plugin's logo (its initials without
  * one) and its display name, so the person always sees which plugin they are setting up. Text from `ProviderDto` only.
  */
@@ -409,7 +464,7 @@ export function ConnectField({
   const hasHelp = help !== '' || link !== undefined || (field.moreLinks?.length ?? 0) > 0;
   return (
     <Field
-      label={field.label}
+      label={fieldLabel(field)}
       {...(hasHelp && {
         help: (
           <>
@@ -490,7 +545,7 @@ function ConnectFileField({
   const nameId = useId();
   return (
     <Field
-      label={field.label}
+      label={fieldLabel(field)}
       help={
         <>
           {field.help !== undefined ? `${field.help} ${SECRET_HELP}` : SECRET_HELP}

@@ -41,6 +41,36 @@ describe('GitHub connect guidance', () => {
     expect(byKey['clientSecret']?.help).toMatch(/must also provide the matching Client ID/);
   });
 
+  it('the new App links fill in the Setup URL, the permissions and no webhook, for a person and an organization', () => {
+    const m = method('app');
+    const registration = m.kind === 'redirect' ? m.registration : undefined;
+    const create = new URL(registration?.create.url ?? '');
+    const owner = registration?.owner?.url ?? '';
+    expect(create.origin + create.pathname).toBe('https://github.com/settings/apps/new');
+    expect(owner.split('?')[0]).toBe('https://github.com/organizations/{owner}/settings/apps/new');
+    for (const url of [create, new URL(owner)]) {
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        url: '{origin}',
+        setup_url: '{returnAddress}',
+        public: 'false',
+        webhook_active: 'false',
+        contents: 'write',
+        issues: 'write',
+        pull_requests: 'write',
+      });
+    }
+    expect(registration?.returnAddress.label).toBe('Setup URL');
+    expect(registration?.returnAddress.help).toMatch(/Without it, GitHub does not bring you back/);
+  });
+
+  it('the help says where GitHub keeps the keys and when the client fields must stay empty', () => {
+    const byKey = Object.fromEntries(appFields().map((f) => [f.key, f]));
+    expect(byKey['privateKey']?.help).toMatch(/"New key" under "Key pairs"/);
+    expect(byKey['clientId']?.help).toMatch(/Leave this field empty unless/);
+    expect(byKey['clientId']?.optional).toBe(true);
+    expect(byKey['clientSecret']?.optional).toBe(true);
+  });
+
   it('the GitHub App method explains the installation and the permissions to grant', () => {
     const m = method('app');
     expect(m.description).toMatch(/GitHub will open the installation page/);

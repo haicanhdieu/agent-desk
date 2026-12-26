@@ -163,6 +163,29 @@ describe('ConnectMethodSchema setup fields', () => {
     expect(parsed.success && parsed.data.kind === 'form' && parsed.data.messages?.refused?.title).toBe('Refused');
   });
 
+  const registration = {
+    create: { label: 'Create', help: 'Opens it.', url: 'https://example.com/apps/new?back={returnAddress}' },
+    returnAddress: { label: 'Setup URL', help: 'Enter it there.' },
+  };
+  const owned = 'https://example.com/orgs/{owner}/apps/new?back={returnAddress}';
+
+  it('a redirect method keeps its registration, with and without an organization link', () => {
+    const owner = { label: 'Organization', help: 'Who owns it.', url: owned };
+    for (const r of [registration, { ...registration, owner }]) {
+      const parsed = ConnectMethodSchema.safeParse({ ...redirect, registration: r });
+      expect(parsed.success && parsed.data.kind === 'redirect' && parsed.data.registration).toEqual(r);
+    }
+  });
+
+  it('a registration link over http or without its placeholders is refused', () => {
+    const ok = (r: object) => ConnectMethodSchema.safeParse({ ...redirect, registration: r }).success;
+    const create = (url: string) => ({ ...registration, create: { ...registration.create, url } });
+    expect(ok(create('http://example.com/new?back={returnAddress}'))).toBe(false);
+    expect(ok(create('https://example.com/new'))).toBe(false);
+    const owner = { label: 'Organization', help: 'Who owns it.', url: registration.create.url };
+    expect(ok({ ...registration, owner })).toBe(false);
+  });
+
   it('an origin with no help is refused', () => {
     expect(ConnectMethodSchema.safeParse({ ...form, origin: { label: 'Allowed origin' } }).success).toBe(false);
   });
@@ -249,8 +272,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.13.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.13.0');
+  it('CONTRACT_VERSION is 2.14.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.14.0');
   });
 });
 

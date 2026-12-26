@@ -48,6 +48,17 @@
   flex-direction: column;
   gap: 6px;
 }
+/* Registering the app comes before its fields: a panel of its own, so the two steps read apart. */
+.registration {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.create {
+  align-self: flex-start;
+}
 .link {
   color: var(--accent);
   text-decoration: underline;
