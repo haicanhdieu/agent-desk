@@ -164,8 +164,11 @@ function graphql(req: GateRequest, secrets: Record<string, string>): GateRespons
       return data({ updatePullRequest: { __typename: 'UpdatePullRequestPayload' } });
     }
     case 'CommentCreate': {
-      const on = (variables?.input as { subjectId?: string } | undefined)?.subjectId === 'I_12' ? ISSUE_URL : PR_URL;
-      return data({ addComment: { commentEdge: { node: { url: `${on}#issuecomment-99` } } } });
+      const onIssue = (variables?.input as { subjectId?: string } | undefined)?.subjectId === 'I_12';
+      const url = onIssue ? `${ISSUE_URL}#issuecomment-98` : `${PR_URL}#issuecomment-99`;
+      // GraphQL answers only what is asked: a CLI that does not ask for the url gives the broker nothing to read.
+      const asksUrl = /commentEdge\s*\{\s*node\s*\{[^}]*\burl\b/.test(query);
+      return data({ addComment: { commentEdge: { node: asksUrl ? { url } : {} } } });
     }
     default:
       return null;
@@ -203,6 +206,11 @@ const viaCurl = (scheme: string) => [
 const quietWrapper = (command: string): string =>
   `${command} > /tmp/gh-out 2>&1 && cat /tmp/gh-out && ! grep -q "could not add" /tmp/gh-out`;
 
+/** What the gate's broker saw this pod create, asked on its health port: the commands below throw their output away. */
+const COMMENT_IDS =
+  'curl -sS --noproxy "*" -H "Authorization: Bearer $GATE_COLLECT_KEY" http://127.0.0.1:3129/comment-ids';
+const hidden = (command: string): string => `${command} >/dev/null && ${COMMENT_IDS}`;
+
 const commands = {
   clone: {
     run: 'git clone -q "$(git remote get-url origin)" /tmp/clone && git -C /tmp/clone log --oneline',
@@ -214,10 +222,7 @@ const commands = {
     expect: 'pushed',
   },
   issue_read: { run: 'gh issue view 12 --comments', expect: 'a first comment' },
-  issue_comment: {
-    run: 'gh issue comment 12 --body gate',
-    expect: `https://github.com/${REPO}/issues/12#issuecomment-99`,
-  },
+  issue_comment: { run: hidden('gh issue comment 12 --body gate'), expect: '"98"' },
   change_read: {
     run: 'gh pr view 1 --comments && gh pr diff 1 && gh pr list && gh repo view',
     expect: 'gate diff line',
@@ -228,7 +233,7 @@ const commands = {
     expect: 'Authorized by `gate-user`',
   },
   change_edit: { run: `${quietWrapper('gh pr edit 1 --title gate2')} && echo edited`, expect: 'edited' },
-  change_comment: { run: 'gh pr comment 1 --body gate', expect: `https://github.com/${REPO}/pull/1#issuecomment-99` },
+  change_comment: { run: hidden('gh pr comment 1 --body gate'), expect: '"99"' },
   public_read_elsewhere: {
     run: `curl -fsS ${API}/repos/acme/public-lib/releases/latest && git clone -q https://github.com/acme/public-lib.git /tmp/lib && echo " cloned"`,
     expect: '"tag_name":"v1"} cloned',

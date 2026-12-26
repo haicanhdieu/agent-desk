@@ -2,8 +2,19 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import pg from 'pg';
 import { z } from 'zod';
-import { AccessDto, AgentDto, RuleDto, RunLogResponse, SetupScriptDto, SetupTestDto } from '@agentdesk/contracts';
+import {
+  AccessDto,
+  AgentDto,
+  IgnoredEventDto,
+  RuleDto,
+  RunListResponse,
+  RunLogResponse,
+  SetupScriptDto,
+  SetupTestDto,
+  pageOf,
+} from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
@@ -27,6 +38,7 @@ import {
   fakeChangeRequests,
   fakeGatewayHostUrl,
   fakeHostsUrl,
+  grant,
   inviteAndSignIn,
   fakePushedBranches,
   mapProviderUser,
@@ -37,6 +49,7 @@ import {
   postFakeComment,
   projectFor,
   reportPushedBranches,
+  revoke,
   runOf,
   seedProjectLimits,
   setRunnerSize,
@@ -61,7 +74,8 @@ import {
  * on the code host, B2 is dev/demo-3 on the board. BR-5, BR-9 and BR-29 are not e2e (the spec's own e2e section).
  * The fake board keeps no card description and the fake code host no files, so TC-6.x put the placeholder text in the
  * comment or change request body directly. The fake pod prints no `agentdesk: pushed` line after a push (the real
- * runner does), so TC-2.1 appends it to the pod log.
+ * runner does), so TC-2.1 appends it to the pod log. Nor does it print `agentdesk: posted` for a comment posted
+ * through the broker, so in the TC-703 cases only the broker can have linked the comment to its run.
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
@@ -75,6 +89,7 @@ interface World {
   page: Page;
   handle: string;
   projectId: string;
+  codeConnectionId: string;
   codeAuthor: { providerUserId: string; providerLogin: string };
   boardAuthor: { providerUserId: string; providerLogin: string };
   /** The board connection's real key: it must never reach the pod or a comment. */
@@ -153,7 +168,7 @@ async function makeWorld(page: Page): Promise<World> {
     login: boardAuthor.providerLogin,
     userId,
   });
-  return { page, handle, projectId, codeAuthor, boardAuthor, boardKey, agentKey };
+  return { page, handle, projectId, codeConnectionId: code.id, codeAuthor, boardAuthor, boardKey, agentKey };
 }
 
 test.afterAll(async () => {
@@ -1061,5 +1076,215 @@ test.describe('direct egress: the terminal shows placeholders', () => {
     const gateway = await startBoardRun(`--fake-echo-env=${GW_NAME}`, {}, w);
     await expectOnTerminal(gateway.runId, await placeholderOf(gateway.runId, GW_NAME));
     await cancelRun(w.page, gateway.runId);
+  });
+});
+
+/*
+ * #703 (ADR 0106, ADR 0107): a command posted through the broker starts the next run although nothing printed its id.
+ * The broker reads the id from the fake code host's "created" reply and the worker collects it. The stored comment is
+ * then delivered by the poller, which is why the project polls for the length of each case.
+ */
+test.describe('#703: a command the broker saw being posted', () => {
+  /** A second command of the project: the router never starts a second run of one rule on a ticket with an active one. */
+  const FOLLOW_UP = '/bk-follow';
+  const BOT = 'agentdesk[bot]';
+  const DATABASE_URL =
+    process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
+
+  /** A project of its own: these cases switch it to polling and add a rule to it. */
+  let w: World;
+
+  test.beforeAll(async () => {
+    test.setTimeout(300_000);
+    w = await makeWorld(world.page);
+    RuleDto.parse(
+      await ok(
+        await w.page.request.post(`/api/projects/${w.projectId}/rules`, {
+          data: {
+            trigger: { type: 'command', command: FOLLOW_UP.slice(1), labelFilter: [], target: 'any' },
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create follow-up rule',
+      ),
+    );
+  });
+
+  /** The claims stored for a run; the run id reaches the SQL as a bound parameter. */
+  async function claimsOf(runId: string): Promise<{ comment_id: string; source: string }[]> {
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      const found = await client.query(
+        'SELECT comment_id, source FROM run_comment_claims WHERE run_id = $1 ORDER BY comment_id',
+        [z.uuid().parse(runId)],
+      );
+      return z.array(z.object({ comment_id: z.string(), source: z.string() })).parse(found.rows);
+    } finally {
+      await client.end();
+    }
+  }
+
+  /** Runs `body` while the project reads its comments by polling (30 minutes, so polls are asked for by hand). */
+  async function whilePolling(body: () => Promise<void>): Promise<void> {
+    const url = `/api/projects/${w.projectId}`;
+    await ok(
+      await w.page.request.patch(url, {
+        data: {
+          triggerMode: 'polling',
+          codeTriggerMode: 'polling',
+          pollIntervalSeconds: 1800,
+          codePollIntervalSeconds: 1800,
+        },
+      }),
+      200,
+      'switch to polling',
+    );
+    try {
+      await body();
+    } finally {
+      await w.page.request
+        .patch(url, { data: { triggerMode: 'webhook', codeTriggerMode: 'webhook' } })
+        .catch(() => null);
+    }
+  }
+
+  async function pollNow(): Promise<void> {
+    const res = await w.page.request.post(`/api/projects/${w.projectId}/connection/poll`);
+    expect(res.status(), `projects.pollNow: ${await res.text()}`).toBe(202);
+  }
+
+  const postCall = (name: string, repo: string, ticketRef: string, placeholder: string, text: string): BrokerCallSpec =>
+    scmCall(name, 'POST', `${repo}/comments`, placeholder, { ref: ticketRef, text });
+
+  /** The pod posts `text` on its own repository's change request; returns the new comment's id. */
+  async function postThroughBroker(
+    runId: string,
+    placeholder: string,
+    ticketRef: string,
+    text: string,
+  ): Promise<string> {
+    const name = `post-${randomBytes(4).toString('hex')}`;
+    const done = await callThroughBroker(runId, [postCall(name, REPO, ticketRef, placeholder, text)]);
+    expect(done[name]?.status, 'the comment was posted').toBe(201);
+    return parsed(z.object({ id: z.string() }), done[name]).id;
+  }
+
+  /** Waits until the run has a claim; every claim it then has. */
+  async function awaitClaims(runId: string): Promise<{ comment_id: string; source: string }[]> {
+    let claims: { comment_id: string; source: string }[] = [];
+    await expect
+      .poll(async () => (claims = await claimsOf(runId)).length, { timeout: 60_000, intervals: [500, 1000] })
+      .toBeGreaterThan(0);
+    return claims;
+  }
+
+  /** The project's runs on the code ticket other than `runId`. */
+  async function otherRunsOn(ticketRef: string, runId: string): Promise<RunListResponse['items']> {
+    const list = RunListResponse.parse(
+      await ok(await w.page.request.get(`/api/projects/${w.projectId}/runs?filter=all&pageSize=100`), 200, 'run list'),
+    );
+    return list.items.filter((r) => r.id !== runId && r.ticket?.ref.replace(/^#/, '') === ticketRef);
+  }
+
+  test("TC-703.3: a command posted through the broker with no output starts a follow-up run owned by the run's owner", async () => {
+    const { runId, ticketRef } = await startCodeRun('--fake-echo-env=GH_TOKEN', w);
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const owner = (await runOf(w.page, runId)).ownerUserId;
+    expect(owner, 'the run has an owner').toBeTruthy();
+    await whilePolling(async () => {
+      const commentId = await postThroughBroker(runId, placeholder, ticketRef, FOLLOW_UP);
+      expect(await awaitClaims(runId)).toEqual([{ comment_id: commentId, source: 'broker' }]);
+      expect((await podLogLines(runId)).filter((l) => l.startsWith('agentdesk: posted '))).toEqual([]);
+      await pollNow();
+      await expect
+        .poll(async () => (await otherRunsOn(ticketRef, runId)).length, { timeout: 90_000, intervals: [500, 1000] })
+        .toBe(1);
+      const followUp = (await otherRunsOn(ticketRef, runId))[0]?.id ?? '';
+      started.push(followUp);
+      expect((await runOf(w.page, followUp)).ownerUserId, "the follow-up is the run owner's").toBe(owner);
+    });
+  });
+
+  test('TC-703.4: listing comments, and a post to another repository, create no claim', async () => {
+    const { runId, ticketRef } = await startCodeRun('--fake-echo-env=GH_TOKEN', w);
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const done = await callThroughBroker(runId, [
+      scmCall('list', 'GET', `${REPO}/comments`, placeholder),
+      postCall('other', REPO_R2, ticketRef, placeholder, FOLLOW_UP),
+      // A post the host refuses (no text) on the run's own repository.
+      postCall('refused', REPO, ticketRef, placeholder, ''),
+    ]);
+    expect(done['list']?.status).toBe(200);
+    expect(
+      parsed(z.array(z.object({ id: z.string() }).passthrough()), done['list']).length,
+      'the list holds comment ids',
+    ).toBeGreaterThan(0);
+    expect(done['other']?.status).toBe(401);
+    expect(done['refused']?.status).toBe(400);
+    // A later post that is claimed shows the collector has passed over the earlier calls: its claim is the only one.
+    const commentId = await postThroughBroker(runId, placeholder, ticketRef, 'a plain comment');
+    expect(await awaitClaims(runId)).toEqual([{ comment_id: commentId, source: 'broker' }]);
+  });
+
+  test('TC-703.5: the same post from a run whose owner became a viewer is refused as not permitted', async ({
+    browser,
+  }) => {
+    const pa = await asPlatformAdmin();
+    const ctx = await browser.newContext();
+    try {
+      // Given: a member of the project, mapped on the code connection, started the run.
+      const orgId = await platformOrgIdBySlug(pa, w.handle);
+      const { userId } = await inviteAndSignIn(
+        await ctx.newPage(),
+        pa,
+        orgId,
+        `bk-own-${randomBytes(4).toString('hex')}`,
+        'member',
+        { type: 'project', projectIds: [w.projectId] },
+      );
+      const author = newProviderUser();
+      await mapProviderUser(w.page.request, {
+        projectId: w.projectId,
+        connectionId: w.codeConnectionId,
+        providerUserId: author.providerUserId,
+        login: author.providerLogin,
+        userId,
+      });
+      const { runId, ticketRef } = await startCodeRun('--fake-echo-env=GH_TOKEN', { ...w, codeAuthor: author });
+      const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+      expect((await runOf(w.page, runId)).ownerUserId, 'the member owns the run').toBe(userId);
+      const scope = { type: 'project', projectId: w.projectId } as const;
+      const member = await grant(pa, orgId, userId, 'member', scope);
+      await grant(pa, orgId, userId, 'viewer', scope);
+      await revoke(pa, orgId, member.id);
+
+      await whilePolling(async () => {
+        const commentId = await postThroughBroker(runId, placeholder, ticketRef, FOLLOW_UP);
+        expect(await awaitClaims(runId)).toEqual([{ comment_id: commentId, source: 'broker' }]);
+        await pollNow();
+        const ignored = async (): Promise<{ outcome: string; author: string | null }[]> =>
+          pageOf(IgnoredEventDto)
+            .parse(
+              await ok(
+                await w.page.request.get(`/api/projects/${w.projectId}/ignored?pageSize=100`),
+                200,
+                'ignored list',
+              ),
+            )
+            .items.filter((e) => e.author === BOT && e.ticketRef?.replace(/^#/, '') === ticketRef)
+            .map((e) => ({ outcome: e.outcome, author: e.author }));
+        await expect
+          .poll(ignored, { timeout: 90_000, intervals: [500, 1000] })
+          .toEqual([{ outcome: 'ignored_owner_not_permitted', author: BOT }]);
+        expect(await otherRunsOn(ticketRef, runId), 'no run was added on the ticket').toEqual([]);
+      });
+    } finally {
+      await ctx.close().catch(() => null);
+      await pa.dispose();
+    }
   });
 });

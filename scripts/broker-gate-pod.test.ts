@@ -2,12 +2,14 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { matchCommentReply, readCommentId } from '../packages/core/src/broker/comment-replies';
 import { grantHosts, type Grant } from '../packages/core/src/broker/grant';
 import { claudeAgent } from '../plugins/claude-agent/src/index';
 import { codexAgent } from '../plugins/codex-agent/src/index';
 import { opencodeAgent } from '../plugins/opencode-agent/src/index';
 import github from '../plugins/github-scm/gate/spec';
 import { githubProvider } from '../plugins/github-scm/src/index';
+import gitlab from '../plugins/gitlab-scm/gate/spec';
 import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
@@ -229,5 +231,76 @@ describe('broker gate pod', () => {
     expect(await file('ca.crt')).toContain('BEGIN CERTIFICATE');
     const meta: unknown = JSON.parse(await file('case.json'));
     expect(meta).toMatchObject({ plugin: 'trello-tracker', caseName: 'key' });
+  });
+
+  /** Builds the first case of a code plugin and reads its grant and pod env back. */
+  async function codeCase(plugin: 'github-scm' | 'gitlab-scm') {
+    const [gate, provider] = plugin === 'github-scm' ? [github, githubProvider] : [gitlab, gitlabProvider];
+    const gateCase = gate.cases[0];
+    if (gateCase === undefined) throw new Error('the spec has no case');
+    const code = await buildCase({ plugin, kind: 'code', gateCase, provider, stateDir: state });
+    const grant = JSON.parse(await readFile(join(state, code.dir, 'grant.json'), 'utf8')) as Grant;
+    const args = (await readFile(join(state, code.dir, 'args'), 'utf8')).split('\0');
+    return { gate, gateCase, grant, args };
+  }
+
+  it('gives a code case a collect key and the reply rules, so the broker keeps the comment ids it sees', async () => {
+    const { grant, args } = await codeCase('github-scm');
+    // The broker reads replies for run grants only.
+    expect(grant.subject).toBe('run');
+    expect(grant.commentReplies?.map((r) => r.path)).toContain('/graphql');
+    expect(grant.collectKey).toBeDefined();
+    expect(args).toContain(`GATE_COLLECT_KEY=${grant.collectKey}`);
+    expect(args.find((a) => a.startsWith('HTTPS_PROXY='))).not.toContain('-grant-setup-');
+  });
+
+  it.each(['github-scm', 'gitlab-scm'] as const)(
+    "%s: the comment commands hide the CLI output and expect the id from the gate's broker",
+    async (plugin) => {
+      const { gateCase } = await codeCase(plugin);
+      for (const [command, id] of [
+        [gateCase.commands.issue_comment, '"98"'],
+        [gateCase.commands.change_comment, '"99"'],
+      ] as const) {
+        expect(command.run).toMatch(/ >\/dev\/null && .*\/comment-ids$/);
+        expect(command.expect).toBe(id);
+      }
+    },
+  );
+
+  /** The id the broker would read from the fake host's answer to a comment posted at `path`. */
+  function idOf(c: Awaited<ReturnType<typeof codeCase>>, host: string, path: string, body: string): string | null {
+    if (!('hosts' in c.gate)) throw new Error('the spec serves no host');
+    const headers = { authorization: `Bearer ${c.gateCase.credential.token}` };
+    const reply = c.gate.hosts
+      .find((h) => h.host === host)
+      ?.handle({ method: 'POST', host, path, query: {}, headers, body }, c.gateCase.credential);
+    const rules = matchCommentReply(c.grant.commentReplies ?? [], { host, port: 443, path });
+    return rules.map((r) => readCommentId(r, reply?.body ?? '')).find((id) => id !== null) ?? null;
+  }
+
+  const commentCreate = (subjectId: string, selection: string): string =>
+    JSON.stringify({
+      query: `mutation CommentCreate($input: AddCommentInput!){addComment(input: $input){${selection}}}`,
+      variables: { input: { subjectId, body: 'gate' } },
+    });
+
+  it("answers gh's comment with a reply the GitHub rule reads, a different id for an issue and a change", async () => {
+    const c = await codeCase('github-scm');
+    const asksUrl = 'commentEdge{node{url}}';
+    expect(idOf(c, 'api.github.com', '/graphql', commentCreate('I_12', asksUrl))).toBe('98');
+    expect(idOf(c, 'api.github.com', '/graphql', commentCreate('PR_1', asksUrl))).toBe('99');
+  });
+
+  it('gives no comment url to a GitHub mutation that does not ask for it, as the real host would not', async () => {
+    const c = await codeCase('github-scm');
+    expect(idOf(c, 'api.github.com', '/graphql', commentCreate('PR_1', 'clientMutationId'))).toBeNull();
+  });
+
+  it('answers a GitLab note with a different id for an issue and a change', async () => {
+    const c = await codeCase('gitlab-scm');
+    const project = '/api/v4/projects/acme%2Ftools';
+    expect(idOf(c, 'gitlab.com', `${project}/issues/12/notes`, '{}')).toBe('98');
+    expect(idOf(c, 'gitlab.com', `${project}/merge_requests/1/notes`, '{}')).toBe('99');
   });
 });

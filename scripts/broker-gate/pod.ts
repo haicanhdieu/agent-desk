@@ -15,6 +15,7 @@ import {
   grantHosts,
   grantSecretName,
   hashProxyKey,
+  newCollectKey,
   newPlaceholder,
   newProxyKey,
   type CompiledGrant,
@@ -134,6 +135,10 @@ async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; s
     values: o.compiled.values,
     placeholders: o.compiled.placeholders,
     proxyKeySha256: hashProxyKey(proxyKey),
+    // As the worker writes it when collecting is on: the broker keeps the ids of the comments the pod creates.
+    ...(o.compiled.commentReplies.length > 0
+      ? { collectKey: newCollectKey(), commentReplies: o.compiled.commentReplies }
+      : {}),
     ca,
     createdAt: new Date().toISOString(),
   };
@@ -200,7 +205,9 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   const partKey: GrantPartKey = o.kind;
   const compiled = compileGrant({ parts: [{ partKey, access }], run });
 
-  const stored = await writeGrant({ compiled, subject: 'setup-test', stateDir: o.stateDir });
+  // The broker reads "created" replies for run grants only, so a case that declares them gets one.
+  const subject: GrantSubject = compiled.commentReplies.length > 0 ? 'run' : 'setup-test';
+  const stored = await writeGrant({ compiled, subject, stateDir: o.stateDir });
 
   const code = o.kind === 'code' ? parts.code : undefined;
   if (o.kind === 'code' && repoPath === null) throw new Error(`${id}: a code case needs a repository`);
@@ -255,6 +262,8 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   };
   // A run pod names who authorized it; a setup test does not, and the `gh` wrapper needs it for its "Authorized by" line.
   if (o.kind === 'code') args.push('-e', `RUN_AUTHORIZED_BY=${AUTHORIZED_BY}`);
+  // Only the gate hands the pod its collect key, so a command can ask the broker which comment ids it saw.
+  if (stored.grant.collectKey !== undefined) args.push('-e', `GATE_COLLECT_KEY=${stored.grant.collectKey}`);
   // Only a run Job installs the plugin's tools; the gate fetched and checked them before the pod, which has no route out.
   if (code && code.runnerTools.length > 0) {
     args.push(

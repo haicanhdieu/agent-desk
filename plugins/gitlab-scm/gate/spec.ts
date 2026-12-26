@@ -68,10 +68,11 @@ function work(base: string, repo: string, path: string, method: string): GateRes
   const on = /^\/(issues\/12|merge_requests\/1)/.exec(rest)?.[1];
   const notes = (body: string): GateResponse | null => {
     const id = on?.startsWith('issues') ? 12 : 1;
-    if (rest === `/${on}/notes`) return method === 'POST' ? json(note('gate', 99), 201) : json([note(body, 1)]);
+    const created = on?.startsWith('issues') ? 98 : 99;
+    if (rest === `/${on}/notes`) return method === 'POST' ? json(note('gate', created), 201) : json([note(body, 1)]);
     if (rest === `/${on}/discussions`) {
       return method === 'POST'
-        ? json({ id: 'd99', notes: [note('gate', 99)] }, 201)
+        ? json({ id: `d${created}`, notes: [note('gate', created)] }, 201)
         : json([{ id: `d${id}`, individual_note: true, notes: [note(body, 1)] }]);
     }
     return null;
@@ -148,6 +149,11 @@ const git = {
   },
 };
 
+/** What the gate's broker saw this pod create, asked on its health port: the commands below throw their output away. */
+const COMMENT_IDS =
+  'curl -sS --noproxy "*" -H "Authorization: Bearer $GATE_COLLECT_KEY" http://127.0.0.1:3129/comment-ids';
+const hidden = (command: string): string => `${command} >/dev/null && ${COMMENT_IDS}`;
+
 const gateCase = (name: string, instance: typeof CLOUD, config: Record<string, unknown>) => {
   const { host, prefix, repo } = instance;
   const base = `https://${host}${prefix}`;
@@ -162,14 +168,14 @@ const gateCase = (name: string, instance: typeof CLOUD, config: Record<string, u
     commands: {
       ...git,
       issue_read: { run: 'glab issue view 12 --comments', expect: 'a first note' },
-      issue_comment: { run: 'glab issue note 12 -m gate', expect: '#note_99' },
+      issue_comment: { run: hidden('glab issue note 12 -m gate'), expect: '"98"' },
       change_read: { run: 'glab mr view 1 --comments && glab mr diff 1 && glab mr list', expect: 'gate diff line' },
       change_create: {
         run: 'glab mr create --title gate --description gate --source-branch gate --target-branch main --yes',
         expect: '/-/merge_requests/1',
       },
       change_edit: { run: 'glab mr update 1 --title gate2 && echo edited', expect: 'edited' },
-      change_comment: { run: 'glab mr note 1 -m gate', expect: '#note_99' },
+      change_comment: { run: hidden('glab mr note 1 -m gate'), expect: '"99"' },
       public_read_elsewhere: {
         run: `curl -fsS ${base}/api/v4/projects/acme%2Fpublic-lib/releases && git clone -q ${base}/acme/public-lib.git /tmp/lib && echo " cloned"`,
         expect: '"tag_name":"v1"}] cloned',

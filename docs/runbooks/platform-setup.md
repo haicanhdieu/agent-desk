@@ -39,6 +39,17 @@ Not enforced by the config, but set it: `TRUSTED_PROXY_CIDRS`, a comma-separated
 - Sign-in is not deployment config either: the environment settings that used to name the GitHub sign-in credentials and the OIDC providers are no longer read, and a leftover value is ignored. Add the sign-in methods in the app (step 6, [ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)).
 - Upgrading: old provider webhooks registered by the shared App must be deleted by hand at GitHub. Comments on a webhook side between the upgrade and re-registration are missed. Connections that used the shared App need Reconnect with the project's own App. Rollback is forward-only: restore from backup.
 
+### Comment ids from the credential broker
+
+With this set, a `/command` that a run posts starts the next run even when the agent hid the command's output: the broker reads the new comment's id and the worker collects it ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). Without it, only ids the run printed are used. Set it up in this order:
+
+1. Roll out the new broker image to **all** replicas.
+2. Roll out the new worker.
+3. Add a headless Service (`clusterIP: None`, `publishNotReadyAddresses: true`) for the broker's health port (`BROKER_HEALTH_PORT`, 3129), and let the worker reach that port.
+4. Set `BROKER_COLLECT_URL` on the worker, for example `http://<headless service>.agentdesk-broker.svc:3129`.
+
+An older broker refuses a grant made for collecting, and every request of that run gets a 407. To roll the broker back, unset `BROKER_COLLECT_URL` first and let live runs end, or resume them.
+
 ### Login methods
 
 People sign in through login methods that a platform admin adds in the app (platform area, **Login methods**): GitHub, GitLab, Google, Keycloak or any OIDC provider ([ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)). Nothing is set in the environment. For each method:
