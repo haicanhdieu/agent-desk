@@ -3551,8 +3551,8 @@ describe('run activities on the plugin host', () => {
     };
     const lines = ['agentdesk: session started', pushedLine(['main', 'fix/y']), pushedLine(['main', 'fix/y', 'other'])];
     await follow(ctx, deps({ kube: logging(lines) })).promise;
-    // `fix/y` was found once and is not asked again; `other` has no change request.
-    expect(seen.finds.map((f) => f.branch)).toEqual(['fix/y', 'other']);
+    // `fix/y` was found once and is not asked again; `other` has no change request and is asked once more at log end.
+    expect(seen.finds.map((f) => f.branch)).toEqual(['fix/y', 'other', 'other']);
     expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
   });
 
