@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Banner, Button, Popover, StatusIcon, type IconName } from '@/ds';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Banner, Button, Icon, Popover, StatusIcon, type IconName } from '@/ds';
 import {
   ConnectionIndicator,
   EventLog,
@@ -36,10 +36,12 @@ export interface RunTerminalAreaProps {
   /** The overlay's text; defaults to the board's. */
   reconnectBody?: ReactNode;
   /**
-   * Shows the "Terminal closed for inactivity" overlay with this text and a Reconnect button (`onReconnect`): the browser
-   * closed the socket because the page was unused, so the run can pause when it is idle. Replaces the reconnect overlay.
+   * "Keep session" in the last-minute countdown (`data.countdown`): only with this handler (the viewer holds run:update
+   * on this run).
    */
-  inactiveBody?: ReactNode;
+  onKeepSession?(): void;
+  /** A keep request is in flight: the button waits. */
+  keepPending?: boolean;
   /**
    * No live pod: show this Transcript in the terminal area (bar: one "Transcript" tab, no Find/Copy all).
    * Absent: today's stored scrollback or placeholder.
@@ -62,6 +64,91 @@ const transcriptViews = (label: string) => [{ id: 'transcript', label, icon: 'tr
 
 /** Why a succeeded run cannot be reopened (its disk is gone). */
 const REOPEN_UNAVAILABLE_HINT = 'Reopen unavailable: the disk was removed, so the session cannot be reopened';
+
+/** The countdown shows in the last minute; a shorter idle time shows it from the start. */
+const COUNTDOWN_FROM_SECONDS = 60;
+const KEEP_EXHAUSTED_HINT = 'Kept twice in a row. Type in the terminal to keep the session.';
+
+const minutesSeconds = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+/** Ticks every second from `from` down to 0 (the shared clock ticks every 30 s). Remount it for a new deadline. */
+function Ticking({ from, children }: { from: number; children(left: number): ReactNode }) {
+  const [left, setLeft] = useState(from);
+  useEffect(() => {
+    const timer = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{children(left)}</>;
+}
+
+interface CountdownProps {
+  data: RunDetailData;
+  onKeepSession?(): void;
+  keepPending?: boolean;
+  /** More buttons after "Keep session". */
+  actions?: ReactNode;
+  /** More lines under the countdown text. */
+  children?: ReactNode;
+}
+
+function CountdownBanner({ data, left, onKeepSession, keepPending, actions, children }: CountdownProps & { left: number }) {
+  const hintId = useId();
+  const idle = data.run.status === 'idle' && !data.reopened;
+  const exhausted = data.countdown?.extensionsLeft === 0;
+  const what = data.countdown?.keepsNothing
+    ? 'The run ends as succeeded and nothing is kept.'
+    : `Files are kept and the run can be ${idle ? 'resumed' : 'reopened'}.`;
+  return (
+    <Banner
+      tone="warn"
+      flush
+      centered
+      icon={<Icon name="warning" size={20} />}
+      title={
+        <>
+          {idle ? 'This run pauses in ' : 'This session closes in '}
+          <span role="timer" className="num">
+            {minutesSeconds(left)}
+          </span>
+        </>
+      }
+      actions={
+        <>
+          {onKeepSession && (
+            <Button
+              icon="clock"
+              disabled={exhausted || keepPending}
+              aria-busy={keepPending || undefined}
+              aria-describedby={exhausted ? hintId : undefined}
+              onClick={onKeepSession}
+            >
+              Keep session
+            </Button>
+          )}
+          {actions}
+        </>
+      }
+    >
+      <span role="status" className="sr-only">
+        {idle ? 'This run pauses in less than a minute.' : 'This session closes in less than a minute.'}
+      </span>
+      {children}
+      <div>{what} Type in the terminal or press Keep session to keep it going.</div>
+      {exhausted && onKeepSession && <div id={hintId}>{KEEP_EXHAUSTED_HINT}</div>}
+    </Banner>
+  );
+}
+
+/** The countdown on its own, for the page notices on a phone's Details view. Nothing before the last minute. */
+export function CountdownNotice(props: Omit<CountdownProps, 'actions' | 'children'>) {
+  const { countdown } = props.data;
+  if (!countdown) return null;
+  return (
+    <Ticking key={countdown.secondsLeft} from={countdown.secondsLeft}>
+      {(left) => (left > COUNTDOWN_FROM_SECONDS ? null : <CountdownBanner {...props} left={left} />)}
+    </Ticking>
+  );
+}
 
 /** "Copy /cmd" renders the command in mono, like the boards. */
 function ActionLabel({ label }: { label: string }) {
@@ -140,6 +227,11 @@ function PausedNotice({
         title={data.session?.headline ?? 'Paused: can be resumed'}
         actions={
           <>
+            {data.session?.timeLimitHref && (
+              <Button icon="clock" href={data.session.timeLimitHref}>
+                Change time limit
+              </Button>
+            )}
             {onResume && (
               <Button variant="go" icon="play" disabled={busy} onClick={onResume}>
                 Resume
@@ -266,7 +358,8 @@ export function RunTerminalArea({
   onReconnect,
   reconnectOverlay,
   reconnectBody,
-  inactiveBody,
+  onKeepSession,
+  keepPending,
   transcript,
   label,
   onKey,
@@ -374,7 +467,7 @@ export function RunTerminalArea({
 
   const note = data.agentNote;
   const resumed = data.resumed === undefined ? null : <ResumedBanner text={data.resumed} />;
-  const liveNotice = data.reopened ? (
+  const restingNotice = data.reopened ? (
     <Banner
       tone="ok"
       flush
@@ -423,12 +516,43 @@ export function RunTerminalArea({
     >
       {note && <div>{note}</div>}
       <div>
-        Type your answer in the terminal below, or Finish to end the run as succeeded. The idle timer is paused while
-        this page is attached. Pauses after 30 min with nobody attached.
+        Type your answer in the terminal below, or Finish to end the run as succeeded. Pauses after{' '}
+        {data.idle?.after ?? '5 min'} without activity.
       </div>
       <div>{REPLY_ON_TICKET}</div>
     </Banner>
   ) : undefined;
+  const { countdown } = data;
+  const liveNotice =
+    restingNotice && countdown ? (
+      <Ticking key={countdown.secondsLeft} from={countdown.secondsLeft}>
+        {(left) =>
+          left > COUNTDOWN_FROM_SECONDS ? (
+            restingNotice
+          ) : (
+            <CountdownBanner
+              data={data}
+              left={left}
+              onKeepSession={onKeepSession}
+              keepPending={keepPending}
+              actions={
+                onFinish &&
+                !data.reopened && (
+                  <Button variant="go" icon="check" disabled={busy} onClick={onFinish}>
+                    Finish run
+                  </Button>
+                )
+              }
+            >
+              {note && <div>{note}</div>}
+              {status === 'idle' && !data.reopened && <div>{REPLY_ON_TICKET}</div>}
+            </CountdownBanner>
+          )
+        }
+      </Ticking>
+    ) : (
+      restingNotice
+    );
   const notice = liveNotice ? (
     <>
       {resumed}
@@ -443,26 +567,7 @@ export function RunTerminalArea({
   ) : undefined;
 
   const overlay =
-    inactiveBody !== undefined ? (
-      <Popover
-        open
-        role="status"
-        label="Terminal closed for inactivity"
-        width={460}
-        style={{ left: '50%', top: '30%', transform: 'translateX(-50%)' }}
-      >
-        <PopoverCard
-          icon={<StatusIcon status="paused" size={18} />}
-          title="Terminal closed for inactivity"
-          body={inactiveBody}
-          actions={
-            <Button size="sm" icon="refresh" onClick={onReconnect}>
-              Reconnect
-            </Button>
-          }
-        />
-      </Popover>
-    ) : (reconnectOverlay ?? reconnecting) ? (
+    (reconnectOverlay ?? reconnecting) ? (
       <Popover
         open
         role="status"
@@ -493,7 +598,7 @@ export function RunTerminalArea({
           lines={lines}
           cursor={status === 'idle' || status === 'done'}
           anchor={status === 'failed' || status === 'timed_out' ? 'top' : 'bottom'}
-          dimmed={reconnecting || inactiveBody !== undefined}
+          dimmed={reconnecting}
         />
       )}
     </TerminalPane>

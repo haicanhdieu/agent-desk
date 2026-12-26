@@ -254,10 +254,6 @@
           "to": "@/mocks/runners"
         },
         {
-          "from": "./usageBoards",
-          "to": "@/mocks/usageBoards"
-        },
-        {
           "from": "./dto/ids",
           "to": "@/mocks/dto/ids"
         }
@@ -293,6 +289,12 @@
       "op": "clone",
       "product": "apps/web/src/mocks/types.ts",
       "baseBlob": "bf2f90e7a46d779bde61ab41c2c141ca55ef0de2",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/usageBoards.ts",
+      "baseBlob": "515707f91cce6b7bd8a77fa924e12f02a857494e",
       "rewrites": []
     },
     {
@@ -568,6 +570,12 @@
         }
       ],
       "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/storyIds.ts",
+      "baseBlob": "1625091d7bea05a6d56203760ebe256a020c5fcd",
+      "rewrites": []
     }
   ]
 }

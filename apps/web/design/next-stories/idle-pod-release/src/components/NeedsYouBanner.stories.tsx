@@ -28,7 +28,7 @@ export const Default: Story = {
     askedAgo: '3 minutes ago',
     href: '#',
     slotNote:
-      'It holds one of your 2 slots, so Run 63 is waiting. It ends on its own after 30 minutes with nobody attached.',
+      'It holds one of your 2 slots, so Run 63 is waiting. It pauses after 5 min without activity.',
   },
 };
 

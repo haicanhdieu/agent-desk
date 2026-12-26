@@ -158,7 +158,11 @@ export type AgentSettings = {
   pausedKeepMinutes: number;
   /** How long a finished run's session can be re-opened; 0 keeps none. */
   doneKeepMinutes: number;
-  idleEndMinutes: number;
+  idleEndSeconds: number;
+  /** A run that hits its time limit goes back to the queue, or gets the same time again when nothing waits. */
+  autoRequeue: boolean;
+  /** How many finished runs keep their session; 0 is unlimited. */
+  keptDoneSessionsMax: number;
   maxConcurrent: number;
   maxRunsPerTicket: number;
   /** How many times in a row a run resumes by itself after its pod ends unexpectedly; 0 turns it off. */
@@ -220,9 +224,18 @@ export type RunDetailData = {
   startup?: { label: string; detail?: string; at?: string; state: 'done' | 'active' | 'pending' }[];
   idle?: {
     since: string;
-    endsAt: string;
+    /** Clock time of the idle deadline (`idleEndsAt`); absent when the server counts none. */
+    endsAt?: string;
     slotNote: string;
-    /** `idleEndSeconds` in whole minutes. */ endMinutes: number;
+    /** The idle time in words ("30 s", "5 min"). */ after: string;
+  };
+  /** The idle deadline of a waiting, done or reopened run, for the last-minute countdown. */
+  countdown?: {
+    secondsLeft: number;
+    /** `sessionExtensionsLeft`: 0 disables "Keep session". */
+    extensionsLeft: number;
+    /** A done run whose project keeps nothing (done keep time 0). */
+    keepsNothing?: true;
   };
   /** What the agent said when it asked a question or declared the task done; untrusted, shown as plain text. */
   agentNote?: string;
@@ -233,7 +246,7 @@ export type RunDetailData = {
   finalPrompt?: string | null;
   /** The Prompt section starts expanded. */
   promptOpen?: boolean;
-  time?: { elapsed: string; limit: string; percent: number };
+  time?: { elapsed: string; limit: string; percent: number; /** Running past its limit. */ over?: true };
   connection: { state: ConnectionState; label: string };
   termSize?: string;
   endNote?: { title: string; body: ReactNode; actions: { label: string; href?: string; icon?: IconName }[] };
@@ -259,6 +272,8 @@ export type RunDetailData = {
     resumeFailure?: string;
     /** "Tried to resume automatically N times.": a third line under `detail` once the tries ran out. */
     autoResumeGaveUp?: string;
+    /** Paused by the time limit: where "Change time limit" goes, for a viewer who may open the agent settings. */
+    timeLimitHref?: string;
     /** A person's Stop parked the run (pauseReason 'stopped'): the paused notice's icon reads "Stopped". */
     stopped?: true;
   };

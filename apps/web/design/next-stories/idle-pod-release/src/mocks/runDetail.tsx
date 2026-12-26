@@ -1,6 +1,6 @@
 import { agentListId } from '@/mocks/dto/ids';
 import { runsById, tickets } from './runs';
-import { runRunningUsage, runSucceededUsage, usageBoardDetails } from '@/mocks/usageBoards';
+import { runRunningUsage, runSucceededUsage, usageBoardDetails } from './usageBoards';
 import { runnerHref, runnerIds } from '@/mocks/runners';
 import type { RunDetailData, RunDetailKey } from './types';
 
@@ -135,8 +135,8 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
     ],
     idle: {
       since: '14:13:58',
-      endsAt: '14:44',
-      endMinutes: 30,
+      endsAt: '14:18:58',
+      after: '5 min',
       slotNote: 'It holds 1 of 2 slots. Run 63 is queued behind it.',
     },
     connection: { state: 'live', label: 'Live, attached as kim-hale' },
@@ -147,7 +147,7 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
     run: {
       ...runsById[62],
       status: 'done',
-      statusNote: 'Done 3m ago. Auto-finish after 30m unattended',
+      statusNote: 'Done 3m ago. Ends after 5 min without activity',
     },
     elapsed: '4:51',
     rule: RULE_REVIEW,
@@ -417,13 +417,13 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
     lifecycle: [
       { at: '14:09:07', text: 'Comment received, rule matched' },
       { at: '14:13:58', text: 'Needs you' },
-      { at: '14:43:58', text: 'Stopped after 30 minutes with no one attached; session saved' },
+      { at: '14:18:58', text: 'Stopped after 5 min without activity; session saved' },
     ],
     agentNote: 'Should the export include voided invoices?',
     session: {
       state: 'paused',
       headline: 'Paused: waiting for your answer. Can be resumed for 5 days.',
-      detail: 'Paused 12 min ago, after 30 min with nobody attached',
+      detail: 'Paused 12 min ago, after 5 min without activity',
     },
     connection: { state: 'ended', label: 'Paused' },
   },

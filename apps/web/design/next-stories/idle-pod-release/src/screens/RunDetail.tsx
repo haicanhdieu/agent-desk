@@ -28,7 +28,7 @@ import type { TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunDetailData } from '../mocks';
 import styles from '@/screens/Screens.module.css';
 import { RunSidePanel } from './RunSidePanel';
-import { RunTerminalArea } from './RunTerminalArea';
+import { CountdownNotice, RunTerminalArea } from './RunTerminalArea';
 
 /** What a queued run waits for: the reason from the API, its place in the project's queue and what it reserves. */
 export interface RunWaiting {
@@ -171,8 +171,10 @@ export interface RunDetailProps {
   reconnectOverlay?: boolean;
   /** That overlay's text; defaults to the board's. */
   reconnectBody?: ReactNode;
-  /** Shows the "Terminal closed for inactivity" overlay with this text and a Reconnect button (see RunTerminalArea). */
-  inactiveBody?: ReactNode;
+  /** "Keep session" in the last-minute countdown; only for a viewer who holds run:update on this run. */
+  onKeepSession?(): void;
+  /** A keep request is in flight. */
+  keepPending?: boolean;
   /** The project's run limit per ticket (the chain's "max N runs"); defaults to the board's 10. */
   maxRunsPerTicket?: number;
   /** No live pod: show this Transcript in the terminal area (see RunTerminalArea). */
@@ -250,7 +252,8 @@ export function RunDetail({
   links,
   reconnectOverlay,
   reconnectBody,
-  inactiveBody,
+  onKeepSession,
+  keepPending,
   maxRunsPerTicket,
   transcript,
   onStopOpen,
@@ -497,7 +500,8 @@ export function RunDetail({
           onReconnect={onReconnect}
           reconnectOverlay={reconnectOverlay}
           reconnectBody={reconnectBody}
-          inactiveBody={inactiveBody}
+          onKeepSession={onKeepSession}
+          keepPending={keepPending}
           transcript={transcript}
           onKey={narrow ? onKey : undefined}
         />
@@ -545,7 +549,19 @@ export function RunDetail({
           </>
         }
         actions={headerActions}
-        banner={notices}
+        banner={
+          narrow && data.countdown ? (
+            <>
+              {notices}
+              {/* The terminal pane's banner is hidden on the Details view, so the countdown shows here. */}
+              <div hidden={view !== 'details'}>
+                <CountdownNotice data={data} onKeepSession={onKeepSession} keepPending={keepPending} />
+              </div>
+            </>
+          ) : (
+            notices
+          )
+        }
       />
       {narrow && (
         <div className={styles.runViewSwitch}>
