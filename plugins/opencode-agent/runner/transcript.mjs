@@ -188,7 +188,7 @@ function drawnCalls(part, shown) {
     .filter((c) => c.type === 'text' && typeof c.text === 'string')
     // A note to the model that a call was corrected: the CLI does not print it.
     .map((c) => str(c.text).replace(/^<tool-repair>[\s\S]*?<\/tool-repair>\n?/, ''))
-    .filter((t, i, all) => t !== '' || all.length === 1);
+    .filter((t, _i, all) => t !== '' || all.length === 1);
   const done = state.status === 'completed';
   const path = shown(str(input.path) || str(input.filePath));
   /** @type {Drawn | undefined} */
