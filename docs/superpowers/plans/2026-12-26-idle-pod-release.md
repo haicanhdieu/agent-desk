@@ -512,10 +512,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 Cases (names start with the TC id), by rule: BR-1 to BR-21, BR-32, BR-36, except the mock ones. That is TC-1.1-1.3, 2.1-2.3, 3.1, 4.1-4.2, 5.1, 6.1-6.2, 7.1, 8.1-8.2, 9.1-9.3, 10.1, 11.1-11.2, 12.3-12.4, 13.1, 14.1-14.2, 15.1-15.3, 16.1-16.3, 17.2-17.3, 18.1-18.2, 19.1-19.2, 20.1-20.2, 21.1-21.2, 32.1-32.5, 36.1-36.3. Migrated old values (BR-3) are proved by Task 3.
 
-- [ ] Write the cases with each row's Given, Steps and Expected from the spec's "### Test cases". Each describe has its own org; set the idle time through the project API; build roles with `rbac-cast.ts`; assert "not paused" with `expect.poll` at 1.5 times the period. "Agent goes back to work by itself" uses `--fake-background`; a long working agent uses `--fake-long-turn`. BR-17 to BR-19 are the role-based cases.
-- [ ] `run.spec.ts`: the paused text is "after {d} without activity", and the notes that an attached terminal stops the idle timer are rewritten (it no longer does). `agents-runs.spec.ts`: the field is "Pause idle runs after", in seconds within 30..600.
-- [ ] Start the stack (`devbox run dev-bg`) and run the new spec and the changed cases of those two specs with `-g` (the `run.spec.ts` pause cases need the stack started with a short `RUN_IDLE_END_SECONDS`, as that file describes); expect PASS. A failure is a product defect: report it, do not weaken the case. If the stack cannot start, list the cases as written, not run.
-- [ ] Commit `test(web): idle release end to end`.
+- [x] Write the cases with each row's Given, Steps and Expected from the spec's "### Test cases". Each describe has its own org; set the idle time through the project API; build roles with `rbac-cast.ts`; assert "not paused" with `expect.poll` at 1.5 times the period. "Agent goes back to work by itself" uses `--fake-background`; a long working agent uses `--fake-long-turn`. BR-17 to BR-19 are the role-based cases.
+- [x] `run.spec.ts`: the paused text is "after {d} without activity", and the notes that an attached terminal stops the idle timer are rewritten (it no longer does). `agents-runs.spec.ts`: the field is "Pause idle runs after", in seconds within 30..600.
+- [x] Start the stack (`devbox run dev-bg`) and run the new spec and the changed cases of those two specs with `-g` (the `run.spec.ts` pause cases need the stack started with a short `RUN_IDLE_END_SECONDS`, as that file describes); expect PASS. A failure is a product defect: report it, do not weaken the case. If the stack cannot start, list the cases as written, not run.
+- [x] Commit `test(web): idle release end to end`.
 
 Q1 to Q3 of the spec stay open: assert only what each case states.
 
