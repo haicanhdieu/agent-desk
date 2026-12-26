@@ -477,12 +477,12 @@ test.describe('BR-24: Finish on a stopped run', () => {
     await expect(pill(page, 'Succeeded')).toBeVisible({ timeout: 30_000 });
   }
 
-  test('TC-24.1 Finish on a stopped run ends it Succeeded, deleted and not resumable', async ({ page }) => {
+  test('TC-24.1 Finish on a stopped run ends it Succeeded with Reopen', async ({ page }) => {
     await stopThenFinish(page);
     await expect(page.getByText(/^Succeeded in .+\.$/)).toBeVisible();
-    await expect(page.getByText('Finished. The session was deleted and cannot be resumed.')).toBeVisible();
+    await expect(page.getByText('Finished. The session was deleted and cannot be resumed.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Reopen session' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Reopen session' })).toBeEnabled();
   });
 
   test('TC-24.2 the finished run still shows the Transcript, Ended, read-only', async ({ page }) => {
