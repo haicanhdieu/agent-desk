@@ -52,6 +52,8 @@ export interface ResourceGateInput {
   over?: Record<string, number>;
   /** Over-run runs asked to yield: run id to the waiter it yielded for. */
   yielded?: Record<string, string>;
+  /** Run id to when it was asked to yield (epoch ms), kept until its requeue is granted or cancelled. */
+  askedAt?: Record<string, number>;
   /** Set on continue-as-new: this gate carries its state over, so it must not rebuild its leases again. */
   rebuilt?: boolean;
 }
@@ -99,6 +101,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   let seq = input.seq ?? 0;
   const over: Record<string, number> = { ...(input.over ?? {}) };
   const yielded: Record<string, string> = { ...(input.yielded ?? {}) };
+  const askedAt: Record<string, number> = { ...(input.askedAt ?? {}) };
   // Over-run runs picked to yield and not told yet.
   const toYield: string[] = [];
   // Version (newest `updated_at`, epoch ms) of the limits held per tenant key, where one is known.
@@ -197,6 +200,8 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     dirty = true;
     releasedDuringRebuild?.add(runId);
     delete over[runId];
+    // A queued run that is released was cancelled. A holder that releases is on its way to its requeue.
+    if (queue.some((w) => w.runId === runId)) delete askedAt[runId];
     forget(runId);
   });
   // A run re-sends this while it is over its limit, so a gate that was reset learns it again.
@@ -283,12 +288,14 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       });
       queue = queue.filter((x) => x.runId !== runId);
       delete reasons[runId];
+      delete askedAt[runId];
       toGrant.push(runId);
     }
     for (const f of pass.failed) {
       queue = queue.filter((x) => x.runId !== f.runId);
       failed[f.runId] = f.code;
       delete reasons[f.runId];
+      delete askedAt[f.runId];
     }
     for (const w of pass.waiting) {
       const before = reasons[w.runId];
@@ -304,8 +311,9 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       if (!queue.some((w) => w.runId === forRunId) && !leases.some((l) => l.runId === runId)) delete yielded[runId];
     }
     if (Object.keys(over).length > 0 && patched(GATE_YIELDS_PATCH)) {
-      for (const y of pickYields({ ...snapshot, leases, queue }, over, yielded)) {
+      for (const y of pickYields({ ...snapshot, leases, queue }, over, yielded, askedAt)) {
         yielded[y.runId] = y.forRunId;
+        askedAt[y.runId] = Date.now();
         toYield.push(y.runId);
       }
     }
@@ -349,6 +357,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         // The run workflow is gone: its reservation is of no use to anyone.
         delete over[runId];
         delete yielded[runId];
+        delete askedAt[runId];
         const l = leases.findIndex((x) => x.runId === runId);
         if (l >= 0) {
           leases.splice(l, 1);
@@ -370,6 +379,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         seq,
         over: { ...over },
         yielded: { ...yielded },
+        askedAt: { ...askedAt },
         versions: { ...versions },
         rebuilt: true,
       });

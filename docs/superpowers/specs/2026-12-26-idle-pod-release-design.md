@@ -75,7 +75,7 @@ Surface: UI (run page, run list, project Limits tab), the outermost surface the 
 | BR-35 | limit               | When paused runs exist, they are neither counted nor dropped. |
 | BR-36 | conditional-display | When a project has not changed it, `Auto requeue` is unchecked; an admin's change persists. |
 | BR-37 | state-transition    | When `Auto requeue` is on as the limit is reached (even if turned on after the run started), the agent is working and no run waits, the run keeps working for one more limit and its time reads e.g. "1h20, over the 1h limit". |
-| BR-38 | state-transition    | When `Auto requeue` is on and, at the limit or any time after, a run is waiting for a pod that this one can free, the over-run run releases its pod and shows Queued (same run). |
+| BR-38 | state-transition    | When `Auto requeue` is on and, at the limit or any time after, a run is waiting for a pod that this one can free, the over-run run releases its pod and shows Queued (same run). A run that released its pod this way takes a pod back only from a run that went over its limit after it was asked to yield. |
 | BR-39 | limit               | When several runs are over-run and one run waits, only as many stop as it needs, the most recently over-run first. |
 | BR-40 | state-transition    | When an over-run run stops working, it shows Paused (waiting) or Succeeded (done) at once. |
 | BR-41 | state-transition    | When a pod is free in its turn, the requeued run starts with the same files and conversation and the agent continues with no input. |
