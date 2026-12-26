@@ -3179,6 +3179,59 @@ describe('pending trigger', () => {
   const notices = (h: ReturnType<typeof harness>, s: Seed) =>
     h.comment.mock.calls.filter((c) => c[1].text === OWNER_UNDETECTED_NOTICE && c[1].boardPath === s.repoPath).length;
 
+  const waitingHookClaim = (s: Seed, runId: string, commentId: string) =>
+    seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId, source: 'hook', awaitsBroker: true });
+  const startedBy = async (s: Seed, commentId: string) =>
+    (await runsOf(s)).filter((x) => x.triggerCommentId === commentId);
+
+  it('a waiting hook claim already stored still holds the command at intake', async () => {
+    const s = await seed();
+    const h = harness();
+    const e = botTriggerEvent(eventFor(s), '2026-11-12T00:00:00Z');
+    await waitingHookClaim(s, await claimerRun(s), e.commentId);
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'pending_owner' });
+    expect(await startedBy(s, e.commentId)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a waiting hook claim starts the held command once, when the hold ends', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'future' });
+    const claimer = await claimerRun(s);
+    await waitingHookClaim(s, claimer, t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('waiting');
+    await settleWaitingPendingTriggers(h.deps);
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+    expect(await startedBy(s, t.e.commentId)).toHaveLength(0);
+
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pendingTriggers)
+        .set({ holdUntil: sql`now() - interval '1 minute'` })
+        .where(eq(pendingTriggers.id, t.id)),
+    );
+    await settleWaitingPendingTriggers(h.deps);
+    await settleWaitingPendingTriggers(h.deps);
+    const started = await startedBy(s, t.e.commentId);
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer });
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'started', runId: started[0]?.id });
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('a waiting hook claim that arrives after the refusal still starts the command', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+    const claimer = await claimerRun(s);
+    await waitingHookClaim(s, claimer, t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('started');
+    const started = await startedBy(s, t.e.commentId);
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ originRunId: claimer });
+  });
+
   it('BR-4: a claim within the wait starts a run owned by the claimer, with that run as its origin', async () => {
     const s = await seed();
     const h = harness();
