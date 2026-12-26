@@ -1,5 +1,5 @@
 {
-  "id": "c1710cfd-1eea-49e6-8a91-d160e75cf48b",
+  "id": "76b7afe3-0438-4cff-927d-3cdf9da6509d",
   "prevId": "2063ebe7-419e-4ea1-b3f5-9bd13df86e8f",
   "version": "7",
   "dialect": "postgresql",
@@ -3627,6 +3627,20 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'hook'"
+        },
+        "awaits_broker": {
+          "name": "awaits_broker",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3736,6 +3750,14 @@
         "run_comment_claims_command_digests_value_check": {
           "name": "run_comment_claims_command_digests_value_check",
           "value": "\"run_comment_claims\".\"command_digests\" is null or array_to_string(\"run_comment_claims\".\"command_digests\", ',', '*') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$'"
+        },
+        "run_comment_claims_source_check": {
+          "name": "run_comment_claims_source_check",
+          "value": "\"run_comment_claims\".\"source\" in ('broker','hook')"
+        },
+        "run_comment_claims_awaits_broker_check": {
+          "name": "run_comment_claims_awaits_broker_check",
+          "value": "not (\"run_comment_claims\".\"source\" = 'broker' and \"run_comment_claims\".\"awaits_broker\")"
         }
       },
       "isRLSEnabled": false
@@ -3903,43 +3925,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "call_id": {
-          "name": "call_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parent_call_id": {
-          "name": "parent_call_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failed": {
-          "name": "failed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "format": {
-          "name": "format",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "more_lines": {
-          "name": "more_lines",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3954,34 +3939,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "run_transcript_entries_parent_idx": {
-          "name": "run_transcript_entries_parent_idx",
-          "columns": [
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "parent_call_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"run_transcript_entries\".\"parent_call_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4036,11 +3993,7 @@
       "checkConstraints": {
         "run_transcript_entries_kind_check": {
           "name": "run_transcript_entries_kind_check",
-          "value": "\"run_transcript_entries\".\"kind\" in ('user','agent','tool','result','notice')"
-        },
-        "run_transcript_entries_format_check": {
-          "name": "run_transcript_entries_format_check",
-          "value": "\"run_transcript_entries\".\"format\" in ('diff')"
+          "value": "\"run_transcript_entries\".\"kind\" in ('user','agent','tool','notice')"
         }
       },
       "isRLSEnabled": false

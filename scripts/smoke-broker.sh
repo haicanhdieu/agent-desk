@@ -107,6 +107,17 @@ wait_setup() {
   return 1
 }
 
+# wait_session SECONDS: the pod's session is up (or the pod has ended).
+wait_session() {
+  local _
+  for _ in $(seq 1 "$1"); do
+    if docker logs "$pod" 2>&1 | grep -q '^agentdesk: session started'; then return 0; fi
+    if [ "$(docker inspect "$pod" --format '{{.State.Running}}')" != true ]; then return 1; fi
+    sleep 1
+  done
+  return 1
+}
+
 # wait_turn SECONDS: the agent has declared its turn done, or cannot any more. A turn that never ends is left to the
 # gate's rules, which name the plugin, case and command.
 wait_turn() {
@@ -182,6 +193,58 @@ docker run -d --name "$broker" --network "container:$holder" --user "$uid" --rea
   -e RUNNER_IMAGE=smoke-runner "$worker" node --import tsx src/broker-main.ts > /dev/null
 wait_health 60 || fail "the broker's /healthz did not answer 200 within 60s"
 
+# The shells of a live run pod: each runs the case's read command where the entrypoint's session would (in the
+# repository), and appends the
+# verdict to the pod log, as a setup pod prints it.
+# read_in_shells DIR PHASE (start | resume)
+read_in_shells() {
+  local name out
+  # The agent's own shell: a non-interactive one in the session's tmux server, with the environment the agent has.
+  docker exec "$pod" tmux new-window -d -c /workspace/repo -t agent: "bash -c 'bash /gate/read.sh > /tmp/agent_read 2>&1; tmux wait-for -S agent_read'" || true
+  # A shell opened like the attached terminal: tmux's default login shell, which reads /etc/profile.
+  docker exec "$pod" tmux new-window -d -c /workspace/repo -t agent: -n gate-shell || true
+  docker exec "$pod" tmux send-keys -t agent:gate-shell '. /gate/read.sh > /tmp/shell_read 2>&1; tmux wait-for -S shell_read' Enter || true
+  for name in agent_read shell_read; do
+    docker exec "$pod" timeout 90 tmux wait-for "$name" || true
+    out="$(docker exec "$pod" cat "/tmp/$name" 2>&1 || true)"
+    printf '%s\n' "$out" | tail -n 20 | sed 's/^/gate-out| /' >> "$1/pod.log"
+    if grep -qF -- "$(cat "$1/expect")" <<< "$out"; then
+      echo "setup| gate: ${2}_$name ok" >> "$1/pod.log"
+    else
+      echo "setup| gate: ${2}_$name FAIL" >> "$1/pod.log"
+    fi
+  done
+}
+
+# A volume an older image left behind: its tool link points at the wrapper that is gone. The resume must relink it.
+# old_volume VOLUME
+old_volume() {
+  docker run --rm --network none --user 10001:10001 -v "$1:/workspace" --entrypoint sh "$runner" -c \
+    'if [ -L /workspace/home/.agentdesk/bin/glab ]; then ln -sfn /usr/local/lib/agentdesk/bin/agentdesk-tool /workspace/home/.agentdesk/bin/glab; fi'
+}
+
+# With a plain token file and no broker, every new shell reads the current token. BASH_ENV is what the entrypoint
+# exports; the login and interactive shells drop it, so only the image's /etc files can give them the variable.
+check_token_env() {
+  local token value shell
+  token="$work/token-env"
+  mkdir -p "$token"
+  chmod 755 "$token"
+  printf 'rotated-one\n' > "$token/token"
+  docker run -d --name "$pod" --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges \
+    -v "$token:/gate/token:ro" -e AGENTDESK_TOKEN_FILE=/gate/token/token -e AGENTDESK_CLI_TOKEN_ENV=GATE_TOKEN \
+    -e BASH_ENV=/usr/local/lib/agentdesk/shell/token-env.sh --entrypoint sleep "$runner" 300 > /dev/null
+  for value in rotated-one rotated-two; do
+    printf '%s\n' "$value" > "$token/token"
+    for shell in "bash -c '" "env -u BASH_ENV bash -lc '" "env -u BASH_ENV bash -ic '"; do
+      docker exec "$pod" sh -c "${shell}echo token=\$GATE_TOKEN'" 2>&1 | grep -qx "token=$value" ||
+        fail "no broker: ${shell%" '"} does not show the token $value"
+    done
+  done
+  docker rm -f "$pod" > /dev/null
+  echo "smoke(broker): ok token env without the broker"
+}
+
 # 3. One pod per case phase: the real entrypoint, with the env, token file and run CA a Job would give it.
 while IFS=$'\t' read -r id phase dir <&3; do
   # An agent with no credential has nothing to run: its case was checked when it was built.
@@ -193,27 +256,44 @@ while IFS=$'\t' read -r id phase dir <&3; do
   workspace=(--tmpfs '/workspace:rw,exec,mode=1777,size=1g')
   if [ "$phase" != setup ]; then
     volume="agentdesk-smoke-broker-ws-$suffix-$id"
-    if [ "$phase" = start ]; then
+    if [ "$phase" = start ] || [ "$phase" = shell-start ]; then
       docker volume create "$volume" > /dev/null
       volumes+=("$volume")
     fi
     workspace=(-v "$volume:/workspace")
   fi
+  # A code case's run pod keeps its real entrypoint and waits instead of starting an agent.
+  shell_mounts=()
+  case "$phase" in
+    shell-start | shell-resume)
+      shell_mounts=(-v "$work/app/scripts/broker-gate/idle-agent.sh:/usr/local/lib/agentdesk/agents/claude/commands.sh:ro"
+        -v "$state/$dir/read.sh:/gate/read.sh:ro")
+      ;;
+  esac
+  if [ "$phase" = shell-resume ]; then old_volume "$volume"; fi
   docker run -d --name "$pod" --network "container:$holder" --user 10001:10001 --cap-drop ALL \
     --security-opt no-new-privileges --tmpfs /tmp:rw,exec,mode=1777,size=512m "${workspace[@]}" \
     --tmpfs /run/agentdesk:rw,mode=1777,size=8m -v "$state/$dir/ca.crt:/run/agentdesk/broker-ca.crt:ro" \
     -v "$state/$dir/token:/var/run/agentdesk/workspace-token/token:ro" -v "$state/tools:/tools:ro" \
     -v "$state/dev-hosts/ca.crt:/gate/upstream-ca.crt:ro" -e AGENTDESK_SYSTEM_CA_BUNDLE=/gate/upstream-ca.crt \
-    "${args[@]}" "$runner" > /dev/null
-  if [ "$phase" = setup ]; then
+    ${shell_mounts[@]+"${shell_mounts[@]}"} "${args[@]}" "$runner" > /dev/null
+  if [[ "$phase" == shell-* ]]; then
+    wait_session 180 || fail "$id ($phase): the session did not start within 180s"
+    : > "$state/$dir/pod.log"
+    read_in_shells "$state/$dir" "${phase#shell-}"
+    docker stop -t 20 "$pod" > /dev/null
+  elif [ "$phase" = setup ]; then
     wait_setup 660 || fail "$id ($phase): the setup did not end in time, at command: $(docker logs "$pod" 2>&1 | sed -n 's/^setup| gate: start //p' | tail -n 1)"
   else
     wait_turn 180 || echo "smoke(broker): $id ($phase): the agent did not end its turn within 180s" >&2
     docker stop -t 20 "$pod" > /dev/null
   fi
-  docker logs "$pod" > "$state/$dir/pod.log" 2>&1
+  # A shell phase already wrote its verdicts there.
+  docker logs "$pod" >> "$state/$dir/pod.log" 2>&1
   docker rm -f "$pod" > /dev/null
 done 3< "$state/cases.tsv"
+
+check_token_env
 
 # 4. The rules.
 docker logs "$broker" > "$state/broker.log" 2>&1

@@ -9,6 +9,7 @@ import {
   type Ticket,
   SKILL_STORE_FOLDER,
   skillLinkTarget,
+  withClosingLine,
 } from '@agentdesk/plugin-sdk';
 import { newComments, toEvents } from './board';
 import { linkedRefsOf } from './board';
@@ -37,6 +38,9 @@ function skillDescription(body: string): string {
     .trim()
     .replace(/^(["'])(.*)\1$/, '$2');
 }
+
+/** A link the fake host gives a change request. */
+const CHANGE_REQUEST_LINK = 'https://localhost:\\d+/fake/[\\w./-]+/pulls/\\d+';
 
 export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPort?: number } = {}): CodePart {
   const conflict = (): PluginError => new PluginError('conflict');
@@ -98,6 +102,14 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
 
   return {
     commentIdShapes: [{ kind: 'link', pattern: '#fake-comment-([\\w-]+)' }],
+    commentCommands: [{ words: ['fake-scm', 'comment'] }],
+    changeRequestCommands: ['create', 'edit'].map((verb) => ({
+      words: ['fake-scm', 'pr', verb],
+      notWith: ['--web'],
+      link: CHANGE_REQUEST_LINK,
+      ...(verb === 'edit' ? { ref: `#?\\d+|${CHANGE_REQUEST_LINK}` } : {}),
+      otherRepo: ['--repo'],
+    })),
     async listRepos(ctx) {
       await store.assertActive(ctx.externalId);
       return FAKE_REPOS.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main', updatedAt: null }));
@@ -308,6 +320,21 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
       const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
       if (!cr) throw new PluginError('not_found');
       return 'same_repo';
+    },
+
+    async ensureChangeRequestLine(ctx, { repoPath, ref, prefix, line, onlyIfMissing }) {
+      await store.assertActive(ctx.externalId);
+      const n = parseTicketNumber(ref);
+      const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
+      if (!cr) throw new PluginError('not_found');
+      const message = withClosingLine(cr.message, prefix, line, onlyIfMissing);
+      if (message !== null) await store.setChangeRequestMessage(cr.id, message);
+    },
+
+    changeRequestRefOf({ repoPath, text }) {
+      const link = changeRequestUrl(repoPath, '');
+      const n = parseTicketNumber(text.startsWith(link) ? text.slice(link.length) : text);
+      return n === null ? null : `#${n}`;
     },
 
     async commentOnChangeRequest(ctx, { repoPath, ref, text }) {

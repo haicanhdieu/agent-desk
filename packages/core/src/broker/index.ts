@@ -1,5 +1,7 @@
 export * from './grant';
 export * from './route-match';
+export * from './comment-book';
+export * from './comment-replies';
 export * from './swap';
 export * from './scrub';
 export * from './ca';

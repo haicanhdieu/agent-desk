@@ -29,6 +29,8 @@ export interface RunOwnerInput {
   /** `body` is the comment text: a bot comment's command word picks the claims that count (see claimingRuns). */
   event: Pick<TicketEvent, 'author' | 'authorId' | 'authorIsDesk' | 'ticketRef' | 'commentId'> & { body?: string };
   botLogin: string;
+  /** The wait for the broker is over, so a hook claim that waits for it counts (see claimingRuns). Default false. */
+  holdOver?: boolean;
 }
 
 const unlinked = (detail: string, claims?: number): RunOwner => ({
@@ -44,7 +46,7 @@ interface Claimer {
 }
 
 interface Claimers {
-  /** The winner: the latest claim (then the highest run id). */
+  /** The winner by the rule of claimingRuns, or none when no claim counts yet. */
   winner: Claimer | undefined;
   /** How many runs of the project claimed the comment for this command. */
   count: number;
@@ -59,14 +61,17 @@ function commandDigestOf(body: string | undefined): string | null {
 /**
  * The runs of the project that claimed the comment for its command (a `run_comment_claims` row says the run posted it).
  * A claim counts when it has no command digests (a single post) or its digests hold the command's digest, so a claim
- * made for another command never counts. The latest claim wins; ties go to the higher run id. Filtered by project as
- * well as by org (RLS), so another project's run never counts. Every value is a bound parameter.
+ * made for another command never counts. The winner, in this order: the latest broker claim; with no broker claim,
+ * nothing while a counting hook claim waits for the broker and `holdOver` is false; else the latest hook claim. Ties go
+ * to the higher run id. Filtered by project as well as by org (RLS), so another project's run never counts. Every value
+ * is a bound parameter.
  */
 export async function claimingRuns(
   tx: Tx,
   projectId: string,
   commentId: string,
   commandDigest: string | null,
+  opts: { holdOver?: boolean } = {},
 ): Promise<Claimers> {
   const forCommand =
     commandDigest === null
@@ -77,6 +82,8 @@ export async function claimingRuns(
       id: runs.id,
       ownerUserId: runs.ownerUserId,
       count: sql<number>`(count(*) over ())::int`,
+      source: runCommentClaims.source,
+      anyAwaitsBroker: sql<boolean>`bool_or(${runCommentClaims.awaitsBroker}) over ()`,
     })
     .from(runCommentClaims)
     .innerJoin(runs, eq(runs.id, runCommentClaims.runId))
@@ -88,9 +95,15 @@ export async function claimingRuns(
         forCommand,
       ),
     )
-    .orderBy(desc(runCommentClaims.createdAt), desc(runCommentClaims.runId))
+    .orderBy(
+      desc(sql`${runCommentClaims.source} = 'broker'`),
+      desc(runCommentClaims.createdAt),
+      desc(runCommentClaims.runId),
+    )
     .limit(1);
-  return winner
+  // A broker claim sorts first, so a hook winner means there is none.
+  const held = winner?.source === 'hook' && winner.anyAwaitsBroker && opts.holdOver !== true;
+  return winner && !held
     ? { winner: { id: winner.id, ownerUserId: winner.ownerUserId }, count: winner.count }
     : { winner: undefined, count: 0 };
 }
@@ -98,8 +111,8 @@ export async function claimingRuns(
 /**
  * Who a run started by this trigger comment belongs to, and whether they may start it.
  * Human: the admin-made mapping of (connectionId of the event's side, authorId). Bot (author === botLogin): the owner of the
- * run of this project that claimed the comment for its command, the latest claim winning (see claimingRuns); no claim
- * is `unclaimed`, a winner without an owner is unlinked. Then the owner must hold run:create at projectId, else not permitted. Every failure
+ * run of this project that claimed the comment for its command, a broker claim before a hook claim and then the latest
+ * (see claimingRuns); no claim that counts yet is `unclaimed`, a winner without an owner is unlinked. Then the owner must hold run:create at projectId, else not permitted. Every failure
  * is an ignored outcome (fail closed). Runs inside the caller's withOrg tx; all values are bound parameters.
  */
 export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<RunOwner> {
@@ -111,7 +124,9 @@ export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<Run
   let claims: number | undefined;
 
   if (isDeskAuthor(event, botLogin)) {
-    const claimers = await claimingRuns(tx, projectId, event.commentId, commandDigestOf(event.body));
+    const claimers = await claimingRuns(tx, projectId, event.commentId, commandDigestOf(event.body), {
+      holdOver: input.holdOver,
+    });
     claims = claimers.count;
     const origin = claimers.winner;
     if (!origin) return { kind: 'unclaimed', claims: 0 };

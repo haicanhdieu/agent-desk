@@ -15,6 +15,7 @@ import {
   grantHosts,
   grantSecretName,
   hashProxyKey,
+  newCollectKey,
   newPlaceholder,
   newProxyKey,
   type CompiledGrant,
@@ -32,6 +33,7 @@ import {
   buildSetupTestJob,
   type RunJobInput,
 } from '../../packages/core/src/kube/job-spec';
+import { REFUSAL_PROBE } from '../../packages/plugin-sdk/src/testkit/broker-gate';
 import type {
   AgentGateCase,
   EmptyGateCase,
@@ -59,10 +61,15 @@ const SETUP_SECONDS = 600;
 
 export interface BuiltCase {
   id: string;
-  /** `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes; `none` runs no pod. */
-  phase: 'setup' | 'start' | 'resume' | 'none';
+  /**
+   * `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes; `none` runs no pod.
+   * `shell-start` and `shell-resume` are a code case's run Jobs: its read command is run in shells of the live session.
+   */
+  phase: 'setup' | 'start' | 'resume' | 'none' | 'shell-start' | 'shell-resume';
   /** Relative to the state dir. */
   dir: string;
+  /** A code case's run pods, which follow its setup pod. */
+  shells?: BuiltCase[];
 }
 
 export interface CaseMeta {
@@ -84,6 +91,9 @@ export interface BuildCaseInput {
 }
 
 const base64 = (text: string): string => Buffer.from(text).toString('base64');
+
+/** The shells of a run pod the smoke script reads in: the agent's own, and one like the attached terminal's. */
+const RUN_SHELLS = ['agent_read', 'shell_read'] as const;
 
 /** A setup script that runs each command, bounded, and prints `gate: <name> ok|FAIL`. */
 function setupScript(commands: [string, GateCommand][]): string {
@@ -134,6 +144,10 @@ async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; s
     values: o.compiled.values,
     placeholders: o.compiled.placeholders,
     proxyKeySha256: hashProxyKey(proxyKey),
+    // As the worker writes it when collecting is on: the broker keeps the ids of the comments the pod creates.
+    ...(o.compiled.commentReplies.length > 0
+      ? { collectKey: newCollectKey(), commentReplies: o.compiled.commentReplies }
+      : {}),
     ca,
     createdAt: new Date().toISOString(),
   };
@@ -200,7 +214,9 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   const partKey: GrantPartKey = o.kind;
   const compiled = compileGrant({ parts: [{ partKey, access }], run });
 
-  const stored = await writeGrant({ compiled, subject: 'setup-test', stateDir: o.stateDir });
+  // The broker reads "created" replies for run grants only, so a case that declares them gets one.
+  const subject: GrantSubject = compiled.commentReplies.length > 0 ? 'run' : 'setup-test';
+  const stored = await writeGrant({ compiled, subject, stateDir: o.stateDir });
 
   const code = o.kind === 'code' ? parts.code : undefined;
   if (o.kind === 'code' && repoPath === null) throw new Error(`${id}: a code case needs a repository`);
@@ -246,27 +262,66 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
 
   const args = dockerEnv(job, secret, id);
 
+  // A code case's CLI must also sign in from a run pod, on a start and on a resume.
+  const read = o.kind === 'code' ? gateCase.commands.issue_read : undefined;
   const meta: CaseMeta = {
     id,
     plugin: o.plugin,
     caseName: gateCase.name,
-    commands: commands.map(([name]) => name),
+    commands: [
+      ...commands.map(([name]) => name),
+      ...(read ? ['start', 'resume'].flatMap((p) => RUN_SHELLS.map((s) => `${p}_${s}`)) : []),
+    ],
     expectedRefusals: gateCase.expectedRefusals ?? [],
   };
-  // A run pod names who authorized it; a setup test does not, and the `gh` wrapper needs it for its "Authorized by" line.
-  if (o.kind === 'code') args.push('-e', `RUN_AUTHORIZED_BY=${AUTHORIZED_BY}`);
+  // Only the gate hands the pod its collect key, so a command can ask the broker which comment ids it saw.
+  if (stored.grant.collectKey !== undefined) args.push('-e', `GATE_COLLECT_KEY=${stored.grant.collectKey}`);
   // Only a run Job installs the plugin's tools; the gate fetched and checked them before the pod, which has no route out.
-  if (code && code.runnerTools.length > 0) {
-    args.push(
-      '-e',
-      `AGENTDESK_RUNNER_TOOLS=${JSON.stringify(code.runnerTools)}`,
-      '-e',
-      'AGENTDESK_TOOLS_LOCAL_DIR=/tools',
-    );
-  }
+  const tools = code?.runnerTools ?? [];
+  const toolsDir = ['-e', 'AGENTDESK_TOOLS_LOCAL_DIR=/tools'];
+  if (tools.length > 0) args.push('-e', `AGENTDESK_RUNNER_TOOLS=${JSON.stringify(tools)}`, ...toolsDir);
   await writePod(out, args, secret);
   await writeCase(out, meta, [stored.grant]);
-  return { id, phase: 'setup', dir };
+  if (!code || !read) return { id, phase: 'setup', dir };
+
+  const shells: BuiltCase[] = [];
+  for (const phase of PHASES) {
+    const runJob = buildRunJob({
+      runId: stored.subjectId,
+      orgId: stored.orgId,
+      projectId: stored.projectId,
+      image: 'runner',
+      prompt: 'gate',
+      checkoutRef: 'main',
+      credentialEnvKeys: [],
+      gitUsername: code.gitCredentialUsername(),
+      gitHost: new URL(repoUrl).host,
+      cliTokenEnvName: code.cliTokenEnvName(),
+      runnerTools: tools,
+      maxTurns: null,
+      agentEnv: [],
+      deadlineSeconds: SETUP_SECONDS,
+      resume: phase === 'resume',
+      botName: 'agentdesk',
+      botEmail: 'agentdesk@example.test',
+      author: { name: AUTHORIZED_BY, email: `${AUTHORIZED_BY}@example.test`, authorizedBy: AUTHORIZED_BY },
+      setupTimeoutSeconds: SETUP_SECONDS,
+      setupScript: null,
+      pod: POD,
+      broker: {
+        placeholderEnv: [...compiled.env, ...compiled.vars],
+        hosts: grantHosts(compiled.routes),
+        allowCidrs: ALLOW_CIDRS,
+      },
+    });
+    const podDir = join(dir, `shell-${phase}`);
+    const podOut = join(o.stateDir, podDir);
+    await writePod(podOut, [...dockerEnv(runJob, secret, id), ...(tools.length > 0 ? toolsDir : [])], secret);
+    await writeFile(join(podOut, 'read.sh'), `${read.run}\n`);
+    await writeFile(join(podOut, 'expect'), read.expect);
+    shells.push({ id, phase: `shell-${phase}`, dir: podDir });
+  }
+  return { id, phase: 'setup', dir, shells };
 }
 
 export interface BuildAgentCaseInput {
@@ -325,6 +380,8 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       gitUsername: GATE_REPO.username,
       gitHost: GATE_REPO.host,
       cliTokenEnvName: 'GATE_TOKEN',
+      // As the worker does for a run whose comment ids are not collected: an agent case has no code host to collect.
+      commentCommands: REFUSAL_PROBE.commands,
       maxTurns: null,
       agentEnv: [
         ...(compiled.env.length > 0
@@ -362,6 +419,16 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
     tool_call: { where: 'requests', text: toolCall.expect },
     resume_turn: { where: 'resume', text: resumeTurn.expect },
     ...(plugin_install ? { plugin_install: { where: 'start' as const, text: plugin_install.expect } } : {}),
+    // A refused call shows in what the CLI sends the model next: the hook's reason, and no file.
+    ...(commands.refused_call
+      ? { refused_call: { where: 'requests' as const, text: commands.refused_call.expect } }
+      : {}),
+    ...(commands.refused_call_not_run
+      ? { refused_call_not_run: { where: 'requests' as const, text: commands.refused_call_not_run.expect } }
+      : {}),
+    ...(commands.visible_comment_call
+      ? { visible_comment_call: { where: 'requests' as const, text: commands.visible_comment_call.expect } }
+      : {}),
     // The broker answers a refresh itself, so its own log is the proof.
     ...(commands.refresh_answered ? { refresh_answered: { where: 'answered' as const, text: '' } } : {}),
   };

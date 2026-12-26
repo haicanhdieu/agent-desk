@@ -120,3 +120,26 @@ describe('gitlab podAccess (#602)', () => {
     expect(flag('bot')).not.toBe(true);
   });
 });
+
+describe('gitlab comment reply rules (#703)', () => {
+  const rules = (host: string, prefix: string) =>
+    ['merge_requests', 'issues'].flatMap((kind) => {
+      const base = `${prefix}/api/v4/projects/{repoPathEncoded}/${kind}/*`;
+      return [
+        { host, path: `${base}/notes`, at: ['id'], id: '^(\\d+)$' },
+        { host, path: `${base}/discussions`, at: ['notes', 0, 'id'], id: '^(\\d+)$' },
+        { host, path: `${base}/discussions/*/notes`, at: ['id'], id: '^(\\d+)$' },
+      ];
+    });
+
+  it('comment reply: declares where a note, a discussion and a reply put the id', async () => {
+    const a = await access();
+    expect(a?.commentReplies).toEqual(rules('gitlab.com', ''));
+    expect(PodAccessSchema.safeParse(a).success).toBe(true);
+  });
+
+  it('comment reply: keeps the path prefix and port of a self-hosted instance', async () => {
+    const a = await access(run, { GITLAB_BASE_URL: 'https://git.example.com:8443/gitlab' });
+    expect(a?.commentReplies).toEqual(rules('git.example.com:8443', '/gitlab'));
+  });
+});

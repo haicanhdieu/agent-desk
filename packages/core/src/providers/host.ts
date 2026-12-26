@@ -110,7 +110,14 @@ export interface PluginHost {
 }
 
 /** Methods of the code and board parts that take no connection context first: bound as they are. */
-const NO_CONTEXT = new Set(['gitCredentialUsername', 'cliTokenEnvName', 'cliName', 'checkoutRef', 'commitIdentity']);
+const NO_CONTEXT = new Set([
+  'gitCredentialUsername',
+  'cliTokenEnvName',
+  'cliName',
+  'checkoutRef',
+  'commitIdentity',
+  'changeRequestRefOf',
+]);
 
 /** Parses a plugin's `podAccess` answer with PodAccessSchema; null for none. Throws PodAccessInvalidError when malformed. */
 export function parsePodAccess(raw: unknown): PodAccess | null {

@@ -1424,7 +1424,7 @@ describe('bootstrap and migrations', () => {
       await expect(inOrg(async (c) => entry(c, await runIdOf(c, 'c-2'), 3, 'src-3', 'thinking'))).rejects.toMatchObject(
         { code: '23514', constraint: 'run_transcript_entries_kind_check' },
       );
-      // 0098: tool results, and the columns an entry saved before it reads as.
+      // 0099: tool results, and the columns an entry saved before it reads as.
       await inOrg(async (c) => entry(c, await runIdOf(c, 'c-2'), 4, 'src-4', 'result'));
       await inOrg(async (c) => {
         const old = await c.query('select * from run_transcript_entries where seq = 1');
@@ -3771,7 +3771,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(60);
+    expect(expected).toHaveLength(61);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -5455,5 +5455,76 @@ describe('migrations 0094 to 0096: idle pod release', () => {
        and conname in ('projects_idle_end_check','projects_kept_done_check','runs_session_extensions_check','runs_pause_reason_check')`,
     );
     expect(unvalidated).toEqual([]);
+  });
+});
+
+describe('migration 0098: a comment claim records where it came from', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const ids = { project: '', run: '' };
+  /** Runs one statement as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  }
+  const insertClaim = (commentId: string, source: string, awaitsBroker: boolean) =>
+    asOrg(
+      `insert into run_comment_claims (org_id, project_id, run_id, comment_id, source, awaits_broker)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [orgId, ids.project, ids.run, commentId, source, awaitsBroker],
+    );
+
+  beforeAll(async () => {
+    old = await startPgAt('0097_runs_add_idle_end_seconds');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    ids.project =
+      (
+        await asOrg<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+           values ($1, 'p', '', null, null) returning id`,
+          [orgId],
+        )
+      )[0]?.id ?? '';
+    ids.run =
+      (
+        await asOrg<{ id: string }>(
+          `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+           values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+          [orgId, ids.project],
+        )
+      )[0]?.id ?? '';
+    await asOrg(`insert into run_comment_claims (org_id, project_id, run_id, comment_id) values ($1, $2, $3, 'old')`, [
+      orgId,
+      ids.project,
+      ids.run,
+    ]);
+    await old.migrateRest();
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0098: a claim stored before the migration becomes a hook claim that does not wait', async () => {
+    const rows = await asOrg(`select source, awaits_broker from run_comment_claims where comment_id = 'old'`);
+    expect(rows).toEqual([{ source: 'hook', awaits_broker: false }]);
+  });
+
+  it('0098: a source other than broker or hook, and a waiting broker claim, are refused', async () => {
+    await expect(insertClaim('c-other', 'other', false)).rejects.toMatchObject({ code: '23514' });
+    await expect(insertClaim('c-wait', 'broker', true)).rejects.toMatchObject({ code: '23514' });
+    await insertClaim('c-broker', 'broker', false);
+    await insertClaim('c-hook', 'hook', true);
   });
 });

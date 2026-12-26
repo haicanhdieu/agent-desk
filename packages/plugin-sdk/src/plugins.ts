@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ProviderManifest } from './manifest';
 import type { PodAccess, PodAccessRun } from './pod-access';
+import { captureGroups } from './regex';
 import type {
   BoardInfo,
   CompletedConnection,
@@ -107,17 +108,6 @@ export interface BoardPart {
   podAccess?(ctx: ConnectionContext, i: { run: PodAccessRun }): Promise<PodAccess | null>;
 }
 
-/** Number of capture groups of a regex source, or null when the source is not a valid regex. */
-function captureGroups(source: string): number | null {
-  try {
-    // Matching the empty string against `source|` always succeeds and lists one entry per group.
-    const m = new RegExp(`${source}|`).exec('');
-    return m ? m.length - 1 : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * How a code plugin's provider spells the id of a comment its CLI just posted, so a run pod can report it. A `link`
  * is a regex source with exactly one capture group applied to the tool result text (the comment URL). A `json` takes
@@ -135,12 +125,56 @@ export const CommentIdShape = z.discriminatedUnion('kind', [
 export type CommentIdShape = z.infer<typeof CommentIdShape>;
 export const CommentIdShapes = z.array(CommentIdShape).max(8);
 
+/**
+ * A command of the provider's CLI that posts a comment, as the words it starts with. With one of the `notWith` words
+ * after them (a flag such as `--web`, or a subcommand) it posts nothing.
+ */
+export const CommentCommand = z.strictObject({
+  words: z.array(z.string().min(1).max(64)).min(1).max(8),
+  notWith: z.array(z.string().min(1).max(64)).max(16).optional(),
+});
+export type CommentCommand = z.infer<typeof CommentCommand>;
+export const CommentCommands = z.array(CommentCommand).max(16);
+
+const commandWords = z.array(z.string().min(1).max(64)).min(1).max(8);
+const commandFlags = z.array(z.string().min(1).max(64)).max(16);
+const pattern = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((p) => captureGroups(p) !== null, 'pattern must be a valid regex');
+
+/**
+ * A command of the provider's CLI that creates or edits a change request, as the words it starts with; with one of the
+ * `notWith` words after them it does neither. `link` finds the change request's link in the output, `ref` matches the
+ * word right after `words`, and with a flag of `otherRepo` (another repository) only the link counts.
+ */
+export const ChangeRequestCommand = z.strictObject({
+  words: commandWords,
+  notWith: commandFlags.optional(),
+  link: pattern,
+  ref: pattern.optional(),
+  otherRepo: commandFlags.optional(),
+});
+export type ChangeRequestCommand = z.infer<typeof ChangeRequestCommand>;
+export const ChangeRequestCommands = z.array(ChangeRequestCommand).max(16);
+
 export interface CodePart {
   /**
    * Shapes of the ids of comments the provider CLI posts. Data, not a method. Omitted means no comment claims (fail
    * closed).
    */
   readonly commentIdShapes?: readonly CommentIdShape[];
+  /**
+   * The commands that post a comment. Data, not a method. In a run whose comment ids are not collected by the broker,
+   * one that hides its output is refused before it runs. Omitted means nothing is refused.
+   */
+  readonly commentCommands?: readonly CommentCommand[];
+  /**
+   * The commands that create or edit a change request. Data, not a method. The run pod reports which one such a command
+   * touched. Omitted means nothing is reported.
+   */
+  readonly changeRequestCommands?: readonly ChangeRequestCommand[];
   listRepos(ctx: ConnectionContext): Promise<RepoInfo[]>;
   /**
    * What the credential broker may send on for this repository in a run, including the workspace token. The values go
@@ -201,6 +235,20 @@ export interface CodePart {
     ctx: ConnectionContext,
     i: { repoPath: string; ref: string; text: string },
   ): Promise<{ commentId: string }>;
+  /**
+   * Makes the change request's description end with `line`, replacing every line that starts with `prefix`
+   * (`withClosingLine`); with `onlyIfMissing`, a description that has such a line is left alone. Writes only when the
+   * text changes. Omitted: the host writes no line.
+   */
+  ensureChangeRequestLine?(
+    ctx: ConnectionContext,
+    i: { repoPath: string; ref: string; prefix: string; line: string; onlyIfMissing: boolean },
+  ): Promise<void>;
+  /**
+   * The ref a link or a plain ref names in this repository; null for another repository or anything else. Takes no
+   * connection context and calls no one. Omitted: the host takes no ref from a run pod.
+   */
+  changeRequestRefOf?(i: { repoPath: string; text: string }): string | null;
   /**
    * New comments on the repository's change requests since the cursor. With `issues`, comments on the repository's
    * issues too (the host asks when the board is somewhere else or not set). Each event names its `ticketKind`. A plugin

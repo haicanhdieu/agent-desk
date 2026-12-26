@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { request as httpRequest, Server as HttpServer } from 'node:http';
+import { request as httpRequest, Server as HttpServer, ServerResponse } from 'node:http';
 import { connect as netConnect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { connect as tlsConnect } from 'node:tls';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,15 +14,18 @@ import {
   MemoryGrantBackend,
   compileGrant,
   createBrokerProxy,
+  createCommentBook,
   createKubePodDirectory,
   createRunCa,
   grantSecretName,
   hashProxyKey,
+  newCollectKey,
   newPlaceholder,
   newProxyKey,
   skipPodDirectory,
   type BrokerLimits,
   type BrokerLogLine,
+  type CommentBook,
   type PodDirectory,
   type CompiledRoute,
   type CompiledSwapRoute,
@@ -109,6 +113,7 @@ async function startProxy(
     breakValues?: boolean;
     resolve?: () => Promise<string[]>;
     limits?: Partial<BrokerLimits>;
+    commentBook?: CommentBook;
   } = {},
 ): Promise<Harness> {
   const backend = new MemoryGrantBackend();
@@ -124,6 +129,7 @@ async function startProxy(
     log: (line) => logs.push(line),
     clock,
     ...(o.limits ? { limits: o.limits } : {}),
+    ...(o.commentBook ? { commentBook: o.commentBook } : {}),
   });
   await new Promise<void>((resolve) => proxy.server.listen(0, '127.0.0.1', resolve));
   cleanups.push(() => proxy.close());
@@ -1925,5 +1931,376 @@ describe('createBrokerProxy: answer routes', () => {
     });
     expect(reply.status).toBe(413);
     expect(reply.body).not.toContain('holder');
+  });
+});
+
+describe('createBrokerProxy: comment replies', () => {
+  const PATH = '/repos/acme/web/issues/7/comments';
+  const CREATED = JSON.stringify({ id: 4242, body: 'comment-text-marker' });
+
+  /** A code host that answers every call with `body`, and a proxy that remembers what it created. */
+  async function setup(
+    o: { body?: string | Buffer; status?: number; encoding?: string; limits?: Partial<BrokerLimits> } = {},
+  ) {
+    const host = await startDouble(upstream, (_req, res) => {
+      res.writeHead(o.status ?? 201, {
+        'content-type': 'application/json',
+        ...(o.encoding === undefined ? {} : { 'content-encoding': o.encoding }),
+      });
+      res.end(o.body ?? CREATED);
+    });
+    cleanups.push(() => host.close());
+    const book = createCommentBook({ now: () => Date.now() });
+    const h = await startProxy({ commentBook: book, ...(o.limits ? { limits: o.limits } : {}) });
+    return { host, book, h };
+  }
+
+  async function collecting(
+    h: Harness,
+    host: string,
+    o: { orgId?: string; runId?: string; subject?: Grant['subject'] } = {},
+  ): Promise<Run & { collectKey: string }> {
+    const run = await addRun(h, { ...o, routes: [headerRoute(host, { paths: ['/repos/acme/web/**'] })] });
+    const collectKey = newCollectKey();
+    const grant: Grant = {
+      ...run.grant,
+      subject: o.subject ?? 'run',
+      collectKey,
+      commentReplies: [{ host, path: '/repos/acme/web/issues/*/comments', at: ['id'], id: '^(\\d+)$' }],
+    };
+    await h.writer.write(grant);
+    return { ...run, name: grantSecretName(grant.orgId, grant.subject, grant.subjectId), grant, collectKey };
+  }
+
+  const post = (
+    h: Harness,
+    run: Run,
+    target: string,
+    o: { method?: string; path?: string; token?: string } = {},
+  ): Promise<Reply> =>
+    viaProxy(h, run, {
+      target,
+      trust: run.ca.certPem,
+      method: o.method ?? 'POST',
+      path: o.path ?? PATH,
+      headers: { authorization: `Bearer ${o.token ?? run.placeholder}` },
+    });
+
+  /** The request's log line is written when the reply has fully left the broker. */
+  const settled = (h: Harness): Promise<void> =>
+    vi.waitFor(() => expect(h.logs.some((l) => l.method !== undefined && l.status !== undefined)).toBe(true));
+
+  it('comment reply: records the id of a created comment and forwards the reply unchanged', async () => {
+    const { host, book, h } = await setup();
+    const run = await collecting(h, host.host);
+    const reply = await post(h, run, host.host);
+    expect(reply.status).toBe(201);
+    expect(reply.body).toBe(CREATED);
+    expect(book.list(run.collectKey)).toEqual({ orgId: ORG_A, projectId: PROJECT, runId: RUN_A, ids: ['4242'] });
+  });
+
+  it.each([
+    [
+      'the mutation that adds the comment',
+      'mutation C($i:AddCommentInput!){addComment(input:$i){commentEdge{node{url}}}}',
+      ['4242'],
+    ],
+    ['an aliased read', 'query { addComment: node(id: "x") { commentEdge: id } }', undefined],
+  ])('comment reply: GraphQL, %s', async (_name, query, ids) => {
+    const { host, book, h } = await setup({
+      body: JSON.stringify({ data: { addComment: { commentEdge: { node: { url: 'x#issuecomment-4242' } } } } }),
+    });
+    const base = await collecting(h, host.host);
+    const grant: Grant = {
+      ...base.grant,
+      commentReplies: [
+        {
+          host: host.host,
+          path: '/repos/acme/web/graphql',
+          at: ['data', 'addComment', 'commentEdge', 'node', 'url'],
+          id: '#issuecomment-(\\d+)$',
+          mutation: 'addComment',
+        },
+      ],
+    };
+    await h.writer.write(grant);
+    const reply = await viaProxy(h, base, {
+      target: host.host,
+      trust: base.ca.certPem,
+      method: 'POST',
+      path: '/repos/acme/web/graphql',
+      headers: { authorization: `Bearer ${base.placeholder}` },
+      body: JSON.stringify({ query }),
+    });
+    expect(reply.status).toBe(201);
+    await settled(h);
+    expect(book.list(base.collectKey)?.ids).toEqual(ids);
+  });
+
+  it('comment reply: the id is in the book before the client sees the end of the reply', async () => {
+    const { host, book, h } = await setup();
+    const run = await collecting(h, host.host);
+    const events: string[] = [];
+    const add = book.add.bind(book);
+    vi.spyOn(book, 'add').mockImplementation((...args) => {
+      events.push('add');
+      add(...args);
+    });
+
+    const end = ServerResponse.prototype.end;
+    const spy = vi.spyOn(ServerResponse.prototype, 'end').mockImplementation(function (
+      this: ServerResponse,
+      ...args: unknown[]
+    ) {
+      events.push('end');
+      return Reflect.apply(end, this, args) as ServerResponse;
+    });
+    cleanups.push(() => spy.mockRestore());
+    await post(h, run, host.host);
+    // The code host ends its reply, the broker records the id, and only then ends the pod's.
+    expect(events).toEqual(['end', 'add', 'end']);
+  });
+
+  it.each([
+    ['GET', {}, { method: 'GET' }],
+    ['a 403 reply', { status: 403 }, {}],
+    ['a path no route matched', {}, { path: '/other/issues/7/comments' }],
+    ['a request with the pod own token', {}, { token: 'the-pods-own-token' }],
+    ['a setup-test grant', {}, {}],
+  ])('comment reply: %s records nothing', async (name, answer, request) => {
+    const { host, book, h } = await setup(answer);
+    const run = await collecting(h, host.host, name === 'a setup-test grant' ? { subject: 'setup-test' } : {});
+    const add = vi.spyOn(book, 'add');
+    const reply = await post(h, run, host.host, request);
+    await settled(h);
+    expect(reply.body).toBe(CREATED);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('comment reply: a reply over the limit, cut off or compressed reaches the client whole and never breaks the call', async () => {
+    const zipped = await setup({ body: gzipSync(CREATED), encoding: 'gzip' });
+    const a = await collecting(zipped.h, zipped.host.host);
+    expect((await post(zipped.h, a, zipped.host.host)).body).toBe(CREATED);
+    expect(zipped.book.list(a.collectKey)?.ids).toEqual(['4242']);
+
+    const big = JSON.stringify({ id: 4242, body: 'x'.repeat(600 * 1024) });
+    const over = await setup({ body: big });
+    const b = await collecting(over.h, over.host.host);
+    expect((await post(over.h, b, over.host.host)).body).toBe(big);
+    await settled(over.h);
+    expect(over.book.list(b.collectKey)).toBeNull();
+    expect(over.h.logs.filter((l) => l.reason === 'comment_limit')).toHaveLength(1);
+
+    const writer = await startChunkWriter(upstream, { status: 201 });
+    cleanups.push(() => writer.double.close());
+    const book = createCommentBook({ now: () => Date.now() });
+    const h = await startProxy({ commentBook: book });
+    const c = await collecting(h, writer.double.host);
+    const cut = viaProxy(h, c, {
+      target: writer.double.host,
+      trust: c.ca.certPem,
+      method: 'POST',
+      path: PATH,
+      headers: { authorization: `Bearer ${c.placeholder}` },
+      keepOpen: async () => {
+        await writer.ready;
+        await writer.write(CREATED);
+        writer.destroy();
+      },
+    });
+    await expect(cut).rejects.toThrow();
+    await settled(h);
+    expect(book.list(c.collectKey)).toBeNull();
+  });
+
+  it('comment reply: one run over its share of the open replies leaves the other runs their claims', async () => {
+    const limit = CREATED.length + 10;
+    const { host, book, h } = await setup({ limits: { commentCopyPerRunBytes: limit } });
+    const writer = await startChunkWriter(upstream, { status: 201 });
+    cleanups.push(() => writer.double.close());
+    const held = await collecting(h, writer.double.host);
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let written = false;
+    const first = viaProxy(h, held, {
+      target: writer.double.host,
+      trust: held.ca.certPem,
+      method: 'POST',
+      path: PATH,
+      headers: { authorization: `Bearer ${held.placeholder}` },
+      keepOpen: async () => {
+        await writer.ready;
+        // Padding keeps the scrubber from holding the whole chunk back.
+        await writer.write(' '.repeat(limit));
+        written = true;
+        await released;
+        writer.end();
+      },
+    });
+    await vi.waitFor(() => expect(written).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const other = await collecting(h, host.host, { runId: RUN_B });
+    await post(h, other, host.host);
+    expect(book.list(other.collectKey)?.ids).toEqual(['4242']);
+    const same = await collecting(h, host.host);
+    expect((await post(h, same, host.host)).body).toBe(CREATED);
+    expect(book.list(same.collectKey)).toBeNull();
+    release();
+    await first;
+    await post(h, same, host.host);
+    expect(book.list(same.collectKey)?.ids).toEqual(['4242']);
+  });
+
+  it.each([
+    ['a large read', 'query { repository { id } }', 0],
+    ['a large comment mutation', 'mutation { addComment(input: $i) { commentEdge { node { url } } } }', 1],
+  ])('comment reply: GraphQL, %s over the limit logs comment_limit %#', async (_name, query, lines) => {
+    const { host, h } = await setup({ body: JSON.stringify({ data: 'x'.repeat(600 * 1024) }) });
+    const base = await collecting(h, host.host);
+    const path = '/repos/acme/web/graphql';
+    await h.writer.write({
+      ...base.grant,
+      commentReplies: [{ host: host.host, path, at: ['data'], id: '(\\d+)', mutation: 'addComment' }],
+    });
+    await viaProxy(h, base, {
+      target: host.host,
+      trust: base.ca.certPem,
+      method: 'POST',
+      path,
+      headers: { authorization: `Bearer ${base.placeholder}` },
+      body: JSON.stringify({ query }),
+    });
+    await settled(h);
+    expect(h.logs.filter((l) => l.reason === 'comment_limit')).toHaveLength(lines);
+  });
+
+  it('comment reply: over the limit of all open replies there is no claim, and the bytes are given back', async () => {
+    const limit = CREATED.length + 10;
+    const { host, book, h } = await setup({ limits: { commentCopyTotalBytes: limit } });
+    const run = await collecting(h, host.host);
+    const writer = await startChunkWriter(upstream, { status: 201 });
+    cleanups.push(() => writer.double.close());
+    const held = await collecting(h, writer.double.host, { runId: RUN_B });
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let written = false;
+    const first = viaProxy(h, held, {
+      target: writer.double.host,
+      trust: held.ca.certPem,
+      method: 'POST',
+      path: PATH,
+      headers: { authorization: `Bearer ${held.placeholder}` },
+      keepOpen: async () => {
+        await writer.ready;
+        // Padding keeps the scrubber from holding the whole chunk back.
+        await writer.write(' '.repeat(limit));
+        written = true;
+        await released;
+        writer.end();
+      },
+    });
+    await vi.waitFor(() => expect(written).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await post(h, run, host.host)).body).toBe(CREATED);
+    expect(book.list(run.collectKey)).toBeNull();
+    release();
+    await first;
+    await post(h, run, host.host);
+    expect(book.list(run.collectKey)?.ids).toEqual(['4242']);
+  });
+
+  it('comment reply: run A and run B of two orgs each see only their own ids', async () => {
+    let next = 100;
+    const host = await startDouble(upstream, (_req, res) => {
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ id: next++ }));
+    });
+    cleanups.push(() => host.close());
+    const book = createCommentBook({ now: () => Date.now() });
+    const h = await startProxy({ commentBook: book });
+    const a = await collecting(h, host.host, { orgId: ORG_A, runId: RUN_A });
+    const b = await collecting(h, host.host, { orgId: ORG_B, runId: RUN_B });
+    await post(h, a, host.host);
+    await post(h, b, host.host);
+    expect(book.list(a.collectKey)).toEqual({ orgId: ORG_A, projectId: PROJECT, runId: RUN_A, ids: ['100'] });
+    expect(book.list(b.collectKey)).toEqual({ orgId: ORG_B, projectId: PROJECT, runId: RUN_B, ids: ['101'] });
+  });
+
+  it('comment reply: no log line holds the id, the text or the path', async () => {
+    for (const body of [CREATED, JSON.stringify({ id: 4242, body: 'comment-text-marker'.repeat(40_000) })]) {
+      const { host, h } = await setup({ body });
+      const run = await collecting(h, host.host);
+      await post(h, run, host.host);
+      await settled(h);
+      const text = JSON.stringify(h.logs);
+      for (const held of ['4242', 'comment-text-marker', 'issues', run.collectKey]) expect(text).not.toContain(held);
+    }
+  });
+});
+
+describe('comment commands: a code plugin for a new host is data only', () => {
+  /** What a plugin for a made-up host declares: nothing but data. */
+  const stub = (host: string) => ({
+    commentCommands: [{ words: ['hosty', 'pr', 'comment'], notWith: ['--web'] }],
+    access: {
+      credentials: [{ id: 'workspace', value: 'hosty-real-token' }],
+      routes: [
+        {
+          credentialId: 'workspace',
+          hosts: [host],
+          methods: ['POST' as const],
+          paths: ['/api/{repoPath}/notes'],
+          attach: { kind: 'header' as const, name: 'authorization', prefix: 'Bearer ' },
+        },
+      ],
+      env: [{ name: 'HOSTY_TOKEN', credentialId: 'workspace' }],
+      commentReplies: [{ host, path: '/api/{repoPath}/notes', at: ['note', 'ref'], id: '^note-(\\d+)$' }],
+    },
+  });
+
+  it('a test code plugin gets both parts by declaring data only', async () => {
+    const host = await startDouble(upstream, (_req, res) => {
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ note: { ref: 'note-77' } }));
+    });
+    cleanups.push(() => host.close());
+    const plugin = stub(host.host);
+    const book = createCommentBook({ now: () => Date.now() });
+    const h = await startProxy({ commentBook: book });
+
+    // Broker: the declared reply rule claims the id the host answers with.
+    const facts = { repoPath: 'acme/web', ticketRef: null, boardPath: null };
+    const compiled = compileGrant({ parts: [{ partKey: 'code', access: plugin.access }], run: facts });
+    const added = await addRun(h, { routes: compiled.routes });
+    const collectKey = newCollectKey();
+    const grant: Grant = {
+      ...added.grant,
+      values: compiled.values,
+      placeholders: compiled.placeholders,
+      collectKey,
+      commentReplies: compiled.commentReplies,
+    };
+    await h.writer.write(grant);
+    const token = compiled.env[0];
+    if (token === undefined) throw new Error('the stub got no placeholder');
+    const reply = await viaProxy(h, added, {
+      target: host.host,
+      trust: added.ca.certPem,
+      method: 'POST',
+      path: '/api/acme/web/notes',
+      headers: { authorization: `Bearer ${token.value}` },
+    });
+    expect(reply.status).toBe(201);
+    expect(book.list(collectKey)?.ids).toEqual(['77']);
+
+    // No broker: the module the runner loads refuses the declared command, told by the env the Job sets.
+    const path = join(import.meta.dirname, '../../../../images/runner/agents/comment-guard.mjs');
+    const guard = (await import(pathToFileURL(path).href)) as {
+      hiddenCommentMessage(i: { toolInput: unknown; env: Record<string, string> }): string | null;
+    };
+    const env = { AGENTDESK_COMMENT_COMMANDS: JSON.stringify(plugin.commentCommands) };
+    const refusal = (command: string) => guard.hiddenCommentMessage({ toolInput: { command }, env });
+    expect(refusal('hosty pr comment 5 --body x >/dev/null')).toContain('hides its output');
+    expect(refusal('hosty pr comment 5 --body x')).toBeNull();
   });
 });
