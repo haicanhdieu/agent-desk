@@ -245,7 +245,6 @@ describe('buildRunJob', () => {
       MAX_TURNS: '30',
       RUN_AUTHOR_NAME: 'alice',
       RUN_AUTHOR_EMAIL: '42+alice@users.noreply.github.com',
-      RUN_AUTHORIZED_BY: 'alice',
       AGENT: 'claude',
       AGENT_MODEL: 'claude-opus-4-1',
       ANTHROPIC_MODEL: 'claude-opus-4-1',
@@ -290,12 +289,18 @@ describe('buildRunJob', () => {
     expect(envOf({ resume: false, resumeNote: note }).map((e) => e.name)).not.toContain('RESUME_NOTE');
   });
 
-  it('passes the run author and authorizer as env values on a fresh run and on a resume', () => {
+  it('the pod gets no RUN_AUTHORIZED_BY', () => {
+    for (const resume of [false, true]) {
+      const env = buildRunJob(input({ resume })).spec?.template.spec?.containers[0]?.env ?? [];
+      expect(env.map((e) => e.name)).not.toContain('RUN_AUTHORIZED_BY');
+    }
+  });
+
+  it('passes the run author as env values on a fresh run and on a resume', () => {
     for (const resume of [false, true]) {
       const env = buildRunJob(input({ resume })).spec?.template.spec?.containers[0]?.env ?? [];
       expect(env).toContainEqual({ name: 'RUN_AUTHOR_NAME', value: 'alice' });
       expect(env).toContainEqual({ name: 'RUN_AUTHOR_EMAIL', value: '42+alice@users.noreply.github.com' });
-      expect(env).toContainEqual({ name: 'RUN_AUTHORIZED_BY', value: 'alice' });
       // The bot stays for the Co-Authored-By trailer.
       expect(env).toContainEqual({ name: 'BOT_NAME', value: 'agentdesk[bot]' });
     }

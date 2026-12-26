@@ -354,7 +354,7 @@ if [ "${RUN_MODE:-}" = resume ]; then
   fi
   cd "$REPO_DIR"
   apply_git_identity
-  # A volume made by an older image links its tools to a wrapper this image may not have. Never fails the resume.
+  # A volume made by an older image links its tools to a wrapper this image does not have. Never fails the resume.
   node "$LIB_DIR/install-tools.mjs" --relink </dev/null || true
   echo 'agentdesk: session resumed'
 elif [ "$run_phase" = agent ] && [ -f "$AGENTDESK_STATE_DIR/prepared" ] && [ -d "$REPO_DIR/.git" ]; then

@@ -76,19 +76,40 @@ describe('broker gate pod', () => {
     expect(script).toContain('gate_run extra-1 ');
   });
 
-  // The `gh` wrapper adds the "Authorized by" line only when the pod names who authorized the run, as a run pod does.
-  it('names who authorized the run in a code case', async () => {
-    const gateCase = github.cases[0];
-    if (gateCase === undefined) throw new Error('the GitHub spec has no case');
-    const code = await buildCase({
-      plugin: 'github-scm',
-      kind: 'code',
-      gateCase,
-      provider: githubProvider,
-      stateDir: state,
-    });
-    const args = await readFile(join(state, code.dir, 'args'), 'utf8');
-    expect(args.split('\0')).toContain('RUN_AUTHORIZED_BY=gate-user');
+  it.each(['github-scm', 'gitlab-scm'] as const)(
+    '%s: a code case also starts and resumes a run pod that reads signed in, with no RUN_AUTHORIZED_BY',
+    async (plugin) => {
+      const [gate, provider] = plugin === 'github-scm' ? [github, githubProvider] : [gitlab, gitlabProvider];
+      const gateCase = gate.cases[0];
+      if (gateCase === undefined) throw new Error('the spec has no case');
+      const code = await buildCase({ plugin, kind: 'code', gateCase, provider, stateDir: state });
+      expect(code.shells?.map((p) => [p.id, p.phase])).toEqual([
+        [code.id, 'shell-start'],
+        [code.id, 'shell-resume'],
+      ]);
+      const read = (dir: string, name: string) => readFile(join(state, dir, name), 'utf8');
+      const meta = JSON.parse(await read(join('cases', code.id), 'case.json')) as CaseMeta;
+      expect(meta.commands).toEqual(
+        expect.arrayContaining(['start_agent_read', 'start_shell_read', 'resume_agent_read', 'resume_shell_read']),
+      );
+      expect(await read(code.dir, 'args')).not.toContain('RUN_AUTHORIZED_BY');
+      for (const pod of code.shells ?? []) {
+        const args = (await read(pod.dir, 'args')).split('\0');
+        expect(args.join('\n')).not.toContain('RUN_AUTHORIZED_BY');
+        expect(args.includes('RUN_MODE=resume')).toBe(pod.phase === 'shell-resume');
+        expect(args.some((v) => v.startsWith('HTTPS_PROXY='))).toBe(true);
+        // Only GitLab installs a tool at pod start (glab); gh is in the image.
+        expect(args.includes('AGENTDESK_TOOLS_LOCAL_DIR=/tools')).toBe(plugin === 'gitlab-scm');
+        expect(await read(pod.dir, 'token')).toContain('agentdesk-placeholder-');
+        expect(await read(pod.dir, 'ca.crt')).toContain('BEGIN CERTIFICATE');
+        expect(await read(pod.dir, 'read.sh')).toBe(`${gateCase.commands.issue_read?.run}\n`);
+        expect(await read(pod.dir, 'expect')).toBe(gateCase.commands.issue_read?.expect);
+      }
+    },
+  );
+
+  it('gives a board case no run pod', () => {
+    expect(built.shells).toBeUndefined();
   });
 
   // A self-hosted instance under a path prefix, with a tool the plugin installs at pod start.

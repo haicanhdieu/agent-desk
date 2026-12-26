@@ -31,13 +31,14 @@ describe('runner Dockerfile', () => {
     expect(text).not.toMatch(/\.[a-z]{2,4}\/(usr|etc|home|run)\//);
   });
 
-  it('the Dockerfile copies install-tools.mjs and agentdesk-tool', async () => {
+  it('the image has no wrapper', async () => {
     const text = await readFile(dockerfile, 'utf8');
+    for (const name of ['gh', 'agentdesk-tool']) {
+      expect(existsSync(join(import.meta.dirname, '..', 'bin', name)), name).toBe(false);
+      expect(text).not.toMatch(new RegExp(`bin/${name}(?![\\w-])`));
+    }
     expect(text).toContain('COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs');
-    expect(text).toContain('COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool');
-    const joined = text.replace(/\\\n/g, ' ');
-    const chmod = joined.split('\n').find((l) => l.includes('chmod 0755')) ?? '';
-    expect(chmod).toContain('/usr/local/lib/agentdesk/bin/agentdesk-tool');
+    expect(text).toContain('COPY shell/token-env.sh /usr/local/lib/agentdesk/shell/token-env.sh');
   });
 
   it('token env: the image sources token-env.sh from login and interactive shells', async () => {

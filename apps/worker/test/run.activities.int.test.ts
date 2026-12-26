@@ -810,7 +810,6 @@ describe('createRunSecretAndJob', () => {
   const authorKeys = (env: Record<string, string | undefined> | undefined) => ({
     RUN_AUTHOR_NAME: env?.RUN_AUTHOR_NAME,
     RUN_AUTHOR_EMAIL: env?.RUN_AUTHOR_EMAIL,
-    RUN_AUTHORIZED_BY: env?.RUN_AUTHORIZED_BY,
   });
 
   it("credits the owner's mapped provider identity on the code connection, whoever wrote the comment (BR-33)", async () => {
@@ -825,7 +824,6 @@ describe('createRunSecretAndJob', () => {
     expect(env).toMatchObject({
       RUN_AUTHOR_NAME: 'alice',
       RUN_AUTHOR_EMAIL: 'alice@users.noreply.fake.invalid',
-      RUN_AUTHORIZED_BY: 'alice',
       BOT_NAME: config.BOT_NAME,
       BOT_EMAIL: config.BOT_EMAIL,
     });
@@ -837,7 +835,6 @@ describe('createRunSecretAndJob', () => {
     expect(authorKeys(env)).toEqual({
       RUN_AUTHOR_NAME: OWNER_NAME,
       RUN_AUTHOR_EMAIL: `${ownerId}@example.com`,
-      RUN_AUTHORIZED_BY: config.BOT_NAME,
     });
   });
 
@@ -846,14 +843,13 @@ describe('createRunSecretAndJob', () => {
     expect(authorKeys(env)).toEqual({
       RUN_AUTHOR_NAME: config.BOT_NAME,
       RUN_AUTHOR_EMAIL: config.BOT_EMAIL,
-      RUN_AUTHORIZED_BY: config.BOT_NAME,
     });
   });
 
   it('keeps the bot when the owner name is unusable and there is no mapping', async () => {
     const ownerId = await makeOwner('-rf');
     const env = await envOf(await seedOwnedRun(ownerId));
-    expect(env).toMatchObject({ RUN_AUTHOR_NAME: config.BOT_NAME, RUN_AUTHORIZED_BY: config.BOT_NAME });
+    expect(env).toMatchObject({ RUN_AUTHOR_NAME: config.BOT_NAME });
   });
 
   it('ignores a mapping on another connection of the org and one in another org', async () => {
@@ -910,7 +906,6 @@ describe('createRunSecretAndJob', () => {
     expect(authorKeys(env)).toEqual({
       RUN_AUTHOR_NAME: OWNER_NAME,
       RUN_AUTHOR_EMAIL: `${ownerId}@example.com`,
-      RUN_AUTHORIZED_BY: config.BOT_NAME,
     });
   });
 

@@ -89,6 +89,33 @@ describe('scripts/smoke-broker.sh containers', () => {
   });
 });
 
+describe('scripts/smoke-broker.sh without wrappers', () => {
+  it('reads signed in from a run pod: the agent shell and a shell like the attached terminal, start and resume', () => {
+    expect(script).toContain('shell-start | shell-resume)');
+    expect(script).toContain('tmux new-window -d -t agent:');
+    expect(script).toContain('tmux send-keys -t agent:gate-shell');
+    expect(script).toContain('/usr/local/lib/agentdesk/agents/claude/commands.sh:ro');
+    for (const name of ['agent_read', 'shell_read']) expect(script).toContain(name);
+  });
+
+  it('resumes over a volume whose tool link points at the removed wrapper', () => {
+    const link = script.indexOf(
+      'ln -sfn /usr/local/lib/agentdesk/bin/agentdesk-tool /workspace/home/.agentdesk/bin/glab',
+    );
+    expect(link).toBeGreaterThan(-1);
+    expect(link).toBeLessThan(script.indexOf('docker run -d --name "$pod" --network "container:$holder"'));
+  });
+
+  it('proves the rotated token in bash -c, login and interactive shells with no broker', () => {
+    for (const shell of ["bash -c '", "env -u BASH_ENV bash -lc '", "env -u BASH_ENV bash -ic '"]) {
+      expect(script).toContain(shell);
+    }
+    expect(script).toContain('rotated-two');
+    expect(script.indexOf('\ncheck_token_env\n')).toBeGreaterThan(-1);
+    expect(script.indexOf('\ncheck_token_env\n')).toBeLessThan(script.indexOf('passed=1'));
+  });
+});
+
 describe('scripts/smoke-broker.sh waits and output', () => {
   it('bounds every wait', () => {
     expect(script).not.toMatch(/while true|while :|until /);

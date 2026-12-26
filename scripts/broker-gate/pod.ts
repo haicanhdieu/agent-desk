@@ -61,10 +61,15 @@ const SETUP_SECONDS = 600;
 
 export interface BuiltCase {
   id: string;
-  /** `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes; `none` runs no pod. */
-  phase: 'setup' | 'start' | 'resume' | 'none';
+  /**
+   * `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes; `none` runs no pod.
+   * `shell-start` and `shell-resume` are a code case's run Jobs: its read command is run in shells of the live session.
+   */
+  phase: 'setup' | 'start' | 'resume' | 'none' | 'shell-start' | 'shell-resume';
   /** Relative to the state dir. */
   dir: string;
+  /** A code case's run pods, which follow its setup pod. */
+  shells?: BuiltCase[];
 }
 
 export interface CaseMeta {
@@ -86,6 +91,9 @@ export interface BuildCaseInput {
 }
 
 const base64 = (text: string): string => Buffer.from(text).toString('base64');
+
+/** The shells of a run pod the smoke script reads in: the agent's own, and one like the attached terminal's. */
+const RUN_SHELLS = ['agent_read', 'shell_read'] as const;
 
 /** A setup script that runs each command, bounded, and prints `gate: <name> ok|FAIL`. */
 function setupScript(commands: [string, GateCommand][]): string {
@@ -254,29 +262,66 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
 
   const args = dockerEnv(job, secret, id);
 
+  // A code case's CLI must also sign in from a run pod, on a start and on a resume.
+  const read = o.kind === 'code' ? gateCase.commands.issue_read : undefined;
   const meta: CaseMeta = {
     id,
     plugin: o.plugin,
     caseName: gateCase.name,
-    commands: commands.map(([name]) => name),
+    commands: [
+      ...commands.map(([name]) => name),
+      ...(read ? ['start', 'resume'].flatMap((p) => RUN_SHELLS.map((s) => `${p}_${s}`)) : []),
+    ],
     expectedRefusals: gateCase.expectedRefusals ?? [],
   };
-  // A run pod names who authorized it; a setup test does not, and the `gh` wrapper needs it for its "Authorized by" line.
-  if (o.kind === 'code') args.push('-e', `RUN_AUTHORIZED_BY=${AUTHORIZED_BY}`);
   // Only the gate hands the pod its collect key, so a command can ask the broker which comment ids it saw.
   if (stored.grant.collectKey !== undefined) args.push('-e', `GATE_COLLECT_KEY=${stored.grant.collectKey}`);
   // Only a run Job installs the plugin's tools; the gate fetched and checked them before the pod, which has no route out.
-  if (code && code.runnerTools.length > 0) {
-    args.push(
-      '-e',
-      `AGENTDESK_RUNNER_TOOLS=${JSON.stringify(code.runnerTools)}`,
-      '-e',
-      'AGENTDESK_TOOLS_LOCAL_DIR=/tools',
-    );
-  }
+  const tools = code?.runnerTools ?? [];
+  const toolsDir = ['-e', 'AGENTDESK_TOOLS_LOCAL_DIR=/tools'];
+  if (tools.length > 0) args.push('-e', `AGENTDESK_RUNNER_TOOLS=${JSON.stringify(tools)}`, ...toolsDir);
   await writePod(out, args, secret);
   await writeCase(out, meta, [stored.grant]);
-  return { id, phase: 'setup', dir };
+  if (!code || !read) return { id, phase: 'setup', dir };
+
+  const shells: BuiltCase[] = [];
+  for (const phase of PHASES) {
+    const runJob = buildRunJob({
+      runId: stored.subjectId,
+      orgId: stored.orgId,
+      projectId: stored.projectId,
+      image: 'runner',
+      prompt: 'gate',
+      checkoutRef: 'main',
+      credentialEnvKeys: [],
+      gitUsername: code.gitCredentialUsername(),
+      gitHost: new URL(repoUrl).host,
+      cliTokenEnvName: code.cliTokenEnvName(),
+      runnerTools: tools,
+      maxTurns: null,
+      agentEnv: [],
+      deadlineSeconds: SETUP_SECONDS,
+      resume: phase === 'resume',
+      botName: 'agentdesk',
+      botEmail: 'agentdesk@example.test',
+      author: { name: AUTHORIZED_BY, email: `${AUTHORIZED_BY}@example.test`, authorizedBy: AUTHORIZED_BY },
+      setupTimeoutSeconds: SETUP_SECONDS,
+      setupScript: null,
+      pod: POD,
+      broker: {
+        placeholderEnv: [...compiled.env, ...compiled.vars],
+        hosts: grantHosts(compiled.routes),
+        allowCidrs: ALLOW_CIDRS,
+      },
+    });
+    const podDir = join(dir, `shell-${phase}`);
+    const podOut = join(o.stateDir, podDir);
+    await writePod(podOut, [...dockerEnv(runJob, secret, id), ...(tools.length > 0 ? toolsDir : [])], secret);
+    await writeFile(join(podOut, 'read.sh'), `${read.run}\n`);
+    await writeFile(join(podOut, 'expect'), read.expect);
+    shells.push({ id, phase: `shell-${phase}`, dir: podDir });
+  }
+  return { id, phase: 'setup', dir, shells };
 }
 
 export interface BuildAgentCaseInput {

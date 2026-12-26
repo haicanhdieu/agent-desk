@@ -4,6 +4,15 @@
 # new shell (BASH_ENV, /etc/profile.d, /etc/bash.bashrc), so a shell started after a rotation has the new token.
 # It runs inside other people's shells, `sh` login shells included: POSIX only, it prints nothing and never fails the
 # shell, and tracing is off while the token is in a variable. A missing or empty file and a bad name are skipped.
+# It also puts the tools installed at pod start back on PATH: /etc/profile resets PATH in a login shell, such as a new
+# window of the attached terminal, and the CLIs are run directly from there.
+
+if [ -n "${HOME:-}" ] && [ -d "$HOME/.agentdesk/bin" ]; then
+  case ":${PATH:-}:" in
+    *":$HOME/.agentdesk/bin:"*) ;;
+    *) PATH="$HOME/.agentdesk/bin${PATH:+:$PATH}" ;;
+  esac
+fi
 
 agentdesk_trace=''
 case $- in *x*)

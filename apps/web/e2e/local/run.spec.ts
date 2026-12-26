@@ -368,11 +368,10 @@ test.describe('pause and resume', () => {
 
 /*
  * Run identity (BR-19: TC-19.1 and TC-19.4 here; TC-19.2 in mixed-project.spec.ts, where the code and the board are two
- * connections). The fake pod runs no git and no `gh`, so there is no fake repo to read a commit author or a PR body
- * from. What this proves is that the run owner, never the comment author, reaches the pod as its git identity (the pod's
- * log line `agentdesk: git identity <name> <email>`, read from the fake cluster's state dir); the real entrypoint, commit
- * hook and `gh` wrapper are proven with real git and a stub `gh` in images/runner/test (entrypoint, commit-trailer and
- * gh-authorized-by tests). Needs the stack's state dir: E2E_FAKE_STATE_DIR when it is not the default.
+ * connections). The fake pod runs no git, so there is no fake repo to read a commit author from. What this proves is that the run owner, never the comment author, reaches the pod as its git identity (the pod's
+ * log line `agentdesk: git identity <name> <email>`, read from the fake cluster's state dir); the real entrypoint and
+ * commit hook are proven with real git in images/runner/test (entrypoint and commit-trailer tests), and the PR line the
+ * worker writes in run-author.spec.ts (TC-703.6). Needs the stack's state dir: E2E_FAKE_STATE_DIR when it is not the default.
  *
  * Not proved here: TC-19.3 (an owner with neither a usable mapping nor a usable name and email gets the bot). A dev
  * login always gives the user a valid name and email and `/auth/update-user` is not an allowed path, so the stack cannot

@@ -134,7 +134,7 @@ async function install(tool, home) {
   if (!artifact) throw new Error('arch');
   const bytes = await download(artifact.url);
   if (createHash('sha256').update(bytes).digest('hex') !== artifact.sha256) throw new Error('sha256');
-  const work = mkdtempSync(join(tmpdir(), 'agentdesk-tool-'));
+  const work = mkdtempSync(join(tmpdir(), 'agentdesk-install-'));
   try {
     const archive = join(work, 'artifact.tar.gz');
     writeFileSync(archive, bytes);

@@ -30,15 +30,13 @@ RUN groupadd -g 10001 runner \
  && chown -R 10001:10001 /workspace /home/runner
 
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-# Plugin-declared CLI tools (e.g. glab) installed at pod start, and the wrapper linked on PATH as each tool (ADR 0107).
+# Plugin-declared CLI tools (e.g. glab) installed at pod start and linked on PATH (ADR 0107).
 COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs
 # The loopback proxy entrypoint.sh starts when the credential broker is on (ADR 0107).
 COPY pod-proxy.mjs /usr/local/lib/agentdesk/pod-proxy.mjs
-COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool
-# Rotating workspace token: git credential helper + `gh` wrapper (first on PATH) read $AGENTDESK_TOKEN_FILE per call.
+# Rotating workspace token: the git credential helper reads $AGENTDESK_TOKEN_FILE on every call.
 COPY git-credential-agentdesk /usr/local/lib/agentdesk/git-credential-agentdesk
-COPY bin/gh /usr/local/lib/agentdesk/bin/gh
-# The same token in the env var of every other CLI: the entrypoint points BASH_ENV at it for `bash -c`; login shells
+# The same token in the env var of every CLI: the entrypoint points BASH_ENV at it for `bash -c`; login shells
 # read it from /etc/profile.d and interactive ones from /etc/bash.bashrc (below).
 COPY shell/token-env.sh /usr/local/lib/agentdesk/shell/token-env.sh
 # git hook: adds the bot as a Co-Authored-By trailer (the run's commits are authored by the person who triggered it).
@@ -75,8 +73,7 @@ RUN node -e ' \
   }' \
  && rm -rf /tmp/agentdesk-build
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/lib/agentdesk/git-credential-agentdesk \
-    /usr/local/lib/agentdesk/bin/gh /usr/local/lib/agentdesk/bin/agentdesk-tool /usr/local/lib/agentdesk/hooks/prepare-commit-msg \
-    /usr/local/lib/agentdesk/bin/agentdesk-attach \
+    /usr/local/lib/agentdesk/hooks/prepare-commit-msg /usr/local/lib/agentdesk/bin/agentdesk-attach \
     /usr/local/lib/agentdesk/bin/agentdesk-detach /usr/local/lib/agentdesk/bin/agentdesk-session \
     /usr/local/lib/agentdesk/bin/agentdesk-end \
  && chmod 0644 /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/pod-proxy.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \

@@ -87,8 +87,6 @@ const issue = {
   comments: comments('a first comment'),
 };
 
-/** The one pull request of each case (told apart by its token), so an edit is read back. */
-const bodies = new Map<string, string>();
 const pull = (body: string) => ({
   id: 'PR_1',
   number: 1,
@@ -125,12 +123,11 @@ const pull = (body: string) => ({
   statusCheckRollup: { nodes: [] },
 });
 
-function graphql(req: GateRequest, secrets: Record<string, string>): GateResponse | null {
+function graphql(req: GateRequest): GateResponse | null {
   const { query, variables } = JSON.parse(req.body) as {
     query: string;
-    variables?: { input?: { body?: string } };
+    variables?: { input?: unknown };
   };
-  const key = secrets.token ?? '';
   const operation = /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
   const data = (value: unknown): GateResponse => json({ data: value });
   switch (operation) {
@@ -141,7 +138,7 @@ function graphql(req: GateRequest, secrets: Record<string, string>): GateRespons
     case 'IssueByNumber':
       return data({ repository: { hasIssuesEnabled: true, issue } });
     case 'PullRequestByNumber':
-      return data({ repository: { pullRequest: pull(bodies.get(key) ?? 'gate') } });
+      return data({ repository: { pullRequest: pull('gate') } });
     case 'IssueProjectItems':
       return data({ repository: { issue: { projectItems: NO_ITEMS } } });
     case 'PullRequestProjectItems':
@@ -154,15 +151,10 @@ function graphql(req: GateRequest, secrets: Record<string, string>): GateRespons
           pullRequests: { totalCount: 1, nodes: [pull('gate')], pageInfo: { hasNextPage: false, endCursor: null } },
         },
       });
-    case 'PullRequestCreate': {
-      bodies.set(key, variables?.input?.body ?? '');
+    case 'PullRequestCreate':
       return data({ createPullRequest: { pullRequest: { id: 'PR_1', url: PR_URL } } });
-    }
-    case 'PullRequestUpdate': {
-      const body = variables?.input?.body;
-      if (body !== undefined) bodies.set(key, body);
+    case 'PullRequestUpdate':
       return data({ updatePullRequest: { __typename: 'UpdatePullRequestPayload' } });
-    }
     case 'CommentCreate': {
       const onIssue = (variables?.input as { subjectId?: string } | undefined)?.subjectId === 'I_12';
       const url = onIssue ? `${ISSUE_URL}#issuecomment-98` : `${PR_URL}#issuecomment-99`;
@@ -182,7 +174,7 @@ function api(req: GateRequest, secrets: Record<string, string>): GateResponse | 
   const other = req.path === '/repos/acme/other';
   if (!graph && !own && !other) return null;
   if (!signedIn(req, secrets)) return NOT_FOUND;
-  if (graph) return graphql(req, secrets);
+  if (graph) return graphql(req);
   // The token would open the other repository: only the broker keeps the run away from it.
   if (other) return json({ full_name: 'acme/other' });
   if (req.method === 'GET' && req.path === `/repos/${REPO}`) return json({ full_name: REPO });
@@ -201,10 +193,6 @@ const viaCurl = (scheme: string) => [
   { run: curl(scheme, `/repos/${REPO}/issues/12`), expect: 'Fix login' },
   { run: curl(scheme, '/graphql', `--data '{"query":"query GateViewer{viewer{login}}"}'`), expect: 'gate-user' },
 ];
-
-/** Runs a `gh` command and fails when the wrapper reports that its follow-up did not work. */
-const quietWrapper = (command: string): string =>
-  `${command} > /tmp/gh-out 2>&1 && cat /tmp/gh-out && ! grep -q "could not add" /tmp/gh-out`;
 
 /** What the gate's broker saw this pod create, asked on its health port: the commands below throw their output away. */
 const COMMENT_IDS =
@@ -227,12 +215,8 @@ const commands = {
     run: 'gh pr view 1 --comments && gh pr diff 1 && gh pr list && gh repo view',
     expect: 'gate diff line',
   },
-  change_create: {
-    // The image's `gh` wrapper only warns when its "Authorized by" follow-up fails, so the warning fails the case.
-    run: `${quietWrapper('gh pr create --title gate --body gate --head gate --base main')} && gh pr view 1 --json body -q .body`,
-    expect: 'Authorized by `gate-user`',
-  },
-  change_edit: { run: `${quietWrapper('gh pr edit 1 --title gate2')} && echo edited`, expect: 'edited' },
+  change_create: { run: 'gh pr create --title gate --body gate --head gate --base main', expect: '/pull/1' },
+  change_edit: { run: 'gh pr edit 1 --title gate2 && echo edited', expect: 'edited' },
   change_comment: { run: hidden('gh pr comment 1 --body gate'), expect: '"99"' },
   public_read_elsewhere: {
     run: `curl -fsS ${API}/repos/acme/public-lib/releases/latest && git clone -q https://github.com/acme/public-lib.git /tmp/lib && echo " cloned"`,

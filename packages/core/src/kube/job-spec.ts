@@ -554,7 +554,6 @@ export function buildRunJob(input: RunJobInput): V1Job {
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'RUN_AUTHOR_NAME', value: input.author.name },
     { name: 'RUN_AUTHOR_EMAIL', value: input.author.email },
-    { name: 'RUN_AUTHORIZED_BY', value: input.author.authorizedBy },
     { name: 'SETUP_TIMEOUT_SECONDS', value: String(input.setupTimeoutSeconds) },
     ...(input.maxTurns !== null ? [{ name: 'MAX_TURNS', value: String(input.maxTurns) }] : []),
     ...input.agentEnv.map((e) => ({ name: e.name, value: e.value })),
