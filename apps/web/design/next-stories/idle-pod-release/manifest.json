@@ -1,0 +1,573 @@
+{
+  "slug": "idle-pod-release",
+  "spec": "docs/superpowers/specs/2026-12-26-idle-pod-release-design.md",
+  "base": "14d2bcdd47e9dc3feeba1a413fdcc00bbfdac54f",
+  "files": [
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/NeedsYouBanner.stories.tsx",
+      "baseBlob": "af8d54e7cdbd164ce43abcb9cf7671372699eb32",
+      "rewrites": [
+        {
+          "from": "./NeedsYouBanner",
+          "to": "@/components/NeedsYouBanner"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/RunFacts.stories.tsx",
+      "baseBlob": "6695eb4f731775863ce39a56def6e91605582e6e",
+      "rewrites": [
+        {
+          "from": "./RunFacts",
+          "to": "@/components/RunFacts"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/RunRow.stories.tsx",
+      "baseBlob": "7be946098ebde308cc0eef9c5bd878fef0b2e79a",
+      "rewrites": [
+        {
+          "from": "./RunRow",
+          "to": "@/components/RunRow"
+        },
+        {
+          "from": "./DataTable",
+          "to": "@/components/DataTable"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        },
+        {
+          "from": "@/mocks/dto/runs",
+          "to": "../mocks/dto/runs"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/agent.ts",
+      "baseBlob": "f9b2dbe92842e580d6518d73aa80d7acff4aea95",
+      "rewrites": [
+        {
+          "from": "./dto/plugins",
+          "to": "@/mocks/dto/plugins"
+        },
+        {
+          "from": "./dto/agents",
+          "to": "@/mocks/dto/agents"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/dto/runs.ts",
+      "baseBlob": "edf81873fab5c2694c852d9f0fd0a87db88bcea3",
+      "rewrites": [
+        {
+          "from": "./runners",
+          "to": "@/mocks/dto/runners"
+        },
+        {
+          "from": "./rules",
+          "to": "@/mocks/dto/rules"
+        },
+        {
+          "from": "./ids",
+          "to": "@/mocks/dto/ids"
+        },
+        {
+          "from": "../rules",
+          "to": "@/mocks/rules"
+        },
+        {
+          "from": "./podTime",
+          "to": "@/mocks/dto/podTime"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/index.ts",
+      "baseBlob": "dff7939c731f453c6d1897a8cd4ca7cdbbcbcf79",
+      "rewrites": [
+        {
+          "from": "./dto/runners",
+          "to": "@/mocks/dto/runners"
+        },
+        {
+          "from": "./runners",
+          "to": "@/mocks/runners"
+        },
+        {
+          "from": "./pluginFixtures",
+          "to": "@/mocks/pluginFixtures"
+        },
+        {
+          "from": "./pluginFixtures",
+          "to": "@/mocks/pluginFixtures"
+        },
+        {
+          "from": "./dto/resources",
+          "to": "@/mocks/dto/resources"
+        },
+        {
+          "from": "./platform/tabs",
+          "to": "@/mocks/platform/tabs"
+        },
+        {
+          "from": "./platform/edit",
+          "to": "@/mocks/platform/edit"
+        },
+        {
+          "from": "./platform/detail",
+          "to": "@/mocks/platform/detail"
+        },
+        {
+          "from": "./platform/assignment",
+          "to": "@/mocks/platform/assignment"
+        },
+        {
+          "from": "./platform/audit",
+          "to": "@/mocks/platform/audit"
+        },
+        {
+          "from": "./platform/orgs",
+          "to": "@/mocks/platform/orgs"
+        },
+        {
+          "from": "./platform/admins",
+          "to": "@/mocks/platform/admins"
+        },
+        {
+          "from": "./invitations",
+          "to": "@/mocks/invitations"
+        },
+        {
+          "from": "./dto/promptTemplates",
+          "to": "@/mocks/dto/promptTemplates"
+        },
+        {
+          "from": "./onboarding",
+          "to": "@/mocks/onboarding"
+        },
+        {
+          "from": "./shellMenus",
+          "to": "@/mocks/shellMenus"
+        },
+        {
+          "from": "./orgSettings",
+          "to": "@/mocks/orgSettings"
+        },
+        {
+          "from": "./projectMembers",
+          "to": "@/mocks/projectMembers"
+        },
+        {
+          "from": "./audit",
+          "to": "@/mocks/audit"
+        },
+        {
+          "from": "./members",
+          "to": "@/mocks/members"
+        },
+        {
+          "from": "./orgs",
+          "to": "@/mocks/orgs"
+        },
+        {
+          "from": "./paged",
+          "to": "@/mocks/paged"
+        },
+        {
+          "from": "./setup",
+          "to": "@/mocks/setup"
+        },
+        {
+          "from": "./usage",
+          "to": "@/mocks/usage"
+        },
+        {
+          "from": "./terminal",
+          "to": "@/mocks/terminal"
+        },
+        {
+          "from": "./transcript",
+          "to": "@/mocks/transcript"
+        },
+        {
+          "from": "./dto/agents",
+          "to": "@/mocks/dto/agents"
+        },
+        {
+          "from": "./rules",
+          "to": "@/mocks/rules"
+        },
+        {
+          "from": "./skills",
+          "to": "@/mocks/skills"
+        },
+        {
+          "from": "./ignored",
+          "to": "@/mocks/ignored"
+        },
+        {
+          "from": "./connection",
+          "to": "@/mocks/connection"
+        },
+        {
+          "from": "./projects",
+          "to": "@/mocks/projects"
+        },
+        {
+          "from": "./activity",
+          "to": "@/mocks/activity"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/runDetail.tsx",
+      "baseBlob": "db9463351cf56c2d15604b7ac530f7b2798b1307",
+      "rewrites": [
+        {
+          "from": "./runners",
+          "to": "@/mocks/runners"
+        },
+        {
+          "from": "./usageBoards",
+          "to": "@/mocks/usageBoards"
+        },
+        {
+          "from": "./dto/ids",
+          "to": "@/mocks/dto/ids"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/runs.ts",
+      "baseBlob": "b701fdc1021ab6cd8ea6501ec09e8ec2138265a7",
+      "rewrites": [
+        {
+          "from": "./usage",
+          "to": "@/mocks/usage"
+        },
+        {
+          "from": "./projects",
+          "to": "@/mocks/projects"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/runsLinked.ts",
+      "baseBlob": "494939ca6a7092e6deb784dfcc5834d2136e036d",
+      "rewrites": [
+        {
+          "from": "./projects",
+          "to": "@/mocks/projects"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/types.ts",
+      "baseBlob": "bf2f90e7a46d779bde61ab41c2c141ca55ef0de2",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/DeskAgent.tsx",
+      "baseBlob": "23e7a866e569ccbc92f3b817f7441bbbfa4ec3c8",
+      "rewrites": [
+        {
+          "from": "./DeskFrame",
+          "to": "@/screens/DeskFrame"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/DeskAgentPanels.tsx",
+      "baseBlob": "9d1da6528fc748b4ec66e21a6e6ae4baa8928e0e",
+      "rewrites": [
+        {
+          "from": "./deleteProjectCopy",
+          "to": "@/screens/deleteProjectCopy"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/RunDetail.tsx",
+      "baseBlob": "4c885be231008cafe13f24de0474d65e43e8a2df",
+      "rewrites": [
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/RunSidePanel.tsx",
+      "baseBlob": "bbb310a8431f0c02a279106035844cea22391e4d",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/RunTerminalArea.stories.tsx",
+      "baseBlob": "288d4fb121bb8c5b9bdbab9089679224b38edc51",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/RunTerminalArea.tsx",
+      "baseBlob": "c1d95f997ed07e369e43a4a5e0c19c3634827da7",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/Setup2.tsx",
+      "baseBlob": "0fc3a345afe636d698835d5e619373455046a3c2",
+      "rewrites": [
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "./setupSteps",
+          "to": "@/screens/setupSteps"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/desk.stories.tsx",
+      "baseBlob": "799fad56a4cd0aafb02767a943b0d03811353e2d",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "./DeskSkills",
+          "to": "@/screens/DeskSkills"
+        },
+        {
+          "from": "./DeskRules",
+          "to": "@/screens/DeskRules"
+        },
+        {
+          "from": "./DeskSetupEnvironment",
+          "to": "@/screens/DeskSetupEnvironment"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "./DeskMembers",
+          "to": "@/screens/DeskMembers"
+        },
+        {
+          "from": "./DeskAudit",
+          "to": "@/screens/DeskAudit"
+        },
+        {
+          "from": "./RunnerSetupScript",
+          "to": "@/screens/RunnerSetupScript"
+        },
+        {
+          "from": "./DeskRunners",
+          "to": "@/screens/DeskRunners"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        },
+        {
+          "from": "./DeskFrame",
+          "to": "@/screens/DeskFrame"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/runDetail.stories.tsx",
+      "baseBlob": "36af74aed525a12f975c684285080946d390f043",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        },
+        {
+          "from": "@/mocks/dto/runs",
+          "to": "../mocks/dto/runs"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/runs.stories.tsx",
+      "baseBlob": "a61cbc91f5fe688293fd5d8d62ae4122f0587fe1",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "./orgShellFrame",
+          "to": "@/screens/orgShellFrame"
+        },
+        {
+          "from": "./RunsPage",
+          "to": "@/screens/RunsPage"
+        },
+        {
+          "from": "./RunsProblems",
+          "to": "@/screens/RunsProblems"
+        },
+        {
+          "from": "./Runs",
+          "to": "@/screens/Runs"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        },
+        {
+          "from": "@/mocks/dto/runs",
+          "to": "../mocks/dto/runs"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/setup.stories.tsx",
+      "baseBlob": "d7334d024bace00c21fb8758a13a9b458357ff04",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./SetupWorkspace",
+          "to": "@/screens/SetupWorkspace"
+        },
+        {
+          "from": "./SetupReady",
+          "to": "@/screens/SetupReady"
+        },
+        {
+          "from": "./Setup4",
+          "to": "@/screens/Setup4"
+        },
+        {
+          "from": "./Setup3",
+          "to": "@/screens/Setup3"
+        },
+        {
+          "from": "./Setup1",
+          "to": "@/screens/Setup1"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        },
+        {
+          "from": "./shellFrame",
+          "to": "@/screens/shellFrame"
+        }
+      ],
+      "title": true
+    }
+  ]
+}
