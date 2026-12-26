@@ -350,6 +350,78 @@ describe('parkRun', () => {
   });
 });
 
+describe('parkRun kept-done cap per project', () => {
+  const setKept = (projectId: string, n: number) =>
+    asOwner((c) => c.query('update projects set kept_done_sessions_max = $1 where id = $2', [n, projectId]));
+  const seedKept = async (p: { projectId: string; agentId: string }, count: number): Promise<string[]> => {
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) ids.push(await seedRun(p, 'succeeded', atPlus(1000 + i * 100)));
+    return ids;
+  };
+  const parkDone = async (runId: string) =>
+    acts().parkRun(await ctxFor(runId), { kind: 'done', at: AT, reason: 'idle_timeout' });
+  const dropped = () => signals.map((s) => s.runId).sort();
+
+  it("uses the project's count: the oldest kept done run is dropped", async () => {
+    const p = await seedProject({ done: 3600 });
+    await setKept(p.projectId, 2);
+    const other = await seedProject({ done: 3600 });
+    await seedKept(other, 3);
+    const kept = await seedKept(p, 2);
+    await parkDone(await seedRun(p, 'done'));
+    expect(dropped()).toEqual([kept[0]]);
+  });
+
+  it('a count of 0 drops nothing', async () => {
+    const p = await seedProject({ done: 3600 });
+    await setKept(p.projectId, 0);
+    await seedKept(p, 12);
+    await parkDone(await seedRun(p, 'done'));
+    expect(signals).toEqual([]);
+  });
+
+  it('paused and reopened runs are neither counted nor dropped', async () => {
+    const p = await seedProject({ done: 3600 });
+    await setKept(p.projectId, 2);
+    await seedRun(p, 'paused', atPlus(10));
+    const reopened = await seedRun(p, 'idle', atPlus(20));
+    await asOwner((c) => c.query('update runs set reopened_at = $1 where id = $2', [AT, reopened]));
+    await seedKept(p, 1);
+    await parkDone(await seedRun(p, 'done'));
+    expect(signals).toEqual([]);
+  });
+
+  it('a count lowered from 10 to 1 with four kept signals all the excess', async () => {
+    const p = await seedProject({ done: 3600 });
+    const kept = await seedKept(p, 4);
+    await setKept(p.projectId, 1);
+    await parkDone(await seedRun(p, 'done'));
+    expect(dropped()).toEqual([...kept].sort());
+  });
+
+  it('a done keep time of 0 keeps nothing and drops nothing', async () => {
+    const p = await seedProject({ done: 0 });
+    await setKept(p.projectId, 1);
+    await seedKept(p, 2);
+    const runId = await seedRun(p, 'done');
+    expect((await parkDone(runId)).sessionExpiresAt).toBeNull();
+    expect(signals).toEqual([]);
+  });
+
+  it('Finish on a paused run keeps it as done with the done keep time and applies the cap', async () => {
+    const p = await seedProject({ paused: 7200, done: 3600 });
+    await setKept(p.projectId, 1);
+    const kept = await seedKept(p, 1);
+    const runId = await seedRun(p, 'paused', atPlus(7000), 'Which database?');
+    const res = await parkDone(runId);
+    expect(res).toEqual({ status: 'succeeded', sessionExpiresAt: atPlus(3600) });
+    const { run } = await load(runId);
+    expect(run?.status).toBe('succeeded');
+    expect(run?.sessionExpiresAt?.toISOString()).toBe(atPlus(3600));
+    expect(dropped()).toEqual(kept);
+  });
+});
+
 describe('endKeptSession', () => {
   it('expired on a paused run: status expired, no session', async () => {
     const p = await seedProject();
