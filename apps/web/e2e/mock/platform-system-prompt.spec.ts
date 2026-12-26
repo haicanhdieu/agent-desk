@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { MockLists } from '../../src/mocks/msw/e2eLists';
-import type { PromptTemplateScenario } from '../../src/mocks/msw/promptTemplateScenarios';
+import { PROMPT_TEMPLATE_SCENARIO_KEY, type PromptTemplateScenario } from '../../src/mocks/msw/promptTemplateScenarios';
+import { customTemplateText } from '../../src/mocks/dto/promptTemplates';
+import { DEFAULT_PROMPT, DEFAULT_PROMPT_LINES } from '../ticket-prompt';
 import {
   answerJson,
   openSideMenu,
@@ -17,7 +19,8 @@ import {
  *
  * Every test seeds the platform scenario and the prompt template scenario (mock.ts `useMockPromptTemplateScenario`)
  * before its first goto, with a clock fixed at SESSION_MOCK_NOW. `default` has no saved template; `customized` starts with
- * one row. The mock store lives in the page, so a reload starts it again from the scenario.
+ * one row. The mock store lives in the page, so a reload starts it again from the scenario (TC-12.2 carries a restore over
+ * its reload with `keepRestoreAcrossReload`).
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
@@ -62,10 +65,32 @@ async function loaded(page: Page): Promise<void> {
   await expect(editor(page)).toBeVisible();
 }
 
-async function defaultText(page: Page): Promise<string> {
-  await open(page);
-  await loaded(page);
-  return editor(page).inputValue();
+/**
+ * Keeps what the mock server holds across a reload: once a DELETE of the template has succeeded, later loads start from
+ * `default` (no row). Without a successful DELETE the scenario stays, so a restore that saved nothing fails the reload.
+ */
+async function keepRestoreAcrossReload(page: Page): Promise<void> {
+  const flag = 'agentdesk.e2e.promptTemplateRestored';
+  await page.evaluate((restored) => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : undefined;
+      const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+      const url = new URL(req ? req.url : String(input), window.location.href);
+      const res = await original(input, init);
+      if (method === 'DELETE' && url.pathname.includes('/prompt-templates/') && res.ok) {
+        sessionStorage.setItem(restored, 'yes');
+      }
+      return res;
+    };
+  }, flag);
+  // Registered after the scenario seed of `open`, so it runs after it on the next load.
+  await page.addInitScript(
+    ([restored, key]) => {
+      if (sessionStorage.getItem(restored)) sessionStorage.setItem(key, 'default');
+    },
+    [flag, PROMPT_TEMPLATE_SCENARIO_KEY] as const,
+  );
 }
 
 test.describe('BR-2: menu entry opens the page', () => {
@@ -113,25 +138,21 @@ test.describe('BR-3: default shown when nothing is saved', () => {
     await expect(tag(page)).toHaveText('Default');
   });
 
-  test('TC-3.1: with no template the default starts with the new ticket line and names no command-line client', async ({
+  test('TC-3.1b: with no template the default starts with the new ticket line and names no command-line client', async ({
     page,
   }) => {
     await open(page);
     await loaded(page);
-    // The requirement's own words (#694), so the assertion does not follow whatever the contracts constant holds.
-    expect((await editor(page).inputValue()).split('\n')[0]).toBe(
-      'Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change.',
-    );
+    expect((await editor(page).inputValue()).split('\n')[0]).toBe(DEFAULT_PROMPT_LINES[0]);
     await expect(editor(page)).not.toHaveValue(/command-line client/);
   });
 
   test('TC-3.2: with a customized template the editor holds it and the tag reads Customized', async ({ page }) => {
-    const base = await defaultText(page);
     await open(page, 'customized');
     await loaded(page);
     await expect(tag(page)).toHaveText('Customized');
     await expect(tag(page)).not.toHaveText('Default');
-    expect(await editor(page).inputValue()).not.toBe(base);
+    await expect(editor(page)).toHaveValue(customTemplateText);
   });
 });
 
@@ -348,7 +369,7 @@ test.describe('BR-8: loading and load error', () => {
 
     await loaded(page);
     await expect(tag(page)).toHaveText('Default');
-    expect(await editor(page).inputValue()).toMatch(/^Ticket: /);
+    await expect(editor(page)).toHaveValue(DEFAULT_PROMPT);
   });
 });
 
@@ -392,10 +413,12 @@ test.describe('BR-9: placeholder list and Insert', () => {
     await editor(page).fill(`${TICKET} ${REPO}`);
     await expect(rowOf(page, ARGS)).toContainText('missing');
     await expect(page.getByRole('alert')).toBeVisible();
+    // The caret sits after the first placeholder, so that an append at the end would not pass.
+    await editor(page).evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), TICKET.length);
 
     await page.getByRole('button', { name: `Insert ${ARGS}` }).click();
 
-    await expect(editor(page)).toHaveValue(new RegExp(ARGS.replace(/[{}]/g, '\\$&')));
+    await expect(editor(page)).toHaveValue(`${TICKET}${ARGS} ${REPO}`);
     await expect(rowOf(page, ARGS)).toContainText('present');
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
@@ -511,15 +534,20 @@ test.describe('BR-12: restore default', () => {
   test('TC-12.2: confirming restores the default, shows the toast and the tag Default', async ({ page }) => {
     await open(page, 'customized');
     await loaded(page);
-    const custom = await editor(page).inputValue();
+    await keepRestoreAcrossReload(page);
 
     await restoreButton(page).click();
     await restoreDialog(page).getByRole('button', { name: 'Restore default', exact: true }).click();
 
     await expect(page.getByText('Default prompt restored', { exact: true })).toBeVisible();
     await expect(tag(page)).toHaveText('Default');
-    await expect(editor(page)).toHaveValue(/^Ticket: \{\{ticket_url\}\} in \{\{repository\}\}\./);
-    expect(await editor(page).inputValue()).not.toBe(custom);
+    await expect(editor(page)).toHaveValue(DEFAULT_PROMPT);
+
+    await page.reload();
+
+    await loaded(page);
+    await expect(tag(page)).toHaveText('Default');
+    await expect(editor(page)).toHaveValue(DEFAULT_PROMPT);
   });
 
   test('TC-12.3: Cancel closes the dialog, changes nothing and returns focus to Restore default', async ({ page }) => {

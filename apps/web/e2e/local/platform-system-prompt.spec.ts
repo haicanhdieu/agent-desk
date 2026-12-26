@@ -1,11 +1,13 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { DEFAULT_TICKET_PROMPT_TEMPLATE, RuleDto, pageOf } from '@agentdesk/contracts';
+import { DEFAULT_PROMPT_LINES, filledDefaultPrompt } from '../ticket-prompt';
 import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 import {
   addFakeTicket,
   API,
   asPlatformAdmin,
   commentOn,
+  fakeHostsUrl,
   ok,
   platformAdminContext,
   projectFor,
@@ -29,10 +31,9 @@ const TEMPLATES = '/api/platform/prompt-templates';
 const SECRET_MARK = 'SECRET-TEMPLATE-MARK';
 const PLACEHOLDERS = '{{ticket_url}} {{repository}} {{user_args}}';
 const EDITOR = 'System prompt template';
-// The default in the requirement's own words (#694), so the assertions do not follow whatever the constant holds.
-const NEW_FIRST_LINE =
-  'Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change.';
-const ARGS_LINE = 'Arguments from the user: {{user_args}}';
+/** The web URL the fake provider gives a ticket (plugins/fake-scm `getTicket`). */
+const ticketUrlOf = (kind: 'issue' | 'pr', number: number): string =>
+  kind === 'pr' ? fakeHostsUrl(`/fake/${REPO}/pulls/${number}`) : `http://fake.invalid/${REPO}/issues/${number}`;
 
 let cast: Cast;
 let pa: APIRequestContext;
@@ -308,7 +309,7 @@ test.describe('BR-10: preview saves nothing', () => {
       expect(await savedTemplates(pa)).toHaveLength(0);
       await admin.reload();
       await expect(editorOf(admin)).toHaveValue(DEFAULT_TICKET_PROMPT_TEMPLATE, { timeout: 30_000 });
-      expect((await editorOf(admin).inputValue()).split('\n').slice(0, 2)).toEqual([NEW_FIRST_LINE, ARGS_LINE]);
+      expect((await editorOf(admin).inputValue()).split('\n').slice(0, 2)).toEqual(DEFAULT_PROMPT_LINES.slice(0, 2));
       await expect(editorOf(admin)).not.toHaveValue(/command-line client|AGENTDESK_ACCESS_HELP/);
       await expect(admin.getByText('Default', { exact: true })).toBeVisible();
     } finally {
@@ -348,19 +349,15 @@ test.describe('BR-14: a run uses the saved template', () => {
   test('TC-14.1: an issue comment run uses the saved template with its real values', async ({ page }) => {
     await saveTemplate(pa, `CUSTOM-MARK\n${PLACEHOLDERS}`);
     const { prompt, number } = await promptOfNewRun(page, 'issue', 'fix login');
-    expect(prompt).toContain('CUSTOM-MARK');
-    expect(prompt).toContain(String(number));
-    expect(prompt).toContain(REPO);
-    expect(prompt).toContain('fix login');
+    // The rendered template is the tail of the prompt, after the skill line.
+    expect(prompt.split('\n').slice(1)).toEqual(['CUSTOM-MARK', `${ticketUrlOf('issue', number)} ${REPO} fix login`]);
     expect(prompt).not.toContain('{{');
   });
 
   test('TC-14.2: a pull request comment run uses the saved template with the pull request URL', async ({ page }) => {
     await saveTemplate(pa, `CUSTOM-MARK\n${PLACEHOLDERS}`);
     const { prompt, number } = await promptOfNewRun(page, 'pr', 'review it');
-    expect(prompt).toContain('CUSTOM-MARK');
-    expect(prompt).toContain(String(number));
-    expect(prompt).toContain(REPO);
+    expect(prompt.split('\n').slice(1)).toEqual(['CUSTOM-MARK', `${ticketUrlOf('pr', number)} ${REPO} review it`]);
     expect(prompt).not.toContain('{{');
   });
 
@@ -368,17 +365,11 @@ test.describe('BR-14: a run uses the saved template', () => {
     await restoreDefault(pa);
     const { prompt, number } = await promptOfNewRun(page, 'issue', 'fix login');
     expect(prompt).not.toContain('CUSTOM-MARK');
-    // The skill line, then the new default's first two lines with their values filled in.
-    const [, ticketLine, argsLine] = prompt.split('\n');
-    expect(ticketLine).toMatch(
-      /^Ticket: \S+ in \S+\. Read it and all its comments before you start, and read it again as you work, because it can change\.$/,
+    // The skill line, then the whole new default with this run's values.
+    expect(prompt.split('\n').slice(1)).toEqual(
+      filledDefaultPrompt({ ticketUrl: ticketUrlOf('issue', number), repository: REPO, userArgs: 'fix login' }),
     );
-    expect(argsLine).toBe('Arguments from the user: fix login');
     expect(prompt).not.toContain('AGENTDESK_ACCESS_HELP');
-    expect(prompt).toContain('When done, report back on the ticket.');
-    expect(prompt).toContain(String(number));
-    expect(prompt).toContain(REPO);
-    expect(prompt).toContain('fix login');
     expect(prompt).not.toContain('{{');
   });
 });
