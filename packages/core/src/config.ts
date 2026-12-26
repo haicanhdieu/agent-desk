@@ -44,6 +44,12 @@ const httpUrlNoUserinfo = z.string().refine((v) => {
   }
 }, 'must be an http URL without credentials');
 
+/** The broker proxy serves plain HTTP only, and the pod proxy sends the run's proxy key to it in plain TCP. */
+const plainHttpUrlNoUserinfo = httpUrlNoUserinfo.refine(
+  (v) => v.toLowerCase().startsWith('http:'),
+  'must be an http URL',
+);
+
 /** `namespace=<ns>,<k>=<v>,...`: a namespace and at least one label. */
 const podSelector = z.string().transform((raw, ctx): { namespace: string; labels: Record<string, string> } => {
   const labels: Record<string, string> = {};
@@ -138,12 +144,13 @@ export const ConfigSchema = z
      */
     RUN_POD_USER_NAMESPACE: blankDefault(bool.default(false)),
     /**
-     * The credential broker: `on` sends a run's outbound calls through the broker, which swaps placeholders for
-     * credentials, `off` is a development-only escape and is refused in production.
+     * The credential broker: `on` sends a run's calls to the hosts its grant declares through the broker, which swaps
+     * placeholders for credentials (every other host is reached directly), `off` is a development-only escape and is
+     * refused in production.
      */
     RUN_CREDENTIAL_BROKER: blankDefault(z.enum(['on', 'off']).default('on')),
     /** Where run pods reach the broker proxy and its health check (http, no credentials). Needed with the broker on. */
-    BROKER_PROXY_URL: optional(httpUrlNoUserinfo),
+    BROKER_PROXY_URL: optional(plainHttpUrlNoUserinfo),
     BROKER_HEALTH_URL: optional(httpUrlNoUserinfo),
     BROKER_NAMESPACE: blankDefault(z.string().min(1).default('agentdesk-broker')),
     /** The broker pods as `namespace=<ns>,<k>=<v>,...`; the source-pod check and the NetworkPolicy use it. */

@@ -581,6 +581,12 @@ describe('credential broker config', () => {
     expect(c.FAKE_GATEWAY_HOST_PORT).toBe(3444);
   });
 
+  it('refuses an https broker proxy URL: the broker serves plain HTTP', () => {
+    expect(() => parseConfig({ ...base, BROKER_PROXY_URL: 'https://broker.agentdesk-broker:3128' })).toThrow(
+      /BROKER_PROXY_URL/,
+    );
+  });
+
   it('off is refused in production and allowed in development', () => {
     expect(() => assertBrokerConfig(parseConfig({ ...prod, RUN_CREDENTIAL_BROKER: 'off' }))).toThrow(
       /RUN_CREDENTIAL_BROKER=off/,
