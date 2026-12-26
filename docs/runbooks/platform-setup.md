@@ -50,6 +50,10 @@ With this set, a `/command` that a run posts starts the next run even when the a
 
 An older broker refuses a grant made for collecting, and every request of that run gets a 407. To roll the broker back, unset `BROKER_COLLECT_URL` first and let live runs end, or resume them.
 
+### Deploy the worker and the runner image together
+
+The worker writes the "Authorized by" line on change requests; older runner images wrote it from a `gh` wrapper. Roll out the new worker and set `RUNNER_IMAGE` to the matching runner image in the same deploy: an old worker with a new image writes no line. A new worker with an old image is fine.
+
 ### Login methods
 
 People sign in through login methods that a platform admin adds in the app (platform area, **Login methods**): GitHub, GitLab, Google, Keycloak or any OIDC provider ([ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)). Nothing is set in the environment. For each method:
