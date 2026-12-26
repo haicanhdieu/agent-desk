@@ -531,10 +531,10 @@ Q1 to Q3 of the spec stay open: assert only what each case states.
 
 Cases by rule: BR-22 to BR-29, BR-31, BR-33 to BR-35, BR-37 to BR-43, BR-45 to BR-50: TC-22.1-22.3, 23.1, 24.1, 25.1, 26.1-26.2, 27.1, 28.1-28.3, 29.1-29.2, 31.1-31.2, 33.1-33.2, 34.1, 35.1-35.2, 37.1-37.2, 38.1-38.3, 39.1, 40.1-40.2, 41.1, 42.1-42.4, 43.1-43.2, 45.1-45.3, 46.1, 47.1, 48.1-48.2, 49.1-49.3, 50.1-50.3. BR-30 and BR-44 are proved by Task 8's worker tests.
 
-- [ ] Write the cases from the spec's tables. Time limit 60 s through the project API; capacity as `resources-*.spec.ts` sets it; BR-39: capacity 2, run B started after A is running, then C. `--fake-exit-ok` for TC-25.1; `--fake-setup-fail` for TC-28.3; lose a pod as `auto-resume.spec.ts` does.
-- [ ] Rewrite `stop-session.spec.ts` TC-24.1 and TC-24.2: Finish on a stopped run ends Succeeded with Reopen, no "session was deleted" line.
-- [ ] Run the new cases, TC-24.1, TC-24.2, `stop-session.spec.ts` TC-6.1, TC-6.2, TC-7.1, TC-21.1 and the two `auto-resume.spec.ts` cases named in spec "## Testing", with `-g`; expect PASS.
-- [ ] Commit `test(web): time limit and requeue end to end`.
+- [x] Write the cases from the spec's tables. Time limit 60 s through the project API; capacity as `resources-*.spec.ts` sets it; BR-39: capacity 2, run B started after A is running, then C. `--fake-exit-ok` for TC-25.1; `--fake-setup-fail` for TC-28.3; lose a pod as `auto-resume.spec.ts` does.
+- [x] Rewrite `stop-session.spec.ts` TC-24.1 and TC-24.2: Finish on a stopped run ends Succeeded with Reopen, no "session was deleted" line.
+- [x] Run the new cases, TC-24.1, TC-24.2, `stop-session.spec.ts` TC-6.1, TC-6.2, TC-7.1, TC-21.1 and the two `auto-resume.spec.ts` cases named in spec "## Testing", with `-g`; expect PASS.
+- [x] Commit `test(web): time limit and requeue end to end`.
 
 ---
 

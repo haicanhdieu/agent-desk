@@ -1,40 +1,77 @@
 import { randomInt } from 'node:crypto';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { ProjectDto, RunLogResponse } from '@agentdesk/contracts';
+import {
+  AgentDto,
+  ProjectDto,
+  RuleDto,
+  RunListResponse,
+  RunLogResponse,
+  SetupScriptDto,
+  type RunDto,
+  type RunnerSize,
+  type UpdateProjectRequest,
+} from '@agentdesk/contracts';
 import {
   API,
+  CommentResult,
   FAKE_STATE_DIR,
   asPlatformAdmin,
   commentOn,
   commentOnNewTicket,
   createBareProject,
+  defaultRunnerId,
   deskAgentUrl,
   endLiveRuns,
+  lifecycleTexts,
+  mappedAuthorOn,
   newPluginOrg,
   ok,
   podInput,
+  platformOrgIdBySlug,
   podLogLines,
+  postedComments,
   postFakeComment,
   runHeader,
   runOf,
+  seedOrgLimits,
+  seedProjectLimits,
+  setRunnerSize,
   signInAndCreateProject,
   touchPodFile,
+  transcriptOf,
   waitForStatus,
   type PluginOrg,
 } from './helpers';
-import { REPO_P1, REPO_P2, buildCast, disposeCast, providerUserOf, type Actor, type Cast } from './rbac-cast';
+import {
+  REPO_P1,
+  REPO_P2,
+  buildCast,
+  createFakeProject,
+  disposeCast,
+  providerUserOf,
+  type Actor,
+  type Cast,
+} from './rbac-cast';
 
 /*
  * Idle pod release (#692), local e2e: settings, idle release, countdown, Keep session, permissions and ticket replies
- * (BR-1 to BR-21, BR-32 and BR-36; the mock-only cases are in e2e/mock/idle-countdown.spec.ts).
+ * (BR-1 to BR-21, BR-32 and BR-36; the mock-only cases are in e2e/mock/idle-countdown.spec.ts), then the time limit,
+ * endings, kept runs and requeue (BR-22 to BR-29, BR-31, BR-33 to BR-35, BR-37 to BR-43 and BR-45 to BR-50; BR-30 and
+ * BR-44 are proved by the worker's tests).
+ *
+ * The requeue cases limit their own org's capacity (guarantee 0), so the platform's pool needs that much free.
  *
  * The stack must run with the default RUN_IDLE_END_SECONDS (unset): any other value overrides the project's idle time,
  * which these cases set through the project API. So do not run this spec on the short-idle stack of run.spec.ts.
  *
  * Fake pod seams used here: `--fake-done`, `--fake-long-turn` (a turn stays open until `release-turn`), a line appended
  * to the pod's `pane` (output with no agent state change) and the runner's `agentdesk: state ...` lines appended to the
- * pod's `log` (an agent that goes back to work by itself: the fake pod only starts a turn on typed input).
+ * pod's `log` (an agent that goes back to work by itself: the fake pod only starts a turn on typed input),
+ * `--fake-exit-ok` (the agent program ends by itself), `--fake-setup-fail` in the runner's setup script, a `hardkill`
+ * file (a lost pod) and a file written into the run's volume (a change that was not pushed). The fake pod does not print
+ * the fixed continue message of a requeued run (the runner's tests prove its text): TC-41.1 asserts that a turn runs
+ * with no input.
  */
 test.describe.configure({ timeout: 240_000 });
 
@@ -855,5 +892,968 @@ test.describe('who can keep a session or change the settings', () => {
   test('TC-19.2: an admin of P1 only gets not found for a run and the settings of P2', async () => {
     const run = await castRun(cast.b, cast.p2, REPO_P2);
     await expectNotFound(cast.a.page, cast.p2, run);
+  });
+});
+
+/* The time limit, endings, kept runs and requeue. */
+
+/** The shortest run time limit a project can have. */
+const LIMIT_MS = 60_000;
+const SESSION_DELETED = 'Finished. The session was deleted and cannot be resumed.';
+
+const finishRunButton = (page: Page) => runHeader(page).getByRole('button', { name: 'Finish run' });
+const enabledReopen = (page: Page) => page.getByRole('button', { name: 'Reopen session', disabled: false });
+const limitHeadline = (page: Page) => page.getByText(/^Paused: reached the 1 min limit\. Can be resumed for .+\.$/);
+const overLimit = (page: Page) => page.getByText('over the 1 min limit');
+
+async function patchProject(api: Page['request'], projectId: string, data: UpdateProjectRequest): Promise<void> {
+  await ok(await api.patch(`/api/projects/${projectId}`, { data }), 200, `set ${Object.keys(data).join(', ')}`);
+}
+
+const statusOf = async (page: Page, runId: string): Promise<RunDto['status']> => (await runOf(page, runId)).status;
+
+/** When the run's current pod started, which its time limit counts from. */
+async function podStartOf(page: Page, runId: string): Promise<number> {
+  const at = async () => {
+    const run = await runOf(page, runId);
+    return run.podStartedAt ?? run.startedAt;
+  };
+  await expect.poll(at, { timeout: 60_000, message: 'the run has a pod' }).not.toBeNull();
+  return Date.parse((await at()) ?? '');
+}
+
+/** A run whose agent stays working. */
+async function startWorking(w: World, flags = ''): Promise<Started> {
+  const run = await startRun(w, `--fake-long-turn ${flags}`.trim());
+  await waitForStatus(w.page, run.runId, 'running');
+  return run;
+}
+
+type OverRun = Started & { startedMs: number };
+
+/** A working run past its time limit that was given more time (the project's `Auto requeue` is on). */
+async function startOverRun(w: World, flags = ''): Promise<OverRun> {
+  const run = await startWorking(w, flags);
+  const startedMs = await podStartOf(w.page, run.runId);
+  await passTime(startedMs + LIMIT_MS, 8_000);
+  expect(await statusOf(w.page, run.runId)).toBe('running');
+  return { ...run, startedMs };
+}
+
+async function finishByApi(page: Page, runId: string): Promise<void> {
+  await ok(await page.request.post(`/api/runs/${runId}/finish`), 202, 'finish');
+  await waitForStatus(page, runId, 'succeeded', 90_000);
+}
+
+/** Every status the run shows from now until it reaches `target`. */
+async function statusesUntil(page: Page, runId: string, target: RunDto['status'], timeout: number): Promise<string[]> {
+  const seen = new Set<string>();
+  await expect
+    .poll(
+      async () => {
+        const now = await statusOf(page, runId);
+        seen.add(now);
+        return now;
+      },
+      { timeout, intervals: [500] },
+    )
+    .toBe(target);
+  return [...seen];
+}
+
+/** The statuses the run log recorded, oldest first. */
+async function loggedStatuses(page: Page, runId: string): Promise<string[]> {
+  const log = RunLogResponse.parse(await ok(await page.request.get(`/api/runs/${runId}/log`), 200, 'run log'));
+  return log.items.flatMap((e) => {
+    const value = e.type === 'status' ? e.payload['status'] : undefined;
+    return typeof value === 'string' ? [value] : [];
+  });
+}
+
+/** Stop session on a running run: the button, then the confirmation. */
+async function stopRunningRun(page: Page): Promise<void> {
+  await runHeader(page).getByRole('button', { name: 'Stop session' }).click();
+  await page.getByRole('dialog', { name: 'Stop the session?' }).getByRole('button', { name: 'Stop session' }).click();
+}
+
+/** Stop session on a waiting or done run, which asks for no confirmation. */
+async function stopRestingRun(page: Page): Promise<void> {
+  await runHeader(page).getByRole('button', { name: 'Stop session' }).click();
+}
+
+async function cancelByUi(page: Page): Promise<void> {
+  await runHeader(page).getByRole('button', { name: 'Cancel run' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel run' }).click();
+}
+
+async function expectPaused(page: Page): Promise<void> {
+  await expect(status(page, 'Paused')).toBeVisible({ timeout: 90_000 });
+  await expect(resumeButton(page)).toBeVisible();
+}
+
+async function expectSucceededWithReopen(page: Page): Promise<void> {
+  await expect(status(page, 'Succeeded')).toBeVisible({ timeout: 90_000 });
+  await expect(enabledReopen(page)).toBeVisible();
+}
+
+async function expectNoWayBack(page: Page): Promise<void> {
+  await expect(resumeButton(page)).toHaveCount(0);
+  await expect(enabledReopen(page)).toHaveCount(0);
+}
+
+const workspaceOf = (runId: string) => `${FAKE_STATE_DIR}/kube/.volume-data/run-${runId}/workspace`;
+
+/** A change on the run's disk that was never pushed. */
+async function changeDisk(runId: string): Promise<void> {
+  await mkdir(workspaceOf(runId), { recursive: true });
+  await writeFile(`${workspaceOf(runId)}/unpushed.txt`, `unpushed ${runId}`);
+}
+
+async function expectSameDisk(runId: string): Promise<void> {
+  expect(await readFile(`${workspaceOf(runId)}/unpushed.txt`, 'utf8')).toBe(`unpushed ${runId}`);
+}
+
+/** A waiting run with its terminal open, one line of conversation and an unpushed change. */
+async function startWithWork(w: World): Promise<Started> {
+  const run = await startRun(w);
+  await waitForStatus(w.page, run.runId, 'idle');
+  await w.page.goto(run.url);
+  await connectTerminal(w.page);
+  await terminal(w.page).click();
+  await w.page.keyboard.type('remember-this-line');
+  await w.page.keyboard.press('Enter');
+  // The typed line starts a turn; wait until it has ended.
+  await waitForStatus(w.page, run.runId, 'running', 30_000);
+  await waitForStatus(w.page, run.runId, 'idle', 30_000);
+  await changeDisk(run.runId);
+  return run;
+}
+
+/** Comments on the run's ticket after the first `from`. */
+async function commentsSince(page: Page, ticket: number, from = 0): Promise<string[]> {
+  return (await postedComments(page))
+    .filter((c) => c.ticketNumber === ticket)
+    .slice(from)
+    .map((c) => c.body);
+}
+
+/** The one comment the ticket gets after the run, as it is now, is paused. */
+async function pausedComment(page: Page, run: Started): Promise<string> {
+  const before = (await commentsSince(page, run.ticket)).length;
+  await waitForStatus(page, run.runId, 'paused', 120_000);
+  await expect.poll(() => commentsSince(page, run.ticket, before), { timeout: 30_000 }).not.toEqual([]);
+  await page.waitForTimeout(3_000);
+  const posted = await commentsSince(page, run.ticket, before);
+  expect(posted).toHaveLength(1);
+  return posted[0] ?? '';
+}
+
+test.describe('the time limit', () => {
+  test.describe.configure({ timeout: 360_000 });
+  let w: World;
+
+  test.beforeAll(async ({ browser }) => {
+    w = await openWorld(browser, 300);
+    await patchProject(w.page.request, w.projectId, { timeoutSeconds: LIMIT_MS / 1000 });
+  });
+  test.beforeEach(async () => {
+    await patchProject(w.page.request, w.projectId, { autoRequeue: false });
+  });
+  test.afterEach(async () => {
+    await endLiveRuns(w.page);
+  });
+  test.afterAll(async () => {
+    await w?.context.close();
+  });
+
+  async function saveAutoRequeue(on: boolean): Promise<void> {
+    await openLimits(w.page, w.handle, w.projectId);
+    await requeueBox(w.page).setChecked(on);
+    await saveAndReload(w.page);
+  }
+
+  test('TC-22.1: a working run shows Paused because of the time limit and offers Resume and Finish', async () => {
+    const run = await startWorking(w);
+    await w.page.goto(run.url);
+    await expect(limitHeadline(w.page)).toBeVisible({ timeout: 120_000 });
+    await expect(w.page.getByText(/^Paused .+, at the run time limit$/)).toBeVisible();
+    await expect(status(w.page, 'Paused')).toBeVisible();
+    await expect(resumeButton(w.page)).toBeVisible();
+    await expect(w.page.getByRole('button', { name: 'Finish', exact: true })).toBeVisible();
+  });
+
+  test('TC-22.2: a waiting run shows Paused because of the time limit and offers Resume', async () => {
+    const run = await startRun(w);
+    await waitForStatus(w.page, run.runId, 'idle');
+    await w.page.goto(run.url);
+    await expect(limitHeadline(w.page)).toBeVisible({ timeout: 120_000 });
+    await expect(resumeButton(w.page)).toBeVisible();
+  });
+
+  test('TC-22.3: with "Auto requeue" on, a waiting run is paused, not queued, and can be resumed', async () => {
+    await patchProject(w.page.request, w.projectId, { autoRequeue: true });
+    const run = await startRun(w);
+    await waitForStatus(w.page, run.runId, 'idle');
+    expect(await statusesUntil(w.page, run.runId, 'paused', 120_000)).not.toContain('queued');
+    await w.page.goto(run.url);
+    await expect(limitHeadline(w.page)).toBeVisible();
+    await resumeButton(w.page).click();
+    await waitForStatus(w.page, run.runId, 'idle', 90_000);
+  });
+
+  test('TC-23.1: a done run at the time limit shows Succeeded with Reopen', async () => {
+    const run = await startRun(w, '--fake-done');
+    await waitForStatus(w.page, run.runId, 'done');
+    const seen = await statusesUntil(w.page, run.runId, 'succeeded', 120_000);
+    expect(seen).not.toContain('paused');
+    expect(seen).not.toContain('timed_out');
+    await w.page.goto(run.url);
+    await expectSucceededWithReopen(w.page);
+  });
+
+  test('TC-24.1: a reopened session at the time limit shows Succeeded with Reopen', async () => {
+    const run = await startRun(w, '--fake-done');
+    await waitForStatus(w.page, run.runId, 'done');
+    await finishByApi(w.page, run.runId);
+    await w.page.goto(run.url);
+    await enabledReopen(w.page).click();
+    await waitForStatus(w.page, run.runId, 'done', 90_000);
+    const startedMs = await podStartOf(w.page, run.runId);
+
+    const seen = await statusesUntil(w.page, run.runId, 'succeeded', 120_000);
+    expect(Date.now() - startedMs, 'the session was kept until the time limit').toBeGreaterThan(LIMIT_MS - 10_000);
+    expect(seen).not.toContain('paused');
+    expect(seen).not.toContain('timed_out');
+    await expectSucceededWithReopen(w.page);
+  });
+
+  test('TC-37.1: with "Auto requeue" on and no run waiting, a working run keeps going over its limit', async () => {
+    await patchProject(w.page.request, w.projectId, { autoRequeue: true });
+    const run = await startWorking(w);
+    await w.page.goto(run.url);
+    await passTime((await podStartOf(w.page, run.runId)) + LIMIT_MS, 10_000);
+    await expect(status(w.page, 'Running')).toBeVisible();
+    await expect(overLimit(w.page)).toBeVisible();
+    await expect(w.page.getByRole('progressbar', { name: '100% of run time limit used' })).toBeVisible();
+  });
+
+  test('TC-37.2: "Auto requeue" turned on after the run started applies at its limit', async () => {
+    const run = await startWorking(w);
+    const startedMs = await podStartOf(w.page, run.runId);
+    await saveAutoRequeue(true);
+    expect(Date.now(), 'saved before the limit').toBeLessThan(startedMs + LIMIT_MS);
+    await passTime(startedMs + LIMIT_MS, 10_000);
+    await w.page.goto(run.url);
+    await expect(status(w.page, 'Running')).toBeVisible();
+    await expect(overLimit(w.page)).toBeVisible();
+  });
+
+  test('TC-43.1: "Auto requeue" changed on a working run takes effect at its next limit hit, not before', async () => {
+    const run = await startWorking(w);
+    const startedMs = await podStartOf(w.page, run.runId);
+    await saveAutoRequeue(true);
+    await passTime(startedMs + LIMIT_MS, 8_000);
+    expect(await statusOf(w.page, run.runId)).toBe('running');
+
+    await saveAutoRequeue(false);
+    await w.page.goto(run.url);
+    await passTime(startedMs + 2 * LIMIT_MS - 10_000, 0);
+    await expect(status(w.page, 'Running')).toBeVisible();
+    await expect(status(w.page, 'Paused')).toHaveCount(0);
+  });
+
+  test('TC-45.1: the pause of a waiting run posts one comment naming the time limit, with the reply hint', async () => {
+    const run = await startRun(w);
+    await waitForStatus(w.page, run.runId, 'idle');
+    const { number } = await runOf(w.page, run.runId);
+    const posted = await pausedComment(w.page, run);
+    expect(posted).toContain(
+      `Agent Desk run #${number} is paused: the agent is waiting for an answer, and its pod was stopped at the 1 min time limit.`,
+    );
+    expect(posted).toContain('To answer, comment `/reply <your answer>` on this ticket.');
+    expect(posted).toMatch(/Or resume it here: \S+/);
+  });
+
+  test('TC-45.2: the pause of a working run posts one comment naming the time limit, with no reply hint', async () => {
+    const run = await startWorking(w);
+    const { number } = await runOf(w.page, run.runId);
+    const posted = await pausedComment(w.page, run);
+    expect(posted).toContain(
+      `Agent Desk run #${number} is paused: it reached the 1 min time limit before the agent finished.`,
+    );
+    expect(posted).toMatch(/Resume it here: \S+/);
+    expect(posted).not.toContain('/reply');
+  });
+
+  test('TC-47.1: an extended run with "Auto requeue" turned off pauses at its next limit', async () => {
+    await patchProject(w.page.request, w.projectId, { autoRequeue: true });
+    const run = await startOverRun(w);
+    await saveAutoRequeue(false);
+    await w.page.goto(run.url);
+    await passTime(run.startedMs + 2 * LIMIT_MS, 10_000);
+    await w.page.waitForTimeout(30_000);
+    await expect(limitHeadline(w.page)).toBeVisible();
+    await expect(resumeButton(w.page)).toBeVisible();
+    await expect(status(w.page, 'Queued')).toHaveCount(0);
+    expect(await statusOf(w.page, run.runId)).toBe('paused');
+  });
+
+  test('TC-48.1: an extended run with "Auto requeue" on and no run waiting is extended again', async () => {
+    await patchProject(w.page.request, w.projectId, { autoRequeue: true });
+    const run = await startWorking(w);
+    await passTime((await podStartOf(w.page, run.runId)) + 2 * LIMIT_MS, 10_000);
+    await w.page.goto(run.url);
+    await expect(status(w.page, 'Running')).toBeVisible();
+    await expect(overLimit(w.page)).toBeVisible();
+  });
+});
+
+test.describe('a run over its limit that stops working', () => {
+  test.describe.configure({ timeout: 360_000 });
+  let w: World;
+
+  test.beforeAll(async ({ browser }) => {
+    w = await openWorld(browser, 600);
+    await patchProject(w.page.request, w.projectId, { timeoutSeconds: LIMIT_MS / 1000, autoRequeue: true });
+  });
+  test.afterEach(async () => {
+    await endLiveRuns(w.page);
+  });
+  test.afterAll(async () => {
+    await w?.context.close();
+  });
+
+  test('TC-40.1: when the agent waits for an answer the run shows Paused at once', async () => {
+    const run = await startOverRun(w);
+    await w.page.goto(run.url);
+    await touchPodFile(run.runId, 'release-turn');
+    await expect(status(w.page, 'Paused')).toBeVisible({ timeout: 30_000 });
+    await expect(resumeButton(w.page)).toBeVisible();
+    await expect(timer(w.page)).toHaveCount(0);
+  });
+
+  test('TC-40.2: when the agent declares done the run shows Succeeded with Reopen at once', async () => {
+    const run = await startOverRun(w, '--fake-done');
+    await w.page.goto(run.url);
+    await touchPodFile(run.runId, 'release-turn');
+    await expect(status(w.page, 'Succeeded')).toBeVisible({ timeout: 30_000 });
+    await expect(enabledReopen(w.page)).toBeVisible();
+  });
+});
+
+test.describe('requeue with limited capacity', () => {
+  test.describe.configure({ timeout: 420_000 });
+
+  /** One run's reservation. */
+  const UNIT: RunnerSize = { cpuMillicores: 500, memoryMiB: 512 };
+  const units = (n: number) => ({
+    cpu: { guaranteed: 0, maximum: UNIT.cpuMillicores * n },
+    memory: { guaranteed: 0, maximum: UNIT.memoryMiB * n },
+  });
+
+  let w: World;
+  let orgId: string;
+  const started: string[] = [];
+
+  test.beforeAll(async ({ browser }) => {
+    w = await openWorld(browser, 300);
+    await setRunnerSize(w.page.request, w.projectId, UNIT);
+    const pa = await asPlatformAdmin();
+    try {
+      orgId = await platformOrgIdBySlug(pa, w.handle);
+    } finally {
+      await pa.dispose();
+    }
+  });
+  test.beforeEach(async () => {
+    await patchProject(w.page.request, w.projectId, { timeoutSeconds: LIMIT_MS / 1000, autoRequeue: true });
+  });
+  test.afterEach(async () => {
+    // A done run holds its pod too, so every started run is cancelled (an ended one answers 409).
+    for (const runId of started.splice(0)) await w.page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    await endLiveRuns(w.page);
+  });
+  test.afterAll(async () => {
+    await w?.context.close();
+  });
+
+  /** The org can run `n` pods at once. */
+  async function capacity(n: number): Promise<void> {
+    const pa = await asPlatformAdmin();
+    try {
+      await seedOrgLimits(pa, orgId, units(n));
+    } finally {
+      await pa.dispose();
+    }
+  }
+
+  async function track<T extends Started>(run: Promise<T>): Promise<T> {
+    const made = await run;
+    started.push(made.runId);
+    return made;
+  }
+
+  async function expectQueued(runId: string): Promise<void> {
+    await expect
+      .poll(async () => (await runOf(w.page, runId)).waitReason, { timeout: 60_000, message: 'waits for a pod' })
+      .not.toBeNull();
+    expect(await statusOf(w.page, runId)).toBe('queued');
+  }
+
+  /** A run that has to wait for a pod. */
+  async function startWaitingForPod(): Promise<Started> {
+    const run = await track(startRun(w));
+    await expectQueued(run.runId);
+    return run;
+  }
+
+  /** The run got a pod and its first turn ended. */
+  const expectStarted = (runId: string) => waitForStatus(w.page, runId, 'idle', 90_000);
+
+  /** Lets B start and end; A must then stay as it ended, with no requeue. */
+  async function expectNeverRequeued(a: Started, b: Started, end: RunDto['status']): Promise<void> {
+    await expectStarted(b.runId);
+    await finishByApi(w.page, b.runId);
+    await w.page.waitForTimeout(20_000);
+    expect(await statusOf(w.page, a.runId)).toBe(end);
+    expect((await lifecycleTexts(w.page, a.runId)).filter((t) => /requeued/i.test(t))).toEqual([]);
+  }
+
+  test('TC-38.1: an over-run run releases its pod for a new run and shows Queued', async () => {
+    await capacity(1);
+    const a = await track(startOverRun(w));
+    const { number } = await runOf(w.page, a.runId);
+    const b = await track(startRun(w));
+    await waitForStatus(w.page, a.runId, 'queued', 60_000);
+    await expectStarted(b.runId);
+    await w.page.goto(a.url);
+    await expect(status(w.page, 'Queued')).toBeVisible();
+    expect((await runOf(w.page, a.runId)).number).toBe(number);
+    const listed = RunListResponse.parse(
+      await ok(await w.page.request.get(`/api/projects/${w.projectId}/runs?pageSize=100`), 200, 'runs'),
+    );
+    expect(listed.items.filter((r) => r.ticket?.ref.replace(/^#/, '') === String(a.ticket))).toHaveLength(1);
+  });
+
+  test('TC-38.2: a run already queued gets the pod when the working run reaches its limit', async () => {
+    await capacity(1);
+    const a = await track(startWorking(w));
+    const b = await startWaitingForPod();
+    await passTime((await podStartOf(w.page, a.runId)) + LIMIT_MS, 0);
+    await waitForStatus(w.page, a.runId, 'queued', 60_000);
+    await expectStarted(b.runId);
+    await w.page.goto(a.url);
+    await expect(status(w.page, 'Queued')).toBeVisible();
+  });
+
+  /** A second project on dev/demo-2 with the rule `/e2e-run`; answers a function that starts a run of it. */
+  async function secondProject(): Promise<{ id: string; start: () => Promise<string> }> {
+    const owner = { api: w.page.request };
+    const project = await createFakeProject(owner, { repoPath: REPO_P2, name: 'Second', triggerMode: 'webhook' });
+    await setRunnerSize(owner.api, project.id, UNIT);
+    const agent = AgentDto.parse(await ok(await owner.api.get(`/api/projects/${project.id}/agent`), 200, 'agent'));
+    await ok(
+      await owner.api.put(`/api/agents/${agent.id}/credential`, {
+        data: { type: 'api_key', value: `sk-ant-e2e-${randomInt(100_000, 1_000_000_000)}` },
+      }),
+      200,
+      'set credential',
+    );
+    RuleDto.parse(
+      await ok(
+        await owner.api.post(`/api/projects/${project.id}/rules`, {
+          data: {
+            trigger: { type: 'command', command: 'e2e-run', labelFilter: [], target: 'any' },
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create rule',
+      ),
+    );
+    const start = async (): Promise<string> => {
+      const ticketNumber = randomInt(100_000, 1_000_000_000);
+      await ok(
+        await owner.api.post('/dev/fake/tickets', {
+          data: { repoPath: REPO_P2, number: ticketNumber, kind: 'pr', title: 'second project' },
+        }),
+        201,
+        'fake ticket',
+      );
+      const author = await mappedAuthorOn(owner.api, project.id);
+      const comment = CommentResult.parse(
+        await ok(
+          await owner.api.post('/dev/fake/comments', {
+            data: {
+              repoPath: REPO_P2,
+              ticketNumber,
+              body: '/e2e-run',
+              deliver: 'webhook',
+              projectId: project.id,
+              author: author.providerLogin,
+              authorId: author.providerUserId,
+            },
+          }),
+          201,
+          'fake comment',
+        ),
+      );
+      expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+      started.push(comment.runId ?? '');
+      return comment.runId ?? '';
+    };
+    return { id: project.id, start };
+  }
+
+  test('TC-38.3: a run queued for another project’s own limit does not stop an over-run run', async () => {
+    await capacity(3);
+    const second = await secondProject();
+    await seedProjectLimits(w.page.request, orgId, second.id, units(1));
+    const a = await track(startOverRun(w));
+    await expectStarted(await second.start());
+    const b = await second.start();
+    await expectQueued(b);
+    await w.page.goto(a.url);
+    await w.page.waitForTimeout(20_000);
+    await expect(status(w.page, 'Running')).toBeVisible();
+    await expect(status(w.page, 'Queued')).toHaveCount(0);
+    await expectQueued(b);
+  });
+
+  test('TC-39.1: only the most recently over-run run stops for one waiting run', async () => {
+    await capacity(2);
+    const a = await track(startWorking(w));
+    const b = await track(startWorking(w));
+    await passTime((await podStartOf(w.page, b.runId)) + LIMIT_MS, 10_000);
+    expect(await statusOf(w.page, a.runId)).toBe('running');
+    expect(await statusOf(w.page, b.runId)).toBe('running');
+
+    const c = await track(startRun(w));
+    await waitForStatus(w.page, b.runId, 'queued', 60_000);
+    await expectStarted(c.runId);
+    await w.page.goto(b.url);
+    await expect(status(w.page, 'Queued')).toBeVisible();
+    await w.page.goto(a.url);
+    await expect(status(w.page, 'Running')).toBeVisible();
+  });
+
+  test('TC-41.1: a requeued run starts again with the same disk and conversation and works with no input', async () => {
+    await capacity(1);
+    const a = await track(startOverRun(w));
+    await changeDisk(a.runId);
+    const b = await track(startRun(w));
+    await waitForStatus(w.page, a.runId, 'queued', 60_000);
+    await expectStarted(b.runId);
+    const replies = async () =>
+      (await transcriptOf(w.page, a.runId)).filter((e) => /^Fake agent reply \d+$/.test(e.text)).length;
+    expect(await replies(), 'the turn was cut before it ended').toBe(0);
+
+    await finishByApi(w.page, b.runId);
+    // A turn ends although nobody typed: the agent was told to carry on.
+    await expect.poll(replies, { timeout: 90_000 }).toBeGreaterThan(0);
+    await expectSameDisk(a.runId);
+    await w.page.goto(a.url);
+    await connectTerminal(w.page);
+    await expect(terminal(w.page)).toContainText('--fake-long-turn');
+  });
+
+  test('TC-42.1: a run waiting at its limit pauses and is never queued or started again', async () => {
+    await capacity(1);
+    const a = await track(startRun(w));
+    await waitForStatus(w.page, a.runId, 'idle');
+    const b = await startWaitingForPod();
+    await waitForStatus(w.page, a.runId, 'paused', 120_000);
+    await expectNeverRequeued(a, b, 'paused');
+    await w.page.goto(a.url);
+    await expectPaused(w.page);
+  });
+
+  test('TC-42.2: a done run at its limit ends Succeeded and is never queued or started again', async () => {
+    await capacity(1);
+    const a = await track(startRun(w, '--fake-done'));
+    await waitForStatus(w.page, a.runId, 'done');
+    const b = await startWaitingForPod();
+    await waitForStatus(w.page, a.runId, 'succeeded', 120_000);
+    await expectNeverRequeued(a, b, 'succeeded');
+    await w.page.goto(a.url);
+    await expectSucceededWithReopen(w.page);
+  });
+
+  test('TC-42.3: a cancelled over-run run is never queued or started again', async () => {
+    await capacity(1);
+    const a = await track(startOverRun(w));
+    await w.page.goto(a.url);
+    await cancelByUi(w.page);
+    await waitForStatus(w.page, a.runId, 'cancelled');
+    const b = await track(startRun(w));
+    await expectNeverRequeued(a, b, 'cancelled');
+  });
+
+  test('TC-42.4: an over-run run stopped by a person is paused and never queued or started again', async () => {
+    await capacity(1);
+    const a = await track(startOverRun(w));
+    await w.page.goto(a.url);
+    await stopRunningRun(w.page);
+    await waitForStatus(w.page, a.runId, 'paused');
+    const b = await track(startRun(w));
+    await expectNeverRequeued(a, b, 'paused');
+    await w.page.goto(a.url);
+    await expectPaused(w.page);
+  });
+
+  test('TC-43.2: turning "Auto requeue" on has no effect before the run’s limit', async () => {
+    await patchProject(w.page.request, w.projectId, { timeoutSeconds: 600, autoRequeue: false });
+    await capacity(1);
+    const a = await track(startWorking(w));
+    const b = await startWaitingForPod();
+    await openLimits(w.page, w.handle, w.projectId);
+    await requeueBox(w.page).check();
+    await saveAndReload(w.page);
+    await w.page.waitForTimeout(30_000);
+    expect(await statusOf(w.page, a.runId)).toBe('running');
+    await expectQueued(b.runId);
+  });
+
+  test('TC-46.1: an automatic requeue posts no ticket comment and is in the run history', async () => {
+    await capacity(1);
+    const a = await track(startOverRun(w));
+    await track(startRun(w));
+    await waitForStatus(w.page, a.runId, 'queued', 60_000);
+    await expect
+      .poll(async () => (await lifecycleTexts(w.page, a.runId)).some((t) => /requeued/i.test(t)), { timeout: 30_000 })
+      .toBe(true);
+    await w.page.waitForTimeout(5_000);
+    expect((await commentsSince(w.page, a.ticket)).filter((body) => /is paused|time limit/.test(body))).toEqual([]);
+  });
+
+  test('TC-48.2: a waiting run does not wait for the over-run run’s next limit', async () => {
+    await capacity(1);
+    const a = await track(startOverRun(w));
+    const b = await track(startRun(w));
+    // Well before the second limit, two minutes after the pod started.
+    await waitForStatus(w.page, a.runId, 'queued', Math.max(1_000, a.startedMs + 2 * LIMIT_MS - 10_000 - Date.now()));
+    await expectStarted(b.runId);
+    await w.page.goto(a.url);
+    await expect(status(w.page, 'Queued')).toBeVisible();
+  });
+});
+
+test.describe('how a run ends and what it keeps', () => {
+  let w: World;
+
+  test.beforeAll(async ({ browser }) => {
+    w = await openWorld(browser, 300);
+  });
+  test.afterEach(async () => {
+    await endLiveRuns(w.page);
+  });
+  test.afterAll(async () => {
+    await w?.context.close();
+  });
+
+  /** A run of the given kind with its page open. */
+  async function openRunIn(flags: string, at: RunDto['status']): Promise<Started> {
+    const run = await startRun(w, flags);
+    await waitForStatus(w.page, run.runId, at);
+    await w.page.goto(run.url);
+    return run;
+  }
+
+  test('TC-25.1: a run whose agent program exits normally shows Succeeded with Reopen', async () => {
+    const run = await startRun(w, '--fake-exit-ok');
+    await waitForStatus(w.page, run.runId, 'succeeded', 90_000);
+    await w.page.goto(run.url);
+    await expectSucceededWithReopen(w.page);
+  });
+
+  test('TC-26.1: "Finish run" on a waiting run shows Succeeded with Reopen', async () => {
+    await openRunIn('', 'idle');
+    await finishRunButton(w.page).click();
+    await expectSucceededWithReopen(w.page);
+  });
+
+  test('TC-26.2: Finish on a paused run shows Succeeded with Reopen and no deleted-session line', async () => {
+    await openRunIn('', 'idle');
+    await stopRestingRun(w.page);
+    await expectPaused(w.page);
+    await w.page.getByRole('button', { name: 'Finish', exact: true }).click();
+    await expectSucceededWithReopen(w.page);
+    await expect(w.page.getByText(SESSION_DELETED)).toHaveCount(0);
+  });
+
+  test('TC-27.1: "Finish run" on a done run shows Succeeded with Reopen', async () => {
+    await openRunIn('--fake-done', 'done');
+    await finishRunButton(w.page).click();
+    await expectSucceededWithReopen(w.page);
+  });
+
+  test('TC-28.1: a cancelled running run offers neither Resume nor Reopen', async () => {
+    const run = await startWorking(w);
+    await w.page.goto(run.url);
+    await cancelByUi(w.page);
+    await expect(status(w.page, 'Cancelled')).toBeVisible({ timeout: 30_000 });
+    await expectNoWayBack(w.page);
+  });
+
+  test('TC-28.2: a cancelled paused run offers neither Resume nor Reopen', async () => {
+    const run = await openRunIn('', 'idle');
+    await stopRestingRun(w.page);
+    await expectPaused(w.page);
+    // A paused run's page has no Cancel button, so the cancel goes to the run's cancel route.
+    await ok(await w.page.request.post(`/api/runs/${run.runId}/cancel`), 202, 'cancel');
+    await expect(status(w.page, 'Cancelled')).toBeVisible({ timeout: 30_000 });
+    await expectNoWayBack(w.page);
+  });
+
+  test('TC-29.1: a resumed run has the same unpushed change and conversation', async () => {
+    const run = await startWithWork(w);
+    await stopRestingRun(w.page);
+    await expectPaused(w.page);
+    await resumeButton(w.page).click();
+    await waitForStatus(w.page, run.runId, 'idle', 90_000);
+    await connectTerminal(w.page);
+    await expect(terminal(w.page)).toContainText('remember-this-line');
+    await expectSameDisk(run.runId);
+  });
+
+  test('TC-29.2: a reopened run has the same unpushed change and conversation', async () => {
+    const run = await startWithWork(w);
+    await finishRunButton(w.page).click();
+    await expectSucceededWithReopen(w.page);
+    await enabledReopen(w.page).click();
+    await waitForStatus(w.page, run.runId, 'done', 90_000);
+    await connectTerminal(w.page);
+    await expect(terminal(w.page)).toContainText('remember-this-line');
+    await expectSameDisk(run.runId);
+  });
+
+  test('TC-45.3: "Stop session" well within the time limit posts no time-limit comment', async () => {
+    const run = await openRunIn('', 'idle');
+    await stopRestingRun(w.page);
+    await expectPaused(w.page);
+    await w.page.waitForTimeout(5_000);
+    expect((await commentsSince(w.page, run.ticket)).filter((body) => /time limit/.test(body))).toEqual([]);
+  });
+
+  test('TC-49.1: "Stop session" on a running run pauses it, and Resume brings the unpushed change back', async () => {
+    const run = await startWorking(w);
+    await w.page.goto(run.url);
+    await changeDisk(run.runId);
+    await stopRunningRun(w.page);
+    await expectPaused(w.page);
+    await resumeButton(w.page).click();
+    await waitForStatus(w.page, run.runId, 'idle', 90_000);
+    await expectSameDisk(run.runId);
+  });
+
+  test('TC-49.2: "Stop session" on a waiting run pauses it, and it does not restart by itself', async () => {
+    const run = await openRunIn('', 'idle');
+    await stopRestingRun(w.page);
+    await expectPaused(w.page);
+    await w.page.waitForTimeout(20_000);
+    expect(await statusOf(w.page, run.runId)).toBe('paused');
+  });
+
+  test('TC-49.3: "Stop session" on a done run shows Paused and offers Resume', async () => {
+    await openRunIn('--fake-done', 'done');
+    await stopRestingRun(w.page);
+    await expectPaused(w.page);
+  });
+
+  test('TC-50.1: a run whose pod is lost shows Paused and restarts by itself with the unpushed change', async () => {
+    await patchProject(w.page.request, w.projectId, { autoResumeMax: 1 });
+    const run = await startWorking(w);
+    await w.page.goto(run.url);
+    await changeDisk(run.runId);
+    await touchPodFile(run.runId, 'hardkill');
+    await waitForStatus(w.page, run.runId, 'idle', 90_000);
+    expect(await loggedStatuses(w.page, run.runId)).toContain('paused');
+    expect(await lifecycleTexts(w.page, run.runId)).toContainEqual(
+      expect.stringMatching(/Resuming automatically, try 1 of 1\.$/),
+    );
+    await expect(status(w.page, 'Needs you')).toBeVisible();
+    await expectSameDisk(run.runId);
+  });
+
+  test('TC-50.2: after the one automatic resume, a second lost pod leaves the run Paused', async () => {
+    await patchProject(w.page.request, w.projectId, { autoResumeMax: 1 });
+    const run = await startWorking(w);
+    await touchPodFile(run.runId, 'hardkill');
+    await waitForStatus(w.page, run.runId, 'idle', 90_000);
+    await touchPodFile(run.runId, 'hardkill');
+    await waitForStatus(w.page, run.runId, 'paused', 90_000);
+    await w.page.goto(run.url);
+    await expectPaused(w.page);
+    await w.page.waitForTimeout(20_000);
+    expect(await statusOf(w.page, run.runId)).toBe('paused');
+  });
+
+  test('TC-50.3: a done run whose pod is lost shows Succeeded with Reopen', async () => {
+    const run = await startRun(w, '--fake-done');
+    await waitForStatus(w.page, run.runId, 'done');
+    await touchPodFile(run.runId, 'hardkill');
+    await waitForStatus(w.page, run.runId, 'succeeded', 90_000);
+    await w.page.goto(run.url);
+    await expectSucceededWithReopen(w.page);
+  });
+
+  test('TC-28.3: a run that fails in setup offers neither Resume nor Reopen', async ({ browser }) => {
+    // Its own project: the failing setup script would break every later run of a shared one.
+    const own = await openWorld(browser, 300);
+    try {
+      const runnerId = await defaultRunnerId(own.page.request, own.projectId);
+      const saved = SetupScriptDto.nullable().parse(
+        await ok(await own.page.request.get(`/api/runners/${runnerId}/setup-script`), 200, 'setup script'),
+      );
+      await ok(
+        await own.page.request.put(`/api/runners/${runnerId}/setup-script`, {
+          data: { body: '#!/usr/bin/env bash\n# --fake-setup-fail\n', baseVersion: saved?.version ?? null },
+        }),
+        200,
+        'save a failing setup script',
+      );
+      const run = await startRun(own);
+      await waitForStatus(own.page, run.runId, 'failed', 90_000);
+      await own.page.goto(run.url);
+      await expect(status(own.page, 'Failed')).toBeVisible();
+      await expectNoWayBack(own.page);
+    } finally {
+      await own.context.close();
+    }
+  });
+});
+
+test.describe('done keep time 0', () => {
+  let w: World;
+
+  test.beforeAll(async ({ browser }) => {
+    w = await openWorld(browser, 30);
+    await patchProject(w.page.request, w.projectId, { doneKeepSeconds: 0 });
+  });
+  test.afterEach(async () => {
+    await endLiveRuns(w.page);
+  });
+  test.afterAll(async () => {
+    await w?.context.close();
+  });
+
+  test('TC-31.1: an idle done run shows Succeeded with the deleted-session line and no Reopen', async () => {
+    const run = await startRun(w, '--fake-done');
+    await waitForStatus(w.page, run.runId, 'done');
+    await waitForStatus(w.page, run.runId, 'succeeded', 90_000);
+    await w.page.goto(run.url);
+    await expect(status(w.page, 'Succeeded')).toBeVisible();
+    await expect(w.page.getByText(SESSION_DELETED)).toBeVisible();
+    await expect(enabledReopen(w.page)).toHaveCount(0);
+  });
+
+  test('TC-31.2: "Finish run" on a waiting run shows Succeeded with no Reopen', async () => {
+    const run = await startRun(w);
+    await waitForStatus(w.page, run.runId, 'idle');
+    await w.page.goto(run.url);
+    await finishRunButton(w.page).click();
+    await expect(status(w.page, 'Succeeded')).toBeVisible({ timeout: 90_000 });
+    await expect(enabledReopen(w.page)).toHaveCount(0);
+  });
+});
+
+test.describe('how many finished runs are kept', () => {
+  test.describe.configure({ timeout: 360_000 });
+  let w: World;
+
+  // Every case counts kept runs, so each has its own project.
+  test.beforeEach(async ({ browser }) => {
+    w = await openWorld(browser, 30);
+  });
+  test.afterEach(async () => {
+    await endLiveRuns(w.page);
+    await w.context.close();
+  });
+
+  const keptMax = (n: number) => patchProject(w.page.request, w.projectId, { keptDoneSessionsMax: n });
+
+  async function endSucceeded(): Promise<Started> {
+    const run = await startRun(w, '--fake-done');
+    await waitForStatus(w.page, run.runId, 'done');
+    await finishByApi(w.page, run.runId);
+    return run;
+  }
+
+  async function pausedRun(): Promise<Started> {
+    const run = await startRun(w);
+    await waitForStatus(w.page, run.runId, 'idle');
+    await w.page.goto(run.url);
+    await stopRestingRun(w.page);
+    await waitForStatus(w.page, run.runId, 'paused');
+    return run;
+  }
+
+  /** The run lost its kept session (the drop follows the newer run's end). */
+  const waitDropped = (runId: string) =>
+    expect
+      .poll(async () => (await runOf(w.page, runId)).sessionExpiresAt, { timeout: 60_000, message: 'dropped' })
+      .toBeNull();
+
+  async function expectKept(run: Started): Promise<void> {
+    await w.page.goto(run.url);
+    await expectSucceededWithReopen(w.page);
+  }
+
+  async function expectDropped(run: Started): Promise<void> {
+    await w.page.goto(run.url);
+    await expect(status(w.page, 'Succeeded')).toBeVisible();
+    await expect(enabledReopen(w.page)).toHaveCount(0);
+  }
+
+  test('TC-33.1: two finished runs within a count of 2 both offer Reopen', async () => {
+    await keptMax(2);
+    const a = await endSucceeded();
+    const b = await endSucceeded();
+    await w.page.waitForTimeout(5_000);
+    await expectKept(a);
+    await expectKept(b);
+  });
+
+  test('TC-33.2: a third finished run takes Reopen from the oldest', async () => {
+    await keptMax(2);
+    const a = await endSucceeded();
+    const b = await endSucceeded();
+    const c = await endSucceeded();
+    await waitDropped(a.runId);
+    await expectDropped(a);
+    await expectKept(b);
+    await expectKept(c);
+  });
+
+  test('TC-34.1: a count saved as 0 drops no finished run', async () => {
+    await keptMax(1);
+    await keptMax(0);
+    const runs = [await endSucceeded(), await endSucceeded(), await endSucceeded()];
+    await w.page.waitForTimeout(5_000);
+    for (const run of runs) await expectKept(run);
+  });
+
+  test('TC-35.1: a paused run is not counted', async () => {
+    await keptMax(1);
+    const p = await pausedRun();
+    const a = await endSucceeded();
+    await w.page.waitForTimeout(5_000);
+    await w.page.goto(p.url);
+    await expectPaused(w.page);
+    await expectKept(a);
+  });
+
+  test('TC-35.2: a paused run older than the dropped one is not dropped', async () => {
+    await keptMax(1);
+    const p = await pausedRun();
+    const a = await endSucceeded();
+    const b = await endSucceeded();
+    await waitDropped(a.runId);
+    await expectDropped(a);
+    await expectKept(b);
+    await w.page.goto(p.url);
+    await expectPaused(w.page);
   });
 });
