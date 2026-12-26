@@ -175,7 +175,6 @@ export type RunActivityConfig = Pick<
   | 'RUN_CREDENTIAL_BROKER'
   | 'BROKER_PROXY_URL'
   | 'RUN_VOLUME_STORAGE_CLASS'
-  | 'RUN_KEPT_DONE_SESSIONS_PER_PROJECT'
   | 'RUN_IDLE_END_SECONDS'
   | 'RUN_ENDING_DEADLINE_SECONDS'
   | 'RUN_LEASE_TTL_SECONDS'
@@ -256,6 +255,24 @@ const QUESTION_NOTE_CHARS = 500;
 /** Every line terminator a quoted note is split at (CR, LF, U+2028, U+2029). */
 const QUOTE_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
 const REPLY_HINT = 'To answer, comment `/reply <your answer>` on this ticket.';
+/** The history line of an auto requeue: fixed text only. */
+const AUTO_REQUEUE_TEXT = 'Requeued automatically: the pod was freed at the time limit for a waiting run.';
+/** The run CA cannot be renewed in a running pod (ADR 0107), so it outlives any run that keeps extending its limit. */
+const RUN_CA_VALID_MS = 30 * 24 * 3600 * 1000;
+
+/** A run limit as the run page writes it: "30 min", "24 h", "2 d 3 h" (days from two days on). */
+function limitText(seconds: number): string {
+  if (seconds < 60) return `${Math.floor(seconds)} s`;
+  let minutes = Math.round(seconds / 60);
+  const parts: string[] = [];
+  if (minutes >= 2 * 24 * 60) {
+    parts.push(`${Math.floor(minutes / (24 * 60))} d`);
+    minutes %= 24 * 60;
+  }
+  if (minutes >= 60) parts.push(`${Math.floor(minutes / 60)} h`);
+  if (minutes % 60 > 0) parts.push(`${minutes % 60} min`);
+  return parts.join(' ');
+}
 /** Most comment claims one run can store. */
 export const MAX_COMMENT_CLAIMS_PER_RUN = 100;
 
@@ -1338,10 +1355,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         const proxyUrl = new URL(proxyBase);
         proxyUrl.username = grantName;
         proxyUrl.password = proxyKey;
-        const ca = await createRunCa({
-          clock,
-          validForMs: ((opts.deadlineSeconds ?? ctx.timeoutSeconds) + 120) * 1000,
-        });
+        const ca = await createRunCa({ clock, validForMs: RUN_CA_VALID_MS });
         grant = {
           version: 1,
           orgId: ctx.orgId,
@@ -1570,6 +1584,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const via = d.prompt !== null ? 'custom prompt' : `skill \`${oneLine(d.skillName ?? '')}\``;
       return `Agent Desk started run #${d.number} (\`/${oneLine(d.command ?? '')}\`, ${via}).\n\nFollow it here: ${link}`;
     }
+    if (kind === 'paused' && fd?.timeLimit) {
+      const limit = limitText(ctx.timeoutSeconds);
+      return fd.timeLimit.agentWaiting
+        ? `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped at the ${limit} time limit.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`
+        : `Agent Desk run #${d.number} is paused: it reached the ${limit} time limit before the agent finished.\n\nResume it here: ${link}`;
+    }
     if (kind === 'paused') {
       return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`;
     }
@@ -1630,7 +1650,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ? `question:${d.idleSince?.toISOString() ?? ''}`
         : kind === 'reply_failed'
           ? `reply_failed:${now()}`
-          : kind;
+          : kind === 'paused' && fd?.timeLimit
+            ? // Its own marker: an earlier idle pause of the run must not silence the time limit.
+              'paused:time_limit'
+            : kind;
     const stored = d.outbox[key];
     if (stored !== undefined) {
       const storedStatus = FinishMarker.safeParse(stored).data?.status;
@@ -2391,14 +2414,53 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     }
   }
 
-  async function setIdleDeadline(): Promise<void> {
-    throw new Error('not implemented: Task 5');
+  async function setIdleDeadline(
+    ctx: RunContext,
+    input: { idleEndsAt: string | null; extensionsUsed: number },
+  ): Promise<void> {
+    const idleEndsAt = input.idleEndsAt === null ? null : new Date(input.idleEndsAt);
+    if (idleEndsAt && Number.isNaN(idleEndsAt.getTime())) {
+      throw ApplicationFailure.nonRetryable('invalid timestamp');
+    }
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const written = await tx
+        .update(runs)
+        .set({ idleEndsAt, sessionExtensionsUsed: input.extensionsUsed })
+        .where(and(eq(runs.id, ctx.runId), eq(runs.projectId, ctx.projectId)))
+        .returning({ id: runs.id });
+      if (written.length === 0) throw ApplicationFailure.nonRetryable('run not found');
+      await notifyRunStatus(tx, { orgId: ctx.orgId, runId: ctx.runId, seq: await currentSeq(tx, ctx.runId) });
+    });
   }
-  async function extendTimeLimit(): Promise<{ extended: boolean }> {
-    throw new Error('not implemented: Task 5');
+
+  async function extendTimeLimit(ctx: RunContext, input: { limits: number }): Promise<{ extended: boolean }> {
+    const [project] = await withOrg(db, ctx.orgId, (tx) =>
+      tx.select({ autoRequeue: projects.autoRequeue }).from(projects).where(eq(projects.id, ctx.projectId)),
+    );
+    if (!project?.autoRequeue) return { extended: false };
+    try {
+      // An absolute value counted from the pod start, so a retry changes nothing.
+      await kube.setJobDeadline(runJobName(ctx.runId), input.limits * ctx.timeoutSeconds + 120);
+    } catch (err) {
+      // The cluster refuses for good: the run parks at its limit, files kept.
+      if (classifyKubeError(err).kind === 'permanent') return { extended: false };
+      throw safeError(err, [], 'extend time limit');
+    }
+    return { extended: true };
   }
-  async function recordAutoRequeue(): Promise<void> {
-    throw new Error('not implemented: Task 5');
+
+  async function recordAutoRequeue(ctx: RunContext, input: { at: string }): Promise<void> {
+    const ts = new Date(input.at);
+    if (Number.isNaN(ts.getTime())) throw ApplicationFailure.nonRetryable('invalid timestamp');
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const ev = await appendRunEvent(tx, ctx.orgId, {
+        runId: ctx.runId,
+        type: 'lifecycle',
+        payload: { kind: 'auto_requeue', text: AUTO_REQUEUE_TEXT },
+        ts,
+      });
+      if (!ev) throw ApplicationFailure.nonRetryable('run not found');
+    });
   }
 
   const session = createSessionActivities({

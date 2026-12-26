@@ -220,6 +220,8 @@ export async function setRunStatusTx(
       ...(input.session === null && !isFinal(status) ? { pauseReason: null } : {}),
       // `paused` is parked: idle_since stays as the idle write left it.
       ...(status === 'paused' ? {} : { idleSince: parked ? at : null }),
+      // Only a waiting or done run counts down to its idle end.
+      ...(parked ? {} : { idleEndsAt: null }),
       waitingOn,
       agentNote,
       ...(input.exitCode !== undefined && !reopening ? { exitCode: input.exitCode } : {}),

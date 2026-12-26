@@ -279,7 +279,7 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: the Task 4 activity signatures, `setJobDeadline`, the Task 3 columns.
 - Produces: the same signatures, implemented. `RUN_KEPT_DONE_SESSIONS_PER_PROJECT` no longer exists.
 
-- [ ] **Failing tests** (real `withOrg`/RLS, two orgs):
+- [x] **Failing tests** (real `withOrg`/RLS, two orgs):
   - `it('setIdleDeadline writes the deadline and count and notifies')`; `it('setRunStatus clears the deadline outside idle and done')`; a run of the other org is not written.
   - `it('extendTimeLimit does nothing when auto requeue is off')` (`{ extended: false }`, no gateway call); on with `limits: 2`, timeout 3600: gateway deadline 7320; a permanent cluster error gives `{ extended: false }`; a transient one throws.
   - `it('posts the time-limit paused comment')`: both texts of spec §Worker exactly, `<limit>` = the run's own limit written as "30 min", "24 h", "2 d 3 h"; no `/reply` line when `agentWaiting` is false; the idle paused text is unchanged.
@@ -288,9 +288,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
   - Session cap: project count 2, three kept done runs: the oldest is dropped; count 0 drops nothing; paused and reopened runs are neither counted nor dropped; another project's runs are untouched; **count lowered from 10 to 1 with four kept: all excess signalled**; done keep 0 keeps nothing.
   - `extendTimeLimit` for org A reads only org A's project and patches only its run's Job (two orgs, two projects).
   - Existing idle cases move inside 30..600 (default 300).
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement. `parkRun` reads `projects.keptDoneSessionsMax`; also works from a `paused` row with kind `done` (Finish on a paused run). `extendTimeLimit` reads `projects.autoRequeue` scoped by project. The CA is `30 * 24 * 3600 * 1000` ms. Remove the env from config, its type picks, its tests (including the config passed in `session.activity.test.ts`) and `.env.example`; set the `RUN_IDLE_END_SECONDS` comment to default 300.
-- [ ] Run the cases; expect PASS. Commit `feat(worker): idle deadline, time limit and per-project kept cap activities`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement. `parkRun` reads `projects.keptDoneSessionsMax`; also works from a `paused` row with kind `done` (Finish on a paused run). `extendTimeLimit` reads `projects.autoRequeue` scoped by project. The CA is `30 * 24 * 3600 * 1000` ms. Remove the env from config, its type picks, its tests (including the config passed in `session.activity.test.ts`) and `.env.example`; set the `RUN_IDLE_END_SECONDS` comment to default 300.
+- [x] Run the cases; expect PASS. Commit `feat(worker): idle deadline, time limit and per-project kept cap activities`.
 
 ---
 

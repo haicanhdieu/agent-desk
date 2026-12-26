@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
-import type { V1Job } from '@kubernetes/client-node';
+import { ApiException, type V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -53,6 +53,7 @@ import {
   agents,
   connections,
   createDb,
+  listenRunStatus,
   pendingTriggers,
   projects,
   roleAssignments,
@@ -368,7 +369,7 @@ describe('loadRun', () => {
       status: 'queued',
       timeoutSeconds: 900,
       maxConcurrentRuns: 3,
-      idleEndSeconds: 1800,
+      idleEndSeconds: 300,
       autoResumeMax: 5,
       endingDeadlineSeconds: 90,
       leaseTtlSeconds: 300,
@@ -514,7 +515,7 @@ describe('loadRun', () => {
     const setLegacy = (col: string, v: number) =>
       asOwner((c) => c.query(`update agents set ${col} = $1 where id = $2`, [v, AGENT]));
     afterEach(async () => {
-      await setProject('idle_end_seconds', 1800);
+      await setProject('idle_end_seconds', 300);
       await setProject('auto_resume_max', 5);
       await setLegacy('idle_end_seconds', 1800);
       await setLegacy('auto_resume_max', 5);
@@ -522,14 +523,14 @@ describe('loadRun', () => {
     });
 
     it('takes the idle end from the project, not the agent row (BR-45)', async () => {
-      await setProject('idle_end_seconds', 900);
+      await setProject('idle_end_seconds', 500);
       await setLegacy('idle_end_seconds', 400);
       const runId = await seedRun('x', 'queued');
-      expect((await ctxFor(runId)).idleEndSeconds).toBe(900);
+      expect((await ctxFor(runId)).idleEndSeconds).toBe(500);
     });
 
     it('RUN_IDLE_END_SECONDS, when set away from its default, still wins so the local stack can pause quickly', async () => {
-      await setProject('idle_end_seconds', 900);
+      await setProject('idle_end_seconds', 500);
       const runId = await seedRun('x', 'queued');
       const quick = await createRunActivities(deps({ config: { ...config, RUN_IDLE_END_SECONDS: 7 } })).loadRun(
         ORG,
@@ -549,12 +550,12 @@ describe('loadRun', () => {
     });
 
     it('an agent deleted after queueing keeps the project limits', async () => {
-      await setProject('idle_end_seconds', 900);
+      await setProject('idle_end_seconds', 500);
       await setProject('auto_resume_max', 3);
       const runId = await seedRun('x', 'queued');
       await asOwner((c) => c.query(`update runs set agent_id = null where id = $1`, [runId]));
       const ctx = await ctxFor(runId);
-      expect(ctx).toMatchObject({ idleEndSeconds: 900, autoResumeMax: 3, timeoutSeconds: 900 });
+      expect(ctx).toMatchObject({ idleEndSeconds: 500, autoResumeMax: 3, timeoutSeconds: 900 });
     });
   });
 
@@ -6626,6 +6627,19 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
+  it('makes the run CA valid for 30 days', async () => {
+    const runId = await seedBrokerRun('board', 'FB-30');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const cert = new X509Certificate((await grantOf(runId))?.ca.certPem ?? '');
+    const validSeconds = (Date.parse(cert.validTo) - Date.parse(cert.validFrom)) / 1000;
+    expect(validSeconds).toBeGreaterThanOrEqual(30 * 86400);
+    expect(validSeconds).toBeLessThan(31 * 86400);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
   it('a resume writes the grant again with a new proxy key and a new CA', async () => {
     const runId = await seedBrokerRun('board', 'FB-3');
     const ctx = await ctxFor(runId);
@@ -7022,5 +7036,175 @@ describe('credential broker grants', () => {
       await a.deleteJob(ctx);
       await a.deleteRunVolume(ctx);
     });
+  });
+});
+
+describe('idle release and time limit activities', () => {
+  const OTHER_ORG = '99999999-4444-4444-8444-444444444444';
+  const AT = '2026-12-26T10:00:00.000Z';
+  const ENDS = '2026-12-26T10:05:00.000Z';
+  let otherProject: string;
+  let otherRun: string;
+
+  const otherOwner = async (text: string, args: unknown[]): Promise<string> => {
+    const c = new pg.Client({ connectionString: pgx.ownerUrl });
+    await c.connect();
+    try {
+      await c.query('begin');
+      await c.query(`select set_config('app.org_id', $1, true)`, [OTHER_ORG]);
+      const r = await c.query<{ id?: string }>(text, args);
+      await c.query('commit');
+      return r.rows[0]?.id ?? '';
+    } finally {
+      await c.end();
+    }
+  };
+  const setAutoRequeue = (on: boolean) =>
+    asOwner((c) => c.query('update projects set auto_requeue = $1 where id = $2', [on, projectId]));
+  const acts = (over: Partial<RunActivityDeps> = {}) => createRunActivities(deps(over));
+  const hourCtx = async (runId: string): Promise<RunContext> => ({ ...(await ctxFor(runId)), timeoutSeconds: 3600 });
+  const failing = (status: number): KubeGateway =>
+    wrapKube({
+      setJobDeadline: () => Promise.reject(new ApiException(status, 'nope', {}, {})),
+    });
+  const deadlinesOf = (runId: string) => kube.jobDeadlines.filter((d) => d.jobName === runJobName(runId));
+
+  beforeAll(async () => {
+    await otherOwner(
+      `insert into organization (id, name, slug, created_at) values ($1, 'Other', 'other-idle', now())`,
+      [OTHER_ORG],
+    );
+    otherProject = await otherOwner(
+      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, auto_requeue)
+       values ($1, 'other', '', null, null, true) returning id`,
+      [OTHER_ORG],
+    );
+    otherRun = await otherOwner(
+      `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, status,
+         trigger_source)
+       values ($1, $2, 'fix', 'fix', '7', 'issue', 'main', 'idle', 'manual') returning id`,
+      [OTHER_ORG, otherProject],
+    );
+  });
+  afterEach(() => setAutoRequeue(false));
+
+  it('setIdleDeadline writes the deadline and count and notifies', async () => {
+    const runId = await seedRun('x', 'idle');
+    const ctx = await ctxFor(runId);
+    const got: string[] = [];
+    const stop = await listenRunStatus(pgx.appUrl, (m) => got.push(m.runId));
+    try {
+      await acts().setIdleDeadline(ctx, { idleEndsAt: ENDS, extensionsUsed: 2 });
+      await until(async () => got.includes(runId));
+    } finally {
+      await stop();
+    }
+    const written = (await load(runId)).run;
+    expect(written?.idleEndsAt?.toISOString()).toBe(ENDS);
+    expect(written?.sessionExtensionsUsed).toBe(2);
+    await acts().setIdleDeadline(ctx, { idleEndsAt: null, extensionsUsed: 0 });
+    const cleared = (await load(runId)).run;
+    expect(cleared?.idleEndsAt).toBeNull();
+    expect(cleared?.sessionExtensionsUsed).toBe(0);
+  });
+
+  it('setIdleDeadline does not write a run of another org or project', async () => {
+    const ctx = await ctxFor(await seedRun('x', 'idle'));
+    for (const foreign of [
+      { ...ctx, runId: otherRun },
+      { ...ctx, runId: otherRun, projectId: otherProject },
+      { ...ctx, projectId: otherProject },
+    ]) {
+      await expect(acts().setIdleDeadline(foreign, { idleEndsAt: ENDS, extensionsUsed: 1 })).rejects.toMatchObject({
+        nonRetryable: true,
+      });
+    }
+    const row = await withOrg(db, OTHER_ORG, (tx) => tx.select().from(runs).where(eq(runs.id, otherRun)));
+    expect(row[0]?.idleEndsAt).toBeNull();
+    expect((await load(ctx.runId)).run?.idleEndsAt).toBeNull();
+  });
+
+  it('extendTimeLimit does nothing when auto requeue is off', async () => {
+    const runId = await seedRun('x', 'running');
+    expect(await acts().extendTimeLimit(await hourCtx(runId), { limits: 2 })).toEqual({ extended: false });
+    expect(deadlinesOf(runId)).toEqual([]);
+  });
+
+  it('extendTimeLimit with auto requeue on sets the Job deadline to limits times the limit plus 120 s', async () => {
+    const runId = await seedRun('x', 'running');
+    await setAutoRequeue(true);
+    expect(await acts().extendTimeLimit(await hourCtx(runId), { limits: 2 })).toEqual({ extended: true });
+    expect(deadlinesOf(runId)).toEqual([{ jobName: runJobName(runId), seconds: 7320 }]);
+  });
+
+  it('extendTimeLimit gives false on a permanent cluster error and throws on a transient one', async () => {
+    const runId = await seedRun('x', 'running');
+    await setAutoRequeue(true);
+    const ctx = await hourCtx(runId);
+    expect(await acts({ kube: failing(403) }).extendTimeLimit(ctx, { limits: 2 })).toEqual({ extended: false });
+    await expect(acts({ kube: failing(500) }).extendTimeLimit(ctx, { limits: 2 })).rejects.toMatchObject({
+      nonRetryable: false,
+    });
+  });
+
+  it("extendTimeLimit reads only its own org's project and patches only its run's Job", async () => {
+    const runId = await seedRun('x', 'running');
+    const ctx = await hourCtx(runId);
+    // The other org's project has auto requeue on: naming it from this org reads nothing.
+    expect(await acts().extendTimeLimit({ ...ctx, projectId: otherProject }, { limits: 2 })).toEqual({
+      extended: false,
+    });
+    expect(await acts().extendTimeLimit(ctx, { limits: 2 })).toEqual({ extended: false });
+    const other = { ...ctx, orgId: OTHER_ORG, projectId: otherProject, runId: otherRun };
+    expect(await acts().extendTimeLimit(other, { limits: 3 })).toEqual({ extended: true });
+    expect(deadlinesOf(otherRun)).toEqual([{ jobName: runJobName(otherRun), seconds: 10_920 }]);
+    expect(deadlinesOf(runId)).toEqual([]);
+  });
+
+  it('posts the time-limit paused comment', async () => {
+    const texts: string[] = [];
+    for (const [timeoutSeconds, agentWaiting, limit] of [
+      [1800, true, '30 min'],
+      [86400, false, '24 h'],
+      [183_600, false, '2 d 3 h'],
+    ] as const) {
+      const runId = await seedRun('x', 'paused');
+      const before = (await store.listPosted()).length;
+      const ctx = { ...(await ctxFor(runId)), timeoutSeconds };
+      // An earlier idle pause of the same run does not silence the time-limit comment, and each is posted once.
+      await acts().postComment(ctx, 'paused', { status: 'paused' });
+      await acts().postComment(ctx, 'paused', { status: 'paused', timeLimit: { agentWaiting } });
+      await acts().postComment(ctx, 'paused', { status: 'paused', timeLimit: { agentWaiting } });
+      const posted = (await store.listPosted()).slice(before).map((p) => p.body);
+      expect(posted).toHaveLength(2);
+      const number = (await load(runId)).run?.number;
+      const link = `http://localhost:5173/o/acme/p/${projectId}/runs/${number}`;
+      expect(posted[0]).toBe(
+        `Agent Desk run #${number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\nTo answer, comment \`/reply <your answer>\` on this ticket.\n\nOr resume it here: ${link}`,
+      );
+      texts.push(posted[1] ?? '');
+      expect(posted[1]).toBe(
+        agentWaiting
+          ? `Agent Desk run #${number} is paused: the agent is waiting for an answer, and its pod was stopped at the ${limit} time limit.\n\nTo answer, comment \`/reply <your answer>\` on this ticket.\n\nOr resume it here: ${link}`
+          : `Agent Desk run #${number} is paused: it reached the ${limit} time limit before the agent finished.\n\nResume it here: ${link}`,
+      );
+    }
+    expect(texts.slice(1).join()).not.toContain('/reply');
+  });
+
+  it('recordAutoRequeue appends one auto_requeue lifecycle event', async () => {
+    const runId = await seedRun('x', 'queued');
+    await acts().recordAutoRequeue(await ctxFor(runId), { at: AT });
+    const events = (await load(runId)).events;
+    expect(events.map((e) => [e.type, e.payload, e.ts.toISOString()])).toEqual([
+      [
+        'lifecycle',
+        {
+          kind: 'auto_requeue',
+          text: 'Requeued automatically: the pod was freed at the time limit for a waiting run.',
+        },
+        AT,
+      ],
+    ]);
   });
 });

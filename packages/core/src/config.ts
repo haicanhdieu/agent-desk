@@ -206,8 +206,6 @@ export const ConfigSchema = z
     ),
     /** Storage class of per-run volumes; unset uses the cluster default (dev only: required in production, see below). */
     RUN_VOLUME_STORAGE_CLASS: optional(z.string()),
-    /** Finished runs per project whose kept session (volume) survives; older ones are cleaned up. */
-    RUN_KEPT_DONE_SESSIONS_PER_PROJECT: blankDefault(z.coerce.number().int().min(0).default(10)),
     /**
      * Idle time before a run's pod is stopped (the run pauses). A test seam: lower it to see a pause quickly. Any value
      * but the default overrides every agent's `idleEndSeconds`; the default leaves each agent's setting in force.
