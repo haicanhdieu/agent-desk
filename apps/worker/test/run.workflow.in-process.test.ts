@@ -2465,6 +2465,20 @@ describe('the time limit (idle-release)', () => {
     expect(h.parks[0]).toMatchObject({ reason: 'time_limit' });
   });
 
+  // The Job's own deadline (the backstop, hit after a long cluster outage) kills the pod before the workflow's timer
+  // does anything: the pod is either already deleted, or still there with the kill's exit code.
+  it.each([
+    ['deleted', { exitCode: -1, podLost: true as const }],
+    ['still readable', { exitCode: 137 }],
+  ])('parks a pod killed by its Job deadline (%s) as pod_lost and keeps its files', async (_pod, end) => {
+    const h = await working();
+    h.pods[0]?.exit({ ...end, agentStarted: true, podReason: 'DeadlineExceeded' });
+    await parkedTimes(h);
+    expect(h.parks).toEqual([expect.objectContaining({ kind: 'needs_input', reason: 'pod_lost' })]);
+    expect(h.calls).not.toContain('deleteRunVolume');
+    expect(h.outcome).toBeUndefined();
+  });
+
   it('a run from before the patch still ends timed_out and deletes its files', async () => {
     runtime.unpatched.add('idle-release');
     const h = await working();
