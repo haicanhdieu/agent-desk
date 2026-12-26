@@ -547,6 +547,6 @@ Cases by rule: BR-22 to BR-29, BR-31, BR-33 to BR-35, BR-37 to BR-43, BR-45 to B
 - Modify: `docs/adr/0107-run-sandbox-and-secrets.md`, `docs/adr/0108-run-lifecycle.md`, `docs/adr/0109-capacity-and-admission.md`, `docs/adr/0110-live-view-terminal-sse-transcript.md`
 - Modify: `docs/runbooks/tests-and-e2e.md`, `docs/runbooks/local-dev.md`
 
-- [ ] Rewrite the affected rules in place (no amendment log, no spec or plan links): 0107 the 30-day run CA, the Job deadline patch and the `patch` RBAC verb; 0108 idle deadline, Keep session, time limit, requeue, kept endings, reply rule; 0109 over-run yield; 0110 typing signal, terminal no longer holding the idle timer, the removed 4 h disconnect, new status fields. Keep the known gap (a run over-run past 30 days loses broker calls).
-- [ ] Runbooks: default 1800 to 300 (`tests-and-e2e.md` §4), and in `local-dev.md` an attached terminal no longer stops the idle timer.
-- [ ] Verify each changed claim against the code and update `Last verified`. Commit `docs: idle pod release in the run ADRs`.
+- [x] Rewrite the affected rules in place (no amendment log, no spec or plan links): 0107 the 30-day run CA, the Job deadline patch and the `patch` RBAC verb; 0108 idle deadline, Keep session, time limit, requeue, kept endings, reply rule; 0109 over-run yield; 0110 typing signal, terminal no longer holding the idle timer, the removed 4 h disconnect, new status fields. Keep the known gap (a run over-run past 30 days loses broker calls).
+- [x] Runbooks: default 1800 to 300 (`tests-and-e2e.md` §4), and in `local-dev.md` an attached terminal no longer stops the idle timer.
+- [x] Verify each changed claim against the code and update `Last verified`. Commit `docs: idle pod release in the run ADRs`.

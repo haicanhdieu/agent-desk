@@ -84,7 +84,7 @@ devbox run e2e-local             # scripts/e2e-local.ts, then web Playwright e2e
 
 `scripts/e2e-local.ts` runs three scenarios: a webhook-mode run, a polling-mode run (it triggers the poll schedule through Temporal), and a run with `--fake-fail` whose agent crashes: it must end `paused` with the pause reason `agent_crashed`, its work kept. The Playwright suite does the same comment → idle → terminal → finish flow through the UI.
 
-The pause tests in `apps/web/e2e/local/run.spec.ts` only run with a short idle time: start the stack with `RUN_IDLE_END_SECONDS=5 RUN_LEASE_TTL_SECONDS=4 TERMINAL_LEASE_INTERVAL_MS=1000 devbox run dev-bg`, then run `E2E_IDLE_END_SECONDS=5 devbox run e2e-local`. The interval must be at most half the lease TTL. `RUN_IDLE_END_SECONDS` overrides every agent's saved idle end while it is set to anything but 1800.
+The pause tests in `apps/web/e2e/local/run.spec.ts` only run with a short idle time: start the stack with `RUN_IDLE_END_SECONDS=5 RUN_LEASE_TTL_SECONDS=4 TERMINAL_LEASE_INTERVAL_MS=1000 devbox run dev-bg`, then run `E2E_IDLE_END_SECONDS=5 devbox run e2e-local`. The interval must be at most half the lease TTL. `RUN_IDLE_END_SECONDS` overrides every project's saved idle time while it is set to anything but 300.
 
 The Stop session cases in `apps/web/e2e/local/stop-session.spec.ts` that need short timers (idle end, ending deadline) run only on a stack started with `RUN_IDLE_END_SECONDS=5 RUN_LEASE_TTL_SECONDS=4 TERMINAL_LEASE_INTERVAL_MS=1000 RUN_ENDING_DEADLINE_SECONDS=10`, with `E2E_IDLE_END_SECONDS=5` and `E2E_ENDING_DEADLINE_SECONDS=10` set for Playwright: `-g "TC-12|TC-15.2|TC-16.1"`. `TC-37.2` of `transcript.spec.ts` (a run paused by the idle timeout) also needs `E2E_IDLE_END_SECONDS`.
 
