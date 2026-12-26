@@ -74,13 +74,25 @@ describe('RunTerminalArea: the last-minute countdown', () => {
     ['the terminal banner', RunTerminalArea],
     ['the phone Details copy', CountdownNotice],
   ])('%s restarts when the deadline moves, even to the same number of seconds', (_name, Countdown) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.parse('2026-11-12T14:15:18.000Z') });
     const at = (deadline: string) => ({ ...data, countdown: { secondsLeft: 42, extensionsLeft: 2, deadline } });
     const { rerender } = render(<Countdown data={at('2026-11-12T14:16:00.000Z')} />);
     act(() => void vi.advanceTimersByTime(10_000));
     expect(screen.getByRole('timer')).toHaveTextContent('0:32');
-    rerender(<Countdown data={at('2026-11-12T14:17:00.000Z')} />);
+    rerender(<Countdown data={at('2026-11-12T14:16:10.000Z')} />);
     expect(screen.getByRole('timer')).toHaveTextContent('0:42');
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['the terminal banner', RunTerminalArea],
+    ['the phone Details copy', CountdownNotice],
+  ])('%s mounted late counts from the deadline, not from the seconds read earlier', (_name, Countdown) => {
+    vi.useFakeTimers({ now: Date.parse('2026-11-12T14:15:18.000Z') });
+    const read = { secondsLeft: 42, extensionsLeft: 2, deadline: '2026-11-12T14:16:00.000Z' };
+    act(() => void vi.advanceTimersByTime(20_000));
+    render(<Countdown data={{ ...data, countdown: read }} />);
+    expect(screen.getByRole('timer')).toHaveTextContent('0:22');
     vi.useRealTimers();
   });
 });

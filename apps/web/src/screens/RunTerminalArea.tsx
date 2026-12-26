@@ -16,6 +16,7 @@ import {
   type TermLine,
   type TranscriptProps,
 } from '@/components';
+import { secondsLeftOf } from '@/features/runs/detail.map';
 import type { RunDetailData } from '@/mocks';
 import { DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
 
@@ -71,13 +72,27 @@ const KEEP_EXHAUSTED_HINT = 'Kept twice in a row. Type in the terminal to keep t
 
 const minutesSeconds = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-/** Ticks every second from `from` down to 0 (the shared clock ticks every 30 s). Remount it for a new deadline. */
-function Ticking({ from, children }: { from: number; children(left: number): ReactNode }) {
-  const [left, setLeft] = useState(from);
+/**
+ * Reads the clock at mount and every second (the shared clock ticks every 30 s), so a late mount or a new deadline is
+ * right at once. Without a deadline it counts down from `secondsLeft`.
+ */
+function Ticking({
+  countdown,
+  children,
+}: {
+  countdown: NonNullable<RunDetailData['countdown']>;
+  children(left: number): ReactNode;
+}) {
+  const [mountedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(mountedAt);
   useEffect(() => {
-    const timer = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+  const { deadline, secondsLeft } = countdown;
+  const left = deadline
+    ? secondsLeftOf(deadline, now)
+    : Math.max(0, secondsLeft - Math.floor((now - mountedAt) / 1000));
   return <>{children(left)}</>;
 }
 
@@ -151,7 +166,7 @@ export function CountdownNotice(props: Omit<CountdownProps, 'actions' | 'childre
   const { countdown } = props.data;
   if (!countdown) return null;
   return (
-    <Ticking key={countdown.deadline} from={countdown.secondsLeft}>
+    <Ticking countdown={countdown}>
       {(left) => (left > COUNTDOWN_FROM_SECONDS ? null : <CountdownBanner {...props} left={left} />)}
     </Ticking>
   );
@@ -532,7 +547,7 @@ export function RunTerminalArea({
   const { countdown } = data;
   const liveNotice =
     restingNotice && countdown ? (
-      <Ticking key={countdown.deadline} from={countdown.secondsLeft}>
+      <Ticking countdown={countdown}>
         {(left) =>
           left > COUNTDOWN_FROM_SECONDS ? (
             restingNotice

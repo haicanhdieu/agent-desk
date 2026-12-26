@@ -232,7 +232,7 @@ export type RunDetailData = {
   /** The idle deadline of a waiting, done or reopened run, for the last-minute countdown. */
   countdown?: {
     secondsLeft: number;
-    /** The server's `idleEndsAt`: a new one restarts the countdown, even from the same number of seconds. */
+    /** The server's `idleEndsAt`: when set, the screen counts down to it by the clock, not from `secondsLeft`. */
     deadline?: string;
     /** `sessionExtensionsLeft`: 0 disables "Keep session". */
     extensionsLeft: number;
