@@ -78,6 +78,13 @@ describe('RunTerminalArea: the last-minute countdown', () => {
     expect(screen.queryByText(/Kept twice in a row/)).not.toBeInTheDocument();
   });
 
+  it('a done run that keeps nothing says so, and not that files are kept', () => {
+    const done = { ...data, run: { ...data.run, status: 'done' as const } };
+    const { container } = show({ data: { ...done, countdown: { ...data.countdown, keepsNothing: true } } });
+    expect(container).toHaveTextContent('The run ends as succeeded and nothing is kept.');
+    expect(container).not.toHaveTextContent('Files are kept');
+  });
+
   it('a reopened session offers no Finish run', () => {
     show({ data: { ...data, reopened: true } });
     expect(screen.getByRole('timer')).toBeInTheDocument();

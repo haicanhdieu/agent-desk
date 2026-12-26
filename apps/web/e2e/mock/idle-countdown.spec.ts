@@ -44,8 +44,14 @@ test('TC-12.1: no countdown at 61 seconds left, "This run pauses in 1:00" with K
 });
 
 test('TC-12.2: a done run with 42 seconds left says the session closes and keeps the files', async ({ page }) => {
-  await open(page, runUrl(STOP_DONE_RUN), DONE_DEADLINE, 42);
-  await expect(page.getByText(/^This session closes in 0:(42|41|40)$/)).toBeVisible();
+  // The clock is held 42 s before the deadline and moved only in small steps while the page loads.
+  await page.clock.install({ time: new Date(DONE_DEADLINE - 50_000) });
+  await page.clock.pauseAt(new Date(DONE_DEADLINE - 42_000));
+  await page.goto(runUrl(STOP_DONE_RUN));
+  await expect(async () => {
+    await page.clock.runFor(10);
+    await expect(page.getByText('This session closes in 0:42', { exact: true })).toBeVisible({ timeout: 100 });
+  }).toPass({ timeout: 30_000 });
   await expect(
     page.getByText(
       'Files are kept and the run can be reopened. Type in the terminal or press Keep session to keep it going.',

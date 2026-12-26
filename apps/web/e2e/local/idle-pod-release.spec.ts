@@ -69,9 +69,8 @@ import {
  * to the pod's `pane` (output with no agent state change) and the runner's `agentdesk: state ...` lines appended to the
  * pod's `log` (an agent that goes back to work by itself: the fake pod only starts a turn on typed input),
  * `--fake-exit-ok` (the agent program ends by itself), `--fake-setup-fail` in the runner's setup script, a `hardkill`
- * file (a lost pod) and a file written into the run's volume (a change that was not pushed). The fake pod does not print
- * the fixed continue message of a requeued run (the runner's tests prove its text): TC-41.1 asserts that a turn runs
- * with no input.
+ * file (a lost pod) and a file written into the run's volume (a change that was not pushed). For a requeued run the fake
+ * pod writes the continue prompt of the agent's runner `commands.sh` to its `pane` file: TC-41.1 reads it there.
  */
 test.describe.configure({ timeout: 240_000 });
 
@@ -81,6 +80,8 @@ test.beforeAll(async ({ request }) => {
 });
 
 const IDLE_ERROR = 'Idle runs must pause after 30 to 600 whole seconds';
+const CONTINUE_PROMPT =
+  'Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.';
 const USED_UP = 'Kept twice in a row. Type in the terminal to keep the session.';
 
 const idleField = (page: Page) => page.getByLabel('Pause idle runs after');
@@ -473,6 +474,8 @@ test.describe('idle time 30 seconds', () => {
     expect(third.status(), await third.text()).toBe(409);
     expect(await deadlineOf(w.page, run.runId)).toBe(deadline);
     await waitForStatus(w.page, run.runId, 'paused', 90_000);
+    await w.page.goto(run.url);
+    await expect(status(w.page, 'Paused')).toBeVisible();
   });
 
   test('TC-21.2: a reply is delivered once a run that was typed into has paused', async () => {
@@ -1040,13 +1043,17 @@ async function commentsSince(page: Page, ticket: number, from = 0): Promise<stri
     .map((c) => c.body);
 }
 
-/** The one comment the ticket gets after the run, as it is now, is paused. */
+/**
+ * The one pause comment the ticket gets once the run is paused. Picked by its text: a waiting run's question comment can
+ * arrive late, and it is not a pause comment.
+ */
 async function pausedComment(page: Page, run: Started): Promise<string> {
-  const before = (await commentsSince(page, run.ticket)).length;
+  const pauses = async () =>
+    (await commentsSince(page, run.ticket)).filter((body) => /Agent Desk run #\d+ is paused:/.test(body));
   await waitForStatus(page, run.runId, 'paused', 120_000);
-  await expect.poll(() => commentsSince(page, run.ticket, before), { timeout: 30_000 }).not.toEqual([]);
+  await expect.poll(pauses, { timeout: 30_000 }).not.toEqual([]);
   await page.waitForTimeout(3_000);
-  const posted = await commentsSince(page, run.ticket, before);
+  const posted = await pauses();
   expect(posted).toHaveLength(1);
   return posted[0] ?? '';
 }
@@ -1456,6 +1463,7 @@ test.describe('requeue with limited capacity', () => {
     await finishByApi(w.page, b.runId);
     // A turn ends although nobody typed: the agent was told to carry on.
     await expect.poll(replies, { timeout: 90_000 }).toBeGreaterThan(0);
+    expect(await readFile(`${FAKE_STATE_DIR}/kube/run-${a.runId}/pane`, 'utf8')).toContain(`${CONTINUE_PROMPT}\r\n`);
     await expectSameDisk(a.runId);
     await w.page.goto(a.url);
     await connectTerminal(w.page);
@@ -1492,6 +1500,8 @@ test.describe('requeue with limited capacity', () => {
     await waitForStatus(w.page, a.runId, 'cancelled');
     const b = await track(startRun(w));
     await expectNeverRequeued(a, b, 'cancelled');
+    await w.page.goto(a.url);
+    await expect(status(w.page, 'Cancelled')).toBeVisible();
   });
 
   test('TC-42.4: an over-run run stopped by a person is paused and never queued or started again', async () => {
