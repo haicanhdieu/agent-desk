@@ -566,7 +566,9 @@ const limitsValues = {
   timeoutMinutes: 30,
   pausedKeepMinutes: 10080,
   doneKeepMinutes: 1440,
-  idleEndMinutes: 30,
+  idleEndSeconds: 300,
+  autoRequeue: false,
+  keptDoneSessionsMax: 10,
   maxConcurrent: 2,
   maxRunsPerTicket: 10,
   autoResumeMax: 5,
@@ -627,7 +629,7 @@ describe('DeskAgent', () => {
       'Run time limit',
       'Keep a paused run for',
       "Keep a finished run's session for",
-      'End idle runs after',
+      'Pause idle runs after',
       'Runs per ticket',
       'Automatic resumes after a crash',
     ]) {
@@ -641,7 +643,7 @@ describe('DeskAgent', () => {
       'Run time limit',
       'Keep a paused run for',
       "Keep a finished run's session for",
-      'End idle runs after',
+      'Pause idle runs after',
       'Runs per ticket',
       'Automatic resumes after a crash',
     ]) {
@@ -670,12 +672,12 @@ describe('DeskAgent', () => {
 
   it('TC-58.4: drops unsaved limit edits when the caller switches away and back', async () => {
     const { rerender } = render(<DeskAgent {...base} tab="limits" />);
-    const idle = screen.getByLabelText('End idle runs after');
+    const idle = screen.getByLabelText('Pause idle runs after');
     await userEvent.clear(idle);
     await userEvent.type(idle, '45');
     rerender(<DeskAgent {...base} tab="github" />);
     rerender(<DeskAgent {...base} tab="limits" />);
-    expect(screen.getByLabelText('End idle runs after')).toHaveValue(String(base.limits.idleEndMinutes));
+    expect(screen.getByLabelText('Pause idle runs after')).toHaveValue(String(base.limits.idleEndSeconds));
   });
 
   describe('Limits tab', () => {
@@ -706,14 +708,14 @@ describe('DeskAgent', () => {
       expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled();
     });
 
-    it('End idle runs after is editable and its value goes to onSaveLimits', async () => {
+    it('Pause idle runs after is editable and its value goes to onSaveLimits', async () => {
       const onSaveLimits = vi.fn();
       open({ onSaveLimits });
-      const idle = screen.getByLabelText('End idle runs after');
+      const idle = screen.getByLabelText('Pause idle runs after');
       await userEvent.clear(idle);
       await userEvent.type(idle, '45');
       await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-      expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ idleEndMinutes: 45 }));
+      expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ idleEndSeconds: 45 }));
     });
 
     it('Runs per ticket says 0 or empty means unlimited, and an empty field saves 0', async () => {
