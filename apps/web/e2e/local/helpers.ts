@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   expect,
@@ -1980,9 +1980,12 @@ const encodeBrokerCalls = (calls: BrokerCallSpec[]): string => Buffer.from(JSON.
 /** The prompt flag that makes the fake pod send `calls` at its start (put it in the trigger comment). */
 export const brokerCallsFlag = (calls: BrokerCallSpec[]): string => `--fake-broker-calls=${encodeBrokerCalls(calls)}`;
 
+/** Which fake pod: a run's or a setup test's. */
+export type PodKind = 'run' | 'setup-test';
+
 /** Queues `calls` for a running fake pod: it reads the `broker-calls` file once, then removes it. */
-export async function addBrokerCalls(runId: string, calls: BrokerCallSpec[]): Promise<void> {
-  const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
+export async function addBrokerCalls(id: string, calls: BrokerCallSpec[], kind: PodKind = 'run'): Promise<void> {
+  const podDir = `${FAKE_STATE_DIR}/kube/${kind}-${id}`;
   await mkdir(podDir, { recursive: true });
   // Written aside and renamed in, so the pod never reads half a list.
   const tmp = `${podDir}/broker-calls.${randomBytes(4).toString('hex')}.tmp`;
@@ -1998,10 +2001,10 @@ export interface BrokerCallResult {
   body: string;
 }
 
-/** The `agentdesk: broker-call <name> <status|error> <b64 body>` lines of a run's pod log, parsed. */
-export async function brokerCalls(runId: string): Promise<BrokerCallResult[]> {
+/** The `agentdesk: broker-call <name> <status|error> <b64 body>` lines of a pod's log, parsed. */
+export async function brokerCalls(id: string, kind: PodKind = 'run'): Promise<BrokerCallResult[]> {
   const out: BrokerCallResult[] = [];
-  for (const line of await podLogLines(runId)) {
+  for (const line of await (kind === 'run' ? podLogLines(id) : setupTestLogLines(id))) {
     const m = /^agentdesk: broker-call (\S+) (\d+|error) ?(\S*)$/.exec(line);
     if (!m) continue;
     out.push({
@@ -2011,6 +2014,47 @@ export async function brokerCalls(runId: string): Promise<BrokerCallResult[]> {
     });
   }
   return out;
+}
+
+const BrokerLogSchema = z.object({
+  broker: z.object({
+    subjectId: z.string().optional(),
+    host: z.string().optional(),
+    method: z.string().optional(),
+    route: z.number().optional(),
+    status: z.number().optional(),
+    unmatched: z.enum(['path', 'method', 'route']).optional(),
+  }),
+});
+export type BrokerLogLine = z.infer<typeof BrokerLogSchema>['broker'];
+
+/** The broker's line in one line of a service log (the devbox log prefixes each with its process), or null. */
+function parseBrokerLine(text: string): BrokerLogLine | null {
+  const at = text.indexOf('{"broker":');
+  if (at < 0) return null;
+  try {
+    const parsed = BrokerLogSchema.safeParse(JSON.parse(text.slice(at, text.lastIndexOf('}') + 1)));
+    return parsed.success ? parsed.data.broker : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The broker's log lines of one run or setup test. Throws, naming the paths it tried, when no broker log exists. */
+export async function brokerLogOf(subjectId: string): Promise<BrokerLogLine[]> {
+  const root = fileURLToPath(new URL('../../../../', import.meta.url));
+  const stackDir = process.env['RUNNER_STACK_DIR'] || '.agentdesk/runner-stack';
+  // scripts/runner-stack.sh writes one log per service; the devbox stack writes all of them to compose.log.
+  const paths = [resolve(root, stackDir, 'logs/broker.log'), resolve(root, '.devbox/compose.log')];
+  const texts = await Promise.all(paths.map((path) => readFile(path, 'utf8').catch(() => null)));
+  const found = texts.filter((text) => text !== null);
+  if (found.length === 0) throw new Error(`no broker log: tried ${paths.join(' and ')}`);
+  return found
+    .flatMap((text) => text.split('\n'))
+    .flatMap((text) => {
+      const line = parseBrokerLine(text);
+      return line !== null && line.subjectId === subjectId ? [line] : [];
+    });
 }
 
 /** The first 12 hex of sha256(value) the fake pod logged for env variable `name` (null when it logged none). */

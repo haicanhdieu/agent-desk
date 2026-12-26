@@ -1,12 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { AccessDto, AgentDto, RuleDto, RunLogResponse, SetupScriptDto } from '@agentdesk/contracts';
+import { AccessDto, AgentDto, RuleDto, RunLogResponse, SetupScriptDto, SetupTestDto } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
+  FAKE_GATEWAY_HOST_PORT,
   FAKE_GATEWAY_SECRET_VALUE,
+  FAKE_HOSTS_PORT,
   FAKE_STATE_DIR,
   PLACEHOLDER_RE,
   REPO,
@@ -15,8 +18,10 @@ import {
   addFakeTicket,
   asPlatformAdmin,
   brokerCalls,
+  brokerLogOf,
   cancelRun,
   createProjectWith,
+  defaultRunnerId,
   echoEnv,
   fakeCardComments,
   fakeChangeRequests,
@@ -39,6 +44,8 @@ import {
   waitForStatus,
   type BrokerCallResult,
   type BrokerCallSpec,
+  type BrokerLogLine,
+  type PodKind,
 } from './helpers';
 
 /*
@@ -83,7 +90,11 @@ test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(300_000);
   const ready = await request.get(`${API}/readyz`).catch(() => null);
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
-  const page = await (await browser.newContext()).newPage();
+  world = await makeWorld(await (await browser.newContext()).newPage());
+});
+
+/** A new project of the shared org: code and board connected, an agent credential and the trigger rule. */
+async function makeWorld(page: Page): Promise<World> {
   const { handle } = await projectFor(page);
   const boardKey = `fake-secret-bk${randomBytes(4).toString('hex')}`;
   const { projectId, code, board } = await createProjectWith(page, {
@@ -142,8 +153,8 @@ test.beforeAll(async ({ browser, request }) => {
     login: boardAuthor.providerLogin,
     userId,
   });
-  world = { page, handle, projectId, codeAuthor, boardAuthor, boardKey, agentKey };
-});
+  return { page, handle, projectId, codeAuthor, boardAuthor, boardKey, agentKey };
+}
 
 test.afterAll(async () => {
   if (world === undefined) return;
@@ -157,8 +168,8 @@ test.afterAll(async () => {
 /**
  * A run started from the code side by a comment on a change request of R (BR-34). Its comment carries `flags`.
  */
-async function startCodeRun(flags: string): Promise<{ runId: string; ticketRef: string }> {
-  const { page, projectId, codeAuthor } = world;
+async function startCodeRun(flags: string, w: World = world): Promise<{ runId: string; ticketRef: string }> {
+  const { page, projectId, codeAuthor } = w;
   const ticketRef = String(await addFakeTicket(page, 'pr'));
   const res = await postFakeComment(page.request, {
     side: 'code',
@@ -178,10 +189,11 @@ async function startCodeRun(flags: string): Promise<{ runId: string; ticketRef: 
 async function startBoardRun(
   flags: string,
   cardOpts: { comments?: string[] } = {},
+  w: World = world,
 ): Promise<{ runId: string; card: string }> {
-  const { page, projectId, boardAuthor } = world;
+  const { page, projectId, boardAuthor } = w;
   const card = await addFakeBoardTicket(page, BOARD_B);
-  for (const body of cardOpts.comments ?? []) await commentOnCard(card, body);
+  for (const body of cardOpts.comments ?? []) await commentOnCard(card, body, w);
   const res = await postFakeComment(page.request, {
     side: 'board',
     repoPath: BOARD_B,
@@ -197,15 +209,15 @@ async function startBoardRun(
 }
 
 /** A plain comment on a board card, as a person (it starts no run: no command in it). */
-async function commentOnCard(card: string, body: string): Promise<void> {
-  await postFakeComment(world.page.request, {
+async function commentOnCard(card: string, body: string, w: World = world): Promise<void> {
+  await postFakeComment(w.page.request, {
     side: 'board',
     repoPath: BOARD_B,
     ticketRef: card,
     body,
     authorHandle: 'e2e-1',
     authorId: 'fake-user-1',
-    projectId: world.projectId,
+    projectId: w.projectId,
     deliver: 'poll',
   });
 }
@@ -221,16 +233,20 @@ async function placeholderOf(runId: string, name: string): Promise<string> {
 }
 
 /** Hands the pod `calls`, waits for each result line and returns them by call name. */
-async function callThroughBroker(runId: string, calls: BrokerCallSpec[]): Promise<Record<string, BrokerCallResult>> {
-  await addBrokerCalls(runId, calls);
+async function callThroughBroker(
+  runId: string,
+  calls: BrokerCallSpec[],
+  kind: PodKind = 'run',
+): Promise<Record<string, BrokerCallResult>> {
+  await addBrokerCalls(runId, calls, kind);
   const names = calls.map((c) => c.name);
   await expect
-    .poll(async () => (await brokerCalls(runId)).filter((r) => names.includes(r.name)).length, {
+    .poll(async () => (await brokerCalls(runId, kind)).filter((r) => names.includes(r.name)).length, {
       timeout: 90_000,
       intervals: [200, 500, 1000],
     })
     .toBe(names.length);
-  const got = await brokerCalls(runId);
+  const got = await brokerCalls(runId, kind);
   return Object.fromEntries(names.map((n) => [n, got.find((r) => r.name === n) as BrokerCallResult]));
 }
 
@@ -717,5 +733,332 @@ test.describe('Gateway and Setup only secrets', () => {
     expect(lines.some((l) => l.startsWith(`agentdesk: env ${GW_NAME} `))).toBe(true);
     expect(lines.filter((l) => l.startsWith(`agentdesk: env ${SETUP_NAME} `))).toEqual([]);
     expect(lines.join('\n')).not.toContain(setupValue);
+  });
+});
+
+/*
+ * Direct egress (spec 2026-12-26, BR-1, BR-2, BR-4, BR-5): only the hosts the pod's grant declares go through the broker;
+ * every other host is called direct and leaves no line in the broker's log. The dev Gateway host answers 401 to a call
+ * without the real credential, so that answer shows it was reached. A case that says "no line" first awaits the direct
+ * call and then waits for the line of a later credential call, so the direct call's line would be there by then.
+ */
+const CODE_HOST = `localhost:${FAKE_HOSTS_PORT}`;
+/** The dev Gateway host's name on the next port: a secret that lists it does not list the host itself. */
+const OTHER_PORT_HOST = `localhost:${Number(FAKE_GATEWAY_HOST_PORT) + 1}`;
+
+async function addGatewaySecret(w: World, name: string, hosts: string[], methods?: string[]): Promise<void> {
+  await ok(
+    await w.page.request.post(`/api/projects/${w.projectId}/env-secrets`, {
+      data: {
+        name,
+        value: FAKE_GATEWAY_SECRET_VALUE,
+        mode: 'gateway',
+        gateway: {
+          hosts,
+          attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+          ...(methods ? { methods } : {}),
+        },
+      },
+    }),
+    201,
+    'add gateway secret',
+  );
+}
+
+/** The host of every broker log line of one run or setup test. */
+const logHosts = async (id: string): Promise<(string | undefined)[]> => (await brokerLogOf(id)).map((l) => l.host);
+
+/** The broker's line for `host` of this run or setup test, once it is written. */
+async function brokerLineFor(id: string, host: string): Promise<BrokerLogLine> {
+  let line: BrokerLogLine | undefined;
+  await expect
+    .poll(async () => (line = (await brokerLogOf(id)).find((l) => l.host === host)), {
+      timeout: 60_000,
+      intervals: [200, 500, 1000],
+    })
+    .toBeDefined();
+  return line as BrokerLogLine;
+}
+
+async function openRun(w: World, runId: string): Promise<void> {
+  const { number } = await runOf(w.page, runId);
+  await w.page.goto(`/o/${w.handle}/p/${w.projectId}/runs/${number}`);
+  await expect(w.page.getByRole('group', { name: 'Claude Code terminal' })).toBeVisible({ timeout: 60_000 });
+}
+
+/** A code run of `w`, opened on its page, and the placeholder it holds in `name`. */
+async function openCodeRun(w: World, name: string): Promise<{ runId: string; placeholder: string }> {
+  const { runId } = await startCodeRun(`--fake-echo-env=${name}`, w);
+  const placeholder = await placeholderOf(runId, name);
+  await openRun(w, runId);
+  return { runId, placeholder };
+}
+
+const gatewayCall = (method: string, placeholder?: string): BrokerCallSpec => ({
+  name: 'gw',
+  method,
+  url: fakeGatewayHostUrl('/'),
+  ...(placeholder === undefined ? {} : { headers: bearer(placeholder) }),
+});
+
+/** Calls the Gateway host with no credential, then the run's own repository: only the second is in the broker's log. */
+async function directThenOwnRepository(runId: string, placeholder: string): Promise<void> {
+  const direct = await callThroughBroker(runId, [gatewayCall('GET')]);
+  expect(direct['gw']?.status, 'the host was reached without a credential').toBe(401);
+  const done = await callThroughBroker(runId, [scmCall('own', 'GET', REPO, placeholder)]);
+  expect(done['own']?.status, 'the code host accepts the placeholder').toBe(200);
+  await brokerLineFor(runId, CODE_HOST);
+  expect(await logHosts(runId)).not.toContain(GW_HOST);
+}
+
+test.describe('direct egress: runs', () => {
+  test('egress TC-1.1: a code host call for the run own repository is accepted and is in the broker log', async () => {
+    const w = await makeWorld(world.page);
+    const { runId, placeholder } = await openCodeRun(w, 'GH_TOKEN');
+    const done = await callThroughBroker(runId, [scmCall('own', 'GET', REPO, placeholder)]);
+    expect(done['own']?.status).toBe(200);
+    expect((await brokerLineFor(runId, CODE_HOST)).route).toBeDefined();
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-1.2: a call to the listed Gateway host with the placeholder gets 200 and is in the broker log', async () => {
+    const w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [GW_HOST]);
+    const { runId, placeholder } = await openCodeRun(w, GW_NAME);
+    const done = await callThroughBroker(runId, [gatewayCall('GET', placeholder)]);
+    expect(done['gw']?.status).toBe(200);
+    await brokerLineFor(runId, GW_HOST);
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-1.3: a method the Gateway secret does not allow leaves without the credential: 401, unmatched', async () => {
+    const w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [GW_HOST], ['GET']);
+    const { runId, placeholder } = await openCodeRun(w, GW_NAME);
+    const done = await callThroughBroker(runId, [gatewayCall('POST', placeholder)]);
+    expect(done['gw']?.status).toBe(401);
+    expect((await brokerLineFor(runId, GW_HOST)).unmatched).toBe('method');
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-1.4: another project Gateway host is called direct: 401 and no broker log line', async () => {
+    const a = await makeWorld(world.page);
+    await addGatewaySecret(a, GW_NAME, [GW_HOST]);
+    const b = await makeWorld(world.page);
+    const { runId, placeholder } = await openCodeRun(b, 'GH_TOKEN');
+    await directThenOwnRepository(runId, placeholder);
+    await cancelRun(b.page, runId);
+  });
+
+  test('egress TC-2.1: a host that needs no credential is reached direct and is not in the broker log', async () => {
+    const w = await makeWorld(world.page);
+    const { runId, placeholder } = await openCodeRun(w, 'GH_TOKEN');
+    await directThenOwnRepository(runId, placeholder);
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-2.2: the same host name on another port is not a credential host', async () => {
+    const w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [OTHER_PORT_HOST]);
+    const { runId, placeholder } = await openCodeRun(w, 'GH_TOKEN');
+    await directThenOwnRepository(runId, placeholder);
+    await cancelRun(w.page, runId);
+  });
+});
+
+/** The latest setup test of a runner, or null. */
+const latestSetupTest = async (w: World, runnerId: string): Promise<SetupTestDto | null> =>
+  SetupTestDto.nullable().parse(
+    await ok(await w.page.request.get(`/api/runners/${runnerId}/setup-tests/latest`), 200, 'latest setup test'),
+  );
+
+/**
+ * Saves `script` (held open by `--fake-setup-hold`) on the runner, presses "Test setup" on its Setup script tab, has the
+ * live pod call the Gateway host and then its code host, releases it and opens the test's log. Returns the test's id.
+ */
+async function setupTestWithCalls(w: World, runnerId: string, script: string): Promise<string> {
+  const api = w.page.request;
+  const before = SetupScriptDto.nullable().parse(
+    await ok(await api.get(`/api/runners/${runnerId}/setup-script`), 200, 'setup script'),
+  );
+  await ok(
+    await api.put(`/api/runners/${runnerId}/setup-script`, {
+      data: { body: `# --fake-setup-hold\n${script}`, baseVersion: before?.version ?? null },
+    }),
+    200,
+    'save setup script',
+  );
+  const previous = (await latestSetupTest(w, runnerId))?.id;
+  await w.page.goto(`/o/${w.handle}/p/${w.projectId}/desk/runners?runner=${runnerId}&tab=script`);
+  await w.page.getByRole('button', { name: 'Test setup' }).click();
+  let id: string | undefined;
+  await expect
+    .poll(async () => (id = (await latestSetupTest(w, runnerId))?.id) !== previous, { timeout: 30_000 })
+    .toBe(true);
+  if (id === undefined) throw new Error('no setup test');
+  const podDir = `${FAKE_STATE_DIR}/kube/setup-test-${id}`;
+  try {
+    let placeholder = '';
+    await expect
+      .poll(async () => (placeholder = (await readFile(`${podDir}/workspace-token`, 'utf8').catch(() => '')).trim()), {
+        timeout: 90_000,
+        intervals: [200, 500, 1000],
+      })
+      .toMatch(PLACEHOLDER_RE);
+    const direct = await callThroughBroker(id, [gatewayCall('GET')], 'setup-test');
+    expect(direct['gw']?.status, 'the host was reached without a credential').toBe(401);
+    const done = await callThroughBroker(id, [scmCall('own', 'GET', REPO, placeholder)], 'setup-test');
+    expect(done['own']?.status, 'the code host accepts the placeholder').toBe(200);
+  } finally {
+    // The pod may not have made its directory yet when a wait above failed.
+    await writeFile(`${podDir}/release-setup`, '').catch(() => null);
+  }
+  await expect(w.page.getByText(/^Last test passed/)).toBeVisible({ timeout: 90_000 });
+  await w.page.getByRole('button', { name: 'View log' }).click();
+  return id;
+}
+
+/** The log shows both calls answered, and only the code host is in the broker's log. */
+async function expectBothPaths(w: World, setupTestId: string): Promise<void> {
+  await expect(w.page.getByText('broker-call gw 401').first()).toBeVisible();
+  await expect(w.page.getByText('broker-call own 200').first()).toBeVisible();
+  await brokerLineFor(setupTestId, CODE_HOST);
+  expect(await logHosts(setupTestId)).not.toContain(GW_HOST);
+}
+
+test.describe('direct egress: setup tests', () => {
+  test('egress TC-4.1: a setup test calls its code host through the broker and another host direct', async () => {
+    const w = await makeWorld(world.page);
+    const runnerId = await defaultRunnerId(w.page.request, w.projectId);
+    const id = await setupTestWithCalls(w, runnerId, '');
+    await expectBothPaths(w, id);
+  });
+
+  test('egress TC-4.2: a setup test gets no Gateway secret, so its host is called direct', async () => {
+    const w = await makeWorld(world.page);
+    const runnerId = await defaultRunnerId(w.page.request, w.projectId);
+    await ok(
+      await w.page.request.post(`/api/runners/${runnerId}/env-secrets`, {
+        data: {
+          name: GW_NAME,
+          value: FAKE_GATEWAY_SECRET_VALUE,
+          mode: 'gateway',
+          gateway: { hosts: [GW_HOST], attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' } },
+        },
+      }),
+      201,
+      'add gateway secret to the runner',
+    );
+    const id = await setupTestWithCalls(w, runnerId, `echo "gw=$${GW_NAME}"\n`);
+    await expect(
+      w.page.getByText(`Setup tests do not get Gateway secrets, so these are not set here: ${GW_NAME}.`).first(),
+    ).toBeVisible();
+    await expect(w.page.locator('body')).not.toContainText(FAKE_GATEWAY_SECRET_VALUE);
+    await expectBothPaths(w, id);
+  });
+});
+
+const EXPOSED_NAME = 'E2E_EXPOSED';
+const exposedValue = `exposed-test-${randomBytes(6).toString('hex')}`;
+
+/** Every regular file under `dir` (none when it does not exist). */
+async function filesUnder(dir: string): Promise<string[]> {
+  const names = await readdir(dir, { recursive: true }).catch(() => [] as string[]);
+  const paths = names.map((name) => join(dir, name));
+  // A file the pod renames or removes while this reads is skipped.
+  const isFile = await Promise.all(
+    paths.map((path) =>
+      stat(path).then(
+        (s) => s.isFile(),
+        () => false,
+      ),
+    ),
+  );
+  return paths.filter((_, i) => isFile[i]);
+}
+
+test.describe('direct egress: the terminal shows placeholders', () => {
+  let w: World;
+
+  test.beforeAll(async () => {
+    test.setTimeout(300_000);
+    w = await makeWorld(world.page);
+    await addGatewaySecret(w, GW_NAME, [GW_HOST]);
+    await ok(
+      await w.page.request.post(`/api/projects/${w.projectId}/env-secrets`, {
+        data: { name: EXPOSED_NAME, value: exposedValue, mode: 'exposed' },
+      }),
+      201,
+      'add exposed secret',
+    );
+  });
+
+  /** The real values the broker handles: none may show in the pod. */
+  const realValues = (): string[] => [FAKE_GATEWAY_SECRET_VALUE, w.boardKey, w.agentKey, 'fake-workspace-token'];
+  const realValueHashes = (): string[] => [...realValues(), 'fake-workspace-token\n'].map(hash12);
+
+  /** Opens the run's terminal, which must show `value` (read from the pod's echo) and no real value. */
+  async function expectOnTerminal(runId: string, value: string): Promise<void> {
+    await openRun(w, runId);
+    const terminal = w.page.getByRole('group', { name: 'Claude Code terminal' });
+    await expect(terminal).toContainText(value, { timeout: 60_000 });
+    for (const real of realValues()) await expect(terminal).not.toContainText(real);
+  }
+
+  test('egress TC-5.1: each credential variable shows a placeholder on the terminal, never a real value', async () => {
+    const cases = [
+      { name: 'FAKE_BOARD_TOKEN', side: 'board' },
+      { name: 'ANTHROPIC_API_KEY', side: 'board' },
+      { name: GW_NAME, side: 'board' },
+      { name: 'GH_TOKEN', side: 'code' },
+    ];
+    for (const { name, side } of cases) {
+      const flags = `--fake-echo-env=${name}`;
+      const { runId } = side === 'code' ? await startCodeRun(flags, w) : await startBoardRun(flags, {}, w);
+      // placeholderOf checks the value against PLACEHOLDER_RE.
+      await expectOnTerminal(runId, await placeholderOf(runId, name));
+      const { env } = hashesOf(await podLogLines(runId));
+      expect(env.get(name), `${name} has a hash line`).toBeDefined();
+      for (const [variable, h] of env) expect(realValueHashes(), `${variable}'s hash`).not.toContain(h);
+      await cancelRun(w.page, runId);
+    }
+  });
+
+  test('egress TC-5.2: the workspace token file holds a placeholder and no file of the pod holds a real value', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`, {}, w);
+    await placeholderOf(runId, GW_NAME);
+    await openRun(w, runId);
+    const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
+    const token = await readFile(`${podDir}/workspace-token`);
+    expect(token.toString('utf8').trim()).toMatch(PLACEHOLDER_RE);
+    const fileHash = createHash('sha256').update(token).digest('hex').slice(0, 12);
+    await expect.poll(async () => hashesOf(await podLogLines(runId)).file, { timeout: 60_000 }).toBe(fileHash);
+    // The pod's own directory and its volume, where the workspace is.
+    const volumeDir = `${FAKE_STATE_DIR}/kube/.volume-data/run-${runId}`;
+    const files = [...(await filesUnder(podDir)), ...(await filesUnder(volumeDir))];
+    expect(files, 'the files were listed').toEqual(
+      expect.arrayContaining([join(podDir, 'workspace-token'), join(podDir, 'log')]),
+    );
+    for (const path of files) {
+      const text = await readFile(path, 'utf8').catch(() => '');
+      for (const real of realValues()) expect(text.includes(real), `${path} holds a real value`).toBe(false);
+    }
+    await cancelRun(w.page, runId);
+  });
+
+  test('egress TC-5.3: an Exposed secret shows its value, the Gateway secret still shows a placeholder', async () => {
+    const exposed = await startBoardRun(`--fake-echo-env=${EXPOSED_NAME}`, {}, w);
+    await expect
+      .poll(async () => echoEnv(exposed.runId, EXPOSED_NAME), { timeout: 90_000, intervals: [200, 500, 1000] })
+      .toBe(exposedValue);
+    await expectOnTerminal(exposed.runId, exposedValue);
+    const { env } = hashesOf(await podLogLines(exposed.runId));
+    expect(env.get(GW_NAME), `${GW_NAME} has a hash line`).toBeDefined();
+    expect(env.get(GW_NAME)).not.toBe(hash12(FAKE_GATEWAY_SECRET_VALUE));
+    await cancelRun(w.page, exposed.runId);
+
+    const gateway = await startBoardRun(`--fake-echo-env=${GW_NAME}`, {}, w);
+    await expectOnTerminal(gateway.runId, await placeholderOf(gateway.runId, GW_NAME));
+    await cancelRun(w.page, gateway.runId);
   });
 });
