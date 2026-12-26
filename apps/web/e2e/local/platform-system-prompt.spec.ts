@@ -29,6 +29,10 @@ const TEMPLATES = '/api/platform/prompt-templates';
 const SECRET_MARK = 'SECRET-TEMPLATE-MARK';
 const PLACEHOLDERS = '{{ticket_url}} {{repository}} {{user_args}}';
 const EDITOR = 'System prompt template';
+// The default in the requirement's own words (#694), so the assertions do not follow whatever the constant holds.
+const NEW_FIRST_LINE =
+  'Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change.';
+const ARGS_LINE = 'Arguments from the user: {{user_args}}';
 
 let cast: Cast;
 let pa: APIRequestContext;
@@ -304,6 +308,8 @@ test.describe('BR-10: preview saves nothing', () => {
       expect(await savedTemplates(pa)).toHaveLength(0);
       await admin.reload();
       await expect(editorOf(admin)).toHaveValue(DEFAULT_TICKET_PROMPT_TEMPLATE, { timeout: 30_000 });
+      expect((await editorOf(admin).inputValue()).split('\n').slice(0, 2)).toEqual([NEW_FIRST_LINE, ARGS_LINE]);
+      await expect(editorOf(admin)).not.toHaveValue(/command-line client|AGENTDESK_ACCESS_HELP/);
       await expect(admin.getByText('Default', { exact: true })).toBeVisible();
     } finally {
       await ctx.close();
@@ -362,6 +368,13 @@ test.describe('BR-14: a run uses the saved template', () => {
     await restoreDefault(pa);
     const { prompt, number } = await promptOfNewRun(page, 'issue', 'fix login');
     expect(prompt).not.toContain('CUSTOM-MARK');
+    // The skill line, then the new default's first two lines with their values filled in.
+    const [, ticketLine, argsLine] = prompt.split('\n');
+    expect(ticketLine).toMatch(
+      /^Ticket: \S+ in \S+\. Read it and all its comments before you start, and read it again as you work, because it can change\.$/,
+    );
+    expect(argsLine).toBe('Arguments from the user: fix login');
+    expect(prompt).not.toContain('AGENTDESK_ACCESS_HELP');
     expect(prompt).toContain('When done, report back on the ticket.');
     expect(prompt).toContain(String(number));
     expect(prompt).toContain(REPO);

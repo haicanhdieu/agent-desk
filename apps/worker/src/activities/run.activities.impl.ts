@@ -4,7 +4,6 @@ import { ApplicationFailure } from '@temporalio/common';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  DEFAULT_TICKET_PROMPT_TEMPLATE,
   CredentialType,
   ProviderId,
   RunStatus,
@@ -41,6 +40,7 @@ import {
   WORKSPACE_TOKEN_KEY,
   TMUX_KILL,
   buildPrompt,
+  LEGACY_DEFAULT_TICKET_PROMPT_TEMPLATE,
   classifyKubeError,
   promptSourceOf,
   buildRunJob,
@@ -352,7 +352,7 @@ interface RunDetails {
   command: string | null;
   skillName: string | null;
   prompt: string | null;
-  /** The ticket prompt template snapshotted at intake; null means the built-in default. */
+  /** The ticket prompt template snapshotted at intake; null on a run created before intake stored the default. */
   promptTemplate: string | null;
   ticketUrl: string | null;
   /** Null for a ticketless run (a schedule or Run now run). */
@@ -1423,7 +1423,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           : buildPrompt({
               ...promptSourceOf(d),
               ticketKind: d.ticketKind,
-              template: d.promptTemplate ?? DEFAULT_TICKET_PROMPT_TEMPLATE,
+              template: d.promptTemplate ?? LEGACY_DEFAULT_TICKET_PROMPT_TEMPLATE,
               ticketRef: d.ticketRef,
               ticketUrl: d.ticketUrl ?? '',
               repoPath: d.repoPath,
