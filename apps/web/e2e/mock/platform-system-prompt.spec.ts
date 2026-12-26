@@ -113,6 +113,18 @@ test.describe('BR-3: default shown when nothing is saved', () => {
     await expect(tag(page)).toHaveText('Default');
   });
 
+  test('TC-3.1: with no template the default starts with the new ticket line and names no command-line client', async ({
+    page,
+  }) => {
+    await open(page);
+    await loaded(page);
+    // The requirement's own words (#694), so the assertion does not follow whatever the contracts constant holds.
+    expect((await editor(page).inputValue()).split('\n')[0]).toBe(
+      'Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change.',
+    );
+    await expect(editor(page)).not.toHaveValue(/command-line client/);
+  });
+
   test('TC-3.2: with a customized template the editor holds it and the tag reads Customized', async ({ page }) => {
     const base = await defaultText(page);
     await open(page, 'customized');
