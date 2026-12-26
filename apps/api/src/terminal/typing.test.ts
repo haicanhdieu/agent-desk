@@ -30,6 +30,10 @@ describe('isPersonTyping', () => {
     ['an SS3 key', '\x1bOA'],
     ['two arrow keys', '\x1b[A\x1b[B'],
     ['an unterminated OSC', '\x1b]11;rgb:1e1e'],
+    ['an SGR mouse release', '\x1b[<0;10;5m'],
+    ['a secondary device attributes reply', '\x1b[>0;276;0c'],
+    ['a mode report', '\x1b[?2026;2$y'],
+    ['several replies in one chunk', '\x1b[12;40R\x1b[I\x1b]11;rgb:1e1e\x07'],
   ])('is false for %s', (_name, input) => {
     expect(isPersonTyping(b(input))).toBe(false);
   });

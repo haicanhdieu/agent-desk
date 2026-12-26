@@ -490,14 +490,98 @@ describe('terminal relay', () => {
       return c;
     };
 
-    it('signals personInput once, with no args, when a person types into a live run terminal', async () => {
+    const inputTimes = (runId: string): number[] => signalsFor(runId, SIGNAL.personInput).map((x) => Number(x.args[1]));
+
+    it('signals personInput once, with the keystroke time, when a person types into a live run terminal', async () => {
       const runId = await makeRun('running');
       const c = await attached(runId);
+      const before = Date.now();
       type(c, 'ls\r');
       await until(() => signalsFor(runId, SIGNAL.personInput).length === 1);
-      expect(signalsFor(runId, SIGNAL.personInput)[0]?.args).toEqual([SIGNAL.personInput]);
+      expect(inputTimes(runId)[0]).toBeGreaterThanOrEqual(before);
+      expect(inputTimes(runId)[0]).toBeLessThanOrEqual(Date.now());
       c.ws.close();
       await c.closed;
+    });
+
+    it('signals typing again after 10 seconds', async () => {
+      const runId = await makeRun('running');
+      const c = await attached(runId);
+      type(c, 'a');
+      await until(() => signalsFor(runId, SIGNAL.personInput).length === 1);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(Date.now() + 11_000);
+        type(c, 'b');
+        // `until` reads the faked clock, so wait on real time here.
+        for (let i = 0; i < 80 && signalsFor(runId, SIGNAL.personInput).length < 2; i += 1) await sleep(25);
+        expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+      c.ws.close();
+      await c.closed;
+    });
+
+    it('sends one trailing signal at the end of the window, carrying the last keystroke time', async () => {
+      const gateway = t.app.get(TerminalGateway);
+      gateway.personInputIntervalMs = 600;
+      try {
+        const runId = await makeRun('running');
+        const c = await attached(runId);
+        type(c, 'a');
+        await until(() => signalsFor(runId, SIGNAL.personInput).length === 1);
+        type(c, 'b');
+        await sleep(100);
+        const beforeLast = Date.now();
+        type(c, 'c');
+        await sleep(100);
+        const afterLast = Date.now();
+        expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(1);
+        await until(() => signalsFor(runId, SIGNAL.personInput).length === 2);
+        expect(inputTimes(runId)[1]).toBeGreaterThanOrEqual(beforeLast);
+        expect(inputTimes(runId)[1]).toBeLessThanOrEqual(afterLast);
+        await sleep(800);
+        expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(2);
+        c.ws.close();
+        await c.closed;
+      } finally {
+        gateway.personInputIntervalMs = 10_000;
+      }
+    });
+
+    it('sends the trailing signal when the socket closes first', async () => {
+      const gateway = t.app.get(TerminalGateway);
+      gateway.personInputIntervalMs = 600;
+      try {
+        const runId = await makeRun('running');
+        const c = await attached(runId);
+        type(c, 'a');
+        await until(() => signalsFor(runId, SIGNAL.personInput).length === 1);
+        type(c, 'b');
+        c.ws.close();
+        await c.closed;
+        await until(() => signalsFor(runId, SIGNAL.terminalDetached).length === 1);
+        expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(1);
+        await until(() => signalsFor(runId, SIGNAL.personInput).length === 2);
+      } finally {
+        gateway.personInputIntervalMs = 10_000;
+      }
+    });
+
+    it('sends no personInput for attach, resize, focus, mouse or detach', async () => {
+      const runId = await makeRun('running');
+      const c = await attached(runId);
+      c.ws.send('{"type":"resize","cols":120,"rows":40}');
+      type(c, '\x1b[I');
+      type(c, '\x1b[O');
+      type(c, '\x1b[<0;10;5M');
+      type(c, '\x1b[<0;10;5m');
+      await sleep(150);
+      c.ws.close();
+      await c.closed;
+      await until(() => signalsFor(runId, SIGNAL.terminalDetached).length === 1);
+      expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(0);
     });
 
     it('signals at most once per interval for a run, and again once the interval has passed', async () => {
@@ -509,14 +593,14 @@ describe('terminal relay', () => {
         type(c, 'b');
         await until(() => signalsFor(runId, SIGNAL.personInput).length === 1);
         await sleep(100);
-        expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(1); // the default 60 s interval holds the second chunk back
+        expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(1); // the default 10 s interval holds the second chunk back
         gateway.personInputIntervalMs = 0; // the interval has passed
         type(c, 'c');
         await until(() => signalsFor(runId, SIGNAL.personInput).length === 2);
         c.ws.close();
         await c.closed;
       } finally {
-        gateway.personInputIntervalMs = 60_000;
+        gateway.personInputIntervalMs = 10_000;
       }
     });
 
@@ -581,7 +665,7 @@ describe('terminal relay', () => {
         await c.closed;
       } finally {
         gateway.signalRetryMs = 100;
-        gateway.personInputIntervalMs = 60_000;
+        gateway.personInputIntervalMs = 10_000;
       }
     });
   });
@@ -1378,5 +1462,26 @@ describe('terminal pinned to the org it connected to (N-6)', () => {
     ]);
     expect(member.rowCount).toBe(1); // membership kept, only the permission is gone
     expect(await c.closed).toBe(4403);
+  });
+});
+
+// Last in the file: it shuts the gateway down.
+describe('terminal relay shutdown', () => {
+  it('drops a pending trailing typing signal', async () => {
+    await previousSocketsCleanedUp();
+    t.temporal.reset();
+    const gateway = t.app.get(TerminalGateway);
+    gateway.personInputIntervalMs = 300;
+    const runId = await makeRun('running');
+    const c = connect(runId, { cookie: alice });
+    await c.opened;
+    await until(() => signalsFor(runId, SIGNAL.terminalAttached).length === 1);
+    c.ws.send(Buffer.from('a\r'), { binary: true });
+    await until(() => signalsFor(runId, SIGNAL.personInput).length === 1);
+    c.ws.send(Buffer.from('zzq\r'), { binary: true });
+    await until(() => c.bytes().includes('zzq')); // the echo: the api has handled the keystrokes
+    await gateway.onModuleDestroy();
+    await sleep(500);
+    expect(signalsFor(runId, SIGNAL.personInput)).toHaveLength(1);
   });
 });

@@ -441,10 +441,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Produces: `TerminalTarget.onPersonInput?(id: string, atMs: number): Promise<void>`; the run target signals `personInput(atMs)`; `personInputIntervalMs = 10_000` (test seam). Terminal authorization unchanged.
 
-- [ ] **Failing test first** (the latent defect), in `terminal.int.test.ts`: `it('signals typing again after 10 seconds')`, with the default interval and fake time, expects a second `personInput` after 11 s. It fails at 60 s.
-- [ ] Add: a keystroke inside the window sends one trailing signal at its end carrying the last keystroke time; `it('sends the trailing signal when the socket closes first')`; attach, detach, terminal auto-replies, focus, mouse and read-only input send none. `typing.test.ts`: those filter cases. `webhooks.int.test.ts`: `/reply` with a terminal open reaches the workflow update; a refusal stays as today.
-- [ ] Run the cases; expect FAIL. Implement: one trailing timer per `terminalKey`; it outlives the socket and is cleared on module shutdown.
-- [ ] Run; expect PASS. Commit `fix(api): signal typing often enough for a 30 second idle time`.
+- [x] **Failing test first** (the latent defect), in `terminal.int.test.ts`: `it('signals typing again after 10 seconds')`, with the default interval and fake time, expects a second `personInput` after 11 s. It fails at 60 s.
+- [x] Add: a keystroke inside the window sends one trailing signal at its end carrying the last keystroke time; `it('sends the trailing signal when the socket closes first')`; attach, detach, terminal auto-replies, focus, mouse and read-only input send none. `typing.test.ts`: those filter cases. `webhooks.int.test.ts`: `/reply` with a terminal open reaches the workflow update; a refusal stays as today.
+- [x] Run the cases; expect FAIL. Implement: one trailing timer per `terminalKey`; it outlives the socket and is cleared on module shutdown.
+- [x] Run; expect PASS. Commit `fix(api): signal typing often enough for a 30 second idle time`.
 
 ---
 

@@ -77,6 +77,14 @@ const ResizeFrame = z.object({
 type AuthzResult =
   { ok: true; userId: string; orgId: string; jobName: string } | { ok: false; code: number; why: string };
 
+/** One run terminal's typing window: when personInput was last sent and the keystroke still to be sent. */
+interface TypingWindow {
+  readonly sentAt: number;
+  /** Time of the last keystroke inside the window; the timer sends it when the window ends. */
+  pendingAt?: number;
+  timer?: NodeJS.Timeout;
+}
+
 interface Conn {
   readonly target: TerminalTarget;
   /** The run or setup-test id from the route (empty when the params did not parse). */
@@ -145,9 +153,9 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
   /** How often a run's live socket ids are signalled to its workflow (test seam; set from config). */
   leaseIntervalMs: number;
   /** At most one personInput signal per run terminal in this time (test seam). */
-  personInputIntervalMs = 60_000;
-  /** When personInput was last signalled, keyed by `terminalKey`; dropped when the key's last socket goes. */
-  private readonly lastPersonInput = new Map<string, number>();
+  personInputIntervalMs = 10_000;
+  /** Keyed by `terminalKey`; dropped when the key's last socket goes, or after its pending trailing send. */
+  private readonly typing = new Map<string, TypingWindow>();
   private readonly leases: TerminalLeases;
   private readonly slots: TerminalSlots;
   /** How long a socket's slot counts without a heartbeat (test seam): a crashed process frees its slots after this. */
@@ -202,6 +210,8 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
       }
     }
     this.leases.stop();
+    for (const window of this.typing.values()) clearTimeout(window.timer);
+    this.typing.clear();
     if (this.slotTimer) clearInterval(this.slotTimer);
     this.slotTimer = undefined;
     if (this.detaching.size === 0) return;
@@ -518,12 +528,36 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
     // Only an authorized socket with a live exec session gets here with a session; replies from the terminal
     // (cursor reports, colour answers, focus, mouse) are not a person typing.
     if (!conn.session || !conn.target.onPersonInput || !isPersonTyping(bytes)) return;
-    const key = terminalKey(conn.target, conn.runId);
+    this.noteTyping(conn.target, conn.runId);
+  }
+
+  /**
+   * Signals at once when the window is free, else once at its end with the last keystroke's time. The trailing timer
+   * outlives the socket: typing just before a close must still move the run's idle deadline.
+   */
+  private noteTyping(target: TerminalTarget, id: string): void {
+    const key = terminalKey(target, id);
     const now = Date.now();
-    const last = this.lastPersonInput.get(key);
-    if (last !== undefined && now - last < this.personInputIntervalMs) return;
-    this.lastPersonInput.set(key, now);
-    conn.target.onPersonInput(conn.runId).catch(() => undefined); // the run target's signaller already logged a give-up
+    const window = this.typing.get(key);
+    if (!window || now - window.sentAt >= this.personInputIntervalMs) {
+      this.sendTyping(target, id, now);
+      return;
+    }
+    window.pendingAt = now;
+    window.timer ??= setTimeout(
+      () => {
+        this.sendTyping(target, id, window.pendingAt ?? now);
+        if (!this.byRun.has(key)) this.typing.delete(key);
+      },
+      window.sentAt + this.personInputIntervalMs - now,
+    );
+  }
+
+  private sendTyping(target: TerminalTarget, id: string, atMs: number): void {
+    const key = terminalKey(target, id);
+    clearTimeout(this.typing.get(key)?.timer);
+    this.typing.set(key, { sentAt: Date.now() });
+    target.onPersonInput?.(id, atMs).catch(() => undefined); // the run target's signaller already logged a give-up
   }
 
   private onOutput(conn: Conn, d: Uint8Array): void {
@@ -646,7 +680,7 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
       set?.delete(conn);
       if (set?.size === 0) {
         this.byRun.delete(key);
-        this.lastPersonInput.delete(key);
+        if (!this.typing.get(key)?.timer) this.typing.delete(key);
       }
     }
     if (conn.attachSignal) {
