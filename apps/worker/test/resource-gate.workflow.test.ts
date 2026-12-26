@@ -830,6 +830,31 @@ describe('ResourceGateWorkflow over-run runs', () => {
     await c.gate.terminate();
   });
 
+  it('keeps the yield restriction when the requeued pod fails and asks again, until the run says it is over', async () => {
+    const c = await fullGate(2, ['a', 'b', 'c'], ['a', 'b']);
+    await overtime(c, 'a', 100);
+    await overtime(c, 'b', 200);
+    await request(c, 'c');
+    await untilYield(c, 'b');
+    await c.gate.signal(signals.releaseSlot, c.ids('b')[0]);
+    await untilGrants(c, 'c', 1);
+    await request(c, 'b', { kind: 'resume' });
+    await c.gate.signal(signals.releaseSlot, c.ids('c')[0]);
+    await untilGrants(c, 'b', 2);
+    // B's requeued pod cannot start: it frees the slot, the pool fills again and B retries.
+    await c.gate.signal(signals.releaseSlot, c.ids('b')[0]);
+    await request(c, 'c');
+    await untilGrants(c, 'c', 2);
+    await request(c, 'b', { kind: 'resume' });
+    const st = await settle(c.gate);
+    expect(queued(st)).toEqual(c.ids('b'));
+    expect(await yieldSignals(c, 'a')).toEqual([]);
+
+    await c.gate.signal('yieldSettled', c.ids('b')[0]);
+    await untilYield(c, 'a');
+    await c.gate.terminate();
+  });
+
   it('keeps over-run order across a re-signal and continueAsNew', async () => {
     const c = await fullGate(2, ['r1', 'r2', 'r3'], ['r1', 'r2']);
     await overtime(c, 'r2', 200);

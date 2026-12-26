@@ -17,7 +17,7 @@ import {
 
 vi.mock('@temporalio/workflow', () => import('./helpers/fake-workflow-runtime'));
 
-import { ApplicationFailure } from '@temporalio/workflow';
+import { ActivityFailure, ApplicationFailure } from '@temporalio/workflow';
 import { HISTORY_TOO_LONG_REASON, RunWorkflow, type RunOutcome } from '../src/workflows/run.workflow';
 import {
   agentState,
@@ -2499,6 +2499,30 @@ describe('the time limit (idle-release)', () => {
     expect(h.parks[0]).toMatchObject({ reason: 'time_limit' });
   });
 
+  it('does not park on a transient failure: asks again and counts the next limit from when this one was due', async () => {
+    const h = await working();
+    h.autoRequeue = new ActivityFailure(
+      'Activity task timed out',
+      'extendTimeLimit',
+      '1',
+      'TIMEOUT',
+      'worker',
+      ApplicationFailure.retryable('extend time limit: fetch failed'),
+    );
+    await hitLimit();
+    await waitFor('asks again', () => pendingTimers().includes(10_000) || h.parks.length > 0);
+    expect(h.parks).toEqual([]);
+    expect(phase()).toBe('running');
+    h.autoRequeue = true;
+    vi.setSystemTime(new Date(T0.getTime() + 100_000));
+    fireTimer(10_000);
+    await waitFor('gate told', () => overtimeSignals().length === 1);
+    expect(h.extensions).toEqual([2, 2]);
+    expect(overtimeSignals()).toEqual([`resource-gate:slotOvertime:run1,${T0.getTime()}`]);
+    expect(pendingTimers()).toContain(LIMIT - 100_000);
+    expect(h.parks).toEqual([]);
+  });
+
   // The Job's own deadline (the backstop, hit after a long cluster outage) kills the pod before the workflow's timer
   // does anything: the pod is either already deleted, or still there with the kill's exit code.
   it.each([
@@ -2614,6 +2638,64 @@ describe('over the time limit with Auto requeue on', () => {
     sendSignal(yieldSlot);
     await settle();
     expect(h.calls).not.toContain('endSession');
+  });
+
+  it('requeues a yielded run when its limit hit is pending in the same pass, with Auto requeue now off', async () => {
+    const h = await overRun();
+    h.autoRequeue = false;
+    fireTimer(LIMIT);
+    // Microtasks only: the hard timer's callback has run, the main loop has not been woken yet.
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    sendSignal(yieldSlot);
+    await waitFor('parked', () => h.parks.length === 1);
+    await settle();
+    expect(h.calls).toContain('recordAutoRequeue');
+    expect(h.comments.map((c) => c.kind)).toEqual(['start']);
+    expect(h.pods).toHaveLength(2);
+  });
+
+  const settledSignals = () => runtime.externalSignals.filter((s) => s === 'resource-gate:yieldSettled:run1');
+
+  it('tells the gate the yield is over once the requeued session is up', async () => {
+    const h = await overRun();
+    sendSignal(yieldSlot);
+    await waitFor('requeued pod', () => h.pods.length === 2);
+    expect(settledSignals()).toEqual([]);
+    sendSignal(sessionStarted);
+    await waitFor('running', () => phase() === 'running');
+    await settle();
+    expect(settledSignals()).toHaveLength(1);
+  });
+
+  it('keeps the yield open while a requeue pod is retried, and closes it when it gives up', async () => {
+    const h = await overRun({ autoResumeMax: 2 });
+    h.resumeCreateError = failedActivity('createRunSecretAndJob', 'quota', 'StartFailed');
+    sendSignal(yieldSlot);
+    await waitFor('backoff', () => pendingTimers().includes(60_000));
+    expect(settledSignals()).toEqual([]);
+    fireTimer(60_000);
+    await waitFor('gave up', () => h.comments.length === 2);
+    await settle();
+    expect(settledSignals()).toHaveLength(1);
+  });
+
+  it('closes the yield when the queued requeue is cancelled', async () => {
+    const h = await overRun();
+    h.holdResumeSlot = true;
+    sendSignal(yieldSlot);
+    await waitFor('queued', () => h.slotRequests === 2);
+    sendSignal(cancel);
+    await expect(h.done).resolves.toEqual({ status: 'cancelled' });
+    expect(settledSignals()).toHaveLength(1);
+  });
+
+  it('closes a yield it does not act on because the turn just ended', async () => {
+    const h = await overRun();
+    sendSignal(agentState, 'needs_input');
+    sendSignal(yieldSlot);
+    await parkedTimes(h);
+    await settle();
+    expect(settledSignals()).toHaveLength(1);
   });
 
   it('does not requeue when the turn ends as the yield arrives', async () => {
