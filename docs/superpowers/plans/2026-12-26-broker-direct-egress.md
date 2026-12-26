@@ -455,6 +455,7 @@ export async function brokerLogOf(subjectId: string): Promise<BrokerLogLine[]>;
   - `egress TC-5.2`: in a board run, the `workspace-token` file matches `PLACEHOLDER_RE`, the `agentdesk: file workspace-token` hash equals that file's hash, and no regular file under `<FAKE_STATE_DIR>/kube/run-<id>/` contains a real value.
   - `egress TC-5.3`: with `--fake-echo-env=E2E_EXPOSED` the terminal shows the Exposed value; in the same run the hash of `E2E_GW_TOKEN` is not the hash of its real value; a second run shows that variable's placeholder on the terminal.
 - [x] **Step 6: Start the stack from this branch** (`devbox run dev`, or `scripts/runner-stack.sh up` in a runner pod) **and run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-credential-broker.spec.ts -g "egress TC-"`. Expected: 11 passed. To see the BR-2 case fail first, run `-g "egress TC-2.1"` against a stack from `main`: the broker's log then has `localhost:3444`.
+  Note: the run against a stack from `main` was not done; only the run from this branch was.
 - [x] **Step 7: Run the existing cases the refactor touches:** the same command with `-g "TC-2.2: a push|TC-3.1|TC-15.1|TC-28.1"`. Expected: PASS. If the stack cannot start, list the specs in the PR as written but not run.
 - [x] **Step 8: Commit** `test(web): prove direct and brokered calls end to end`.
 
