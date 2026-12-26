@@ -135,8 +135,10 @@ export function stopSessionRejection(input: StopSessionInput): string | undefine
 
 export interface ReplyRejectionInput {
   phase: RunPhase;
-  /** Terminals the workflow counts as attached (a person is already looking at the run). */
+  /** Terminals the workflow counts as attached; 0 for a run with the idle release, where an open terminal is no activity. */
   attached: number;
+  /** A person typed in the terminal since the agent started waiting (`idle-release` runs; false otherwise). */
+  typedSinceIdle: boolean;
   ending: boolean;
   finishRequested: boolean;
   stopRequested: boolean;
@@ -150,7 +152,7 @@ export interface ReplyRejectionInput {
 
 /**
  * Why a ticket reply cannot be taken, or `undefined` when it can: only a run that waits for an answer takes one. That is
- * an `idle` run nobody is attached to (it parks now, then resumes), a run parked on a question, or one whose idle end is
+ * an `idle` run nobody is attached to or has typed into since it started waiting (it parks now, then resumes), a run parked on a question, or one whose idle end is
  * already under way (the resume queues behind it).
  */
 export function replyRejection(input: ReplyRejectionInput): string | undefined {
@@ -160,7 +162,8 @@ export function replyRejection(input: ReplyRejectionInput): string | undefined {
   if (input.resumeAccepted) return 'This run is already being resumed';
   switch (input.phase) {
     case 'idle':
-      return input.attached > 0 ? 'A person is attached to this run' : undefined;
+      if (input.attached > 0) return 'A person is attached to this run';
+      return input.typedSinceIdle ? 'A person has typed since the agent started waiting' : undefined;
     case 'parked':
       return input.parkKind === 'needs_input' ? undefined : 'This run is not waiting for an answer';
     case 'ending':
@@ -170,6 +173,25 @@ export function replyRejection(input: ReplyRejectionInput): string | undefined {
     default:
       return 'This run is not waiting for an answer';
   }
+}
+
+/** "Keep session" works at most this many times in a row (any other activity starts the count again). */
+export const MAX_SESSION_EXTENSIONS = 2;
+
+/** Why a `keepSession` update is refused, or `undefined` when it is accepted. */
+export function keepSessionRejection(i: {
+  /** `patched('idle-release')` */
+  patched: boolean;
+  phase: RunPhase;
+  /** The session is ending, or is about to (a finish, stop or reply was accepted). */
+  ending: boolean;
+  used: number;
+}): string | undefined {
+  if (!i.patched) return 'This run started before Keep session was available';
+  if (i.ending) return 'The session is already ending';
+  if (!atTurnBoundary(i.phase)) return 'Only a waiting or done run can be kept';
+  if (i.used >= MAX_SESSION_EXTENSIONS) return 'Keep session was already used twice in a row';
+  return undefined;
 }
 
 /**

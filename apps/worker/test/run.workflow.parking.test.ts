@@ -63,6 +63,20 @@ describe('RunWorkflow', () => {
       expect((await h.result()).status).toBe('cancelled');
     });
 
+    it('done: a terminal left attached does not stop the run ending succeeded', async () => {
+      const s = newRun({ idleEndSeconds: 1 });
+      s.parkKeepSeconds = 3600;
+      const h = await start(s);
+      await s.logsStarted.promise;
+      await h.signal(signals.terminalAttached);
+      await h.signal(signals.agentState, 'done');
+      await waitPhase(h, 'parked');
+      expect(count(s, 'parkRun:done')).toBe(1);
+      expect(expectFinishOnce(s)).toMatchObject({ status: 'succeeded' });
+      await h.signal(signals.dropSession);
+      expect((await h.result()).status).toBe('succeeded');
+    });
+
     it('done: parks as done and posts the normal finish comment as succeeded', async () => {
       const { s, h } = await parkedRun('done');
       expect(count(s, 'parkRun:done')).toBe(1);

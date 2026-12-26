@@ -43,11 +43,10 @@ describe('RunWorkflow reopened session', () => {
     await h.signal(signals.sessionStarted);
     await waitFor(() => statuses(s).at(-1) === 'done', 'done after reopen');
   }
-  /** A reopened session held live: a terminal is attached so the idle timer stays off. */
+  /** A reopened session held live: an idle time long enough for the test to act in it. */
   async function live(over: Partial<RunContext> = {}) {
-    const run = await succeededAndKept(over);
+    const run = await succeededAndKept({ idleEndSeconds: 5, ...over });
     await reopen(run.s, run.h);
-    await run.h.signal(signals.terminalAttached);
     return run;
   }
   /** The run is parked again as succeeded with a fresh keep time. */
@@ -150,10 +149,22 @@ describe('RunWorkflow reopened session', () => {
   });
 
   it('the time limit in a reopened session re-parks as succeeded, never timed_out', async () => {
-    const { s, h } = await live({ timeoutSeconds: 5 });
+    const { s, h } = await live({ timeoutSeconds: 5, idleEndSeconds: 3 });
+    // The agent works, so only the time limit can end the session.
+    await h.signal(signals.agentState, 'working');
+    await waitPhase(h, 'running');
     await reparked(s, h, 'time_limit');
     await h.signal(signals.dropSession);
     expect((await h.result()).status).toBe('succeeded');
+  });
+
+  it('an idle reopened session with a terminal attached ends succeeded, never paused', async () => {
+    const { s, h } = await succeededAndKept();
+    await reopen(s, h);
+    await h.signal(signals.terminalAttached);
+    await reparked(s, h, 'idle');
+    await h.signal(signals.dropSession);
+    await h.result();
   });
 
   it('Finish on a fresh live Done run keeps the disk for the normal keep time', async () => {

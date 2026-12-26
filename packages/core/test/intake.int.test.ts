@@ -2393,6 +2393,25 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect(h.deliverReply).toHaveBeenCalledTimes(1);
   });
 
+  it('BR-20: a /reply to a waiting run is handed to the workflow, which alone decides about open terminals', async () => {
+    const s = await seed();
+    const runId = await waitingRun(s);
+    const h = harness();
+    expect(await processTicketEvent(h.deps, reply(s), 'webhook')).toEqual({ outcome: 'reply_delivered', runId });
+    expect(h.deliverReply).toHaveBeenCalledTimes(1);
+    expect(await outcomesOf(s)).toEqual(['reply_delivered']);
+  });
+
+  it('BR-21: a /reply the workflow refuses because someone typed is recorded as not waiting', async () => {
+    const s = await seed();
+    const runId = await waitingRun(s);
+    const h = harness();
+    h.deliverReply.mockResolvedValueOnce('not_waiting');
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_not_waiting');
+    expect(h.deliverReply).toHaveBeenCalledWith(s.orgId, runId, expect.objectContaining({ text: 'Use Postgres' }));
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
   it('a not_waiting answer records ignored_reply_not_waiting', async () => {
     const s = await seed();
     await waitingRun(s);
