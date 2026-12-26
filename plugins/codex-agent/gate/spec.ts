@@ -1,4 +1,11 @@
-import { defineBrokerGate, type GateRequest, type GateResponse } from '@agentdesk/plugin-sdk/testkit/broker-gate';
+import {
+  defineBrokerGate,
+  probeStep,
+  REFUSAL_PROBE,
+  REFUSAL_HOOKS,
+  type GateRequest,
+  type GateResponse,
+} from '@agentdesk/plugin-sdk/testkit/broker-gate';
 
 interface Item {
   type: string;
@@ -12,17 +19,23 @@ interface Turn {
 }
 
 /** Codex's code mode: one `exec` tool that takes JavaScript, with the shell as a nested tool. */
-const SCRIPT = `const r = await tools.exec_command({ cmd: 'agentdesk-status done "gate ok"' });\ntext(r.output);`;
+const script = (cmd: string): string =>
+  `const r = await tools.exec_command({ cmd: ${JSON.stringify(cmd)} });\ntext(r.output);`;
 
-/** A turn that has just been given a prompt runs the status command; one given the tool's result ends. */
+/** A new prompt makes the call the hook refuses; its result, the file check and the status command; then it ends. */
 function answer(turn: Turn): Record<string, unknown> {
   const items = turn.input ?? [];
   const spoke = items.map((i) => (i.type.endsWith('_call') || i.role === 'assistant' ? 'model' : 'other'));
-  const afterTool = items.slice(spoke.lastIndexOf('model') + 1).some((i) => i.type.endsWith('_call_output'));
+  const last = spoke.lastIndexOf('model');
+  const afterTool = items.slice(last + 1).some((i) => i.type.endsWith('_call_output'));
   const offered = items.some((i) => i.tools?.some((space) => space.tools?.some((t) => t.name === 'exec')));
   // Codex also asks for a thread title on the side; that thread cannot run the shell.
   const forTitle = items.some((i) => JSON.stringify(i).includes('single-line task title'));
-  if (afterTool || !offered || forTitle) {
+  const command =
+    offered && !forTitle
+      ? probeStep(afterTool ? JSON.stringify(items[last]) : undefined, 'agentdesk-status done "gate ok"')
+      : null;
+  if (command === null) {
     const content = [{ type: 'output_text', text: 'ok' }];
     return { type: 'message', id: 'msg_gate', role: 'assistant', content };
   }
@@ -31,7 +44,7 @@ function answer(turn: Turn): Record<string, unknown> {
     id: `ctc_${items.length}`,
     call_id: `call_${items.length}`,
     name: 'exec',
-    input: SCRIPT,
+    input: script(command),
   };
 }
 
@@ -94,6 +107,8 @@ const commands = {
   sign_in_and_turn: { run: 'Report that the gate ran.', expect: done },
   tool_call: { run: 'exec', expect: 'status recorded: done' },
   resume_turn: { run: 'Carry on.', expect: done },
+  refused_call: { run: REFUSAL_PROBE.command, expect: REFUSAL_PROBE.reason },
+  refused_call_not_run: { run: REFUSAL_PROBE.check, expect: REFUSAL_PROBE.absent },
   plugin_install: { run: 'gate-plugin@acme', expect: 'agentdesk: plugin installed gate-plugin@acme' },
 };
 
@@ -164,6 +179,8 @@ export default defineBrokerGate({
           ],
         }),
         'gate-plugin/.codex-plugin/plugin.json': JSON.stringify({ name: 'gate-plugin', version: '1.0.0' }),
+        // The throwaway hook of the refusal proof; the runner trusts an installed plugin's hooks.
+        'gate-plugin/hooks/hooks.json': JSON.stringify(REFUSAL_HOOKS),
       },
     },
   ],

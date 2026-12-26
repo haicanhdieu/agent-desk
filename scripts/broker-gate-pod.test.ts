@@ -145,6 +145,35 @@ describe('broker gate pod', () => {
     expect(first).toContain('AGENTDESK_GUARD_RESOLVE={"*":["93.184.216.34"]}');
   });
 
+  it('proves a refused tool call by what the model is sent next', async () => {
+    const step = { run: 'do it', expect: 'done' };
+    await buildAgentCase({
+      plugin: 'claude-agent',
+      gateCase: {
+        name: 'refusal',
+        method: 'api_key',
+        credential: { value: 'sk-ant-api03-invented0gate000000000000000' },
+        config: {},
+        run: { repoPath: null, ticketRef: null, boardPath: null },
+        commands: {
+          sign_in_and_turn: step,
+          tool_call: step,
+          resume_turn: step,
+          refused_call: { run: 'touch /tmp/x', expect: 'not allowed here' },
+          refused_call_not_run: { run: 'ls /tmp/x', expect: 'gate-file=none' },
+        },
+      },
+      pkg: claudeAgent,
+      stateDir: state,
+    });
+    const meta = JSON.parse(
+      await readFile(join(state, 'cases', 'claude-agent--refusal', 'case.json'), 'utf8'),
+    ) as CaseMeta;
+    expect(meta.evidence?.refused_call).toEqual({ where: 'requests', text: 'not allowed here' });
+    expect(meta.evidence?.refused_call_not_run).toEqual({ where: 'requests', text: 'gate-file=none' });
+    expect(meta.commands).toEqual(expect.arrayContaining(['refused_call', 'refused_call_not_run']));
+  });
+
   it('keeps both grants of an agent case', async () => {
     const command = { run: 'do it', expect: 'done' };
     const phases = await buildAgentCase({

@@ -1,8 +1,14 @@
-import { defineBrokerGate, type GateRequest, type GateResponse } from '@agentdesk/plugin-sdk/testkit/broker-gate';
+import {
+  defineBrokerGate,
+  probeStep,
+  REFUSAL_PROBE,
+  type GateRequest,
+  type GateResponse,
+} from '@agentdesk/plugin-sdk/testkit/broker-gate';
 
 interface Turn {
   stream?: boolean;
-  messages?: { role: string }[];
+  messages?: { role: string; tool_calls?: unknown }[];
   tools?: { function: { name: string } }[];
 }
 
@@ -14,14 +20,16 @@ const OTHER_PROVIDER =
   'curl -sS -m 20 -o /dev/null -H "x-api-key: $KEY" https://api.anthropic.com/v1/models; ';
 const STATUS = 'agentdesk-status done "gate ok"';
 
-/** A turn that has just been given a prompt runs the status command; one given the tool's result ends. */
-function answer(turn: Turn, before = ''): { delta: Record<string, unknown>; finish: string } {
+/** A new prompt makes the call the hook refuses; its result, the file check and the status command; then it ends. */
+function answer(turn: Turn): { delta: Record<string, unknown>; finish: string } {
   const messages = turn.messages ?? [];
   const spoke = messages.map((m) => m.role).lastIndexOf('assistant');
   const afterTool = messages.slice(spoke + 1).some((m) => m.role === 'tool');
   const tool = turn.tools?.map((t) => t.function.name).find((name) => SHELL_TOOLS.includes(name));
-  if (afterTool || tool === undefined) return { delta: { role: 'assistant', content: 'ok' }, finish: 'stop' };
-  const args = JSON.stringify({ command: before + STATUS, description: 'Report the gate turn' });
+  const command =
+    tool === undefined ? null : probeStep(afterTool ? JSON.stringify(messages[spoke]?.tool_calls) : undefined, STATUS);
+  if (command === null) return { delta: { role: 'assistant', content: 'ok' }, finish: 'stop' };
+  const args = JSON.stringify({ command, description: 'Report the gate turn' });
   const call = { index: 0, id: `call_${messages.length}`, type: 'function', function: { name: tool, arguments: args } };
   return { delta: { role: 'assistant', tool_calls: [call] }, finish: 'tool_calls' };
 }
@@ -61,13 +69,19 @@ function codexResponses(req: GateRequest, secrets: Record<string, string>): Gate
   const access = (JSON.parse(secrets.value ?? '[]') as { value: { access?: string } }[])[0]?.value.access;
   if (req.headers.authorization !== `Bearer ${access}`)
     return { status: 401, body: 'unauthorized', verdict: 'missing' };
-  const items = JSON.parse(req.body) as { input?: { type?: string }[]; tools?: { name?: string }[] };
+  const items = JSON.parse(req.body) as {
+    input?: { type?: string; arguments?: string }[];
+    tools?: { name?: string }[];
+  };
   const input = items.input ?? [];
   const afterTool = input.at(-1)?.type === 'function_call_output';
   const tool = items.tools?.map((t) => t.name).find((name) => name !== undefined && SHELL_TOOLS.includes(name));
-  const args = JSON.stringify({ command: OTHER_PROVIDER + STATUS, description: 'Report the gate turn' });
+  const call = input.filter((i) => i.type === 'function_call').at(-1);
+  const command =
+    tool === undefined ? null : probeStep(afterTool ? (call?.arguments ?? '') : undefined, OTHER_PROVIDER + STATUS);
+  const args = JSON.stringify({ command, description: 'Report the gate turn' });
   const item =
-    afterTool || tool === undefined
+    command === null
       ? { type: 'message', id: 'msg_gate', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }
       : {
           type: 'function_call',
@@ -100,6 +114,25 @@ function otherModels(req: GateRequest, secrets: Record<string, string>): GateRes
 const done = 'agentdesk: state done declared';
 /** A git package, so the install needs no registry; its marker name is taken from the address. */
 const PLUGIN = 'git+https://code.gate.test/acme/gate-plugin.git';
+/**
+ * The throwaway hook of the refusal proof: the plugin refuses the probe before the tool runs. A call's command is in
+ * `input.command`.
+ */
+const GATE_PLUGIN = `export default {
+  id: 'gate-plugin',
+  async setup(ctx) {
+    await ctx.tool.hook('execute.before', (event) => {
+      if (String(event.input?.command).includes(${JSON.stringify(REFUSAL_PROBE.command)})) {
+        throw new Error(${JSON.stringify(REFUSAL_PROBE.reason)});
+      }
+    });
+  },
+};
+`;
+const refused = {
+  refused_call: { run: REFUSAL_PROBE.command, expect: REFUSAL_PROBE.reason },
+  refused_call_not_run: { run: REFUSAL_PROBE.check, expect: REFUSAL_PROBE.absent },
+};
 const pluginInstall = { run: PLUGIN, expect: 'agentdesk: plugin installed git-gate-plugin' };
 const run = { repoPath: null, ticketRef: null, boardPath: null };
 
@@ -151,7 +184,7 @@ export default defineBrokerGate({
       username: 'gate',
       files: {
         'package.json': JSON.stringify({ name: 'gate-plugin', version: '1.0.0', type: 'module', main: 'index.js' }),
-        'index.js': "export default { id: 'gate-plugin', setup() {} };\n",
+        'index.js': GATE_PLUGIN,
       },
     },
   ],
@@ -167,6 +200,7 @@ export default defineBrokerGate({
         tool_call: { run: 'bash', expect: 'status recorded: done' },
         resume_turn: { run: 'Carry on.', expect: done },
         plugin_install: pluginInstall,
+        ...refused,
       },
     },
     {
@@ -181,6 +215,7 @@ export default defineBrokerGate({
         resume_turn: { run: 'Carry on.', expect: done },
         refresh_answered: { run: 'refresh', expect: '' },
         plugin_install: pluginInstall,
+        ...refused,
       },
     },
     { name: 'none', method: 'none', config: {}, run },

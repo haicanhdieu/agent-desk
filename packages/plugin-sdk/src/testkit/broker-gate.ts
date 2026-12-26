@@ -23,7 +23,42 @@ export const BOARD_CAPABILITIES = [
   'other_ticket_gets_no_credential',
 ] as const;
 export const AGENT_CAPABILITIES = ['sign_in_and_turn', 'tool_call', 'resume_turn'] as const;
-export type AgentExtraCapability = 'plugin_install' | 'refresh_answered';
+export type AgentExtraCapability = 'plugin_install' | 'refresh_answered' | 'refused_call' | 'refused_call_not_run';
+
+/**
+ * The proof that an agent's CLI refuses a tool call before it runs: the spec installs a throwaway before-tool hook,
+ * the fake model asks for `command`, and its next request must hold `reason` (`refused_call`) and, from `check`,
+ * `absent` (`refused_call_not_run`). `absent` is not part of `check`'s text, so only its output can show it.
+ */
+export const REFUSAL_PROBE = {
+  command: 'touch /tmp/should-not-exist',
+  reason: 'agentdesk-gate: this tool call is refused',
+  check: 'echo "gate-file=$([ -e /tmp/should-not-exist ] && echo made || echo none)"',
+  absent: 'gate-file=none',
+} as const;
+
+/** The throwaway hook for a CLI that runs command hooks: it reads `tool_input` on stdin and denies the probe. */
+const REFUSAL_SCRIPT = [
+  'const input = JSON.parse(require("fs").readFileSync(0, "utf8"));',
+  `if (String(input.tool_input?.command).includes(${JSON.stringify(REFUSAL_PROBE.command)}))`,
+  'process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse",',
+  `permissionDecision: "deny", permissionDecisionReason: ${JSON.stringify(REFUSAL_PROBE.reason)} } }));`,
+].join(' ');
+
+export const REFUSAL_HOOKS = {
+  hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `node -e '${REFUSAL_SCRIPT}'` }] }] },
+};
+
+/**
+ * The shell command a fake model asks for next. `answered` is the text of the call whose result this turn brings
+ * (undefined: a new prompt); `then` is the case's own command. Null: the turn is over.
+ */
+export function probeStep(answered: string | undefined, then: string): string | null {
+  if (answered === undefined) return REFUSAL_PROBE.command;
+  // The second call names the probe's file too, so it is looked for first.
+  if (answered.includes('gate-file=')) return null;
+  return answered.includes(REFUSAL_PROBE.command) ? `${REFUSAL_PROBE.check}; ${then}` : null;
+}
 
 /** A shell line the pod runs, and the text its output must hold. */
 export interface GateCommand {

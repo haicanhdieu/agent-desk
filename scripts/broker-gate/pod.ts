@@ -371,6 +371,13 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
     tool_call: { where: 'requests', text: toolCall.expect },
     resume_turn: { where: 'resume', text: resumeTurn.expect },
     ...(plugin_install ? { plugin_install: { where: 'start' as const, text: plugin_install.expect } } : {}),
+    // A refused call shows in what the CLI sends the model next: the hook's reason, and no file.
+    ...(commands.refused_call
+      ? { refused_call: { where: 'requests' as const, text: commands.refused_call.expect } }
+      : {}),
+    ...(commands.refused_call_not_run
+      ? { refused_call_not_run: { where: 'requests' as const, text: commands.refused_call_not_run.expect } }
+      : {}),
     // The broker answers a refresh itself, so its own log is the proof.
     ...(commands.refresh_answered ? { refresh_answered: { where: 'answered' as const, text: '' } } : {}),
   };
