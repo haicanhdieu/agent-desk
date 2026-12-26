@@ -32,6 +32,7 @@ import {
   granted,
   keepSession,
   waitReasonChanged,
+  yieldSettled,
   personInput,
   releaseSlot,
   replyRun,
@@ -261,6 +262,18 @@ const deadlineAct = proxyActivities<Pick<RunActivities, 'setIdleDeadline'>>({
   retry: { maximumAttempts: 2, initialInterval: '2 seconds' },
 });
 
+/**
+ * The Job deadline extension outlasts a short cluster or database outage: no attempt cap, for about as long as the Job's
+ * 120 s margin past the limit. A refused or permanent cluster error is not a failure: the activity answers it.
+ */
+const extendAct = proxyActivities<Pick<RunActivities, 'extendTimeLimit'>>({
+  startToCloseTimeout: '30 seconds',
+  scheduleToCloseTimeout: '120 seconds',
+  retry: { initialInterval: '1 second', maximumInterval: '10 seconds', maximumAttempts: 0 },
+});
+/** An extension still unanswered after those retries is asked again after this long. */
+const EXTEND_AGAIN_SECONDS = 10;
+
 /** Why a resume sent while the session is ending cannot be queued, or `undefined` when it can. */
 function queuedResumeRejection(
   finishRequested: boolean,
@@ -391,8 +404,12 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let limitHit = false;
   /** When the current pod first went over its limit (Auto requeue on); undefined while it is within it. */
   let overSinceMs: number | undefined;
+  /** When the limit now being handled was due; kept while its extension is unanswered. */
+  let limitDueAtMs: number | undefined;
   /** The gate asked for this over-run run's capacity. */
   let yieldRequested = false;
+  /** The gate remembers asking; it is told when that is over. */
+  let yieldOpen = false;
   /** The session end under way releases the pod for another run: the park queues this run again. */
   let requeueAfterPark = false;
   /** The resume under way is an automatic requeue. */
@@ -750,6 +767,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   );
   // Only an over-run run can be asked to give up its capacity.
   setHandler(yieldSlot, () => {
+    yieldOpen = true;
     if (overSinceMs === undefined || ending) return;
     yieldRequested = true;
     epoch += 1;
@@ -987,11 +1005,6 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await endAtLimit(c);
           continue;
         }
-        if (limitHit && !ending) {
-          limitHit = false;
-          await onLimit(c, current);
-          continue;
-        }
         if (yieldRequested && !ending) {
           yieldRequested = false;
           // A run whose turn just ended is waiting or done: it is not requeued.
@@ -999,6 +1012,12 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
             requeueAfterPark = true;
             await endAtLimit(c);
           }
+          continue;
+        }
+        // After the yield: a run asked to give up its pod is requeued even if this limit hit would pause it.
+        if (limitHit && !ending) {
+          limitHit = false;
+          await onLimit(c, current);
           continue;
         }
         if (deadlineDirty && !ending) {
@@ -1253,36 +1272,60 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       stop('timed_out');
       return;
     }
+    limitDueAtMs ??= Date.now();
     limitHit = true;
     epoch += 1;
   }
 
-  /** Whether the project's Auto requeue extended the Job to `count` limits. A failure parks the run with its files. */
-  async function extendLimit(c: RunContext, count: number): Promise<boolean> {
+  /**
+   * Asks for the Job to be extended to `count` limits, if the project's Auto requeue is on. `refused` pauses the run;
+   * `unanswered` (the retries ran out on a passing error) does not: a cluster outage that outlasts the Job's margin ends
+   * the pod, and the run parks as lost.
+   */
+  async function extendLimit(c: RunContext, count: number): Promise<'extended' | 'refused' | 'unanswered'> {
     try {
-      return (await act.extendTimeLimit(c, { limits: count })).extended;
+      return (await extendAct.extendTimeLimit(c, { limits: count })).extended ? 'extended' : 'refused';
     } catch (err) {
       if (isCancellation(err)) throw err;
       log.warn('time limit extension failed', { error: errorKind(err) });
-      return false;
+      const permanent =
+        err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.nonRetryable === true;
+      return permanent ? 'refused' : 'unanswered';
     }
   }
 
   async function onLimit(c: RunContext, pod: Pod): Promise<void> {
-    const hitAtMs = Date.now();
+    const dueAtMs = limitDueAtMs ?? Date.now();
     // Only a working agent earns more time.
-    if (phase === 'running' && (await extendLimit(c, limits + 1))) {
+    const answer = phase === 'running' ? await extendLimit(c, limits + 1) : 'refused';
+    if (answer === 'extended') {
       limits += 1;
-      startHardTimer(c.timeoutSeconds, true);
+      limitDueAtMs = undefined;
+      // Counted from when this limit was due, so a slow extension does not push the next one past the Job's deadline.
+      startHardTimer(Math.max(0, c.timeoutSeconds - Math.floor((Date.now() - dueAtMs) / 1000)), true);
       if (overSinceMs === undefined) {
-        overSinceMs = hitAtMs;
-        void tellGateOvertime(pod, hitAtMs);
+        overSinceMs = dueAtMs;
+        void tellGateOvertime(pod, dueAtMs);
       }
       return;
     }
-    // A Finish or Stop that landed meanwhile is the main loop's to handle.
+    // A Finish or Stop that landed meanwhile is the main loop's to handle, and so is a pod that ended.
     if (ending || finishRequested || stopRequested) return;
+    if (answer === 'unanswered') {
+      if (pod.done) return;
+      if (currentPhase() === 'running') {
+        startHardTimer(EXTEND_AGAIN_SECONDS, true);
+        return;
+      }
+    }
     await endAtLimit(c);
+  }
+
+  /** Tells the resource gate the yield is over; a gate that is gone has nothing to forget. */
+  async function settleYield(): Promise<void> {
+    if (!yieldOpen) return;
+    yieldOpen = false;
+    await attempt('yieldSettled', () => getExternalWorkflowHandle(RESOURCE_GATE_ID).signal(yieldSettled, runId));
   }
 
   /** Tells the resource gate, now and then again, that this run holds capacity past its limit. */
@@ -1413,6 +1456,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     agentSeen = false;
     limits = 1;
     limitHit = false;
+    limitDueAtMs = undefined;
     overSinceMs = undefined;
     yieldRequested = false;
     const requeue = requeueAfterPark;
@@ -1421,6 +1465,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     await kubeAct().deleteJob(c);
     slotRequested = false;
     await attempt('releaseSlot', () => releaseGate(c));
+    if (!requeue) await settleYield();
     // `resumeAccepted` here is a Resume queued behind the ending: the activity records it if nothing is kept to resume from.
     resumedKeep = undefined;
     const parked = await act.parkRun(c, {
@@ -1503,6 +1548,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         // The kept session would expire before the next try: no retry. The paused comment was skipped at the park, so
         // tell the person now, once.
         retryWaitMs = undefined;
+        await settleYield();
         await postPaused(c);
       }
       if (left > 0 && !finishRequested && !dropRequested) {
@@ -1580,6 +1626,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     let pod: Pod | undefined;
     let reason: string | undefined;
     let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'forbidden' | 'aborted' = 'could_not_start';
+    // A resume that is not the requeue is not held to the yield.
+    if (!requeuing) await settleYield();
     try {
       pod = await (resumeScope ?? new CancellationScope()).run(async () => {
         // A reopened succeeded run keeps its result: the flag is set with the reopen and cleared when it is saved again.
@@ -1671,6 +1719,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       // A requeued run continues its task: it comes up working, not waiting.
       const continuing = requeuing;
       requeuing = false;
+      await settleYield();
       if (continuing) {
         phase = 'running';
         wroteRunningSinceTurn = true;
@@ -1734,6 +1783,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await act.recordAutoResume(c, { event: 'gave_up', tries, at: new Date().toISOString() });
         }
       }
+      await settleYield();
       await postPaused(c);
       requeuing = false;
       return undefined;
@@ -1765,6 +1815,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     return { status: ctx?.status && isFinal(ctx.status) ? ctx.status : 'failed' };
   }
   if (outcome.settled) {
+    await settleYield();
     phase = 'done';
     return { status: outcome.status };
   }
@@ -1829,6 +1880,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         slotRequested = false;
         await attempt('releaseSlot', () => releaseGate(c));
       }
+      await settleYield();
     });
     phase = 'done';
     if (statusError !== undefined) {

@@ -146,6 +146,8 @@ export interface Script {
   timeLimitExtensions: { limits: number }[];
   /** extendTimeLimit answers true (the project's Auto requeue is on). */
   autoRequeue?: boolean;
+  /** extendTimeLimit fails this many times with a transient error before it answers. */
+  extendFailFirst?: number;
   /** The input of every recordAutoRequeue call, in order. */
   autoRequeues: { at: string }[];
   /** The login of every recordTicketReply call, in order. */
@@ -396,6 +398,9 @@ export function activities(): RunActivities & BrokerHealthActivities {
     async extendTimeLimit(ctx, input) {
       const s = script(ctx.runId);
       s.timeLimitExtensions.push(input);
+      if (s.timeLimitExtensions.length <= (s.extendFailFirst ?? 0)) {
+        throw ApplicationFailure.retryable('the cluster API is not answering');
+      }
       return { extended: s.autoRequeue === true };
     },
     async recordAutoRequeue(ctx, input) {

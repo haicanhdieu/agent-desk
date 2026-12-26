@@ -183,6 +183,29 @@ describe('RunWorkflow', () => {
     });
   });
 
+  describe('time limit extension (idle-release)', () => {
+    it('a transient extension failure, then success, keeps the run going', async () => {
+      const s = newRun({ timeoutSeconds: 3 });
+      s.parkKeepSeconds = 3600;
+      s.autoRequeue = true;
+      // One more failure than the usual five attempts.
+      s.extendFailFirst = 5;
+      const h = await start(s);
+      await s.logsStarted.promise;
+      await h.signal(signals.sessionStarted);
+      await waitFor(
+        () => s.timeLimitExtensions.length >= 6 || count(s, 'parkRun:needs_input') > 0,
+        'the sixth try',
+        60_000,
+      );
+      expect(count(s, 'parkRun:needs_input')).toBe(0);
+      expect(s.timeLimitExtensions.slice(0, 6)).toEqual(Array.from({ length: 6 }, () => ({ limits: 2 })));
+      expect((await h.query(signals.runState)).phase).toBe('running');
+      await cancelRun(h);
+      await h.result();
+    }, 90_000);
+  });
+
   describe('follower reconnect (follower-reconnect)', () => {
     it('deleteJob inside park fails 5 times, then succeeds: parked, volume kept', async () => {
       const s = newRun({ idleEndSeconds: 1 });

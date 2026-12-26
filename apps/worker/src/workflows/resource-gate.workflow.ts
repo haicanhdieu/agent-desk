@@ -20,6 +20,7 @@ import {
   setAllocation,
   slotOvertime,
   waitReasonChanged,
+  yieldSettled,
   yieldSlot,
 } from './signals';
 import {
@@ -52,7 +53,7 @@ export interface ResourceGateInput {
   over?: Record<string, number>;
   /** Over-run runs asked to yield: run id to the waiter it yielded for. */
   yielded?: Record<string, string>;
-  /** Run id to when it was asked to yield (epoch ms), kept until its requeue is granted or cancelled. */
+  /** Run id to when it was asked to yield (epoch ms), kept until the run says the yield is over (`yieldSettled`). */
   askedAt?: Record<string, number>;
   /** Set on continue-as-new: this gate carries its state over, so it must not rebuild its leases again. */
   rebuilt?: boolean;
@@ -200,9 +201,15 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     dirty = true;
     releasedDuringRebuild?.add(runId);
     delete over[runId];
-    // A queued run that is released was cancelled. A holder that releases is on its way to its requeue.
+    // A queued run that is released was cancelled. A holder that releases is on its way to its requeue, or its requeued
+    // pod could not start and it will try again: the run says when the yield is over.
     if (queue.some((w) => w.runId === runId)) delete askedAt[runId];
     forget(runId);
+  });
+  setHandler(yieldSettled, (runId) => {
+    handled += 1;
+    dirty = true;
+    delete askedAt[runId];
   });
   // A run re-sends this while it is over its limit, so a gate that was reset learns it again.
   setHandler(slotOvertime, (runId, overSinceMs) => {
@@ -288,7 +295,6 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       });
       queue = queue.filter((x) => x.runId !== runId);
       delete reasons[runId];
-      delete askedAt[runId];
       toGrant.push(runId);
     }
     for (const f of pass.failed) {
