@@ -187,11 +187,30 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
           throw err;
         }
       });
-      expect(await handle.result()).toMatchObject({ status: 'succeeded', exitCode: 0 });
+      // Finish on a waiting run ends succeeded with the files kept, and posts the finish comment. The workflow stays
+      // open while they are kept, so drop the session to end it.
+      await until(async () => {
+        const [r] = await withOrg(db, ORG, (tx) => tx.select().from(runs).where(eq(runs.id, runId)));
+        const posted = (await comments.listPosted()).filter((p) => p.ticketRef === '3');
+        return r?.status === 'succeeded' && r.sessionExpiresAt !== null && posted.length === 3;
+      });
+      expect(await kube.listRunVolumeClaims()).toHaveLength(1);
+      // Read before the drop, which writes `succeeded` once more.
+      const atFinish = await withOrg(db, ORG, (tx) =>
+        tx.select().from(runEvents).where(eq(runEvents.runId, runId)).orderBy(runEvents.seq),
+      );
+      expect(atFinish.filter((e) => e.type === 'status').map((e) => e.payload.status)).toEqual([
+        'starting',
+        'running',
+        'idle',
+        'succeeded',
+      ]);
+      await handle.signal('dropSession');
+      expect(await handle.result()).toMatchObject({ status: 'succeeded' });
 
       // Reconcile against the real server: the gate is open and holds no dead runs.
       expect(await reconcile({ db, kube, temporal: ops, setupTest: { setupTimeoutSeconds: 600 } })).toEqual({
-        deletedJobs: 1,
+        deletedJobs: 0,
         deletedSecrets: 0,
         releasedSlots: 0,
         deletedSetupTestJobs: 0,
@@ -207,12 +226,6 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
       events: await tx.select().from(runEvents).where(eq(runEvents.runId, runId)).orderBy(runEvents.seq),
     }));
     expect(run?.status).toBe('succeeded');
-    expect(events.filter((e) => e.type === 'status').map((e) => e.payload.status)).toEqual([
-      'starting',
-      'running',
-      'idle',
-      'succeeded',
-    ]);
     expect(events.filter((e) => e.type === 'scrollback')).toHaveLength(1);
     expect(JSON.stringify(events)).not.toContain('sk-ant-api03-e2e-secret-value');
     const posted = (await comments.listPosted()).filter((p) => p.ticketRef === '3');
@@ -221,6 +234,6 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
     expect(posted[1]?.body).toContain('is waiting for your answer');
     expect(posted[2]?.body).toContain('succeeded');
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
-    expect(await kube.listRunJobs()).toEqual([]); // the finished Job was removed by reconcile
+    expect(await kube.listRunJobs()).toEqual([]); // parking the kept session removed the finished Job
   });
 });

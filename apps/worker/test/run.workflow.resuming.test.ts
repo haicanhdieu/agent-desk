@@ -9,7 +9,7 @@ import { type RunContext } from '../src/activities/run.activities';
 import {
   type Script,
   deferred,
-  captured,
+  replayHistory,
   fixture,
   workflowsPath,
   newRun,
@@ -81,7 +81,7 @@ describe('RunWorkflow', () => {
       expect(statuses(s)).toHaveLength(5);
       await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
-      captured['run-park-resume'] = h;
+      await replayHistory('run-park-resume', h);
     });
 
     it('a stopped run parks as stopped, resumes as Needs you, and Finish then ends it succeeded', async () => {
@@ -101,7 +101,7 @@ describe('RunWorkflow', () => {
       expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
       expect((await h.result()).status).toBe('succeeded');
       expect(count(s, 'deleteRunVolume')).toBe(1);
-      captured['run-stop-session'] = h;
+      await replayHistory('run-stop-session', h);
     });
 
     it('done: the queued write re-opens and the run ends the resume in done, not idle', async () => {
@@ -418,19 +418,9 @@ describe('RunWorkflow', () => {
     }, 90_000);
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-park-resume', 'run-stop-session']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
-    for (const name of Object.keys(captured)) {
+    for (const name of ['run-park-resume', 'run-stop-session']) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }

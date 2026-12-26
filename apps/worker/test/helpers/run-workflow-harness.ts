@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { createTimeSkippingTestEnv } from './temporal-env';
 import { Worker } from '@temporalio/worker';
+import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activity';
 import { WorkflowNotFoundError, type WorkflowHandle } from '@temporalio/client';
 import {
@@ -177,6 +179,20 @@ let running: Promise<void>;
 /** Histories captured during the run, replayed (and, with UPDATE_REPLAY_FIXTURES=1, written as fixtures) at the end. */
 export const captured: Record<string, WorkflowHandle> = {};
 export const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}-history.json`, import.meta.url));
+
+/**
+ * Replays the history of a finished run (and, with UPDATE_REPLAY_FIXTURES=1, writes it as the `name` fixture). Called by
+ * the case that ran it, so that no case depends on another one having run.
+ */
+export async function replayHistory(name: string, h: WorkflowHandle): Promise<void> {
+  const history = await h.fetchHistory();
+  await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
+  if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
+    // Worker identities are "pid@hostname": keep machine names out of the repo.
+    const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
+    await writeFile(fixture(name), json + '\n');
+  }
+}
 export const TOKEN = 'test-token-must-not-leak';
 export const workflowsPath = fileURLToPath(new URL('../../src/workflows/index.ts', import.meta.url));
 
