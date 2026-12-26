@@ -7,6 +7,7 @@ import {
   decodeGrantSecret,
   encodeGrantSecret,
   fillPathTemplate,
+  grantHosts,
   grantSecretName,
   hashProxyKey,
   isPlaceholder,
@@ -153,6 +154,22 @@ describe('compileGrant', () => {
         run,
       }),
     ).toThrow(GrantCompileError);
+  });
+});
+
+describe('grantHosts', () => {
+  it('lists each host once, lowercase, with its port, answer routes included', () => {
+    const routes = [
+      { hosts: ['API.example.test', 'git.example.test:8443'] },
+      { hosts: ['api.example.test:443'] },
+      { hosts: ['auth.example.test'] },
+    ];
+    expect(grantHosts(routes)).toEqual(['api.example.test:443', 'git.example.test:8443', 'auth.example.test:443']);
+  });
+
+  it('is empty for no route and drops a port no request can match', () => {
+    expect(grantHosts([])).toEqual([]);
+    expect(grantHosts([{ hosts: ['a.example.test:99999'] }])).toEqual([]);
   });
 });
 
@@ -345,6 +362,10 @@ describe('compileGrant templates and answer routes', () => {
     expect(() => compile([{ partKey: 'agent', access: leaky }])).toThrow(GrantCompileError);
     const unknown = { ...access, env: [{ name: 'SIGN_IN', template: '{{placeholder:nope}}' }] };
     expect(() => compile([{ partKey: 'agent', access: unknown }])).toThrow(GrantCompileError);
+  });
+
+  it('keeps the host of an answer-only route of a compiled grant', () => {
+    expect(grantHosts(compile().routes)).toEqual(['api.example.test:443', 'auth.example.test:443']);
   });
 
   it('keeps an answer route through the grant secret', () => {

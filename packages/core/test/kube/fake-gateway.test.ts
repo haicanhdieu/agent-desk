@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findWorkspaceRoot } from '../../src/config';
 import { FakeKubeGateway, commandLine } from '../../src/kube/fake-gateway';
 import { SETUP_CONTAINER, buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
@@ -620,6 +620,46 @@ describe('FakeKubeGateway', () => {
     const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
     expect(env?.BROKER_CA_PATH).toBeTruthy();
     expect(await readFile(env?.BROKER_CA_PATH ?? '', 'utf8')).toBe(pem);
+  });
+
+  // A gateway of its own with state dir `<temp>/kube`, so the dev hosts' CA beside it is not shared with other cases.
+  describe('dev hosts CA for direct calls', () => {
+    let temp: string;
+    let own: FakeKubeGateway;
+    beforeEach(async () => {
+      temp = await mkdtemp(join(tmpdir(), 'fake-kube-direct-'));
+      own = new FakeKubeGateway(join(temp, 'kube'), { turnMs: 150 });
+    });
+    afterEach(async () => {
+      await own.killAll();
+      await rm(temp, { recursive: true, force: true });
+    });
+
+    const podEnv = async (broker?: { placeholderEnv: [] }) => {
+      const id = runId();
+      const name = `run-${id}`;
+      await own.ensureSecret(name, { 'workspace-token': 'tok-secret', 'broker-ca': 'RUNCA' }, {});
+      await own.ensureJob(jobFor(id, 'p', false, undefined, undefined, broker));
+      return (own as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
+    };
+    const writeDevCa = async (pem: string) => {
+      await mkdir(join(temp, 'dev-hosts'), { recursive: true });
+      await writeFile(join(temp, 'dev-hosts', 'ca.crt'), pem);
+    };
+
+    it("a broker pod gets the dev hosts' CA for direct calls", async () => {
+      const pem = '-----BEGIN CERTIFICATE-----\nDEVCA\n-----END CERTIFICATE-----';
+      await writeDevCa(pem);
+      const env = await podEnv({ placeholderEnv: [] });
+      expect(env?.FAKE_DIRECT_CA_PATH).toBeTruthy();
+      expect(await readFile(env?.FAKE_DIRECT_CA_PATH ?? '', 'utf8')).toBe(pem);
+    });
+
+    it('a pod gets no direct CA without that file, or without the broker', async () => {
+      expect((await podEnv({ placeholderEnv: [] }))?.FAKE_DIRECT_CA_PATH).toBeUndefined();
+      await writeDevCa('DEVCA');
+      expect((await podEnv())?.FAKE_DIRECT_CA_PATH).toBeUndefined();
+    });
   });
 
   it('the pod gets AGENTDESK_TOKEN_FILE inside its Job dir holding the Secret token, never the host path', async () => {

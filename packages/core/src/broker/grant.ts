@@ -262,6 +262,20 @@ export function compileGrant(input: {
   return { routes, values, placeholders, env, secretEnv, vars };
 }
 
+/** Distinct lowercase `host:port` of every route, answer routes included, in first-seen order; no port means 443. */
+export function grantHosts(routes: readonly Pick<CompiledRoute, 'hosts'>[]): string[] {
+  const out = new Set<string>();
+  for (const value of routes.flatMap((r) => r.hosts)) {
+    const lower = value.toLowerCase();
+    const at = lower.lastIndexOf(':');
+    const host = at === -1 ? lower : lower.slice(0, at);
+    const port = at === -1 ? 443 : Number(lower.slice(at + 1));
+    // No request can match a port out of range (route-match), so such a host is not one the pod sends to the broker.
+    if (port <= 65535) out.add(`${host}:${port}`);
+  }
+  return [...out];
+}
+
 const DIGEST = 'digest';
 const BODY = 'grant';
 

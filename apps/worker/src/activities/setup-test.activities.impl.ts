@@ -12,6 +12,7 @@ import {
   WORKSPACE_TOKEN_KEY,
   buildSetupTestJob,
   compileGrant,
+  grantHosts,
   createAgentRegistry,
   createRunCa,
   grantSecretName,
@@ -23,6 +24,7 @@ import {
   setupTestLabels,
   type AgentRegistry,
   type Clock,
+  type BrokerInput,
   type Config,
   type Grant,
   type GrantReader,
@@ -49,6 +51,7 @@ export type SetupTestActivityConfig = Pick<
   | 'RUN_CREDENTIAL_BROKER'
   | 'NODE_ENV'
   | 'BROKER_PROXY_URL'
+  | 'RUN_EGRESS_ALLOW_CIDRS'
   | 'PUBLIC_ORIGIN'
   | 'RUN_RECONNECT_WINDOW_SECONDS'
   | 'RUN_POD_CPU_REQUEST'
@@ -255,7 +258,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       };
       // The credential broker (ADR 0107): the token goes into a grant the broker reads; the Secret and the pod hold a
       // placeholder, the broker's address (with this test's proxy key) and the test's CA certificate.
-      let broker: { placeholderEnv: { name: string; value: string }[] } | undefined;
+      let broker: BrokerInput | undefined;
       let brokerKeys: Record<string, string> = {};
       let grant: Grant | undefined;
       let grantKept = false;
@@ -315,7 +318,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             [BROKER_CA_KEY]: ca.certPem,
           };
           Object.assign(secretData, brokerKeys);
-          broker = { placeholderEnv: [...compiled.env, ...compiled.vars] };
+          broker = {
+            placeholderEnv: [...compiled.env, ...compiled.vars],
+            hosts: grantHosts(compiled.routes),
+            allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS,
+          };
           // A retry while this test's Job is already there keeps the grant and the Secret its pod was started with.
           grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader.readFresh(grantName)) !== null;
         }
