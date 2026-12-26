@@ -10,6 +10,7 @@ import {
   terminalByRun,
   transcriptFixtures,
 } from '@/mocks';
+import { setViewportWidth } from '@/test/fakeMatchMedia';
 import type { RunDetailKey } from '@/mocks';
 import { RunDetail as RunDetailScreen, waitNote } from './RunDetail';
 import { ProjectShellFrame } from './projectShellFrame';
@@ -1324,5 +1325,24 @@ describe('RunDetail Runner fact (BR-37)', () => {
     );
     expect(screen.queryByText('Runner', { selector: 'dt' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Open Runners' })).toBeInTheDocument();
+  });
+});
+
+describe('RunDetail countdown on a phone', () => {
+  afterEach(() => setViewportWidth(1024));
+
+  it('the Details view carries its own copy with Keep session only', async () => {
+    setViewportWidth(390);
+    const data = { ...runDetails.RunIdle, countdown: { secondsLeft: 42, extensionsLeft: 2 } };
+    render(<RunDetail data={data} onKeepSession={() => undefined} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Details' }));
+    // The terminal pane's copy (hidden with the pane) and the page notice's copy.
+    const timers = screen.getAllByRole('timer', { hidden: true });
+    expect(timers).toHaveLength(2);
+    const copy = timers.find((t) => t.closest('[hidden]') === null);
+    expect(copy).toHaveTextContent('0:42');
+    expect(screen.getAllByRole('button', { name: 'Keep session', hidden: true })).toHaveLength(2);
+    // Only the terminal pane's banner has the reply line.
+    expect(screen.getAllByText('Or comment /reply <your answer> on the issue or pull request.')).toHaveLength(1);
   });
 });

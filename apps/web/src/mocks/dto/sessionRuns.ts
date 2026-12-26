@@ -137,6 +137,7 @@ const sessionRunFixturesRaw: RunDto[] = [
   }),
   session(STOP_DONE_RUN, issue('Stop a done session'), {
     status: 'done',
+    idleSince: ago(MIN_MS),
     agentNote: 'Opened PR #160 with the report.',
   }),
   session(STOP_RUNNING_ENDING_RUN, issue('A running session that is ending'), { sessionEndingAt: ENDING_AT }),
@@ -245,7 +246,7 @@ function eventsOf(run: RunDto): RunEventDto[] {
   push(plus(started, 8), 'lifecycle', { text: 'Pod running' });
   push(plus(started, 9), 'status', { status: 'running' });
   push(plus(started, 16), 'lifecycle', { text: 'Claude Code started' });
-  if (run.idleSince !== null) push(run.idleSince, 'status', { status: 'idle' });
+  if (run.idleSince !== null) push(run.idleSince, 'status', { status: run.status === 'done' ? 'done' : 'idle' });
   if (run.number === FINISHED_AFTER_PAUSE_RUN) {
     push(ago(2 * HOUR_MS), 'status', { status: 'paused' });
     push(ago(HOUR_MS), 'lifecycle', { text: 'Resume requested by alice' });
