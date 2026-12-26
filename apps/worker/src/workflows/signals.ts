@@ -45,7 +45,21 @@ export const sessionStarted = defineSignal<[]>('sessionStarted');
 /** Drop the kept session (volume) and close; sent when the project is deleted. */
 export const dropSession = defineSignal<[]>('dropSession');
 /** A person typed in the run's terminal (the API sends it); resets the automatic-resume count. */
-export const personInput = defineSignal<[]>('personInput');
+export const personInput = defineSignal<[atMs?: number]>('personInput');
+/** To the resource gate: this run has been over its time limit since `overSinceMs`. */
+export const slotOvertime = defineSignal<[runId: string, overSinceMs: number, latestHitMs?: number]>('slotOvertime');
+/** From the resource gate: give this run's capacity to a waiting run. */
+export const yieldSlot = defineSignal<[]>('yieldSlot');
+/**
+ * Run to resource gate: the yield is over (the requeue is up or given up, the yield was not acted on, or the run ended),
+ * so the gate forgets when it asked. Both ends are workflows, so the name is not in core's SIGNAL.
+ */
+export const yieldSettled = defineSignal<[runId: string]>('yieldSettled');
+export interface KeepSessionResult {
+  accepted: true;
+}
+/** Gives an idle or done run one more idle period; fails `NotKeepable`. */
+export const keepSession = defineUpdate<KeepSessionResult>('keepSession');
 export interface ResumeRunResult {
   accepted: true;
 }

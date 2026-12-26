@@ -6,6 +6,7 @@ import {
   UpdateProjectRequest,
   WEBHOOK_NOT_CONFIGURED,
 } from './projects';
+import { AUDIT_CHANGE_FIELDS } from './audit';
 
 const project = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -34,7 +35,9 @@ const project = {
   timeoutSeconds: 86400,
   pausedKeepSeconds: 604800,
   doneKeepSeconds: 86400,
-  idleEndSeconds: 1800,
+  idleEndSeconds: 300,
+  keptDoneSessionsMax: 10,
+  autoRequeue: false,
   autoResumeMax: 5,
   setupStep: 'ready',
   createdAt: '2026-11-12T00:00:00.000Z',
@@ -252,7 +255,7 @@ describe('UpdateProjectRequest limits carry the readable messages', () => {
     expect(message({ timeoutSeconds: 59 })).toBe('The run time limit must be at least 1 minute');
     expect(message({ pausedKeepSeconds: 2592001 })).toBe('A paused run must be kept between 1 hour and 30 days');
     expect(message({ doneKeepSeconds: 604801 })).toBe("A finished run's session can be kept for at most 7 days");
-    expect(message({ idleEndSeconds: 299 })).toBe('Idle runs must end after between 5 minutes and 7 days');
+    expect(message({ idleEndSeconds: 29 })).toBe('Idle runs must pause after 30 to 600 whole seconds');
     expect(message({ autoResumeMax: 11 })).toBe('Automatic resumes must be between 0 and 10');
   });
 
@@ -281,5 +284,37 @@ describe('UpdateProjectRequest limits carry the readable messages', () => {
     expect(msg(-1)).toBe(want);
     expect(msg(1.5)).toBe(want);
     expect(msg(51)).toBe(want);
+  });
+});
+
+describe('idle pod release settings', () => {
+  it('bounds the idle time to 30..600 whole seconds', () => {
+    const parse = (idleEndSeconds: number) => UpdateProjectRequest.safeParse({ idleEndSeconds });
+    expect(parse(30).success).toBe(true);
+    expect(parse(600).success).toBe(true);
+    for (const bad of [29, 601, 45.5]) {
+      const r = parse(bad);
+      expect(r.success ? [] : r.error.issues.map((i) => i.message), String(bad)).toEqual([
+        'Idle runs must pause after 30 to 600 whole seconds',
+      ]);
+    }
+  });
+
+  it('takes keptDoneSessionsMax and autoRequeue', () => {
+    for (const keptDoneSessionsMax of [0, 25]) {
+      expect(UpdateProjectRequest.safeParse({ keptDoneSessionsMax, autoRequeue: true }).success).toBe(true);
+    }
+    for (const keptDoneSessionsMax of [-1, 2.5]) {
+      expect(UpdateProjectRequest.safeParse({ keptDoneSessionsMax }).success).toBe(false);
+    }
+    expect(UpdateProjectRequest.safeParse({ autoRequeue: 'yes' }).success).toBe(false);
+    expect(ProjectDto.shape.keptDoneSessionsMax.safeParse(0).success).toBe(true);
+    expect(ProjectDto.shape.autoRequeue.safeParse(undefined).success).toBe(false);
+  });
+});
+
+describe('idle pod release audit fields', () => {
+  it('names the kept count and auto requeue as audit change fields', () => {
+    expect(AUDIT_CHANGE_FIELDS).toEqual(expect.arrayContaining(['keptDoneSessionsMax', 'autoRequeue']));
   });
 });

@@ -17,7 +17,7 @@ import type { ParkKind, ParkResult, RecordAutoResumeInput, RunActivities, RunCon
 /** What the session activities need. `signalRun` is the run-workflow signaller of the other run activities. */
 export interface SessionActivityDeps {
   db: Db;
-  config: Pick<Config, 'RUN_KEPT_DONE_SESSIONS_PER_PROJECT' | 'RUN_POD_MEMORY_LIMIT'>;
+  config: Pick<Config, 'RUN_POD_MEMORY_LIMIT'>;
   signaller: { signalRun(runId: string, signal: string, arg?: string): Promise<void> };
   /** Values to redact from a stored reason (the agent credential); a read error propagates (fail closed). */
   redactionValues(ctx: RunContext): Promise<string[]>;
@@ -57,7 +57,11 @@ export function createSessionActivities(deps: SessionActivityDeps): SessionActiv
     const { result, drop } = await withOrg(db, ctx.orgId, async (tx) => {
       // The keep times are the project's, so a deleted agent changes nothing; the defaults apply only to a missing row.
       const [agent] = await tx
-        .select({ paused: projects.pausedKeepSeconds, done: projects.doneKeepSeconds })
+        .select({
+          paused: projects.pausedKeepSeconds,
+          done: projects.doneKeepSeconds,
+          keptDone: projects.keptDoneSessionsMax,
+        })
         .from(projects)
         .where(eq(projects.id, ctx.projectId));
       const keepSeconds =
@@ -122,11 +126,11 @@ export function createSessionActivities(deps: SessionActivityDeps): SessionActiv
         }
       }
 
-      // The per-project cap: succeeded runs with a kept session, newest first; all beyond the newest `cap - 1`
-      // (this run is the cap-th) are told to drop theirs. Paused runs are never counted.
+      // The project's cap (0 = unlimited): succeeded runs with a kept session, newest first; all beyond the newest
+      // `cap - 1` (this run is the cap-th) are told to drop theirs. Paused runs are never counted.
       const drop: string[] = [];
-      if (input.kind === 'done' && keep) {
-        const cap = deps.config.RUN_KEPT_DONE_SESSIONS_PER_PROJECT;
+      const cap = agent?.keptDone ?? 0;
+      if (input.kind === 'done' && keep && cap > 0) {
         const older = await tx
           .select({ id: runs.id })
           .from(runs)
@@ -139,7 +143,7 @@ export function createSessionActivities(deps: SessionActivityDeps): SessionActiv
             ),
           )
           .orderBy(desc(runs.sessionExpiresAt))
-          .offset(Math.max(0, cap - 1));
+          .offset(cap - 1);
         drop.push(...older.map((r) => r.id));
       }
       const result: ParkResult = { status, sessionExpiresAt: keep ? expiresAt.toISOString() : null };

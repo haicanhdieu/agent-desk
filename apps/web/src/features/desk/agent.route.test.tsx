@@ -171,38 +171,38 @@ describe('desk agent route', () => {
     expect(projectRow().pausedKeepSeconds).toBe(259200);
   });
 
-  it('shows the idle end from the agent as an editable field', async () => {
+  it('shows the idle time in seconds as an editable field', async () => {
     await openPage();
-    const idle = field('End idle runs after');
-    expect(idle).toHaveValue('30');
+    const idle = field('Pause idle runs after');
+    expect(idle).toHaveValue('300');
     expect(idle).not.toHaveAttribute('readonly');
   });
 
-  it('saving 90 minutes for idle runs sends idleEndSeconds 5400 and shows it after a reload', async () => {
+  it('saving 90 seconds for idle runs sends idleEndSeconds 90 and shows it after a reload', async () => {
     const sent = captureWrites();
     const { user } = await openPage();
-    const idle = field('End idle runs after');
+    const idle = field('Pause idle runs after');
     await user.clear(idle);
     await user.type(idle, '90');
     await user.click(screen.getByRole('button', { name: 'Save limits' }));
     expect(await screen.findByText('Limits saved')).toBeInTheDocument();
     await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { idleEndSeconds: 5400 } }]);
-    expect(projectRow().idleEndSeconds).toBe(5400);
-    expect(field('End idle runs after')).toHaveValue('90');
+    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { idleEndSeconds: 90 } }]);
+    expect(projectRow().idleEndSeconds).toBe(90);
+    expect(field('Pause idle runs after')).toHaveValue('90');
   });
 
-  it('2 minutes for idle runs shows the contract message and saves nothing', async () => {
+  it('29 seconds for idle runs shows the contract message and saves nothing', async () => {
     const { user } = await openPage();
-    const idle = field('End idle runs after');
+    const idle = field('Pause idle runs after');
     await user.clear(idle);
-    await user.type(idle, '2');
+    await user.type(idle, '29');
     await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Idle runs must end after between 5 minutes and 7 days')).toBeInTheDocument();
+    expect(await screen.findByText('Idle runs must pause after 30 to 600 whole seconds')).toBeInTheDocument();
     expect(idle).toHaveAttribute('aria-invalid', 'true');
-    expect(idle).toHaveValue('2');
+    expect(idle).toHaveValue('29');
     expect(screen.queryByText('Limits saved')).toBeNull();
-    expect(projectRow().idleEndSeconds).toBe(1800);
+    expect(projectRow().idleEndSeconds).toBe(300);
   });
 
   it('saving 2 automatic resumes sends autoResumeMax 2 and shows it after a reload', async () => {

@@ -1,15 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
-import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { type WorkflowHandle } from '@temporalio/client';
 import * as signals from '../src/workflows/signals';
 import { type RunContext } from '../src/activities/run.activities';
 import {
   type Script,
   deferred,
-  captured,
+  replayHistory,
   fixture,
   workflowsPath,
   newRun,
@@ -50,13 +49,12 @@ describe('RunWorkflow', () => {
       expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
       await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'resume Job');
     }
-    /** A resumed run that is up and held live: a terminal is attached so the idle timer stays off. */
+    /** A resumed run that is up and live, with an idle time long enough for the case to act before it parks again. */
     async function live(kind: 'needs_input' | 'done', over: Partial<RunContext> = {}) {
-      const { s, h } = await parked(kind, over);
+      const { s, h } = await parked(kind, { idleEndSeconds: 5, ...over });
       await resume(s, h);
       await h.signal(signals.sessionStarted);
       await waitFor(() => statuses(s).at(-1) === (kind === 'done' ? 'done' : 'idle'), 'resumed status');
-      await h.signal(signals.terminalAttached);
       return { s, h };
     }
 
@@ -82,7 +80,7 @@ describe('RunWorkflow', () => {
       expect(statuses(s)).toHaveLength(5);
       await cancelRun(h);
       expect((await h.result()).status).toBe('cancelled');
-      captured['run-park-resume'] = h;
+      await replayHistory('run-park-resume', h);
     });
 
     it('a stopped run parks as stopped, resumes as Needs you, and Finish then ends it succeeded', async () => {
@@ -102,7 +100,7 @@ describe('RunWorkflow', () => {
       expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
       expect((await h.result()).status).toBe('succeeded');
       expect(count(s, 'deleteRunVolume')).toBe(1);
-      captured['run-stop-session'] = h;
+      await replayHistory('run-stop-session', h);
     });
 
     it('done: the queued write re-opens and the run ends the resume in done, not idle', async () => {
@@ -353,11 +351,11 @@ describe('RunWorkflow', () => {
       });
 
       it('after the original keep time has passed, Close session still keeps the run reopenable for a fresh keep time', async () => {
-        const { s, h } = await parked('done', {}, 2);
+        // The idle time outlasts the keep time, so only the person's close ends this session.
+        const { s, h } = await parked('done', { idleEndSeconds: 6 }, 2);
         await resume(s, h);
         await h.signal(signals.sessionStarted);
         await waitFor(() => statuses(s).at(-1) === 'done', 'done after resume');
-        await h.signal(signals.terminalAttached);
         await sleepReal(2500);
         expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
         s.resumeLogs.resolve({ exitCode: 0, agentStarted: true });
@@ -370,16 +368,23 @@ describe('RunWorkflow', () => {
       });
     });
 
-    it('the hard timer fires in a resumed pod: timed_out, volume deleted (a reopened done run is parked as succeeded instead)', async () => {
-      // A resumed pod gets the whole limit (5 s) again, whatever the first pod used.
+    it('the time limit fires in a resumed pod: paused as time_limit, volume kept (a reopened done run is parked as succeeded)', async () => {
+      // A resumed pod gets the whole limit again, whatever the first pod used.
+      // The idle time is shorter than the limit, so the first pod parks by idle; the resumed pod is set working, so only
+      // the time limit can end it.
       const over = { timeoutSeconds: 5 };
-      const a = await live('needs_input', over);
-      expect(a.s.createOpts[1]?.deadlineSeconds).toBe(5);
-      expect((await a.h.result()).status).toBe('timed_out');
-      expect(count(a.s, 'deleteRunVolume')).toBe(1);
-      expect(a.s.statuses.at(-1)).toMatchObject({ status: 'timed_out', session: null });
+      const a = await live('needs_input', { timeoutSeconds: 8, idleEndSeconds: 3 });
+      await a.h.signal(signals.agentState, 'working');
+      expect(a.s.createOpts[1]?.deadlineSeconds).toBe(8);
+      await waitFor(() => count(a.s, 'parkRun:needs_input') === 2, 'park at the time limit');
+      await waitPhase(a.h, 'parked');
+      expect(a.s.parkReasons).toEqual(['idle_timeout', 'time_limit']);
+      expect(count(a.s, 'deleteRunVolume')).toBe(0);
+      await cancelRun(a.h);
+      await a.h.result();
 
-      const b = await live('done', over);
+      // A long idle time: two timers due at the same moment race on the test server.
+      const b = await live('done', { ...over, idleEndSeconds: 3600 });
       await waitFor(() => count(b.s, 'parkRun:done') === 2, 'park after the time limit');
       await waitPhase(b.h, 'parked');
       expect(count(b.s, 'deleteRunVolume')).toBe(0);
@@ -412,27 +417,14 @@ describe('RunWorkflow', () => {
     }, 90_000);
   });
 
+  // The histories of this run are replayed by the cases that record them (`replayHistory`).
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-park-resume', 'run-stop-session']);
-    for (const [name, h] of Object.entries(captured)) {
-      const history = await h.fetchHistory();
-      await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
-      if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-        // Worker identities are "pid@hostname": keep machine names out of the repo.
-        const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
-        await writeFile(fixture(name), json + '\n');
-      }
-    }
-
-    for (const name of Object.keys(captured)) {
+    for (const name of ['run-park-resume', 'run-stop-session']) {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }
   });
 });
-
-/** The run of the first replyRun test: its history carries the `ticket-reply` marker and the `replyRun` update. */
-let ticketReplyHandle: WorkflowHandle | undefined;
 
 describe('RunWorkflow replyRun (ticket answer)', () => {
   const reply = (over: Partial<signals.RunReplyArg> = {}): signals.RunReplyArg => ({
@@ -475,9 +467,10 @@ describe('RunWorkflow replyRun (ticket answer)', () => {
     await waitFor(() => s.ticketReplies.length === 1, 'ticket reply event');
     expect(s.ticketReplies).toEqual([{ login: 'octo' }]);
     expect(statuses(s).at(-1)).toBe('idle');
-    ticketReplyHandle = h;
     await cancelRun(h);
     expect((await h.result()).status).toBe('cancelled');
+    // Its history carries the `ticket-reply` marker and the `replyRun` update.
+    await replayHistory('run-ticket-reply', h);
   });
 
   it('an idle run with its pod up parks now and resumes with the reply, without a paused comment', async () => {
@@ -495,9 +488,11 @@ describe('RunWorkflow replyRun (ticket answer)', () => {
     await h.result();
   });
 
-  it('an idle run with a person attached refuses with NotWaiting', async () => {
+  it('an idle run a person has typed into refuses with NotWaiting', async () => {
     const { s, h } = await idleOnQuestion();
     await h.signal(signals.terminalAttached);
+    // No time given: the workflow stamps it with its own clock (the test server may have skipped ahead of ours).
+    await h.signal(signals.personInput);
     await expect(h.executeUpdate(signals.replyRun, { args: [reply()], updateId: 'reply-c-3' })).rejects.toMatchObject({
       cause: { type: 'NotWaiting' },
     });
@@ -583,18 +578,7 @@ describe('RunWorkflow replyRun (ticket answer)', () => {
   });
 
   it('replay: a history with the ticket-reply marker and the replyRun update replays without nondeterminism', async () => {
-    const h = ticketReplyHandle;
-    expect(h, 'the first replyRun test ran').toBeDefined();
-    if (!h) return;
-    await Worker.runReplayHistory({ workflowsPath }, await h.fetchHistory(), h.workflowId);
     const name = 'run-ticket-reply';
-    if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
-      const json = historyToJSON(await h.fetchHistory()).replace(
-        /"identity": "[^"]*"/g,
-        '"identity": "replay-fixture"',
-      );
-      await writeFile(fixture(name), json + '\n');
-    }
     const stored: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
     await Worker.runReplayHistory({ workflowsPath }, stored, `fixture-${name}`);
   });

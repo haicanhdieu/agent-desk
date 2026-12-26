@@ -7,6 +7,8 @@ import {
   finishRunSettled,
   idleFixStatus,
   idleTimerApplies,
+  keepSessionRejection,
+  MAX_SESSION_EXTENSIONS,
   nextTurnState,
   replyRejection,
   stopSessionRejection,
@@ -318,7 +320,17 @@ describe('replyRejection', () => {
     resumeAccepted: false,
     parkKind: undefined,
     patched: true,
+    typedSinceIdle: false,
   };
+  it('refuses an idle run a person has typed into since it started waiting', () => {
+    expect(replyRejection({ ...base, typedSinceIdle: true })).toMatch(/typed/);
+  });
+  it('typing does not block a run that already parked or is ending', () => {
+    expect(replyRejection({ ...base, phase: 'parked', parkKind: 'needs_input', typedSinceIdle: true })).toBeUndefined();
+    expect(
+      replyRejection({ ...base, phase: 'ending', ending: true, parkKind: 'needs_input', typedSinceIdle: true }),
+    ).toBeUndefined();
+  });
   it('takes a reply while idle with nobody attached, parked on a question, or ending for an idle park', () => {
     expect(replyRejection(base)).toBeUndefined();
     expect(replyRejection({ ...base, phase: 'parked', parkKind: 'needs_input' })).toBeUndefined();
@@ -342,5 +354,38 @@ describe('replyRejection', () => {
     expect(replyRejection({ ...base, phase: 'parked', parkKind: 'done' })).toMatch(/not waiting/);
     expect(replyRejection({ ...base, phase: 'ending', parkKind: 'done' })).toMatch(/not waiting/);
     expect(replyRejection({ ...base, phase: 'ending', parkKind: undefined })).toMatch(/not waiting/);
+  });
+});
+
+describe('keepSessionRejection', () => {
+  const base = { patched: true, phase: 'idle' as RunPhase, ending: false, used: 0 };
+
+  it('allows two in a row', () => {
+    expect(MAX_SESSION_EXTENSIONS).toBe(2);
+  });
+
+  it.each(['idle', 'agent_done'] as const)('keeps a run in phase %s with under two used', (phase) => {
+    expect(keepSessionRejection({ ...base, phase })).toBeUndefined();
+    expect(keepSessionRejection({ ...base, phase, used: 1 })).toBeUndefined();
+  });
+
+  it('refuses the third in a row', () => {
+    expect(keepSessionRejection({ ...base, used: 2 })).toBe('Keep session was already used twice in a row');
+  });
+
+  it('refuses every phase that is not waiting or done', () => {
+    for (const phase of PHASES.filter((p) => p !== 'idle' && p !== 'agent_done')) {
+      expect(keepSessionRejection({ ...base, phase })).toBe('Only a waiting or done run can be kept');
+    }
+  });
+
+  it('refuses while the session is ending', () => {
+    expect(keepSessionRejection({ ...base, ending: true })).toBe('The session is already ending');
+  });
+
+  it('refuses a run from before the feature', () => {
+    expect(keepSessionRejection({ ...base, patched: false })).toBe(
+      'This run started before Keep session was available',
+    );
   });
 });

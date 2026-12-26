@@ -708,3 +708,115 @@ export const RunSetupFailedPreUpgrade: Story = {
   globals: viewport(1440, 900),
   args: { data: runnerRunDetails.setupFailedPreUpgrade, lines: terminalByRun[58] },
 };
+
+// The last minute before the idle time ends the live session: the live banner counts down and offers Keep session.
+const counting = (
+  data: (typeof runDetails)[keyof typeof runDetails],
+  countdown: NonNullable<RunDetailProps['data']['countdown']> = { secondsLeft: 42, extensionsLeft: 2 },
+  props: Partial<NonNullable<Story['args']>> = {},
+): Story => ({
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: { ...data, countdown }, lines: terminalByRun[62], onKeepSession: () => undefined, ...props },
+});
+
+export const RunIdleCountdown: Story = counting(runDetails.RunIdle);
+/** Keep session is in flight. */
+export const RunIdleCountdownKeeping: Story = counting(runDetails.RunIdle, undefined, { keepPending: true });
+/** Kept twice in a row: only typing keeps the session now. */
+export const RunIdleCountdownKeepUsedUp: Story = counting(runDetails.RunIdle, {
+  secondsLeft: 42,
+  extensionsLeft: 0,
+});
+/** The deadline passed and the server has not said it is ending yet. */
+export const RunIdleCountdownZero: Story = counting(runDetails.RunIdle, { secondsLeft: 0, extensionsLeft: 1 });
+/** A viewer sees the countdown without the button. */
+export const RunIdleCountdownReadOnly: Story = counting(runDetails.RunIdle, undefined, {
+  onKeepSession: undefined,
+  onCancel: undefined,
+  onFinish: undefined,
+  onResume: undefined,
+  onStopOpen: undefined,
+  onStop: undefined,
+  onCloseSession: undefined,
+});
+/** The stream is reconnecting: the countdown keeps the last deadline. */
+export const RunIdleCountdownReconnecting: Story = counting(
+  { ...runDetails.RunIdle, connection: runDetails.RunReconnect.connection },
+  undefined,
+  { reconnectOverlay: false },
+);
+export const RunDoneCountdown: Story = counting(runDetails.RunDone);
+/** Done keep time 0: nothing is kept. */
+export const RunDoneCountdownNothingKept: Story = counting(runDetails.RunDone, {
+  secondsLeft: 42,
+  extensionsLeft: 2,
+  keepsNothing: true,
+});
+export const RunReopenedCountdown: Story = counting({ ...runDetails.RunDone, reopened: true });
+
+const phoneCounting = { ...runDetails.RunIdle, countdown: { secondsLeft: 42, extensionsLeft: 2 } };
+const phoneCountdown = () =>
+  phoneRun(phoneCounting, terminalByRun[62], { onKey: () => undefined, onKeepSession: () => undefined });
+export const RunIdleCountdownPhone: Story = {
+  name: 'Phone: countdown',
+  decorators: phoneArtboard,
+  globals: viewport(390, 844),
+  args: { data: phoneCounting, lines: terminalByRun[62] },
+  render: phoneCountdown,
+};
+export const RunIdleCountdownPhoneDetails: Story = {
+  name: 'Phone: countdown, Details view',
+  decorators: phoneArtboard,
+  globals: viewport(390, 844),
+  args: { data: phoneCounting, lines: terminalByRun[62] },
+  render: phoneCountdown,
+  play: openDetails,
+};
+
+/** Paused at the run time limit: the headline says so, with the way to change the limit. */
+export const RunPausedTimeLimit: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: {
+      ...runDetails.RunPaused,
+      agentNote: undefined,
+      lifecycle: undefined,
+      session: {
+        state: 'paused',
+        headline: 'Paused: reached the 30 min time limit. Can be resumed for 5 days.',
+        detail: 'Paused 12 min ago, at the run time limit',
+        timeLimitHref: '/desk/agent?tab=limits',
+      },
+    },
+    lines: terminalByRun[62],
+  },
+};
+/** Running past its limit with Auto requeue on and no run waiting: the limit reads as passed. */
+export const RunRunningOverTimeLimit: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: {
+      ...runDetails.RunRunning,
+      elapsed: '41:12',
+      time: { elapsed: '41:12', limit: '30 min', percent: 100, over: true },
+    },
+    lines: terminalByRun[61],
+  },
+};
+/** Finish on a paused run: succeeded with the session kept, so it can be reopened. */
+export const RunSucceededKeptAfterFinish: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: {
+      ...runDetails.RunSucceededFinished,
+      endNote: { title: 'Succeeded in 9m 03s.', body: 'Finished at 14:18:10.', actions: [] },
+      session: { state: 'kept', detail: 'Session kept until 13 Nov, 14:20' },
+    },
+    lines: terminalByRun[62],
+    onResume: () => undefined,
+  },
+};
