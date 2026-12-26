@@ -22,6 +22,8 @@ export const AUDIT_CHANGE_ALLOWLIST: Readonly<Record<string, readonly AuditChang
     'doneKeepSeconds',
     'idleEndSeconds',
     'autoResumeMax',
+    'keptDoneSessionsMax',
+    'autoRequeue',
   ],
   'PATCH rules.update': [
     'name',

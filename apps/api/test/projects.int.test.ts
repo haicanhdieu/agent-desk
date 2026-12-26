@@ -734,7 +734,7 @@ describe('projects', () => {
       timeoutSeconds: 86400,
       pausedKeepSeconds: 604800,
       doneKeepSeconds: 86400,
-      idleEndSeconds: 1800,
+      idleEndSeconds: 300,
       autoResumeMax: 5,
     });
     const limits = {
@@ -770,13 +770,87 @@ describe('projects', () => {
     { timeoutSeconds: 604801 },
     { pausedKeepSeconds: 3599 },
     { doneKeepSeconds: 604801 },
-    { idleEndSeconds: 299 },
     { autoResumeMax: 11 },
   ])('PATCH refuses out-of-range limit %o and stores nothing', async (bad) => {
     const p = (await createProject({})).json() as ProjectDto;
     expect((await patch(p.id, bad)).statusCode).toBe(400);
     const got = await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
-    expect(got.json()).toMatchObject({ timeoutSeconds: 86400, autoResumeMax: 5, idleEndSeconds: 1800 });
+    expect(got.json()).toMatchObject({ timeoutSeconds: 86400, autoResumeMax: 5, idleEndSeconds: 300 });
+  });
+
+  describe('idle release settings', () => {
+    const DEFAULTS = { idleEndSeconds: 300, keptDoneSessionsMax: 10, autoRequeue: false };
+    const CHANGED = { idleEndSeconds: 45, keptDoneSessionsMax: 0, autoRequeue: true };
+    const newProject = async () => (await createProject({})).json() as ProjectDto;
+    const readProject = async (id: string) =>
+      expectContract(
+        'projects.get',
+        await t.app.inject({ method: 'GET', url: `/api/projects/${id}`, headers: { cookie: alice } }),
+      ) as ProjectDto;
+
+    it('a new project reads idle time 300, 10 kept finished runs and auto requeue off', async () => {
+      const p = await newProject();
+      expect(p).toMatchObject(DEFAULTS);
+      expect(await readProject(p.id)).toMatchObject(DEFAULTS);
+    });
+
+    it('PATCH saves and returns the idle release settings of that project only', async () => {
+      const p = await newProject();
+      const other = await newProject();
+      const res = await patch(p.id, CHANGED);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(expectContract('projects.update', res)).toMatchObject(CHANGED);
+      expect(await readProject(p.id)).toMatchObject(CHANGED);
+      expect(await readProject(other.id)).toMatchObject(DEFAULTS);
+    });
+
+    it.each([
+      ['idleEndSeconds', 29],
+      ['idleEndSeconds', 601],
+      ['idleEndSeconds', 45.5],
+      ['idleEndSeconds', -1],
+      ['keptDoneSessionsMax', -1],
+    ] as const)('PATCH with %s %s is a 400 with the field pointer and saves nothing', async (field, value) => {
+      const p = await newProject();
+      const res = await patch(p.id, { autoRequeue: true, [field]: value });
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json<{ errors: { pointer: string }[] }>().errors.map((e) => e.pointer)).toContain(`/${field}`);
+      expect(await readProject(p.id)).toMatchObject(DEFAULTS);
+    });
+
+    it('idle release settings need project:update and stay inside the org and the project', async () => {
+      const p1 = await newProject();
+      const p2 = await newProject();
+      const member = await inviteAndLogin(t, aliceOrg, 'idle-member', 'member', { type: 'org' });
+      const viewer = await inviteAndLogin(t, aliceOrg, 'idle-viewer', 'viewer', { type: 'org' });
+      const p1Admin = await inviteAndLogin(t, aliceOrg, 'idle-p1-admin', 'admin', {
+        type: 'project',
+        projectIds: [p1.id],
+      });
+      for (const cookie of [member, viewer]) {
+        expect((await patch(p2.id, CHANGED, cookie)).statusCode).toBe(403);
+      }
+      expect((await patch(p2.id, CHANGED, bob)).statusCode).toBe(404);
+      expect((await patch(p2.id, CHANGED, p1Admin)).statusCode).toBe(404);
+      expect(await readProject(p2.id)).toMatchObject(DEFAULTS);
+      expect((await patch(p1.id, CHANGED, p1Admin)).statusCode).toBe(200);
+    });
+
+    it('the audit entry of a PATCH lists the kept finished runs and auto requeue changes', async () => {
+      const p = await newProject();
+      expect((await patch(p.id, { keptDoneSessionsMax: 3, autoRequeue: true })).statusCode).toBe(200);
+      const rows = await asOrg(
+        aliceOrg,
+        `select payload from audit_log where action = 'PATCH projects.update' and $1 = any(project_ids)`,
+        [p.id],
+      );
+      expect(rows.rows.map((r) => r['payload'])).toContainEqual(
+        expect.objectContaining({
+          from: { keptDoneSessionsMax: 10, autoRequeue: false },
+          to: { keptDoneSessionsMax: 3, autoRequeue: true },
+        }),
+      );
+    });
   });
 
   it("answers 404 for a second project using the first project's connection and for a foreign connection", async () => {

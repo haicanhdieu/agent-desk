@@ -422,9 +422,9 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Consumes: the Task 2 DTO fields and Task 3 columns. Permission `project:update`, project level.
 
-- [ ] **Failing tests**: PATCH saves and returns `idleEndSeconds`, `keptDoneSessionsMax`, `autoRequeue` for that project only; 29, 601, 45.5 and -1 give 400 with the field pointer and save nothing; 403 without `project:update`; 404 cross-org and for a P1 admin on P2; the audit entry lists the two new fields; a new project reads 300, 10, false.
-- [ ] Run the cases; expect FAIL. Implement (replace the Task 2 constants with the columns). Run; expect PASS.
-- [ ] Commit `feat(api): idle release project settings`.
+- [x] **Failing tests**: PATCH saves and returns `idleEndSeconds`, `keptDoneSessionsMax`, `autoRequeue` for that project only; 29, 601, 45.5 and -1 give 400 with the field pointer and save nothing; 403 without `project:update`; 404 cross-org and for a P1 admin on P2; the audit entry lists the two new fields; a new project reads 300, 10, false.
+- [x] Run the cases; expect FAIL. Implement (replace the Task 2 constants with the columns). Run; expect PASS.
+- [x] Commit `feat(api): idle release project settings`.
 
 ---
 
