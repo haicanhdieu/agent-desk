@@ -57,13 +57,10 @@ describe('validateTemplate', () => {
 });
 
 describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
-  it('is the agreed ticket and args lines, then the report, RAM and status lines (#694)', () => {
+  it('is exactly the ticket line and the arguments line (#694)', () => {
     expect(DEFAULT_TICKET_PROMPT_TEMPLATE.split('\n')).toEqual([
       'Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change.',
       'Arguments from the user: {{user_args}}',
-      'When done, report back on the ticket. Never start a comment with a slash: a comment that starts with / is a command to Agent Desk.',
-      'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
-      'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
     ]);
   });
 
