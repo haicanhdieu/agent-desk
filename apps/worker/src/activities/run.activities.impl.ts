@@ -118,6 +118,7 @@ import {
   type TokenRefreshPlan,
 } from '../workflows/token-refresh';
 import { storeCommentClaims, type CommentClaimDeps } from './comment-claims';
+import type { CommentCollector } from './comment-collector';
 import { appendRunEvent, currentSeq } from './run-events';
 import { setRunStatusTx } from './run-status.activity';
 import { createSessionActivities } from './session.activity';
@@ -193,6 +194,8 @@ export interface RunActivityTiming {
   heartbeatMs?: number;
   /** How long a buffered transcript entry waits for the next log line before it is stored (250 ms). */
   transcriptFlushMs?: number;
+  /** Pause between two reads of the broker's comment ids (5 s). */
+  collectMs?: number;
   /** How long the cluster may stay unreachable before the follower gives up (default: `RUN_RECONNECT_WINDOW_SECONDS`). */
   reconnectWindowMs?: number;
 }
@@ -226,6 +229,8 @@ export interface RunActivityDeps {
   grants?: GrantWriter;
   /** Reads grants back, for redaction and the token refresh. */
   grantReader?: GrantReader;
+  /** Reads the comment ids the broker saw (ADR 0107). Unset: nothing is collected and no claim waits for it. */
+  commentCollector?: CommentCollector;
   /** Where a structured warning goes (default: the activity's logger, a no-op outside an activity). */
   log?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
@@ -240,6 +245,7 @@ const PENDING_LIMIT_MS = 2 * 60 * 1000;
 const ACCOUNT_NAME_MAX = 100;
 const POLL_MS = 1000;
 const HEARTBEAT_MS = 10_000;
+const COLLECT_MS = 5000;
 /** How long to wait for the container's exit code after its log stream ended. */
 const EXIT_WAIT_MS = 60_000;
 const EXEC_CLOSE_WAIT_MS = 30_000;
@@ -509,6 +515,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   const pendingLimitMs = deps.timing?.pendingLimitMs ?? PENDING_LIMIT_MS;
   const pollMs = deps.timing?.pollMs ?? POLL_MS;
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
+  const collectMs = deps.timing?.collectMs ?? COLLECT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
   const now = (): string => clock.now().toISOString();
   const warn =
@@ -526,10 +533,22 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     clock,
     config: deps.config,
     starter: deps.starter,
-    // The activity's own logger: claims are only stored while a pod is followed.
+    // The activity's own logger. A direct call has none: the claim must still be stored and resolved.
     log: {
-      info: (message, meta) => log.info(message, meta),
-      warn: (message, meta) => log.warn(message, meta),
+      info: (message, meta) => {
+        try {
+          log.info(message, meta);
+        } catch {
+          // Not inside an activity.
+        }
+      },
+      warn: (message, meta) => {
+        try {
+          log.warn(message, meta);
+        } catch {
+          // Not inside an activity.
+        }
+      },
     },
   };
   const agentRegistry =
@@ -820,6 +839,77 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     await lock(`grant:${ctx.runId}`, async () => {
       await grants.remove(ctx.orgId, 'run', ctx.runId);
     });
+  }
+
+  /**
+   * The key that opens the run's comment ids in the broker: null when nothing collects them (no collector, or a grant
+   * without a key), undefined when the grant is missing or cannot be read.
+   */
+  async function readCollectKey(ctx: RunContext): Promise<string | null | undefined> {
+    if (!deps.commentCollector || !deps.grantReader) return null;
+    try {
+      const grant = await deps.grantReader.readFresh(runGrantName(ctx));
+      return grant === null ? undefined : (grant.collectKey ?? null);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** One read of every broker replica; stores the ids not in `stored` yet as broker claims. Never throws. */
+  async function collectClaims(ctx: RunContext, collectKey: string, stored: Set<string>): Promise<void> {
+    if (!deps.commentCollector) return;
+    try {
+      const run = { orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId };
+      const ids = (await deps.commentCollector.collect(run, collectKey)).filter((id) => !stored.has(id));
+      if (ids.length === 0) return;
+      await storeCommentClaims(claimDeps, ctx, ids, { source: 'broker' });
+      for (const id of ids) stored.add(id);
+    } catch {
+      claimDeps.log.warn('comment claim collect failed', { runId: ctx.runId });
+    }
+  }
+
+  /**
+   * Collects the run's comment ids while its pod is followed, one pass at a time. `stop` waits for the pass under way
+   * and makes a last one, so a comment posted just before the end is claimed.
+   */
+  function startCommentCollection(ctx: RunContext): {
+    awaitsBroker(): Promise<boolean>;
+    stop(): Promise<void>;
+  } {
+    let key: string | null | undefined;
+    const stored = new Set<string>();
+    // Read once; a missing or unreadable grant is read again on the next call.
+    const collectKey = async (): Promise<string | null | undefined> => {
+      if (key === undefined) {
+        const read = await readCollectKey(ctx);
+        if (key === undefined) key = read;
+      }
+      return key;
+    };
+    const pass = async (): Promise<void> => {
+      const found = await collectKey();
+      if (found) await collectClaims(ctx, found, stored);
+    };
+    let stopped = false;
+    let timer: NodeJS.Timeout | undefined;
+    let running: Promise<void>;
+    const tick = (): void => {
+      running = pass().then(() => {
+        if (!stopped && key !== null) timer = setTimeout(tick, collectMs);
+      });
+    };
+    tick();
+    return {
+      // An unknown key counts as collected: a hook claim used too early could start the command as the wrong person.
+      awaitsBroker: async () => (await collectKey()) !== null,
+      stop: async () => {
+        stopped = true;
+        clearTimeout(timer);
+        await running;
+        await pass();
+      },
+    };
   }
 
   /**
@@ -1942,6 +2032,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const tailText = (): string | undefined =>
       scrollbackTail ?? (textTail.length > 0 ? textTail.join('\n').slice(-SCROLLBACK_TAIL_CHARS) : undefined);
 
+    const collection = startCommentCollection(ctx);
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
@@ -2088,7 +2179,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             await storeCommentClaims(claimDeps, ctx, parsed.postedCommentIds, {
               source: 'hook',
               commandDigests: parsed.postedCommandDigests,
-              awaitsBroker: false,
+              awaitsBroker: await collection.awaitsBroker(),
             });
           } else if (parsed.kind === 'scrollback_begin') {
             block = new ScrollbackBlock(index, SCROLLBACK_MAX_CHARS);
@@ -2173,7 +2264,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     } finally {
       // A cancel, contact loss or error ends the pass without `afterStream`: store what is buffered before the activity
       // ends, instead of leaving it to the timer.
-      await transcriptSink.flush();
+      try {
+        await transcriptSink.flush();
+      } finally {
+        await collection.stop();
+      }
     }
   }
 
@@ -2262,6 +2357,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   async function deleteJob(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
+    // Read while the grant still exists: the last read of the broker's ids comes after the pod is gone.
+    const collectKey = await readCollectKey(ctx);
     try {
       // The grant goes first: the broker stops serving the run's credentials before its pod is gone. A refused grant
       // removal still deletes the Job (the pod must not run to its deadline), then the error is thrown.
@@ -2273,6 +2370,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
     } catch (err) {
       throw clusterError(err, 'delete run Job');
+    } finally {
+      if (collectKey) await collectClaims(ctx, collectKey, new Set());
     }
   }
 
@@ -2316,6 +2415,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   async function ensureJobGone(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
+    const collectKey = await readCollectKey(ctx);
     try {
       try {
         await removeGrant(ctx);
@@ -2328,6 +2428,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
     } catch (err) {
       throw clusterError(err, 'clean up run Job');
+    } finally {
+      if (collectKey) await collectClaims(ctx, collectKey, new Set());
     }
   }
 

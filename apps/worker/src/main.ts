@@ -28,6 +28,7 @@ import {
 } from '@agentdesk/core';
 import type { Db } from '@agentdesk/db';
 import { createActivities } from './activities';
+import { createCommentCollector, httpCollectRequest, lookupAddresses } from './activities/comment-collector';
 import { pollScheduleOps } from './activities/poll-ops';
 import { temporalOps } from './activities/temporal-ops';
 import { ensureResourceGate } from './resource-gate-boot';
@@ -102,6 +103,16 @@ async function main(): Promise<void> {
             clock: systemClock,
           }),
         }),
+        // Only a worker with the broker on and an address for it collects the comment ids the broker saw.
+        ...(grantBackend &&
+          config.BROKER_COLLECT_URL !== undefined && {
+            commentCollector: createCommentCollector({
+              url: config.BROKER_COLLECT_URL,
+              lookup: lookupAddresses,
+              request: httpCollectRequest,
+              log: { warn: (msg, meta) => activityLog.warn(msg, meta) },
+            }),
+          }),
         // Activity-context logger (carries workflow/activity ids); messages never include error text.
         log: {
           warn: (msg, meta) => activityLog.warn(msg, meta),

@@ -158,6 +158,25 @@ describe('worker boot', () => {
     },
   );
 
+  it.each([
+    ['on', 'http://broker.test:3129', 'function'],
+    ['on', undefined, 'undefined'],
+    ['off', 'http://broker.test:3129', 'undefined'],
+  ])('broker %s with collect address %s gives the activities a comment collector: %s', async (broker, url, kind) => {
+    Object.assign(config, { RUN_CREDENTIAL_BROKER: broker, KUBE_MODE: 'fake', BROKER_COLLECT_URL: url });
+    mocks.poolFromConfig.mockReturnValue(pool);
+    mocks.workerCreate.mockResolvedValue({ run: mocks.workerRun });
+    mocks.workerRun.mockResolvedValue(undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mocks.createActivities.mockClear();
+
+    await import('../src/main');
+    await vi.waitFor(() => expect(mocks.workerRun).toHaveBeenCalled());
+
+    const deps = mocks.createActivities.mock.calls[0]?.[0] as { commentCollector?: { collect?: unknown } };
+    expect(typeof deps.commentCollector?.collect).toBe(kind);
+  });
+
   it('builds no grant store when the broker is off', async () => {
     Object.assign(config, { RUN_CREDENTIAL_BROKER: 'off', KUBE_MODE: 'fake' });
     mocks.poolFromConfig.mockReturnValue(pool);

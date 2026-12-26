@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,6 +74,7 @@ import { PostedComments, TEST_BROKER_NAMESPACE, memoryGrants, runPluginHost } fr
 import { noteRefreshedSecret } from '../src/activities/follow-core';
 import { storeCommentClaims, type CommentClaimSource } from '../src/activities/comment-claims';
 import { setupOnlyKey } from '../src/activities/project-env';
+import { createCommentCollector, type CommentCollector } from '../src/activities/comment-collector';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
@@ -5985,6 +5986,296 @@ describe('comment claims', () => {
     const env = await kube.podEnv(`run-${runId}`);
     await acts.deleteJob(ctx);
     expect(JSON.parse(env?.AGENTDESK_COMMENT_ID_SHAPES ?? 'null')).toEqual(SHAPES);
+  });
+
+  describe('collected comments', () => {
+    const newKey = (): string => randomBytes(32).toString('base64url');
+    let broker: ReturnType<typeof memoryGrants>;
+    beforeEach(() => {
+      broker = memoryGrants();
+    });
+
+    const writeGrant = (w: World, runId: string, collectKey: string | undefined) =>
+      broker.grants.write({
+        version: 1,
+        orgId: w.orgId,
+        projectId: w.projectId,
+        subject: 'run',
+        subjectId: runId,
+        routes: [],
+        values: {},
+        placeholders: {},
+        proxyKeySha256: 'a'.repeat(64),
+        ca: { certPem: 'cert', keyPem: 'key' },
+        createdAt: new Date().toISOString(),
+        ...(collectKey === undefined ? {} : { collectKey }),
+      });
+    const grantGone = async (w: World, runId: string): Promise<boolean> =>
+      (await broker.grantReader.readFresh(grantSecretName(w.orgId, 'run', runId))) === null;
+    const collector = (collect: CommentCollector['collect']): CommentCollector => ({ collect });
+    const collectDeps = (over: Partial<RunActivityDeps>): RunActivityDeps =>
+      deps({
+        host: chainHost(),
+        starter,
+        grants: broker.grants,
+        grantReader: broker.grantReader,
+        timing: { pollMs: 20, heartbeatMs: 200, collectMs: 20 },
+        ...over,
+      });
+    const unreadable = (): GrantReader =>
+      Object.create(broker.grantReader, {
+        readFresh: { value: () => Promise.reject(new Error('cluster away')) },
+      }) as GrantReader;
+
+    /** A pod log that prints `lines`, then stays open until `end` is called. */
+    function openLog(lines: string[]) {
+      let end = (): void => undefined;
+      const open = new Promise<void>((resolve) => (end = resolve));
+      const state = { ended: false };
+      const gateway = wrapKube({
+        getRunPod: async (name) => ({ name, phase: 'Succeeded', pendingSince: null, reason: null, exitCode: 0 }),
+        streamLogs: async function* () {
+          for (const l of lines) yield l;
+          await open;
+          state.ended = true;
+        },
+        readSecret: async () => ({ x: 'y' }),
+      });
+      return { gateway, state, end: () => end() };
+    }
+
+    const held = async (commentId: string) => {
+      const w = await world();
+      expect((await processTicketEvent(intakeDeps(), botComment(w, commentId), 'webhook')).outcome).toBe(
+        'pending_owner',
+      );
+      return w;
+    };
+    const followRun = async (w: World, runId: string, d: RunActivityDeps) =>
+      follow(await createRunActivities(d).loadRun(w.orgId, runId), d);
+
+    it('collected comments: a held command starts while the run is still live', async () => {
+      const w = await held('c-live');
+      const key = newKey();
+      await writeGrant(w, w.runId, key);
+      const asked: unknown[] = [];
+      const log = openLog(['agentdesk: session started']);
+      const d = collectDeps({
+        kube: log.gateway,
+        commentCollector: collector(async (run, k) => {
+          asked.push([run, k]);
+          return ['c-live'];
+        }),
+      });
+      const following = await followRun(w, w.runId, d);
+      await until(async () => (await triggersOf(w))[0]?.status === 'started');
+      expect(log.state.ended).toBe(false);
+      log.end();
+      await following.promise;
+      expect(await claimsOf(w)).toMatchObject([{ commentId: 'c-live', runId: w.runId, source: 'broker' }]);
+      expect(asked[0]).toEqual([{ orgId: w.orgId, projectId: w.projectId, runId: w.runId }, key]);
+      expect(await chainedOf(w)).toHaveLength(1);
+    });
+
+    it('collected comments: a comment posted just before the pod ended is claimed', async () => {
+      const w = await world();
+      await writeGrant(w, w.runId, newKey());
+      const log = openLog(['agentdesk: session started']);
+      const collect = vi.fn(async () => (log.state.ended ? ['c-last'] : []));
+      const d = collectDeps({
+        kube: log.gateway,
+        timing: { pollMs: 20, heartbeatMs: 200, collectMs: 600_000 },
+        commentCollector: collector(collect),
+      });
+      const following = await followRun(w, w.runId, d);
+      await until(async () => collect.mock.calls.length > 0);
+      log.end();
+      await following.promise;
+      expect(await claimsOf(w)).toMatchObject([{ commentId: 'c-last', source: 'broker' }]);
+    });
+
+    it('collected comments: it collects again and again, one pass at a time, and stops with the follow', async () => {
+      const w = await world();
+      await writeGrant(w, w.runId, newKey());
+      const log = openLog(['agentdesk: session started']);
+      let calls = 0;
+      let running = 0;
+      let most = 0;
+      const d = collectDeps({
+        kube: log.gateway,
+        timing: { pollMs: 20, heartbeatMs: 200, collectMs: 1 },
+        commentCollector: collector(async () => {
+          calls += 1;
+          running += 1;
+          most = Math.max(most, running);
+          await sleep(30);
+          running -= 1;
+          return [];
+        }),
+      });
+      const following = await followRun(w, w.runId, d);
+      await until(async () => calls >= 3);
+      log.end();
+      await following.promise;
+      const after = calls;
+      await sleep(100);
+      expect(calls).toBe(after);
+      expect(most).toBe(1);
+    });
+
+    it('collected comments: a key that could not be read is read again on the next pass', async () => {
+      const w = await world();
+      await writeGrant(w, w.runId, newKey());
+      let fails = 2;
+      const grantReader = Object.create(broker.grantReader, {
+        readFresh: {
+          value: async (name: string) => {
+            if (fails-- > 0) throw new Error('cluster away');
+            return broker.grantReader.readFresh(name);
+          },
+        },
+      }) as GrantReader;
+      const log = openLog(['agentdesk: session started']);
+      const d = collectDeps({ kube: log.gateway, grantReader, commentCollector: collector(async () => ['c-again']) });
+      const following = await followRun(w, w.runId, d);
+      await until(async () => (await claimsOf(w)).length === 1);
+      log.end();
+      await following.promise;
+    });
+
+    it.each(['deleteJob', 'ensureJobGone'] as const)(
+      'collected comments: the grant is gone but the last pass after %s still stores the claim',
+      async (activity) => {
+        const w = await held(`c-gone-${activity}`);
+        const key = newKey();
+        await writeGrant(w, w.runId, key);
+        const seenAt: { key: string; grantGone: boolean }[] = [];
+        const d = collectDeps({
+          commentCollector: collector(async (_run, k) => {
+            seenAt.push({ key: k, grantGone: await grantGone(w, w.runId) });
+            return [`c-gone-${activity}`];
+          }),
+        });
+        const acts = createRunActivities(d);
+        await acts[activity](await acts.loadRun(w.orgId, w.runId));
+        expect(seenAt).toEqual([{ key, grantGone: true }]);
+        expect(await claimsOf(w)).toMatchObject([{ source: 'broker' }]);
+        expect(await chainedOf(w)).toHaveLength(1);
+      },
+    );
+
+    it('collected comments: a resumed run stores the old pod ids and the new pod ids', async () => {
+      const w = await world();
+      const oldKey = newKey();
+      const d = collectDeps({
+        kube: logLines(['agentdesk: session started']),
+        commentCollector: collector(async (_run, k) => (k === oldKey ? ['c-old'] : ['c-new'])),
+      });
+      const acts = createRunActivities(d);
+      const ctx = await acts.loadRun(w.orgId, w.runId);
+      await writeGrant(w, w.runId, oldKey);
+      await follow(ctx, d).promise;
+      await acts.deleteJob(ctx);
+      await writeGrant(w, w.runId, newKey());
+      await follow(ctx, d, undefined, { resume: true }).promise;
+      expect((await claimsOf(w)).map((c) => c.commentId).sort()).toEqual(['c-new', 'c-old']);
+    });
+
+    it('collected comments: the hook claim first waits, the broker claim then starts exactly one run', async () => {
+      const w = await held('c-wait');
+      await writeGrant(w, w.runId, newKey());
+      let brokerSaw = false;
+      const log = openLog(['agentdesk: session started', postedLine(['c-wait'])]);
+      const d = collectDeps({
+        kube: log.gateway,
+        commentCollector: collector(async () => (brokerSaw ? ['c-wait'] : [])),
+      });
+      const following = await followRun(w, w.runId, d);
+      await until(async () => (await claimsOf(w)).length === 1);
+      expect(await claimsOf(w)).toMatchObject([{ source: 'hook', awaitsBroker: true }]);
+      expect((await triggersOf(w))[0]).toMatchObject({ status: 'waiting' });
+      expect(await chainedOf(w)).toHaveLength(0);
+      brokerSaw = true;
+      await until(async () => (await triggersOf(w))[0]?.status === 'started');
+      log.end();
+      await following.promise;
+      expect(await claimsOf(w)).toMatchObject([{ source: 'broker', awaitsBroker: false }]);
+      expect(await chainedOf(w)).toHaveLength(1);
+    });
+
+    it('collected comments: a hook claim alone starts the command only when the hold ends', async () => {
+      const w = await held('c-hold');
+      await writeGrant(w, w.runId, newKey());
+      const d = collectDeps({
+        kube: logLines(['agentdesk: session started', postedLine(['c-hold'])]),
+        commentCollector: collector(async () => []),
+      });
+      await (
+        await followRun(w, w.runId, d)
+      ).promise;
+      await settleWaitingPendingTriggers(intakeDeps());
+      expect((await triggersOf(w))[0]).toMatchObject({ status: 'waiting' });
+      expect(await chainedOf(w)).toHaveLength(0);
+      await withOrg(db, w.orgId, (tx) =>
+        tx.update(pendingTriggers).set({ holdUntil: sql`now() - interval '1 second'` }),
+      );
+      await settleWaitingPendingTriggers(intakeDeps());
+      expect((await triggersOf(w))[0]).toMatchObject({ status: 'started' });
+      expect(await chainedOf(w)).toHaveLength(1);
+    });
+
+    it.each([
+      ['the grant has a collect key', 'key', true],
+      ['the grant has no collect key', 'no key', false],
+      ['the grant cannot be read', 'unreadable', true],
+      ['the worker does not collect', 'no collector', false],
+    ] as const)('collected comments: when %s, the posted line says so', async (_name, kind, waits) => {
+      const w = await world();
+      await writeGrant(w, w.runId, kind === 'no key' ? undefined : newKey());
+      const d = collectDeps({
+        kube: logLines(['agentdesk: session started', postedLine(['c-line'])]),
+        ...(kind === 'unreadable' ? { grantReader: unreadable() } : {}),
+        ...(kind === 'no collector' ? {} : { commentCollector: collector(async () => []) }),
+      });
+      await (
+        await followRun(w, w.runId, d)
+      ).promise;
+      expect(await claimsOf(w)).toMatchObject([{ source: 'hook', awaitsBroker: waits }]);
+    });
+
+    it('collected comments: a collector that always fails does not fail the follow or the deletion', async () => {
+      const w = await world();
+      await writeGrant(w, w.runId, newKey());
+      const collect = vi.fn(() => Promise.reject(new Error('boom')));
+      const d = collectDeps({ kube: logLines(['agentdesk: session started']), commentCollector: collector(collect) });
+      const acts = createRunActivities(d);
+      const ctx = await acts.loadRun(w.orgId, w.runId);
+      await expect(follow(ctx, d).promise).resolves.toMatchObject({ exitCode: 0 });
+      await expect(acts.deleteJob(ctx)).resolves.toBeUndefined();
+      expect(collect).toHaveBeenCalled();
+    });
+
+    it('collected comments: a run of org B never gets a claim from org A ids', async () => {
+      const a = await world();
+      const b = await world();
+      await writeGrant(b, b.runId, newKey());
+      const warn = vi.fn();
+      // Every replica answers with org A's run, whatever key it is asked with.
+      const commentCollector = createCommentCollector({
+        url: 'http://collect.test:3129',
+        lookup: async () => ['10.0.0.1'],
+        request: async () =>
+          JSON.stringify({ orgId: a.orgId, projectId: a.projectId, runId: a.runId, ids: ['c-of-a'] }),
+        log: { warn },
+      });
+      const d = collectDeps({ kube: logLines(['agentdesk: session started']), commentCollector });
+      await (
+        await followRun(b, b.runId, d)
+      ).promise;
+      expect(await claimsOf(b)).toEqual([]);
+      expect(await claimsOf(a)).toEqual([]);
+      expect(warn).toHaveBeenCalled();
+    });
   });
 });
 
