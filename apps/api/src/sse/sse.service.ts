@@ -22,7 +22,7 @@ import { checkTenantAccess } from '../access/check-access';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
-import { RunsService } from '../runs/runs.service';
+import { idleDeadlineOf, RunsService } from '../runs/runs.service';
 import { RunStatusListener } from './run-status-listener';
 import { SseWriter } from './sse-writer';
 import { statusFrameKey } from './status-key';
@@ -225,9 +225,7 @@ export class SseService implements OnModuleDestroy {
           sessionEndingAt: run.sessionEndingAt?.toISOString() ?? null,
           pauseReason: run.pauseReason === null ? null : PauseReason.parse(run.pauseReason),
           reopenedAt: run.reopenedAt?.toISOString() ?? null,
-          // Placeholders until Task 9 reads the run's idle deadline.
-          idleEndsAt: null,
-          sessionExtensionsLeft: 0,
+          ...idleDeadlineOf(run),
         },
         events: rows.map((e) =>
           RunEventMessage.parse({ seq: e.seq, ts: e.ts.toISOString(), type: e.type, payload: e.payload }),

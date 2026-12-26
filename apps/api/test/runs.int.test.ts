@@ -670,6 +670,30 @@ describe('run reads', () => {
     });
   });
 
+  it('a run DTO carries the idle deadline and the Keep session presses left', async () => {
+    const idleEndsAt = new Date('2026-12-26T10:05:00.000Z');
+    const waiting = await insertRun({ status: 'idle', idleEndsAt, sessionExtensionsUsed: 1 });
+    expect(expectContract('runs.get', await get(`/api/runs/${waiting.id}`))).toMatchObject({
+      idleEndsAt: idleEndsAt.toISOString(),
+      sessionExtensionsLeft: 1,
+    });
+    const fresh = await insertRun();
+    expect(expectContract('runs.get', await get(`/api/runs/${fresh.id}`))).toMatchObject({
+      idleEndsAt: null,
+      sessionExtensionsLeft: 2,
+    });
+  });
+
+  it('a status frame carries the idle deadline and the Keep session presses left', async () => {
+    const idleEndsAt = new Date('2026-12-26T10:05:00.000Z');
+    // A settled run, so the stream sends its frames and ends.
+    const run = await insertRun({ status: 'failed', idleEndsAt, sessionExtensionsUsed: 2 });
+    const res = await get(`/api/runs/${run.id}/events`);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain(`"idleEndsAt":"${idleEndsAt.toISOString()}"`);
+    expect(res.body).toContain('"sessionExtensionsLeft":0');
+  });
+
   it('a run DTO carries the effort frozen on the run, null when none', async () => {
     const e = await insertRun({ effort: 'high' });
     expect(expectContract('runs.get', await get(`/api/runs/${e.id}`))).toMatchObject({ effort: 'high' });
@@ -700,10 +724,10 @@ describe('run reads', () => {
       const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
       expect(list.items.find((i) => i.id === r.id)).toMatchObject(limits);
     };
-    const custom = { timeoutSeconds: 3600, idleEndSeconds: 900, pausedKeepSeconds: 7200 };
+    const custom = { timeoutSeconds: 3600, idleEndSeconds: 450, pausedKeepSeconds: 7200 };
     expect((await patch(custom)).statusCode).toBe(200);
     await expectLimits(custom);
-    const defaults = { timeoutSeconds: 86400, idleEndSeconds: 1800, pausedKeepSeconds: 604800 };
+    const defaults = { timeoutSeconds: 86400, idleEndSeconds: 300, pausedKeepSeconds: 604800 };
     expect((await patch(defaults)).statusCode).toBe(200);
     await expectLimits(defaults);
   });
@@ -2604,6 +2628,118 @@ describe('run controls by role, scope and ownership', () => {
     t.temporal.reset();
     expect((await post(`/api/runs/${run.id}/${control}`, viewer)).statusCode).toBe(403);
     expect(t.temporal.calls).toHaveLength(0);
+  });
+
+  describe('keep session', () => {
+    const keep = (id: string, cookie = alice) => post(`/api/runs/${id}/session-extensions`, cookie);
+    const waiting = (ownerUserId: string | null, over: Partial<typeof runs.$inferInsert> = {}, project = pid) =>
+      insertRun({ status: 'idle', workflowId: 'run-x', ownerUserId, ...over }, project);
+    const failWith = (type: string, message: string) => () =>
+      new WorkflowUpdateFailedError('Workflow Update failed', ApplicationFailure.nonRetryable(message, type));
+
+    it.each(['idle', 'done'])('own: a member keeps their own %s run with 202', async (status) => {
+      const run = await waiting(idB, { status });
+      t.temporal.reset();
+      const res = await keep(run.id, memberB);
+      expect(res.statusCode).toBe(202);
+      expectContract('runs.extendSession', res);
+      expect(t.temporal.calls).toHaveLength(1);
+      expect(t.temporal.callsOfKind('update')).toMatchObject([
+        { workflowId: `run-${run.id}`, args: [UPDATE.keepSession] },
+      ]);
+    });
+
+    it("any: an admin keeps another member's run and an ownerless run with 202", async () => {
+      for (const owner of [idB, null]) {
+        const run = await waiting(owner);
+        t.temporal.reset();
+        expect((await keep(run.id, admin)).statusCode).toBe(202);
+        expect(t.temporal.callsOfKind('update')).toHaveLength(1);
+      }
+    });
+
+    it("refuses no session, a viewer and another member's run, and sends nothing", async () => {
+      const run = await waiting(idC);
+      t.temporal.reset();
+      expect((await keep(run.id, '')).statusCode).toBe(401);
+      expect((await keep(run.id, viewer)).statusCode).toBe(403);
+      expect((await keep(run.id, memberB)).statusCode).toBe(403);
+      expect(t.temporal.calls).toHaveLength(0);
+    });
+
+    it('answers 404 outside the project scope and across orgs, and sends nothing', async () => {
+      const other = await waiting(idB, {}, projectId);
+      const own = await waiting(idB);
+      t.temporal.reset();
+      expect((await keep(other.id, admin)).statusCode).toBe(404);
+      expect((await keep(other.id, memberB)).statusCode).toBe(404);
+      expect((await keep(own.id, bob)).statusCode).toBe(404);
+      expect(t.temporal.calls).toHaveLength(0);
+    });
+
+    it.each(['queued', 'starting', 'running', 'paused', 'succeeded', 'failed', 'cancelled'])(
+      'is a 409 on a %s run and sends nothing',
+      async (status) => {
+        const run = await waiting(idB, { status });
+        t.temporal.reset();
+        const res = await keep(run.id, memberB);
+        expect(res.statusCode).toBe(409);
+        expect((res.json() as { detail: string }).detail).toBe('Only a waiting or done run can be kept');
+        expect(t.temporal.calls).toHaveLength(0);
+      },
+    );
+
+    it('is a 409 while the session is ending and sends nothing', async () => {
+      const run = await waiting(idB, { sessionEndingAt: new Date() });
+      t.temporal.reset();
+      const res = await keep(run.id, memberB);
+      expect(res.statusCode).toBe(409);
+      expect((res.json() as { detail: string }).detail).toBe('The session is already ending');
+      expect(t.temporal.calls).toHaveLength(0);
+    });
+
+    it.each([
+      [
+        'was already used twice',
+        failWith('NotKeepable', 'Keep session was already used twice in a row'),
+        'Keep session was already used twice in a row',
+      ],
+      [
+        'predates the feature',
+        failWith('NotKeepable', 'This run started before Keep session was available'),
+        'This run started before Keep session was available',
+      ],
+      ['is gone', () => new WorkflowNotFoundError('gone', '', undefined), 'Run is no longer active'],
+      ['completed mid-update', failWith('AcceptedUpdateCompletedWorkflow', 'completed'), 'Run is no longer active'],
+    ])('is a 409 when the workflow %s', async (_name, failure, detail) => {
+      const run = await waiting(idB);
+      t.temporal.reset();
+      t.temporal.updateFailure = failure;
+      const res = await keep(run.id, memberB);
+      expect(res.statusCode).toBe(409);
+      expect((res.json() as { detail: string }).detail).toBe(detail);
+    });
+
+    it('does not hide any other workflow failure as a 409', async () => {
+      const run = await waiting(idB);
+      t.temporal.reset();
+      t.temporal.updateFailure = () => new Error('temporal is down');
+      expect((await keep(run.id, memberB)).statusCode).toBe(500);
+    });
+
+    it('keeps timeoutSeconds at the original limit after two extensions', async () => {
+      const run = await waiting(idB);
+      const before = (await get(`/api/runs/${run.id}`)).json() as RunDto;
+      t.temporal.reset();
+      expect((await keep(run.id, memberB)).statusCode).toBe(202);
+      expect((await keep(run.id, memberB)).statusCode).toBe(202);
+      // The workflow records the presses on the row; the fake client does not run it.
+      await withOrg(t.db, orgId, (tx) => tx.update(runs).set({ sessionExtensionsUsed: 2 }).where(eq(runs.id, run.id)));
+      expect((await get(`/api/runs/${run.id}`)).json()).toMatchObject({
+        timeoutSeconds: before.timeoutSeconds,
+        sessionExtensionsLeft: 0,
+      });
+    });
   });
 
   describe('poll now (BR-68)', () => {

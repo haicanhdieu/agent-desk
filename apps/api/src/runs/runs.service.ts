@@ -101,6 +101,17 @@ const UNKNOWN_PROVIDER = 'unknown';
 
 const isFinal = (status: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(status);
 
+/** "Keep session" works at most this many times in a row (the run workflow enforces it). */
+const MAX_SESSION_EXTENSIONS = 2;
+
+/** The idle deadline fields of the run DTO and the status frame, as the run workflow wrote them on the row. */
+export function idleDeadlineOf(row: { idleEndsAt: Date | null; sessionExtensionsUsed: number }) {
+  return {
+    idleEndsAt: row.idleEndsAt?.toISOString() ?? null,
+    sessionExtensionsLeft: MAX_SESSION_EXTENSIONS - row.sessionExtensionsUsed,
+  };
+}
+
 /**
  * The command a run was started with, read from its `trigger_config` snapshot (the old `command` column is never read).
  * Null for a schedule run, a Run now run, and a row with no snapshot yet (written by the previous app version).
@@ -330,9 +341,7 @@ export class RunsService {
       idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,
       pausedKeepSeconds: limits?.pausedKeepSeconds ?? AGENT_PAUSED_KEEP_SECONDS_DEFAULT,
       idleSince: row.idleSince?.toISOString() ?? null,
-      // Placeholders until Task 9 reads the run's idle deadline.
-      idleEndsAt: null,
-      sessionExtensionsLeft: 0,
+      ...idleDeadlineOf(row),
       waitingOn: row.waitingOn === null ? null : WaitingOn.parse(row.waitingOn),
       agentNote: row.agentNote,
       pausedAt: row.pausedAt?.toISOString() ?? null,
@@ -1021,6 +1030,36 @@ export class RunsService {
         err instanceof WorkflowUpdateFailedError &&
         err.cause instanceof ApplicationFailure &&
         err.cause.type === 'NotStoppable'
+      )
+        throw new ConflictException(err.cause.message);
+      // The server fails an accepted update when the workflow completes before the handler returns.
+      if (
+        err instanceof WorkflowUpdateFailedError &&
+        err.cause instanceof ApplicationFailure &&
+        err.cause.type === 'AcceptedUpdateCompletedWorkflow'
+      )
+        throw new ConflictException('Run is no longer active');
+      throw err;
+    }
+  }
+
+  /**
+   * Keep session is a workflow update: the workflow's validator decides (two presses in a row, runs from before the
+   * feature). The DB status and `sessionEndingAt` are only a cheap pre-check.
+   */
+  async extendSession(org: OrgContext, runId: string): Promise<void> {
+    const run = await withOrg(this.db, org.orgId, (tx) => this.loadRun(tx, runId));
+    if (run.sessionEndingAt !== null) throw new ConflictException('The session is already ending');
+    if (run.status !== 'idle' && run.status !== 'done')
+      throw new ConflictException('Only a waiting or done run can be kept');
+    try {
+      await this.temporal.workflow.getHandle(runWorkflowId(run.id)).executeUpdate(UPDATE.keepSession);
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) throw new ConflictException('Run is no longer active');
+      if (
+        err instanceof WorkflowUpdateFailedError &&
+        err.cause instanceof ApplicationFailure &&
+        err.cause.type === 'NotKeepable'
       )
         throw new ConflictException(err.cause.message);
       // The server fails an accepted update when the workflow completes before the handler returns.
