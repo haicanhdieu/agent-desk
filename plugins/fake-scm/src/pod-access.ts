@@ -27,6 +27,16 @@ export function fakeCodePodAccess(i: { run: PodAccessRun; workspaceToken: string
     credentials: [{ id: 'workspace', value: i.workspaceToken }],
     routes,
     env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'fake-' }],
+    ...(i.run.repoPath === null
+      ? {}
+      : {
+          commentReplies: hosts.map((host) => ({
+            host,
+            path: `${FAKE_SCM_HOST_PATH_PREFIX}/{repoPath}/comments`,
+            at: ['id'],
+            id: '^([\\w-]+)$',
+          })),
+        }),
   };
 }
 

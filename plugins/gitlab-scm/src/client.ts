@@ -91,7 +91,12 @@ export class GitlabClient {
     return token;
   }
 
-  async request(token: string, method: 'GET' | 'POST', path: string, opts: RequestOptions = {}): Promise<ApiResult> {
+  async request(
+    token: string,
+    method: 'GET' | 'POST' | 'PUT',
+    path: string,
+    opts: RequestOptions = {},
+  ): Promise<ApiResult> {
     let url: URL;
     try {
       url = new URL(`${this.config.baseUrl}/api/v4${path}`);

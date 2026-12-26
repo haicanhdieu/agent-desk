@@ -116,7 +116,8 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
     }
     for (const gateCase of spec.cases) {
       const provider = pkg as ProviderPackage;
-      add(gateCase.credential, [await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state })]);
+      const built = await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state });
+      add(gateCase.credential, [built, ...(built.shells ?? [])]);
     }
   }
   if (rows.length === 0) throw new Error('no gate case to run');

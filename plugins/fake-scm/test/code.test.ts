@@ -1,7 +1,7 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CodePart, ConnectionContext, RepoTarget } from '@agentdesk/plugin-sdk';
 import { createCodePart } from '../src/code';
 import { FakeStore } from '../src/store';
@@ -439,6 +439,12 @@ describe('comment id shapes', () => {
   });
 });
 
+describe('comment commands', () => {
+  it('names the fake comment command', () => {
+    expect(code.commentCommands).toEqual([{ words: ['fake-scm', 'comment'] }]);
+  });
+});
+
 describe('fake code part: a stored pull request link', () => {
   it('getChangeRequest gives a stored PR an https link on the fake hosts port', async () => {
     const https = createCodePart(store, { now, publicOrigin: ORIGIN }, { hostsPort: 3555 });
@@ -446,5 +452,73 @@ describe('fake code part: a stored pull request link', () => {
     expect((await https.getChangeRequest(ctx, { repoPath: 'dev/demo', ref: '5' })).url).toBe(
       'https://localhost:3555/fake/dev/demo/pulls/5',
     );
+  });
+});
+
+describe('closing line', () => {
+  const line = { prefix: 'Authorized by ', line: 'Authorized by `dana`', onlyIfMissing: false };
+  const open = (sourceBranch: string, message: string) =>
+    store.addChangeRequest({ repoPath: 'dev/demo', sourceBranch, targetBranch: 'main', title: 'T', message });
+
+  it('closing line: reads, then writes once', async () => {
+    const other = await open('a', 'first');
+    const id = await open('b', 'Fixes it.');
+    const write = vi.spyOn(store, 'setChangeRequestMessage');
+    await code.ensureChangeRequestLine?.(ctx, { repoPath: 'dev/demo', ref: `#${id}`, ...line });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect((await store.listChangeRequests()).map((c) => [c.id, c.message])).toEqual([
+      [other, 'first'],
+      [id, 'Fixes it.\n\nAuthorized by `dana`'],
+    ]);
+  });
+
+  it('closing line: writes nothing when correct', async () => {
+    const id = await open('b', line.line);
+    const write = vi.spyOn(store, 'setChangeRequestMessage');
+    await code.ensureChangeRequestLine?.(ctx, { repoPath: 'dev/demo', ref: `#${id}`, ...line });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('closing line: a change request of another repository is not found', async () => {
+    const id = await open('b', 'Fixes it.');
+    await expect(
+      code.ensureChangeRequestLine?.(ctx, { repoPath: 'dev/demo-2', ref: `#${id}`, ...line }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect((await store.listChangeRequests())[0]?.message).toBe('Fixes it.');
+  });
+
+  it('closing line: a link or a number names a change request of this repository', () => {
+    const refOf = (text: string) => code.changeRequestRefOf?.({ repoPath: 'dev/demo', text });
+    expect(refOf('https://localhost:3443/fake/dev/demo/pulls/5')).toBe('#5');
+    expect(refOf('5')).toBe('#5');
+    expect(refOf('#5')).toBe('#5');
+  });
+
+  it('closing line: a link to another repository has no ref', () => {
+    const refOf = (text: string) => code.changeRequestRefOf?.({ repoPath: 'dev/demo', text });
+    for (const text of [
+      'https://localhost:3443/fake/dev/demo-2/pulls/5',
+      'https://evil.test/fake/dev/demo/pulls/5',
+      'x',
+    ])
+      expect(refOf(text), text).toBeNull();
+  });
+});
+
+describe('change request commands', () => {
+  it('change request: names the commands that create or edit one, and finds what they touched', () => {
+    const commands = code.changeRequestCommands ?? [];
+    expect(commands.map((c) => c.words.join(' '))).toEqual(['fake-scm pr create', 'fake-scm pr edit']);
+    for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['--web']));
+    for (const c of commands) expect(c.otherRepo).toEqual(['--repo']);
+    const [create, edit] = commands;
+    const found = new RegExp(create?.link ?? '(?!)').exec('created https://localhost:3443/fake/dev/demo/pulls/5')?.[0];
+    expect(found).toBe('https://localhost:3443/fake/dev/demo/pulls/5');
+    expect(code.changeRequestRefOf?.({ repoPath: 'dev/demo', text: found ?? '' })).toBe('#5');
+    expect(create?.ref).toBeUndefined();
+    const isRef = new RegExp(`^(?:${edit?.ref ?? '(?!)'})$`);
+    for (const text of ['5', '#5', 'https://localhost:3443/fake/dev/demo/pulls/5'])
+      expect(isRef.test(text), text).toBe(true);
+    for (const text of ['my-branch', '--title', '$PR']) expect(isRef.test(text), text).toBe(false);
   });
 });

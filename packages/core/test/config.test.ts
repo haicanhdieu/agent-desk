@@ -652,3 +652,24 @@ describe('credential broker config', () => {
     expect(text).toMatch(/^RUN_EGRESS_ALLOW_CIDRS=127\.0\.0\.0\/8,::1\/128$/m);
   });
 });
+
+describe('BROKER_COLLECT_URL', () => {
+  it('defaults to the local broker health address in fake mode', () => {
+    expect(parseConfig(base).BROKER_COLLECT_URL).toBe('http://127.0.0.1:3129');
+    expect(parseConfig({ ...base, BROKER_HEALTH_PORT: '4999' }).BROKER_COLLECT_URL).toBe('http://127.0.0.1:4999');
+  });
+
+  it('stays unset outside fake mode, which means no collecting', () => {
+    expect(parseConfig({ ...base, KUBE_MODE: 'kubeconfig' }).BROKER_COLLECT_URL).toBeUndefined();
+    expect(
+      parseConfig({ ...base, KUBE_MODE: 'incluster', BROKER_COLLECT_URL: ' ' }).BROKER_COLLECT_URL,
+    ).toBeUndefined();
+  });
+
+  it('takes a plain http address and refuses https and user info', () => {
+    const at = (BROKER_COLLECT_URL: string) => parseConfig({ ...base, KUBE_MODE: 'incluster', BROKER_COLLECT_URL });
+    expect(at('http://broker-collect.broker:3129').BROKER_COLLECT_URL).toBe('http://broker-collect.broker:3129');
+    expect(() => at('https://broker-collect.broker:3129')).toThrow('BROKER_COLLECT_URL');
+    expect(() => at('http://u:p@broker-collect.broker:3129')).toThrow('BROKER_COLLECT_URL');
+  });
+});

@@ -1,4 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { AgentDto, RuleDto, RunListResponse } from '@agentdesk/contracts';
 import pg from 'pg';
@@ -6,10 +11,17 @@ import { z } from 'zod';
 import {
   AMPLE_LIMITS,
   API,
+  FAKE_STATE_DIR,
+  PLACEHOLDER_RE,
+  addBrokerCalls,
   addFakeBoardTicket,
+  brokerCalls,
   asPlatformAdmin,
   createOrg,
   createProjectWith,
+  echoEnv,
+  fakeChangeRequests,
+  fakeHostsUrl,
   inviteAndSignIn,
   mapProviderUser,
   newProviderUser,
@@ -18,6 +30,7 @@ import {
   postBotComment,
   postFakeComment,
   readIdentityLine,
+  reportPushedBranches,
   runOf,
   seedOrgLimits,
   seedProjectLimits,
@@ -35,6 +48,14 @@ import { REPO_P1 } from './rbac-cast';
  *
  * The run list does not expose a run's origin (`originRunId` lives in the database; `packages/core/test/intake.int.test.ts`
  * proves it), so the cases assert the follow-up run's owner and identity at the surface.
+ *
+ * TC-703.6 is the "Authorized by" line (ADR-0105): the pod opens a change request through the broker and the worker
+ * writes the line through the code plugin. The fake pod runs no runner hook, so the spec appends the lines the runner
+ * would print (the pushed branch, the edited change request). TC-703.7 is the same line on the change request of a
+ * second branch the run pushes. TC-703.8 runs the real `agentdesk-status` of the runner image in a temporary git
+ * checkout, so a branch that someone else moved and a fetch brought in is not reported and its change request is not
+ * written. TC-703.9 opens the change request only after its branch was reported: the lookup at the end of the log
+ * finds it.
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -285,5 +306,225 @@ test.describe('BR-34: the same identity across a follow-up', () => {
     expect(identity1, "run 1 shows A's Agent Desk name and email").toEqual(desk);
     expect((await runOf(w.a.page, run2)).ownerUserId, 'run 2 is owned by A').toBe(w.a.userId);
     expect(identity2, "run 2 shows A's Agent Desk name and email").toEqual(desk);
+  });
+});
+
+/** Given: someone rewrote the description of the change request of `branch` (the fake host has no edit route). */
+async function editChangeRequest(repo: string, branch: string, message: string): Promise<void> {
+  const file = `${FAKE_STATE_DIR}/change-requests.jsonl`;
+  const Row = z.object({ repoPath: z.string(), sourceBranch: z.string() }).passthrough();
+  let edited = 0;
+  const lines = (await readFile(file, 'utf8')).split('\n').map((line) => {
+    if (line.trim() === '') return line;
+    const row = Row.parse(JSON.parse(line));
+    if (row.repoPath !== repo || row.sourceBranch !== branch) return line;
+    edited += 1;
+    return JSON.stringify({ ...row, message });
+  });
+  expect(edited, 'one change request was edited').toBe(1);
+  await writeFile(file, lines.join('\n'));
+}
+
+/** A starts a run from the board; its prompt makes the fake pod print the code host placeholder it holds. */
+async function startCodeRun(w: World): Promise<{ runId: string; placeholder: string }> {
+  const first = await postFakeComment(w.owner.request, {
+    side: 'board',
+    repoPath: w.boardPath,
+    ticketRef: await addFakeBoardTicket(w.owner, w.boardPath),
+    body: `${TRIGGER} --fake-echo-env=GH_TOKEN`,
+    authorHandle: w.boardAccount.providerLogin,
+    authorId: w.boardAccount.providerUserId,
+    projectId: w.projectId,
+    deliver: 'webhook',
+  });
+  expect(first.runId, `board comment outcome ${first.outcome}`).toBeTruthy();
+  const runId = first.runId ?? '';
+  started.push(runId);
+  await waitForStatus(w.a.page, runId, 'idle', 90_000);
+  let placeholder: string | null = null;
+  await expect.poll(async () => (placeholder = await echoEnv(runId, 'GH_TOKEN')), { timeout: 90_000 }).not.toBeNull();
+  expect(placeholder, 'GH_TOKEN in the pod').toMatch(PLACEHOLDER_RE);
+  return { runId, placeholder: placeholder ?? '' };
+}
+
+/** The run's pod opens a change request from `branch` through the broker; returns its id. */
+async function openChangeRequest(
+  run: { runId: string; placeholder: string },
+  branch: string,
+  message: string,
+): Promise<string> {
+  const name = `pull-${randomBytes(4).toString('hex')}`;
+  await addBrokerCalls(run.runId, [
+    {
+      name,
+      method: 'POST',
+      url: fakeHostsUrl(`/scm/${REPO_P1}/pulls`),
+      headers: { Authorization: `Bearer ${run.placeholder}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ sourceBranch: branch, targetBranch: 'main', title: 'authorized by', message }),
+    },
+  ]);
+  let opened: { status: number | 'error'; body: string } | undefined;
+  await expect
+    .poll(async () => (opened = (await brokerCalls(run.runId)).find((c) => c.name === name))?.status, {
+      timeout: 90_000,
+      intervals: [200, 500, 1000],
+    })
+    .toBe(201);
+  return z.object({ id: z.string() }).parse(JSON.parse(opened?.body ?? '')).id;
+}
+
+/** The description of the change request of `branch`. */
+async function descriptionOf(branch: string): Promise<string | undefined> {
+  return (await fakeChangeRequests(REPO_P1)).find((c) => c.sourceBranch === branch)?.message;
+}
+
+const STATUS_SCRIPT = fileURLToPath(new URL('../../../../images/runner/agentdesk-status.mjs', import.meta.url));
+
+/**
+ * The branches the runner's real `agentdesk-status` reports for a checkout where `fetched` (there at clone time) was
+ * moved by someone else and brought in by `git fetch`, and `pushed` was pushed from the checkout. The fake pod runs no
+ * git, so the script runs here, on a temporary remote.
+ */
+async function branchesTheRunnerReports(fetched: string, pushed: string): Promise<string[]> {
+  const root = await mkdtemp(join(tmpdir(), 'agentdesk-e2e-git-'));
+  try {
+    const env = { PATH: process.env['PATH'], GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+    const git = (dir: string, ...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], {
+        cwd: join(root, dir),
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim();
+    git('.', 'init', '-q', '--bare', 'remote.git');
+    git('.', 'clone', '-q', 'remote.git', 'colleague');
+    git('colleague', 'commit', '-q', '--allow-empty', '-m', 'first');
+    git('colleague', 'push', '-q', 'origin', 'HEAD:refs/heads/main', `HEAD:refs/heads/${fetched}`);
+    git('.', 'clone', '-q', '-b', 'main', 'remote.git', 'run');
+    // What the entrypoint records right after the clone: "<sha> <branch>" for every origin branch.
+    const sha = git('run', 'rev-parse', 'HEAD');
+    await writeFile(join(root, 'branches-baseline'), `${sha} main\n${sha} ${fetched}\n`);
+    git('colleague', 'commit', '-q', '--allow-empty', '-m', 'theirs');
+    git('colleague', 'push', '-q', 'origin', `HEAD:refs/heads/${fetched}`);
+    git('run', 'fetch', '-q', 'origin');
+    expect(git('run', 'rev-parse', `refs/remotes/origin/${fetched}`), 'the fetch moved the branch').not.toBe(sha);
+    git('run', 'commit', '-q', '--allow-empty', '-m', 'mine');
+    git('run', 'push', '-q', 'origin', `HEAD:refs/heads/${pushed}`);
+    execFileSync(process.execPath, [STATUS_SCRIPT, 'done', 'pushed'], {
+      cwd: join(root, 'run'),
+      env: { ...env, AGENTDESK_STATE_DIR: root },
+      stdio: 'ignore',
+    });
+    const State = z.object({ declared: z.object({ pushedBranches: z.array(z.string()) }) });
+    return State.parse(JSON.parse(await readFile(join(root, 'state.json'), 'utf8'))).declared.pushedBranches;
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test.describe('the Authorized by line', () => {
+  test('TC-703.6: a change request the run opens ends with one Authorized by line naming the run owner, also after an edit that removed it', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const login = w.codeAccount?.providerLogin ?? '';
+    expect(login, 'A has a code mapping').not.toBe('');
+
+    const run = await startCodeRun(w);
+    const { runId } = run;
+
+    // The pod opens a change request, with a line of its own that names someone else.
+    const branch = `e2e/authorized-${randomBytes(4).toString('hex')}`;
+    const id = await openChangeRequest(run, branch, 'Fixes it.\n\nAuthorized by `mallory`');
+
+    const description = (): Promise<string | undefined> => descriptionOf(branch);
+    const line = `Authorized by \`${login}\``;
+
+    await reportPushedBranches(runId, [branch]);
+    await expect.poll(description, { timeout: 60_000 }).toBe(`Fixes it.\n\n${line}`);
+
+    // An edit removes the line; the runner reports the edited change request.
+    await editChangeRequest(REPO_P1, branch, 'Rewritten without the line.');
+    const edited = Buffer.from(JSON.stringify([id])).toString('base64');
+    await appendFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, `agentdesk: change-request ${edited}\n`);
+    await expect.poll(description, { timeout: 60_000 }).toBe(`Rewritten without the line.\n\n${line}`);
+  });
+
+  test('TC-703.7: a second branch the run pushes gets the Authorized by line on its change request, naming the run owner', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const login = w.codeAccount?.providerLogin ?? '';
+    expect(login, 'A has a code mapping').not.toBe('');
+    const line = `Authorized by \`${login}\``;
+    const run = await startCodeRun(w);
+    const tag = randomBytes(4).toString('hex');
+    const firstBranch = `e2e/first-${tag}`;
+    const secondBranch = `e2e/second-${tag}`;
+    const firstExpected = `First change.\n\n${line}`;
+
+    await openChangeRequest(run, firstBranch, 'First change.');
+    await reportPushedBranches(run.runId, [firstBranch]);
+    await expect.poll(() => descriptionOf(firstBranch), { timeout: 60_000 }).toBe(firstExpected);
+
+    // Later the run pushes another branch; the runner then lists both.
+    await openChangeRequest(run, secondBranch, 'Second change.');
+    await reportPushedBranches(run.runId, [firstBranch, secondBranch]);
+    await expect.poll(() => descriptionOf(secondBranch), { timeout: 60_000 }).toBe(`Second change.\n\n${line}`);
+    expect(await descriptionOf(firstBranch), 'the first change request keeps one line').toBe(firstExpected);
+  });
+
+  test('TC-703.8: a branch a git fetch brought in, not pushed by the run, keeps its change request description as it was', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const login = w.codeAccount?.providerLogin ?? '';
+    expect(login, 'A has a code mapping').not.toBe('');
+    const run = await startCodeRun(w);
+    // The fetched branch sorts first: had it been reported, it would be written before the run's own branch.
+    const tag = randomBytes(4).toString('hex');
+    const theirs = `e2e/a-theirs-${tag}`;
+    const mine = `e2e/b-mine-${tag}`;
+    const before = 'Their work.\n\nAuthorized by `carol`';
+    await openChangeRequest(run, theirs, before);
+    await openChangeRequest(run, mine, 'My work.');
+
+    const reported = await branchesTheRunnerReports(theirs, mine);
+    expect(reported, 'the runner reports only the pushed branch').toEqual([mine]);
+    await reportPushedBranches(run.runId, reported);
+
+    // The run's own change request has the line, so the report was handled.
+    await expect.poll(() => descriptionOf(mine), { timeout: 60_000 }).toBe(`My work.\n\nAuthorized by \`${login}\``);
+    expect(await descriptionOf(theirs), 'the fetched branch is not written').toBe(before);
+  });
+
+  test('TC-703.9: a change request opened after several reports of its branch is linked and gets the line when the run ends', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const login = w.codeAccount?.providerLogin ?? '';
+    expect(login, 'A has a code mapping').not.toBe('');
+
+    const run = await startCodeRun(w);
+    const branch = `e2e/authorized-late-${randomBytes(4).toString('hex')}`;
+    for (let i = 0; i < 4; i++) await reportPushedBranches(run.runId, [branch]);
+    // The status change after the reports shows that the worker has handled them.
+    await appendFile(`${FAKE_STATE_DIR}/kube/run-${run.runId}/log`, 'agentdesk: state working\n');
+    await waitForStatus(w.a.page, run.runId, 'running', 60_000);
+
+    await openChangeRequest(run, branch, 'Opened late.');
+    expect(await descriptionOf(branch), 'no line before the run ends').toBe('Opened late.');
+    expect((await runOf(w.a.page, run.runId)).changeRequest).toBeNull();
+
+    // The pod ends, and with it the log.
+    await writeFile(`${FAKE_STATE_DIR}/kube/run-${run.runId}/kill`, '');
+    await expect
+      .poll(() => descriptionOf(branch), { timeout: 60_000 })
+      .toBe(`Opened late.\n\nAuthorized by \`${login}\``);
+    expect((await runOf(w.a.page, run.runId)).changeRequest, 'the run shows its change request').not.toBeNull();
   });
 });

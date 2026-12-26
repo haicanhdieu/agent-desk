@@ -586,3 +586,106 @@ describe('resolveRunOwner: bot-written trigger', () => {
     expect(await resolve(w, input)).toEqual({ kind: 'unclaimed', claims: 0 });
   });
 });
+
+describe('resolveRunOwner: the source of a claim', () => {
+  const T2 = '2026-01-01T12:00:00.000Z';
+
+  /** A run whose owner is `ownerUserId` (B, who may start runs in p1, by default). */
+  const run = (w: World, ticketRef: string, ownerUserId: string = w.b, projectId: string = w.p1) =>
+    addRun(w, { projectId, ticketRef, ownerUserId, startedAt: T0 });
+  const claim = (
+    w: World,
+    runId: string,
+    o: { source: 'broker' | 'hook'; awaitsBroker?: boolean; createdAt?: string; projectId?: string },
+  ) => seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId, commentId: 'c1', ...o });
+  const input = (w: World) => bot(w.p1, 'acme/app#1', 'c1');
+
+  it.each(['broker first', 'hook first'])('a broker claim beats the hook claim of another run (%s)', async (order) => {
+    const w = await makeWorld();
+    const brokerRun = await run(w, 'acme/app#1');
+    const hookRun = await run(w, 'acme/app#2');
+    // The hook claim is the later one, so only its source makes it lose.
+    const claims = [
+      () => claim(w, brokerRun, { source: 'broker', createdAt: T0 }),
+      () => claim(w, hookRun, { source: 'hook', createdAt: T1 }),
+    ];
+    for (const add of order === 'broker first' ? claims : claims.reverse()) await add();
+    expect(await resolve(w, input(w))).toEqual({ kind: 'owner', userId: w.b, originRunId: brokerRun, claims: 2 });
+  });
+
+  it('two broker claims: the latest wins', async () => {
+    const w = await makeWorld();
+    const older = await run(w, 'acme/app#1');
+    const newer = await run(w, 'acme/app#2');
+    await claim(w, newer, { source: 'broker', createdAt: T1 });
+    await claim(w, older, { source: 'broker', createdAt: T0 });
+    expect(await resolve(w, input(w))).toMatchObject({ kind: 'owner', originRunId: newer, claims: 2 });
+  });
+
+  it('a broker claim wins at once over a waiting hook claim', async () => {
+    const w = await makeWorld();
+    const brokerRun = await run(w, 'acme/app#1');
+    const hookRun = await run(w, 'acme/app#2');
+    await claim(w, hookRun, { source: 'hook', awaitsBroker: true, createdAt: T1 });
+    await claim(w, brokerRun, { source: 'broker', createdAt: T0 });
+    expect(await resolve(w, input(w))).toMatchObject({ kind: 'owner', originRunId: brokerRun });
+  });
+
+  it('a waiting hook claim is unclaimed until the hold is over', async () => {
+    const w = await makeWorld();
+    const hookRun = await run(w, 'acme/app#1');
+    await claim(w, hookRun, { source: 'hook', awaitsBroker: true });
+    expect(await resolve(w, input(w))).toEqual({ kind: 'unclaimed', claims: 0 });
+    expect(await resolve(w, { ...input(w), holdOver: true })).toEqual({
+      kind: 'owner',
+      userId: w.b,
+      originRunId: hookRun,
+      claims: 1,
+    });
+  });
+
+  it('a waiting hook claim holds back a later hook claim that does not wait', async () => {
+    const w = await makeWorld();
+    const waiting = await run(w, 'acme/app#1');
+    const direct = await run(w, 'acme/app#2');
+    await claim(w, waiting, { source: 'hook', awaitsBroker: true, createdAt: T0 });
+    await claim(w, direct, { source: 'hook', createdAt: T2 });
+    expect(await resolve(w, input(w))).toEqual({ kind: 'unclaimed', claims: 0 });
+    expect(await resolve(w, { ...input(w), holdOver: true })).toMatchObject({ originRunId: direct, claims: 2 });
+  });
+
+  it('a hook claim of a run without the broker counts at once', async () => {
+    const w = await makeWorld();
+    const hookRun = await run(w, 'acme/app#1');
+    await claim(w, hookRun, { source: 'hook', awaitsBroker: false });
+    expect(await resolve(w, input(w))).toMatchObject({ kind: 'owner', originRunId: hookRun });
+  });
+
+  it('a broker claim whose owner lost run:create is not permitted, even when a hook claim of a permitted owner exists', async () => {
+    const w = await makeWorld();
+    const brokerRun = await run(w, 'acme/app#1', w.v);
+    const hookRun = await run(w, 'acme/app#2');
+    await claim(w, brokerRun, { source: 'broker', createdAt: T0 });
+    await claim(w, hookRun, { source: 'hook', createdAt: T1 });
+    expect(await resolve(w, input(w))).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_not_permitted' });
+  });
+
+  it('a broker claim in another project never counts', async () => {
+    const w = await makeWorld();
+    const mine = await run(w, 'acme/app#1');
+    const elsewhere = await run(w, 'acme/app#2', w.b, w.p2);
+    await claim(w, mine, { source: 'hook', createdAt: T0 });
+    await claim(w, elsewhere, { source: 'broker', createdAt: T1, projectId: w.p2 });
+    expect(await resolve(w, input(w))).toMatchObject({ kind: 'owner', originRunId: mine, claims: 1 });
+  });
+
+  it('a broker claim in another org never counts', async () => {
+    const w = await makeWorld();
+    const x = await makeWorld();
+    const mine = await run(w, 'acme/app#1');
+    const theirs = await run(x, 'acme/app#1', x.b);
+    await claim(w, mine, { source: 'hook', createdAt: T0 });
+    await seedClaim(db, { orgId: x.orgId, projectId: x.p1, runId: theirs, commentId: 'c1', source: 'broker' });
+    expect(await resolve(w, input(w))).toMatchObject({ kind: 'owner', originRunId: mine, claims: 1 });
+  });
+});

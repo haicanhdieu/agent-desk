@@ -204,10 +204,17 @@ credential_import_failed() {
 }
 
 # A rotating workspace token lives in a mounted file (AGENTDESK_TOKEN_FILE). git reads it through the credential helper
-# on every call; the `gh` wrapper on PATH does the same. Without the file, REPO_CLONE_URL / GH_TOKEN carry the token.
+# on every call. Without the file, REPO_CLONE_URL / GH_TOKEN carry the token.
 if [ -n "${AGENTDESK_TOKEN_FILE:-}" ]; then
   git config --global credential.helper "$LIB_DIR/git-credential-agentdesk"
 fi
+
+# Every other CLI reads its token from an env var: token-env.sh exports the file's token under the names in
+# AGENTDESK_CLI_TOKEN_ENV. Sourced here so the agent, its tmux session and the attached terminal have them, and through
+# BASH_ENV (/etc/profile.d and /etc/bash.bashrc in the image) again in every new shell, which sees a rotated token.
+export BASH_ENV="$LIB_DIR/shell/token-env.sh"
+# shellcheck source=shell/token-env.sh
+. "$BASH_ENV"
 
 # Git identity of the repo (run in the repo dir; fresh and resumed pods both call it, so a volume first started under an
 # older config is corrected on resume). The run's commits are authored and committed by the person who triggered the run
@@ -348,6 +355,8 @@ if [ "${RUN_MODE:-}" = resume ]; then
   fi
   cd "$REPO_DIR"
   apply_git_identity
+  # A volume made by an older image links its tools to a wrapper this image does not have. Never fails the resume.
+  node "$LIB_DIR/install-tools.mjs" --relink </dev/null || true
   echo 'agentdesk: session resumed'
 elif [ "$run_phase" = agent ] && [ -f "$AGENTDESK_STATE_DIR/prepared" ] && [ -d "$REPO_DIR/.git" ]; then
   # The init container already cloned, installed and ran the setup script on this volume.

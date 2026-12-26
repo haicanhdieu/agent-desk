@@ -17,7 +17,7 @@ const lib = (() => {
     if (made) return made;
     made = realpathSync(mkdtempSync(join(tmpdir(), 'caps-lib-')));
     cpSync(join(runnerRoot, 'entrypoint.sh'), join(made, 'entrypoint.sh'));
-    for (const d of ['bin', 'hooks']) symlinkSync(join(runnerRoot, d), join(made, d));
+    for (const d of ['bin', 'hooks', 'shell']) symlinkSync(join(runnerRoot, d), join(made, d));
     mkdirSync(join(made, 'agents', 'fake'), { recursive: true });
     writeFileSync(join(made, 'agents', 'fake', 'commands.sh'), "AGENT_START_CMD='true'\nAGENT_RESUME_CMD='true'\n");
     return made;

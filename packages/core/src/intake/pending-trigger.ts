@@ -89,14 +89,23 @@ type Verdict =
   | { kind: 'not_permitted'; detail: string }
   | { kind: 'unclaimed' };
 
-/** What the claims say about the comment right now. Only claim rows decide: no time is read. */
-async function verdictOf(tx: Tx, deps: Pick<IntakeDeps, 'botLogin'>, row: Row, proj: ProjectContext): Promise<Verdict> {
+/**
+ * What the claims say about the comment right now. Claim rows decide; the only time read is whether the row's hold is
+ * over (a refused row has none left), after which a hook claim that waited for the broker counts.
+ */
+async function verdictOf(
+  tx: Tx,
+  deps: Pick<IntakeDeps, 'botLogin'>,
+  row: RowWithHold,
+  proj: ProjectContext,
+): Promise<Verdict> {
   const event = eventOf(row, proj);
   const owner = await resolveRunOwner(tx, {
     projectId: row.projectId,
     connectionId: sideConnectionId(proj, event),
     event,
     botLogin: deps.botLogin,
+    holdOver: row.holdOver || row.status === 'refused',
   });
   if (owner.kind === 'owner') return { kind: 'start', userId: owner.userId, originRunId: owner.originRunId };
   if (owner.kind === 'unclaimed') return { kind: 'unclaimed' };
@@ -251,7 +260,7 @@ export async function resolvePendingTrigger(
         return { outcome: 'started', runId: routed.runId };
       }
 
-      // A refused trigger changes only when the winning claim (the latest) is by a permitted owner.
+      // A refused trigger changes only when the winning claim is by a permitted owner.
       if (row.status !== 'waiting') return { outcome: 'unchanged' };
 
       const refuse = (reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted', detail: string) =>

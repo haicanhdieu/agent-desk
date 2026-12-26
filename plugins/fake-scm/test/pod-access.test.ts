@@ -128,3 +128,15 @@ describe('fake podAccess (#602)', () => {
     }
   });
 });
+
+describe('fake comment reply rules (#703)', () => {
+  it('comment reply: declares the id of the reply of its comment endpoint', async () => {
+    expect((await codeAccess(5443))?.commentReplies).toEqual([
+      { host: 'localhost:5443', path: '/scm/{repoPath}/comments', at: ['id'], id: '^([\\w-]+)$' },
+    ]);
+  });
+
+  it('comment reply: declares nothing without a repo path', async () => {
+    expect((await codeAccess(undefined, { ...noTicket, repoPath: null }))?.commentReplies).toBeUndefined();
+  });
+});
