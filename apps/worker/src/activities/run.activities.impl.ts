@@ -852,6 +852,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   // ---- loadRun
 
+  /** The project's setting. RUN_IDLE_END_SECONDS is a test seam: only a value away from its default overrides it. */
+  const idleSecondsFor = (projectSeconds: number): number =>
+    deps.config.RUN_IDLE_END_SECONDS !== IDLE_END_SECONDS ? deps.config.RUN_IDLE_END_SECONDS : projectSeconds;
+
   async function loadRun(orgId: string, runId: string): Promise<RunContext> {
     const row = await withOrg(db, orgId, async (tx) => {
       const [r] = await tx
@@ -899,6 +903,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         })
         .from(platformOrgAllocations)
         .where(eq(platformOrgAllocations.targetOrgId, orgId));
+      // The run keeps the idle time it starts with, so its page must say that one after the project setting changes.
+      await tx
+        .update(runs)
+        .set({ idleEndSeconds: idleSecondsFor(r.idleEndSeconds) })
+        .where(and(eq(runs.id, runId), eq(runs.projectId, r.projectId)));
       return { ...r, runner, projectRows, orgRows };
     });
     if (!row) throw ApplicationFailure.nonRetryable('run not found');
@@ -913,9 +922,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       status: RunStatus.parse(row.status),
       timeoutSeconds: row.timeoutSeconds,
       maxConcurrentRuns: row.maxConcurrentRuns,
-      // The project's setting. RUN_IDLE_END_SECONDS is a test seam: only a value away from its default overrides it.
-      idleEndSeconds:
-        deps.config.RUN_IDLE_END_SECONDS !== IDLE_END_SECONDS ? deps.config.RUN_IDLE_END_SECONDS : row.idleEndSeconds,
+      idleEndSeconds: idleSecondsFor(row.idleEndSeconds),
       autoResumeMax: row.autoResumeMax,
       endingDeadlineSeconds: deps.config.RUN_ENDING_DEADLINE_SECONDS,
       leaseTtlSeconds: deps.config.RUN_LEASE_TTL_SECONDS,

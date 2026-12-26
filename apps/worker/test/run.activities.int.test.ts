@@ -539,6 +539,13 @@ describe('loadRun', () => {
       expect(quick.idleEndSeconds).toBe(7);
     });
 
+    it('records the idle time the run started with on the run row', async () => {
+      await setProject('idle_end_seconds', 500);
+      const runId = await seedRun('x', 'queued');
+      await ctxFor(runId);
+      expect((await load(runId)).run?.idleEndSeconds).toBe(500);
+    });
+
     it('takes autoResumeMax and the timeout from the project, not the agent row', async () => {
       await setProject('auto_resume_max', 2);
       await setLegacy('auto_resume_max', 9);

@@ -338,7 +338,7 @@ export class RunsService {
             : (limits?.defaultRunnerSlots ?? null),
       costUsd: row.costUsd === null ? null : Number(row.costUsd),
       timeoutSeconds: limits?.timeoutSeconds ?? AGENT_TIMEOUT_SECONDS_DEFAULT,
-      idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,
+      idleEndSeconds: row.idleEndSeconds ?? limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,
       pausedKeepSeconds: limits?.pausedKeepSeconds ?? AGENT_PAUSED_KEEP_SECONDS_DEFAULT,
       idleSince: row.idleSince?.toISOString() ?? null,
       ...idleDeadlineOf(row),

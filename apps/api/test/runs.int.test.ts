@@ -732,6 +732,13 @@ describe('run reads', () => {
     await expectLimits(defaults);
   });
 
+  it('a live run keeps the idle time it started with when the project setting changes', async () => {
+    const r = await insertRun({ idleEndSeconds: 600 });
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({ idleEndSeconds: 600 });
+    const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
+    expect(list.items.find((i) => i.id === r.id)).toMatchObject({ idleEndSeconds: 600 });
+  });
+
   it('BR-31: agent.name is the live name after a rename and the queue-time name once the agent row is gone', async () => {
     const agentId = (
       await withOrg(t.db, orgId, async (tx) => {

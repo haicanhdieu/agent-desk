@@ -673,6 +673,13 @@
       "when": 1798264078669,
       "tag": "0096_idle_pod_release_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798304309125,
+      "tag": "0097_runs_add_idle_end_seconds",
+      "breakpoints": true
     }
   ]
 }
