@@ -128,6 +128,11 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       { kind: 'link', pattern: '#issuecomment-(\\d+)' },
       { kind: 'json', field: 'id', whenKey: 'issue_url' },
     ],
+    // From `gh pr|issue comment --help` of the pinned version: these open a browser or delete, and post nothing.
+    commentCommands: ['pr', 'issue'].map((kind) => ({
+      words: ['gh', kind, 'comment'],
+      notWith: ['--web', '-w', '--delete-last'],
+    })),
     runnerTools: [], // `gh` stays baked into the runner image
 
     async listRepos(ctx): Promise<RepoInfo[]> {

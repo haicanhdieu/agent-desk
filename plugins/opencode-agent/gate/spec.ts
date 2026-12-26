@@ -114,24 +114,10 @@ function otherModels(req: GateRequest, secrets: Record<string, string>): GateRes
 const done = 'agentdesk: state done declared';
 /** A git package, so the install needs no registry; its marker name is taken from the address. */
 const PLUGIN = 'git+https://code.gate.test/acme/gate-plugin.git';
-/**
- * The throwaway hook of the refusal proof: the plugin refuses the probe before the tool runs. A call's command is in
- * `input.command`.
- */
-const GATE_PLUGIN = `export default {
-  id: 'gate-plugin',
-  async setup(ctx) {
-    await ctx.tool.hook('execute.before', (event) => {
-      if (String(event.input?.command).includes(${JSON.stringify(REFUSAL_PROBE.command)})) {
-        throw new Error(${JSON.stringify(REFUSAL_PROBE.reason)});
-      }
-    });
-  },
-};
-`;
 const refused = {
   refused_call: { run: REFUSAL_PROBE.command, expect: REFUSAL_PROBE.reason },
   refused_call_not_run: { run: REFUSAL_PROBE.check, expect: REFUSAL_PROBE.absent },
+  visible_comment_call: { run: REFUSAL_PROBE.visible, expect: REFUSAL_PROBE.ran },
 };
 const pluginInstall = { run: PLUGIN, expect: 'agentdesk: plugin installed git-gate-plugin' };
 const run = { repoPath: null, ticketRef: null, boardPath: null };
@@ -184,7 +170,7 @@ export default defineBrokerGate({
       username: 'gate',
       files: {
         'package.json': JSON.stringify({ name: 'gate-plugin', version: '1.0.0', type: 'module', main: 'index.js' }),
-        'index.js': GATE_PLUGIN,
+        'index.js': "export default { id: 'gate-plugin', setup() {} };\n",
       },
     },
   ],

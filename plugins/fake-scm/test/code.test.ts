@@ -439,6 +439,12 @@ describe('comment id shapes', () => {
   });
 });
 
+describe('comment commands', () => {
+  it('names the fake comment command', () => {
+    expect(code.commentCommands).toEqual([{ words: ['fake-scm', 'comment'] }]);
+  });
+});
+
 describe('fake code part: a stored pull request link', () => {
   it('getChangeRequest gives a stored PR an https link on the fake hosts port', async () => {
     const https = createCodePart(store, { now, publicOrigin: ORIGIN }, { hostsPort: 3555 });

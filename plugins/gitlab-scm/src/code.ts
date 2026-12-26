@@ -208,6 +208,15 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       { kind: 'link', pattern: '#note_(\\d+)' },
       { kind: 'json', field: 'id', whenKey: 'noteable_type' },
     ],
+    // From `--help` of the pinned glab (`runner-tools.ts`): `comment` is an alias of `note`; these subcommands of
+    // `mr note` and the deprecated resolve flags post no comment.
+    commentCommands: ['note', 'comment'].flatMap((verb) => [
+      {
+        words: ['glab', 'mr', verb],
+        notWith: ['-h', '--help', 'delete', 'draft', 'list', 'reopen', 'resolve', 'update', '--resolve', '--unresolve'],
+      },
+      { words: ['glab', 'issue', verb], notWith: ['-h', '--help'] },
+    ]),
     runnerTools: [glabRunnerTool],
 
     async listRepos(ctx): Promise<RepoInfo[]> {

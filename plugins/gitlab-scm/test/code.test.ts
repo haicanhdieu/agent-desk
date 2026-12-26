@@ -568,3 +568,20 @@ describe('comment id shapes', () => {
     expect(claimedIds(shapes, discussion)).toEqual([]);
   });
 });
+
+describe('comment commands', () => {
+  it('names the glab commands that post a comment, their aliases, and what posts nothing', () => {
+    const { code } = setup();
+    const commands = code.commentCommands ?? [];
+    expect(commands.map((c) => c.words.join(' '))).toEqual([
+      'glab mr note',
+      'glab issue note',
+      'glab mr comment',
+      'glab issue comment',
+    ]);
+    for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['-h', '--help']));
+    const mr = commands.filter((c) => c.words[1] === 'mr');
+    const quiet = ['delete', 'draft', 'list', 'reopen', 'resolve', 'update', '--resolve', '--unresolve'];
+    for (const c of mr) expect(c.notWith).toEqual(expect.arrayContaining(quiet));
+  });
+});

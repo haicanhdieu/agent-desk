@@ -1596,6 +1596,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         setupScript,
         runnerTools: codeHost.runnerTools,
         ...(codeHost.commentIdShapes ? { commentIdShapes: codeHost.commentIdShapes } : {}),
+        // Refused in the pod only when nothing collects the run's ids: broker off, or a grant with no collect key.
+        ...(codeHost.commentCommands && grant?.collectKey === undefined
+          ? { commentCommands: codeHost.commentCommands }
+          : {}),
         pod: runPodConfigFrom(deps.config),
         // The size the run reserved at the gate (read when it loaded), so the pod never outgrows its reservation. A
         // context recorded before the resource gate has none: it uses the project's current size.

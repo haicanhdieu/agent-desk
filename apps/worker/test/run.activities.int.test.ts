@@ -6346,6 +6346,7 @@ describe('credential broker grants', () => {
       store,
       mint: () => ({ token: tokenOf(), expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
       boardPodEnv: () => legacyBoardEnv,
+      commentCommands: [{ words: ['fake-scm', 'comment'] }],
       ...(withAccess
         ? {
             codePodAccess: ({ run, workspaceToken }) =>
@@ -6999,6 +7000,53 @@ describe('credential broker grants', () => {
     expect(JSON.stringify(secret)).not.toContain('realNeverInThePod');
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
+  });
+
+  describe('comment commands: which runs refuse a hidden comment command', () => {
+    const commentReplies = [
+      { host: 'code.test', path: '/api/{repoPath}/issues/*/comments', at: ['id'], id: '^(\\d+)$' },
+    ];
+    const collecting = (): Config => ({ ...brokerConfig(), BROKER_COLLECT_URL: 'http://collect.test:3129' });
+    const declared = [{ words: ['fake-scm', 'comment'] }];
+    const commandsOfPod = async (runId: string, over: Partial<RunActivityDeps>, resume = false) => {
+      const ctx = await ctxFor(runId);
+      const a = acts(over);
+      await a.createRunSecretAndJob(ctx, resume ? { resume: true } : {});
+      const env = await kube.podEnv(`run-${runId}`);
+      await a.deleteJob(ctx);
+      const value = env?.AGENTDESK_COMMENT_COMMANDS;
+      return value === undefined ? undefined : (JSON.parse(value) as unknown);
+    };
+
+    it('comment commands: set for a run without the broker', async () => {
+      const runId = await seedBrokerRun('board', 'FB-CC1');
+      const over = { config, grants: undefined, grantReader: undefined };
+      expect(await commandsOfPod(runId, over)).toEqual(declared);
+    });
+
+    it.each([
+      ['BROKER_COLLECT_URL is unset', true, false],
+      ['the code plugin declares no comment reply', false, true],
+    ])('comment commands: set for a broker run that is not collected, %s', async (_, declares, configured) => {
+      codeVars = declares ? { commentReplies } : {};
+      const runId = await seedBrokerRun('board', `FB-CC2-${String(declares)}`);
+      const url = configured ? 'http://collect.test:3129' : undefined;
+      const over = { config: { ...brokerConfig(), BROKER_COLLECT_URL: url } };
+      expect(await commandsOfPod(runId, over)).toEqual(declared);
+    });
+
+    it('comment commands: absent for a collected run', async () => {
+      codeVars = { commentReplies };
+      const runId = await seedBrokerRun('board', 'FB-CC3');
+      expect(await commandsOfPod(runId, { config: collecting() })).toBeUndefined();
+    });
+
+    it('comment commands: set again on resume', async () => {
+      const runId = await seedBrokerRun('board', 'FB-CC4');
+      expect(await commandsOfPod(runId, {})).toEqual(declared);
+      await asOwner((c) => c.query(`update runs set status = 'paused' where id = $1`, [runId]));
+      expect(await commandsOfPod(runId, {}, true)).toEqual(declared);
+    });
   });
 
   describe('the collect key and comment reply rules', () => {

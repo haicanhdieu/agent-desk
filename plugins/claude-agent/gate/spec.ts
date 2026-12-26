@@ -2,7 +2,6 @@ import {
   defineBrokerGate,
   probeStep,
   REFUSAL_PROBE,
-  REFUSAL_HOOKS,
   type GateRequest,
   type GateResponse,
 } from '@agentdesk/plugin-sdk/testkit/broker-gate';
@@ -112,6 +111,7 @@ const commands = {
   resume_turn: { run: 'Carry on.', expect: done },
   refused_call: { run: REFUSAL_PROBE.command, expect: REFUSAL_PROBE.reason },
   refused_call_not_run: { run: REFUSAL_PROBE.check, expect: REFUSAL_PROBE.absent },
+  visible_comment_call: { run: REFUSAL_PROBE.visible, expect: REFUSAL_PROBE.ran },
   plugin_install: { run: 'gate-plugin@acme', expect: 'agentdesk: plugin installed gate-plugin@acme' },
 };
 
@@ -156,8 +156,6 @@ export default defineBrokerGate({
         '.claude/settings.json': json({
           extraKnownMarketplaces: { acme: { source: { source: 'git', url: MARKETPLACE } } },
           enabledPlugins: { 'gate-plugin@acme': true },
-          // The throwaway hook of the refusal proof.
-          ...REFUSAL_HOOKS,
         }),
       },
     },

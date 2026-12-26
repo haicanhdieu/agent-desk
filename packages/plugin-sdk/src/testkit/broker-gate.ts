@@ -23,30 +23,26 @@ export const BOARD_CAPABILITIES = [
   'other_ticket_gets_no_credential',
 ] as const;
 export const AGENT_CAPABILITIES = ['sign_in_and_turn', 'tool_call', 'resume_turn'] as const;
-export type AgentExtraCapability = 'plugin_install' | 'refresh_answered' | 'refused_call' | 'refused_call_not_run';
+export type AgentExtraCapability =
+  'plugin_install' | 'refresh_answered' | 'refused_call' | 'refused_call_not_run' | 'visible_comment_call';
 
 /**
- * The proof that an agent's CLI refuses a tool call before it runs: the spec installs a throwaway before-tool hook,
- * the fake model asks for `command`, and its next request must hold `reason` (`refused_call`) and, from `check`,
- * `absent` (`refused_call_not_run`). `absent` is not part of `check`'s text, so only its output can show it.
+ * The proof that an agent's CLI refuses a comment command that hides its output, with the image's own hooks and the
+ * real shared check. The pod gets `commands` as a run whose comment ids are not collected does. The fake model asks
+ * for `command`, which hides its output, and its next request must hold the refusal's `reason` (`refused_call`) and,
+ * from `check`, `absent`: the redirect made no file (`refused_call_not_run`). The same command in the open
+ * (`visible`) runs, so that request holds `ran` (`visible_comment_call`). Neither `absent` nor `ran` is part of the
+ * text the model sends, so only the output can show them.
  */
 export const REFUSAL_PROBE = {
-  command: 'touch /tmp/should-not-exist',
-  reason: 'agentdesk-gate: this tool call is refused',
+  /** The fake code plugin's declaration. */
+  commands: [{ words: ['fake-scm', 'comment'] }],
+  command: 'fake-scm comment 1 >/tmp/should-not-exist',
+  reason: 'This command posts a comment but hides its output',
   check: 'echo "gate-file=$([ -e /tmp/should-not-exist ] && echo made || echo none)"',
   absent: 'gate-file=none',
-} as const;
-
-/** The throwaway hook for a CLI that runs command hooks: it reads `tool_input` on stdin and denies the probe. */
-const REFUSAL_SCRIPT = [
-  'const input = JSON.parse(require("fs").readFileSync(0, "utf8"));',
-  `if (String(input.tool_input?.command).includes(${JSON.stringify(REFUSAL_PROBE.command)}))`,
-  'process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse",',
-  `permissionDecision: "deny", permissionDecisionReason: ${JSON.stringify(REFUSAL_PROBE.reason)} } }));`,
-].join(' ');
-
-export const REFUSAL_HOOKS = {
-  hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `node -e '${REFUSAL_SCRIPT}'` }] }] },
+  visible: "fake-scm comment 1 || printf 'gate-comment=%s\\n' ran",
+  ran: 'gate-comment=ran',
 };
 
 /**
@@ -57,7 +53,7 @@ export function probeStep(answered: string | undefined, then: string): string | 
   if (answered === undefined) return REFUSAL_PROBE.command;
   // The second call names the probe's file too, so it is looked for first.
   if (answered.includes('gate-file=')) return null;
-  return answered.includes(REFUSAL_PROBE.command) ? `${REFUSAL_PROBE.check}; ${then}` : null;
+  return answered.includes(REFUSAL_PROBE.command) ? `${REFUSAL_PROBE.visible}; ${REFUSAL_PROBE.check}; ${then}` : null;
 }
 
 /** A shell line the pod runs, and the text its output must hold. */

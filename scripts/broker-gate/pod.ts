@@ -33,6 +33,7 @@ import {
   buildSetupTestJob,
   type RunJobInput,
 } from '../../packages/core/src/kube/job-spec';
+import { REFUSAL_PROBE } from '../../packages/plugin-sdk/src/testkit/broker-gate';
 import type {
   AgentGateCase,
   EmptyGateCase,
@@ -334,6 +335,8 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       gitUsername: GATE_REPO.username,
       gitHost: GATE_REPO.host,
       cliTokenEnvName: 'GATE_TOKEN',
+      // As the worker does for a run whose comment ids are not collected: an agent case has no code host to collect.
+      commentCommands: REFUSAL_PROBE.commands,
       maxTurns: null,
       agentEnv: [
         ...(compiled.env.length > 0
@@ -377,6 +380,9 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       : {}),
     ...(commands.refused_call_not_run
       ? { refused_call_not_run: { where: 'requests' as const, text: commands.refused_call_not_run.expect } }
+      : {}),
+    ...(commands.visible_comment_call
+      ? { visible_comment_call: { where: 'requests' as const, text: commands.visible_comment_call.expect } }
       : {}),
     // The broker answers a refresh itself, so its own log is the proof.
     ...(commands.refresh_answered ? { refresh_answered: { where: 'answered' as const, text: '' } } : {}),

@@ -1,3 +1,4 @@
+import { REFUSAL_PROBE } from '../packages/plugin-sdk/src/testkit/broker-gate';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -161,6 +162,7 @@ describe('broker gate pod', () => {
           resume_turn: step,
           refused_call: { run: 'touch /tmp/x', expect: 'not allowed here' },
           refused_call_not_run: { run: 'ls /tmp/x', expect: 'gate-file=none' },
+          visible_comment_call: { run: 'ls /tmp/y', expect: 'comment-ran' },
         },
       },
       pkg: claudeAgent,
@@ -171,7 +173,13 @@ describe('broker gate pod', () => {
     ) as CaseMeta;
     expect(meta.evidence?.refused_call).toEqual({ where: 'requests', text: 'not allowed here' });
     expect(meta.evidence?.refused_call_not_run).toEqual({ where: 'requests', text: 'gate-file=none' });
+    expect(meta.evidence?.visible_comment_call).toEqual({ where: 'requests', text: 'comment-ran' });
     expect(meta.commands).toEqual(expect.arrayContaining(['refused_call', 'refused_call_not_run']));
+    // The pod refuses by the rules the Job sets, on a resume too.
+    for (const phase of ['start', 'resume']) {
+      const args = await readFile(join(state, 'cases', 'claude-agent--refusal', phase, 'args'), 'utf8');
+      expect(args).toContain(`AGENTDESK_COMMENT_COMMANDS=${JSON.stringify(REFUSAL_PROBE.commands)}`);
+    }
   });
 
   it('keeps both grants of an agent case', async () => {

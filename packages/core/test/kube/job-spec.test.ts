@@ -487,6 +487,25 @@ describe('runner tools in the run Job', () => {
   });
 });
 
+describe('comment commands in the run Job', () => {
+  const commands = [{ words: ['hosty', 'pr', 'comment'], notWith: ['--web'] }];
+  const envOf = (over: Partial<RunJobInput>) => buildRunJob(input(over)).spec?.template.spec?.containers[0]?.env ?? [];
+  const valueOf = (over: Partial<RunJobInput>) =>
+    envOf(over).find((e) => e.name === 'AGENTDESK_COMMENT_COMMANDS')?.value;
+
+  it.each([false, true])('comment commands: set when passed (resume %s)', (resume) => {
+    expect(JSON.parse(valueOf({ resume, commentCommands: commands }) ?? 'null')).toEqual(commands);
+  });
+
+  it.each([false, true])('comment commands: absent when not passed (resume %s)', (resume) => {
+    expect(envOf({ resume }).map((e) => e.name)).not.toContain('AGENTDESK_COMMENT_COMMANDS');
+  });
+
+  it('comment commands: an invalid one throws before a spec is built', () => {
+    expect(() => buildRunJob(input({ commentCommands: [{ words: [] }] }))).toThrow();
+  });
+});
+
 describe('AGENTDESK_COMMENT_ID_SHAPES in the run Job', () => {
   const shapes = [
     { kind: 'link' as const, pattern: '/issues/\\d+#issuecomment-(\\d+)' },

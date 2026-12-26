@@ -1,5 +1,12 @@
 import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
-import { CommentIdShapes, PodAccessHostSchema, type CommentIdShape, type RunnerTool } from '@agentdesk/plugin-sdk';
+import {
+  CommentCommands,
+  CommentIdShapes,
+  PodAccessHostSchema,
+  type CommentCommand,
+  type CommentIdShape,
+  type RunnerTool,
+} from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 import type { Config } from '../config';
 import { runnerSizeOrDefault } from '../resources/reservation';
@@ -194,6 +201,11 @@ export interface RunJobInput {
   runnerTools?: readonly RunnerTool[];
   /** How the code plugin spells a posted comment's id; the runner reports ids by these shapes. Default none. */
   commentIdShapes?: readonly CommentIdShape[];
+  /**
+   * The code plugin's commands that post a comment. Given only when the run's comment ids are not collected: the runner
+   * then refuses one that hides its output.
+   */
+  commentCommands?: readonly CommentCommand[];
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
 }
@@ -525,9 +537,11 @@ export function buildRunJob(input: RunJobInput): V1Job {
   // Invalid tools throw before any spec is built.
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
   const commentIdShapes = CommentIdShapes.parse(input.commentIdShapes ?? []);
+  const commentCommands = input.commentCommands && CommentCommands.parse(input.commentCommands);
   const common: V1EnvVar[] = [
     ...VOLUME_HOME_ENV,
     { name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(commentIdShapes) },
+    ...(commentCommands ? [{ name: 'AGENTDESK_COMMENT_COMMANDS', value: JSON.stringify(commentCommands) }] : []),
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'RUN_AUTHOR_NAME', value: input.author.name },

@@ -4,6 +4,7 @@ import { request as httpRequest, Server as HttpServer, ServerResponse } from 'no
 import { connect as netConnect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { connect as tlsConnect } from 'node:tls';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -2007,7 +2008,7 @@ describe('createBrokerProxy: comment replies', () => {
       events.push('add');
       add(...args);
     });
-     
+
     const end = ServerResponse.prototype.end;
     const spy = vi.spyOn(ServerResponse.prototype, 'end').mockImplementation(function (
       this: ServerResponse,
@@ -2135,5 +2136,76 @@ describe('createBrokerProxy: comment replies', () => {
       const text = JSON.stringify(h.logs);
       for (const held of ['4242', 'comment-text-marker', 'issues', run.collectKey]) expect(text).not.toContain(held);
     }
+  });
+});
+
+describe('comment commands: a code plugin for a new host is data only', () => {
+  /** What a plugin for a made-up host declares: nothing but data. */
+  const stub = (host: string) => ({
+    commentCommands: [{ words: ['hosty', 'pr', 'comment'], notWith: ['--web'] }],
+    access: {
+      credentials: [{ id: 'workspace', value: 'hosty-real-token' }],
+      routes: [
+        {
+          credentialId: 'workspace',
+          hosts: [host],
+          methods: ['POST' as const],
+          paths: ['/api/{repoPath}/notes'],
+          attach: { kind: 'header' as const, name: 'authorization', prefix: 'Bearer ' },
+        },
+      ],
+      env: [{ name: 'HOSTY_TOKEN', credentialId: 'workspace' }],
+      commentReplies: [{ host, path: '/api/{repoPath}/notes', at: ['note', 'ref'], id: '^note-(\\d+)$' }],
+    },
+  });
+
+  it('a test code plugin gets both parts by declaring data only', async () => {
+    const host = await startDouble(upstream, (_req, res) => {
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ note: { ref: 'note-77' } }));
+    });
+    cleanups.push(() => host.close());
+    const plugin = stub(host.host);
+    const book = createCommentBook({ now: () => Date.now() });
+    const h = await startProxy({ commentBook: book });
+
+    // Broker: the declared reply rule claims the id the host answers with.
+    const facts = { repoPath: 'acme/web', ticketRef: null, boardPath: null };
+    const compiled = compileGrant({ parts: [{ partKey: 'code', access: plugin.access }], run: facts });
+    const added = await addRun(h, { routes: compiled.routes });
+    const collectKey = newCollectKey();
+    const grant: Grant = {
+      ...added.grant,
+      values: compiled.values,
+      placeholders: compiled.placeholders,
+      collectKey,
+      commentReplies: compiled.commentReplies,
+    };
+    await h.writer.write(grant);
+    const token = compiled.env[0];
+    if (token === undefined) throw new Error('the stub got no placeholder');
+    const reply = await viaProxy(
+      h,
+      { ...added, grant },
+      {
+        target: host.host,
+        trust: added.ca.certPem,
+        method: 'POST',
+        path: '/api/acme/web/notes',
+        headers: { authorization: `Bearer ${token.value}` },
+      },
+    );
+    expect(reply.status).toBe(201);
+    expect(book.list(collectKey)?.ids).toEqual(['77']);
+
+    // No broker: the module the runner loads refuses the declared command, told by the env the Job sets.
+    const path = join(import.meta.dirname, '../../../../images/runner/agents/comment-guard.mjs');
+    const guard = (await import(pathToFileURL(path).href)) as {
+      hiddenCommentMessage(i: { toolInput: unknown; env: Record<string, string> }): string | null;
+    };
+    const env = { AGENTDESK_COMMENT_COMMANDS: JSON.stringify(plugin.commentCommands) };
+    const refusal = (command: string) => guard.hiddenCommentMessage({ toolInput: { command }, env });
+    expect(refusal('hosty pr comment 5 --body x >/dev/null')).toContain('hides its output');
+    expect(refusal('hosty pr comment 5 --body x')).toBeNull();
   });
 });

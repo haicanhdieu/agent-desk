@@ -97,6 +97,7 @@ describe('broker gate coverage', () => {
       for (const c of casesOf(spec).filter((x) => x.commands)) {
         expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_call');
         expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_call_not_run');
+        expect(c.commands, `${folder} ${c.name}`).toHaveProperty('visible_comment_call');
       }
     }
   });

@@ -125,12 +125,28 @@ export const CommentIdShape = z.discriminatedUnion('kind', [
 export type CommentIdShape = z.infer<typeof CommentIdShape>;
 export const CommentIdShapes = z.array(CommentIdShape).max(8);
 
+/**
+ * A command of the provider's CLI that posts a comment, as the words it starts with. With one of the `notWith` words
+ * after them (a flag such as `--web`, or a subcommand) it posts nothing.
+ */
+export const CommentCommand = z.strictObject({
+  words: z.array(z.string().min(1).max(64)).min(1).max(8),
+  notWith: z.array(z.string().min(1).max(64)).max(16).optional(),
+});
+export type CommentCommand = z.infer<typeof CommentCommand>;
+export const CommentCommands = z.array(CommentCommand).max(16);
+
 export interface CodePart {
   /**
    * Shapes of the ids of comments the provider CLI posts. Data, not a method. Omitted means no comment claims (fail
    * closed).
    */
   readonly commentIdShapes?: readonly CommentIdShape[];
+  /**
+   * The commands that post a comment. Data, not a method. In a run whose comment ids are not collected by the broker,
+   * one that hides its output is refused before it runs. Omitted means nothing is refused.
+   */
+  readonly commentCommands?: readonly CommentCommand[];
   listRepos(ctx: ConnectionContext): Promise<RepoInfo[]>;
   /**
    * What the credential broker may send on for this repository in a run, including the workspace token. The values go

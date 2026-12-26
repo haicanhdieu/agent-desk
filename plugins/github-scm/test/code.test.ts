@@ -596,3 +596,14 @@ describe('comment id shapes', () => {
     expect(claimedIds(shapes, '{"node_id":"IC_kwDOAbCdEs5Abcdef","issue_url":"x"}')).toEqual([]);
   });
 });
+
+describe('comment commands', () => {
+  it('names the gh commands that post a comment, and the flags with which they post nothing', () => {
+    const code = codeOf(() => Promise.reject(new Error('no network')));
+    const notWith = ['--web', '-w', '--delete-last'];
+    expect(code.commentCommands).toEqual([
+      { words: ['gh', 'pr', 'comment'], notWith },
+      { words: ['gh', 'issue', 'comment'], notWith },
+    ]);
+  });
+});

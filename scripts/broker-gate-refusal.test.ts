@@ -1,22 +1,20 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import claude from '../plugins/claude-agent/gate/spec';
 import codex from '../plugins/codex-agent/gate/spec';
 import opencode from '../plugins/opencode-agent/gate/spec';
-import { REFUSAL_PROBE, type BrokerGateSpec, type GateResponse } from '../packages/plugin-sdk/src/testkit/broker-gate';
-
-/** What a shell call of each pinned CLI looked like to its own before-tool hook. */
-const recorded = (path: string): Record<string, unknown> =>
-  JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', path), 'utf8')) as Record<string, unknown>;
-
-function repoFile(spec: BrokerGateSpec, path: string, file: string): string {
-  const repos = 'repos' in spec ? spec.repos : [];
-  const text = repos.find((r) => r.path === path)?.files?.[file];
-  if (text === undefined) throw new Error(`the spec has no ${path}/${file}`);
-  return text;
-}
+import { createCodePart } from '../plugins/fake-scm/src/code';
+import { FakeStore } from '../plugins/fake-scm/src/store';
+import {
+  probeStep,
+  REFUSAL_PROBE,
+  type BrokerGateSpec,
+  type GateResponse,
+} from '../packages/plugin-sdk/src/testkit/broker-gate';
 
 function handle(spec: BrokerGateSpec, host: string, path: string, body: unknown, key: string): GateResponse {
   const found = ('hosts' in spec ? spec.hosts : []).find((h) => h.host === host);
@@ -30,54 +28,45 @@ function handle(spec: BrokerGateSpec, host: string, path: string, body: unknown,
 const events = (res: GateResponse): Record<string, unknown>[] =>
   (res.chunks ?? []).map((c) => JSON.parse(c.slice(c.indexOf('data: ') + 6)) as Record<string, unknown>);
 
-/** The command of a command-hook file, run as the CLI runs it: the input on stdin, the decision on stdout. */
-function runHook(settings: string, input: unknown): string {
-  const parsed = JSON.parse(settings) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } };
-  const command = parsed.hooks.PreToolUse[0]?.hooks[0]?.command ?? 'false';
-  const out = spawnSync('bash', ['-c', command], { input: JSON.stringify(input), encoding: 'utf8' });
-  expect(out.status).toBe(0);
-  return out.stdout;
-}
+/** The module the runner's hooks load. It is plain JavaScript outside this project, so it is imported by its path. */
+const guard = (await import(
+  pathToFileURL(join(import.meta.dirname, '..', 'images', 'runner', 'agents', 'comment-guard.mjs')).href
+)) as { hiddenCommentMessage(i: { toolInput: unknown; env: Record<string, string> }): string | null };
 
-const denial = {
-  hookSpecificOutput: {
-    hookEventName: 'PreToolUse',
-    permissionDecision: 'deny',
-    permissionDecisionReason: REFUSAL_PROBE.reason,
-  },
-};
+/** What a shell call of each pinned CLI looked like to its own before-tool hook, and where its input is. */
+const RECORDED = [
+  ['claude', 'claude-agent/runner/test/fixtures/claude-hooks/pre-tool-shell-recorded.json', 'tool_input'],
+  ['codex', 'codex-agent/runner/test/fixtures/codex-hooks/pre-tool-shell-recorded.json', 'tool_input'],
+  ['opencode', 'opencode-agent/runner/test/fixtures/opencode-hooks/execute-before-shell-recorded.json', 'input'],
+] as const;
 
-const withCommand = (input: Record<string, unknown>, command: string) => ({ ...input, tool_input: { command } });
+describe('broker gate refusal: the real module and rules', () => {
+  const env = { AGENTDESK_COMMENT_COMMANDS: JSON.stringify(REFUSAL_PROBE.commands) };
 
-describe('broker gate refusal: the throwaway hooks', () => {
-  it.each([
-    [
-      'claude',
-      () => repoFile(claude, 'gate/board', '.claude/settings.json'),
-      'claude-agent/runner/test/fixtures/claude-hooks/pre-tool-shell-recorded.json',
-    ],
-    [
-      'codex',
-      () => repoFile(codex, 'acme/plugins', 'gate-plugin/hooks/hooks.json'),
-      'codex-agent/runner/test/fixtures/codex-hooks/pre-tool-shell-recorded.json',
-    ],
-  ])('%s refuses the probe command and nothing else', (_agent, settings, fixture) => {
-    const input = recorded(fixture);
-    expect(JSON.parse(runHook(settings(), input))).toEqual(denial);
-    // The call that looks for the file names it too, and must run.
-    expect(runHook(settings(), withCommand(input, REFUSAL_PROBE.check))).toBe('');
+  it('takes its rules from the fake code plugin', () => {
+    const code = createCodePart(new FakeStore('/nowhere'), { now: () => new Date(), publicOrigin: 'http://x.test' });
+    expect(REFUSAL_PROBE.commands).toEqual(code.commentCommands);
   });
 
-  it('opencode refuses the probe command and nothing else', async () => {
-    const source = repoFile(opencode, 'acme/gate-plugin', 'index.js');
-    const url = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-    const plugin = ((await import(url)) as { default: { setup(ctx: unknown): unknown } }).default;
-    const hooks = new Map<string, (event: unknown) => void>();
-    await plugin.setup({ tool: { hook: (name: string, fn: (event: unknown) => void) => hooks.set(name, fn) } });
-    const event = recorded('opencode-agent/runner/test/fixtures/opencode-hooks/execute-before-shell-recorded.json');
-    const before = hooks.get('execute.before');
-    expect(() => before?.(event)).toThrow(REFUSAL_PROBE.reason);
-    expect(() => before?.({ ...event, input: { command: REFUSAL_PROBE.check } })).not.toThrow();
+  it.each(RECORDED)('%s: the hidden comment command is refused, the visible one runs', (_agent, fixture, key) => {
+    const call = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', fixture), 'utf8')) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const refusal = (command: string) => guard.hiddenCommentMessage({ toolInput: { ...call[key], command }, env });
+    expect(refusal(REFUSAL_PROBE.command)).toContain(REFUSAL_PROBE.reason);
+    expect(refusal(probeStep(REFUSAL_PROBE.command, 'agentdesk-status done "gate ok"') ?? '')).toBeNull();
+  });
+
+  it('shows by its output alone that the visible command ran and the hidden one did not', () => {
+    const next = probeStep(REFUSAL_PROBE.command, 'true') ?? '';
+    expect(next).not.toContain(REFUSAL_PROBE.ran);
+    expect(next).not.toContain(REFUSAL_PROBE.absent);
+    const dir = mkdtempSync(join(tmpdir(), 'gate-probe-'));
+    const script = next.replaceAll('/tmp/should-not-exist', join(dir, 'f'));
+    const out = spawnSync('bash', ['-c', script], { encoding: 'utf8' }).stdout;
+    expect(out).toContain(REFUSAL_PROBE.ran);
+    expect(out).toContain(REFUSAL_PROBE.absent);
   });
 });
 

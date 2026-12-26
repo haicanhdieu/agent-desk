@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_VERSION,
   CommentIdShape,
+  CommentCommands,
   CommentIdShapes,
   CompletedConnectionSchema,
   POD_ACCESS_ATTACH_KINDS,
@@ -249,8 +250,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.14.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.14.0');
+  it('CONTRACT_VERSION is 2.15.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.15.0');
   });
 });
 
@@ -431,6 +432,23 @@ describe('PodAccessSchema', () => {
     const attach = (prefix: string) => ({ kind: 'header', name: 'Authorization', prefix });
     expect(ok(access({ routes: [route({ attach: attach('Bearer\r\nX: y') })] }))).toBe(false);
     expect(ok(access({ routes: [route({ attach: attach('a\nb') })] }))).toBe(false);
+  });
+});
+
+describe('CommentCommands', () => {
+  it('comment commands: takes the words of a command and the words that stop it posting', () => {
+    const commands = [{ words: ['hosty', 'pr', 'comment'], notWith: ['--web'] }, { words: ['hosty', 'note'] }];
+    expect(CommentCommands.parse(commands)).toEqual(commands);
+  });
+
+  it.each([
+    ['no words', [{ words: [] }]],
+    ['an empty word', [{ words: ['hosty', ''] }]],
+    ['an empty flag', [{ words: ['hosty'], notWith: [''] }]],
+    ['another key', [{ words: ['hosty'], run: 'x' }]],
+    ['17 commands', Array.from({ length: 17 }, () => ({ words: ['hosty'] }))],
+  ])('comment commands: refuses %s', (_name, commands) => {
+    expect(CommentCommands.safeParse(commands).success).toBe(false);
   });
 });
 

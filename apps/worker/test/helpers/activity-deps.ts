@@ -1,3 +1,4 @@
+import type { CodePart } from '@agentdesk/plugin-sdk';
 import {
   FakePluginAvailability,
   GrantReader,
@@ -121,6 +122,8 @@ export interface RunHostOptions {
   changeRequestSource?: ((connectionId: string, repoPath: string, ref: string) => 'same_repo' | 'fork') | null;
   /** What the code part lets a run pod reach (default: the part declares no podAccess). */
   codePodAccess?: (i: { connectionId: string; run: PodAccessRun; workspaceToken: string }) => PodAccess | null;
+  /** The commands the code part declares as posting a comment (default: none). */
+  commentCommands?: NonNullable<CodePart['commentCommands']>;
   /** What the board part lets a run pod reach (default: the part declares no podAccess). */
   boardPodAccess?: (i: { connectionId: string; run: PodAccessRun }) => PodAccess | null;
 }
@@ -164,6 +167,7 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
       o.onChangeRequestComment?.({ connectionId: ctx.connectionId, repoPath: i.repoPath, ref: i.ref });
       return { commentId: await o.store.postBotComment(i.repoPath, i.ref, i.text) };
     },
+    ...(o.commentCommands ? { commentCommands: o.commentCommands } : {}),
     get runnerTools() {
       return o.runnerTools?.() ?? [];
     },
