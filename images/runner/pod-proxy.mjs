@@ -163,6 +163,8 @@ export function startPodProxy(o) {
     const limit = deadline();
     try {
       const url = new URL(o.brokerUrl);
+      // The proxy key travels on this connection in plain TCP, so an URL that asks for anything else gets nothing.
+      if (url.protocol !== 'http:') throw new Error('broker URL is not http');
       const host = url.hostname.replace(/^\[|\]$/g, '');
       const upstream = await limit.open(connect(Number(url.port || 80), host));
       track(upstream);
@@ -214,18 +216,20 @@ export function startPodProxy(o) {
     const target = request.url ?? '';
     const parsed = parseTarget(target);
     if (!parsed) {
-      client.end('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      client.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      finish(client);
       return;
     }
     const path = choosePath(target, o.hosts);
     const opened = path === 'broker' ? viaBroker(target, client, head) : direct(parsed.host, parsed.port, client, head);
     opened.catch(() => {
       if (client.destroyed) return;
-      client.end(
+      client.write(
         `HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nContent-Length: ${CANNOT_REACH.length}\r\n` +
           `Connection: close\r\n\r\n${CANNOT_REACH}`,
       );
       client.resume();
+      finish(client);
     });
   });
 
@@ -250,5 +254,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     brokerUrl: process.env.HTTPS_PROXY || process.env.https_proxy || '',
     hosts: process.env.AGENTDESK_BROKER_HOSTS ?? '',
     allowCidrs: process.env.AGENTDESK_EGRESS_ALLOW_CIDRS ?? '',
+    port: Number(process.env.AGENTDESK_POD_PROXY_PORT) || LISTEN_PORT,
   });
 }

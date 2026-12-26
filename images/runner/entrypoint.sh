@@ -91,14 +91,17 @@ fi
 # Direct egress (ADR 0107): with a broker proxy and AGENTDESK_BROKER_HOSTS set (even empty), tools talk to a loopback
 # proxy (pod-proxy.mjs) that sends the listed hosts to the broker and dials the rest itself. It runs in a restart loop
 # with its output discarded, and takes the broker URL from HTTPS_PROXY, so it starts before the export below. broker_url
-# is not exported; the broker wait further down still probes the broker.
+# is not exported; the broker wait further down still probes the broker. The proxy gets 16 threads, whatever the cap
+# above gave the pod: each DNS lookup holds one, and a slow name must not stall the other calls.
+# (AGENTDESK_POD_PROXY_PORT is a test seam.)
 broker_url="${HTTPS_PROXY:-${https_proxy:-}}"
 if [ -n "$broker_url" ] && [ -n "${AGENTDESK_BROKER_HOSTS+set}" ]; then
+  proxy_port="${AGENTDESK_POD_PROXY_PORT:-3130}"
   (
     proxy_pid=''
     trap '[ -z "$proxy_pid" ] || kill "$proxy_pid" 2> /dev/null; exit 0' TERM
     while :; do
-      node "$LIB_DIR/pod-proxy.mjs" &
+      AGENTDESK_POD_PROXY_PORT="$proxy_port" UV_THREADPOOL_SIZE=16 node "$LIB_DIR/pod-proxy.mjs" &
       proxy_pid=$!
       wait "$proxy_pid" || true
       sleep 1
@@ -108,15 +111,15 @@ if [ -n "$broker_url" ] && [ -n "${AGENTDESK_BROKER_HOSTS+set}" ]; then
   # For the setup container and the tests, where nothing else stops the loop. It does not change the exit code.
   trap 'kill "$pod_proxy_loop" 2> /dev/null || true' EXIT
   proxy_began=$SECONDS
-  until (exec 3<> /dev/tcp/127.0.0.1/3130) 2> /dev/null; do
+  until (exec 3<> /dev/tcp/127.0.0.1/$proxy_port) 2> /dev/null; do
     if [ $((SECONDS - proxy_began)) -ge 30 ]; then
       echo 'agentdesk: pod proxy failed to start'
       exit 83
     fi
     sleep 0.1
   done
-  export HTTPS_PROXY=http://127.0.0.1:3130 https_proxy=http://127.0.0.1:3130
-  unset proxy_began
+  export HTTPS_PROXY="http://127.0.0.1:$proxy_port" https_proxy="http://127.0.0.1:$proxy_port"
+  unset proxy_began proxy_port
 fi
 
 # The agent kind is a folder name under $LIB_DIR/agents/ (one folder per plugin runner dir, laid out by the Dockerfile):

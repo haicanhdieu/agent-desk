@@ -1,3 +1,4 @@
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { createServer, connect, Socket, type AddressInfo, type Server } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Grant } from '../packages/core/src/broker/grant';
@@ -135,6 +136,19 @@ async function roundTrip(socket: Socket, text: string): Promise<string> {
   return reply;
 }
 
+/** Resolves when the server on `port` has closed its side of the next connection it accepts. */
+function acceptedClose(port: number): Promise<void> {
+  return new Promise((done) => {
+    const accepted = (message: unknown) => {
+      const { socket } = message as { socket: Socket };
+      if (socket.localPort !== port) return;
+      unsubscribe('net.server.socket', accepted);
+      socket.once('close', () => done());
+    };
+    subscribe('net.server.socket', accepted);
+  });
+}
+
 describe('host choice', () => {
   const HOSTS = ['api.example.test:443', 'git.example.test:8443', 'auth.example.test:443'];
   const ID = '11111111-1111-4111-8111-111111111111';
@@ -219,6 +233,32 @@ describe('paths', () => {
     expect((await connectVia(port, CRED)).raw).toBe(answer);
   });
 
+  it('sends the proxy key to no broker URL but a plain http one (BR-1)', async () => {
+    const broker = await brokerDouble();
+    const port = await proxy({ brokerUrl: `https://grant:key@127.0.0.1:${broker.port}`, hosts: CRED });
+    const { status, body } = await connectVia(port, CRED);
+    expect([status, body]).toEqual([502, CANNOT_REACH]);
+    expect(broker.sockets).toHaveLength(0);
+  });
+
+  it.each([
+    ['a target it cannot read', 'user@host.example.test:443'],
+    ['a host it cannot reach', 'host.example.test:443'],
+  ])('closes the connection after %s, though the tool never does (BR-6)', async (_name, target) => {
+    const port = await proxy({ resolve: async () => [] });
+    const socket = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+    socket.on('error', () => {});
+    cleanups.push(() => socket.destroy());
+    const answer = readUntil(socket, () => false);
+    socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+    expect(await answer).toMatch(/^HTTP\/1\.1 (400|502) /);
+    // A half-closed socket would take these writes for ever; a closed one answers with a reset.
+    await vi.waitFor(() => {
+      if (!socket.destroyed) socket.write('x');
+      expect(socket.destroyed).toBe(true);
+    });
+  });
+
   it('a direct host answers and the broker gets no connection (BR-2)', async () => {
     const echo = await echoServer();
     const broker = await brokerDouble();
@@ -289,11 +329,12 @@ describe('paths', () => {
     const echo = await echoServer();
     const { pending, dialling, dial } = heldDial();
     const port = await proxy({ dial });
+    const closedByProxy = acceptedClose(port);
     const gone = sendConnect(port, 'registry.example.test:443');
     await dialling;
     gone.resetAndDestroy();
-    // Lets the proxy see the reset before its upstream connects.
-    await new Promise((done) => setTimeout(done, 50));
+    // The proxy must have seen the reset before its upstream connects.
+    await closedByProxy;
     pending.connect(echo.port, '127.0.0.1');
     await vi.waitFor(() => expect(pending.destroyed).toBe(true));
   });

@@ -1729,16 +1729,16 @@ describe('entrypoint prepare and agent phases', () => {
 });
 
 describe('entrypoint direct egress', () => {
-  // The entrypoint's pod proxy listens on the fixed port 3130. Something already there (in an Agent Desk run pod, the
-  // real pod proxy) would answer in its place, so fail with the reason instead.
+  // A free port for the pod proxy: in an Agent Desk run pod the real pod proxy holds the default one.
+  let podProxyPort = 0;
   beforeAll(async () => {
     const probe = createServer();
-    await new Promise<void>((free, busy) => {
-      probe.once('error', () => busy(new Error('port 3130 is already taken; these cases need it free')));
-      probe.listen(3130, '127.0.0.1', free);
-    });
+    await new Promise<void>((ready) => probe.listen(0, '127.0.0.1', ready));
+    const address = probe.address();
+    podProxyPort = typeof address === 'object' && address ? address.port : 0;
     await new Promise((closed) => probe.close(closed));
   });
+  const podProxy = () => `http://127.0.0.1:${podProxyPort}`;
 
   const servers: Server[] = [];
   afterEach(() => {
@@ -1815,9 +1815,9 @@ exec '${stubs}/tmux' "$@"
       https_proxy: url,
       AGENTDESK_BROKER_HOSTS: 'cred.example.test:443',
       AGENTDESK_EGRESS_ALLOW_CIDRS: '127.0.0.0/8',
+      AGENTDESK_POD_PROXY_PORT: String(podProxyPort),
     };
   };
-  const POD_PROXY = 'http://127.0.0.1:3130';
 
   const bothPaths = async (mode: Record<string, string>) => {
     const broker = await brokerDouble();
@@ -1851,16 +1851,33 @@ echo "proxy $HTTPS_PROXY"`;
       {},
     );
     expect(r.stdout).toContain('setup| direct 200');
-    expect(r.stdout).toContain(`setup| proxy ${POD_PROXY}`);
+    expect(r.stdout).toContain(`setup| proxy ${podProxy()}`);
     expect(broker.targets).toEqual([]);
     expect(direct.seen.connections).toBeGreaterThan(0);
+  }, 15_000);
+
+  it('the pod proxy resolves names on more threads than the pod cap gives (BR-2)', async () => {
+    const broker = await brokerDouble();
+    const dir = mkdtempSync(join(tmpdir(), 'proxy-node-'));
+    const file = join(dir, 'threads');
+    writeFileSync(
+      join(dir, 'node'),
+      `#!/bin/sh
+case "$1" in *pod-proxy.mjs) printf '%s' "\${UV_THREADPOOL_SIZE-}" > '${file}' ;; esac
+exec '${process.execPath}' "$@"
+`,
+    );
+    chmodSync(join(dir, 'node'), 0o755);
+    const PATH = [dir, join(import.meta.dirname, 'stubs'), dirname(process.execPath), '/usr/bin', '/bin'].join(':');
+    await runEntrypoint({ ...podEnv(broker.port), PATH, UV_THREADPOOL_SIZE: '2', RUN_PHASE: 'prepare' }, {});
+    expect(readFileSync(file, 'utf8')).toBe('16');
   }, 15_000);
 
   it('the agent and the terminal get the pod proxy (BR-1, BR-2)', async () => {
     const broker = await brokerDouble();
     const tmux = envTmux();
     const r = await runEntrypoint({ ...podEnv(broker.port), PATH: tmux.PATH }, {});
-    expect(readFileSync(tmux.file, 'utf8')).toBe(`${POD_PROXY}\n${POD_PROXY}\n`);
+    expect(readFileSync(tmux.file, 'utf8')).toBe(`${podProxy()}\n${podProxy()}\n`);
     expect(r.stdout.join('\n')).not.toContain('key@');
   }, 15_000);
 
@@ -1877,7 +1894,7 @@ echo "proxy $HTTPS_PROXY"`;
       {},
     );
     expect(r.stdout).toContain('agentdesk: session resumed');
-    expect(readFileSync(tmux.file, 'utf8')).toBe(`${POD_PROXY}\n${POD_PROXY}\n`);
+    expect(readFileSync(tmux.file, 'utf8')).toBe(`${podProxy()}\n${podProxy()}\n`);
     expect(r.stdout.join('\n')).not.toContain('key@');
   }, 15_000);
 });
