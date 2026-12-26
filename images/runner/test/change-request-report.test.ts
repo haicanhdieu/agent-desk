@@ -42,6 +42,20 @@ describe('change request report', () => {
     expect(report('hosty pr edit 5 --body x; hosty pr list --json url', list)).toEqual(reported('5'));
   });
 
+  it('change request: a create takes no link when another command of the call can print one', () => {
+    const listed = 'https://hosty.test/acme/app/pull/40';
+    expect(report('hosty pr create --fill; hosty pr list --json url -q .[].url', `${URL_5}\n${listed}`)).toEqual([]);
+    expect(report('hosty pr create --fill >/dev/null; hosty pr list --json url', listed)).toEqual([]);
+  });
+
+  it.each([
+    'cd /workspace/app && hosty pr create --fill',
+    'git push -q >/dev/null && hosty pr create --fill',
+    'hosty pr create --body "$(cat <<\'BODY\'\ntext\nBODY\n)"',
+  ])('change request: commands that print nothing to the caller leave the link: %s', (command) => {
+    expect(report(command, URL_5)).toEqual(reported(URL_5));
+  });
+
   it('change request: an edit with hidden output reports the number in the command', () => {
     expect(report('GH_TOKEN=x hosty pr edit 12 --body x >/dev/null')).toEqual(reported('12'));
     expect(report(`hosty pr edit ${URL_5} -b x &>/dev/null`)).toEqual(reported(URL_5));
