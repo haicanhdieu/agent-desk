@@ -22,7 +22,11 @@ import {
 } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import type { BoardPart, CodePart, ProviderRuntime, Ticket } from '@agentdesk/plugin-sdk';
-import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE, FINAL_RUN_STATUSES } from '@agentdesk/contracts';
+import {
+  DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+  DEFAULT_TICKET_PROMPT_TEMPLATE,
+  FINAL_RUN_STATUSES,
+} from '@agentdesk/contracts';
 import {
   copyRoleTemplates,
   createPluginHost,
@@ -1994,9 +1998,9 @@ describe('processTicketEvent: prompt template snapshot', () => {
     return { s, run: (await runsOf(s))[0] };
   };
 
-  it('stores null when no template is saved', async () => {
+  it('stores the current built-in default on the run when no template is saved', async () => {
     await clearTemplates();
-    expect((await runWith('7')).run?.promptTemplate).toBeNull();
+    expect((await runWith('7')).run?.promptTemplate).toBe(DEFAULT_TICKET_PROMPT_TEMPLATE);
   });
 
   it('stores the saved template text on the run', async () => {

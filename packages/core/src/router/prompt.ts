@@ -13,7 +13,7 @@ export type TicketPromptInput = PromptSource & {
   ticketKind: TicketKind;
   /** The ticket reference exactly as the provider writes it (`#7`, `!5`); never a parsed number. */
   ticketRef: string;
-  /** The ticket prompt template text (the run's snapshot or the default). */
+  /** The ticket prompt template text (the run's snapshot, or the legacy default for a run without one). */
   template: string;
   /** The ticket's web URL, filled into `{{ticket_url}}`. */
   ticketUrl: string;
@@ -23,6 +23,18 @@ export type TicketPromptInput = PromptSource & {
 };
 
 export type PromptInput = TicketPromptInput | TicketlessPromptInput;
+
+/**
+ * The ticket template of a run with no snapshot. Intake stores a template on every ticket run, so only runs created
+ * before it did have none: they keep the default they were created with. Frozen: MUST NOT follow the current default.
+ */
+export const LEGACY_DEFAULT_TICKET_PROMPT_TEMPLATE = [
+  "Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change. For a ticket on the code host use its command-line client (for example gh); for a ticket on a board use the board's own API with the credentials your environment gives you (the environment variable AGENTDESK_ACCESS_HELP, when set, says how); if your environment gives none for that board, say so in your report and do not guess.",
+  'Arguments from the user: {{user_args}}',
+  'When done, report back on the ticket. Never start a comment with a slash: a comment that starts with / is a command to Agent Desk.',
+  'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
+  'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
+].join('\n');
 
 /** Collapses line terminators so an interpolated value can never add lines to the template. */
 const oneLine = (v: string): string => v.replace(/[\r\n\u2028\u2029]+/g, ' ');

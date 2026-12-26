@@ -505,7 +505,7 @@ export const runs = pgTable(
     changeRequestUrl: text('change_request_url'),
     /** The change request's ref as its provider gives it (`#7`, `!7`); set with `change_request_url`, null otherwise. */
     changeRequestRef: text('change_request_ref'),
-    /** The ticket prompt template text snapshotted at intake; null means the built-in default. */
+    /** The ticket prompt template text snapshotted at intake; null only on a run created before intake stored the default. */
     promptTemplate: text('prompt_template'),
     ticketNumber: integer('ticket_number'),
     ticketTitle: text('ticket_title'),
