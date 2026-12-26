@@ -2,7 +2,7 @@ import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto, RunTranscriptEntryDto } from '@agentdesk/contracts';
 import { TRANSCRIPT_LIMIT_NOTICE } from '@agentdesk/contracts';
 import { ids } from './ids';
-import { runFixtures } from './runs';
+import { runFixtures, withIdleDeadline } from './runs';
 
 // Runs of invoicer-api for stop session and the saved Transcript (ADR-0110): stopped runs, runs with a
 // transcript in each state, and runs with only scrollback. They are seeded into the browser mock only
@@ -137,6 +137,7 @@ const sessionRunFixturesRaw: RunDto[] = [
   }),
   session(STOP_DONE_RUN, issue('Stop a done session'), {
     status: 'done',
+    idleSince: ago(MIN_MS),
     agentNote: 'Opened PR #160 with the report.',
   }),
   session(STOP_RUNNING_ENDING_RUN, issue('A running session that is ending'), { sessionEndingAt: ENDING_AT }),
@@ -224,7 +225,7 @@ const sessionRunFixturesRaw: RunDto[] = [
     failureCode: 'no_credential',
   }),
 ];
-export const sessionRunFixtures: RunDto[] = sessionRunFixturesRaw.map(withPodTime);
+export const sessionRunFixtures: RunDto[] = sessionRunFixturesRaw.map(withPodTime).map(withIdleDeadline);
 
 const SCROLLBACK_LINES = 412;
 const scrollback = Array.from(
@@ -245,7 +246,7 @@ function eventsOf(run: RunDto): RunEventDto[] {
   push(plus(started, 8), 'lifecycle', { text: 'Pod running' });
   push(plus(started, 9), 'status', { status: 'running' });
   push(plus(started, 16), 'lifecycle', { text: 'Claude Code started' });
-  if (run.idleSince !== null) push(run.idleSince, 'status', { status: 'idle' });
+  if (run.idleSince !== null) push(run.idleSince, 'status', { status: run.status === 'done' ? 'done' : 'idle' });
   if (run.number === FINISHED_AFTER_PAUSE_RUN) {
     push(ago(2 * HOUR_MS), 'status', { status: 'paused' });
     push(ago(HOUR_MS), 'lifecycle', { text: 'Resume requested by alice' });

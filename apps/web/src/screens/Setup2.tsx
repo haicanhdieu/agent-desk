@@ -358,7 +358,7 @@ export function Setup2({
             ) : (
               <Field
                 label="Concurrent runs"
-                help="Idle runs hold a slot until you finish them."
+                help="Idle runs hold a slot until they pause or you finish them."
                 error={errors?.maxConcurrent}
               >
                 {({ id, describedBy, invalid }) => (

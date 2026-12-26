@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { createTimeSkippingTestEnv } from './temporal-env';
 import { Worker } from '@temporalio/worker';
+import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activity';
 import { WorkflowNotFoundError, type WorkflowHandle } from '@temporalio/client';
 import {
@@ -138,6 +140,16 @@ export interface Script {
   currentLogs?: Deferred<FollowPodLogsResult>;
   /** The input of every recordAutoResume call, in order. */
   autoResumes: RecordAutoResumeInput[];
+  /** The input of every setIdleDeadline call, in order. */
+  idleDeadlines: { idleEndsAt: string | null; extensionsUsed: number }[];
+  /** The input of every extendTimeLimit call, in order. */
+  timeLimitExtensions: { limits: number }[];
+  /** extendTimeLimit answers true (the project's Auto requeue is on). */
+  autoRequeue?: boolean;
+  /** extendTimeLimit fails this many times with a transient error before it answers. */
+  extendFailFirst?: number;
+  /** The input of every recordAutoRequeue call, in order. */
+  autoRequeues: { at: string }[];
   /** The login of every recordTicketReply call, in order. */
   ticketReplies: { login: string }[];
   /** The inputs of every restoreParked call. */
@@ -166,9 +178,21 @@ export const scripts = new Map<string, Script>();
 export let env: TestWorkflowEnvironment;
 let worker: Worker;
 let running: Promise<void>;
-/** Histories captured during the run, replayed (and, with UPDATE_REPLAY_FIXTURES=1, written as fixtures) at the end. */
-export const captured: Record<string, WorkflowHandle> = {};
 export const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}-history.json`, import.meta.url));
+
+/**
+ * Replays the history of a finished run (and, with UPDATE_REPLAY_FIXTURES=1, writes it as the `name` fixture). Called by
+ * the case that ran it, so that no case depends on another one having run.
+ */
+export async function replayHistory(name: string, h: WorkflowHandle): Promise<void> {
+  const history = await h.fetchHistory();
+  await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);
+  if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
+    // Worker identities are "pid@hostname": keep machine names out of the repo.
+    const json = historyToJSON(history).replace(/"identity": "[^"]*"/g, '"identity": "replay-fixture"');
+    await writeFile(fixture(name), json + '\n');
+  }
+}
 export const TOKEN = 'test-token-must-not-leak';
 export const workflowsPath = fileURLToPath(new URL('../../src/workflows/index.ts', import.meta.url));
 
@@ -368,6 +392,20 @@ export function activities(): RunActivities & BrokerHealthActivities {
       s.calls.push('recordAutoResume');
       s.autoResumes.push(input);
     },
+    async setIdleDeadline(ctx, input) {
+      script(ctx.runId).idleDeadlines.push(input);
+    },
+    async extendTimeLimit(ctx, input) {
+      const s = script(ctx.runId);
+      s.timeLimitExtensions.push(input);
+      if (s.timeLimitExtensions.length <= (s.extendFailFirst ?? 0)) {
+        throw ApplicationFailure.retryable('the cluster API is not answering');
+      }
+      return { extended: s.autoRequeue === true };
+    },
+    async recordAutoRequeue(ctx, input) {
+      script(ctx.runId).autoRequeues.push(input);
+    },
     async recordTicketReply(ctx, input) {
       const s = script(ctx.runId);
       s.calls.push('recordTicketReply');
@@ -422,6 +460,9 @@ export function newRun(
     restores: [],
     autoResumes: [],
     ticketReplies: [],
+    idleDeadlines: [],
+    timeLimitExtensions: [],
+    autoRequeues: [],
     endingDeadlines: [],
     parkReasons: [],
     parkKeepUntils: [],

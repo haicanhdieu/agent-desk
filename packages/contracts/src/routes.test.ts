@@ -16,6 +16,7 @@ import {
   RunListResponse,
   UpdateProjectRequest,
   flattenRoutes,
+  routeAccess,
   routes,
 } from './index';
 
@@ -177,7 +178,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(174);
+    expect(Object.keys(flat)).toHaveLength(175);
     expect(flat['orgSecretPolicy.get']).toMatchObject({ method: 'GET', path: '/api/orgs/:orgId/secret-policy' });
     expect(flat['orgSecretPolicy.put']).toMatchObject({ method: 'PUT', path: '/api/orgs/:orgId/secret-policy' });
     expect(flat['projectSecretPolicy.get']).toMatchObject({
@@ -485,7 +486,8 @@ describe('project limits', () => {
       { timeoutSeconds: 59 },
       { pausedKeepSeconds: 3599 },
       { doneKeepSeconds: 604801 },
-      { idleEndSeconds: 299 },
+      { idleEndSeconds: 29 },
+      { idleEndSeconds: 601 },
       { autoResumeMax: 11 },
     ]) {
       expect(UpdateProjectRequest.safeParse(bad).success).toBe(false);
@@ -531,5 +533,13 @@ describe('runner routes', () => {
     expect(routes.runnerEnv.removeSecret.params.safeParse({ runnerId: P, name: 'PATH' }).success).toBe(false);
     expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '3' }).success).toBe(true);
     expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '0' }).success).toBe(false);
+  });
+});
+
+describe('keep session route', () => {
+  it('is POST session-extensions on the run, with project run:update', () => {
+    const route = flattenRoutes(routes)['runs.extendSession'];
+    expect([route?.method, route?.path]).toEqual(['POST', '/api/runs/:runId/session-extensions']);
+    expect(routeAccess['runs.extendSession']).toEqual({ scope: 'project', permission: 'run:update', param: 'runId' });
   });
 });

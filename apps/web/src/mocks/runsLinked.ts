@@ -31,8 +31,8 @@ const run = (r: Pick<RunSummary, 'id' | 'ticket' | 'startedAt'> & Partial<RunSum
   };
 };
 
-// The idle run's wait text on these boards ends the run after 10 minutes.
-const run62: RunSummary = { ...runsById[62], statusNote: 'Waiting 3m. Pauses after 10m unattended' };
+// The idle run's wait text on these boards pauses the run after 10 minutes.
+const run62: RunSummary = { ...runsById[62], statusNote: 'Waiting 3m. Pauses after 10 min without activity' };
 const [, issue139, issue151, issue131, issue127, issue120] = ticketGroups;
 const tail = [issue139, issue151, issue131, issue127, issue120];
 const tailWithout = (...drop: TicketGroup[]) => tail.filter((g) => !drop.includes(g));

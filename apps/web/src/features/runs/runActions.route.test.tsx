@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { scenarios } from '@/mocks/msw/scenarios';
+import { idleDeadlinesAhead } from '@/test/idleDeadline';
 import { renderRoute } from '@/test/renderRoute';
 
 // Issue 216 (AC-18): on pages a user may open, run actions show only where they hold the permission on that run:
@@ -27,6 +28,7 @@ const open = (path: string, seat: Seat, owners: Record<number, string | null> = 
   renderRoute(path, {
     scenario: () => {
       scenarios.onboarding(seat);
+      idleDeadlinesAhead(); // the scenario reseeds the runs
       for (const [n, owner] of Object.entries(owners)) setOwner(Number(n), owner);
     },
   });

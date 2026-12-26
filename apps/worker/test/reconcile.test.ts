@@ -21,6 +21,7 @@ function kubeWith(over: Partial<KubeGateway>): KubeGateway {
     deleteSecret: async () => undefined,
     ensureJob: unused,
     getRunPod: async () => null,
+    setJobDeadline: unused,
     streamLogs: () => ({ [Symbol.asyncIterator]: () => ({ next: unused }) }),
     exec: unused,
     deleteJob: async () => undefined,

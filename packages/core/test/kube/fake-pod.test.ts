@@ -46,6 +46,7 @@ const POD_ENV = [
   'OPENCODE_CONFIG_CONTENT',
   'AGENTDESK_LLM_API_KEY',
   'RESUME_NOTE',
+  'RUN_CONTINUE',
   'AGENTDESK_CREDENTIAL_ENV',
   'AGENTDESK_TOKEN_FILE',
   'HTTPS_PROXY',
@@ -762,8 +763,8 @@ describe('fake-pod.mjs', () => {
     });
 
     describe('RESUME_NOTE', () => {
-      const saveSession = async (): Promise<string> => {
-        await boot({ PROMPT: 'first question', FAKE_VOLUME_DIR: volume });
+      const saveSession = async (prompt = 'first question'): Promise<string> => {
+        await boot({ PROMPT: prompt, FAKE_VOLUME_DIR: volume });
         advance(TURN_MS);
         const saved = readVolume('pane');
         writeFileSync(join(dir, 'kill'), '');
@@ -799,6 +800,41 @@ describe('fake-pod.mjs', () => {
         await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: 'Agent Desk: note 1' });
         advance(TURN_MS);
         expect(read('log')).not.toContain('agentdesk: state needs_input declared');
+      });
+
+      it('a resume with RUN_CONTINUE=1 starts a turn without input', async () => {
+        await saveSession();
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1' });
+        const before = read('log');
+        advance(TURN_MS);
+        expect(read('log').slice(before.length)).toContain('agentdesk: state needs_input declared');
+      });
+
+      it("a resume with RUN_CONTINUE=1 writes the runner's continue prompt from commands.sh to the pane", async () => {
+        const saved = await saveSession();
+        const runner = join(dir, 'runner');
+        mkdirSync(runner);
+        writeFileSync(
+          join(runner, 'commands.sh'),
+          `AGENT_RESUME_CMD='exec agent --continue \${RUN_CONTINUE:+"Agent Desk: carry on. /tmp is gone."}'\n`,
+        );
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1', FAKE_AGENT_RUNNER_DIR: runner });
+        expect(read('pane')).toBe(`${saved}Agent Desk: carry on. /tmp is gone.\r\n`);
+      });
+
+      it('a ticket-reply resume of a --fake-long-turn run keeps its turn open, with no prompt', async () => {
+        await saveSession('--fake-long-turn');
+        const answer = 'Agent Desk: octo answered on the ticket:\nUse Postgres';
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: answer });
+        advance(TURN_MS * 5);
+        expect(stateLines()).toEqual(['agentdesk: state working']);
+      });
+
+      it('a requeued resume of a --fake-long-turn run ends its turn by itself', async () => {
+        await saveSession('--fake-long-turn');
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1' });
+        advance(TURN_MS);
+        expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
       });
 
       it('a resume with no saved session writes no note', async () => {
@@ -844,6 +880,15 @@ describe('fake-pod.mjs', () => {
       advance(TURN_MS - 1);
       expect(stateLines()).toEqual(['agentdesk: state working']);
       advance(1);
+      expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
+    });
+
+    it('--fake-long-turn keeps the turn open until a release-turn file exists', async () => {
+      await boot({ PROMPT: '--fake-long-turn' });
+      advance(TURN_MS * 5);
+      expect(stateLines()).toEqual(['agentdesk: state working']);
+      writeFileSync(join(dir, 'release-turn'), '');
+      advance(TICK_MS);
       expect(stateLines()).toEqual(['agentdesk: state working', NEEDS_INPUT]);
     });
 
