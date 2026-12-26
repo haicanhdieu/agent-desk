@@ -151,7 +151,7 @@ export function CountdownNotice(props: Omit<CountdownProps, 'actions' | 'childre
   const { countdown } = props.data;
   if (!countdown) return null;
   return (
-    <Ticking key={countdown.secondsLeft} from={countdown.secondsLeft}>
+    <Ticking key={countdown.deadline} from={countdown.secondsLeft}>
       {(left) => (left > COUNTDOWN_FROM_SECONDS ? null : <CountdownBanner {...props} left={left} />)}
     </Ticking>
   );
@@ -532,7 +532,7 @@ export function RunTerminalArea({
   const { countdown } = data;
   const liveNotice =
     restingNotice && countdown ? (
-      <Ticking key={countdown.secondsLeft} from={countdown.secondsLeft}>
+      <Ticking key={countdown.deadline} from={countdown.secondsLeft}>
         {(left) =>
           left > COUNTDOWN_FROM_SECONDS ? (
             restingNotice

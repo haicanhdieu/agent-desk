@@ -125,6 +125,20 @@ export function useCloseSession(org: string, projectId: string, { onError }: { o
 }
 
 /**
+ * "Keep session": moves the idle deadline one idle time from now. No optimistic update: the deadline is the server's, so
+ * the run is read again (the run stream also carries it). A 409 or 403 goes to `onError` and the run is refetched too.
+ */
+export function useExtendSession(org: string, projectId: string, { onError }: { onError?(e: unknown): void } = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (run: RunRef) => api.runs.extendSession({ params: { runId: run.id } }),
+    onError: (e) => onError?.(e),
+    onSettled: (_res, _e, run) =>
+      qc.invalidateQueries({ queryKey: runsQueries.detail(org, projectId, run.number).queryKey }),
+  });
+}
+
+/**
  * Stop a live session: it parks as paused (stopped), resumable for the paused keep time. The API answers once the
  * stop is accepted; the run then shows "Session ending…" and the park arrives on the run stream. Like a resume there
  * is no pending note (a note lasts until the run is final, and a stopped run never is): `isPending` holds until the

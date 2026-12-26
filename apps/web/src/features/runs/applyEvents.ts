@@ -66,6 +66,8 @@ function patched<T extends RunCore>(run: T, e: StatusChange): T {
       sessionEndingAt: e.sessionEndingAt,
       pauseReason: e.pauseReason,
       reopenedAt: e.reopenedAt,
+      idleEndsAt: e.idleEndsAt,
+      sessionExtensionsLeft: e.sessionExtensionsLeft,
     }),
     idleSince: status === 'idle' || status === 'done' ? (run.idleSince ?? at) : null,
     finishedAt: isFinal(status) ? (run.finishedAt ?? at) : null,

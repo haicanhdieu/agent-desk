@@ -486,18 +486,18 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 - Consumes: the Task 1 screen props and view model, `routes.runs.extendSession`, the DTO fields. The screens and stories are already in the product; change them only if a test shows a defect.
 - Produces: `useExtendSession(org: string, projectId: string, opts: { onError?(e: unknown): void }): UseMutationResult` (no optimistic update; invalidates the run detail).
 
-- [ ] **Failing tests.** `detail.map.test.ts`:
+- [x] **Failing tests.** `detail.map.test.ts`:
   - `countdown.secondsLeft` from `idleEndsAt` for waiting, done, reopened; absent when null; `keepsNothing` with done keep 0; `extensionsLeft` from the DTO.
   - `it('clamps the countdown to 0..idle time under a skewed clock')`.
   - `it('follows idleEndsAt, not a changed idle setting')`.
   - `time.over` with `percent` 100 and `limit` = the one-run limit when elapsed is past `timeoutSeconds` while running.
   - Time-limit paused headline "Paused: reached the {limit} time limit. Can be resumed for {left}." and detail "Paused {ago}, at the run time limit"; `timeLimitHref` only with `links.agent`; idle history "Stopped after {d} without activity; session saved"; Succeeded after Finish from paused shows the kept session and no "session was deleted" line.
   - `applyEvents.test.ts`: the status frame updates both new fields. `useTerminal.test.tsx`: a hidden or idle page keeps the socket. Screen tests: Keep button states (pending, used up, no permission), `role="timer"`, one `role="status"` text, no "Finish run" on a reopened session, phone Details copy of the countdown.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement. Compute `secondsLeft` with the current time each time `idleEndsAt` changes (not the 30 s `useNow` value). Route passes `onKeepSession` only with `run:update` (`own`/`any`, as Finish) and `keepPending`; a 409 or 403 toasts and refetches. Delete the unused-terminal watch, `inactive` state and `INACTIVE_BODY`; in `phoneRun.route.test.tsx` remove the inactivity-close cases and the `TERMINAL_UNUSED_CLOSE_MS` import.
-- [ ] **Mock e2e** (`page.clock`, server deadline): `TC-12.1` (61 s: no countdown; 60 s: "This run pauses in 1:00" with "Keep session"), `TC-12.2`, `TC-14.3`, `TC-17.1`.
-- [ ] `phone-terminal.spec.ts` TC-69.6 expects "Terminal closed for inactivity", which no longer exists: rewrite it to assert that after the old 4 hours unused (`page.clock`) no such overlay shows and the terminal keys stay available.
-- [ ] Run the added cases, `playwright test e2e/mock/idle-countdown.spec.ts` and `playwright test e2e/mock/phone-terminal.spec.ts -g "TC-69.6"`; expect PASS. Commit `feat(web): idle countdown and keep session on the run page`.
+- [x] Run the cases; expect FAIL.
+- [x] Implement. Compute `secondsLeft` with the current time each time `idleEndsAt` changes (not the 30 s `useNow` value). Route passes `onKeepSession` only with `run:update` (`own`/`any`, as Finish) and `keepPending`; a 409 or 403 toasts and refetches. Delete the unused-terminal watch, `inactive` state and `INACTIVE_BODY`; in `phoneRun.route.test.tsx` remove the inactivity-close cases and the `TERMINAL_UNUSED_CLOSE_MS` import.
+- [x] **Mock e2e** (`page.clock`, server deadline): `TC-12.1` (61 s: no countdown; 60 s: "This run pauses in 1:00" with "Keep session"), `TC-12.2`, `TC-14.3`, `TC-17.1`.
+- [x] `phone-terminal.spec.ts` TC-69.6 expects "Terminal closed for inactivity", which no longer exists: rewrite it to assert that after the old 4 hours unused (`page.clock`) no such overlay shows and the terminal keys stay available.
+- [x] Run the added cases, `playwright test e2e/mock/idle-countdown.spec.ts` and `playwright test e2e/mock/phone-terminal.spec.ts -g "TC-69.6"`; expect PASS. Commit `feat(web): idle countdown and keep session on the run page`.
 
 ---
 

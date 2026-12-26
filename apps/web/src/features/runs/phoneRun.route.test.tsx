@@ -10,7 +10,6 @@ import { FakeFitAddon, FakeXterm } from '@/test/fakeXterm';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
 import { renderRoute } from '@/test/renderRoute';
 import { RESIZE_DEBOUNCE_MS, TERMINAL_BACKOFF_MS } from './useTerminal';
-import { TERMINAL_UNUSED_CLOSE_MS } from './unusedWatch';
 
 // The phone run page (BR-60, BR-66, BR-67, BR-69): the extra keys, the "Terminal | Details" view switch and the
 // visual viewport sizing. The real guard and the real fake pod socket frames; the access check is never mocked.
@@ -119,24 +118,6 @@ describe('phone run page, the extra keys', () => {
     expect(term?.focusCalls).toBe(0);
     expect(screen.getByLabelText('Terminal input')).not.toHaveFocus();
   });
-
-  it('a tap restarts the unused-socket timer, and after that close nothing is sent', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
-    const { ws, user } = await openLive();
-    act(() => ws.open());
-    const tab = await screen.findByRole('button', { name: 'Tab' });
-    const almost = TERMINAL_UNUSED_CLOSE_MS - 60_000;
-    act(() => vi.advanceTimersByTime(almost));
-    await user.click(tab);
-    act(() => vi.advanceTimersByTime(almost));
-    // Without the tap the socket would have closed by now.
-    expect(ws.clientCloseCode).toBeUndefined();
-    expect(keysRow()).toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(120_000));
-    expect(ws.clientCloseCode).toBe(1000);
-    await waitFor(() => expect(keysRow()).not.toBeInTheDocument());
-    expect(sentText(ws)).toEqual(['\t']);
-  });
 });
 
 describe('phone run page, no keys when the terminal is not open and writable (BR-69)', () => {
@@ -159,16 +140,6 @@ describe('phone run page, no keys when the terminal is not open and writable (BR
     }
     expect(await screen.findByText('Connection to the terminal lost')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reconnect now' })).toBeInTheDocument();
-    expect(keysRow()).not.toBeInTheDocument();
-  });
-
-  it('TC-69.6: none once the terminal was closed for inactivity', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
-    const { ws } = await openLive();
-    act(() => ws.open());
-    await screen.findByRole('group', { name: 'Terminal keys' });
-    act(() => vi.advanceTimersByTime(TERMINAL_UNUSED_CLOSE_MS + 1_000));
-    expect(await screen.findByText('Terminal closed for inactivity')).toBeInTheDocument();
     expect(keysRow()).not.toBeInTheDocument();
   });
 
@@ -403,5 +374,57 @@ describe('phone run page, the run actions (BR-60)', () => {
     act(() => setViewportWidth(1440));
     expect(names().filter((n) => phone.includes(n))).toEqual(phone);
     expect(phone).toEqual(expect.arrayContaining(['Finish run', 'Stop session', 'Cancel run']));
+  });
+});
+
+describe('run page, Keep session', () => {
+  const soon = () => {
+    const r = dbRun(IDLE);
+    r.idleEndsAt = new Date(Date.now() + 42_000).toISOString();
+    r.sessionExtensionsLeft = 2;
+  };
+  const openSoon = (seat: Seat = 'owner', owner: string = ALICE) => {
+    setViewportWidth(1440);
+    return renderRoute(`${base}/runs/${IDLE}`, {
+      scenario: () => {
+        scenarios.onboarding(seat);
+        dbRun(IDLE).ownerUserId = owner;
+        soon();
+      },
+    });
+  };
+  const posts = () => mockDb.requests('POST', `/api/runs/${runId(IDLE)}/session-extensions`);
+  const detailGets = () => mockDb.requests('GET', `/api/projects/${P1}/runs/${IDLE}`);
+
+  it('posts the extension, refetches the run and the countdown goes away', async () => {
+    const { user } = await openSoon();
+    expect(await screen.findByRole('timer')).toHaveTextContent(/^0:4\d$/);
+    const before = detailGets();
+    await user.click(screen.getByRole('button', { name: 'Keep session' }));
+    await waitFor(() => expect(screen.queryByRole('timer')).not.toBeInTheDocument());
+    expect(posts()).toBe(1);
+    await waitFor(() => expect(detailGets()).toBeGreaterThan(before));
+    expect(dbRun(IDLE).sessionExtensionsLeft).toBe(1);
+  });
+
+  it('a 409 toasts the message and refetches the run', async () => {
+    const { user } = await openSoon();
+    await screen.findByRole('timer');
+    // Used up elsewhere since the page was read.
+    dbRun(IDLE).sessionExtensionsLeft = 0;
+    const before = detailGets();
+    await user.click(screen.getByRole('button', { name: 'Keep session' }));
+    expect(await screen.findByText(/already kept twice in a row/)).toBeInTheDocument();
+    await waitFor(() => expect(detailGets()).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep session' })).toBeDisabled());
+  });
+
+  it.each([
+    ['viewer', ALICE],
+    ['member', OTHER],
+  ] as const)('a %s without run:update on the run sees the countdown and no button', async (seat, owner) => {
+    await openSoon(seat, owner);
+    expect(await screen.findByRole('timer')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep session' })).not.toBeInTheDocument();
   });
 });
