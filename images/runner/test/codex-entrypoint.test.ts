@@ -201,6 +201,30 @@ describe('codex entrypoint', () => {
     expect(argv.at(-1)).toContain('untrusted');
   });
 
+  it('continues a requeued run with the fixed prompt after the option terminator, only with RUN_CONTINUE', async () => {
+    const home = newHome();
+    await runEntrypoint(baseEnv(home), GIT);
+    const r = await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume', RUN_CONTINUE: '1' }, {});
+    const argvWith = (env: Record<string, string>) => {
+      const work = mkdtempSync(join(tmpdir(), 'codex-run-'));
+      const log = join(work, 'stub.log');
+      writeFileSync(log, '');
+      spawnSync('bash', ['-c', sessionCmd(r)], {
+        cwd: work,
+        encoding: 'utf8',
+        env: { PATH: `${stubs}:${process.env.PATH}`, HOME: work, STUB_LOG: log, ...env },
+      });
+      return (JSON.parse(readFileSync(log, 'utf8').trim()) as { argv: string[] }).argv;
+    };
+    expect(argvWith({ RUN_CONTINUE: '1' }).slice(-2)).toEqual([
+      '--',
+      'Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.',
+    ]);
+    const without = argvWith({});
+    expect(without).not.toContain('--');
+    expect(without.join(' ')).not.toContain('Agent Desk:');
+  });
+
   // The credential broker refuses WebSocket upgrades, so a key run must use the HTTP stream. A ChatGPT sign-in file
   // talks to another host and keeps the CLI's own provider.
   it('turns WebSockets off at the address the adapter names, on start and resume, and only then', async () => {

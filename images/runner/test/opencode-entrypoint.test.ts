@@ -199,6 +199,18 @@ describe('opencode entrypoint', () => {
       const r = await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume' }, {});
       expect(runSession(sessionCmd(r), {}).at(-1)!.argv).toEqual(['--continue']);
     });
+
+    it('continues a requeued run with the minimal interface and the fixed prompt, only with RUN_CONTINUE', async () => {
+      const home = newHome();
+      await runEntrypoint(baseEnv(home), GIT);
+      const r = await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume', RUN_CONTINUE: '1' }, {});
+      expect(runSession(sessionCmd(r), { RUN_CONTINUE: '1' }).at(-1)!.argv).toEqual([
+        'mini',
+        '--continue',
+        '--prompt=Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.',
+      ]);
+      expect(runSession(sessionCmd(r), {}).at(-1)!.argv).toEqual(['--continue']);
+    });
   });
 
   describe('no credential', () => {

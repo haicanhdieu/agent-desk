@@ -461,10 +461,10 @@ Agent call: Task 1 may leave those feature files failing typecheck, because its 
 
 - Consumes: env `RUN_CONTINUE=1` (set by the Job spec, never with `RESUME_NOTE`).
 
-- [ ] **Failing tests**, one per plugin: a resume with `RUN_CONTINUE=1` passes exactly `Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.`; without it no prompt; opencode also uses `mini`; `RESUME_NOTE` frame unchanged.
-- [ ] Run the cases; expect FAIL.
-- [ ] Implement in each `AGENT_RESUME_CMD` beside the reply-note expansion (`${RUN_CONTINUE:+"..."}`; codex after `--`, opencode as `--prompt=`); `entrypoint.sh` passes the flag only on a resume.
-- [ ] Run; expect PASS. Commit `feat(runner): continue a requeued run with a fixed prompt`.
+- [x] **Failing tests**, one per plugin: a resume with `RUN_CONTINUE=1` passes exactly `Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.`; without it no prompt; opencode also uses `mini`; `RESUME_NOTE` frame unchanged.
+- [x] Run the cases; expect FAIL.
+- [x] Implement in each `AGENT_RESUME_CMD` beside the reply-note expansion (`${RUN_CONTINUE:+"..."}`; codex after `--`, opencode as `--prompt=`); `entrypoint.sh` passes the flag only on a resume.
+- [x] Run; expect PASS. Commit `feat(runner): continue a requeued run with a fixed prompt`.
 
 ---
 

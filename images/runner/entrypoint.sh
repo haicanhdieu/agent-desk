@@ -3,6 +3,7 @@
 # provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, SETUP_SCRIPT
 # (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test` opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (a folder
 # under agents/ with a commands.sh, default claude), RESUME_NOTE (optional, resume only: untrusted ticket text; written to $HOME/.agentdesk/resume-note.txt and never put in a command line, the first prompt is a fixed frame that names the file),
+# RUN_CONTINUE (optional, resume only: `1` after an auto requeue; the agent gets a fixed prompt to carry on),
 # AGENT_CREDENTIAL_FILE (optional secret, a pasted credentials file; only prepare.sh of the kind reads it, then it is unset),
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
 # address, only its origin is printed; resolved again at pod start and refused when non-public, exit 80), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
@@ -480,6 +481,8 @@ if [ "${RUN_MODE:-}" = resume ]; then
   fi
 fi
 unset RESUME_NOTE
+# An auto requeue (never with a resume note): the kind's resume command adds a fixed prompt when this is set.
+if [ "${RUN_MODE:-}" != resume ]; then unset RUN_CONTINUE; fi
 
 # Per-kind preparation (not setup_test, where no agent runs): the kind's optional prepare.sh writes credential files
 # from env (write_credential_file) and may end the pod with credential_import_failed. Its output is discarded, so no

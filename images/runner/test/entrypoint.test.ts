@@ -652,6 +652,35 @@ describe('entrypoint home on the volume and resume mode', () => {
       expect(existsSync(join(home, '.agentdesk', 'resume-note.txt'))).toBe(false);
     });
 
+    it('resume with RUN_CONTINUE=1 passes exactly the fixed continue prompt', async () => {
+      const env = { RUN_CONTINUE: '1', PROMPT: 'p' };
+      const { home, repo } = resumable();
+      const r = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
+      expect(argvOf(newSession(r)?.argv.at(-1) ?? '', env)).toEqual([
+        '--permission-mode',
+        'bypassPermissions',
+        '--continue',
+        'Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.',
+      ]);
+    });
+
+    it('passes RUN_CONTINUE on to the agent only on a resume', async () => {
+      const lib = makeLib({
+        claude: {
+          'commands.sh': "AGENT_START_CMD='exec stub-agent'\nAGENT_RESUME_CMD='exec stub-agent --resume'\n",
+          'prepare.sh': 'printf \'%s\' "${RUN_CONTINUE-unset}" > "$HOME/seen-continue"\n',
+        },
+      });
+      const seen = async (mode: string) => {
+        const { home, repo } = resumable();
+        const env = { AGENTDESK_LIB_DIR: lib, RUN_CONTINUE: '1', HOME: home, AGENTDESK_REPO_DIR: repo };
+        await runEntrypoint({ ...env, RUN_MODE: mode }, {});
+        return readFileSync(join(home, 'seen-continue'), 'utf8');
+      };
+      expect(await seen('resume')).toBe('1');
+      expect(await seen('')).toBe('unset');
+    });
+
     it('a fresh start ignores RESUME_NOTE', async () => {
       const env = { RESUME_NOTE: 'a note', PROMPT: 'the prompt' };
       const r = await runEntrypoint(env, {});
