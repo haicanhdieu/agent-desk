@@ -417,6 +417,8 @@ describe('PodAccessSchema', () => {
       true,
     );
     expect(PodAccessPathTemplateSchema.safeParse('/api/**').success).toBe(true);
+    // The whole host: an agent's API route.
+    expect(PodAccessPathTemplateSchema.safeParse('/**').success).toBe(true);
   });
 
   it('rejects a route naming an undeclared credential', () => {

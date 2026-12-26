@@ -26,6 +26,7 @@ import {
   grantSecretName,
   hashProxyKey,
   isPlaceholder,
+  newCollectKey,
   newPlaceholder,
   newProxyKey,
   PodAccessInvalidError,
@@ -172,6 +173,7 @@ export type RunActivityConfig = Pick<
   | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
   | 'RUN_CREDENTIAL_BROKER'
   | 'BROKER_PROXY_URL'
+  | 'BROKER_COLLECT_URL'
   | 'RUN_EGRESS_ALLOW_CIDRS'
   | 'RUN_VOLUME_STORAGE_CLASS'
   | 'RUN_KEPT_DONE_SESSIONS_PER_PROJECT'
@@ -833,7 +835,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     );
     // The real values of a broker run live in its grant, not in the run Secret (which holds placeholders).
     const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
-    return [...new Set([...secretValues(masked), ...secretValues(grant?.values), ...(await credentialValues(ctx))])];
+    return [
+      ...new Set([
+        ...secretValues(masked),
+        ...secretValues(grant?.values),
+        ...(grant?.collectKey === undefined ? [] : [grant.collectKey]),
+        ...(await credentialValues(ctx)),
+      ]),
+    ];
   }
 
   // ---- loadRun
@@ -1338,6 +1347,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       if (brokerOn && parts.length > 0) {
         const compiled = compileGrant({ parts, run });
         known = [...known, ...secretValues(compiled.values)];
+        // Only when the worker can collect and the code host's plugin says how to read an id: without both, nothing
+        // is collected and the grant has neither field (an older broker refuses them).
+        const collect =
+          deps.config.BROKER_COLLECT_URL !== undefined && compiled.commentReplies.length > 0
+            ? { collectKey: newCollectKey(), commentReplies: compiled.commentReplies }
+            : undefined;
+        if (collect) known = [...known, collect.collectKey];
         const proxyBase = deps.config.BROKER_PROXY_URL;
         if (proxyBase === undefined) {
           throw ApplicationFailure.nonRetryable('the credential broker is on, but BROKER_PROXY_URL is not set');
@@ -1363,6 +1379,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           proxyKeySha256: hashProxyKey(proxyKey),
           ca,
           createdAt: now(),
+          ...collect,
         };
         // The token file holds the code credential's placeholder, which git sends and the broker swaps. A code part
         // with no route for this run keeps a placeholder that matches nothing.

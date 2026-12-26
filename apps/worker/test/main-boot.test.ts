@@ -137,6 +137,27 @@ describe('worker boot', () => {
     expect(deps.grantReader).toBeInstanceOf(GrantReader);
   });
 
+  it.each([
+    ['on', undefined, 1],
+    ['on', 'http://broker.test:3129', 0],
+    ['off', undefined, 0],
+  ])(
+    'broker %s with collect address %s warns %i time(s) that comments are not collected',
+    async (broker, url, times) => {
+      Object.assign(config, { RUN_CREDENTIAL_BROKER: broker, KUBE_MODE: 'fake', BROKER_COLLECT_URL: url });
+      mocks.poolFromConfig.mockReturnValue(pool);
+      mocks.workerCreate.mockResolvedValue({ run: mocks.workerRun });
+      mocks.workerRun.mockResolvedValue(undefined);
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      await import('../src/main');
+      await vi.waitFor(() => expect(mocks.workerRun).toHaveBeenCalled());
+
+      const lines = warned.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('BROKER_COLLECT_URL'));
+      expect(lines).toHaveLength(times);
+    },
+  );
+
   it('builds no grant store when the broker is off', async () => {
     Object.assign(config, { RUN_CREDENTIAL_BROKER: 'off', KUBE_MODE: 'fake' });
     mocks.poolFromConfig.mockReturnValue(pool);

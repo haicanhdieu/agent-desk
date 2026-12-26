@@ -6001,6 +6001,7 @@ describe('credential broker grants', () => {
   let nullAccess: boolean;
   let legacyBoardEnv: Record<string, string>;
   let boardPlain: Record<string, unknown>;
+  let codeVars: Record<string, unknown>;
 
   beforeAll(async () => {
     await asOwner(async (c) => {
@@ -6037,6 +6038,7 @@ describe('credential broker grants', () => {
     nullAccess = false;
     legacyBoardEnv = {};
     boardPlain = {};
+    codeVars = {};
   });
 
   const brokerConfig: () => Config = () => ({
@@ -6070,6 +6072,7 @@ describe('credential broker grants', () => {
                       },
                     ],
                     env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+                    ...codeVars,
                   },
             boardPodAccess: () =>
               nullAccess
@@ -6705,6 +6708,116 @@ describe('credential broker grants', () => {
     expect(JSON.stringify(secret)).not.toContain('realNeverInThePod');
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
+  });
+
+  describe('the collect key and comment reply rules', () => {
+    const commentReplies = [
+      { host: 'code.test', path: '/api/{repoPath}/issues/*/comments', at: ['id'], id: '^(\\d+)$' },
+    ];
+    const collecting = (): Config => ({ ...brokerConfig(), BROKER_COLLECT_URL: 'http://collect.test:3129' });
+
+    it('puts a collect key and the filled rules in the grant', async () => {
+      codeVars = { commentReplies };
+      const runId = await seedBrokerRun('board', 'FB-C1');
+      const ctx = await ctxFor(runId);
+      const a = acts({ config: collecting() });
+      await a.createRunSecretAndJob(ctx);
+      const grant = await grantOf(runId);
+      expect(grant?.collectKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(grant?.commentReplies).toEqual([{ ...commentReplies[0], path: '/api/dev/demo/issues/*/comments' }]);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it.each([
+      ['BROKER_COLLECT_URL is unset', true, false],
+      ['the code plugin declares no comment reply, so there is no collect key to use', false, true],
+    ])('writes neither field when %s', async (_, declares, configured) => {
+      codeVars = declares ? { commentReplies } : {};
+      const runId = await seedBrokerRun('board', `FB-C2-${String(declares)}`);
+      const ctx = await ctxFor(runId);
+      const a = acts({ config: configured ? collecting() : { ...brokerConfig(), BROKER_COLLECT_URL: undefined } });
+      await a.createRunSecretAndJob(ctx);
+      const grant = await grantOf(runId);
+      expect(grant).not.toBeNull();
+      expect(grant).not.toHaveProperty('collectKey');
+      expect(grant).not.toHaveProperty('commentReplies');
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('keeps the collect key out of the pod env, the run Secret and the Job', async () => {
+      codeVars = { commentReplies };
+      const runId = await seedBrokerRun('board', 'FB-C3');
+      const ctx = await ctxFor(runId);
+      let job: unknown;
+      const seen = wrapKube({
+        ensureJob: async (j) => {
+          job = j;
+          return kube.ensureJob(j);
+        },
+      });
+      const a = acts({ config: collecting(), kube: seen });
+      await a.createRunSecretAndJob(ctx);
+      const key = (await grantOf(runId))?.collectKey ?? '';
+      expect(key).not.toBe('');
+      expect(JSON.stringify([job, await kube.readSecret(`run-${runId}`)])).not.toContain(key);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('redacts the collect key from what is stored about the run', async () => {
+      codeVars = { commentReplies };
+      const runId = await seedBrokerRun('board', 'FB-C4');
+      const ctx = await ctxFor(runId);
+      const a = acts({ config: collecting() });
+      await a.createRunSecretAndJob(ctx);
+      const key = (await grantOf(runId))?.collectKey ?? '';
+      // The prompt is stored redacted: give it the key and let a retry (which keeps the grant) record it again.
+      await asOwner((c) =>
+        c.query('update runs set args = $2, final_prompt = null where id = $1', [runId, `saw ${key}`]),
+      );
+      await a.createRunSecretAndJob(ctx);
+      const { run } = await load(runId);
+      expect(run?.finalPrompt).toContain('saw ');
+      expect(run?.finalPrompt).not.toContain(key);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('a token refresh keeps the collect key', async () => {
+      codeVars = { commentReplies };
+      const runId = await seedBrokerRun('board', 'FB-C5');
+      const ctx = await ctxFor(runId);
+      const a = acts({ config: collecting() });
+      await a.createRunSecretAndJob(ctx);
+      const first = await grantOf(runId);
+      await a.refreshWorkspaceToken(ctx);
+      const after = await grantOf(runId);
+      expect(after?.values['code:workspace']).not.toBe(first?.values['code:workspace']);
+      expect(after?.collectKey).toBe(first?.collectKey);
+      expect(after?.commentReplies).toEqual(first?.commentReplies);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('a resumed run gets a new collect key, and a retry with its Job there keeps it', async () => {
+      codeVars = { commentReplies };
+      const runId = await seedBrokerRun('board', 'FB-C6');
+      const ctx = await ctxFor(runId);
+      const a = acts({ config: collecting() });
+      await a.createRunSecretAndJob(ctx);
+      const first = (await grantOf(runId))?.collectKey;
+      await a.createRunSecretAndJob(ctx);
+      expect((await grantOf(runId))?.collectKey).toBe(first);
+      await a.deleteJob(ctx);
+      await a.createRunSecretAndJob(ctx, { resume: true });
+      const second = (await grantOf(runId))?.collectKey;
+      expect(second).toBeDefined();
+      expect(second).not.toBe(first);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
   });
 
   it('a refused grant removal still deletes the Job, then fails (R1-4)', async () => {

@@ -52,6 +52,10 @@ async function main(): Promise<void> {
   // A broker that is on needs its URLs and pod selector: refuse to start rather than send runs to nowhere.
   assertBrokerConfig(config);
 
+  if (config.RUN_CREDENTIAL_BROKER === 'on' && config.BROKER_COLLECT_URL === undefined) {
+    console.warn('worker: BROKER_COLLECT_URL is not set, so comment ids the broker sees are not collected');
+  }
+
   // Before anything can start a run: a run pod must never come up unfenced (ADR 0107). A failure stops the worker.
   const fence = await applyRunNetworkPolicy(config);
   console.log(

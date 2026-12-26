@@ -46,7 +46,7 @@ export const PodAccessPathTemplateSchema = z
   .string()
   .max(512)
   .refine(
-    (p) => isTemplatePath(p.endsWith('/**') ? p.slice(0, -3) : p),
+    (p) => isTemplatePath(p.endsWith('/**') ? p.slice(0, -3) || '/' : p),
     'only a /path with {repoPath}, {repoPathEncoded}, {ticketRef}, {boardPath} and a trailing /** is allowed',
   );
 
