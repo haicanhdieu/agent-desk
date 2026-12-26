@@ -14,6 +14,7 @@ import {
   count,
   state,
   sleepReal,
+  waitFor,
   waitPhase,
   gateForgot,
   expectFinishOnce,
@@ -130,14 +131,16 @@ describe('RunWorkflow', () => {
       await h.result();
     });
 
-    it('finishRun on a parked needs_input run is accepted: volume deleted, succeeded with no session, finish comment', async () => {
+    it('finishRun on a parked needs_input run is accepted: the kept session becomes a done one, files kept', async () => {
       const { s, h } = await parkedRun('needs_input');
       expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
-      expect((await h.result()).status).toBe('succeeded');
-      expect(count(s, 'deleteRunVolume')).toBe(1);
-      expect(s.statuses.at(-1)).toMatchObject({ status: 'succeeded', session: null });
+      await waitFor(() => count(s, 'postComment:finish') === 1, 'the finish comment');
+      expect(count(s, 'parkRun:done')).toBe(1);
+      expect(count(s, 'deleteRunVolume')).toBe(0);
       expect(expectFinishOnce(s)).toMatchObject({ status: 'succeeded' });
       expect(count(s, 'endKeptSession:expired')).toBe(0);
+      await h.signal(signals.dropSession);
+      expect((await h.result()).status).toBe('succeeded');
     });
 
     it('finishRun on a parked done run is rejected with NotFinishable', async () => {

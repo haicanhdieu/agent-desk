@@ -312,6 +312,7 @@ describe('which runs wait for capacity', () => {
 
 describe('the run lets go of its slot on the resource gate', () => {
   it.each([
+    // Exit 0 parks the run as done (its files are kept): it has no outcome yet, but the slot is already free.
     ['done', (h: Harness) => h.pods[0]?.exit({ exitCode: 0, agentStarted: true })],
     ['failed', (h: Harness) => h.pods[0]?.exit({ exitCode: 78, failureStage: 'setup', setupExitCode: 3 })],
     ['cancelled', () => sendSignal(cancel)],
@@ -319,7 +320,7 @@ describe('the run lets go of its slot on the resource gate', () => {
     const h = start();
     await toRunning(h);
     end(h);
-    await waitFor('outcome', () => h.outcome !== undefined);
+    await waitFor('run ended or parked', () => h.outcome !== undefined || phase() === 'parked');
     await settle();
 
     expect(released('resource-gate')).toHaveLength(1);

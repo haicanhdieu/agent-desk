@@ -7171,6 +7171,14 @@ describe('idle release and time limit activities', () => {
       const runId = await seedRun('x', 'paused');
       const before = (await store.listPosted()).length;
       const ctx = { ...(await ctxFor(runId)), timeoutSeconds };
+      const pauseAt = (at: string) =>
+        withOrg(db, ORG, (tx) =>
+          tx
+            .update(runs)
+            .set({ pausedAt: new Date(at) })
+            .where(eq(runs.id, runId)),
+        );
+      await pauseAt('2026-01-01T00:00:00.000Z');
       // An earlier idle pause of the same run does not silence the time-limit comment, and each is posted once.
       await acts().postComment(ctx, 'paused', { status: 'paused' });
       await acts().postComment(ctx, 'paused', { status: 'paused', timeLimit: { agentWaiting } });
@@ -7188,6 +7196,12 @@ describe('idle release and time limit activities', () => {
           ? `Agent Desk run #${number} is paused: the agent is waiting for an answer, and its pod was stopped at the ${limit} time limit.\n\nTo answer, comment \`/reply <your answer>\` on this ticket.\n\nOr resume it here: ${link}`
           : `Agent Desk run #${number} is paused: it reached the ${limit} time limit before the agent finished.\n\nResume it here: ${link}`,
       );
+      // Resumed and paused at its time limit again (BR-47): that pause gets its own comment, once.
+      await pauseAt('2026-01-01T02:00:00.000Z');
+      await acts().postComment(ctx, 'paused', { status: 'paused', timeLimit: { agentWaiting } });
+      await acts().postComment(ctx, 'paused', { status: 'paused', timeLimit: { agentWaiting } });
+      const after = (await store.listPosted()).slice(before).map((p) => p.body);
+      expect(after).toEqual([...posted, posted[1]]);
     }
     expect(texts.slice(1).join()).not.toContain('/reply');
   });

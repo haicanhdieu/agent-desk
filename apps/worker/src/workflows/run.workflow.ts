@@ -45,6 +45,8 @@ import {
   terminalDetached,
   terminalLease,
   turnFinished,
+  slotOvertime,
+  yieldSlot,
   type RunPhase,
 } from './signals';
 import {
@@ -114,6 +116,10 @@ const EXPOSED_SECRETS_FORBIDDEN = 'ExposedSecretsForbidden';
 const HARD_TIMER_REASON = 'the pod could not start';
 /** followPodLogs may run for the whole run; it gets this much beyond the hard timer before Temporal gives up. */
 const LOGS_TIMEOUT_MARGIN_SECONDS = 300;
+/** With `idle-release` a pod may be extended past its limit, so the follower may run as long as the run CA lasts. */
+const EXTENDED_LOGS_SECONDS = 30 * 24 * 3600;
+/** An over-run run tells the gate again this often, so a gate that was reset learns it. */
+const OVERTIME_RESEND_MS = 5 * 60 * 1000;
 /** Marks runs that keep their agent's sign-in alive, so a run started before this existed replays unchanged. */
 const SIGNIN_REFRESH_PATCH = 'agent-signin-refresh';
 /** Marks runs that refresh their token, so a run started before this existed replays unchanged. */
@@ -377,6 +383,25 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let failedStarts = 0;
   /** Milliseconds the parked loop waits before the next automatic try; set after a try whose pod could not start. */
   let retryWaitMs: number | undefined;
+  /** The agent of the current pod was seen (`session_started` or an agent state): the time limit parks, not `timed_out`. */
+  let agentSeen = false;
+  /** Time limits the current pod's timer covers; only `idle-release` runs extend it. */
+  let limits = 1;
+  /** The time limit fired and the main loop has not acted on it yet. */
+  let limitHit = false;
+  /** When the current pod first went over its limit (Auto requeue on); undefined while it is within it. */
+  let overSinceMs: number | undefined;
+  /** The gate asked for this over-run run's capacity. */
+  let yieldRequested = false;
+  /** The session end under way releases the pod for another run: the park queues this run again. */
+  let requeueAfterPark = false;
+  /** The resume under way is an automatic requeue. */
+  let requeuing = false;
+  let requeueTries = 0;
+  /** The agent was waiting for an answer when the time limit parked it (the comment's wording). */
+  let limitWaiting = false;
+  /** A requested Finish was honoured by keeping the session as done; what a `finishRun` update also waits for. */
+  let finishKept = false;
   /** A person's Stop was accepted: the main loop ends the session and parks it as `stopped`. */
   let stopRequested = false;
   /** Why the ending session parks; undefined means the idle timer. */
@@ -497,6 +522,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   };
   // The decisions live in ./agent-phase (pure, unit-tested); this only applies the result and restarts the idle timer.
   const onTurn = (event: TurnEvent): void => {
+    agentSeen = true;
     const next = nextTurnState({ phase, finishRequested, resumePending, wroteRunningSinceTurn, idleFixPending }, event);
     if (next === undefined) return;
     const wasIdle = phase === 'idle';
@@ -551,15 +577,16 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     finishRun,
     async () => {
       finishRequested = true;
+      finishKept = false;
       if (reopenKeeps) {
         if (reopened) closeHow ??= 'person';
         // Only a fresh run the agent declared done keeps its disk (ticket #203 "Done" decision). A Finish on a run that
         // needs an answer (`idle`), or on one resumed from a pause, still ends it for good (ADR 0108, unchanged).
         else if (phase === 'agent_done' && resumedKeep === undefined) finishKeeps = true;
       }
-      await condition(() => finishRunSettled(ending, phase));
+      await condition(() => finishRunSettled(ending, phase) || finishKept);
       // The run was finalized (pod exit, cancel, timeout) before the session could be ended.
-      if (!ending) {
+      if (!ending && !finishKept) {
         throw ApplicationFailure.nonRetryable('The run finished before it could be ended', 'NotFinishable');
       }
       return { accepted: true as const };
@@ -610,6 +637,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       // and the park loop runs the resume right after the park.
       if (phase !== 'ending') phase = 'resuming';
       resumeAccepted = true;
+      requeuing = false;
       resumeScope = new CancellationScope();
       resumeAbortReason = undefined;
       if (autoResume) {
@@ -643,6 +671,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       if (phase === 'idle') replyRequested = true;
       else if (phase !== 'ending') phase = 'resuming';
       resumeAccepted = true;
+      requeuing = false;
       resumeScope = new CancellationScope();
       resumeAbortReason = undefined;
       if (autoResume) {
@@ -677,6 +706,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   // Only matters while a resume waits for its session; the first pod's and repeated signals change nothing.
   let sessionStartedFlag = false;
   setHandler(sessionStarted, () => {
+    agentSeen = true;
     if (stopSessionPatch) podSessionStarted = true;
     if (phase !== 'resuming') return;
     sessionStartedFlag = true;
@@ -711,6 +741,12 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       },
     },
   );
+  // Only an over-run run can be asked to give up its capacity.
+  setHandler(yieldSlot, () => {
+    if (overSinceMs === undefined || ending) return;
+    yieldRequested = true;
+    epoch += 1;
+  });
   setHandler(cancel, () => stop('cancelled'));
   // Only a done run's kept session is dropped (the per-project cap, a deleted project); a paused run keeps its own.
   setHandler(dropSession, () => {
@@ -939,6 +975,25 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await kubeAct().endSession(c);
           continue;
         }
+        // A turn that ends while over time parks at once: only working earned the extension.
+        if (!ending && overSinceMs !== undefined && atTurnBoundary(currentPhase())) {
+          await endAtLimit(c);
+          continue;
+        }
+        if (limitHit && !ending) {
+          limitHit = false;
+          await onLimit(c, current);
+          continue;
+        }
+        if (yieldRequested && !ending) {
+          yieldRequested = false;
+          // A run whose turn just ended is waiting or done: it is not requeued.
+          if (currentPhase() === 'running') {
+            requeueAfterPark = true;
+            await endAtLimit(c);
+          }
+          continue;
+        }
         if (deadlineDirty && !ending) {
           deadlineDirty = false;
           const idleEndsAt = idleDeadlineMs === undefined ? null : new Date(idleDeadlineMs).toISOString();
@@ -959,6 +1014,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           questionPending ||
           resumePending ||
           idleFixPending ||
+          (limitHit && !ending) ||
+          (yieldRequested && !ending) ||
           (deadlineDirty && !ending);
         // phase is read through a call: signal handlers change it between awaits, which TS narrowing cannot see.
         const p = currentPhase();
@@ -1028,8 +1085,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         };
       }
       // Only a pod that reported its agent started is parked or judged by `endOutcome`; a pod that died earlier (or a
-      // result without the field) is a failure below.
-      if (podLostParks && agentStarted === true) {
+      // result without the field) is a failure below. A Finish whose pod had to be abandoned keeps its files too.
+      if (podLostParks && (agentStarted === true || (idleRelease && current.abandoned && finishRequested))) {
         const decision = endOutcome({
           ending,
           finishRequested,
@@ -1084,8 +1141,13 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           }
           return parked;
         }
-        if (decision.kind === 'succeeded' && reopenKeeps && finishKeeps && ending && finishRequested) {
-          // A Finish on a fresh live Done run keeps its disk for the project's keep time (a keep time of 0 keeps nothing).
+        if (
+          decision.kind === 'succeeded' &&
+          (idleRelease || (reopenKeeps && finishKeeps && ending && finishRequested))
+        ) {
+          // With the idle release every succeeded end (a Finish, the agent exiting 0) keeps the disk for the project's
+          // done keep time (0 keeps nothing); before it only a Finish on a fresh live Done run did.
+          if (finishRequested) finishKept = true;
           finishRequested = false;
           finishKeeps = false;
           parkKind = 'done';
@@ -1170,21 +1232,108 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     }
   }
 
+  /**
+   * The time limit of the current pod passed. With the idle release a pod whose agent ran is parked (or extended) by the
+   * main loop; anything else times out or closes as before. A session already ending is left to end.
+   */
+  function onHardTimer(): void {
+    if (!idleRelease || (reopenKeeps && reopened) || phase === 'finalizing' || phase === 'done') {
+      stop('timed_out');
+      return;
+    }
+    if (ending) return;
+    if (!agentSeen || (phase === 'resuming' && !sessionUp)) {
+      stop('timed_out');
+      return;
+    }
+    limitHit = true;
+    epoch += 1;
+  }
+
+  /** Whether the project's Auto requeue extended the Job to `count` limits. A failure parks the run with its files. */
+  async function extendLimit(c: RunContext, count: number): Promise<boolean> {
+    try {
+      return (await act.extendTimeLimit(c, { limits: count })).extended;
+    } catch (err) {
+      if (isCancellation(err)) throw err;
+      log.warn('time limit extension failed', { error: errorKind(err) });
+      return false;
+    }
+  }
+
+  async function onLimit(c: RunContext, pod: Pod): Promise<void> {
+    const hitAtMs = Date.now();
+    // Only a working agent earns more time.
+    if (phase === 'running' && (await extendLimit(c, limits + 1))) {
+      limits += 1;
+      startHardTimer(c.timeoutSeconds, true);
+      if (overSinceMs === undefined) {
+        overSinceMs = hitAtMs;
+        void tellGateOvertime(pod, hitAtMs);
+      }
+      return;
+    }
+    // A Finish or Stop that landed meanwhile is the main loop's to handle.
+    if (ending || finishRequested || stopRequested) return;
+    await endAtLimit(c);
+  }
+
+  /** Tells the resource gate, now and then again, that this run holds capacity past its limit. */
+  async function tellGateOvertime(pod: Pod, since: number): Promise<void> {
+    const over = (): boolean => !pod.done && overSinceMs === since;
+    try {
+      while (over()) {
+        await attempt('slotOvertime', () =>
+          getExternalWorkflowHandle(RESOURCE_GATE_ID).signal(slotOvertime, runId, since),
+        );
+        if (await condition(() => !over(), OVERTIME_RESEND_MS)) return;
+      }
+    } catch (err) {
+      if (!isCancellation(err)) log.warn('overtime signal loop stopped', { error: errorKind(err) });
+    }
+  }
+
+  /** Ends the session because of the time limit, through the park path. */
+  async function endAtLimit(c: RunContext): Promise<void> {
+    limitWaiting = phase === 'idle';
+    parkKind = parkKindOf(phase) ?? 'needs_input';
+    parkReason = 'time_limit';
+    overSinceMs = undefined;
+    ending = true;
+    endingStartedMs = Date.now();
+    phase = 'ending';
+    await kubeAct().endSession(c);
+  }
+
+  /** Accepts the requeue of an over-run run, like an automatic resume: it waits its turn and continues its task. */
+  function startRequeue(): void {
+    requeueTries += 1;
+    requeuing = true;
+    lastEnd = undefined;
+    resumeAccepted = true;
+    phase = 'resuming';
+    resumeScope = new CancellationScope();
+    resumeAbortReason = undefined;
+    resumeIsAutomatic = true;
+  }
+
+  /** The paused comment of a run whose automatic restart or requeue is given up. */
+  const postPaused = (c: RunContext) =>
+    requeuing
+      ? act.postComment(c, 'paused', { status: 'paused', timeLimit: { agentWaiting: false } })
+      : act.postComment(c, 'paused');
+
   /** The hard timer for one pod. The first pod uses the scope made up front, so a run that never parks replays unchanged. */
   function startHardTimer(seconds: number, fresh: boolean): void {
     if (fresh) hardTimer = new CancellationScope();
-    hardTimer
-      .run(() => sleep(seconds * 1000))
-      .then(
-        () => stop('timed_out'),
-        () => undefined,
-      );
+    hardTimer.run(() => sleep(seconds * 1000)).then(onHardTimer, () => undefined);
   }
 
   /** Starts `followPodLogs` (and the token refresh loop) for a pod; the result lands in the returned object. */
   function followPod(c: RunContext, allowanceSeconds: number, created: RunStartPlan | undefined, resume: boolean): Pod {
     const logsActs = proxyActivities<Pick<RunActivities, 'followPodLogs'>>({
-      startToCloseTimeout: (allowanceSeconds + LOGS_TIMEOUT_MARGIN_SECONDS) * 1000,
+      startToCloseTimeout:
+        ((idleRelease ? EXTENDED_LOGS_SECONDS : allowanceSeconds) + LOGS_TIMEOUT_MARGIN_SECONDS) * 1000,
       heartbeatTimeout: '60s',
       retry: followerReconnect
         ? { ...CLUSTER_RETRY, nonRetryableErrorTypes: [POD_PENDING_TIMEOUT, CLUSTER_PERMANENT_ERROR] }
@@ -1254,6 +1403,13 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     extensionsUsed = 0;
     typedSinceIdle = false;
     deadlineDirty = false;
+    agentSeen = false;
+    limits = 1;
+    limitHit = false;
+    overSinceMs = undefined;
+    yieldRequested = false;
+    const requeue = requeueAfterPark;
+    requeueAfterPark = false;
     log.info('run parked', { usedSeconds });
     await kubeAct().deleteJob(c);
     slotRequested = false;
@@ -1275,13 +1431,17 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       auto === 'resume' ||
       keepUntil !== undefined ||
       closed !== undefined ||
-      pendingReply !== undefined
+      pendingReply !== undefined ||
+      requeue
     ) {
-      // A person's Stop is not announced on the ticket, nor is a pause the workflow resumes from by itself, nor a
+      // A requeue posts nothing. A person's Stop is not announced on the ticket, nor is a pause the workflow resumes from by itself, nor a
       // re-park after Finish or a closed reopened session (the finish comment was posted at the first park), nor a pause
       // that a ticket answer resumes at once.
-    } else if (kind === 'needs_input') await act.postComment(c, 'paused');
-    else await act.postComment(c, 'finish', { status: 'succeeded' });
+    } else if (kind === 'needs_input') {
+      if (reason === 'time_limit') {
+        await act.postComment(c, 'paused', { status: 'paused', timeLimit: { agentWaiting: limitWaiting } });
+      } else await act.postComment(c, 'paused');
+    } else await act.postComment(c, 'finish', { status: 'succeeded' });
     // `ending` described the pod's session end, which is over; a person Finish sets it again.
     reopened = false;
     closeHow = undefined;
@@ -1293,9 +1453,17 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       await act.deleteRunVolume(c);
       return { status: 'succeeded', podExited: true, settled: true };
     }
-    const expiresAt = parked.sessionExpiresAt;
-    const expiresMs = Date.parse(expiresAt);
-    if (auto === 'gave_up') {
+    let expiresAt = parked.sessionExpiresAt;
+    let expiresMs = Date.parse(expiresAt);
+    if (requeue) {
+      // A person's Resume queued behind the ending stands. Accepted before the event is written, so none lands between.
+      if (!resumeAccepted) {
+        requeueTries = 0;
+        failedStarts = 0;
+        startRequeue();
+      }
+      await attempt('recordAutoRequeue', () => act.recordAutoRequeue(c, { at: new Date().toISOString() }));
+    } else if (auto === 'gave_up') {
       await act.recordAutoResume(c, { event: 'gave_up', tries: triesAtDecision, at: new Date().toISOString() });
     } else if (auto === 'resume' && lastEnd !== undefined && !resumeAccepted) {
       await startAutomaticTry(c, lastEnd);
@@ -1315,7 +1483,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       if (retryWaitMs !== undefined && left > retryWaitMs && !finishRequested && !dropRequested) {
         // A durable timer, woken early by a finish, a drop or a person's Resume.
         const woken = await condition(() => finishRequested || dropRequested || resumeAccepted, retryWaitMs);
-        if (!woken && lastEnd !== undefined) {
+        if (!woken && requeuing) {
+          retryWaitMs = undefined;
+          startRequeue();
+        } else if (!woken && lastEnd !== undefined) {
           retryWaitMs = undefined;
           await startAutomaticTry(c, lastEnd);
         }
@@ -1325,14 +1496,34 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         // The kept session would expire before the next try: no retry. The paused comment was skipped at the park, so
         // tell the person now, once.
         retryWaitMs = undefined;
-        await act.postComment(c, 'paused');
+        await postPaused(c);
       }
       if (left > 0 && !finishRequested && !dropRequested) {
         await condition(() => finishRequested || dropRequested || resumeAccepted, left);
         continue;
       }
+      if (finishRequested && idleRelease && kind === 'needs_input') {
+        // Person Finish on a paused run: the kept session becomes a done one, with the done keep time and the project's cap.
+        ending = true;
+        const kept = await act.parkRun(c, { kind: 'done', at: new Date().toISOString(), reason: 'idle_timeout' });
+        finishKept = true;
+        finishRequested = false;
+        retryWaitMs = undefined;
+        if (kept.sessionExpiresAt === null) {
+          await act.deleteRunVolume(c);
+          await act.postComment(c, 'finish', { status: 'succeeded' });
+          return { status: 'succeeded', podExited: true, settled: true };
+        }
+        kind = 'done';
+        parkKind = 'done';
+        expiresAt = kept.sessionExpiresAt;
+        expiresMs = Date.parse(expiresAt);
+        ending = false;
+        await act.postComment(c, 'finish', { status: 'succeeded' });
+        continue;
+      }
       if (finishRequested) {
-        // Person Finish on a paused run: nothing more to keep.
+        // Person Finish on a paused run of a run from before the idle release: nothing more to keep.
         ending = true;
         await act.deleteRunVolume(c);
         await status('succeeded', { session: null });
@@ -1391,7 +1582,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         isGranted = false;
         shownWaitReason = undefined;
         // A person's Resume waits for capacity; a crash restart and a reopened session never do (BR-18).
-        const slot = await requestGate(c, resumeIsAutomatic ? 'restart' : kind === 'done' ? 'reopen' : 'resume');
+        const slot = await requestGate(
+          c,
+          requeuing ? 'resume' : resumeIsAutomatic ? 'restart' : kind === 'done' ? 'reopen' : 'resume',
+        );
         await showQueueReason(slot, { keepAgentNote: true });
         await waitForGrant(slot, { keepAgentNote: true });
         // A resume keeps the agent's last note until the agent says something new (#322).
@@ -1406,14 +1600,16 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           deadlineSeconds: allowance,
           ...(pendingReply !== undefined
             ? { note: { kind: 'reply' as const, login: pendingReply.login, text: pendingReply.text } }
-            : lastEnd !== undefined
-              ? {
-                  note: {
-                    end: lastEnd,
-                    ...(resumeIsAutomatic ? { try: autoResumeStreak, max: c.autoResumeMax ?? 0 } : {}),
-                  },
-                }
-              : {}),
+            : requeuing
+              ? { note: { kind: 'continue' as const } }
+              : lastEnd !== undefined
+                ? {
+                    note: {
+                      end: lastEnd,
+                      ...(resumeIsAutomatic ? { try: autoResumeStreak, max: c.autoResumeMax ?? 0 } : {}),
+                    },
+                  }
+                : {}),
         });
         startHardTimer(allowance, true);
         const started = followPod(c, allowance, created, true);
@@ -1464,11 +1660,19 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       wroteRunningSinceTurn = false;
       resumePending = false;
       idleFixPending = false;
-      phase = phaseOfParkKind(kind);
-      startWaiting();
+      // A requeued run continues its task: it comes up working, not waiting.
+      const continuing = requeuing;
+      requeuing = false;
+      if (continuing) {
+        phase = 'running';
+        wroteRunningSinceTurn = true;
+      } else {
+        phase = phaseOfParkKind(kind);
+        startWaiting();
+      }
       resumedKeep = { kind, expiresAt };
       epoch += 1;
-      await status(statusOfParkKind(kind), { keepAgentNote: true, session: null });
+      await status(continuing ? 'running' : statusOfParkKind(kind), { keepAgentNote: true, session: null });
       if (pendingReply !== undefined) {
         const answered = pendingReply;
         pendingReply = undefined;
@@ -1508,16 +1712,18 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       resumeIsAutomatic = false;
       if (failure === 'could_not_start') {
         failedStarts += 1;
-        const next = autoResumeDecision(autoResumeStreak, c.autoResumeMax ?? 0, kind);
+        const tries = requeuing ? requeueTries : autoResumeStreak;
+        const next = autoResumeDecision(tries, c.autoResumeMax ?? 0, kind);
         if (next === 'resume') {
           retryWaitMs = autoResumeWaitSeconds(failedStarts) * 1000;
           return undefined;
         }
         if (next === 'gave_up') {
-          await act.recordAutoResume(c, { event: 'gave_up', tries: autoResumeStreak, at: new Date().toISOString() });
+          await act.recordAutoResume(c, { event: 'gave_up', tries, at: new Date().toISOString() });
         }
       }
-      await act.postComment(c, 'paused');
+      await postPaused(c);
+      requeuing = false;
       return undefined;
     }
     // A ticket answer that was dropped: the park skipped the paused comment, so tell the replier the run still waits.

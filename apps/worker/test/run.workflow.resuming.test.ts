@@ -369,16 +369,23 @@ describe('RunWorkflow', () => {
       });
     });
 
-    it('the hard timer fires in a resumed pod: timed_out, volume deleted (a reopened done run is parked as succeeded instead)', async () => {
-      // A resumed pod gets the whole limit (5 s) again, whatever the first pod used.
+    it('the time limit fires in a resumed pod: paused as time_limit, volume kept (a reopened done run is parked as succeeded)', async () => {
+      // A resumed pod gets the whole limit again, whatever the first pod used.
+      // The idle time is shorter than the limit, so the first pod parks by idle; the resumed pod is set working, so only
+      // the time limit can end it.
       const over = { timeoutSeconds: 5 };
-      const a = await live('needs_input', over);
-      expect(a.s.createOpts[1]?.deadlineSeconds).toBe(5);
-      expect((await a.h.result()).status).toBe('timed_out');
-      expect(count(a.s, 'deleteRunVolume')).toBe(1);
-      expect(a.s.statuses.at(-1)).toMatchObject({ status: 'timed_out', session: null });
+      const a = await live('needs_input', { timeoutSeconds: 8, idleEndSeconds: 3 });
+      await a.h.signal(signals.agentState, 'working');
+      expect(a.s.createOpts[1]?.deadlineSeconds).toBe(8);
+      await waitFor(() => count(a.s, 'parkRun:needs_input') === 2, 'park at the time limit');
+      await waitPhase(a.h, 'parked');
+      expect(a.s.parkReasons).toEqual(['idle_timeout', 'time_limit']);
+      expect(count(a.s, 'deleteRunVolume')).toBe(0);
+      await cancelRun(a.h);
+      await a.h.result();
 
-      const b = await live('done', over);
+      // A long idle time: two timers due at the same moment race on the test server.
+      const b = await live('done', { ...over, idleEndSeconds: 3600 });
       await waitFor(() => count(b.s, 'parkRun:done') === 2, 'park after the time limit');
       await waitPhase(b.h, 'parked');
       expect(count(b.s, 'deleteRunVolume')).toBe(0);

@@ -159,6 +159,31 @@ describe('RunWorkflow', () => {
     });
   });
 
+  describe('time limit (idle-release)', () => {
+    it('an over-run run yields its pod, requeues and continues (records the idle-release history)', async () => {
+      const s = newRun({ timeoutSeconds: 3 });
+      s.parkKeepSeconds = 3600;
+      s.autoRequeue = true;
+      const h = await start(s);
+      await s.logsStarted.promise;
+      await h.signal(signals.sessionStarted);
+      await waitFor(() => s.timeLimitExtensions.length === 1, 'the extension');
+      await h.signal(signals.yieldSlot);
+      await waitFor(() => count(s, 'createRunSecretAndJob') === 2, 'the requeued Job');
+      expect(s.createOpts[1]?.note).toEqual({ kind: 'continue' });
+      await h.signal(signals.sessionStarted);
+      await waitPhase(h, 'running');
+      s.resumeLogs.resolve({ exitCode: 0, agentStarted: true });
+      await waitPhase(h, 'parked');
+      expect(s.autoRequeues).toHaveLength(1);
+      expect(s.parkReasons).toEqual(['time_limit', 'idle_timeout']);
+      expect(s.comments.map((c) => c.kind)).toEqual(['start', 'finish']);
+      captured['run-idle-release'] = h;
+      await h.signal(signals.dropSession);
+      expect((await h.result()).status).toBe('succeeded');
+    });
+  });
+
   describe('follower reconnect (follower-reconnect)', () => {
     it('deleteJob inside park fails 5 times, then succeeds: parked, volume kept', async () => {
       const s = newRun({ idleEndSeconds: 1 });
@@ -177,7 +202,7 @@ describe('RunWorkflow', () => {
   });
 
   it('replay: histories from this run and the checked-in fixtures replay without nondeterminism', async () => {
-    expect(Object.keys(captured).sort()).toEqual(['run-ending-deadline']);
+    expect(Object.keys(captured).sort()).toEqual(['run-ending-deadline', 'run-idle-release']);
     for (const [name, h] of Object.entries(captured)) {
       const history = await h.fetchHistory();
       await Worker.runReplayHistory({ workflowsPath }, history, h.workflowId);

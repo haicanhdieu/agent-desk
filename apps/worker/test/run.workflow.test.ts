@@ -284,8 +284,9 @@ describe('RunWorkflow', () => {
     const logsScheduled = events.find(
       (e) => e.activityTaskScheduledEventAttributes?.activityType?.name === 'followPodLogs',
     );
+    // With the idle release the follower may outlive the limit (an extended run): 30 days, the run CA's life.
     expect(String(logsScheduled?.activityTaskScheduledEventAttributes?.startToCloseTimeout?.seconds)).toBe(
-      String(week + 300),
+      String(30 * 24 * 3600 + 300),
     );
     s.logs.resolve({ exitCode: 0 });
     expect((await h.result()).status).toBe('succeeded');
@@ -293,7 +294,7 @@ describe('RunWorkflow', () => {
 
   it('a history near the limit ends the run as failed with a plain reason, and cleanup runs', async () => {
     // 72: the startup history grew by the `reopen-keeps-result`, `ticket-reply` and the `resource-gate` patch marker and then the `broker-health-wait` marker with its checkBrokerHealth activity and the `per-pod-limit` marker (72 was too low, 73 passes); the limit must stay just above it.
-    const s = newRun({ historyEventLimit: 73 });
+    const s = newRun({ historyEventLimit: 75 });
     const h = await start(s);
     await s.logsStarted.promise;
     await waitPhase(h, 'running');
@@ -813,7 +814,7 @@ describe('RunWorkflow', () => {
     expect((await h.result()).status).toBe('succeeded');
   });
 
-  it('hard timeout while done → succeeded; while idle → timed_out', async () => {
+  it('time limit while done → succeeded; while idle → paused as time_limit', async () => {
     const d = newRun({ timeoutSeconds: 2 });
     const hd = await start(d);
     await d.logsStarted.promise;
@@ -827,7 +828,10 @@ describe('RunWorkflow', () => {
     await i.logsStarted.promise;
     await hi.signal(signals.agentState, 'needs_input');
     await waitPhase(hi, 'idle');
-    expect((await hi.result()).status).toBe('timed_out');
+    // Nothing is kept in this script, so the park ends the run at once.
+    await hi.result();
+    expect(i.parkReasons).toEqual(['time_limit']);
+    expect(statuses(i)).not.toContain('timed_out');
   });
 
   it('finalize deletes the run volume once, after the Job is gone', async () => {
@@ -910,7 +914,9 @@ describe('RunWorkflow', () => {
       const h = await start(s);
       await s.logsStarted.promise;
       s.logs.resolve({ exitCode: 0, endReason: 'agent_exit', agentStarted: true });
-      expect(await h.result()).toMatchObject({ status: 'succeeded', exitCode: 0 });
+      // It parks as done; nothing is kept in this script, so the volume goes and the run ends.
+      expect(await h.result()).toMatchObject({ status: 'succeeded' });
+      expect(count(s, 'parkRun:done')).toBe(1);
       expect(count(s, 'parkRun:needs_input')).toBe(0);
       expect(count(s, 'deleteRunVolume')).toBe(1);
     });
@@ -1073,11 +1079,12 @@ describe('RunWorkflow idle deadline (idle-release)', () => {
   }
 
   it('records the deadline one idle time ahead on reaching idle', async () => {
-    const before = Date.now();
+    // The workflow runs on the test server's clock, which earlier cases may have skipped ahead.
+    const before = await env.currentTimeMs();
     const { s, h } = await atBoundary(600);
     expect(s.idleDeadlines[0]?.extensionsUsed).toBe(0);
     expect(deadlineMs(s)).toBeGreaterThanOrEqual(before + 599_000);
-    expect(deadlineMs(s)).toBeLessThanOrEqual(Date.now() + 601_000);
+    expect(deadlineMs(s)).toBeLessThanOrEqual((await env.currentTimeMs()) + 601_000);
     await close(h);
   });
 

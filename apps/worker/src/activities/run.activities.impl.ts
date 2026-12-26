@@ -419,6 +419,7 @@ interface RunDetails {
   /** The agent's last note (already capped and redacted when stored) and when the run last became idle; null when unset. */
   agentNote: string | null;
   idleSince: Date | null;
+  pausedAt: Date | null;
 }
 
 /** Env names of a pasted credentials file and its version marker (the runner reads both; see images/runner/entrypoint.sh). */
@@ -609,6 +610,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ownerUserId: runs.ownerUserId,
         agentNote: runs.agentNote,
         idleSince: runs.idleSince,
+        pausedAt: runs.pausedAt,
       })
       .from(runs)
       .innerJoin(projects, eq(projects.id, runs.projectId))
@@ -668,6 +670,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       ownerUserId: r.ownerUserId,
       agentNote: r.agentNote,
       idleSince: r.idleSince,
+      pausedAt: r.pausedAt,
     };
   }
 
@@ -1651,8 +1654,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         : kind === 'reply_failed'
           ? `reply_failed:${now()}`
           : kind === 'paused' && fd?.timeLimit
-            ? // Its own marker: an earlier idle pause of the run must not silence the time limit.
-              'paused:time_limit'
+            ? // Its own marker per pause (each park stamps paused_at): neither an earlier idle pause nor an earlier time
+              // limit of the run silences this one, and a retry of the same pause posts nothing twice.
+              `paused:time_limit:${d.pausedAt?.toISOString() ?? ''}`
             : kind;
     const stored = d.outbox[key];
     if (stored !== undefined) {
