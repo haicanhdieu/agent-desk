@@ -380,26 +380,26 @@ fi
 - Consumes: `grantHosts`, `BrokerInput.hosts` and `allowCidrs` (Task 1), the runner image with the pod proxy (Task 3).
 - Produces: `CaseEvidence.grants?: Grant[]` (default `[grant]`), `FindingRule` gains `'undeclared_via_broker'`, and each case dir gains `grants.json` (every grant of the case) beside `grant.json`, which keeps the first.
 
-- [ ] **Step 1: Write the failing check cases** in `broker-gate-check.test.ts`, with `line(host, subjectId)` giving `JSON.stringify({ broker: { subjectId, host, status: 200 } })`:
+- [x] **Step 1: Write the failing check cases** in `broker-gate-check.test.ts`, with `line(host, subjectId)` giving `JSON.stringify({ broker: { subjectId, host, status: 200 } })`:
   - `reports a host no grant of the case declares, once`: two lines for `registry.example.test:443` with subject `ID` give one finding with rule `undeclared_via_broker` and detail `registry.example.test:443`.
   - `accepts a declared host, also one only the resume grant declares`: a second grant with its own `subjectId` and host `other.example.test`, passed in `grants`.
   - `sees a host the resumed pod sent`: a line with the second grant's `subjectId` and an undeclared host is reported.
   - `ignores lines of another case and lines with no host`.
-- [ ] **Step 2: Write the failing pod cases** in `broker-gate-pod.test.ts`:
+- [x] **Step 2: Write the failing pod cases** in `broker-gate-pod.test.ts`:
   - `gives the pod the grant's hosts and loopback as an opened range`: `AGENTDESK_BROKER_HOSTS` equals `grantHosts(grant.routes).join(',')` for the case's `grant.json` and does not contain `code.gate.test`; `AGENTDESK_EGRESS_ALLOW_CIDRS` equals `127.0.0.0/8,::1/128`.
   - `keeps both grants of an agent case`: `grants.json` has 2 grants with different `subjectId`s, the first equal to `grant.json`; the args of both phases have the hosts variable.
-- [ ] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-check.test.ts -t "no grant of the case declares|only the resume grant|resumed pod sent|another case"` and `… broker-gate-pod.test.ts -t "opened range|both grants"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** In `pod.ts`, pass `hosts` and `allowCidrs` in both `broker` inputs and give `writeCase` every grant. In `check.ts`, read broker lines as `answered` does, keep those whose `subjectId` belongs to one of the grants and that have a `host`, and report a host when `match(grant, { host, method: 'GET', path: '/' }).kind` is `undeclared` for all of them. In `main.ts`, read `grants.json` and pass `grants`.
-- [ ] **Step 5: Run the same commands, plus** `… broker-gate-check.test.ts -t "finds nothing in a clean case|counts an answer route"` and `… broker-gate-pod.test.ts -t "names the case|starts and one that resumes"`. Expected: PASS.
-- [ ] **Step 6: Run the gate with Docker.** Build both images from this branch as the `images / build` job of `.github/workflows/ci.yml` does, then `GATE_ONLY=trello-tracker bash scripts/smoke-broker.sh` (setup case, clones `code.gate.test`) and `GATE_ONLY=codex-agent bash scripts/smoke-broker.sh` (start, resume, `refresh_answered`). Expected: `smoke(broker): ok`. Without Docker, say so in the PR; CI runs it.
-- [ ] **Step 7: Rewrite the ADR rules in place.** No amendment log and no link to the spec or this plan. Check every claim against the code and update `Last verified` in both ADRs.
+- [x] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-check.test.ts -t "no grant of the case declares|only the resume grant|resumed pod sent|another case"` and `… broker-gate-pod.test.ts -t "opened range|both grants"`. Expected: FAIL.
+- [x] **Step 4: Implement.** In `pod.ts`, pass `hosts` and `allowCidrs` in both `broker` inputs and give `writeCase` every grant. In `check.ts`, read broker lines as `answered` does, keep those whose `subjectId` belongs to one of the grants and that have a `host`, and report a host when `match(grant, { host, method: 'GET', path: '/' }).kind` is `undeclared` for all of them. In `main.ts`, read `grants.json` and pass `grants`.
+- [x] **Step 5: Run the same commands, plus** `… broker-gate-check.test.ts -t "finds nothing in a clean case|counts an answer route"` and `… broker-gate-pod.test.ts -t "names the case|starts and one that resumes"`. Expected: PASS.
+- [x] **Step 6: Run the gate with Docker.** Build both images from this branch as the `images / build` job of `.github/workflows/ci.yml` does, then `GATE_ONLY=trello-tracker bash scripts/smoke-broker.sh` (setup case, clones `code.gate.test`) and `GATE_ONLY=codex-agent bash scripts/smoke-broker.sh` (start, resume, `refresh_answered`). Expected: `smoke(broker): ok`. Without Docker, say so in the PR; CI runs it.
+- [x] **Step 7: Rewrite the ADR rules in place.** No amendment log and no link to the spec or this plan. Check every claim against the code and update `Last verified` in both ADRs.
   - ADR-0107 **Network:** the two fences (the policy as the boundary, the pod proxy's check for tools that honour the proxy variables), that both refuse the same ranges (the pod proxy judges IPv4 inside IPv6 by its IPv4 part), and that `RUN_EGRESS_ALLOW_CIDRS` is the one exception. An `external` policy must allow public egress.
   - ADR-0107 **Credential broker:** only hosts the grant declares go through the broker, answer-only hosts and Gateway hosts included, by host and port; the two env variables; the Job's `HTTPS_PROXY` is replaced in the pod. The broker's tunnel for undeclared hosts stays, for pods of an older image. Direct hosts have no broker log line.
   - ADR-0107 **Runner:** the pod proxy, its start in every phase, port 3130, the restart, exit 83, the fixed 502 text, and that the broker wait still probes the broker.
   - ADR-0107 **Consequences:** code that ignores the proxy variables skips the pod proxy's check, and then only a CNI that enforces the policy keeps it out; nothing checks that enforcement. The gate also fails when a host no grant declares reaches the broker.
   - ADR-0113: the gate's new rule, in the `scripts/smoke-broker.sh` bullet.
   - `docs/conventions/security.md` §4, broker bullet: direct hosts leave the pod without the broker and are held by the two fences; `pod-proxy.mjs` **MUST** refuse every range the NetworkPolicy refuses, with IPv4 inside IPv6 judged by its IPv4 part.
-- [ ] **Step 8: Commit** `test(scripts): fail the broker gate on a host that should go direct` and `docs(adr): record direct egress for run pods`.
+- [x] **Step 8: Commit** `test(scripts): fail the broker gate on a host that should go direct` and `docs(adr): record direct egress for run pods`.
 
 ---
 

@@ -18,6 +18,8 @@ export interface CaseEvidence {
   plugin: string;
   caseName: string;
   grant: Grant;
+  /** Every grant of the case: a resumed pod has its own. Default `[grant]`. */
+  grants?: Grant[];
   requests: Recorded[];
   expectedRefusals: { method: string; path: string }[];
   commands: string[];
@@ -30,7 +32,13 @@ export interface CaseEvidence {
 }
 
 export type FindingRule =
-  'command' | 'route_unused' | 'unknown_request' | 'missing_credential' | 'placeholder_upstream' | 'real_value_leaked';
+  | 'command'
+  | 'route_unused'
+  | 'unknown_request'
+  | 'missing_credential'
+  | 'placeholder_upstream'
+  | 'real_value_leaked'
+  | 'undeclared_via_broker';
 
 export interface Finding {
   plugin: string;
@@ -106,12 +114,34 @@ function hasPlaceholder(r: Recorded): boolean {
   return [r.url, r.body, ...headers].some((text) => holds(text, [PLACEHOLDER]));
 }
 
+interface BrokerLine {
+  subjectId?: string;
+  host?: string;
+  route?: number;
+  status?: number;
+}
+
+const brokerLines = (log: string): BrokerLine[] =>
+  log
+    .split('\n')
+    .filter((line) => line.startsWith('{"broker"'))
+    .map((line) => (JSON.parse(line) as { broker: BrokerLine }).broker);
+
 export function answered(e: Pick<CaseEvidence, 'brokerLog' | 'grant'>, route: number, status: number): boolean {
-  return e.brokerLog.split('\n').some((line) => {
-    if (!line.startsWith('{"broker"')) return false;
-    const { broker } = JSON.parse(line) as { broker: { subjectId?: string; route?: number; status?: number } };
-    return broker.subjectId === e.grant.subjectId && broker.route === route && broker.status === status;
-  });
+  return brokerLines(e.brokerLog).some(
+    (broker) => broker.subjectId === e.grant.subjectId && broker.route === route && broker.status === status,
+  );
+}
+
+/** Hosts the case's pods sent to the broker that no grant of the case declares: they should have gone direct. */
+function undeclaredHosts(e: CaseEvidence, match: typeof matchRequest): string[] {
+  const grants = e.grants ?? [e.grant];
+  const sent = brokerLines(e.brokerLog)
+    .filter((line) => grants.some((g) => g.subjectId === line.subjectId))
+    .flatMap((line) => line.host ?? []);
+  return [...new Set(sent)].filter((host) =>
+    grants.every((g) => match(g, { host, method: 'GET', path: '/' }).kind === 'undeclared'),
+  );
 }
 
 export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[] {
@@ -151,6 +181,8 @@ export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[
     if (r.verdict === 'missing' && !expected) add('missing_credential', line);
     if (hasPlaceholder(r)) add('placeholder_upstream', line);
   }
+
+  for (const host of undeclaredHosts(e, match)) add('undeclared_via_broker', host);
 
   const places: [string, string][] = [
     ['pod logs', e.podLogs.join('\n')],

@@ -2,6 +2,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { grantHosts, type Grant } from '../packages/core/src/broker/grant';
 import { claudeAgent } from '../plugins/claude-agent/src/index';
 import { codexAgent } from '../plugins/codex-agent/src/index';
 import { opencodeAgent } from '../plugins/opencode-agent/src/index';
@@ -54,6 +55,14 @@ describe('broker gate pod', () => {
     expect(env.REPO_CLONE_URL).toBe('https://code.gate.test/gate/board.git');
     const everything = await file('args');
     for (const value of Object.values(spec.cases[0]?.credential ?? {})) expect(everything).not.toContain(value);
+  });
+
+  it("gives the pod the grant's hosts and loopback as an opened range", async () => {
+    const env = await podEnv();
+    const grant = JSON.parse(await file('grant.json')) as Grant;
+    expect(env.AGENTDESK_BROKER_HOSTS).toBe(grantHosts(grant.routes).join(','));
+    expect(env.AGENTDESK_BROKER_HOSTS).not.toContain('code.gate.test');
+    expect(env.AGENTDESK_EGRESS_ALLOW_CIDRS).toBe('127.0.0.0/8,::1/128');
   });
 
   it('runs every command of the case in the setup script, unchanged by the Job escaping', async () => {
@@ -132,6 +141,33 @@ describe('broker gate pod', () => {
     expect([...first, ...second].join(' ')).not.toContain(value);
     expect(first).toContain('AGENTDESK_CREDENTIAL_ENV=ANTHROPIC_API_KEY');
     expect(first).toContain('AGENTDESK_GUARD_RESOLVE={"*":["93.184.216.34"]}');
+  });
+
+  it('keeps both grants of an agent case', async () => {
+    const command = { run: 'do it', expect: 'done' };
+    const phases = await buildAgentCase({
+      plugin: 'claude-agent',
+      gateCase: {
+        name: 'two_grants',
+        method: 'api_key',
+        credential: { value: 'sk-ant-api03-invented0gate000000000000000' },
+        config: {},
+        run: { repoPath: null, ticketRef: null, boardPath: null },
+        commands: { sign_in_and_turn: command, tool_call: command, resume_turn: command },
+      },
+      pkg: claudeAgent,
+      stateDir: state,
+    });
+    const dir = join(state, 'cases', 'claude-agent--two_grants');
+    const read = async (name: string): Promise<unknown> => JSON.parse(await readFile(join(dir, name), 'utf8'));
+    const grants = (await read('grants.json')) as Grant[];
+    expect(grants).toHaveLength(2);
+    expect(grants[0]?.subjectId).not.toBe(grants[1]?.subjectId);
+    expect(grants[0]).toEqual(await read('grant.json'));
+    for (const phase of phases) {
+      const args = (await readFile(join(state, phase.dir, 'args'), 'utf8')).split('\0');
+      expect(args).toContain('AGENTDESK_BROKER_HOSTS=api.anthropic.com:443');
+    }
   });
 
   const none = {
