@@ -1277,9 +1277,10 @@ test.describe('#703: a command the broker saw being posted', () => {
             )
             .items.filter((e) => e.author === BOT && e.ticketRef?.replace(/^#/, '') === ticketRef)
             .map((e) => ({ outcome: e.outcome, author: e.author }));
+        // The worker's own start comment is read back as a bot entry too, so the list may hold more than the refusal.
         await expect
           .poll(ignored, { timeout: 90_000, intervals: [500, 1000] })
-          .toEqual([{ outcome: 'ignored_owner_not_permitted', author: BOT }]);
+          .toContainEqual({ outcome: 'ignored_owner_not_permitted', author: BOT });
         expect(await otherRunsOn(ticketRef, runId), 'no run was added on the ticket').toEqual([]);
       });
     } finally {
