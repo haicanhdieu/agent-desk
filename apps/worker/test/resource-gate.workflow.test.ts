@@ -659,6 +659,15 @@ describe('pickYields', () => {
     expect(pickYields(s, { a: 100 }, {})).toEqual([]);
   });
 
+  it('lets an asked-to-yield waiter take a run that passed another limit since, still newest over first', () => {
+    const s = snap({ pool: pods(2), leases: [lease('a'), lease('c')], queue: [waiter('w', { kind: 'resume' })] });
+    const over = { a: 100, c: 200 };
+    const askedAt = { w: 300 };
+    expect(pickYields(s, over, {}, askedAt, { a: 100, c: 200 })).toEqual([]);
+    expect(pickYields(s, over, {}, askedAt, { a: 400, c: 200 })).toEqual([{ runId: 'a', forRunId: 'w' }]);
+    expect(pickYields(s, over, {}, askedAt, { a: 500, c: 400 })).toEqual([{ runId: 'c', forRunId: 'w' }]);
+  });
+
   it('counts leases already asked to yield as freed', () => {
     const s = snap({ pool: pods(2), leases: [lease('a'), lease('b')], queue: [waiter('w')] });
     const over = { a: 100, b: 200 };
@@ -827,6 +836,23 @@ describe('ResourceGateWorkflow over-run runs', () => {
     // Far past the gate's clock, whatever the test server skipped.
     await overtime(c, 'b', Date.now() + 365 * 24 * 3_600_000);
     await untilYield(c, 'b');
+    await c.gate.terminate();
+  });
+
+  it('a released run takes the pod of an already over run once that run passes another limit', async () => {
+    const c = await fullGate(2, ['a', 'b', 'c'], ['a', 'b']);
+    await overtime(c, 'a', 100);
+    await overtime(c, 'b', 200);
+    await request(c, 'c');
+    await untilYield(c, 'b');
+    await c.gate.signal(signals.releaseSlot, c.ids('b')[0]);
+    await untilGrants(c, 'c', 1);
+    await request(c, 'b', { kind: 'resume' });
+    await settle(c.gate);
+    expect(await yieldSignals(c, 'a')).toEqual([]);
+    // Far past the gate's clock, whatever the test server skipped.
+    await c.gate.signal(signals.slotOvertime, c.ids('a')[0]!, 100, Date.now() + 365 * 24 * 3_600_000);
+    await untilYield(c, 'a');
     await c.gate.terminate();
   });
 

@@ -404,6 +404,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let limitHit = false;
   /** When the current pod first went over its limit (Auto requeue on); undefined while it is within it. */
   let overSinceMs: number | undefined;
+  /** The last limit the over-run pod passed: a run that yielded may take this pod only for a limit hit since. */
+  let latestHitMs = 0;
   /** When the limit now being handled was due; kept while its extension is unanswered. */
   let limitDueAtMs: number | undefined;
   /** The gate asked for this over-run run's capacity. */
@@ -1303,6 +1305,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       limitDueAtMs = undefined;
       // Counted from when this limit was due, so a slow extension does not push the next one past the Job's deadline.
       startHardTimer(Math.max(0, c.timeoutSeconds - Math.floor((Date.now() - dueAtMs) / 1000)), true);
+      latestHitMs = dueAtMs;
       if (overSinceMs === undefined) {
         overSinceMs = dueAtMs;
         void tellGateOvertime(pod, dueAtMs);
@@ -1328,15 +1331,16 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     await attempt('yieldSettled', () => getExternalWorkflowHandle(RESOURCE_GATE_ID).signal(yieldSettled, runId));
   }
 
-  /** Tells the resource gate, now and then again, that this run holds capacity past its limit. */
+  /** Tells the resource gate, now, at each later limit hit and every few minutes, that this run holds capacity past its limit. */
   async function tellGateOvertime(pod: Pod, since: number): Promise<void> {
     const over = (): boolean => !pod.done && overSinceMs === since;
     try {
       while (over()) {
+        const hit = latestHitMs;
         await attempt('slotOvertime', () =>
-          getExternalWorkflowHandle(RESOURCE_GATE_ID).signal(slotOvertime, runId, since),
+          getExternalWorkflowHandle(RESOURCE_GATE_ID).signal(slotOvertime, runId, since, ...(hit > since ? [hit] : [])),
         );
-        if (await condition(() => !over(), OVERTIME_RESEND_MS)) return;
+        await condition(() => !over() || latestHitMs !== hit, OVERTIME_RESEND_MS);
       }
     } catch (err) {
       if (!isCancellation(err)) log.warn('overtime signal loop stopped', { error: errorKind(err) });

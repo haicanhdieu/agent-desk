@@ -2558,8 +2558,19 @@ describe('over the time limit with Auto requeue on', () => {
     await waitFor('told again', () => overtimeSignals().length === 2);
     await hitLimit();
     expect(h.extensions).toEqual([2, 3]);
-    expect(overtimeSignals()).toEqual([first, first]);
+    // The later hit is told at once, with its time.
+    await waitFor('told the later hit', () => overtimeSignals().length === 3);
+    expect(overtimeSignals()).toEqual([first, first, `${first},${T0.getTime() + 300_000}`]);
     expect(phase()).toBe('running');
+  });
+
+  it('tells the gate the time of a later limit hit at once, keeping the first as when it went over', async () => {
+    const h = await overRun();
+    vi.setSystemTime(new Date(T0.getTime() + LIMIT));
+    await hitLimit();
+    await waitFor('told the later hit', () => overtimeSignals().length === 2);
+    expect(h.extensions).toEqual([2, 3]);
+    expect(overtimeSignals()[1]).toBe(`resource-gate:slotOvertime:run1,${T0.getTime()},${T0.getTime() + LIMIT}`);
   });
 
   it('pauses at the next hit once the setting is off', async () => {

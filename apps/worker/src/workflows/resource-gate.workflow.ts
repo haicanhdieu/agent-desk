@@ -51,6 +51,8 @@ export interface ResourceGateInput {
   versions?: Record<string, number>;
   /** Over-run runs: run id to when it went over its time limit (epoch ms). */
   over?: Record<string, number>;
+  /** Over-run runs: run id to the last time limit it passed (epoch ms), where it passed more than one. */
+  latestHit?: Record<string, number>;
   /** Over-run runs asked to yield: run id to the waiter it yielded for. */
   yielded?: Record<string, string>;
   /** Run id to when it was asked to yield (epoch ms), kept until the run says the yield is over (`yieldSettled`). */
@@ -101,6 +103,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   const reasons: Record<string, WaitReason> = { ...(input.reasons ?? {}) };
   let seq = input.seq ?? 0;
   const over: Record<string, number> = { ...(input.over ?? {}) };
+  const latestHit: Record<string, number> = { ...(input.latestHit ?? {}) };
   const yielded: Record<string, string> = { ...(input.yielded ?? {}) };
   const askedAt: Record<string, number> = { ...(input.askedAt ?? {}) };
   // Over-run runs picked to yield and not told yet.
@@ -201,6 +204,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     dirty = true;
     releasedDuringRebuild?.add(runId);
     delete over[runId];
+    delete latestHit[runId];
     // A queued run that is released was cancelled. A holder that releases is on its way to its requeue, or its requeued
     // pod could not start and it will try again: the run says when the yield is over.
     if (queue.some((w) => w.runId === runId)) delete askedAt[runId];
@@ -212,10 +216,11 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     delete askedAt[runId];
   });
   // A run re-sends this while it is over its limit, so a gate that was reset learns it again.
-  setHandler(slotOvertime, (runId, overSinceMs) => {
+  setHandler(slotOvertime, (runId, overSinceMs, latestHitMs) => {
     handled += 1;
     dirty = true;
     over[runId] = overSinceMs;
+    if (latestHitMs !== undefined) latestHit[runId] = latestHitMs;
   });
   setHandler(setAllocation, (p) => {
     handled += 1;
@@ -317,7 +322,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       if (!queue.some((w) => w.runId === forRunId) && !leases.some((l) => l.runId === runId)) delete yielded[runId];
     }
     if (Object.keys(over).length > 0 && patched(GATE_YIELDS_PATCH)) {
-      for (const y of pickYields({ ...snapshot, leases, queue }, over, yielded, askedAt)) {
+      for (const y of pickYields({ ...snapshot, leases, queue }, over, yielded, askedAt, latestHit)) {
         yielded[y.runId] = y.forRunId;
         askedAt[y.runId] = Date.now();
         toYield.push(y.runId);
@@ -362,6 +367,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       } catch {
         // The run workflow is gone: its reservation is of no use to anyone.
         delete over[runId];
+        delete latestHit[runId];
         delete yielded[runId];
         delete askedAt[runId];
         const l = leases.findIndex((x) => x.runId === runId);
@@ -384,6 +390,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         reasons: { ...reasons },
         seq,
         over: { ...over },
+        latestHit: { ...latestHit },
         yielded: { ...yielded },
         askedAt: { ...askedAt },
         versions: { ...versions },

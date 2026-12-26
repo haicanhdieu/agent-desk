@@ -47,7 +47,7 @@ export const dropSession = defineSignal<[]>('dropSession');
 /** A person typed in the run's terminal (the API sends it); resets the automatic-resume count. */
 export const personInput = defineSignal<[atMs?: number]>('personInput');
 /** To the resource gate: this run has been over its time limit since `overSinceMs`. */
-export const slotOvertime = defineSignal<[runId: string, overSinceMs: number]>('slotOvertime');
+export const slotOvertime = defineSignal<[runId: string, overSinceMs: number, latestHitMs?: number]>('slotOvertime');
 /** From the resource gate: give this run's capacity to a waiting run. */
 export const yieldSlot = defineSignal<[]>('yieldSlot');
 /**
