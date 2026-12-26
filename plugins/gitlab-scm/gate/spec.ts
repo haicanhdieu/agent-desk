@@ -1,4 +1,10 @@
-import { defineBrokerGate, type GateRequest, type GateResponse } from '@agentdesk/plugin-sdk/testkit/broker-gate';
+import {
+  defineBrokerGate,
+  type GateCommand,
+  type GateRequest,
+  type GateResponse,
+} from '@agentdesk/plugin-sdk/testkit/broker-gate';
+import { MERGE_REQUEST_LINK } from '../src/code';
 
 const json = (body: unknown, status = 200): GateResponse => ({
   status,
@@ -154,6 +160,17 @@ const COMMENT_IDS =
   'curl -sS --noproxy "*" -H "Authorization: Bearer $GATE_COLLECT_KEY" http://127.0.0.1:3129/comment-ids';
 const hidden = (command: string): string => `${command} >/dev/null && ${COMMENT_IDS}`;
 
+/**
+ * The real CLI must print the link as a line of its own, or the run cannot report what it created or edited
+ * (`change-request-report.mjs`).
+ */
+const LINE_IS_LINK =
+  'node -e \'const r=new RegExp("^(?:"+process.argv[1]+")$");process.exit(require("fs").readFileSync(0,"utf8").split("\\n").some((l)=>r.test(l.trim()))?0:1)\'';
+const linked = (command: string): GateCommand => ({
+  run: `out="$(${command} 2>&1)" && printf '%s\\n' "$out" && ${LINE_IS_LINK} '${MERGE_REQUEST_LINK}' <<< "$out" && echo link-line`,
+  expect: 'link-line',
+});
+
 const gateCase = (name: string, instance: typeof CLOUD, config: Record<string, unknown>) => {
   const { host, prefix, repo } = instance;
   const base = `https://${host}${prefix}`;
@@ -170,11 +187,10 @@ const gateCase = (name: string, instance: typeof CLOUD, config: Record<string, u
       issue_read: { run: 'glab issue view 12 --comments', expect: 'a first note' },
       issue_comment: { run: hidden('glab issue note 12 -m gate'), expect: '"98"' },
       change_read: { run: 'glab mr view 1 --comments && glab mr diff 1 && glab mr list', expect: 'gate diff line' },
-      change_create: {
-        run: 'glab mr create --title gate --description gate --source-branch gate --target-branch main --yes',
-        expect: '/-/merge_requests/1',
-      },
-      change_edit: { run: 'glab mr update 1 --title gate2 && echo edited', expect: 'edited' },
+      change_create: linked(
+        'glab mr create --title gate --description gate --source-branch gate --target-branch main --yes',
+      ),
+      change_edit: linked('glab mr update 1 --title gate2'),
       change_comment: { run: hidden('glab mr note 1 -m gate'), expect: '"99"' },
       public_read_elsewhere: {
         run: `curl -fsS ${base}/api/v4/projects/acme%2Fpublic-lib/releases && git clone -q ${base}/acme/public-lib.git /tmp/lib && echo " cloned"`,

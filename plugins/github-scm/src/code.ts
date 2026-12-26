@@ -69,7 +69,7 @@ function graphqlErrors(raw: unknown): GraphqlError[] {
 }
 
 /** A pull request link in `gh` output. */
-const PULL_LINK = 'https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+';
+export const PULL_LINK = 'https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+';
 
 /**
  * `query PrStates($owner, $repo, $n0 … ) { repository(...) { p0: pullRequest(number: $n0) { … } … } }`. Variables only:

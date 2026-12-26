@@ -92,10 +92,16 @@ describe('scripts/smoke-broker.sh containers', () => {
 describe('scripts/smoke-broker.sh without wrappers', () => {
   it('reads signed in from a run pod: the agent shell and a shell like the attached terminal, start and resume', () => {
     expect(script).toContain('shell-start | shell-resume)');
-    expect(script).toContain('tmux new-window -d -t agent:');
+    expect(script).toContain('tmux new-window -d -c /workspace/repo -t agent:');
     expect(script).toContain('tmux send-keys -t agent:gate-shell');
     expect(script).toContain('/usr/local/lib/agentdesk/agents/claude/commands.sh:ro');
     for (const name of ['agent_read', 'shell_read']) expect(script).toContain(name);
+  });
+
+  it('opens both shells in the repository, as the agent and the attached terminal are', () => {
+    const windows = script.split('\n').filter((line) => line.includes('tmux new-window'));
+    expect(windows).toHaveLength(2);
+    for (const line of windows) expect(line).toContain('-c /workspace/repo ');
   });
 
   it('resumes over a volume whose tool link points at the removed wrapper', () => {

@@ -1,5 +1,6 @@
 import { REFUSAL_PROBE } from '../packages/plugin-sdk/src/testkit/broker-gate';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -322,6 +323,28 @@ describe('broker gate pod', () => {
       ] as const) {
         expect(command.run).toMatch(/ >\/dev\/null && .*\/comment-ids$/);
         expect(command.expect).toBe(id);
+      }
+    },
+  );
+
+  /** What the setup script sees of one change command when the CLI prints `printed`. */
+  async function changeOutput(run: string, cli: string, printed: string): Promise<string> {
+    const bin = await mkdtemp(join(tmpdir(), 'gate-cli-'));
+    await writeFile(join(bin, cli), `#!/bin/sh\nprintf '%s\\n' '${printed}'\n`, { mode: 0o755 });
+    const env = { PATH: `${bin}:${process.env.PATH ?? ''}` };
+    return spawnSync('bash', ['-c', run], { encoding: 'utf8', env }).stdout;
+  }
+
+  it.each([
+    ['github-scm', 'gh', 'https://github.com/acme/widgets/pull/1'],
+    ['gitlab-scm', 'glab', ' https://git.example.test/gl/acme/site/-/merge_requests/1'],
+  ] as const)(
+    '%s: a created or edited change request passes only when its link is a line of the output',
+    async (plugin, cli, link) => {
+      const { gateCase } = await codeCase(plugin);
+      for (const command of [gateCase.commands.change_create, gateCase.commands.change_edit]) {
+        expect(await changeOutput(command.run, cli, link)).toContain(command.expect);
+        expect(await changeOutput(command.run, cli, `Updated ${link.trim()} for you`)).not.toContain(command.expect);
       }
     },
   );

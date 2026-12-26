@@ -1,4 +1,10 @@
-import { defineBrokerGate, type GateRequest, type GateResponse } from '@agentdesk/plugin-sdk/testkit/broker-gate';
+import {
+  defineBrokerGate,
+  type GateCommand,
+  type GateRequest,
+  type GateResponse,
+} from '@agentdesk/plugin-sdk/testkit/broker-gate';
+import { PULL_LINK } from '../src/code';
 
 const REPO = 'acme/widgets';
 const API = 'https://api.github.com';
@@ -199,6 +205,17 @@ const COMMENT_IDS =
   'curl -sS --noproxy "*" -H "Authorization: Bearer $GATE_COLLECT_KEY" http://127.0.0.1:3129/comment-ids';
 const hidden = (command: string): string => `${command} >/dev/null && ${COMMENT_IDS}`;
 
+/**
+ * The real CLI must print the link as a line of its own, or the run cannot report what it created or edited
+ * (`change-request-report.mjs`).
+ */
+const LINE_IS_LINK =
+  'node -e \'const r=new RegExp("^(?:"+process.argv[1]+")$");process.exit(require("fs").readFileSync(0,"utf8").split("\\n").some((l)=>r.test(l.trim()))?0:1)\'';
+const linked = (command: string): GateCommand => ({
+  run: `out="$(${command} 2>&1)" && printf '%s\\n' "$out" && ${LINE_IS_LINK} '${PULL_LINK}' <<< "$out" && echo link-line`,
+  expect: 'link-line',
+});
+
 const commands = {
   clone: {
     run: 'git clone -q "$(git remote get-url origin)" /tmp/clone && git -C /tmp/clone log --oneline',
@@ -215,8 +232,8 @@ const commands = {
     run: 'gh pr view 1 --comments && gh pr diff 1 && gh pr list && gh repo view',
     expect: 'gate diff line',
   },
-  change_create: { run: 'gh pr create --title gate --body gate --head gate --base main', expect: '/pull/1' },
-  change_edit: { run: 'gh pr edit 1 --title gate2 && echo edited', expect: 'edited' },
+  change_create: linked('gh pr create --title gate --body gate --head gate --base main'),
+  change_edit: linked('gh pr edit 1 --title gate2'),
   change_comment: { run: hidden('gh pr comment 1 --body gate'), expect: '"99"' },
   public_read_elsewhere: {
     run: `curl -fsS ${API}/repos/acme/public-lib/releases/latest && git clone -q https://github.com/acme/public-lib.git /tmp/lib && echo " cloned"`,

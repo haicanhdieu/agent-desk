@@ -193,15 +193,16 @@ docker run -d --name "$broker" --network "container:$holder" --user "$uid" --rea
   -e RUNNER_IMAGE=smoke-runner "$worker" node --import tsx src/broker-main.ts > /dev/null
 wait_health 60 || fail "the broker's /healthz did not answer 200 within 60s"
 
-# The shells of a live run pod: each runs the case's read command where the entrypoint's session would, and appends the
+# The shells of a live run pod: each runs the case's read command where the entrypoint's session would (in the
+# repository), and appends the
 # verdict to the pod log, as a setup pod prints it.
 # read_in_shells DIR PHASE (start | resume)
 read_in_shells() {
   local name out
   # The agent's own shell: a non-interactive one in the session's tmux server, with the environment the agent has.
-  docker exec "$pod" tmux new-window -d -t agent: "bash -c 'bash /gate/read.sh > /tmp/agent_read 2>&1; tmux wait-for -S agent_read'" || true
+  docker exec "$pod" tmux new-window -d -c /workspace/repo -t agent: "bash -c 'bash /gate/read.sh > /tmp/agent_read 2>&1; tmux wait-for -S agent_read'" || true
   # A shell opened like the attached terminal: tmux's default login shell, which reads /etc/profile.
-  docker exec "$pod" tmux new-window -d -t agent: -n gate-shell || true
+  docker exec "$pod" tmux new-window -d -c /workspace/repo -t agent: -n gate-shell || true
   docker exec "$pod" tmux send-keys -t agent:gate-shell '. /gate/read.sh > /tmp/shell_read 2>&1; tmux wait-for -S shell_read' Enter || true
   for name in agent_read shell_read; do
     docker exec "$pod" timeout 90 tmux wait-for "$name" || true
