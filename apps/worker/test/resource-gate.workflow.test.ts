@@ -777,6 +777,59 @@ describe('ResourceGateWorkflow over-run runs', () => {
     await c.gate.terminate();
   });
 
+  it('a released run takes no pod from a run that was already over when it was asked to yield (TC-39.1)', async () => {
+    const c = await fullGate(2, ['a', 'b', 'c'], ['a', 'b']);
+    await overtime(c, 'a', 100);
+    await overtime(c, 'b', 200);
+    await request(c, 'c');
+    await untilYield(c, 'b');
+    await c.gate.signal(signals.releaseSlot, c.ids('b')[0]);
+    await untilGrants(c, 'c', 1);
+    await request(c, 'b', { kind: 'resume' });
+    let st = await settle(c.gate);
+    expect(queued(st)).toEqual(c.ids('b'));
+    expect(await yieldSignals(c, 'a')).toEqual([]);
+
+    // The time B was asked at is carried across the rollover.
+    const noise = Array.from({ length: GATE_CONTINUE_AS_NEW_AFTER }, (_, i) => `noise-${i}`);
+    for (let i = 0; i < noise.length; i += 50) {
+      await Promise.all(noise.slice(i, i + 50).map((id) => c.gate.signal(signals.releaseSlot, id)));
+    }
+    const latest = env.client.workflow.getHandle(c.gate.workflowId);
+    await untilNewRun(latest, c.gate.firstExecutionRunId);
+    await latest.signal(signals.slotOvertime, c.ids('a')[0]!, 100);
+    st = await settle(latest);
+    expect(st.leases.sort()).toEqual(c.ids('a', 'c').sort());
+    expect(await yieldSignals(c, 'a')).toEqual([]);
+
+    // Cancelling the queued run drops what the gate held for it: asked again, it is an ordinary waiter.
+    await latest.signal(signals.releaseSlot, c.ids('b')[0]);
+    await latest.signal(signals.requestResourceSlot, {
+      runId: c.ids('b')[0]!,
+      orgId: ORG,
+      projectId: 'p1',
+      vector: pods(1),
+      kind: 'resume',
+    });
+    await untilYield(c, 'a');
+    await latest.terminate();
+  });
+
+  it('a released run still takes the pod of a run that went over after it was asked to yield', async () => {
+    const c = await fullGate(1, ['a', 'b'], ['a']);
+    await overtime(c, 'a', 100);
+    await request(c, 'b');
+    await untilYield(c, 'a');
+    await c.gate.signal(signals.releaseSlot, c.ids('a')[0]);
+    await untilGrants(c, 'b', 1);
+    await request(c, 'a', { kind: 'resume' });
+    await settle(c.gate);
+    // Far past the gate's clock, whatever the test server skipped.
+    await overtime(c, 'b', Date.now() + 365 * 24 * 3_600_000);
+    await untilYield(c, 'b');
+    await c.gate.terminate();
+  });
+
   it('keeps over-run order across a re-signal and continueAsNew', async () => {
     const c = await fullGate(2, ['r1', 'r2', 'r3'], ['r1', 'r2']);
     await overtime(c, 'r2', 200);

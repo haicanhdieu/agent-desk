@@ -322,9 +322,15 @@ function sharesFullLevel(snap: GateSnapshot, leases: Lease[], w: Waiter, lease: 
  * The over-run runs (`over`: run id to the time it went over) to stop so that queued runs blocked on capacity fit, in
  * queue order. A waiter takes the most recently over-run leases that share a full level, and none when all of them
  * would not fit it. Leases already asked to yield (`yielded`) count as freed, and each waiter that fits keeps its
- * capacity reserved from the ones behind it.
+ * capacity reserved from the ones behind it. A waiter that was itself asked to yield (`askedAt`: run id to when) takes
+ * only runs that went over after that.
  */
-export function pickYields(snap: GateSnapshot, over: Record<string, number>, yielded: Record<string, string>): Yield[] {
+export function pickYields(
+  snap: GateSnapshot,
+  over: Record<string, number>,
+  yielded: Record<string, string>,
+  askedAt: Record<string, number> = {},
+): Yield[] {
   const view = { ...snap, yielded };
   let leases = snap.leases.filter((l) => yielded[l.runId] === undefined);
   const byRun = new Map(snap.queue.map((w) => [w.runId, w]));
@@ -346,7 +352,7 @@ export function pickYields(snap: GateSnapshot, over: Record<string, number>, yie
       const newestFirst = leases
         .flatMap((l) => {
           const since = over[l.runId];
-          return since === undefined ? [] : [{ lease: l, since }];
+          return since === undefined || since <= (askedAt[w.runId] ?? -Infinity) ? [] : [{ lease: l, since }];
         })
         .sort((a, b) => b.since - a.since || (a.lease.runId < b.lease.runId ? -1 : 1));
       let chosen: Lease[] = [];
