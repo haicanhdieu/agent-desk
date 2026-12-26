@@ -582,9 +582,8 @@ export class ProjectsService {
       doneKeepSeconds: row.doneKeepSeconds,
       idleEndSeconds: row.idleEndSeconds,
       autoResumeMax: row.autoResumeMax,
-      // Placeholders until Task 10 reads and writes these settings.
-      keptDoneSessionsMax: 10,
-      autoRequeue: false,
+      keptDoneSessionsMax: row.keptDoneSessionsMax,
+      autoRequeue: row.autoRequeue,
       setupStep: SetupStep.parse(row.setupStep),
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
@@ -1033,6 +1032,8 @@ export class ProjectsService {
       if (body.doneKeepSeconds !== undefined) set.doneKeepSeconds = body.doneKeepSeconds;
       if (body.idleEndSeconds !== undefined) set.idleEndSeconds = body.idleEndSeconds;
       if (body.autoResumeMax !== undefined) set.autoResumeMax = body.autoResumeMax;
+      if (body.keptDoneSessionsMax !== undefined) set.keptDoneSessionsMax = body.keptDoneSessionsMax;
+      if (body.autoRequeue !== undefined) set.autoRequeue = body.autoRequeue;
       if (
         body.setupStep !== undefined &&
         STEP_ORDER.indexOf(body.setupStep) > STEP_ORDER.indexOf(SetupStep.parse(before.setupStep))
