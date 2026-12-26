@@ -75,6 +75,17 @@ describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
     expect(t).not.toContain('{{cli}}');
     expect(t.toLowerCase()).not.toContain('github');
   });
+
+  it.each(['{{ticket_url}}', '{{repository}}', '{{user_args}}'])(
+    'still requires %s: the default without it is refused (#694)',
+    (token) => {
+      expect(validateTemplate(DEFAULT_TICKET_PROMPT_TEMPLATE.replaceAll(token, ''))).toEqual({
+        ok: false,
+        reason: 'missing_placeholders',
+        missing: [token],
+      });
+    },
+  );
 });
 
 describe('DEFAULT_SCHEDULE_PROMPT_TEMPLATE', () => {
