@@ -1,6 +1,6 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { scrollbackText } from '@/mocks/dto/events';
 import { agentListId, ids } from '@/mocks/dto/ids';
 import { runnerIds } from '@/mocks/dto/runners';
@@ -25,6 +25,7 @@ import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { FakeEventSource } from '@/test/fakeEventSource';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
+import { idleDeadlinesAhead } from '@/test/idleDeadline';
 import { FakeXterm } from '@/test/fakeXterm';
 import { renderRoute } from '@/test/renderRoute';
 import { expectShellOwnedPage } from '@/test/shellAssert';
@@ -70,6 +71,8 @@ const runHeader = () => {
 function acceptWithoutEnding(key: 'runs.finish' | 'runs.cancel') {
   server.use(routeHandler(key, async () => jsonResponse(null, 202)));
 }
+
+beforeEach(idleDeadlinesAhead);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -211,7 +214,10 @@ describe('run detail route', () => {
 
     it('BR-19, TC-47.2: a project admin reaches the org menu with Projects and Invitations only', async () => {
       const { user } = await renderRoute(`/o/acme/p/${projectId}/runs/62`, {
-        scenario: () => scenarios.onboarding('projectAdmin'),
+        scenario: () => {
+          scenarios.onboarding('projectAdmin');
+          idleDeadlinesAhead(); // the scenario reseeds the runs
+        },
       });
       await screen.findByText('The agent is waiting for your answer');
       await user.click(screen.getByRole('button', { name: 'Expand menu' }));
@@ -226,7 +232,10 @@ describe('run detail route', () => {
 
     it('BR-18: a viewer reaches the org menu with Projects only', async () => {
       const { user } = await renderRoute(`/o/acme/p/${projectId}/runs/62`, {
-        scenario: () => scenarios.onboarding('viewer'),
+        scenario: () => {
+          scenarios.onboarding('viewer');
+          idleDeadlinesAhead(); // the scenario reseeds the runs
+        },
       });
       await screen.findByText('The agent is waiting for your answer');
       await user.click(screen.getByRole('button', { name: 'Expand menu' }));

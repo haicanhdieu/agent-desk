@@ -2,7 +2,7 @@ import type { ProjectDto, RunDto, RunStatsDto } from '@agentdesk/contracts';
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { applyMockLists } from '@/mocks/msw/e2eLists';
 import { runFixtures } from '@/mocks/dto/runs';
@@ -11,6 +11,7 @@ import { server } from '@/mocks/msw/node';
 import { applyProjectSpace } from '@/mocks/msw/projectSpaceScenarios';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { FakeEventSource } from '@/test/fakeEventSource';
+import { idleDeadlinesAhead } from '@/test/idleDeadline';
 import { renderRoute } from '@/test/renderRoute';
 import { expectShellOwnedPage } from '@/test/shellAssert';
 
@@ -31,6 +32,8 @@ function captureRunListQueries() {
   return queries;
 }
 let stopCapture: (() => void) | undefined;
+beforeEach(idleDeadlinesAhead);
+
 afterEach(() => {
   stopCapture?.();
   stopCapture = undefined;

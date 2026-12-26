@@ -456,6 +456,8 @@ test('a resumed run shows what the agent asked and what was lost, above a live t
 test('a paused run says it paused after 5 min without activity; a live idle run warns of it', async ({ page }) => {
   await page.goto(runUrl(PAUSED_RUN));
   await expect(page.getByText(/^Paused .*, after 5 min without activity/)).toBeVisible();
+  // The idle run's deadline is 14:16:00 on 2026-11-12 (src/mocks/dto): open it before the last-minute countdown.
+  await page.clock.install({ time: new Date('2026-11-12T14:12:00.000Z') });
   await page.goto(runUrl(IDLE_RUN));
   await expect(page.getByText(/Pauses after 5 min without activity\./)).toBeVisible();
 });
