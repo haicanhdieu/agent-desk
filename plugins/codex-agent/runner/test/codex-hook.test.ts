@@ -377,10 +377,16 @@ describe('codex hook change request report', () => {
   const changeRules = JSON.stringify([
     { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' },
   ]);
-  const call = async (event: string, command: string) => {
+  const call = async (event: string, command: string, tool = 'Bash') => {
     const input = JSON.parse(await readFile(join(fixtureFile, '..', 'pre-tool-shell-recorded.json'), 'utf8')) as Event;
     return spawnSync(process.execPath, [hook], {
-      input: JSON.stringify({ ...input, hook_event_name: event, tool_input: { command }, tool_response: '' }),
+      input: JSON.stringify({
+        ...input,
+        tool_name: tool,
+        hook_event_name: event,
+        tool_input: { command },
+        tool_response: '',
+      }),
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
@@ -401,6 +407,13 @@ describe('codex hook change request report', () => {
     expect(await reported()).toEqual([
       `agentdesk: change-request ${Buffer.from(JSON.stringify(['12'])).toString('base64')}`,
     ]);
+  });
+
+  it('change request: a patch that holds a change request command reports nothing', async () => {
+    const patch = ['*** Begin Patch', '*** Update File: run.sh', '@@', ' hosty pr edit 12', '*** End Patch'].join('\n');
+    const r = await call('PostToolUse', patch, 'apply_patch');
+    expect(r.status).toBe(0);
+    expect(await reported()).toEqual([]);
   });
 
   it('change request: nothing is reported before the tool ran', async () => {

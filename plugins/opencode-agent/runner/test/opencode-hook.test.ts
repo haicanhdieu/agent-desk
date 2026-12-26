@@ -583,11 +583,23 @@ describe('opencode status plugin change request report', () => {
     env.AGENTDESK_CHANGE_REQUEST_COMMANDS = changeRules;
   });
 
-  it('change request: a successful call reports the one the command edited', async () => {
-    await run([
-      ev('session.tool.called', { id: 'c1', input: { command: 'hosty pr edit 12 >/dev/null' } }),
-      ev('session.tool.success', { id: 'c1', content: [] }),
-    ]);
-    expect(await lines()).toEqual([`agentdesk: change-request ${b64(JSON.stringify(['12']))}`]);
+  const callOf = (tool: string): Event[] => [
+    ev('session.tool.input.started', { id: 'c1', name: tool }),
+    ev('session.tool.called', { id: 'c1', input: { command: 'hosty pr edit 12 >/dev/null' } }),
+    ev('session.tool.success', { id: 'c1', content: [] }),
+  ];
+
+  // `bash` is what the pinned CLI records when a model asks for it and it runs as `shell` (fixtures/events.jsonl).
+  it.each(['shell', 'bash'])(
+    'change request: a successful %s call reports the one the command edited',
+    async (tool) => {
+      await run(callOf(tool));
+      expect(await lines()).toEqual([`agentdesk: change-request ${b64(JSON.stringify(['12']))}`]);
+    },
+  );
+
+  it('change request: a tool that is not the shell reports nothing', async () => {
+    await run(callOf('apply_patch'));
+    expect(await lines()).toEqual([]);
   });
 });

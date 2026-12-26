@@ -97,8 +97,7 @@ const activityFile = join(stateDir, 'activity-map.json');
 
 // Before every tool: true when the call was refused (the decision is on stdout).
 async function guardStep(payload) {
-  // Only the tools that run a shell command: another tool's input is not a command.
-  if (payload.tool_name !== 'Bash' && payload.tool_name !== 'Monitor') return false;
+  if (!runsShell(payload.tool_name)) return false;
   const { hiddenCommentMessage } = await import(pathToFileURL(commentGuard).href);
   const reason = hiddenCommentMessage({ toolInput: payload.tool_input, env: process.env });
   if (!reason) return false;
@@ -121,8 +120,12 @@ async function commentStep(payload) {
   });
 }
 
-// After every tool: one `agentdesk: change-request` line when the command created or edited one (links and refs only).
+// The tools that run a shell command: another tool's input is not a command.
+const runsShell = (toolName) => toolName === 'Bash' || toolName === 'Monitor';
+
+// After every shell tool: one `agentdesk: change-request` line when the command created or edited one (links and refs only).
 async function changeRequestStep(payload) {
+  if (!runsShell(payload.tool_name)) return;
   const { reportChangeRequests } = await import(pathToFileURL(changeRequestReport).href);
   reportChangeRequests({
     toolInput: payload.tool_input,

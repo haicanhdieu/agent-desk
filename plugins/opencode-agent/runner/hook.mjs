@@ -158,6 +158,9 @@ const loadCommentGuard = async (p, env) => {
   }
 };
 
+// The names the shell tool is called by: `bash` is recorded when a model asks for it and the CLI runs it as `shell`.
+const SHELL_TOOLS = new Set(['shell', 'bash']);
+
 // Remembered tool inputs by call id: at most this many (the oldest goes first).
 const MAX_CALLS = 64;
 
@@ -328,6 +331,9 @@ export async function consume(events, env = process.env) {
   );
   /** @type {Map<string, unknown>} */
   const calls = new Map();
+  // Call ids of the shell tool: only its input is a command. The name comes with the input's start, not with the call.
+  /** @type {Set<string>} */
+  const shellCalls = new Set();
   for await (const event of events) {
     // Activity lines (tasks, subagents, background jobs, current action). Never changes a status line or the loop.
     try {
@@ -374,6 +380,13 @@ export async function consume(events, env = process.env) {
           sendTranscript();
           break;
         }
+        case 'session.tool.input.started':
+          if (typeof data.id === 'string' && typeof data.name === 'string' && SHELL_TOOLS.has(data.name)) {
+            shellCalls.add(data.id);
+            if (shellCalls.size > MAX_CALLS)
+              shellCalls.delete(/** @type {string} */ (shellCalls.values().next().value));
+          }
+          break;
         case 'session.tool.called':
           // Remember the input: the success event carries the result only.
           if (typeof data.id === 'string') {
@@ -389,7 +402,7 @@ export async function consume(events, env = process.env) {
             const toolInput = calls.get(data.id);
             calls.delete(data.id);
             if (reportClaim) reportClaim(toolInput, data.content);
-            if (reportChangeRequest) reportChangeRequest(toolInput, data.content);
+            if (reportChangeRequest && shellCalls.delete(data.id)) reportChangeRequest(toolInput, data.content);
           }
           break;
         case 'session.step.ended':

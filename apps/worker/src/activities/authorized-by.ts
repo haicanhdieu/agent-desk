@@ -1,8 +1,10 @@
 import { isAuthorizedByName, type BoundCode } from '@agentdesk/core';
 
 const PREFIX = 'Authorized by ';
-/** How many change requests one follow of a pod writes to: a pod cannot drive more calls to the code host. */
+// A pod cannot drive more calls to the code host than these, however often it reports: one follow writes to 20 change
+// requests at most, replaces a line 40 times at most, and then checks each of the 20 once at the end (60 writes).
 const MAX_CHANGE_REQUESTS = 20;
+const MAX_REPLACEMENTS = 40;
 
 export interface AuthorizedByTarget {
   /** The repository the run works on. */
@@ -32,6 +34,7 @@ export function createAuthorizedByWriter(o: {
 }): AuthorizedByWriter {
   const seen = new Set<string>();
   let warned = false;
+  let replacements = 0;
   const warnOnce = (): void => {
     if (warned) return;
     warned = true;
@@ -65,7 +68,8 @@ export function createAuthorizedByWriter(o: {
   };
 
   const replace = async (target: AuthorizedByTarget, ref: string): Promise<void> => {
-    if (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS) return;
+    if (replacements >= MAX_REPLACEMENTS || (!seen.has(ref) && seen.size >= MAX_CHANGE_REQUESTS)) return;
+    replacements += 1;
     seen.add(ref);
     await ensure(target, ref, false);
   };
@@ -74,10 +78,13 @@ export function createAuthorizedByWriter(o: {
     reported: (texts) =>
       withTarget(async (target) => {
         if (!target.code.changeRequestRefOf) return warnOnce();
+        // One command is often reported twice (the number it names and the link it prints): one write.
+        const refs = new Set<string>();
         for (const text of texts) {
           const ref = target.code.changeRequestRefOf({ repoPath: target.repoPath, text });
-          if (ref !== null) await replace(target, ref);
+          if (ref !== null) refs.add(ref);
         }
+        for (const ref of refs) await replace(target, ref);
       }),
     pushed: (ref) => withTarget((target) => replace(target, ref)),
     end: async () => {

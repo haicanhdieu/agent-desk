@@ -44,6 +44,7 @@ import {
   TMUX_KILL,
   buildPrompt,
   classifyKubeError,
+  collects,
   promptSourceOf,
   buildRunJob,
   credentialMatchesAddress,
@@ -253,6 +254,8 @@ const EXEC_CLOSE_WAIT_MS = 30_000;
 const SCROLLBACK_MAX_CHARS = 1_000_000;
 const SCROLLBACK_TAIL_CHARS = 4000;
 const TEXT_TAIL_LINES = 50;
+/** How many pushed branches one follow of a pod asks the code host about. */
+const MAX_BRANCH_LOOKUPS = 60;
 /** The runner entrypoint's exit code for a failed (or timed out) setup in a real run. */
 const SETUP_FAILED_EXIT_CODE = 78;
 /** The runner entrypoint's exit code for a resume with no saved session on the volume. */
@@ -1599,7 +1602,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ...(codeHost.commentIdShapes ? { commentIdShapes: codeHost.commentIdShapes } : {}),
         ...(codeHost.changeRequestCommands ? { changeRequestCommands: codeHost.changeRequestCommands } : {}),
         // Refused in the pod only when nothing collects the run's ids: broker off, or a grant with no collect key.
-        ...(codeHost.commentCommands && grant?.collectKey === undefined
+        ...(codeHost.commentCommands && !(grant && collects(grant))
           ? { commentCommands: codeHost.commentCommands }
           : {}),
         pod: runPodConfigFrom(deps.config),
@@ -1945,46 +1948,58 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return outputBudget(rows.map((r) => r.payload));
   }
 
+  /** The branch lookups of one follow: a branch found once is not asked again, and a pod cannot drive more calls. */
+  interface BranchLookups {
+    left: number;
+    found: Map<string, { url: string; ref: string }>;
+  }
+
   /**
-   * The agent reported pushed branches (ADR 0108): the first one the code plugin knows a change request for fills
-   * `change_request_url` and `change_request_ref` (the provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work), and
-   * so is everything once a URL is stored. A plugin answer that is not an https URL is ignored, and a failed lookup
-   * only loses the link (the run goes on), so nothing about it reaches the log but a fixed line.
+   * The agent reported pushed branches (ADR 0108): every one the code plugin knows a change request for gets the
+   * "Authorized by" line, and the first one of the run fills `change_request_url` and `change_request_ref` (the
+   * provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work).
+   * A plugin answer that is not an https URL is ignored, and a failed lookup only loses what was not yet found (the run
+   * goes on), so nothing about it reaches the log but a fixed line.
    */
   async function recordChangeRequest(
     ctx: RunContext,
     branches: string[],
     authorizedBy: AuthorizedByWriter,
+    lookups: BranchLookups,
   ): Promise<void> {
     const d = await mustDetails(ctx.orgId, ctx.runId);
-    if (d.changeRequestUrl !== null) return;
     const wanted = branches.filter((b) => b !== d.checkoutRef);
     if (wanted.length === 0) return;
-    let url: string | null = null;
-    let ref: string | null = null;
+    const changeRequests: { url: string; ref: string }[] = [];
     try {
       const code = await codeOf(ctx.orgId, d);
       for (const branch of wanted) {
-        const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
-        if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
-          url = found.url;
-          ref = found.ref;
-          break;
+        let known = lookups.found.get(branch);
+        if (!known) {
+          if (lookups.left === 0) continue;
+          lookups.left -= 1;
+          const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
+          if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
+            known = { url: found.url, ref: found.ref };
+            lookups.found.set(branch, known);
+          }
         }
+        if (known) changeRequests.push(known);
       }
     } catch {
       log.warn('find change request failed', { runId: ctx.runId });
-      return;
     }
-    if (url === null || ref === null) return;
-    const stored = { changeRequestUrl: url, changeRequestRef: ref };
-    await withOrg(db, ctx.orgId, (tx) =>
-      tx
-        .update(runs)
-        .set(stored)
-        .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
-    );
-    await authorizedBy.pushed(ref);
+    const [first] = changeRequests;
+    if (!first) return;
+    if (d.changeRequestUrl === null) {
+      await withOrg(db, ctx.orgId, (tx) =>
+        tx
+          .update(runs)
+          .set({ changeRequestUrl: first.url, changeRequestRef: first.ref })
+          .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
+      );
+    }
+    for (const ref of new Set(changeRequests.map((c) => c.ref))) await authorizedBy.pushed(ref);
   }
 
   /** The "Authorized by" line of one follow: the run's owner, repository and code connection, read at each write. */
@@ -2066,6 +2081,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
     const collection = startCommentCollection(ctx);
     const authorizedBy = authorizedByWriterOf(ctx);
+    const branchLookups: BranchLookups = { left: MAX_BRANCH_LOOKUPS, found: new Map() };
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
@@ -2207,7 +2223,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             if (inserted || status === mapped.status)
               await deps.signaller.signalRun(ctx.runId, SIGNAL.agentState, agent.state);
           } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
-            await recordChangeRequest(ctx, parsed.pushedBranches, authorizedBy);
+            await recordChangeRequest(ctx, parsed.pushedBranches, authorizedBy, branchLookups);
           } else if (parsed.kind === 'change_requests' && parsed.changeRequestRefs?.length) {
             await authorizedBy.reported(parsed.changeRequestRefs);
           } else if (parsed.kind === 'posted_comments' && parsed.postedCommentIds?.length) {

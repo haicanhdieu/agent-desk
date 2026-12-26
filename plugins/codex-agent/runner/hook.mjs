@@ -205,17 +205,20 @@ if (input.hook_event_name === 'PostToolUse') {
   } catch {
     // claims are best effort
   }
-  // And one `agentdesk: change-request` line when the command created or edited one (links and refs only).
-  try {
-    const { reportChangeRequests } = await loadChangeRequestReport();
-    reportChangeRequests({
-      toolInput: input.tool_input,
-      toolResult: input.tool_response,
-      env: process.env,
-      write: (line) => appendFileSync(out, `${line}\n`),
-    });
-  } catch {
-    // best effort, like the claims
+  // And one `agentdesk: change-request` line when a shell command created or edited one (links and refs only). Only the
+  // shell tool: the text of a patch is not a command.
+  if (input.tool_name === 'Bash') {
+    try {
+      const { reportChangeRequests } = await loadChangeRequestReport();
+      reportChangeRequests({
+        toolInput: input.tool_input,
+        toolResult: input.tool_response,
+        env: process.env,
+        write: (line) => appendFileSync(out, `${line}\n`),
+      });
+    } catch {
+      // best effort, like the claims
+    }
   }
 }
 // Refuse a shell command that posts a comment and hides its output. Only the shell tool is checked: the text of a patch

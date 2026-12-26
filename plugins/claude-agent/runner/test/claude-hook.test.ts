@@ -477,11 +477,12 @@ describe('claude hook change request report', () => {
   const changeRules = JSON.stringify([
     { words: ['hosty', 'pr', 'edit'], link: 'https://hosty\\.test/pull/\\d+', ref: '\\d+' },
   ]);
-  const call = async (event: string, command: string) => {
+  const call = async (event: string, command: string, tool = 'Bash') => {
     const input = await fixture('post-tool-bash-gh-comment');
     return spawnSync(process.execPath, [hook], {
       input: JSON.stringify({
         ...input,
+        tool_name: tool,
         hook_event_name: event,
         tool_input: { command },
         tool_response: { stdout: '' },
@@ -505,6 +506,17 @@ describe('claude hook change request report', () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toBe('');
     expect(await reported()).toEqual([`agentdesk: change-request ${b64(JSON.stringify(['12']))}`]);
+  });
+
+  it('change request: the other shell tool is reported too', async () => {
+    await call('PostToolUse', 'hosty pr edit 12', 'Monitor');
+    expect(await reported()).toHaveLength(1);
+  });
+
+  it('change request: a tool that is not a shell reports nothing', async () => {
+    const r = await call('PostToolUse', 'hosty pr edit 12', 'mcp__editor__apply_patch');
+    expect(r.status).toBe(0);
+    expect(await reported()).toEqual([]);
   });
 
   it('change request: nothing is reported before the tool ran', async () => {

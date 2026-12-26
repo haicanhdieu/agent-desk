@@ -3532,7 +3532,7 @@ describe('run activities on the plugin host', () => {
     expect(await urlOf(noneRun)).toBeNull();
   });
 
-  it('skips the checkout ref and, once a URL is stored, every later lookup', async () => {
+  it('skips the checkout ref and keeps the first stored URL while later branches are still looked up', async () => {
     const runId = await seedSplitRun('board', 'FB-5');
     const ctx = await ctxFor(runId);
     foundChangeRequests = {
@@ -3541,7 +3541,8 @@ describe('run activities on the plugin host', () => {
     };
     const lines = ['agentdesk: session started', pushedLine(['main', 'fix/y']), pushedLine(['main', 'fix/y', 'other'])];
     await follow(ctx, deps({ kube: logging(lines) })).promise;
-    expect(seen.finds.map((f) => f.branch)).toEqual(['fix/y']);
+    // `fix/y` was found once and is not asked again; `other` has no change request.
+    expect(seen.finds.map((f) => f.branch)).toEqual(['fix/y', 'other']);
     expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
   });
 
@@ -7847,27 +7848,139 @@ describe('followPodLogs: the Authorized by line', () => {
     expect(t.writes).toHaveLength(40);
   });
 
-  it('authorized by: a run of org A never uses the connection of org B', async () => {
-    const otherOrg = randomUUID();
-    const c = new pg.Client({ connectionString: pgx.ownerUrl });
-    await c.connect();
-    await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'B', $2, now())`, [
-      otherOrg,
-      `b-${otherOrg}`,
-    ]);
-    await c.end();
+  it('authorized by: a repeated ref is one write per report', async () => {
     const t = host();
     const runId = await seedOwnedBy('dana');
-    const own = await ctxFor(runId);
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), [
+      marker('change-request', [link(5), link(5)]),
+    ]);
+    expect(t.writes.map((w) => w.onlyIfMissing)).toEqual([false, true]);
+  });
+
+  it('authorized by: one follow writes at most 60 times however often a ref repeats', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    // A report line holds at most 5 values: 20 different PRs, then the same ones again and again.
+    const reports = Array.from({ length: 16 }, (_, i) =>
+      marker(
+        'change-request',
+        Array.from({ length: 5 }, (_, j) => link((i % 4) * 5 + j + 1)),
+      ),
+    );
+    await followLog(runId, pluginWith({ changeRequests: t.changeRequests }), reports);
+    expect(t.writes.filter((w) => !w.onlyIfMissing)).toHaveLength(40);
+    expect(t.writes).toHaveLength(60);
+  });
+
+  const pulls: Record<string, { ref: string; url: string }> = {
+    'feature/x': { ref: '#6', url: 'https://git.example/dev/demo/pull/6' },
+    'feature/y': { ref: '#7', url: 'https://git.example/dev/demo/pull/7' },
+  };
+
+  it('authorized by: a second pushed branch gets the line too', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      findChangeRequest: (_connection, _repo, branch) => pulls[branch] ?? null,
+    });
+    await followLog(runId, plugin, [marker('pushed', ['feature/x']), marker('pushed', ['feature/y'])]);
+    expect(t.bodies.get('#6')).toBe(lineOf('dana'));
+    expect(t.bodies.get('#7')).toBe(lineOf('dana'));
+    expect((await load(runId)).run?.changeRequestRef).toBe('#6');
+  });
+
+  it('authorized by: a second follow restores the line on the change request the run already has', async () => {
+    const t = host();
+    const runId = await seedOwnedBy('dana');
+    const plugin = pluginWith({
+      changeRequests: t.changeRequests,
+      findChangeRequest: (_connection, _repo, branch) => pulls[branch] ?? null,
+    });
+    await followLog(runId, plugin, [marker('pushed', ['feature/x'])]);
+    t.bodies.set('#6', 'Rewritten from a script.');
+    await followLog(runId, plugin, [marker('pushed', ['feature/x'])]);
+    expect(t.bodies.get('#6')).toBe(`Rewritten from a script.\n\n${lineOf('dana')}`);
+  });
+
+  it('authorized by: at most 60 branch lookups per follow', async () => {
+    const asked: string[] = [];
+    const runId = await seedOwnedBy('dana');
+    const plugin = pluginWith({
+      findChangeRequest: (_connection, _repo, branch) => {
+        asked.push(branch);
+        return null;
+      },
+    });
+    const lines = Array.from({ length: 4 }, (_, i) =>
+      marker(
+        'pushed',
+        Array.from({ length: 20 }, (_, j) => `b${i}-${j}`),
+      ),
+    );
+    await followLog(runId, plugin, lines);
+    expect(asked).toHaveLength(60);
+  });
+
+  it('authorized by: a run of org B writes with the connection and login of org B only', async () => {
+    const otherOrg = randomUUID();
+    await asOwner((c) =>
+      c.query(`insert into organization (id, name, slug, created_at) values ($1, 'B', $2, now())`, [
+        otherOrg,
+        `b-${otherOrg}`,
+      ]),
+    );
+    // The owner of the org A run also owns a run of org B, mapped there under another login on org B's connection.
+    const ownRun = await seedOwnedBy('dana');
+    const ownerId = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>('select owner_user_id as id from runs where id = $1', [ownRun]);
+      return r.rows[0]?.id ?? '';
+    });
+    const other = await asOwner(async (c) => {
+      const project = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, max_concurrent_runs, timeout_seconds)
+         values ($1, 'b', '', 3, 900) returning id`,
+        [otherOrg],
+      );
+      const pid = project.rows[0]?.id ?? '';
+      const conn = await c.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+        [otherOrg, `fake-${otherOrg}`, pid],
+      );
+      const connectionId = conn.rows[0]?.id ?? '';
+      await c.query(
+        `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+           board_connection_id = $2 where id = $1`,
+        [pid, connectionId],
+      );
+      const agentId = randomUUID();
+      await c.query(
+        `insert into agents (id, org_id, project_id, name, provider, model, credential_secret_name, credential_type, max_turns)
+         values ($1, $2, $3, 'claude', 'claude', 'sonnet', $4, 'oauth_token', 25)`,
+        [agentId, otherOrg, pid, `org-${otherOrg}-agent-${agentId}`],
+      );
+      const run = await c.query<{ id: string }>(
+        `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref,
+           ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_url, owner_user_id)
+         values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', '7', 'issue', 7, 'main', 'x', 'starting',
+           'manual', '${TICKET_URL}', $4) returning id`,
+        [otherOrg, pid, agentId, ownerId],
+      );
+      return { connectionId, runId: run.rows[0]?.id ?? '' };
+    }, otherOrg);
+    await makeProviderUserMapping(db, otherOrg, {
+      connectionId: other.connectionId,
+      providerUserId: randomUUID(),
+      userId: ownerId,
+      label: 'dana-b',
+    });
+    const t = host();
     const plugin = pluginWith({ changeRequests: t.changeRequests });
-    await followLog(runId, plugin, [marker('change-request', [link(5)])]);
-    expect([...new Set(t.writes.map((w) => w.connectionId))]).toEqual([await codeConnectionId()]);
-    t.writes.length = 0;
-    await follow(
-      { ...own, orgId: otherOrg },
-      deps({ host: plugin, kube: podLog([marker('change-request', [link(5)])]) }),
-    ).promise.catch(() => undefined);
-    expect(t.writes).toEqual([]);
+    const ctx = await createRunActivities(deps({ host: plugin })).loadRun(otherOrg, other.runId);
+    await follow(ctx, deps({ host: plugin, kube: podLog([marker('change-request', [link(5)])]) })).promise;
+    expect([...new Set(t.writes.map((w) => w.connectionId))]).toEqual([other.connectionId]);
+    expect(t.bodies.get('#5')).toBe(lineOf('dana-b'));
   });
 
   it('authorized by: a suspended organization writes nothing', async () => {
