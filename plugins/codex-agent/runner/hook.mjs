@@ -218,9 +218,10 @@ if (input.hook_event_name === 'PostToolUse') {
     // best effort, like the claims
   }
 }
-// Refuse a comment command that hides its output. A missing module or any failure allows the call.
+// Refuse a shell command that posts a comment and hides its output. Only the shell tool is checked: the text of a patch
+// is not a command. A missing module or any failure allows the call.
 let refused = false;
-if (input.hook_event_name === 'PreToolUse') {
+if (input.hook_event_name === 'PreToolUse' && input.tool_name === 'Bash') {
   try {
     const { hiddenCommentMessage } = await loadCommentGuard();
     const reason = hiddenCommentMessage({ toolInput: input.tool_input, env: process.env });

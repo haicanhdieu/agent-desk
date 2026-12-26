@@ -28,6 +28,15 @@ describe('change request report', () => {
     expect(report('hosty pr create --title x', `Creating...\n${URL_5}\n`)).toEqual(reported(URL_5));
   });
 
+  it('change request: a link inside other text of the output is not reported', () => {
+    const body = `{"body":"Follows ${URL_5}"}\nSee ${URL_5} for more.\n- ${URL_5}`;
+    expect(report('hosty pr edit 12 && hosty pr view 40 --json body', body)).toEqual(reported('12'));
+  });
+
+  it('change request: a link alone on an indented line is reported', () => {
+    expect(report('hosty pr create', `!5 title (branch)\r\n ${URL_5}\r\n`)).toEqual(reported(URL_5));
+  });
+
   it('change request: an edit with hidden output reports the number in the command', () => {
     expect(report('GH_TOKEN=x hosty pr edit 12 --body x >/dev/null')).toEqual(reported('12'));
     expect(report(`hosty pr edit ${URL_5} -b x &>/dev/null`)).toEqual(reported(URL_5));

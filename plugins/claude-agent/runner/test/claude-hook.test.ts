@@ -408,10 +408,10 @@ describe('managed settings', () => {
 describe('claude hook comment guard', () => {
   const guard = join(runnerAgents, 'comment-guard.mjs');
   const rules = JSON.stringify([{ words: ['hosty', 'pr', 'comment'] }]);
-  const call = async (command: string, env: Record<string, string> = {}) => {
+  const call = async (command: string, env: Record<string, string> = {}, tool = 'Bash') => {
     const input = await fixture('pre-tool-shell-recorded');
     return spawnSync(process.execPath, [hook], {
-      input: JSON.stringify({ ...input, tool_input: { command } }),
+      input: JSON.stringify({ ...input, tool_name: tool, tool_input: { command } }),
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
@@ -444,6 +444,15 @@ describe('claude hook comment guard', () => {
       },
     });
     expect(await activity()).toEqual([]);
+  });
+
+  it('comment guard: the other shell tool is checked too', async () => {
+    const r = await call('hosty pr comment 5 --body x >/dev/null', {}, 'Monitor');
+    expect(r.stdout).toContain('"permissionDecision":"deny"');
+  });
+
+  it('comment guard: a tool that is not a shell is not checked', async () => {
+    await allowed(await call('hosty pr comment 5 --body x >/dev/null', {}, 'mcp__editor__apply_patch'));
   });
 
   it('comment guard: a visible one prints nothing', async () => {

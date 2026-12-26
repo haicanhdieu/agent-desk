@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompiledCommentReply } from '../../src/broker/grant';
-import { matchCommentReply, readCommentId } from '../../src/broker/comment-replies';
+import { matchCommentReply, isMutationOf, readCommentId } from '../../src/broker/comment-replies';
 
 const NUMBER = '^(\\d+)$';
 const gitlab = '/api/v4/projects/acme%2Fweb/merge_requests/*';
@@ -80,5 +80,34 @@ describe('matchCommentReply', () => {
     expect(count('code.test', 443, '/repos/acme/web/issues/comments')).toBe(0);
     expect(count('code.test', 443, '/repos/acme/web/issues/7/../comments')).toBe(0);
     expect(count('code.test', 443, '/api/v4/projects/acme/web/merge_requests/7/notes')).toBe(0);
+  });
+});
+
+describe('isMutationOf', () => {
+  const ask = (query: string): boolean => isMutationOf(JSON.stringify({ query, variables: {} }), 'addComment');
+
+  it.each([
+    'mutation CommentCreate($input:AddCommentInput!){addComment(input: $input){commentEdge{node{url}}}}',
+    '# post it\nmutation { addComment(input: {body: "a: b } {", subjectId: """x " y:"""}) { clientMutationId } }',
+  ])('mutation rule: accepts the mutation that adds the comment: %s', (query) => {
+    expect(ask(query)).toBe(true);
+  });
+
+  it.each([
+    'query { addComment: node(id: "x") { commentEdge: id } }',
+    'query { addComment { commentEdge { node { url } } } }',
+    '{ addComment { url } }',
+    'mutation { addComment: addStar(input: $i) { clientMutationId } }',
+    'mutation { addStar(input: $i) { addComment } }',
+    'mutation { addComment(input: $i) { commentEdge: subject { url } } }',
+    'mutation { addStar(input: {body: "addComment"}) { clientMutationId } }',
+    'mutation A { addComment(input: $i) { id } } query B { viewer { login } }',
+    'mutation { addComment(input: $i) { id }',
+  ])('mutation rule: refuses %s', (query) => {
+    expect(ask(query)).toBe(false);
+  });
+
+  it.each(['not json', '[]', '{}', '{"query":1}', 'null'])('mutation rule: refuses the body %s', (body) => {
+    expect(isMutationOf(body, 'addComment')).toBe(false);
   });
 });

@@ -97,6 +97,8 @@ const activityFile = join(stateDir, 'activity-map.json');
 
 // Before every tool: true when the call was refused (the decision is on stdout).
 async function guardStep(payload) {
+  // Only the tools that run a shell command: another tool's input is not a command.
+  if (payload.tool_name !== 'Bash' && payload.tool_name !== 'Monitor') return false;
   const { hiddenCommentMessage } = await import(pathToFileURL(commentGuard).href);
   const reason = hiddenCommentMessage({ toolInput: payload.tool_input, env: process.env });
   if (!reason) return false;

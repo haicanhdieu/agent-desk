@@ -433,7 +433,7 @@ export default {
   /**
    * @param {{
    *   event: { subscribe: (opts?: unknown) => AsyncIterable<unknown> },
-   *   tool?: { hook: (name: 'execute.before', fn: (event: { input?: unknown }) => void) => unknown },
+   *   tool?: { hook: (name: 'execute.before', fn: (event: { tool?: unknown, input?: unknown }) => void) => unknown },
    * }} ctx
    */
   async setup(ctx) {
@@ -443,7 +443,8 @@ export default {
     try {
       // Throwing is how OpenCode refuses a tool call before it runs.
       await ctx.tool?.hook('execute.before', (event) => {
-        const reason = refusal?.(event.input);
+        // Only the shell tool: another tool's input (a patch) is not a command.
+        const reason = event.tool === 'shell' ? refusal?.(event.input) : null;
         if (reason) throw new Error(reason);
       });
     } catch {

@@ -529,16 +529,21 @@ describe('opencode status plugin comment guard', () => {
       },
     });
     const event = JSON.parse(await readFile(recordedCall, 'utf8')) as Record<string, unknown>;
-    return async (command: string) => {
+    return async (command: string, tool = 'shell') => {
       const before = hooks.get('execute.before');
       expect(before).toBeDefined();
-      await before?.({ ...event, input: { command } });
+      await before?.({ ...event, tool, input: { command } });
     };
   };
 
   it('comment guard: a hidden comment command is refused with the message', async () => {
     const call = await guarded();
     await expect(call('hosty pr comment 5 --body x >/dev/null')).rejects.toThrow(new Error(HIDDEN_COMMENT_REFUSAL));
+  });
+
+  it('comment guard: a tool that is not the shell is not checked', async () => {
+    const call = await guarded();
+    await expect(call('hosty pr comment 5 --body x >/dev/null', 'apply_patch')).resolves.toBeUndefined();
   });
 
   it('comment guard: a visible one prints nothing', async () => {

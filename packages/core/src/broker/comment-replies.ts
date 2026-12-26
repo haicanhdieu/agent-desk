@@ -49,3 +49,41 @@ export function readCommentId(rule: CompiledCommentReply, body: string): string 
   const id = new RegExp(rule.id).exec(text)?.[1];
   return id !== undefined && COMMENT_ID.test(id) ? id : null;
 }
+
+/** A string, a comment, a name, or one other character; commas and spaces are nothing in GraphQL. */
+const GRAPHQL_TOKEN = /"""(?:\\"""|[\s\S])*?"""|"(?:\\.|[^"\\\r\n])*"|#[^\r\n]*|[_A-Za-z]\w*|[^\s,]/g;
+
+/**
+ * True when a GraphQL request body is one mutation that calls `field` and renames nothing, so the reply's `field` is
+ * what that mutation created. Anything it cannot be sure of is false: an alias, a second operation or a fragment
+ * after the mutation, or a body that is not the whole request.
+ */
+export function isMutationOf(body: string, field: string): boolean {
+  let query: unknown;
+  try {
+    query = valueAt(JSON.parse(body), ['query']);
+  } catch {
+    return false;
+  }
+  if (typeof query !== 'string') return false;
+  const tokens = (query.match(GRAPHQL_TOKEN) ?? []).filter((t) => !t.startsWith('#'));
+  if (tokens[0] !== 'mutation') return false;
+  let parens = 0;
+  let braces = 0;
+  let called = false;
+  for (const [i, token] of tokens.entries()) {
+    // A lone quote is a string that never ends.
+    if (token === '"') return false;
+    if (token === '(') parens++;
+    else if (token === ')') parens--;
+    // Inside parentheses are only arguments and variable types.
+    else if (parens > 0) continue;
+    else if (token === ':') return false;
+    else if (token === '{') braces++;
+    else if (token === '}') {
+      braces--;
+      if (braces === 0) return called && i === tokens.length - 1;
+    } else if (braces === 1 && token === field && !['.', '@'].includes(tokens[i - 1] ?? '')) called = true;
+  }
+  return false;
+}

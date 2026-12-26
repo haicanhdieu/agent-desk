@@ -73,6 +73,14 @@ export const CommentReplyRuleSchema = z.strictObject({
     .string()
     .max(256)
     .refine((p) => captureGroups(p) === 1, 'id must be a valid regex with exactly one capture group'),
+  /**
+   * GraphQL only: the rule counts only when the request is a mutation that calls this field. A read can give any
+   * field this name (an alias), so the reply alone cannot say a comment was created.
+   */
+  mutation: z
+    .string()
+    .regex(/^[_A-Za-z][_A-Za-z0-9]{0,63}$/)
+    .optional(),
 });
 export type CommentReplyRule = z.infer<typeof CommentReplyRuleSchema>;
 

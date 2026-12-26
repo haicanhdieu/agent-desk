@@ -11,8 +11,15 @@ import { isBlockedIp } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { issueLeaf } from './ca';
 import type { CommentBook } from './comment-book';
-import { matchCommentReply, readCommentId } from './comment-replies';
-import { grantSecretName, proxyKeyMatches, type CompiledSwapRoute, type Grant, type GrantSubject } from './grant';
+import { isMutationOf, matchCommentReply, readCommentId } from './comment-replies';
+import {
+  grantSecretName,
+  proxyKeyMatches,
+  type CompiledCommentReply,
+  type CompiledSwapRoute,
+  type Grant,
+  type GrantSubject,
+} from './grant';
 import type { GrantReader } from './grant-store';
 import { checkSourcePod, podGrantName, type PodDirectory } from './pod-directory';
 import { matchRequest, routesOnHost } from './route-match';
@@ -337,22 +344,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     res.end(text);
   };
 
-  /**
-   * For a reply that may hold a new comment's id: a last stream stage that copies the bytes as they pass and records
-   * the id in its flush, so before the client sees the end. Null for every other reply. `release` gives the copy
-   * back and must run however the reply ends.
-   */
-  const commentTap = (
-    grant: Grant,
-    ctx: Context,
-    path: string,
-    onLimit: () => void,
-  ): { stage: Transform; release(): void } | null => {
-    const { commentBook } = o;
-    const { collectKey } = grant;
-    if (commentBook === undefined || collectKey === undefined || grant.subject !== 'run') return null;
-    const rules = matchCommentReply(grant.commentReplies ?? [], { host: ctx.hostname, port: ctx.port, path });
-    if (rules.length === 0) return null;
+  /** A copy of a body as it passes, within the per-body and total limits; past one it is dropped for good. */
+  const boundedCopy = (onLimit: () => void): { add(chunk: Buffer): void; text(): string | null; release(): void } => {
     let chunks: Buffer[] | null = [];
     let held = 0;
     const release = (): void => {
@@ -360,10 +353,52 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       held = 0;
       chunks = null;
     };
+    return {
+      add(chunk) {
+        if (chunks === null) return;
+        if (
+          held + chunk.length > limits.commentReplyMaxBytes ||
+          copying + chunk.length > limits.commentCopyTotalBytes
+        ) {
+          release();
+          onLimit();
+          return;
+        }
+        chunks.push(Buffer.from(chunk));
+        held += chunk.length;
+        copying += chunk.length;
+      },
+      text: () => (chunks === null ? null : Buffer.concat(chunks).toString('utf8')),
+      release,
+    };
+  };
+
+  /** The reply rules for this request; none when its run's comment ids are not collected. */
+  const commentRules = (grant: Grant, ctx: Context, path: string): CompiledCommentReply[] => {
+    if (o.commentBook === undefined || grant.collectKey === undefined || grant.subject !== 'run') return [];
+    return matchCommentReply(grant.commentReplies ?? [], { host: ctx.hostname, port: ctx.port, path });
+  };
+
+  /**
+   * For a reply that may hold a new comment's id: a last stream stage that copies the bytes as they pass and records
+   * the id in its flush, so before the client sees the end. Null for every other reply. `release` gives the copy
+   * back and must run however the reply ends.
+   */
+  const commentTap = (
+    grant: Grant,
+    rules: CompiledCommentReply[],
+    asked: () => string | null,
+    onLimit: () => void,
+  ): { stage: Transform; release(): void } | null => {
+    const { commentBook } = o;
+    const { collectKey } = grant;
+    if (commentBook === undefined || collectKey === undefined || rules.length === 0) return null;
+    const copy = boundedCopy(onLimit);
     const record = (): void => {
-      if (chunks === null) return;
-      const body = Buffer.concat(chunks).toString('utf8');
+      const body = copy.text();
+      if (body === null) return;
       for (const rule of rules) {
+        if (rule.mutation !== undefined && !isMutationOf(asked() ?? '', rule.mutation)) continue;
         const id = readCommentId(rule, body);
         if (id === null) continue;
         commentBook.add(collectKey, { orgId: grant.orgId, projectId: grant.projectId, runId: grant.subjectId }, id);
@@ -372,19 +407,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     };
     const stage = new Transform({
       transform(chunk: Buffer, _enc: BufferEncoding, cb: TransformCallback): void {
-        if (chunks !== null) {
-          if (
-            held + chunk.length > limits.commentReplyMaxBytes ||
-            copying + chunk.length > limits.commentCopyTotalBytes
-          ) {
-            release();
-            onLimit();
-          } else {
-            chunks.push(Buffer.from(chunk));
-            held += chunk.length;
-            copying += chunk.length;
-          }
-        }
+        copy.add(chunk);
         cb(null, chunk);
       },
       flush(cb: TransformCallback): void {
@@ -393,11 +416,11 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         } catch {
           // Reading a reply must never break it: there is just no claim.
         }
-        release();
+        copy.release();
         cb();
       },
     });
-    return { stage, release };
+    return { stage, release: copy.release };
   };
 
   /** One request inside a TLS-ended tunnel to a declared host. */
@@ -509,6 +532,18 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       return;
     }
 
+    // Only a POST that carried the real credential can create a comment.
+    const replyRules = swapped && method === 'POST' ? commentRules(grant, ctx, path) : [];
+    const onCopyLimit = (): void => {
+      try {
+        o.log({ ...who, reason: 'comment_limit' });
+      } catch {
+        // A failing log sink must not break a request.
+      }
+    };
+    // A GraphQL rule also reads what was asked.
+    const asked = replyRules.some((r) => r.mutation !== undefined) ? boundedCopy(onCopyLimit) : null;
+
     const up = httpsRequest({
       host: address,
       port: ctx.port,
@@ -573,16 +608,10 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
           },
         });
         const status = upRes.statusCode ?? 502;
-        // Only a reply to a POST that carried the real credential and succeeded can say a comment was created.
+        // Only a successful reply can say a comment was created.
         const tap =
-          swapped && method === 'POST' && status >= 200 && status < 300
-            ? commentTap(grant, ctx, path, () => {
-                try {
-                  o.log({ ...who, reason: 'comment_limit' });
-                } catch {
-                  // A failing log sink must not break a request.
-                }
-              })
+          status >= 200 && status < 300
+            ? commentTap(grant, replyRules, () => asked?.text() ?? null, onCopyLimit)
             : null;
         res.writeHead(status, out);
         pipeline([upRes, ...stages, counter, ...(tap ? [tap.stage] : []), res], (err) => {
@@ -592,6 +621,10 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         });
       })();
     });
+    if (asked !== null) {
+      req.on('data', (c: Buffer) => asked.add(c));
+      res.once('close', asked.release);
+    }
     req.pipe(up);
   };
 

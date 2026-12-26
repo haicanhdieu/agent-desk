@@ -303,10 +303,10 @@ describe('codex hook posted comment claims', () => {
 
 describe('codex hook comment guard', () => {
   const rules = JSON.stringify([{ words: ['hosty', 'pr', 'comment'] }]);
-  const call = async (command: string, { file = hook, commands = rules } = {}) => {
+  const call = async (command: string, { file = hook, commands = rules, tool = 'Bash' } = {}) => {
     const input = JSON.parse(await readFile(join(fixtureFile, '..', 'pre-tool-shell-recorded.json'), 'utf8')) as Event;
     return spawnSync(process.execPath, [file], {
-      input: JSON.stringify({ ...input, tool_input: { command } }),
+      input: JSON.stringify({ ...input, tool_name: tool, tool_input: { command } }),
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
@@ -334,6 +334,18 @@ describe('codex hook comment guard', () => {
       },
     });
     expect(await activityLines()).toEqual([]);
+  });
+
+  it('comment guard: a patch that holds a hidden comment command is allowed', async () => {
+    const patch = [
+      '*** Begin Patch',
+      '*** Update File: run.sh',
+      '@@',
+      ' hosty pr comment 5 --body x >/dev/null',
+      '+hosty pr comment 6 --body y >/dev/null',
+      '*** End Patch',
+    ].join('\n');
+    allowed(await call(patch, { tool: 'apply_patch' }));
   });
 
   it('comment guard: a visible one prints nothing', async () => {

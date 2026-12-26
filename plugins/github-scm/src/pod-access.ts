@@ -53,6 +53,7 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
         path: '/graphql',
         at: ['data', 'addComment', 'commentEdge', 'node', 'url'],
         id: '#issuecomment-(\\d+)$',
+        mutation: 'addComment',
       },
       { host: API_HOST, path: '/repos/{repoPath}/issues/*/comments', at: ['id'], id: '^(\\d+)$' },
     ],

@@ -1999,6 +1999,44 @@ describe('createBrokerProxy: comment replies', () => {
     expect(book.list(run.collectKey)).toEqual({ orgId: ORG_A, projectId: PROJECT, runId: RUN_A, ids: ['4242'] });
   });
 
+  it.each([
+    [
+      'the mutation that adds the comment',
+      'mutation C($i:AddCommentInput!){addComment(input:$i){commentEdge{node{url}}}}',
+      ['4242'],
+    ],
+    ['an aliased read', 'query { addComment: node(id: "x") { commentEdge: id } }', undefined],
+  ])('comment reply: GraphQL, %s', async (_name, query, ids) => {
+    const { host, book, h } = await setup({
+      body: JSON.stringify({ data: { addComment: { commentEdge: { node: { url: 'x#issuecomment-4242' } } } } }),
+    });
+    const base = await collecting(h, host.host);
+    const grant: Grant = {
+      ...base.grant,
+      commentReplies: [
+        {
+          host: host.host,
+          path: '/repos/acme/web/graphql',
+          at: ['data', 'addComment', 'commentEdge', 'node', 'url'],
+          id: '#issuecomment-(\\d+)$',
+          mutation: 'addComment',
+        },
+      ],
+    };
+    await h.writer.write(grant);
+    const reply = await viaProxy(h, base, {
+      target: host.host,
+      trust: base.ca.certPem,
+      method: 'POST',
+      path: '/repos/acme/web/graphql',
+      headers: { authorization: `Bearer ${base.placeholder}` },
+      body: JSON.stringify({ query }),
+    });
+    expect(reply.status).toBe(201);
+    await settled(h);
+    expect(book.list(base.collectKey)?.ids).toEqual(ids);
+  });
+
   it('comment reply: the id is in the book before the client sees the end of the reply', async () => {
     const { host, book, h } = await setup();
     const run = await collecting(h, host.host);

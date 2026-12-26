@@ -1,6 +1,6 @@
 // Neutral report of the change requests a command created or edited (knows no agent CLI and no provider). A runner's
 // after-tool hook hands it a tool call's input and result; with the commands a code plugin declared
-// (AGENTDESK_CHANGE_REQUEST_COMMANDS) it prints `agentdesk: change-request <base64 JSON>`: the links the output shows
+// (AGENTDESK_CHANGE_REQUEST_COMMANDS) it prints `agentdesk: change-request <base64 JSON>`: the links that are a line of the output
 // and the refs the command names, never any other text of either. It never throws: a hook must not fail a tool call.
 
 import { flatten } from './comment-claims.mjs';
@@ -12,7 +12,7 @@ const MAX_VALUE_CHARS = 500;
 
 /**
  * @typedef {{ words: string[], notWith?: string[], link: string, ref?: string, otherRepo?: string[] }} Rule
- * `link` finds the change request's link in the output, `ref` matches the word right after `words`, and with a word of
+ * `link` matches the change request's link, a whole line of the output, `ref` matches the word right after `words`, and with a word of
  * `otherRepo` (another repository) only the link counts.
  */
 
@@ -67,8 +67,15 @@ export function reportChangeRequests({ toolInput, toolResult, env, write }) {
       }
     }
     if (links.size === 0) return;
-    const output = flatten(toolResult);
-    const found = [...links].flatMap((link) => [...output.matchAll(new RegExp(link, 'g'))].map((m) => m[0]));
+    // Only a link that is a whole line: a create or edit prints its result so, and a link inside other text (another
+    // command's output, such as a description) names no change request this command touched.
+    const lines = flatten(toolResult)
+      .split('\n')
+      .map((line) => line.trim());
+    const found = [...links].flatMap((link) => {
+      const whole = new RegExp(`^(?:${link})$`);
+      return lines.filter((line) => whole.test(line));
+    });
     const values = [...new Set([...refs, ...found])]
       .filter((v) => v.length >= 1 && v.length <= MAX_VALUE_CHARS)
       .slice(0, MAX_VALUES);

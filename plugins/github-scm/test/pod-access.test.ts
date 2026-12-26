@@ -106,6 +106,7 @@ describe('github comment reply rules (#703)', () => {
         path: '/graphql',
         at: ['data', 'addComment', 'commentEdge', 'node', 'url'],
         id: '#issuecomment-(\\d+)$',
+        mutation: 'addComment',
       },
       { host: 'api.github.com', path: '/repos/{repoPath}/issues/*/comments', at: ['id'], id: '^(\\d+)$' },
     ]);
