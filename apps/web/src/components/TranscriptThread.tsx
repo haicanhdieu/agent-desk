@@ -115,43 +115,82 @@ const markdownComponents = {
   strong: Strong,
 };
 
+// Streamdown's own item drops the paragraph around a lone line, and the line breaks in it with it.
+function TypedItem({ children, className }: ComponentProps<'li'> & ExtraProps) {
+  return <li className={className}>{children}</li>;
+}
+
+const typedComponents = { ...markdownComponents, li: TypedItem };
+
 interface MarkdownNode {
   type: string;
   value?: string;
+  title?: string | null;
+  spread?: boolean;
+  data?: { hName: string; hChildren: { type: 'text'; value: string }[] };
+  position?: { start: { offset?: number }; end: { offset?: number } };
   children?: MarkdownNode[];
 }
 
-const INLINE_PARENTS = new Set(['paragraph', 'heading', 'emphasis', 'strong', 'delete', 'link', 'tableCell']);
+const INLINE_PARENTS = new Set([
+  'paragraph',
+  'heading',
+  'emphasis',
+  'strong',
+  'delete',
+  'link',
+  'linkReference',
+  'tableCell',
+]);
+// With the definitions shown as text, what refers to them stays as typed too. An image shows its address and title.
+const AS_TYPED = new Set(['html', 'definition', 'footnoteDefinition', 'footnoteReference', 'image']);
 
-function htmlToText(node: MarkdownNode) {
+// Not a text node: turning those into HTML trims the spaces around each line break, and with them the indentation.
+const asIs = (value: string): MarkdownNode => ({
+  type: 'asTyped',
+  data: { hName: 'span', hChildren: [{ type: 'text', value }] },
+});
+
+/** Markdown that would not show what was typed: it renders as nothing, or keeps an address or a title out of sight. */
+const hidesText = (node: MarkdownNode) =>
+  AS_TYPED.has(node.type) || (node.type === 'link' && (Boolean(node.title) || !node.children?.length));
+
+function keepTyped(node: MarkdownNode, source: string) {
+  // A spread list wraps each item's text in a paragraph, which keeps its line breaks.
+  if (node.type === 'list' || node.type === 'listItem') node.spread = true;
   node.children = node.children?.map((child) => {
-    if (child.type !== 'html') {
-      htmlToText(child);
+    if (!hidesText(child)) {
+      keepTyped(child, source);
       return child;
     }
-    const text = { type: 'text', value: child.value ?? '' };
+    const { start, end } = child.position ?? { start: {}, end: {} };
+    const text = asIs(child.value ?? source.slice(start.offset, end.offset));
     return INLINE_PARENTS.has(node.type) ? text : { type: 'paragraph', children: [text] };
   });
 }
 
-/** Tags in a text stay readable as typed: a prompt says `<your answer>`, and the page would drop it. */
-const literalHtml = () => (tree: MarkdownNode) => htmlToText(tree);
+/** Typed text stays readable: a prompt says `<your answer>` or `[ERROR]: timeout`, and the page would drop it. */
+const literalText = () => (tree: MarkdownNode, file: { toString(): string }) => keepTyped(tree, String(file));
 // Module constant, like LINK_SAFETY.
-const LITERAL_HTML_PLUGINS = [...Object.values(defaultRemarkPlugins), literalHtml];
+const LITERAL_PLUGINS = [...Object.values(defaultRemarkPlugins), literalText];
+
+/** A shell (`! ls`) or slash (`/name args`) command as the runner writes it: shown as it ran, never as Markdown. */
+const COMMAND = /^(?:! |\/[\w:.-]+(?:\s|$))/;
 
 /**
  * Untrusted text as Markdown. Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered);
- * images show as text, links open in a new tab. `literalTags` shows the tags in the text instead.
+ * images are never fetched, links open in a new tab. `literal` keeps what was typed in sight: tags, link definitions,
+ * footnotes, titles and image addresses.
  */
-function Markdown({ text, literalTags = false }: { text: string; literalTags?: boolean }) {
+function Markdown({ text, literal = false }: { text: string; literal?: boolean }) {
   return (
     <Streamdown
       mode="static"
       parseIncompleteMarkdown={false}
       controls={false}
       linkSafety={LINK_SAFETY}
-      components={markdownComponents}
-      {...(literalTags && { remarkPlugins: LITERAL_HTML_PLUGINS })}
+      components={literal ? typedComponents : markdownComponents}
+      {...(literal && { remarkPlugins: LITERAL_PLUGINS, className: styles.typed })}
     >
       {text}
     </Streamdown>
@@ -211,7 +250,7 @@ function Result({ result }: { result: TranscriptResult }) {
       {result.failed && <span className="sr-only">Failed: </span>}
       {result.report ? (
         <div id={id} className={`${styles.report} ${styles.text}`}>
-          {open && <Markdown text={text} literalTags />}
+          {open && <Markdown text={text} literal />}
         </div>
       ) : (
         <div id={id} className={styles.outputText}>
@@ -309,7 +348,11 @@ function Entry({
         <Mark mark={style.userMark} />
         <div className={`${styles.body} ${styles.text}`}>
           <span className="sr-only">{item.label} </span>
-          <Markdown text={item.text} literalTags />
+          {COMMAND.test(item.text) ? (
+            <span className={styles.command}>{item.text}</span>
+          ) : (
+            <Markdown text={item.text} literal />
+          )}
           {cut}
         </div>
         <span className={styles.time}>{item.time}</span>

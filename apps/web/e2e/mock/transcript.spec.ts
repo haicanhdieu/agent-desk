@@ -385,6 +385,20 @@ test.describe("a run reads as in its agent's own terminal", () => {
     await expect(page.getByText('Neither strips a BOM')).toHaveCount(0);
   });
 
+  test('Claude: what a person typed is formatted and hides nothing; a command reads as it ran', async ({ page }) => {
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const message = entries(page, 'user', 'Reply as');
+    await expect(message.locator('strong')).toHaveText('last');
+    await expect(message).toContainText('Reply as <your answer>, for the last run:');
+    await expect(message).toContainText('[ERROR]: timeout');
+    // What is on the screen keeps the line breaks and indentation as typed.
+    expect(await message.locator('li').innerText()).toBe('quote the log\non its own line');
+    expect(await message.locator('p', { hasText: '<config>' }).innerText()).toBe(
+      '<config>\n    <retries>3</retries>\n</config>',
+    );
+    await expect(entries(page, 'user', '! find')).toContainText('! find . -name "*.ts" -o -name "*.tsx"');
+  });
+
   test('Codex: a command shows its exit code and time, and an edit of two files names each', async ({ page }) => {
     await open(page, TRANSCRIPT_CODEX_RUN);
     await expect(entries(page, 'user').first()).toHaveText(/^›Prompt Review the invoice exporter/);

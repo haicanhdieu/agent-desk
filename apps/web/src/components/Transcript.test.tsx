@@ -137,6 +137,35 @@ describe('Transcript', () => {
     }
   });
 
+  it("unsafe content in a person's message or a subagent's report is never rendered or fetched", async () => {
+    const text = [
+      '<script>alert(1)</script>',
+      '<img src="https://evil.example/x.png" onerror="alert(1)">',
+      '<a href="javascript:alert(1)" onclick="alert(1)">raw</a>',
+      '',
+      '![pic](https://evil.example/y.png)',
+      '',
+      '[bad](javascript:alert(1)) and [titled](javascript:alert(1) "t") and [ref][r]',
+      '',
+      '[r]: javascript:alert(1)',
+    ].join('\n');
+    const { container } = render(
+      <Transcript
+        state="ready"
+        items={[
+          item({ key: 'a', kind: 'user', label: 'You', text }),
+          item({ key: 'b', kind: 'notice', text: '● Agent finished', result: { text, report: true } }),
+        ]}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^… \+/ }));
+    expect(screen.getAllByText(/<script>alert\(1\)<\/script>/)).toHaveLength(2);
+    expect(container.querySelector('script, img, [onerror], [onclick]')).toBeNull();
+    for (const a of Array.from(container.querySelectorAll('a'))) {
+      expect(a.getAttribute('href') ?? '').not.toMatch(/^\s*javascript:/i);
+    }
+  });
+
   it('a truncated entry ends with … (cut)', () => {
     render(
       <Transcript

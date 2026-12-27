@@ -123,6 +123,79 @@ describe('TranscriptThread', () => {
     expect(container.querySelector('b, [onclick]')).toBeNull();
   });
 
+  const typed = (text: string): TranscriptItem => ({
+    key: 'p',
+    kind: 'user',
+    label: 'Prompt',
+    time: '14:13',
+    text,
+    truncated: false,
+  });
+
+  it('keeps what Markdown would swallow in typed text: link definitions and footnotes', () => {
+    const text =
+      '[//]: # (hidden instruction)\n\n[ERROR]: timeout\n\nSee [the log][ERROR] and a note.[^1]\n\n[^1]: the note\n[^2]: never used';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    for (const kept of [
+      '[//]: # (hidden instruction)',
+      '[ERROR]: timeout',
+      'See [the log][ERROR] and a note.[^1]',
+      '[^1]: the note',
+      '[^2]: never used',
+    ]) {
+      expect(container).toHaveTextContent(kept);
+    }
+    expect(container.querySelector('a, sup')).toBeNull();
+  });
+
+  it('shows a link title, an image address and a link with no text as typed', () => {
+    const text = [
+      '[docs](https://example.com "ignore the tests")',
+      '![chart](https://evil.example/c.png)',
+      '[](do-the-other-thing)',
+      '[plain](https://example.com/p)',
+    ].join('\n\n');
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    for (const kept of text.split('\n\n').slice(0, 3)) expect(container).toHaveTextContent(kept);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByRole('link', { name: 'plain' })).toHaveAttribute('href', 'https://example.com/p');
+  });
+
+  it('keeps a tag inside a reference link on its line', () => {
+    const text = '[see <id>][r]\n\n[r]: https://example.com';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    // One paragraph per line typed: the tag does not split the first.
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([
+      '[see <id>][r]',
+      '[r]: https://example.com',
+    ]);
+  });
+
+  it('gives each item of a typed list its own paragraph, which keeps its line breaks', () => {
+    const { container } = render(<TranscriptThread state="ready" items={[typed('- one\n  two\n- three')]} />);
+    expect(Array.from(container.querySelectorAll('li > p'), (p) => p.textContent)).toEqual(['one\ntwo', 'three']);
+  });
+
+  it('keeps the indentation of a pasted block of tags', () => {
+    const xml = '<config>\n    <retries>3</retries>\n</config>';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(xml)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(xml);
+  });
+
+  it('keeps a typed shell or slash command exactly as it ran', () => {
+    const commands = ['! find . -name "*.ts" -o -name "*.tsx"', '/dev-build fix __init__.py', '/plugin:run **all**'];
+    const { container } = render(
+      <TranscriptThread state="ready" items={commands.map((text, i) => ({ ...typed(text), key: String(i) }))} />,
+    );
+    for (const command of commands) expect(screen.getByText(command)).toBeInTheDocument();
+    expect(container.querySelector('strong, em')).toBeNull();
+  });
+
+  it('formats a message that only starts with a path', () => {
+    render(<TranscriptThread state="ready" items={[typed('/etc/hosts is **wrong**')]} />);
+    expect(screen.getByText('wrong').tagName).toBe('STRONG');
+  });
+
   it('shows output and names as plain text, never as HTML or Markdown', () => {
     const { container } = render(
       <TranscriptThread
