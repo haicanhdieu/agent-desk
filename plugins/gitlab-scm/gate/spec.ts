@@ -159,6 +159,8 @@ const git = {
 const COMMENT_IDS =
   'curl -sS --noproxy "*" -H "Authorization: Bearer $GATE_COLLECT_KEY" http://127.0.0.1:3129/comment-ids';
 const hidden = (command: string): string => `${command} >/dev/null && ${COMMENT_IDS}`;
+/** The links the gate's broker read from the pod's create replies: the real CLI's reply must match the plugin's rules. */
+const CHANGE_LINKS = COMMENT_IDS.replace('/comment-ids', '/change-request-links');
 
 /**
  * The real CLI must print the link as a line of its own, or the run cannot report what it created or edited
@@ -214,6 +216,10 @@ const gateCase = (name: string, instance: typeof CLOUD, config: Record<string, u
         ['jobs/6', 'gate-job'],
       ].map(([path, expected]) => ({ run: `glab api projects/:fullpath/${path}`, expect: expected! })),
       { run: curl(`/projects/${encodeURIComponent(repo)}`), expect: `"path_with_namespace":"${repo}"` },
+      {
+        run: `glab mr create --title gate --description gate --source-branch gate --target-branch main --yes >/dev/null 2>&1 && ${CHANGE_LINKS}`,
+        expect: `${base}/${repo}/-/merge_requests/1`,
+      },
     ],
     expectedRefusals: [{ method: 'GET', path: `${prefix}/api/v4/projects/acme%2Fother` }],
   };

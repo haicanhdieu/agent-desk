@@ -1,0 +1,154 @@
+import { isDeskAuthor, type BoundCode } from '@agentdesk/core';
+import { runChangeRequests, runs, withOrg, type Db } from '@agentdesk/db';
+import { and, eq, sql } from 'drizzle-orm';
+import type { RunContext } from './run.activities';
+
+/** Most change requests one run can store. */
+export const MAX_CHANGE_REQUESTS_PER_RUN = 20;
+/** A pod cannot drive more calls to the code host than these in one follow, however many links it reports. */
+const MAX_PENDING = 20;
+const MAX_LOOKUPS = 60;
+const LINK_MAX = 500;
+
+export interface ChangeRequestRow {
+  url: string;
+  /** The ref as the code plugin gives it. */
+  ref: string;
+}
+
+export const isHttpsLink = (url: string): boolean =>
+  url.length <= LINK_MAX && URL.canParse(url) && new URL(url).protocol === 'https:';
+
+/**
+ * Stores change requests this run created (ADR 0106); org, project and run come from the followed run, never from what
+ * reported them. A change request has one run: a broker report takes over a hook's row, a hook report never changes a
+ * stored one. At most `MAX_CHANGE_REQUESTS_PER_RUN` per run.
+ */
+export async function storeRunChangeRequests(
+  db: Db,
+  ctx: RunContext,
+  found: ChangeRequestRow[],
+  source: 'broker' | 'hook',
+): Promise<{ dropped: number }> {
+  if (found.length === 0) return { dropped: 0 };
+  return withOrg(db, ctx.orgId, async (tx) => {
+    // The run row is locked first, so two stores at once cannot both count the same free room.
+    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, ctx.runId)).for('no key update');
+    const own = await tx
+      .select({ url: runChangeRequests.url })
+      .from(runChangeRequests)
+      .where(and(eq(runChangeRequests.projectId, ctx.projectId), eq(runChangeRequests.runId, ctx.runId)));
+    const stored = new Set(own.map((r) => r.url));
+    let dropped = 0;
+    for (const { url, ref } of found) {
+      if (!stored.has(url) && stored.size >= MAX_CHANGE_REQUESTS_PER_RUN) {
+        dropped += 1;
+        continue;
+      }
+      const insert = tx
+        .insert(runChangeRequests)
+        .values({ orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId, url, ref, source });
+      const written = await (
+        source === 'broker'
+          ? insert.onConflictDoUpdate({
+              target: [runChangeRequests.projectId, runChangeRequests.url],
+              set: { runId: ctx.runId, ref, source },
+              setWhere: sql`${runChangeRequests.source} = 'hook'`,
+            })
+          : insert.onConflictDoNothing()
+      ).returning({ url: runChangeRequests.url });
+      if (written.length > 0) stored.add(url);
+    }
+    return { dropped };
+  });
+}
+
+export interface ReportedLinkTarget {
+  /** The repository the run works on. */
+  repoPath: string;
+  /** When the run first started; a change request older than this is not its own. */
+  startedAt: Date;
+  code: Pick<BoundCode, 'changeRequestRefOf' | 'changeRequestOrigin'>;
+}
+
+/**
+ * The links one follow of a run's pod reported as created (the run's hook, untrusted). Each is stored only after the
+ * code host says it is a change request of the run's repository, created since the run started, by the desk's own
+ * account. A link is kept until that can be decided. No method throws, and no link is logged.
+ */
+export interface ReportedLinks {
+  report(links: string[]): Promise<void>;
+  /** Tries the kept links again. */
+  retry(): Promise<void>;
+}
+
+export function createReportedLinks(o: {
+  /** Whether the broker collects this run's links, which makes a hook's report worth nothing; undefined: not known. */
+  collected(): Promise<boolean | undefined>;
+  /** Null: nothing can be checked (the organization is suspended, or the repository changed). */
+  load(): Promise<ReportedLinkTarget | null>;
+  botLogin: string;
+  store(found: ChangeRequestRow[]): Promise<void>;
+  warn(): void;
+}): ReportedLinks {
+  const pending = new Set<string>();
+  const done = new Set<string>();
+  let lookups = 0;
+  let warned = false;
+
+  const settle = (link: string): void => {
+    pending.delete(link);
+    done.add(link);
+  };
+
+  const check = async (): Promise<void> => {
+    if (pending.size === 0) return;
+    const collected = await o.collected();
+    if (collected === undefined) return;
+    if (collected) return [...pending].forEach(settle);
+    const target = await o.load();
+    if (target === null) return;
+    const { code, repoPath } = target;
+    // The host's times have whole seconds.
+    const since = Math.floor(target.startedAt.getTime() / 1000) * 1000;
+    for (const link of [...pending]) {
+      const ref = isHttpsLink(link) ? (code.changeRequestRefOf?.({ repoPath, text: link }) ?? null) : null;
+      if (ref === null || !code.changeRequestOrigin || lookups >= MAX_LOOKUPS) {
+        settle(link);
+        continue;
+      }
+      lookups += 1;
+      const origin = await code.changeRequestOrigin({ repoPath, ref });
+      if (
+        origin !== null &&
+        Date.parse(origin.createdAt) >= since &&
+        isDeskAuthor(origin, o.botLogin) &&
+        isHttpsLink(origin.url)
+      ) {
+        await o.store([{ url: origin.url, ref }]);
+      }
+      settle(link);
+    }
+  };
+
+  // One check at a time: a report and the timer's retry must not ask the code host about the same link twice.
+  let running = Promise.resolve();
+  const retry = (): Promise<void> => {
+    running = running.then(check).catch(() => {
+      if (warned) return;
+      warned = true;
+      o.warn();
+    });
+    return running;
+  };
+
+  return {
+    report(links) {
+      for (const link of links) {
+        if (!done.has(link) && pending.size < MAX_PENDING) pending.add(link);
+      }
+      return retry();
+    },
+    retry,
+  };
+}

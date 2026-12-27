@@ -38,6 +38,7 @@ export type LogLineKind =
   | 'pushed_branches'
   | 'posted_comments'
   | 'change_requests'
+  | 'created_change_requests'
   | 'activity'
   | 'activity-dropped'
   | 'text';
@@ -61,6 +62,7 @@ export interface ParsedLogLine {
   postedCommandDigests?: string[];
   /** Only for kind `change_requests`; `text` is then empty. Untrusted links and refs, 1 to 5; empty when the line is bad. */
   changeRequestRefs?: string[];
+  createdChangeRequestLinks?: string[];
   /** Only for kind `activity`; `text` is then empty. A bad, oversized or schema-invalid line is `activity-dropped`. */
   line?: ActivityWireLine;
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
@@ -122,6 +124,7 @@ const POSTED_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const COMMENT_ID = /^[\x21-\x7e]{1,64}$/;
 
 const CHANGE_REQUEST = /^agentdesk: change-request (.*)$/;
+const CREATED_CHANGE_REQUEST = /^agentdesk: change-request-created (.*)$/;
 const CHANGE_REQUEST_MAX_VALUES = 5;
 const CHANGE_REQUEST_MAX_CHARS = 500;
 /** Room for 5 strings of 500 characters, each character at its longest in JSON (6 bytes), as base64. */
@@ -153,6 +156,10 @@ export function parseLogLine(line: string): ParsedLogLine {
   const changeRequest = CHANGE_REQUEST.exec(trimmed)?.[1];
   if (changeRequest !== undefined) {
     return { kind: 'change_requests', text: '', changeRequestRefs: parseChangeRequest(changeRequest) };
+  }
+  const createdBody = CREATED_CHANGE_REQUEST.exec(trimmed)?.[1];
+  if (createdBody !== undefined) {
+    return { kind: 'created_change_requests', text: '', createdChangeRequestLinks: parseChangeRequest(createdBody) };
   }
   const activityBody = ACTIVITY.exec(trimmed)?.[1];
   if (activityBody !== undefined) {

@@ -93,6 +93,9 @@ const StoredChangeRequest = z.object({
   targetBranch: z.string(),
   title: z.string(),
   message: z.string(),
+  /** Absent on a line written before the fake host recorded it. */
+  createdAt: z.string().optional(),
+  author: z.string().optional(),
 });
 export type StoredChangeRequest = z.infer<typeof StoredChangeRequest>;
 
@@ -648,10 +651,10 @@ export class FakeStore {
   }
 
   /** Records a pending change request and returns its id. The live skill files are not touched. */
-  async addChangeRequest(cr: Omit<StoredChangeRequest, 'id'>): Promise<string> {
+  async addChangeRequest(cr: Omit<StoredChangeRequest, 'id' | 'createdAt'>): Promise<string> {
     const file = this.path('change-requests.jsonl');
     const id = String((await this.readLines(file, StoredChangeRequest)).length + 1);
-    await this.appendLine(file, { ...cr, id });
+    await this.appendLine(file, { ...cr, id, createdAt: this.now().toISOString() });
     return id;
   }
 

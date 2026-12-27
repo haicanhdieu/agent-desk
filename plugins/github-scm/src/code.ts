@@ -42,6 +42,11 @@ const InstallationRepos = z.object({ repositories: RepoList });
 const TokenResponse = z.object({ token: z.string().min(1), expires_at: z.string() });
 const PullList = z.array(z.object({ number: z.number().int(), html_url: z.string() }));
 const PullBody = z.object({ body: z.string().nullable() });
+const PullOrigin = z.object({
+  html_url: z.string(),
+  created_at: z.string(),
+  user: z.object({ login: z.string() }).nullable(),
+});
 /** A pull request's head and base repositories; GitHub answers `head.repo: null` once a fork is deleted. */
 const PullSource = z.object({
   head: z.object({ repo: z.object({ id: z.number().int() }).nullable() }),
@@ -138,12 +143,15 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       words: ['gh', kind, 'comment'],
       notWith: ['--web', '-w', '--delete-last'],
     })),
-    changeRequestCommands: ['create', 'edit'].map((verb) => ({
+    changeRequestCommands: ['create', 'new', 'revert', 'edit'].map((verb) => ({
       words: ['gh', 'pr', verb],
       notWith: ['--web', '-w', '--dry-run', '--help'],
       link: PULL_LINK,
-      // Only `edit` takes a number or a link; a branch name is not reported.
-      ...(verb === 'edit' ? { ref: `#?\\d+|${PULL_LINK}` } : {}),
+      // Only `edit` takes the number or link of what it touches (`revert` names the one it reverts); a branch name is
+      // not reported.
+      ...(verb === 'edit'
+        ? { ref: `#?\\d+|${PULL_LINK}` }
+        : { creates: true, existing: 'a pull request for branch .+ into branch .+ already exists' }),
       otherRepo: ['--repo', '-R', 'GH_REPO'],
     })),
     runnerTools: [], // `gh` stays baked into the runner image
@@ -318,6 +326,15 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       const pr = client.parse(PullSource, res.data);
       // Compared by repository id, which a rename or transfer keeps; a deleted fork has no head repository at all.
       return pr.head.repo !== null && pr.head.repo.id === pr.base.repo.id ? 'same_repo' : 'fork';
+    },
+    async changeRequestOrigin(ctx, { repoPath, ref }) {
+      const { owner, repo } = splitRepoPath(repoPath);
+      const n = parseGithubRef(ref);
+      if (n === null) return null;
+      const res = await client.request(client.authOf(ctx), 'GET', `/repos/${owner}/${repo}/pulls/${n}`);
+      const pr = client.parse(PullOrigin, res.data);
+      // The author as a ticket event names it (`board.ts`), so the desk is recognised the same way.
+      return { url: pr.html_url, createdAt: pr.created_at, author: pr.user?.login ?? 'ghost' };
     },
     async ensureChangeRequestLine(ctx, { repoPath, ref, prefix, line, onlyIfMissing }) {
       const { owner, repo } = splitRepoPath(repoPath);

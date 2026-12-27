@@ -87,6 +87,16 @@ export type FailureStage = z.infer<typeof FailureStage>;
 export const FailureCode = z.enum(['no_credential', 'run_exceeds_allocation', 'plugin_disabled']);
 export type FailureCode = z.infer<typeof FailureCode>;
 
+/** A change request a run created, as its provider gives the ref (https URL only). */
+const ChangeRequestLink = z.object({
+  ref: z.string().min(1),
+  url: z
+    .string()
+    .url()
+    .refine((u) => u.startsWith('https://'), 'must be an https URL'),
+  provider: Provider,
+});
+
 export const RunDto = z.object({
   id: Id,
   number: z.number().int(),
@@ -170,17 +180,10 @@ export const RunDto = z.object({
   ticketSide: TicketSide,
   /** The provider of the connection the ticket came from (the board's or the code host's, by `ticketSide`). */
   ticketProvider: Provider,
-  /** The change request the run opened, as its provider gives the ref (https URL only); null when it opened none. */
-  changeRequest: z
-    .object({
-      ref: z.string().min(1),
-      url: z
-        .string()
-        .url()
-        .refine((u) => u.startsWith('https://'), 'must be an https URL'),
-      provider: Provider,
-    })
-    .nullable(),
+  /** The first change request the run created; null when it created none. */
+  changeRequest: ChangeRequestLink.nullable(),
+  /** Every change request the run created, oldest first. */
+  changeRequests: z.array(ChangeRequestLink),
 });
 export type RunDto = z.infer<typeof RunDto>;
 

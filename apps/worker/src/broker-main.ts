@@ -76,10 +76,10 @@ function closeServer(server: Server): Promise<void> {
 const CollectKey = GrantSchema.shape.collectKey.unwrap();
 
 /**
- * The worker's read of one collect key's comment ids. The health port is open to every peer, so the key is the
- * proof. An unknown key answers like a known one with no ids, and nothing is logged.
+ * The worker's read of one collect key's comment ids or change request links. The health port is open to every peer,
+ * so the key is the proof. An unknown key answers like a known one with nothing, and nothing is logged.
  */
-function answerCommentIds(book: CommentBook, req: IncomingMessage, res: ServerResponse): void {
+function answerCollect(book: CommentBook, field: 'ids' | 'links', req: IncomingMessage, res: ServerResponse): void {
   const key = CollectKey.safeParse(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]);
   if (!key.success) {
     res.statusCode = 401;
@@ -87,12 +87,15 @@ function answerCommentIds(book: CommentBook, req: IncomingMessage, res: ServerRe
     return;
   }
   res.setHeader('content-type', 'application/json');
-  res.end(JSON.stringify(book.list(key.data) ?? { ids: [] }));
+  const held = book.list(key.data);
+  if (held === null) return void res.end(JSON.stringify({ [field]: [] }));
+  const { ids, ...run } = held;
+  res.end(JSON.stringify({ ...run, [field]: ids }));
 }
 
 /**
- * The broker process: the proxy listener and a health listener that answers only `GET /healthz` and
- * `GET /comment-ids`.
+ * The broker process: the proxy listener and a health listener that answers only `GET /healthz`,
+ * `GET /comment-ids` and `GET /change-request-links`.
  */
 export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}): Promise<RunningBroker> {
   if (config.RUN_CREDENTIAL_BROKER !== 'on') throw new Error('the credential broker needs RUN_CREDENTIAL_BROKER=on');
@@ -106,6 +109,8 @@ export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}
 
   // One book: the proxy writes the ids it sees, the health listener hands them to the worker.
   const commentBook = createCommentBook({ now: () => systemClock.now().getTime() });
+  // Links have their own memory: they never push out comment ids.
+  const changeRequestBook = createCommentBook({ now: () => systemClock.now().getTime(), perKey: 20, total: 2000 });
 
   const proxy = createProxy({
     grants: new GrantReader(grantBackend, { ttlMs: config.BROKER_GRANT_CACHE_SECONDS * 1000, clock: systemClock }),
@@ -117,13 +122,18 @@ export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}
     log: (line) => console.log(JSON.stringify({ broker: line })),
     clock: systemClock,
     commentBook,
+    changeRequestBook,
   });
 
   let ready = false;
   const health = createServer((req, res) => {
     // An absolute-URI request is a proxy request: never answer it.
     if (req.method === 'GET' && req.url === '/comment-ids') {
-      answerCommentIds(commentBook, req, res);
+      answerCollect(commentBook, 'ids', req, res);
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/change-request-links') {
+      answerCollect(changeRequestBook, 'links', req, res);
       return;
     }
     if (req.method === 'GET' && req.url === '/healthz') {

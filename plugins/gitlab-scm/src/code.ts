@@ -53,6 +53,11 @@ const MergeRequest = z.object({
 /** A merge request's source and target projects: they differ when the source branch is in a fork. */
 const MergeRequestSource = z.object({ source_project_id: z.number().int(), target_project_id: z.number().int() });
 const MergeRequestFound = z.array(z.object({ iid: z.number().int(), web_url: z.string() }));
+const MergeRequestOrigin = z.object({
+  web_url: z.string(),
+  created_at: z.string(),
+  author: z.object({ id: z.number().int(), username: z.string() }),
+});
 const MergeRequestText = z.object({ description: z.string().nullable() });
 const ClosedIssues = z.array(z.object({ iid: z.number().int() }));
 const UpdatedList = z.array(z.object({ iid: z.number().int(), updated_at: z.string() }));
@@ -222,11 +227,13 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       },
       { words: ['glab', 'issue', verb], notWith: ['-h', '--help'] },
     ]),
-    changeRequestCommands: ['create', 'update'].map((verb) => ({
+    changeRequestCommands: ['create', 'new', 'update'].map((verb) => ({
       words: ['glab', 'mr', verb],
       notWith: ['-h', '--help', '-w', '--web'],
       link: MERGE_REQUEST_LINK,
-      ...(verb === 'update' ? { ref: `!?\\d+|${MERGE_REQUEST_LINK}` } : {}),
+      ...(verb === 'update'
+        ? { ref: `!?\\d+|${MERGE_REQUEST_LINK}` }
+        : { creates: true, existing: 'Another open merge request already exists' }),
       otherRepo: ['--repo', '-R'],
     })),
     runnerTools: [glabRunnerTool],
@@ -386,6 +393,20 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       const text = client.parse(MergeRequestText, res.data).description ?? '';
       const description = withClosingLine(text, prefix, line, onlyIfMissing);
       if (description !== null) await client.request(token, 'PUT', path, { body: { description } });
+    },
+    async changeRequestOrigin(ctx, { repoPath, ref }) {
+      const res = await client.request(
+        client.tokenFor(ctx),
+        'GET',
+        `/projects/${projectSegment(repoPath)}/merge_requests/${mergeRequestNumber(ref)}`,
+      );
+      const mr = client.parse(MergeRequestOrigin, res.data);
+      return {
+        url: mr.web_url,
+        createdAt: mr.created_at,
+        author: mr.author.username,
+        authorIsDesk: isDeskUser(mr.author, deskUserIdOf(ctx)),
+      };
     },
     changeRequestRefOf({ repoPath, text }) {
       // Project paths are not case sensitive on GitLab.

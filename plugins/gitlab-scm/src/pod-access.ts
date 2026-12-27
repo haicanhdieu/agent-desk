@@ -71,6 +71,15 @@ export function gitlabPodAccess(run: PodAccessRun, workspaceToken: string, baseU
         { host: url.host, path: `${item}/discussions/*/notes`, at: ['id'], id },
       ];
     }),
+    changeRequestReplies: [
+      { host: url.host, path: `${project}/merge_requests`, at: ['web_url'] },
+      {
+        host: url.host,
+        path: `${prefix}/api/graphql`,
+        at: ['data', 'mergeRequestCreate', 'mergeRequest', 'webUrl'],
+        mutation: 'mergeRequestCreate',
+      },
+    ],
     // `glab` otherwise reports usage and looks for updates on gitlab.com, and asks gitlab.com about a self-hosted
     // project unless it is told the host.
     vars: [

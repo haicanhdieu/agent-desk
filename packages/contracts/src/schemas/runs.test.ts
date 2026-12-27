@@ -68,6 +68,7 @@ const run = {
   ticketSide: 'board',
   ticketProvider: 'github',
   changeRequest: null,
+  changeRequests: [],
 };
 
 const event = {

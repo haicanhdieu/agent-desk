@@ -155,9 +155,23 @@ export const ChangeRequestCommand = z.strictObject({
   link: pattern,
   ref: pattern.optional(),
   otherRepo: commandFlags.optional(),
+  /** This command creates a change request. An edit is never a creation. */
+  creates: z.boolean().optional(),
+  /** A line of the output that matches this says the change request was already there: nothing was created. */
+  existing: pattern.optional(),
 });
 export type ChangeRequestCommand = z.infer<typeof ChangeRequestCommand>;
 export const ChangeRequestCommands = z.array(ChangeRequestCommand).max(16);
+
+/** Where a change request came from: its link, when it was created and by whom, as the code host says. */
+export interface ChangeRequestOrigin {
+  url: string;
+  /** ISO 8601. */
+  createdAt: string;
+  /** The same author facts as a `TicketEvent`, so the desk's own account is recognised the same way. */
+  author: string;
+  authorIsDesk?: boolean;
+}
 
 export interface CodePart {
   /**
@@ -249,6 +263,14 @@ export interface CodePart {
    * connection context and calls no one. Omitted: the host takes no ref from a run pod.
    */
   changeRequestRefOf?(i: { repoPath: string; text: string }): string | null;
+  /**
+   * Who created a change request of this repository and when: what the host checks before it saves a link a run pod
+   * reported as the one the run created. Null when there is no such change request. Omitted: no reported link is saved.
+   */
+  changeRequestOrigin?(
+    ctx: ConnectionContext,
+    i: { repoPath: string; ref: string },
+  ): Promise<ChangeRequestOrigin | null>;
   /**
    * New comments on the repository's change requests since the cursor. With `issues`, comments on the repository's
    * issues too (the host asks when the board is somewhere else or not set). Each event names its `ticketKind`. A plugin

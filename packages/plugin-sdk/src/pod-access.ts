@@ -84,6 +84,13 @@ export const CommentReplyRuleSchema = z.strictObject({
 });
 export type CommentReplyRule = z.infer<typeof CommentReplyRuleSchema>;
 
+/**
+ * Where a code host says it created a change request, so the broker can read the link from the reply of a `POST`. The
+ * fields are those of a `CommentReplyRuleSchema`; the value at `at` is the whole link.
+ */
+export const ChangeRequestReplyRuleSchema = CommentReplyRuleSchema.omit({ id: true });
+export type ChangeRequestReplyRule = z.infer<typeof ChangeRequestReplyRuleSchema>;
+
 const CredentialId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 const Methods = z.array(z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']));
 const Hosts = z.array(PodAccessHostSchema).min(1).max(10);
@@ -176,6 +183,7 @@ export const PodAccessSchema = z
     /** Tells the agent how to reach the provider with what the pod holds. Plain text, never a secret. */
     help: z.string().min(1).max(800).optional(),
     commentReplies: z.array(CommentReplyRuleSchema).max(8).optional(),
+    changeRequestReplies: z.array(ChangeRequestReplyRuleSchema).max(8).optional(),
   })
   .superRefine((a, ctx) => {
     const ids = new Set(a.credentials.map((c) => c.id));

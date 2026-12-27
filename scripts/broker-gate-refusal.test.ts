@@ -58,6 +58,24 @@ describe('broker gate refusal: the real module and rules', () => {
     expect(refusal(probeStep(REFUSAL_PROBE.command, 'agentdesk-status done "gate ok"') ?? '')).toBeNull();
   });
 
+  it.each(RECORDED)(
+    '%s: a create whose link could not be read is refused, a visible one runs',
+    (_agent, fixture, key) => {
+      const call = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', fixture), 'utf8')) as Record<
+        string,
+        Record<string, unknown>
+      >;
+      const rules = [{ words: ['gh', 'pr', 'create'], link: 'https://github\\.com/[^ ]+/pull/[0-9]+', creates: true }];
+      const refusal = (command: string) =>
+        guard.hiddenCommentMessage({
+          toolInput: { ...call[key], command },
+          env: { AGENTDESK_CHANGE_REQUEST_COMMANDS: JSON.stringify(rules), AGENTDESK_CHANGE_REQUEST_CREATES: '1' },
+        });
+      expect(refusal('gh pr create --fill >/dev/null')).toContain('Nothing was created');
+      expect(refusal('gh pr create --fill')).toBeNull();
+    },
+  );
+
   it('shows by its output alone that the visible command ran and the hidden one did not', () => {
     const next = probeStep(REFUSAL_PROBE.command, 'true') ?? '';
     expect(next).not.toContain(REFUSAL_PROBE.ran);

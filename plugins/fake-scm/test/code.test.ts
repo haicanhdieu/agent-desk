@@ -509,6 +509,7 @@ describe('change request commands', () => {
   it('change request: names the commands that create or edit one, and finds what they touched', () => {
     const commands = code.changeRequestCommands ?? [];
     expect(commands.map((c) => c.words.join(' '))).toEqual(['fake-scm pr create', 'fake-scm pr edit']);
+    expect(commands.map((c) => c.creates === true)).toEqual([true, false]);
     for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['--web']));
     for (const c of commands) expect(c.otherRepo).toEqual(['--repo']);
     const [create, edit] = commands;

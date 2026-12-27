@@ -68,6 +68,7 @@ import {
   setupScriptVersions,
   withOrg,
   type Db,
+  runChangeRequests,
 } from '@agentdesk/db';
 import { makeProviderUserMapping, startPg, startPgAt, type TestPg } from '@agentdesk/db/testing';
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
@@ -77,6 +78,7 @@ import { noteRefreshedSecret } from '../src/activities/follow-core';
 import { storeCommentClaims, type CommentClaimSource } from '../src/activities/comment-claims';
 import { setupOnlyKey } from '../src/activities/project-env';
 import { createCommentCollector, type CommentCollector } from '../src/activities/comment-collector';
+import { storeRunChangeRequests } from '../src/activities/run-change-requests';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
@@ -3514,46 +3516,169 @@ describe('run activities on the plugin host', () => {
     expect(seen.changeRequestComments).toEqual([]);
   });
 
-  it('a pushed branch fills change_request_url with the https URL', async () => {
-    const runId = await seedSplitRun('board', 'FB-2');
-    const ctx = await ctxFor(runId);
-    foundChangeRequests = { 'feature/x': { ref: '5', url: 'https://git.example/dev/demo/pull/5' } };
-    const lines = ['agentdesk: session started', pushedLine(['feature/x'])];
-    await follow(ctx, deps({ kube: logging(lines) })).promise;
-    expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/5');
-    expect((await load(runId)).run?.changeRequestRef).toBe('5');
-    expect(seen.finds).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo', branch: 'feature/x' }]);
+  const createdLine = (links: string[]) =>
+    `agentdesk: change-request-created ${Buffer.from(JSON.stringify(links), 'utf8').toString('base64')}`;
+  const HOST = 'https://git.example/dev/demo/pull/';
+  const linkOf = (n: number | string) => `${HOST}${n}`;
+  const storedOf = (runId: string) =>
+    withOrg(db, ORG, (tx) =>
+      tx
+        .select({ url: runChangeRequests.url, ref: runChangeRequests.ref, source: runChangeRequests.source })
+        .from(runChangeRequests)
+        .where(eq(runChangeRequests.runId, runId))
+        .orderBy(runChangeRequests.url),
+    );
+  let started = 0;
+  const issueRun = () => seedSplitRun('board', `FB-714-${started++}`);
+
+  /** A code plugin that knows the links of dev/demo and who created each change request. */
+  function originHost(o: {
+    origin?: (ref: string) => Promise<{ url: string; createdAt: string; author: string } | null>;
+    lines?: { ref: string }[];
+  }): PluginHost {
+    return runPluginHost({
+      db,
+      secrets,
+      clock: { now: () => new Date() },
+      store,
+      findChangeRequest: (_c, _r, branch) => foundChangeRequests[branch] ?? null,
+      changeRequests: {
+        refOf: (text) => (text.startsWith(HOST) ? text.slice(HOST.length) : null),
+        ensureLine: (i) => void o.lines?.push({ ref: i.ref }),
+      },
+      changeRequestOrigin: ({ ref }) =>
+        o.origin
+          ? o.origin(ref)
+          : Promise.resolve({ url: linkOf(ref), createdAt: new Date().toISOString(), author: config.BOT_NAME }),
+    });
+  }
+
+  it('a pushed branch never makes the run the opener of its change request, and it still gets the line (#714)', async () => {
+    const runId = await issueRun();
+    const lines: { ref: string }[] = [];
+    foundChangeRequests = { 'claude/x': { ref: '704', url: linkOf(704) } };
+    const log = logging(['agentdesk: session started', pushedLine(['claude/x'])]);
+    await follow(await ctxFor(runId), deps({ host: originHost({ lines }), kube: log })).promise;
+    expect(await storedOf(runId)).toEqual([]);
+    expect(await urlOf(runId)).toBeNull();
+    expect(lines).toContainEqual({ ref: '704' });
   });
 
-  it('a non-https URL from a plugin is not stored, and the first https one is', async () => {
-    const runId = await seedSplitRun('board', 'FB-3');
-    const ctx = await ctxFor(runId);
-    foundChangeRequests = {
-      a: { ref: '1', url: 'http://git.example/dev/demo/pull/1' },
-      b: { ref: '2', url: 'javascript:alert(1)' },
-      c: { ref: '3', url: 'https://git.example/dev/demo/pull/3' },
+  it('of two pushed branches with open change requests only the one the run created is stored (#714)', async () => {
+    const runId = await issueRun();
+    foundChangeRequests = { 'claude/x': { ref: '704', url: linkOf(704) }, 'feat/y': { ref: '705', url: linkOf(705) } };
+    const log = logging(['agentdesk: session started', createdLine([linkOf(705)]), pushedLine(['claude/x', 'feat/y'])]);
+    await follow(await ctxFor(runId), deps({ host: originHost({}), kube: log })).promise;
+    expect(await storedOf(runId)).toEqual([{ url: linkOf(705), ref: '705', source: 'hook' }]);
+    expect(await urlOf(runId)).toBeNull();
+  });
+
+  it('a reported link is stored only for the run repository, a time since the start and the desk account', async () => {
+    const runId = await issueRun();
+    const now = () => new Date().toISOString();
+    const origins: Record<string, { url: string; createdAt: string; author: string } | null> = {
+      '1': { url: linkOf(1), createdAt: '2020-01-01T00:00:00Z', author: config.BOT_NAME },
+      '2': { url: linkOf(2), createdAt: now(), author: 'someone-else' },
+      '3': null,
+      '4': { url: linkOf(4), createdAt: new Date(Date.now() + 60_000).toISOString(), author: config.BOT_NAME },
     };
-    await follow(ctx, deps({ kube: logging(['agentdesk: session started', pushedLine(['a', 'b', 'c'])]) })).promise;
-    expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/3');
-    const noneRun = await seedSplitRun('board', 'FB-4');
-    foundChangeRequests = { a: { ref: '1', url: 'http://git.example/dev/demo/pull/1' } };
-    await follow(await ctxFor(noneRun), deps({ kube: logging(['agentdesk: session started', pushedLine(['a'])]) }))
-      .promise;
-    expect(await urlOf(noneRun)).toBeNull();
+    const log = logging([
+      'agentdesk: session started',
+      createdLine(['https://git.example/other/repo/pull/4', linkOf(1), linkOf(2), linkOf(3), linkOf(4)]),
+    ]);
+    const host = originHost({ origin: async (ref) => origins[ref] ?? null });
+    await follow(await ctxFor(runId), deps({ host, kube: log })).promise;
+    expect(await storedOf(runId)).toEqual([{ url: linkOf(4), ref: '4', source: 'hook' }]);
   });
 
-  it('skips the checkout ref and keeps the first stored URL while later branches are still looked up', async () => {
+  it('a code host that cannot be reached is asked again, at the latest when the log ends', async () => {
+    const runId = await issueRun();
+    let calls = 0;
+    const host = originHost({
+      origin: async (ref) => {
+        if (calls++ === 0) throw new Error('down');
+        return { url: linkOf(ref), createdAt: new Date().toISOString(), author: config.BOT_NAME };
+      },
+    });
+    const log = logging(['agentdesk: session started', createdLine([linkOf(8)])]);
+    await follow(await ctxFor(runId), deps({ host, kube: log })).promise;
+    expect(await storedOf(runId)).toEqual([{ url: linkOf(8), ref: '8', source: 'hook' }]);
+  });
+
+  describe('a run whose links the broker collects', () => {
+    const collected = async (links: string[], lines: string[] = []) => {
+      const runId = await issueRun();
+      const broker = memoryGrants();
+      await broker.grants.write({
+        version: 1,
+        orgId: ORG,
+        projectId: splitProject,
+        subject: 'run',
+        subjectId: runId,
+        routes: [],
+        values: {},
+        placeholders: {},
+        proxyKeySha256: 'a'.repeat(64),
+        ca: { certPem: 'cert', keyPem: 'key' },
+        createdAt: new Date().toISOString(),
+        collectKey: 'k'.repeat(43),
+        changeRequestReplies: [{ host: 'code.example', path: '/pulls', at: ['url'] }],
+      });
+      const d = deps({
+        host: originHost({}),
+        kube: logging(['agentdesk: session started', ...lines]),
+        grantReader: broker.grantReader,
+        commentCollector: { collect: async () => [], collectLinks: async () => links },
+      });
+      await follow(await ctxFor(runId), d).promise;
+      return runId;
+    };
+
+    it('stores the broker links of the run repository, and no hook report', async () => {
+      const runId = await collected(
+        [linkOf(21), linkOf(22), 'https://git.example/other/repo/pull/21'],
+        [createdLine([linkOf(23)])],
+      );
+      expect(await storedOf(runId)).toEqual([
+        { url: linkOf(21), ref: '21', source: 'broker' },
+        { url: linkOf(22), ref: '22', source: 'broker' },
+      ]);
+    });
+
+    it('stores at most 20 change requests of one run', async () => {
+      const runId = await collected(Array.from({ length: 25 }, (_, i) => linkOf(100 + i)));
+      expect(await storedOf(runId)).toHaveLength(20);
+    });
+  });
+
+  it('a broker record beats a hook record of another run, in either order, and the first hook record stays', async () => {
+    const [a, b, c] = [await issueRun(), await issueRun(), await issueRun()];
+    const ctx = (runId: string) => ctxFor(runId);
+    const put = async (runId: string, n: number, source: 'broker' | 'hook') =>
+      storeRunChangeRequests(db, await ctx(runId), [{ url: linkOf(n), ref: String(n) }], source);
+    await put(a, 31, 'broker');
+    await put(b, 31, 'hook');
+    await put(b, 32, 'hook');
+    await put(a, 32, 'broker');
+    await put(b, 33, 'hook');
+    await put(c, 33, 'hook');
+    await put(b, 33, 'hook');
+    expect((await storedOf(a)).map((r) => r.ref)).toEqual(['31', '32']);
+    expect((await storedOf(b)).map((r) => r.ref)).toEqual(['33']);
+    expect(await storedOf(c)).toEqual([]);
+  });
+
+  it('skips the checkout ref while later pushed branches are still looked up', async () => {
     const runId = await seedSplitRun('board', 'FB-5');
     const ctx = await ctxFor(runId);
     foundChangeRequests = {
-      main: { ref: '9', url: 'https://git.example/dev/demo/pull/9' },
-      'fix/y': { ref: '6', url: 'https://git.example/dev/demo/pull/6' },
+      main: { ref: '9', url: linkOf(9) },
+      'fix/y': { ref: '6', url: linkOf(6) },
     };
     const lines = ['agentdesk: session started', pushedLine(['main', 'fix/y']), pushedLine(['main', 'fix/y', 'other'])];
     await follow(ctx, deps({ kube: logging(lines) })).promise;
     // `fix/y` was found once and is not asked again; `other` has no change request and is asked once more at log end.
     expect(seen.finds.map((f) => f.branch)).toEqual(['fix/y', 'other', 'other']);
-    expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
   });
 
   it('a plugin failure while looking up a branch does not fail the run log follow', async () => {
@@ -3571,7 +3696,6 @@ describe('run activities on the plugin host', () => {
       deps({ host: broken, kube: logging(['agentdesk: session started', pushedLine(['z'])]) }),
     ).promise;
     expect(result).toMatchObject({ exitCode: 0, agentStarted: true });
-    expect(await urlOf(runId)).toBeNull();
   });
 
   it('a GitLab-shaped run names the merge request as given and no provider CLI in the prompt (R1-3)', async () => {
@@ -6028,11 +6152,16 @@ describe('comment claims', () => {
         proxyKeySha256: 'a'.repeat(64),
         ca: { certPem: 'cert', keyPem: 'key' },
         createdAt: new Date().toISOString(),
-        ...(collectKey === undefined ? {} : { collectKey }),
+        ...(collectKey === undefined
+          ? {}
+          : { collectKey, commentReplies: [{ host: 'code.example', path: '/notes', at: ['id'], id: '(\\d+)' }] }),
       });
     const grantGone = async (w: World, runId: string): Promise<boolean> =>
       (await broker.grantReader.readFresh(grantSecretName(w.orgId, 'run', runId))) === null;
-    const collector = (collect: CommentCollector['collect']): CommentCollector => ({ collect });
+    const collector = (collect: CommentCollector['collect']): CommentCollector => ({
+      collect,
+      collectLinks: async () => [],
+    });
     const collectDeps = (over: Partial<RunActivityDeps>): RunActivityDeps =>
       deps({
         host: chainHost(),
@@ -6367,6 +6496,7 @@ describe('credential broker grants', () => {
       mint: () => ({ token: tokenOf(), expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
       boardPodEnv: () => legacyBoardEnv,
       commentCommands: [{ words: ['fake-scm', 'comment'] }],
+      changeRequestOrigin: async () => null,
       ...(withAccess
         ? {
             codePodAccess: ({ run, workspaceToken }) =>
@@ -7059,6 +7189,30 @@ describe('credential broker grants', () => {
       codeVars = { commentReplies };
       const runId = await seedBrokerRun('board', 'FB-CC3');
       expect(await commandsOfPod(runId, { config: collecting() })).toBeUndefined();
+    });
+
+    it.each([
+      ['the broker collects its links', true, undefined],
+      ['BROKER_COLLECT_URL is unset', false, '1'],
+    ])('created change requests: on start and resume, when %s', async (name, collected, expected) => {
+      codeVars = { changeRequestReplies: [{ host: 'code.test', path: '/api/{repoPath}/pulls', at: ['url'] }] };
+      const runId = await seedBrokerRun('board', `FB-CR-${String(collected)}`);
+      const a = acts({
+        config: { ...brokerConfig(), BROKER_COLLECT_URL: collected ? 'http://collect.test:3129' : undefined },
+      });
+      for (const resume of [false, true]) {
+        const ctx = await ctxFor(runId);
+        await a.createRunSecretAndJob(ctx, resume ? { resume: true } : {});
+        expect((await kube.podEnv(`run-${runId}`))?.AGENTDESK_CHANGE_REQUEST_CREATES, name).toBe(expected);
+        const grant = await grantOf(runId);
+        expect(grant?.changeRequestReplies).toEqual(
+          collected ? [{ host: 'code.test', path: '/api/dev/demo/pulls', at: ['url'] }] : undefined,
+        );
+        expect(grant?.collectKey !== undefined).toBe(collected);
+        await a.deleteJob(ctx);
+        await asOwner((c) => c.query(`update runs set status = 'paused' where id = $1`, [runId]));
+      }
+      await a.deleteRunVolume(await ctxFor(runId));
     });
 
     it('comment commands: set again on resume', async () => {
@@ -7910,7 +8064,6 @@ describe('followPodLogs: the Authorized by line', () => {
     await followLog(runId, plugin, [marker('pushed', ['feature/x']), marker('pushed', ['feature/y'])]);
     expect(t.bodies.get('#6')).toBe(lineOf('dana'));
     expect(t.bodies.get('#7')).toBe(lineOf('dana'));
-    expect((await load(runId)).run?.changeRequestRef).toBe('#6');
   });
 
   it('authorized by: a branch reported again and again is one replacement per follow', async () => {
@@ -7983,7 +8136,6 @@ describe('followPodLogs: the Authorized by line', () => {
     await followLog(runId, plugin, [marker('pushed', await reportedByRunner())]);
     expect(t.bodies.get('#6')).toBe('Theirs.');
     expect(t.writes.map((w) => w.ref)).toEqual(['#7', '#7']);
-    expect((await load(runId)).run?.changeRequestRef).toBe('#7');
   });
 
   it('authorized by: a PR first reported after the replacement limit still gets the line', async () => {
@@ -8040,18 +8192,16 @@ describe('followPodLogs: the Authorized by line', () => {
     const writesOfLate = () => t.writes.filter((w) => w.ref === '#6').map((w) => w.onlyIfMissing);
     return { t, plugin, opened, pushed, writesOfLate };
   };
-  const changeRequestUrlOf = async (runId: string) => (await load(runId)).run?.changeRequestUrl;
 
-  it('authorized by: a PR opened after 4 reports with none is linked and gets its line at log end', async () => {
+  it('authorized by: a PR opened after 4 reports with none gets its line at log end', async () => {
     const { t, plugin, opened, pushed, writesOfLate } = openedLater();
     const runId = await seedOwnedBy('dana');
     await followLog(runId, plugin, [pushed, pushed, pushed, pushed, opened]);
-    expect(await changeRequestUrlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
     expect(t.bodies.get('#6')).toBe(lineOf('dana'));
     expect(writesOfLate()).toEqual([true]);
   });
 
-  it('authorized by: after a change-request line a late PR is linked at the next report', async () => {
+  it('authorized by: after a change-request line a late PR gets the line at the next report', async () => {
     const { plugin, opened, pushed, writesOfLate } = openedLater();
     const runId = await seedOwnedBy('dana');
     await followLog(runId, plugin, [pushed, pushed, pushed, opened, marker('change-request', [link(5)]), pushed]);
@@ -8064,7 +8214,6 @@ describe('followPodLogs: the Authorized by line', () => {
     const runId = await seedOwnedBy('dana');
     t.bodies.set('#6', lineOf('newer'));
     await followLog(runId, plugin, [pushed, pushed, pushed, pushed, opened]);
-    expect(await changeRequestUrlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
     expect(t.bodies.get('#6')).toBe(lineOf('newer'));
   });
 
@@ -8073,8 +8222,10 @@ describe('followPodLogs: the Authorized by line', () => {
     let open = false;
     const plugin = pluginWith({
       changeRequests: t.changeRequests,
-      // Postgres takes no NUL byte, so storing what the final lookup found fails.
-      findChangeRequest: () => (open ? { ref: '\u0000', url: 'https://git.example/dev/demo/pull/6' } : null),
+      findChangeRequest: () => {
+        if (open) throw new Error('down');
+        return null;
+      },
     });
     const runId = await seedOwnedBy('dana');
     await followLog(runId, plugin, [

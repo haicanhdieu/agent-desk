@@ -36,6 +36,11 @@ export function fakeCodePodAccess(i: { run: PodAccessRun; workspaceToken: string
             at: ['id'],
             id: '^([\\w-]+)$',
           })),
+          changeRequestReplies: hosts.map((host) => ({
+            host,
+            path: `${FAKE_SCM_HOST_PATH_PREFIX}/{repoPath}/pulls`,
+            at: ['url'],
+          })),
         }),
   };
 }

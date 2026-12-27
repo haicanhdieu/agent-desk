@@ -118,6 +118,7 @@ function fromSummary(r: RunSummary): MockRun {
     ticketSide: 'board',
     ticketProvider: 'github',
     changeRequest: null,
+    changeRequests: [],
   };
 }
 
@@ -186,6 +187,7 @@ const ended = (
   ticketSide: 'board',
   ticketProvider: 'github',
   changeRequest: null,
+  changeRequests: [],
 });
 
 /** Run 52 ran the custom prompt rule /triage: no skill, the prompt and the final prompt as recorded. */
@@ -414,6 +416,18 @@ export const mixedRunRefs = {
     url: 'https://gitlab.example.com/acme/billing/-/merge_requests/48',
     provider: refProviders.gitlab,
   },
+};
+
+/** The same run after it created a second change request. */
+export const twoChangeRequestRefs = {
+  ...mixedRunRefs,
+  moreChangeRequests: [
+    {
+      ref: '!49',
+      url: 'https://gitlab.example.com/acme/billing/-/merge_requests/49',
+      provider: refProviders.gitlab,
+    },
+  ],
 };
 
 /** The same run before it opened its change request. */

@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-26 against 92837032; only the broker gate rule re-checked, the rest as of 2026-12-25; the collect address, its Service and the deploy order, the change request commands of the broker gate and deploying the worker and runner images together on 2026-12-26 with the #703 change
+- Last verified: 2026-12-26 against 92837032; only the broker gate rule re-checked, the rest as of 2026-12-25; the collect address, its Service and the deploy order, the change request commands of the broker gate and deploying the worker and runner images together on 2026-12-26 with the #703 change; the deploy order of the change request record on 2026-12-27 with the #714 change
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -104,6 +104,7 @@ CI proves each image builds and starts the way it is meant to run. Env-only wiri
 - `web` and the API must be put on one origin by something outside this repo.
 - The broker's Deployment (two or more replicas across zones, with a disruption budget), its service account, `BROKER_NAMESPACE` and the RBAC above are provided by the platform; this repo holds no manifest for them. They MUST exist before a worker that turns the broker on is deployed: without them every run and setup test waits with `broker_unavailable`, and a worker whose policy apply fails does not start. A broker deployed alone has no effect until a worker writes grants. Deploy the broker with or before the worker: an older broker rejects a grant that holds an answer route, so every request of that run gets a 407.
 - Collecting comment ids also needs from the platform a headless Service for the broker's health port that publishes not-ready pods too, the worker allowed to reach that port, and `BROKER_COLLECT_URL` on the worker. Deploy in this order: the new broker image on all replicas, then the new worker, then the Service and the setting; an older broker refuses a grant that holds a collect key, so every request of that run gets a 407. To roll the broker back, unset `BROKER_COLLECT_URL` first and let live runs end, or resume them.
+- Change request links ([0107](0107-run-sandbox-and-secrets.md)) use the same Service, setting and key. Deploy the database migration, then all broker replicas, then the worker, the API and the runner image; an older broker refuses a grant that holds `changeRequestReplies`. A new worker with an old runner image records nothing for runs whose links are not collected.
 - The `worker` and `runner` images are deployed together: the worker writes the "Authorized by" line that the runner's `gh` wrapper wrote before, so an old worker with a new runner image writes none. A new worker with an old image is fine.
 - The worker's RBAC for `networkpolicies`, Temporal's TLS and authorizer, and the CNI that enforces NetworkPolicy are provided by the platform; `scripts/e2e-local.ts` still connects to the local Temporal in clear.
 - A commit whose CI run on `main` was cancelled (merges in quick succession) gets no `sha-` images, and nothing removes old `sha-` versions, so the four packages only grow.

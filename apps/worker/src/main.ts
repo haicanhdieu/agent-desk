@@ -103,7 +103,7 @@ async function main(): Promise<void> {
             clock: systemClock,
           }),
         }),
-        // Only a worker with the broker on and an address for it collects the comment ids the broker saw.
+        // Only a worker with the broker on and an address for it collects the comment ids and change request links the broker saw.
         ...(grantBackend &&
           config.BROKER_COLLECT_URL !== undefined && {
             commentCollector: createCommentCollector({

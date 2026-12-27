@@ -28,9 +28,11 @@ import {
   addFakeBoardTicket,
   addFakeTicket,
   asPlatformAdmin,
+  addOthersChangeRequest,
   brokerCalls,
   brokerLogOf,
   cancelRun,
+  createBareProject,
   createProjectWith,
   defaultRunnerId,
   echoEnv,
@@ -74,12 +76,15 @@ import {
  * on the code host, B2 is dev/demo-3 on the board. BR-5, BR-9 and BR-29 are not e2e (the spec's own e2e section).
  * The fake board keeps no card description and the fake code host no files, so TC-6.x put the placeholder text in the
  * comment or change request body directly. The fake pod prints no `agentdesk: pushed` line after a push (the real
- * runner does), so TC-2.1 appends it to the pod log. Nor does it print `agentdesk: posted` for a comment posted
+ * runner does), so TC-714.2 appends it to the pod log. A change request the pod opens through the broker is linked to
+ * its run from the broker's own read of the reply. Nor does it print `agentdesk: posted` for a comment posted
  * through the broker, so in the TC-703 cases only the broker can have linked the comment to its run.
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
 const TRIGGER = '/bk-run';
+const DATABASE_URL =
+  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
 const BOARD_B = 'dev/demo-2';
 const BOARD_B2 = 'dev/demo-3';
 const REPO_R2 = 'dev/demo-2';
@@ -308,7 +313,6 @@ test.describe('BR-2: clone, push and change request through the broker', () => {
     expect(done['push']?.status, 'push').toBe(201);
     expect(done['pull']?.status, 'change request').toBe(201);
 
-    await reportPushedBranches(runId, [branch]);
     await expect
       .poll(async () => (await runOf(world.page, runId)).changeRequest, { timeout: 60_000, intervals: [500, 1000] })
       .not.toBeNull();
@@ -327,6 +331,123 @@ test.describe('BR-2: clone, push and change request through the broker', () => {
     ).toBeVisible();
     expect(cr.url).toMatch(/^https:\/\//);
     await expect(world.page.getByText('No change request yet')).toHaveCount(0);
+  });
+
+  test('TC-714.1: a change request opened through the broker with no output groups under the issue of its run', async () => {
+    const issue = String(await addFakeTicket(world.page, 'issue'));
+    const res = await postFakeComment(world.page.request, {
+      side: 'code',
+      repoPath: REPO,
+      ticketRef: issue,
+      body: `${TRIGGER} --fake-echo-env=GH_TOKEN`,
+      authorHandle: world.codeAuthor.providerLogin,
+      authorId: world.codeAuthor.providerUserId,
+      projectId: world.projectId,
+    });
+    const runId = res.runId ?? '';
+    expect(runId, `comment outcome ${res.outcome}`).not.toBe('');
+    started.push(runId);
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const done = await callThroughBroker(runId, [
+      scmCall('pull', 'POST', `${REPO}/pulls`, placeholder, {
+        sourceBranch: `e2e/opened-${randomBytes(4).toString('hex')}`,
+        targetBranch: 'main',
+        title: 'e2e opened with no output',
+        message: '',
+      }),
+    ]);
+    const { url } = parsed(z.object({ url: z.url() }).passthrough(), done['pull']);
+    await expect
+      .poll(async () => (await runOf(world.page, runId)).changeRequests.map((c) => c.url), {
+        timeout: 60_000,
+        intervals: [500, 1000],
+      })
+      .toEqual([url]);
+
+    // A run on that change request: the fake host numbers tickets apart, so its ticket URL is set through Postgres.
+    const review = await startCodeRun('');
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      await client.query('UPDATE runs SET ticket_url = $2 WHERE id = $1', [z.uuid().parse(review.runId), url]);
+    } finally {
+      await client.end();
+    }
+    const list = RunListResponse.parse(
+      await ok(await world.page.request.get(`/api/projects/${world.projectId}/runs?pageSize=100`), 200, 'runs'),
+    );
+    const linked = list.items.find((r) => r.id === review.runId)?.linkedTickets.map((t) => t.ref.replace(/^#/, ''));
+    expect(linked).toContain(issue);
+  });
+
+  test('TC-714.4: a run that creates two change requests shows both on its run page', async () => {
+    const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const done = await callThroughBroker(
+      runId,
+      ['first', 'second'].map((name) =>
+        scmCall(name, 'POST', `${REPO}/pulls`, placeholder, {
+          sourceBranch: `e2e/${name}-${randomBytes(4).toString('hex')}`,
+          targetBranch: 'main',
+          title: `e2e ${name}`,
+          message: '',
+        }),
+      ),
+    );
+    const urls = ['first', 'second'].map((n) => parsed(z.object({ url: z.url() }).passthrough(), done[n]).url);
+    await expect
+      .poll(async () => (await runOf(world.page, runId)).changeRequests.map((c) => c.url).sort(), {
+        timeout: 60_000,
+        intervals: [500, 1000],
+      })
+      .toEqual([...urls].sort());
+    const run = await runOf(world.page, runId);
+    await world.page.goto(`/o/${world.handle}/p/${world.projectId}/runs/${run.number}`);
+    for (const url of urls) await expect(world.page.locator(`a[href="${url}"]`).first()).toBeVisible();
+  });
+
+  test("TC-714.2: a pushed branch with someone else's change request does not make the run its opener", async () => {
+    const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const branch = `e2e/theirs-${randomBytes(4).toString('hex')}`;
+    await addOthersChangeRequest(REPO, branch);
+    const done = await callThroughBroker(runId, [scmCall('push', 'POST', `${REPO}/push`, placeholder, { branch })]);
+    expect(done['push']?.status, 'push').toBe(201);
+    await reportPushedBranches(runId, [branch]);
+    // The "Authorized by" line shows the worker has handled the pushed branch.
+    await expect
+      .poll(async () => (await fakeChangeRequests(REPO)).find((c) => c.sourceBranch === branch)?.message, {
+        timeout: 60_000,
+        intervals: [500, 1000],
+      })
+      .toContain('Authorized by');
+    const run = await runOf(world.page, runId);
+    expect(run.changeRequest).toBeNull();
+    expect(run.changeRequests).toEqual([]);
+    await world.page.goto(`/o/${world.handle}/p/${world.projectId}/runs/${run.number}`);
+    await expect(world.page.getByText('No change request yet')).toBeVisible();
+  });
+
+  test('TC-714.3: a member with no access to the project sees neither the run nor its change requests', async ({
+    browser,
+  }) => {
+    const { runId } = await startCodeRun('');
+    const other = await createBareProject(world.page);
+    const pa = await asPlatformAdmin();
+    const ctx = await browser.newContext();
+    try {
+      const outsider = await ctx.newPage();
+      const orgId = await platformOrgIdBySlug(pa, world.handle);
+      await inviteAndSignIn(outsider, pa, orgId, `bk-out-${randomBytes(4).toString('hex')}`, 'member', {
+        type: 'project',
+        projectIds: [other.projectId],
+      });
+      expect((await outsider.request.get(`/api/runs/${runId}`)).status()).toBe(404);
+      expect((await outsider.request.get(`/api/projects/${world.projectId}/runs`)).status()).toBe(404);
+    } finally {
+      await ctx.close();
+      await pa.dispose();
+    }
   });
 
   test('TC-2.2: a push to R is on the dev fake code host afterwards', async () => {
@@ -1088,8 +1209,6 @@ test.describe('#703: a command the broker saw being posted', () => {
   /** A second command of the project: the router never starts a second run of one rule on a ticket with an active one. */
   const FOLLOW_UP = '/bk-follow';
   const BOT = 'agentdesk[bot]';
-  const DATABASE_URL =
-    process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
 
   /** A project of its own: these cases switch it to polling and add a rule to it. */
   let w: World;

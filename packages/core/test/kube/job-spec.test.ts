@@ -1237,3 +1237,15 @@ describe('change request commands in the run Job', () => {
     expect(() => buildRunJob(input({ changeRequestCommands: [{ words: ['hosty'], link: '(' }] }))).toThrow();
   });
 });
+
+describe('created change request reporting in the run Job', () => {
+  const valueOf = (over: Partial<RunJobInput>) =>
+    buildRunJob(input(over)).spec?.template.spec?.containers[0]?.env?.find(
+      (e) => e.name === 'AGENTDESK_CHANGE_REQUEST_CREATES',
+    )?.value;
+
+  it.each([false, true])('is on only when the run asks for it (resume %s)', (resume) => {
+    expect(valueOf({ resume, reportCreatedChangeRequests: true })).toBe('1');
+    expect(valueOf({ resume })).toBeUndefined();
+  });
+});

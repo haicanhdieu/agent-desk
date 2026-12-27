@@ -11,11 +11,12 @@ import { isBlockedIp } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { issueLeaf } from './ca';
 import type { CommentBook } from './comment-book';
-import { isMutationOf, matchCommentReply, readCommentId } from './comment-replies';
+import { isMutationOf, matchCommentReply, readChangeRequestLink, readCommentId } from './comment-replies';
 import {
   grantSecretName,
   proxyKeyMatches,
-  type CompiledCommentReply,
+  type CompiledChangeRequestReply,
+  CompiledCommentReply,
   type CompiledSwapRoute,
   type Grant,
   type GrantSubject,
@@ -98,8 +99,10 @@ export interface BrokerProxyOptions {
   log: (line: BrokerLogLine) => void;
   clock: Clock;
   limits?: Partial<BrokerLimits>;
-  /** Where the ids of created comments go; without it no reply is read. */
+  /** Where the ids of created comments go; without it no reply is read for them. */
   commentBook?: CommentBook;
+  /** The same for the links of created change requests, kept apart so they never push out comment ids. */
+  changeRequestBook?: CommentBook;
 }
 
 const TEXT = {
@@ -126,6 +129,11 @@ const HOP_BY_HOP = new Set([
 ]);
 
 type Reason = NonNullable<BrokerLogLine['reason']>;
+
+interface CreatedRules {
+  comments: CompiledCommentReply[];
+  links: CompiledChangeRequestReply[];
+}
 
 interface Context {
   name: string;
@@ -385,41 +393,54 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     };
   };
 
-  /** The reply rules for this request; none when its run's comment ids are not collected. */
-  const commentRules = (grant: Grant, ctx: Context, path: string): CompiledCommentReply[] => {
-    if (o.commentBook === undefined || grant.collectKey === undefined || grant.subject !== 'run') return [];
-    return matchCommentReply(grant.commentReplies ?? [], { host: ctx.hostname, port: ctx.port, path });
+  /** The reply rules for this request; none of a kind the run's grant does not collect. */
+  const createdRules = (grant: Grant, ctx: Context, path: string): CreatedRules => {
+    if (grant.collectKey === undefined || grant.subject !== 'run') return { comments: [], links: [] };
+    const req = { host: ctx.hostname, port: ctx.port, path };
+    return {
+      comments: o.commentBook === undefined ? [] : matchCommentReply(grant.commentReplies ?? [], req),
+      links: o.changeRequestBook === undefined ? [] : matchCommentReply(grant.changeRequestReplies ?? [], req),
+    };
   };
 
   /**
-   * For a reply that may hold a new comment's id: a last stream stage that copies the bytes as they pass and records
-   * the id in its flush, so before the client sees the end. Null for every other reply. `release` gives the copy
-   * back and must run however the reply ends.
+   * For a reply that may hold a new comment's id or change request's link: a last stream stage that copies the bytes
+   * as they pass and records it in its flush, so before the client sees the end. Null for every other reply. `release`
+   * gives the copy back and must run however the reply ends.
    */
-  const commentTap = (
+  const replyTap = (
     grant: Grant,
-    rules: CompiledCommentReply[],
+    rules: CreatedRules,
     asked: () => string | null,
     onLimit: () => void,
   ): { stage: Transform; release(): void } | null => {
-    const { commentBook } = o;
+    const { commentBook, changeRequestBook } = o;
     const { collectKey } = grant;
-    if (commentBook === undefined || collectKey === undefined || rules.length === 0) return null;
+    const all = [...rules.comments, ...rules.links];
+    if (collectKey === undefined || all.length === 0) return null;
+    const run = { orgId: grant.orgId, projectId: grant.projectId, runId: grant.subjectId };
     const copy = boundedCopy(grant.subjectId, () => {
-      // A large reply to a read is no lost comment: say nothing when what was asked can make none.
+      // A large reply to a read is no lost claim: say nothing when what was asked can create nothing.
       const query = asked();
-      const reads = query !== null && rules.every((r) => r.mutation !== undefined && !isMutationOf(query, r.mutation));
+      const reads = query !== null && all.every((r) => r.mutation !== undefined && !isMutationOf(query, r.mutation));
       if (!reads) onLimit();
     });
+    const asMutation = (mutation: string | undefined): boolean =>
+      mutation === undefined || isMutationOf(asked() ?? '', mutation);
     const record = (): void => {
       const body = copy.text();
       if (body === null) return;
-      for (const rule of rules) {
-        if (rule.mutation !== undefined && !isMutationOf(asked() ?? '', rule.mutation)) continue;
+      for (const rule of rules.comments) {
+        if (!asMutation(rule.mutation)) continue;
         const id = readCommentId(rule, body);
         if (id === null) continue;
-        commentBook.add(collectKey, { orgId: grant.orgId, projectId: grant.projectId, runId: grant.subjectId }, id);
-        return;
+        commentBook?.add(collectKey, run, id);
+        break;
+      }
+      for (const rule of rules.links) {
+        if (!asMutation(rule.mutation)) continue;
+        const link = readChangeRequestLink(rule, body);
+        if (link !== null) changeRequestBook?.add(collectKey, run, link);
       }
     };
     const stage = new Transform({
@@ -549,8 +570,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       return;
     }
 
-    // Only a POST that carried the real credential can create a comment.
-    const replyRules = swapped && method === 'POST' ? commentRules(grant, ctx, path) : [];
+    // Only a POST that carried the real credential can create a comment or a change request.
+    const replyRules = swapped && method === 'POST' ? createdRules(grant, ctx, path) : { comments: [], links: [] };
     const onCopyLimit = (): void => {
       try {
         o.log({ ...who, reason: 'comment_limit' });
@@ -559,7 +580,9 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       }
     };
     // A GraphQL rule also reads what was asked.
-    const asked = replyRules.some((r) => r.mutation !== undefined) ? boundedCopy(grant.subjectId, onCopyLimit) : null;
+    const asked = [...replyRules.comments, ...replyRules.links].some((r) => r.mutation !== undefined)
+      ? boundedCopy(grant.subjectId, onCopyLimit)
+      : null;
 
     const up = httpsRequest({
       host: address,
@@ -625,11 +648,9 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
           },
         });
         const status = upRes.statusCode ?? 502;
-        // Only a successful reply can say a comment was created.
+        // Only a successful reply can say something was created.
         const tap =
-          status >= 200 && status < 300
-            ? commentTap(grant, replyRules, () => asked?.text() ?? null, onCopyLimit)
-            : null;
+          status >= 200 && status < 300 ? replyTap(grant, replyRules, () => asked?.text() ?? null, onCopyLimit) : null;
         res.writeHead(status, out);
         pipeline([upRes, ...stages, counter, ...(tap ? [tap.stage] : []), res], (err) => {
           tap?.release();

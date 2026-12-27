@@ -673,14 +673,37 @@ describe('closing line', () => {
   });
 });
 
+describe('changeRequestOrigin', () => {
+  it('says who created a pull request and when', async () => {
+    const code = codeOf(async () =>
+      Response.json({
+        html_url: 'https://github.com/acme/widgets/pull/7',
+        created_at: '2026-11-12T09:00:00Z',
+        user: { login: 'agent-desk[bot]' },
+      }),
+    );
+    expect(await code.changeRequestOrigin?.(tokenConn, { repoPath: 'acme/widgets', ref: '#7' })).toEqual({
+      url: 'https://github.com/acme/widgets/pull/7',
+      createdAt: '2026-11-12T09:00:00Z',
+      author: 'agent-desk[bot]',
+    });
+  });
+});
+
 describe('change request commands', () => {
   it('change request: names the commands that create or edit one, and finds what they touched', () => {
     const code = codeOf(() => Promise.reject(new Error('no network')));
     const commands = code.changeRequestCommands ?? [];
-    expect(commands.map((c) => c.words.join(' '))).toEqual(['gh pr create', 'gh pr edit']);
+    expect(commands.map((c) => c.words.join(' '))).toEqual(['gh pr create', 'gh pr new', 'gh pr revert', 'gh pr edit']);
+    expect(commands.map((c) => c.creates === true)).toEqual([true, true, true, false]);
+    expect(
+      new RegExp(commands[0]?.existing ?? '(?!)').test(
+        'a pull request for branch "x" into branch "main" already exists:',
+      ),
+    ).toBe(true);
     for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['--web', '-w']));
     for (const c of commands) expect(c.otherRepo).toEqual(['--repo', '-R', 'GH_REPO']);
-    const [create, edit] = commands;
+    const [create, , , edit] = commands;
     const found = new RegExp(create?.link ?? '(?!)').exec('Done\nhttps://github.com/acme/widgets/pull/7\n')?.[0];
     expect(found).toBe('https://github.com/acme/widgets/pull/7');
     expect(code.changeRequestRefOf?.({ repoPath: 'acme/widgets', text: found ?? '' })).toBe('#7');

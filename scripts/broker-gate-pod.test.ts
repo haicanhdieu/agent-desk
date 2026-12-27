@@ -308,6 +308,7 @@ describe('broker gate pod', () => {
     // The broker reads replies for run grants only.
     expect(grant.subject).toBe('run');
     expect(grant.commentReplies?.map((r) => r.path)).toContain('/graphql');
+    expect(grant.changeRequestReplies?.map((r) => r.path)).toContain('/graphql');
     expect(grant.collectKey).toBeDefined();
     expect(args).toContain(`GATE_COLLECT_KEY=${grant.collectKey}`);
     expect(args.find((a) => a.startsWith('HTTPS_PROXY='))).not.toContain('-grant-setup-');

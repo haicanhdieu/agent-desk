@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  ChangeRequestReplyRuleSchema,
   CommentReplyRuleSchema,
   PodAccessAttachSchema,
   isAnswerRoute,
@@ -61,10 +62,15 @@ const CompiledRouteSchema = z.union([
 const CompiledCommentReplySchema = z.strictObject({ ...CommentReplyRuleSchema.shape, path: z.string() });
 export type CompiledCommentReply = z.infer<typeof CompiledCommentReplySchema>;
 
+/** The same for a plugin's "change request created" rule. */
+const CompiledChangeRequestReplySchema = z.strictObject({ ...ChangeRequestReplyRuleSchema.shape, path: z.string() });
+export type CompiledChangeRequestReply = z.infer<typeof CompiledChangeRequestReplySchema>;
+
 /**
  * What the broker needs for one run or setup test: the compiled routes, the real values the routes swap in, the
- * placeholder the pod holds for each, the hash of the pod's proxy key and the run's CA. A run whose comment ids the
- * worker collects also has a collect key and the reply rules; both are optional, and an older broker refuses them.
+ * placeholder the pod holds for each, the hash of the pod's proxy key and the run's CA. A run whose comment ids or
+ * change request links the worker collects also has a collect key and those reply rules; all are optional, and an
+ * older broker refuses them.
  */
 export const GrantSchema = z.strictObject({
   version: z.literal(1),
@@ -78,12 +84,13 @@ export const GrantSchema = z.strictObject({
   proxyKeySha256: z.string().regex(/^[0-9a-f]{64}$/),
   ca: z.strictObject({ certPem: z.string(), keyPem: z.string() }),
   createdAt: z.iso.datetime(),
-  /** 32 random bytes in base64url; it opens this pod start's comment ids and nothing else. */
+  /** 32 random bytes in base64url; it opens this pod start's comment ids and change request links, nothing else. */
   collectKey: z
     .string()
     .regex(/^[A-Za-z0-9_-]{43}$/)
     .optional(),
   commentReplies: z.array(CompiledCommentReplySchema).optional(),
+  changeRequestReplies: z.array(CompiledChangeRequestReplySchema).optional(),
 });
 /** The schema's type, with the routes as the union code narrows on: an answer route has no key and no slot. */
 export type Grant = Omit<z.infer<typeof GrantSchema>, 'routes'> & { routes: CompiledRoute[] };
@@ -153,8 +160,13 @@ export function newCollectKey(): string {
 }
 
 /** True when the broker keeps this run's comment ids for the worker to collect. */
-export function collects(grant: Pick<Grant, 'collectKey'>): boolean {
-  return grant.collectKey !== undefined;
+export function collects(grant: Pick<Grant, 'collectKey' | 'commentReplies'>): boolean {
+  return grant.collectKey !== undefined && (grant.commentReplies?.length ?? 0) > 0;
+}
+
+/** True when the broker keeps the links of the change requests this run creates. */
+export function collectsChangeRequests(grant: Pick<Grant, 'collectKey' | 'changeRequestReplies'>): boolean {
+  return grant.collectKey !== undefined && (grant.changeRequestReplies?.length ?? 0) > 0;
 }
 
 export function hashProxyKey(key: string): string {
@@ -180,6 +192,7 @@ export interface CompiledGrant {
   vars: { name: string; value: string }[];
   /** The code part's reply rules, paths filled. */
   commentReplies: CompiledCommentReply[];
+  changeRequestReplies: CompiledChangeRequestReply[];
 }
 
 /** The variable that carries the plugins' help text to the agent. No plugin may declare it itself. */
@@ -197,6 +210,7 @@ export function compileGrant(input: {
   const vars: { name: string; value: string }[] = [];
   const help: string[] = [];
   const commentReplies: CompiledCommentReply[] = [];
+  const changeRequestReplies: CompiledChangeRequestReply[] = [];
   const envNames = new Set<string>([HELP_ENV]);
   const claim = (name: string): void => {
     if (envNames.has(name)) throw new GrantCompileError(`duplicate env name ${name}`);
@@ -268,6 +282,10 @@ export function compileGrant(input: {
         const path = fillPathTemplate(rule.path, input.run);
         if (path !== null) commentReplies.push({ ...rule, path });
       }
+      for (const rule of access.changeRequestReplies ?? []) {
+        const path = fillPathTemplate(rule.path, input.run);
+        if (path !== null) changeRequestReplies.push({ ...rule, path });
+      }
     }
 
     for (const v of access.vars ?? []) {
@@ -290,7 +308,7 @@ export function compileGrant(input: {
     }
   }
   if (help.length > 0) vars.push(plain(HELP_ENV, help.join('\n')));
-  return { routes, values, placeholders, env, secretEnv, vars, commentReplies };
+  return { routes, values, placeholders, env, secretEnv, vars, commentReplies, changeRequestReplies };
 }
 
 /** Distinct lowercase `host:port` of every route, answer routes included, in first-seen order; no port means 443. */

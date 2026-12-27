@@ -2101,6 +2101,27 @@ export async function reportPushedBranches(runId: string, branches: string[]): P
   await appendFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, `agentdesk: pushed ${body}\n`);
 }
 
+/**
+ * A change request on `branch` that no run created: another account opened it. Written to the fake code host's own file,
+ * as a person opening it on the host would.
+ */
+export async function addOthersChangeRequest(repoPath: string, sourceBranch: string): Promise<void> {
+  const file = `${FAKE_STATE_DIR}/change-requests.jsonl`;
+  const text = await readFile(file, 'utf8').catch(() => '');
+  const id = String(text.split('\n').filter((l) => l.trim() !== '').length + 1);
+  const row = {
+    id,
+    repoPath,
+    sourceBranch,
+    targetBranch: 'main',
+    title: 'Someone else opened this',
+    message: '',
+    author: 'someone-else',
+    createdAt: new Date().toISOString(),
+  };
+  await appendFile(file, `${JSON.stringify(row)}\n`);
+}
+
 /** The change requests opened on repository `repo` of the dev fake code host (its `change-requests.jsonl`), oldest first. */
 export async function fakeChangeRequests(
   repo: string,

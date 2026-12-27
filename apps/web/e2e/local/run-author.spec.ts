@@ -501,7 +501,7 @@ test.describe('the Authorized by line', () => {
     expect(await descriptionOf(theirs), 'the fetched branch is not written').toBe(before);
   });
 
-  test('TC-703.9: a change request opened after several reports of its branch is linked and gets the line when the run ends', async ({
+  test('TC-703.9: a change request opened after several reports of its branch gets the line when the run ends', async ({
     browser,
   }) => {
     world = await buildWorld(browser, { mapCode: true });
@@ -518,13 +518,13 @@ test.describe('the Authorized by line', () => {
 
     await openChangeRequest(run, branch, 'Opened late.');
     expect(await descriptionOf(branch), 'no line before the run ends').toBe('Opened late.');
-    expect((await runOf(w.a.page, run.runId)).changeRequest).toBeNull();
+    // Opened through the broker, so it is linked to the run whatever the pushed branch reports do.
+    await expect.poll(async () => (await runOf(w.a.page, run.runId)).changeRequest, { timeout: 60_000 }).not.toBeNull();
 
     // The pod ends, and with it the log.
     await writeFile(`${FAKE_STATE_DIR}/kube/run-${run.runId}/kill`, '');
     await expect
       .poll(() => descriptionOf(branch), { timeout: 60_000 })
       .toBe(`Opened late.\n\nAuthorized by \`${login}\``);
-    expect((await runOf(w.a.page, run.runId)).changeRequest, 'the run shows its change request').not.toBeNull();
   });
 });

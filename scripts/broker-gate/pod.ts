@@ -144,9 +144,13 @@ async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; s
     values: o.compiled.values,
     placeholders: o.compiled.placeholders,
     proxyKeySha256: hashProxyKey(proxyKey),
-    // As the worker writes it when collecting is on: the broker keeps the ids of the comments the pod creates.
+    // As the worker writes it when collecting is on: the broker keeps the ids of the comments the pod creates, and the
+    // links of the change requests it opens.
     ...(o.compiled.commentReplies.length > 0
       ? { collectKey: newCollectKey(), commentReplies: o.compiled.commentReplies }
+      : {}),
+    ...(o.compiled.commentReplies.length > 0 && o.compiled.changeRequestReplies.length > 0
+      ? { changeRequestReplies: o.compiled.changeRequestReplies }
       : {}),
     ca,
     createdAt: new Date().toISOString(),

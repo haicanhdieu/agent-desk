@@ -652,14 +652,38 @@ describe('closing line', () => {
   });
 });
 
+describe('changeRequestOrigin', () => {
+  it('says who created a merge request and when', async () => {
+    const { code } = setup([
+      {
+        method: 'GET',
+        url: /projects\/acme%2Fwidgets\/merge_requests\/5$/,
+        status: 200,
+        body: {
+          web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/5',
+          created_at: '2026-11-12T09:00:00.000Z',
+          author: { id: 987654, username: 'someone' },
+        },
+      },
+    ]);
+    expect(await code.changeRequestOrigin?.(ctx, { repoPath: 'acme/widgets', ref: '!5' })).toEqual({
+      url: 'https://gitlab.com/acme/widgets/-/merge_requests/5',
+      createdAt: '2026-11-12T09:00:00.000Z',
+      author: 'someone',
+      authorIsDesk: false,
+    });
+  });
+});
+
 describe('change request commands', () => {
   it('change request: names the commands that create or edit one, and finds what they touched', () => {
     const { code } = setup();
     const commands = code.changeRequestCommands ?? [];
-    expect(commands.map((c) => c.words.join(' '))).toEqual(['glab mr create', 'glab mr update']);
+    expect(commands.map((c) => c.words.join(' '))).toEqual(['glab mr create', 'glab mr new', 'glab mr update']);
+    expect(commands.map((c) => c.creates === true)).toEqual([true, true, false]);
     for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['-h', '--help']));
     for (const c of commands) expect(c.otherRepo).toEqual(['--repo', '-R']);
-    const [create, edit] = commands;
+    const [create, , edit] = commands;
     const found = new RegExp(create?.link ?? '(?!)').exec(
       `!5 Title\n https://gitlab.com/acme/widgets/-/merge_requests/5\n`,
     )?.[0];

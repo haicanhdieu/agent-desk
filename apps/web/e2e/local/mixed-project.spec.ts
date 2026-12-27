@@ -236,10 +236,11 @@ async function setChangeRequest(runId: string, ref: string): Promise<void> {
   await client.connect();
   try {
     const result = await client.query(
-      'UPDATE runs SET change_request_ref = $2, change_request_url = $3 WHERE id = $1',
+      `INSERT INTO run_change_requests (org_id, project_id, run_id, url, ref, source)
+       SELECT org_id, project_id, id, $3, $2, 'broker' FROM runs WHERE id = $1`,
       [id, ref, url],
     );
-    expect(result.rowCount, 'the run row was updated').toBe(1);
+    expect(result.rowCount, 'the change request row was stored').toBe(1);
   } finally {
     await client.end();
   }

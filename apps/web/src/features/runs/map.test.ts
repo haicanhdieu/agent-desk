@@ -364,6 +364,13 @@ describe('runRefsOf, mixed projects', () => {
     });
   });
 
+  it('lists the other change requests the run created after the first', () => {
+    const second = { ...cr, ref: '#8', url: 'https://fake.example.com/r/8' };
+    const refs = runRefsOf(run({ ...board, changeRequest: cr, changeRequests: [cr, second] }), providerFixtures);
+    expect(refs?.changeRequest?.ref).toBe('#7');
+    expect(refs?.moreChangeRequests?.map((c) => c.ref)).toEqual(['#8']);
+  });
+
   it('has no change request while the run opened none', () => {
     expect(runRefsOf(run({ ...board, changeRequest: null }), providerFixtures)?.changeRequest).toBeNull();
   });
