@@ -2347,7 +2347,11 @@ describe('createBrokerProxy: change request replies', () => {
     const run = await addRun(h, { routes: [headerRoute(host.host, { paths: ['/**'] })] });
     const collectKey = newCollectKey();
     const rule = RULES[o.rule];
-    await h.writer.write({ ...run.grant, collectKey, changeRequestReplies: [{ host: host.host, ...rule }] });
+    await h.writer.write({
+      ...run.grant,
+      collectKey,
+      changeRequestReplies: [{ host: host.host, ...rule, at: [...rule.at] }],
+    });
     await viaProxy(h, run, {
       target: host.host,
       trust: run.ca.certPem,

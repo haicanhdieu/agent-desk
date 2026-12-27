@@ -136,7 +136,7 @@ export function formatTicketRef(t: { number: number; refStyle: RefStyle }): stri
  * File-backed state shared by the api and worker processes. Logs are append-only (a single O_APPEND write per line);
  * whole-file documents are written to a unique temp file and renamed into place, so readers never see partial data.
  */
-/** The last queued tickets.json write per file in this process (see `addTicket`). */
+/** The last queued write per file in this process (see `addTicket`). */
 const ticketWrites = new Map<string, Promise<void>>();
 
 const StoredHook = z.object({ path: z.string(), url: z.string() });
@@ -650,12 +650,26 @@ export class FakeStore {
     return (await this.readOrNull(this.protectedFile(repoPath))) !== null;
   }
 
-  /** Records a pending change request and returns its id. The live skill files are not touched. */
+  /**
+   * Records a pending change request and returns its id. The live skill files are not touched. Creates are queued per
+   * file in this process, so concurrent ones cannot take the same id (as in `addTicket`).
+   */
   async addChangeRequest(cr: Omit<StoredChangeRequest, 'id' | 'createdAt'>): Promise<string> {
     const file = this.path('change-requests.jsonl');
-    const id = String((await this.readLines(file, StoredChangeRequest)).length + 1);
-    await this.appendLine(file, { ...cr, id, createdAt: this.now().toISOString() });
-    return id;
+    const previous = ticketWrites.get(file) ?? Promise.resolve();
+    const next = previous.then(async () => {
+      const id = String((await this.readLines(file, StoredChangeRequest)).length + 1);
+      await this.appendLine(file, { ...cr, id, createdAt: this.now().toISOString() });
+      return id;
+    });
+    ticketWrites.set(
+      file,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return next;
   }
 
   async listChangeRequests(): Promise<StoredChangeRequest[]> {
