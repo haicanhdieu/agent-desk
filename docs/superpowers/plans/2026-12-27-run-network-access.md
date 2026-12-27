@@ -1361,12 +1361,12 @@ One `test.describe` per rule, each test named `BR-n: TC-n.m: <what>`, with Given
 - Consumes: `blockedSitesRun`, `answerJson`, `seedOnboarding`, `seedProjectSpace`.
 - Produces: nothing.
 
-- [ ] **Step 1:** BR-29: TC-29.3 (member, then viewer), TC-29.4, TC-29.5, TC-29.6. BR-46: TC-46.1.
-- [ ] **Step 2:** BR-30: TC-30.1 collects the hosts of every page into a list and compares it, sorted, with the 150 expected, before and after a reload. TC-30.2 reads the box of "Blocked sites list": height at most 220, last site in view after scrolling inside it, and the pager's top at or below the list's bottom.
-- [ ] **Step 3:** BR-39: TC-39.1 to TC-39.5. The runs are answered with `answerJson`: failed with the reason; paused with a `resume_failed` event; paused after a requeue; succeeded after a reopen; paused with "the pod could not start".
-- [ ] **Step 4:** BR-47: TC-47.1 (Setup script tab), TC-47.2 (onboarding), TC-47.3. BR-40: TC-40.4 in `project-audit.spec.ts`, beside "a project role change shows its old and new role".
-- [ ] **Step 5:** Build in mock mode and run each case with `-g`. Expected: PASS.
-- [ ] **Step 6:** Commit `test(web): cover blocked sites and network reasons in the mock e2e`.
+- [x] **Step 1:** BR-29: TC-29.3 (member, then viewer), TC-29.4, TC-29.5, TC-29.6. BR-46: TC-46.1.
+- [x] **Step 2:** BR-30: TC-30.1 collects the hosts of every page into a list and compares it, sorted, with the 150 expected, before and after a reload. TC-30.2 reads the box of "Blocked sites list": height at most 220, last site in view after scrolling inside it, and the pager's top at or below the list's bottom.
+- [x] **Step 3:** BR-39: TC-39.1 to TC-39.5. The runs are answered with `answerJson`: failed with the reason; paused with a `resume_failed` event; paused after a requeue; succeeded after a reopen; paused with "the pod could not start".
+- [x] **Step 4:** BR-47: TC-47.1 (Setup script tab), TC-47.2 (onboarding), TC-47.3. BR-40: TC-40.4 in `project-audit.spec.ts`, beside "a project role change shows its old and new role".
+- [x] **Step 5:** Build in mock mode and run each case with `-g`. Expected: PASS.
+- [x] **Step 6:** Commit `test(web): cover blocked sites and network reasons in the mock e2e`.
 
 ### Task 25: The built image proves the lock
 
