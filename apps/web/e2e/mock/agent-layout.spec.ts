@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { agentLink, agentTitle, answerRequest, INVOICER_API, ORG, openAgentDestination, seedAgents } from './mock';
+import { ids } from '../../src/mocks/dto/ids';
 
 /*
  * BR-61: Agent & settings fits the window and only the open destination's panel scrolls. Layout is asserted from boxes
@@ -280,6 +281,44 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
       last: (p) => p.getByRole('region', { name: 'Repository and board' }).getByRole('button').last(),
     });
   });
+});
+
+// WCAG 2.4.11: the pinned block header must not cover a control the keyboard moves to. 390 px wraps the header to two
+// lines.
+test('a control focused by keyboard is not covered by its pinned block header', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 240 });
+  // A polling project: its Repository block ends with "Check now".
+  await page.goto(`/o/${ORG}/p/${ids.project.invoicerWeb}/desk/connections`);
+  await openAgentDestination(page, 'Repository and board');
+  const area = panel(page, 'Repository and board');
+  const repository = area.getByRole('region', { name: 'Repository settings' });
+  const header = repository.locator('> div').first();
+  const check = repository.getByRole('button', { name: 'Check now' });
+  const next = area.getByRole('region', { name: 'Board settings' }).getByRole('button', { name: 'Edit board' });
+  await expect(check).toBeVisible();
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 240 });
+    // The column first, so the whole area is in the window.
+    const h = await box(heading(page));
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
+    // Under half a pixel of the area may stay below the window (subpixel layout).
+    await expect.poll(async () => (await box(area)).y + (await box(area)).height).toBeLessThan(241);
+
+    // Focus sits on the next control, "Check now" is scrolled under the pinned header, and Shift+Tab goes back.
+    await next.evaluate((el: HTMLElement) => el.focus({ preventScroll: true }));
+    const under = (await box(check)).y - (await box(area)).y - 10;
+    await area.evaluate((el, by) => el.scrollBy(0, by), under);
+    expect((await box(check)).y).toBeLessThan((await box(header)).y + (await box(header)).height);
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(check).toBeFocused();
+    await expect(check).toBeInViewport({ ratio: 1 });
+    const head = await box(header);
+    // The control and its 4 px focus outline are below the header (half a pixel of subpixel layout allowed).
+    expect((await box(check)).y - 4).toBeGreaterThan(head.y + head.height - 0.5);
+  }
 });
 
 /** The Project menu's own scroll area: the menu or the first descendant that scrolls vertically. */

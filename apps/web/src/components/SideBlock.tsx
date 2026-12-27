@@ -1,4 +1,5 @@
 import type { ConnectionHealth } from '@agentdesk/contracts';
+import { useLayoutEffect, useRef } from 'react';
 import { Banner, Button, Icon, InlineStatus, Skeleton } from '@/ds';
 import { repositoryBoardCopy as copy } from '@/mocks/connection';
 import styles from './SideBlock.module.css';
@@ -67,10 +68,22 @@ export function SideBlock({
   problems,
   onEdit,
 }: SideBlockProps) {
+  const head = useRef<HTMLDivElement>(null);
+  // The pinned header wraps on narrow screens: its measured height is the room a focused control must keep above it.
+  useLayoutEffect(() => {
+    const el = head.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      el.parentElement?.style.setProperty('--head-height', `${el.offsetHeight}px`);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section className={styles.block} aria-label={`${title} settings`}>
       {/* A child of the block, not of its first part, so it can stay pinned over the whole block. */}
-      <div className={styles.head}>
+      <div ref={head} className={styles.head}>
         <div className={styles.row}>
           <h2>{title}</h2>
           <span className={`muted ${styles.meta}`}>{description}</span>
