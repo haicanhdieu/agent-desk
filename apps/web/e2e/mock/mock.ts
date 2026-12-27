@@ -166,7 +166,15 @@ export interface RequestAnswer {
   /** `hold`: the request waits until `window.__releaseHeldRequest()` is called, then goes on to the mock API. */
   hold?: boolean;
   /** Otherwise: the problem the request is answered with, as the API sends it. */
-  problem?: { status: number; title: string; detail?: string; type?: string; runsInProgress?: number };
+  problem?: {
+    status: number;
+    title: string;
+    detail?: string;
+    type?: string;
+    runsInProgress?: number;
+    /** Field errors, each a JSON Pointer into the request body. */
+    errors?: { pointer: string; detail: string }[];
+  };
 }
 
 /**
@@ -201,6 +209,7 @@ export async function answerRequest(page: Page, answer: RequestAnswer): Promise<
           status: p.status,
           ...(p.detail !== undefined && { detail: p.detail }),
           ...(p.runsInProgress !== undefined && { runsInProgress: p.runsInProgress }),
+          ...(p.errors !== undefined && { errors: p.errors }),
         }),
         { status: p.status, headers: { 'content-type': 'application/problem+json' } },
       );

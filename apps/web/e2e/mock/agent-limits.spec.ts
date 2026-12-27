@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answerRequest, INVOICER_API, ORG, openAgentDestination, seedProjectSpace } from './mock';
+import { answerRequest, INVOICER_API, ORG, openAgentDestination, seedOnboarding, seedProjectSpace } from './mock';
 
 /*
  * The Limits page (#718): the saved values on four cards, changed in one Edit pane at a time. A reload reseeds the mock
@@ -371,37 +371,181 @@ test('a project admin sees no Resources link on Capacity', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Change in organization Resources' })).toHaveCount(0);
 });
 
-test('keyboard only: open a pane, change a value, save and end on the same Edit button; Escape closes', async ({
-  page,
-}) => {
+test('keyboard only: change every field in every pane, save each and end on the same Edit button', async ({ page }) => {
   await openLimits(page);
-  await editButton(page, 'live runs').focus();
-  await page.keyboard.press('Enter');
-  await expect(paneOf(page, 'live runs')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(editButton(page, 'live runs')).toBeFocused();
-
-  await page.keyboard.press('Enter');
   const tabTo = async (target: Locator) => {
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 80; i += 1) {
       if (await target.evaluate((el) => el === document.activeElement)) return;
       await page.keyboard.press('Tab');
     }
     await expect(target).toBeFocused();
   };
-  await tabTo(field(page, 'Run time limit'));
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.type('36');
-  await tabTo(field(page, 'Pause after no activity'));
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.type('9');
-  await tabTo(page.getByRole('switch', { name: 'Automatic resumes after a crash' }));
-  await page.keyboard.press('Space');
-  await tabTo(save(page));
-  await page.keyboard.press('Enter');
-  await expect(editButton(page, 'live runs')).toBeFocused();
-  await expect(card(page, 'Live runs')).toContainText('36 hours');
-  await expect(card(page, 'Live runs')).toContainText('9 minutes');
+  const retype = async (target: Locator, value: string) => {
+    await tabTo(target);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(value);
+  };
+  /** A closed select takes the first letter of an option. */
+  const pick = async (label: string, unit: 'seconds' | 'minutes' | 'hours' | 'days') => {
+    await tabTo(field(page, label));
+    await page.keyboard.press(unit.charAt(0));
+    await expect(field(page, label)).toHaveValue(unit);
+  };
+  const radio = (name: string) => page.getByRole('radio', { name, exact: true });
+  /** Goes to No limit and back with the arrow keys. */
+  const tryNoLimit = async () => {
+    await tabTo(radio('At most'));
+    await page.keyboard.press('ArrowDown');
+    await expect(radio('No limit')).toBeChecked();
+    await page.keyboard.press('ArrowUp');
+    await expect(radio('At most')).toBeChecked();
+  };
+  const offAndOn = async (name: string) => {
+    const toggle = page.getByRole('switch', { name, exact: true });
+    await tabTo(toggle);
+    await page.keyboard.press('Space');
+    await expect(toggle).not.toBeChecked();
+    await page.keyboard.press('Space');
+    await expect(toggle).toBeChecked();
+  };
+  const open = async (name: 'new runs' | 'live runs' | 'saved sessions') => {
+    await tabTo(editButton(page, name));
+    await page.keyboard.press('Enter');
+    await expect(paneOf(page, name)).toBeFocused();
+  };
+  const saveByKeyboard = async (name: 'new runs' | 'live runs' | 'saved sessions') => {
+    await tabTo(save(page));
+    await page.keyboard.press('Enter');
+    await expect(paneOf(page, name)).toHaveCount(0);
+    await expect(editButton(page, name)).toBeFocused();
+  };
+
+  await open('new runs');
+  await page.keyboard.press('Escape');
+  await expect(editButton(page, 'new runs')).toBeFocused();
+
+  await open('new runs');
+  await tryNoLimit();
+  await retype(perTicket(page), '7');
+  await saveByKeyboard('new runs');
+  await expect(card(page, 'New runs')).toContainText('At most 7');
+
+  await open('live runs');
+  await retype(field(page, 'Run time limit'), '2');
+  await pick('Run time limit unit', 'days');
+  await tabTo(radio('Pause the run'));
+  await page.keyboard.press('ArrowDown');
+  await expect(radio('Keep going')).toBeChecked();
+  await retype(field(page, 'Pause after no activity'), '90');
+  await pick('Pause after no activity unit', 'seconds');
+  await offAndOn('Automatic resumes after a crash');
+  await retype(resumes(page), '3');
+  await saveByKeyboard('live runs');
+  for (const text of ['2 days, then a working run keeps going', '90 seconds', 'Up to 3 times in a row']) {
+    await expect(card(page, 'Live runs')).toContainText(text);
+  }
+
+  await open('saved sessions');
+  await retype(field(page, 'Keep paused runs for'), '36');
+  await pick('Keep paused runs for unit', 'hours');
+  await offAndOn('Keep succeeded sessions');
+  await retype(field(page, 'Keep for'), '90');
+  await pick('Keep for unit', 'minutes');
+  await tryNoLimit();
+  await retype(page.getByRole('textbox', { name: 'Sessions to keep at most, number' }), '3');
+  await saveByKeyboard('saved sessions');
+  for (const text of ['36 hours', '90 minutes, at most 3 sessions']) {
+    await expect(card(page, 'Saved sessions')).toContainText(text);
+  }
+});
+
+test('opening a pane changes only the width of the page, nothing else moves', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openLimits(page);
+  const title = page.getByRole('heading', { level: 1, name: 'Limits', exact: true });
+  const header = title.locator('xpath=ancestor::header[1]');
+  const menu = page.getByRole('navigation', { name: 'Project menu' });
+  const names = ['New runs', 'Live runs', 'Saved sessions', 'Capacity'] as const;
+  const layout = async () => {
+    const cards = await Promise.all(names.map((name) => box(card(page, name))));
+    const head = await box(header);
+    let above = head.y + head.height;
+    // The space above each card: a narrower page may wrap its own text, but puts nothing else between the cards.
+    const gaps = cards.map((c) => {
+      const gap = Math.round(c.y - above);
+      above = c.y + c.height;
+      return gap;
+    });
+    return {
+      title: await box(title),
+      menu: await box(menu),
+      lefts: cards.map((c) => Math.round(c.x)),
+      widths: cards.map((c) => Math.round(c.width)),
+      gaps,
+    };
+  };
+  const before = await layout();
+
+  await edit(page, 'new runs');
+  const after = await layout();
+  expect(after.title.x).toBeCloseTo(before.title.x, 0);
+  expect(after.title.y).toBeCloseTo(before.title.y, 0);
+  for (const side of ['x', 'y', 'width'] as const) expect(after.menu[side]).toBeCloseTo(before.menu[side], 0);
+  expect(after.lefts).toEqual(before.lefts);
+  expect(after.gaps).toEqual(before.gaps);
+  // Every card gets narrower by the same amount, and each value stays beside its label.
+  expect(new Set(after.widths).size).toBe(1);
+  expect(after.widths[0]).toBeLessThan(before.widths[0] ?? 0);
+  const label = await box(card(page, 'New runs').getByText('Runs per ticket', { exact: true }));
+  const value = await box(card(page, 'New runs').getByText('At most 10', { exact: true }));
+  expect(value.x).toBeGreaterThan(label.x + label.width - 1);
+
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(paneOf(page, 'new runs')).toHaveCount(0);
+  const closed = await layout();
+  expect([closed.lefts, closed.widths, closed.gaps]).toEqual([before.lefts, before.widths, before.gaps]);
+});
+
+test('a refused save shows the server message at that field and keeps what was typed', async ({ page }) => {
+  const message = 'Your organization allows at most 12 hours.';
+  await answerRequest(page, {
+    method: 'PATCH',
+    path: '/api/projects/',
+    times: 1,
+    problem: {
+      status: 422,
+      title: 'Validation failed',
+      type: 'validation',
+      errors: [{ pointer: '/timeoutSeconds', detail: message }],
+    },
+  });
+  await openLimits(page);
+  await edit(page, 'live runs');
+  await field(page, 'Run time limit').fill('36');
+  await save(page).click();
+  await expect(paneOf(page, 'live runs').getByText(message, { exact: true })).toBeVisible();
+  await expect(field(page, 'Run time limit')).toHaveAttribute('aria-invalid', 'true');
+  await expect(field(page, 'Run time limit')).toHaveAccessibleDescription(new RegExp(message.replace('.', '\\.')));
+  await expect(field(page, 'Run time limit')).toHaveValue('36');
+  await expect(page.getByText('Not saved. Something went wrong. Try again.')).toHaveCount(0);
+  await expect(card(page, 'Live runs')).toContainText('24 hours, then the run is paused');
+});
+
+test('a person who may view but not edit sees the four cards and no Edit button', async ({ page }) => {
+  // No built-in role reads the agent without project:update; this mock role does.
+  await seedOnboarding(page, 'ruleEditorNoSetupRead');
+  await page.goto(`/o/acme/p/${INVOICER_API}/desk/agent?tab=limits`);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    'New runs',
+    'Live runs',
+    'Saved sessions',
+    'Capacity',
+  ]);
+  await expect(card(page, 'Live runs')).toContainText('Run time limit');
+  await expect(page.getByRole('button', { name: /^Edit (new runs|live runs|saved sessions)$/ })).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Limits', exact: true }).getByRole('textbox')).toHaveCount(0);
+  await expect(save(page)).toHaveCount(0);
 });
 
 test('each control has a name, and a time field reads its range, help and message', async ({ page }) => {
