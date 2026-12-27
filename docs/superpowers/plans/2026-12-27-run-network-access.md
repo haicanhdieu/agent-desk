@@ -910,16 +910,16 @@ it('locks a run pod', () => { // T-15
   - `POST /scm/graphql` on `localhost:3443` with the workspace token answers `200 {"data":{}}`; the fake code host declares that route in `podAccess`.
   - Any `*.e2e.test` name reaches the fake hosts, and `GET` on a path other than `/scm` and `/board` answers `200 {"host":"<Host header>"}` for those names only.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - "a locked fake pod calls through the real gateway": a Secret with a policy of `allowed.e2e.test`; the pod's call to `https://allowed.e2e.test/` logs `broker-call a 200`, and the one to `other.e2e.test` logs 403 with body `Network access blocked: other.e2e.test`; `streamLogs(..., 'gateway')` yields one line for `other.e2e.test`.
   - "two calls of one session share a connection": both answered, and the gateway saw one connection.
   - "a Full fake pod is as before": no `gateway-log` file, and `HTTPS_PROXY` is the broker's.
   - "the pod limits come from spec.resources": `job.json` holds the pod-level limits of a locked Job.
   - "the gateway ends with its pod": after `deleteJob` the port refuses connections.
-- [ ] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
-- [ ] **Step 3: Implement.** In `ensureJob`, when the Job has a `gateway` container: start the gateway on `127.0.0.1:0` in this process with the policy from the Secret, `allowCidrs` from the container's env, the broker URL and CA from the Secret, and `dial: (host) => host.endsWith('.e2e.test') ? { address: '127.0.0.1', port: 3443, servername: 'localhost', ca: <dev CA> } : undefined`. Give the pod `HTTPS_PROXY` = the gateway, `BROKER_CA_PATH` = a file with the gateway's CA, and no `AGENTDESK_BROKER_HOSTS`. After a worker restart a pod that is still alive needs its gateway again: keep the port and CA in the job dir and restart it on the first read. `podTotalLimits` reads pod-level `resources` first.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): run the real gateway in the local cluster`.
+- [x] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
+- [x] **Step 3: Implement.** In `ensureJob`, when the Job has a `gateway` container: start the gateway on `127.0.0.1:0` in this process with the policy from the Secret, `allowCidrs` from the container's env, the broker URL and CA from the Secret, and `dial: (host) => host.endsWith('.e2e.test') ? { address: '127.0.0.1', port: 3443, servername: 'localhost', ca: <dev CA> } : undefined`. Give the pod `HTTPS_PROXY` = the gateway, `BROKER_CA_PATH` = a file with the gateway's CA, and no `AGENTDESK_BROKER_HOSTS`. After a worker restart a pod that is still alive needs its gateway again: keep the port and CA in the job dir and restart it on the first read. `podTotalLimits` reads pod-level `resources` first.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): run the real gateway in the local cluster`.
 
 ### Task 12: The room, the relay and the terminal's way in
 

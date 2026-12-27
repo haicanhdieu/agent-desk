@@ -196,6 +196,10 @@ async function scm(store: FakeStore, req: IncomingMessage, res: ServerResponse, 
   if (isEcho && credential !== null && credential.includes(PLACEHOLDER_MARK)) return send(res, 200, { credential });
   if (credential !== FAKE_WORKSPACE_TOKEN) throw new HttpAnswer(401);
   if (isEcho) return send(res, 200, { credential });
+  if (rest.length === 1 && rest[0] === 'graphql' && req.method === 'POST') {
+    req.resume();
+    return send(res, 200, { data: {} });
+  }
   const repoPath = pathOf(rest[0], rest[1]);
   const action = rest.slice(2).join('/');
   if (action === '' && req.method === 'GET') {
@@ -280,17 +284,23 @@ function guarded(
   };
 }
 
+/** The names a fake pod's gateway sends here as other sites (only `FakeKubeGateway` maps them). */
+const isOtherSite = (host: string): boolean => host.replace(/:\d+$/, '').endsWith('.e2e.test');
+
 /**
  * The handler for `localhost:${FAKE_HOSTS_PORT}`. Under `/scm/`: repo info, push recording, change requests,
  * comments read and post and the code echo endpoint, all with the workspace token. Under `/board/`: card read, comments read, comment post and the
  * board echo endpoint, with the connection's key and token as query values. Echo endpoints answer with the credential
- * they received. Any other path, or a missing or wrong credential, is a 404 or a 401.
+ * they received. A GET on any other path of a `*.e2e.test` name answers 200 with that name. Any other path, or a missing
+ * or wrong credential, is a 404 or a 401.
  */
 export function fakeHostHandler(store: FakeStore): (req: IncomingMessage, res: ServerResponse) => void {
   return guarded(async (req, res, url) => {
     if (url.pathname === SCM_PREFIX || url.pathname.startsWith(`${SCM_PREFIX}/`)) return scm(store, req, res, url);
     if (url.pathname === BOARD_PREFIX || url.pathname.startsWith(`${BOARD_PREFIX}/`))
       return board(store, req, res, url);
+    const host = req.headers.host ?? '';
+    if (req.method === 'GET' && isOtherSite(host)) return send(res, 200, { host });
     throw new HttpAnswer(404);
   });
 }

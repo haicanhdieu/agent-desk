@@ -22,6 +22,13 @@ export function fakeCodePodAccess(i: { run: PodAccessRun; workspaceToken: string
       paths: [`${FAKE_SCM_HOST_PATH_PREFIX}/{repoPath}`, `${FAKE_SCM_HOST_PATH_PREFIX}/{repoPath}/**`],
       attach,
     });
+    routes.push({
+      credentialId: 'workspace',
+      hosts,
+      methods: ['POST'],
+      paths: [`${FAKE_SCM_HOST_PATH_PREFIX}/graphql`],
+      attach,
+    });
   }
   return {
     credentials: [{ id: 'workspace', value: i.workspaceToken }],

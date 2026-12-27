@@ -23,7 +23,8 @@
 //     AGENTDESK_BROKER_HOSTS (comma list of host:port) is set and does not list the URL's host:port (443 when it has no
 //     port), the call goes direct, trusting the PEM at FAKE_DIRECT_CA_PATH when set. Otherwise it goes through HTTPS_PROXY
 //     (an HTTP CONNECT tunnel), even for a host in NO_PROXY (the one known difference from a real pod), trusting
-//     BROKER_CA_PATH. Each logs `agentdesk: broker-call <name> <status|error> <b64 body>`; a setup test also writes
+//     BROKER_CA_PATH. Calls of one list with the same `session` go in order over one TLS connection; a `Host` in
+//     `headers` is sent as given. Each logs `agentdesk: broker-call <name> <status|error> <b64 body>`; a setup test also writes
 //     `setup| broker-call <name> <status|error>` to its prepare log. The prompt is data, never executed;
 //   - a failed setup in a real run exits 78 before `session started`, like the runner;
 //   - RUN_MODE=setup_test: session started after the setup markers (pass or fail), the pane is a shell that echoes typed
@@ -90,7 +91,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { connect as tlsConnect } from 'node:tls';
 import {
   appendFileSync,
@@ -383,19 +384,34 @@ const tunnelTo = (proxyUrl, target) =>
     req.setTimeout(5000, () => req.destroy(new Error('proxy timeout')));
     req.end();
   });
-const brokerCall = async (call) => {
-  const target = new URL(call.url);
+// How a call reaches its host: the TLS trust, and the CONNECT tunnel's socket unless the host is called direct.
+const routeTo = async (target) => {
   if (target.protocol !== 'https:') throw new Error('https only');
   const listed = process.env.AGENTDESK_BROKER_HOSTS;
   const direct = listed !== undefined && !listed.split(',').includes(`${target.hostname}:${target.port || '443'}`);
   const caPath = (direct ? process.env.FAKE_DIRECT_CA_PATH : process.env.BROKER_CA_PATH) ?? '';
   const trust = caPath !== '' ? { ca: readFileSync(caPath) } : {};
-  let route = trust;
-  if (!direct) {
-    const proxyUrl = process.env.HTTPS_PROXY ?? '';
-    if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
-    const socket = await tunnelTo(proxyUrl, target);
-    route = { createConnection: () => tlsConnect({ socket, servername: target.hostname, ...trust }) };
+  if (direct) return { trust };
+  const proxyUrl = process.env.HTTPS_PROXY ?? '';
+  if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
+  return { trust, socket: await tunnelTo(proxyUrl, target) };
+};
+// An agent that has one TLS connection for every call it is given; once that closes, its calls fail.
+const oneConnection = async (target) => {
+  const { trust, socket } = await routeTo(target);
+  const to = socket ? { socket } : { host: target.hostname, port: Number(target.port || 443) };
+  const connection = tlsConnect({ ...to, servername: target.hostname, ...trust });
+  const agent = new HttpsAgent({ keepAlive: true, maxSockets: 1 });
+  agent.createConnection = () => connection;
+  return agent;
+};
+const brokerCall = async (call, agent) => {
+  const target = new URL(call.url);
+  if (target.protocol !== 'https:') throw new Error('https only');
+  let route = { agent };
+  if (!agent) {
+    const { trust, socket } = await routeTo(target);
+    route = socket ? { createConnection: () => tlsConnect({ socket, servername: target.hostname, ...trust }) } : trust;
   }
   return new Promise((resolve, reject) => {
     const req = httpsRequest(target, { method: call.method, headers: call.headers ?? {}, ...route }, (res) => {
@@ -421,6 +437,17 @@ const runBrokerCalls = (encoded) => {
     log('agentdesk: broker-calls invalid');
     return;
   }
+  const sessions = new Map(); // session name -> { agent, last }
+  const inSession = (call) => {
+    let session = sessions.get(call.session);
+    if (!session) sessions.set(call.session, (session = { agent: null, last: Promise.resolve() }));
+    const done = session.last.then(async () => {
+      session.agent ??= await oneConnection(new URL(call.url));
+      return brokerCall(call, session.agent);
+    });
+    session.last = done.catch(() => {}); // the caller reports the failure
+    return done;
+  };
   for (const call of calls) {
     if (!call || !callFieldOk(call.name) || !callFieldOk(call.method) || !callFieldOk(call.url)) {
       log('agentdesk: broker-calls invalid');
@@ -432,7 +459,7 @@ const runBrokerCalls = (encoded) => {
       log(`agentdesk: broker-call ${name} ${result} ${body}`);
       if (setupTest) prepLog(`setup| broker-call ${name} ${result}`);
     };
-    brokerCall(call).then(
+    (callFieldOk(call.session) ? inSession(call) : brokerCall(call)).then(
       (r) => report(r.status, r.body.toString('base64')),
       (err) => report('error', b64(String(err?.message ?? err))),
     );
