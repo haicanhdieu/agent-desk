@@ -1,4 +1,3 @@
-import { useId, useState } from 'react';
 import { Banner, Button, Skeleton } from '@/ds';
 import { Pagination, type PaginationProps } from './Pagination';
 import { Note } from './RunFacts';
@@ -24,31 +23,19 @@ export interface RunBlockedSitesProps {
 
 /** The sites a run was not allowed to reach. Hidden while there are none. Site names are untrusted: plain text. */
 export function RunBlockedSites({ count, state, onRetry, pagination, defaultOpen = true }: RunBlockedSitesProps) {
-  const [open, setOpen] = useState(defaultOpen);
-  const bodyId = useId();
   if (count === 0) return null;
   return (
     <Section
       title="Blocked sites"
+      collapsible
+      defaultOpen={defaultOpen}
       aside={
-        <span className={styles.aside}>
-          <span className="faint num">
-            {count} {count === 1 ? 'site' : 'sites'}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            iconRight={open ? 'chevron-down' : 'chevron-right'}
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => setOpen((o) => !o)}
-          >
-            {open ? 'Hide' : 'Show'}
-          </Button>
+        <span className="faint num">
+          {count} {count === 1 ? 'site' : 'sites'}
         </span>
       }
     >
-      <div id={bodyId} className={styles.body} hidden={!open}>
+      <div className={styles.body}>
         <Note>This run was not allowed to reach these sites.</Note>
         {state.kind === 'loading' && (
           <div aria-busy="true">

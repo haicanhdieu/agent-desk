@@ -19,9 +19,22 @@ const FIXED = 'Costs are fixed when recorded, so later price changes do not chan
 const BILL = 'Your provider bill may differ.';
 const PARTIAL = 'Some usage is missing or had no price when recorded, so tokens or cost may be low.';
 
-function Toggle({ open, controls, onToggle }: { open: boolean; controls: string; onToggle(): void }) {
+function Toggle({
+  open,
+  controls,
+  titleId,
+  onToggle,
+}: {
+  open: boolean;
+  controls: string;
+  titleId: string;
+  onToggle(): void;
+}) {
+  const id = useId();
   return (
     <Button
+      id={id}
+      aria-labelledby={`${id} ${titleId}`}
       variant="ghost"
       size="sm"
       iconRight={open ? 'chevron-down' : 'chevron-right'}
@@ -36,11 +49,10 @@ function Toggle({ open, controls, onToggle }: { open: boolean; controls: string;
 
 /** Side panel section with a run's token usage, estimated cost and the models it used. Collapsible. */
 export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }: RunUsageProps) {
-  const [open, setOpen] = useState(initialOpen);
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
   const [tipOpen, setTipOpen] = useState(false);
-  const bodyId = useId();
   const tableId = useId();
+  const modelsId = useId();
   const tipId = useId();
   const labelRef = useRef<HTMLElement>(null);
   // True between a touch pointerdown and its click or pointercancel (a scroll sends no click), so the emulated mouseenter/focus do not undo the tap's toggle.
@@ -68,7 +80,7 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
 
   if (usage.state === 'none') {
     return (
-      <Section title="Usage">
+      <Section title="Usage" collapsible defaultOpen={initialOpen}>
         <Note tone="faint" size={13}>
           No usage data for this run.
         </Note>
@@ -78,118 +90,116 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
 
   const note = [ESTIMATE, FIXED, ...(usage.priceDate ? [`Prices as of ${usage.priceDate}.`] : []), BILL].join(' ');
   return (
-    <Section title="Usage" aside={<Toggle open={open} controls={bodyId} onToggle={() => setOpen((o) => !o)} />}>
-      <div id={bodyId} className={styles.body} role="region" aria-label="Usage" hidden={!open}>
-        <dl className={styles.split}>
-          <div className={styles.total}>
-            <dt>
-              Total tokens <span className={`faint ${styles.hint}`}>all tokens processed</span>
-            </dt>
-            <dd className="num">{usage.total}</dd>
-          </div>
-          <div>
-            <dt>Input (uncached)</dt>
-            <dd className="num">{usage.input}</dd>
-          </div>
-          <div>
-            <dt>Cache read</dt>
-            <dd className="num">{usage.cacheRead}</dd>
-          </div>
-          <div>
-            <dt>Cache write</dt>
-            <dd className="num">{usage.cacheWrite}</dd>
-          </div>
-          <div>
-            <dt>Output</dt>
-            <dd className="num">{usage.output}</dd>
-            {usage.reasoning !== undefined && (
-              <dd className={`faint ${styles.reasoning}`}>
-                <span>of which reasoning</span>
-                <span className="num">{usage.reasoning}</span>
-              </dd>
-            )}
-          </div>
-          <div className={styles.cost}>
-            <dt
-              ref={labelRef}
-              onMouseEnter={() => !touching.current && setTipOpen(true)}
-              onMouseLeave={() => setTipOpen(false)}
-            >
-              Est. cost
-              <button
-                type="button"
-                className={styles.info}
-                aria-label="About estimated cost"
-                aria-describedby={tipOpen ? tipId : undefined}
-                onPointerDown={(e) => {
-                  touching.current = e.pointerType === 'touch';
-                  if (touching.current) setTipOpen((o) => !o);
-                }}
-                onPointerCancel={() => {
-                  touching.current = false;
-                }}
-                onClick={() => {
-                  touching.current = false;
-                }}
-                onFocus={() => !touching.current && setTipOpen(true)}
-                onBlur={() => {
-                  touching.current = false;
-                  setTipOpen(false);
-                }}
-              >
-                <Icon name="info" size={13} />
-              </button>
-              {tipOpen && (
-                <div role="tooltip" id={tipId} className={styles.tooltip}>
-                  {note}
-                </div>
-              )}
-            </dt>
-            <dd className="num">
-              {usage.atLeast && <span className={styles.atLeast}>at least </span>}
-              {usage.cost}
-            </dd>
-          </div>
-        </dl>
-        {usage.partial && <Note>{PARTIAL}</Note>}
-        <div className={`${sideStyles['sec-h']} ${styles['models-h']}`}>
-          <span>Models</span>
-          <Toggle open={modelsOpen} controls={tableId} onToggle={() => setModelsOpen((o) => !o)} />
+    <Section title="Usage" collapsible defaultOpen={initialOpen}>
+      <dl className={styles.split}>
+        <div className={styles.total}>
+          <dt>
+            Total tokens <span className={`faint ${styles.hint}`}>all tokens processed</span>
+          </dt>
+          <dd className="num">{usage.total}</dd>
         </div>
-        <table id={tableId} className={styles.table} hidden={!modelsOpen}>
-          <caption className="sr-only">Usage by model</caption>
-          <thead>
-            <tr>
-              <th scope="col">Model</th>
-              <th scope="col" className={styles.tokens}>
-                Tokens
-              </th>
-              <th scope="col" className={styles.costCol}>
-                Est. cost
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {usage.models.map((m, i) => (
-              <tr key={`${i}:${m.name}`}>
-                <th scope="row" title={m.name}>
-                  {m.name}
-                </th>
-                <td className="num">{m.tokens}</td>
-                <td className="num">
-                  {m.unpriced ? (
-                    <span className="faint" title="No price when this was recorded">
-                      {m.cost}
-                    </span>
-                  ) : (
-                    m.cost
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div>
+          <dt>Input (uncached)</dt>
+          <dd className="num">{usage.input}</dd>
+        </div>
+        <div>
+          <dt>Cache read</dt>
+          <dd className="num">{usage.cacheRead}</dd>
+        </div>
+        <div>
+          <dt>Cache write</dt>
+          <dd className="num">{usage.cacheWrite}</dd>
+        </div>
+        <div>
+          <dt>Output</dt>
+          <dd className="num">{usage.output}</dd>
+          {usage.reasoning !== undefined && (
+            <dd className={`faint ${styles.reasoning}`}>
+              <span>of which reasoning</span>
+              <span className="num">{usage.reasoning}</span>
+            </dd>
+          )}
+        </div>
+        <div className={styles.cost}>
+          <dt
+            ref={labelRef}
+            onMouseEnter={() => !touching.current && setTipOpen(true)}
+            onMouseLeave={() => setTipOpen(false)}
+          >
+            Est. cost
+            <button
+              type="button"
+              className={styles.info}
+              aria-label="About estimated cost"
+              aria-describedby={tipOpen ? tipId : undefined}
+              onPointerDown={(e) => {
+                touching.current = e.pointerType === 'touch';
+                if (touching.current) setTipOpen((o) => !o);
+              }}
+              onPointerCancel={() => {
+                touching.current = false;
+              }}
+              onClick={() => {
+                touching.current = false;
+              }}
+              onFocus={() => !touching.current && setTipOpen(true)}
+              onBlur={() => {
+                touching.current = false;
+                setTipOpen(false);
+              }}
+            >
+              <Icon name="info" size={13} />
+            </button>
+            {tipOpen && (
+              <div role="tooltip" id={tipId} className={styles.tooltip}>
+                {note}
+              </div>
+            )}
+          </dt>
+          <dd className="num">
+            {usage.atLeast && <span className={styles.atLeast}>at least </span>}
+            {usage.cost}
+          </dd>
+        </div>
+      </dl>
+      {usage.partial && <Note>{PARTIAL}</Note>}
+      <div className={`${sideStyles['sec-h']} ${styles['models-h']}`}>
+        <span id={modelsId}>Models</span>
+        <Toggle open={modelsOpen} controls={tableId} titleId={modelsId} onToggle={() => setModelsOpen((o) => !o)} />
       </div>
+      <table id={tableId} className={styles.table} hidden={!modelsOpen}>
+        <caption className="sr-only">Usage by model</caption>
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col" className={styles.tokens}>
+              Tokens
+            </th>
+            <th scope="col" className={styles.costCol}>
+              Est. cost
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {usage.models.map((m, i) => (
+            <tr key={`${i}:${m.name}`}>
+              <th scope="row" title={m.name}>
+                {m.name}
+              </th>
+              <td className="num">{m.tokens}</td>
+              <td className="num">
+                {m.unpriced ? (
+                  <span className="faint" title="No price when this was recorded">
+                    {m.cost}
+                  </span>
+                ) : (
+                  m.cost
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Section>
   );
 }

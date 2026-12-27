@@ -139,17 +139,26 @@ describe('prompt rules in sentences and rows', () => {
 describe('RunPromptSection', () => {
   it('is collapsed by default and expands on Show', async () => {
     render(<RunPromptSection finalPrompt={'line one\nline two'} />);
-    const toggle = screen.getByRole('button', { name: 'Show' });
+    const toggle = screen.getByRole('button', { name: 'Show Prompt' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: 'Final prompt' })).not.toBeInTheDocument();
     await userEvent.click(toggle);
-    expect(screen.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Hide Prompt' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('region', { name: 'Final prompt' })).toHaveTextContent('line one line two');
   });
 
-  it('says Not recorded for a run started before prompts were kept', () => {
+  it('says Not recorded for a run started before prompts were kept, in a section that expands', async () => {
     render(<RunPromptSection finalPrompt={null} />);
     expect(screen.getByText('Not recorded')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Show Prompt' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    expect(screen.getByText('No prompt was recorded for this run.')).toBeVisible();
+  });
+
+  it('stays collapsed when the prompt is recorded after it was rendered', () => {
+    const { rerender } = render(<RunPromptSection finalPrompt={null} />);
+    rerender(<RunPromptSection finalPrompt="Build it" />);
+    expect(screen.getByRole('button', { name: 'Show Prompt' })).toHaveAttribute('aria-expanded', 'false');
   });
 });

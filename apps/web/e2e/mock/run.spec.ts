@@ -682,11 +682,11 @@ const usageSection = (page: Page) =>
   panel(page)
     .locator('section')
     .filter({ has: page.getByText('Usage', { exact: true }) });
-/** The Usage header's own toggle (first button in DOM order) and the Models sub-header's (last). */
+/** The Usage header's own toggle and the Models sub-header's. */
 const usageToggle = (page: Page, name: 'Hide' | 'Show') =>
-  usageSection(page).getByRole('button', { name, exact: true }).first();
+  usageSection(page).getByRole('button', { name: `${name} Usage`, exact: true });
 const modelsToggle = (page: Page, name: 'Hide' | 'Show') =>
-  usageSection(page).getByRole('button', { name, exact: true }).last();
+  usageSection(page).getByRole('button', { name: `${name} Models`, exact: true });
 const modelsTable = (page: Page) => usageSection(page).getByRole('table', { name: 'Usage by model' });
 
 /** The value shown next to a label in the split list. */
@@ -806,10 +806,15 @@ test.describe('run detail Usage section', () => {
     }
   });
 
-  test('TC-2.4: a run with no usage shows no Hide or Show control on the Usage header', async ({ page }) => {
+  // #730: every side panel section collapses, the Usage section of a run with no usage included.
+  test('TC-2.4: the Usage section of a run with no usage collapses and expands like the others', async ({ page }) => {
     await openDetail(page, USAGE_RUNS.noUsage);
-    await expect(usageSection(page).getByText('Usage', { exact: true })).toBeVisible();
-    await expect(usageSection(page).getByRole('button', { name: /^(Hide|Show)$/ })).toHaveCount(0);
+    const note = usageSection(page).getByText('No usage data for this run.');
+    await expect(note).toBeVisible();
+    await usageToggle(page, 'Hide').click();
+    await expect(note).toBeHidden();
+    await usageToggle(page, 'Show').click();
+    await expect(note).toBeVisible();
   });
 
   test('TC-3.1: a one-model run has a Models table with one row of name, tokens and cost', async ({ page }) => {
