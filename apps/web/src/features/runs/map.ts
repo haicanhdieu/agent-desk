@@ -250,6 +250,8 @@ export interface RunProviderRefs {
   ticketProvider: TicketRefProviderInfo;
   /** The change request the run opened; null while none is open, or when the ticket is itself that pull request. */
   changeRequest: { ref: string; url: string; provider: TicketRefProviderInfo } | null;
+  /** The other change requests the run created, in the order stored; absent when it created at most one. */
+  moreChangeRequests?: { ref: string; url: string; provider: TicketRefProviderInfo }[];
 }
 
 /**
@@ -257,7 +259,7 @@ export interface RunProviderRefs {
  * another). Undefined until the catalog has the run's ticket provider, so the screen keeps its provider-free text.
  */
 export function runRefsOf(
-  run: Pick<RunCore, 'ticket' | 'ticketProvider' | 'changeRequest'>,
+  run: Pick<RunCore, 'ticket' | 'ticketProvider' | 'changeRequest' | 'changeRequests'>,
   providers: readonly Pick<ProviderDto, 'id' | 'displayName' | 'changeRequestLabel'>[],
 ): RunProviderRefs | undefined {
   const infoOf = (id: string): TicketRefProviderInfo | undefined => {
@@ -268,14 +270,19 @@ export function runRefsOf(
   // A ticketless run (a spawner's) has no ticket ref to draw.
   const ticket = run.ticket;
   if (!ticketProvider || ticket === null) return undefined;
-  const cr = run.changeRequest;
-  const crProvider = cr && infoOf(cr.provider);
   // A run started on a pull request has that pull request as its ticket: one ref, not two.
-  const repeated = cr !== null && ticket.kind === 'pr' && ticket.ref === cr.ref;
+  const shown = (cr: NonNullable<RunCore['changeRequest']>) => {
+    const provider = infoOf(cr.provider);
+    const repeated = ticket.kind === 'pr' && ticket.ref === cr.ref;
+    return provider && !repeated ? [{ ref: cr.ref, url: cr.url, provider }] : [];
+  };
+  const all = run.changeRequests.length > 0 ? run.changeRequests : run.changeRequest ? [run.changeRequest] : [];
+  const [first, ...more] = all.flatMap(shown);
   return {
     ticketRef: ticket.ref,
     ticketProvider,
-    changeRequest: cr && crProvider && !repeated ? { ref: cr.ref, url: cr.url, provider: crProvider } : null,
+    changeRequest: first ?? null,
+    ...(more.length > 0 ? { moreChangeRequests: more } : {}),
   };
 }
 

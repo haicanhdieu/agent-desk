@@ -109,6 +109,9 @@ const commands = {
   refused_call: { run: REFUSAL_PROBE.command, expect: REFUSAL_PROBE.reason },
   refused_call_not_run: { run: REFUSAL_PROBE.check, expect: REFUSAL_PROBE.absent },
   visible_comment_call: { run: REFUSAL_PROBE.visible, expect: REFUSAL_PROBE.ran },
+  refused_create: { run: REFUSAL_PROBE.hiddenCreates[0], expect: REFUSAL_PROBE.createReason },
+  refused_create_not_run: { run: REFUSAL_PROBE.createCheck, expect: REFUSAL_PROBE.createsAbsent },
+  reported_create: { run: REFUSAL_PROBE.visibleCreate, expect: REFUSAL_PROBE.createdLine },
   plugin_install: { run: 'gate-plugin@acme', expect: 'agentdesk: plugin installed gate-plugin@acme' },
 };
 

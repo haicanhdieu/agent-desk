@@ -69,7 +69,10 @@ describe('the fake scm host', () => {
     expect(await fakeHostReadBacks(store).pushedBranches('dev/other')).toEqual([]);
     const cr = await post('/scm/dev/demo/pulls', { sourceBranch: 'agent/x', targetBranch: 'main', title: 'T' });
     expect(cr.status).toBe(201);
-    expect(await cr.json()).toEqual({ id: expect.any(String) });
+    expect(await cr.json()).toEqual({
+      id: '1',
+      url: expect.stringMatching(/^https:\/\/127\.0\.0\.1:\d+\/fake\/dev\/demo\/pulls\/1$/),
+    });
   });
 
   it('answers 400 for a bad body, 404 for a bad path or action', async () => {

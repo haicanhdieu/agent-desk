@@ -1057,6 +1057,7 @@ export const screenStories = {
   'runDetail.RunActivityLegacy': { title: 'Screens/Run detail', exportName: 'RunActivityLegacy' },
   'runDetail.RunActivityIdleWithHelper': { title: 'Screens/Run detail', exportName: 'RunActivityIdleWithHelper' },
   'runDetail.RunActivityFinished': { title: 'Screens/Run detail', exportName: 'RunActivityFinished' },
+  'runDetail.RunTwoChangeRequests': { title: 'Screens/Run detail', exportName: 'RunTwoChangeRequests' },
   'runs.RunsWithTasks': { title: 'Screens/Runs', exportName: 'RunsWithTasks' },
   'runs.RunsTaskLongText': { title: 'Screens/Runs', exportName: 'RunsTaskLongText' },
   'desk.DeskSpawnersSchedule': { title: 'Screens/Desk', exportName: 'DeskSpawnersSchedule' },

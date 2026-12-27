@@ -127,6 +127,9 @@ const POD = {
   workspaceSizeLimit: '1Gi',
 };
 
+/** The worker writes a collect key when the access declares either kind of reply. */
+const collects = (c: CompiledGrant): boolean => c.commentReplies.length + c.changeRequestReplies.length > 0;
+
 /** Compiled access as the worker stores it for one pod: a grant the broker reads, and the pod's proxy and CA. */
 async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; stateDir: string }) {
   const orgId = randomUUID();
@@ -144,10 +147,11 @@ async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; s
     values: o.compiled.values,
     placeholders: o.compiled.placeholders,
     proxyKeySha256: hashProxyKey(proxyKey),
-    // As the worker writes it when collecting is on: the broker keeps the ids of the comments the pod creates.
-    ...(o.compiled.commentReplies.length > 0
-      ? { collectKey: newCollectKey(), commentReplies: o.compiled.commentReplies }
-      : {}),
+    // As the worker writes it when collecting is on: the broker keeps the ids of the comments the pod creates, and the
+    // links of the change requests it opens.
+    ...(collects(o.compiled) ? { collectKey: newCollectKey() } : {}),
+    ...(o.compiled.commentReplies.length > 0 ? { commentReplies: o.compiled.commentReplies } : {}),
+    ...(o.compiled.changeRequestReplies.length > 0 ? { changeRequestReplies: o.compiled.changeRequestReplies } : {}),
     ca,
     createdAt: new Date().toISOString(),
   };
@@ -215,7 +219,7 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   const compiled = compileGrant({ parts: [{ partKey, access }], run });
 
   // The broker reads "created" replies for run grants only, so a case that declares them gets one.
-  const subject: GrantSubject = compiled.commentReplies.length > 0 ? 'run' : 'setup-test';
+  const subject: GrantSubject = collects(compiled) ? 'run' : 'setup-test';
   const stored = await writeGrant({ compiled, subject, stateDir: o.stateDir });
 
   const code = o.kind === 'code' ? parts.code : undefined;
@@ -382,6 +386,9 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       cliTokenEnvName: 'GATE_TOKEN',
       // As the worker does for a run whose comment ids are not collected: an agent case has no code host to collect.
       commentCommands: REFUSAL_PROBE.commands,
+      // And for one whose change request links are not collected.
+      changeRequestCommands: REFUSAL_PROBE.changeRequestCommands,
+      reportCreatedChangeRequests: true,
       maxTurns: null,
       agentEnv: [
         ...(compiled.env.length > 0
@@ -428,6 +435,16 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       : {}),
     ...(commands.visible_comment_call
       ? { visible_comment_call: { where: 'requests' as const, text: commands.visible_comment_call.expect } }
+      : {}),
+    ...(commands.refused_create
+      ? { refused_create: { where: 'requests' as const, text: commands.refused_create.expect } }
+      : {}),
+    ...(commands.refused_create_not_run
+      ? { refused_create_not_run: { where: 'requests' as const, text: commands.refused_create_not_run.expect } }
+      : {}),
+    // The hook's report goes to the pod's log, not to the model.
+    ...(commands.reported_create
+      ? { reported_create: { where: 'start' as const, text: commands.reported_create.expect } }
       : {}),
     // The broker answers a refresh itself, so its own log is the proof.
     ...(commands.refresh_answered ? { refresh_answered: { where: 'answered' as const, text: '' } } : {}),
