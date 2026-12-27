@@ -61,7 +61,11 @@ export const claudeSpecs: CliSpec[] = [
   { kind: 'notice', text: '● Agent "Check the docs" finished · 4s' },
   { kind: 'agent', text: 'The docs need no update.' },
   { kind: 'notice', text: '✻ Worked for 4s' },
-  { kind: 'user', text: 'List every caller of exportInvoices and say if any strips a BOM.', parent: 'claude-4' },
+  {
+    kind: 'user',
+    text: 'List every caller of `exportInvoices`:\n\n- name the **file** of each\n- say if any strips a BOM',
+    parent: 'claude-4',
+  },
   { kind: 'agent', text: "I'll search for the callers.", parent: 'claude-4' },
   { kind: 'tool', tool: 'Bash', text: 'grep -rn exportInvoices src', call: 'claude-8', parent: 'claude-4' },
   {
@@ -194,7 +198,11 @@ export const opencodeSpecs: CliSpec[] = [
     text: '## Done\n\nThe exporter now writes a **UTF-8 BOM**, so Excel shows accented names.\n\n- `billing.ts` and `reports.ts` need no change\n- One new test covers the first three bytes',
   },
   { kind: 'notice', text: 'Build · org/model-a · 51.7s' },
-  { kind: 'user', text: 'List every caller of exportInvoices and say if any strips a BOM.', parent: 'opencode-4' },
+  {
+    kind: 'user',
+    text: 'List every caller of `exportInvoices`:\n\n- name the **file** of each\n- say if any strips a BOM',
+    parent: 'opencode-4',
+  },
   { kind: 'agent', text: "I'll search for the callers.", parent: 'opencode-4' },
   {
     kind: 'tool',
@@ -227,7 +235,7 @@ export const oldSpecs: CliSpec[] = [
   },
   {
     kind: 'user',
-    text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "Find exporter callers" finished</summary>\n<result>Two files call `exportInvoices`.\nNeither strips a BOM.</result>\n<usage><duration_ms>4200</duration_ms></usage>\n</task-notification>',
+    text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "Find exporter callers" finished</summary>\n<result>**Two files** call `exportInvoices`:\n\n- `billing.ts`\n- `reports.ts`\n\nNeither strips a BOM.</result>\n<usage><duration_ms>4200</duration_ms></usage>\n</task-notification>',
   },
   { kind: 'user', text: 'Also check the README.' },
   { kind: 'agent', text: 'The README needs no change.' },

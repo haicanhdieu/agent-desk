@@ -66,9 +66,6 @@
   background: var(--panel);
   color: var(--term-bold);
 }
-.plain {
-  white-space: pre-wrap;
-}
 .tool {
   white-space: pre-wrap;
 }
@@ -88,6 +85,10 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   tab-size: 4;
+}
+.report {
+  overflow-wrap: anywhere;
+  color: var(--term-text);
 }
 .failed .outputText,
 .failed .note {

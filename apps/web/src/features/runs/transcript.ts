@@ -49,7 +49,7 @@ function readable(
         text: `● ${tag(text, 'summary') ?? 'A background task finished'}`,
         truncated: false,
         ...(result !== undefined &&
-          result !== '' && { result: { text: result, folded: true, truncated: e.truncated } }),
+          result !== '' && { result: { text: result, report: true, truncated: e.truncated } }),
       };
     }
     const command = /^<command-(?:name|message)>/.test(text) ? tag(text, 'command-name') : undefined;

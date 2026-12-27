@@ -1,7 +1,7 @@
 # 0110. Live view: terminal, SSE and transcript
 
 - Status: Accepted
-- Last verified: 2026-12-27 against 2b8ba93d; only the Transcript section re-checked (earlier: 2026-12-26 against cfbd2656 for the typing signal, idle time and status frame rules; 2026-12-19 against 9f71664b)
+- Last verified: 2026-12-27 against 22a7e67a plus the Markdown in typed messages change; only the Transcript section re-checked (earlier: 2026-12-26 against cfbd2656 for the typing signal, idle time and status frame rules; 2026-12-19 against 9f71664b)
 - Replaces: ADR-0014, ADR-0015, ADR-0027 (old numbers, for search)
 
 ## Scope
@@ -52,7 +52,7 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 - Tool output MUST be sent only as far as the CLI's full view shows it: a tool that reads a file is what was read (`Read 6 lines`), never the file; one that edits it is its diff; a result of such a tool in a shape the adapter does not know is a fixed text. A result is at most 4,000 bytes in whole lines, and the rest is counted in `moreLines`; only a first line longer than that is cut inside. `plugins/claude-agent/runner/transcript.mjs`
 - The worker redacts each entry's `text`, `tool` and `note` with the run's secrets and buffers it and inserts the buffered entries under `withOrg` into `run_transcript_entries` in batches (up to 500 rows per transaction, flushed after 250 ms, before any other log line and when the pass ends, so a large backlog is not stored one transaction per entry), unique on `(run_id, source_id)` so a reconnect or resume never duplicates. The main thread and the subagents' threads together each stop at 20,000 entries per run: one notice is stored in the main thread and later entries are dropped. Entries never go to `run_events`, SSE or workflow history. `apps/worker/src/activities/transcript-store.ts`
 - `GET /api/runs/:runId/transcript` returns the main thread, paged by `before` and `limit` (1 to 500, default 200). `parent=<call id>` returns the thread that call started, under the same access check; `subagentEntries` on a call says how long that thread is (results not counted, they show as part of their call), and the web loads it when it is opened. `packages/contracts/src/schemas/transcript.ts`, `apps/api/src/runs/runs.service.ts`, `apps/web/src/features/runs/SubagentTranscript.tsx`
-- The look is manifest data (`transcript`: the marks, how a tool call reads, lines or panels; [0105](0105-provider-plugins-and-connections.md)), so the web names no agent. An agent without it gets a neutral look. `packages/plugin-sdk/src/agent.ts`, `apps/web/src/components/TranscriptThread.tsx`
+- The look is manifest data (`transcript`: the marks, how a tool call reads, lines or panels; [0105](0105-provider-plugins-and-connections.md)), so the web names no agent. An agent without it gets a neutral look. What a person, the agent or a subagent wrote is rendered as Markdown (unlike the CLIs, which print a prompt as typed); tool calls, tool output and notices stay plain text. `packages/plugin-sdk/src/agent.ts`, `apps/web/src/components/TranscriptThread.tsx`
 - The transcript is read-only. The final tmux scrollback is still saved, redacted, next to it. `images/runner/entrypoint.sh`
 
 ## Why

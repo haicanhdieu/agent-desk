@@ -71,7 +71,7 @@ describe('Transcript', () => {
     expect(places[0]).toBe(0);
   });
 
-  it('renders Markdown in agent text (headings, emphasis, lists, links, tables, code) and typed text as it is', () => {
+  it('renders Markdown in what the agent and a person wrote (headings, emphasis, lists, links, tables, code)', () => {
     const md = [
       '# Plan',
       '',
@@ -98,8 +98,9 @@ describe('Transcript', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Plan' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Ask' })).toBeNull();
-    expect(container.textContent).toContain('## Ask\n\n1. one\n2. two');
+    expect(screen.getByRole('heading', { name: 'Ask' })).toBeInTheDocument();
+    expect(container.querySelectorAll('ol li')).toHaveLength(2);
+    expect(container.textContent).not.toContain('## Ask');
     expect(container.querySelector('strong')?.textContent).toBe('bold');
     expect(container.querySelector('p code')?.textContent).toBe('inline');
     const link = screen.getByRole('link', { name: 'link' });

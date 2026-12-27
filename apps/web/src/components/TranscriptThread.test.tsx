@@ -74,15 +74,20 @@ describe('TranscriptThread', () => {
     expect(screen.getByText('… (cut)')).toBeInTheDocument();
   });
 
-  it('starts a folded result closed', async () => {
+  it("starts a subagent's report closed and opens it as Markdown", async () => {
     const notice: TranscriptItem = {
       ...tool({ kind: 'notice', text: '● Agent finished' }),
-      result: { text: 'the answer', folded: true },
+      result: { text: '## Answer\n\nIt is **two** `<callers>`:\n\n- one\n- <two>', report: true },
     };
     render(<TranscriptThread state="ready" items={[notice]} />);
-    expect(screen.queryByText('the answer')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: '… +1 line' }));
-    expect(screen.getByText('the answer')).toBeInTheDocument();
+    expect(screen.queryByText('Answer')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '… +6 lines' }));
+    expect(screen.getByRole('heading', { name: 'Answer' })).toBeInTheDocument();
+    expect(screen.getByText('two').tagName).toBe('STRONG');
+    expect(screen.getByText('<callers>').tagName).toBe('CODE');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent.trim())).toEqual(['one', '<two>']);
+    await userEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.queryByRole('heading')).toBeNull();
   });
 
   it('shows a diff as numbered lines', () => {
@@ -103,6 +108,19 @@ describe('TranscriptThread', () => {
     expect(row('+new')).toHaveTextContent('10+new');
     expect(screen.getByText('⋮')).toBeInTheDocument();
     expect(screen.queryByText(/@@/)).toBeNull();
+  });
+
+  it('formats what a person typed, keeps its line breaks, and shows tags as typed', () => {
+    const text =
+      '# Rules\n\n**Always** reply <your answer>\nwith `code`\n\n<b onclick="alert(1)">x</b>\n\n<div>\nblock\n</div>';
+    const prompt: TranscriptItem = { key: 'p', kind: 'user', label: 'Prompt', time: '14:13', text, truncated: false };
+    const { container } = render(<TranscriptThread state="ready" items={[prompt]} />);
+    expect(screen.getByRole('heading', { name: 'Rules' })).toBeInTheDocument();
+    expect(screen.getByText('Always').tagName).toBe('STRONG');
+    expect(container.querySelector('p')?.textContent).toBe('Always reply <your answer>\nwith code');
+    expect(container).toHaveTextContent('<b onclick="alert(1)">x</b>');
+    expect(container).toHaveTextContent('<div> block </div>');
+    expect(container.querySelector('b, [onclick]')).toBeNull();
   });
 
   it('shows output and names as plain text, never as HTML or Markdown', () => {

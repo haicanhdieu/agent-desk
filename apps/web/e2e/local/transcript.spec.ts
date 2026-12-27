@@ -97,7 +97,7 @@ async function stopIdle(page: Page): Promise<void> {
 
 /** The text of every entry the Transcript shows, in order. */
 async function shownTexts(page: Page): Promise<string[]> {
-  return log(page).locator('[data-entry] p, [data-entry="user"] span').allInnerTexts();
+  return log(page).locator('[data-entry] p').allInnerTexts();
 }
 
 /** Records, from now on, whether `text` was ever on the page. */

@@ -1,6 +1,6 @@
 import type { AgentTranscriptStyle } from '@agentdesk/contracts';
 import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import { Streamdown, type ExtraProps } from 'streamdown';
+import { defaultRemarkPlugins, Streamdown, type ExtraProps } from 'streamdown';
 import { Banner, Button, Skeleton } from '@/ds';
 import { parseDiff, type DiffLine } from './transcriptDiff';
 import styles from './Transcript.module.css';
@@ -17,8 +17,8 @@ export interface TranscriptResult {
   truncated?: boolean;
   /** The line the CLI prints after the output, such as the exit code. */
   note?: string;
-  /** Starts closed whatever its length. */
-  folded?: boolean;
+  /** What a subagent wrote, not a tool's output: starts closed whatever its length and opens as Markdown. */
+  report?: boolean;
 }
 
 export interface TranscriptItem {
@@ -30,7 +30,7 @@ export interface TranscriptItem {
   time: string;
   /** Tool name; kind 'tool' only. */
   tool?: string;
-  /** Text (already stripped of control and bidi characters by the caller); agent text is rendered as Markdown. */
+  /** Text (already stripped of control and bidi characters by the caller); what a person or the agent wrote is rendered as Markdown. */
   text: string;
   truncated: boolean;
   /** Shown under the entry; the whole entry for kind 'result' (its call is not on this page). */
@@ -115,6 +115,49 @@ const markdownComponents = {
   strong: Strong,
 };
 
+interface MarkdownNode {
+  type: string;
+  value?: string;
+  children?: MarkdownNode[];
+}
+
+const INLINE_PARENTS = new Set(['paragraph', 'heading', 'emphasis', 'strong', 'delete', 'link', 'tableCell']);
+
+function htmlToText(node: MarkdownNode) {
+  node.children = node.children?.map((child) => {
+    if (child.type !== 'html') {
+      htmlToText(child);
+      return child;
+    }
+    const text = { type: 'text', value: child.value ?? '' };
+    return INLINE_PARENTS.has(node.type) ? text : { type: 'paragraph', children: [text] };
+  });
+}
+
+/** Tags in a text stay readable as typed: a prompt says `<your answer>`, and the page would drop it. */
+const literalHtml = () => (tree: MarkdownNode) => htmlToText(tree);
+// Module constant, like LINK_SAFETY.
+const LITERAL_HTML_PLUGINS = [...Object.values(defaultRemarkPlugins), literalHtml];
+
+/**
+ * Untrusted text as Markdown. Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered);
+ * images show as text, links open in a new tab. `literalTags` shows the tags in the text instead.
+ */
+function Markdown({ text, literalTags = false }: { text: string; literalTags?: boolean }) {
+  return (
+    <Streamdown
+      mode="static"
+      parseIncompleteMarkdown={false}
+      controls={false}
+      linkSafety={LINK_SAFETY}
+      components={markdownComponents}
+      {...(literalTags && { remarkPlugins: LITERAL_HTML_PLUGINS })}
+    >
+      {text}
+    </Streamdown>
+  );
+}
+
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** A mark the CLI prints before a line; decoration, so it is not read out. */
@@ -160,15 +203,21 @@ function Result({ result }: { result: TranscriptResult }) {
   );
   const width = useMemo(() => String(Math.max(0, ...lines.map((l) => ('number' in l ? l.number : 0)))).length, [lines]);
   // One line more than the limit is shown: the button would take its place.
-  const fits = result.folded ? lines.length === 0 : lines.length <= RESULT_LINES + 1;
-  const shown = fits || open ? lines : lines.slice(0, result.folded ? 0 : RESULT_LINES);
+  const fits = result.report ? lines.length === 0 : lines.length <= RESULT_LINES + 1;
+  const shown = fits || open ? lines : lines.slice(0, result.report ? 0 : RESULT_LINES);
   const hidden = lines.length - shown.length;
   return (
     <div className={result.failed ? `${styles.output} ${styles.failed}` : styles.output}>
       {result.failed && <span className="sr-only">Failed: </span>}
-      <div id={id} className={styles.outputText}>
-        <DiffRows lines={shown} width={width} />
-      </div>
+      {result.report ? (
+        <div id={id} className={`${styles.report} ${styles.text}`}>
+          {open && <Markdown text={text} literalTags />}
+        </div>
+      ) : (
+        <div id={id} className={styles.outputText}>
+          <DiffRows lines={shown} width={width} />
+        </div>
+      )}
       {!fits && (
         <button
           type="button"
@@ -258,9 +307,9 @@ function Entry({
     return (
       <div data-entry="user" className={`${styles.entry} ${styles.user} ${panel ?? ''}`}>
         <Mark mark={style.userMark} />
-        <div className={styles.body}>
+        <div className={`${styles.body} ${styles.text}`}>
           <span className="sr-only">{item.label} </span>
-          <span className={styles.plain}>{item.text}</span>
+          <Markdown text={item.text} literalTags />
           {cut}
         </div>
         <span className={styles.time}>{item.time}</span>
@@ -273,16 +322,7 @@ function Entry({
         <Mark mark={style.agentMark} />
         <div className={`${styles.body} ${styles.text}`}>
           <span className="sr-only">{item.label} </span>
-          {/* Untrusted text: Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered); images show as text, links open in a new tab. */}
-          <Streamdown
-            mode="static"
-            parseIncompleteMarkdown={false}
-            controls={false}
-            linkSafety={LINK_SAFETY}
-            components={markdownComponents}
-          >
-            {item.text}
-          </Streamdown>
+          <Markdown text={item.text} />
           {cut}
         </div>
         <span className={styles.time}>{item.time}</span>

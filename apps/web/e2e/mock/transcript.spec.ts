@@ -373,7 +373,11 @@ test.describe("a run reads as in its agent's own terminal", () => {
     const call = tool(page, 'Agent(Find exporter callers)');
     await expect(page.getByText('Neither strips a BOM')).toHaveCount(0);
     await call.getByRole('button', { name: 'Subagent transcript, 5 steps' }).press('Enter');
-    await expect(call.getByText('List every caller of exportInvoices')).toBeVisible();
+    // Its task is Markdown, like what a person types.
+    await expect(entries(page, 'user', 'List every caller').locator('li')).toHaveText([
+      'name the file of each',
+      'say if any strips a BOM',
+    ]);
     await expect(call.locator('[data-entry="tool"]').first()).toContainText('Bash(grep -rn exportInvoices src)');
     await expect(call.locator('[data-entry="tool"]').first()).toContainText('src/reports.ts:1:');
     await expect(call.getByText('Neither strips a BOM')).toBeVisible();
@@ -425,8 +429,11 @@ test.describe("a run reads as in its agent's own terminal", () => {
     const notice = entries(page, 'notice');
     await expect(notice).toContainText('● Agent "Find exporter callers" finished');
     await expect(page.getByText('Neither strips a BOM.')).toHaveCount(0);
-    await notice.getByRole('button', { name: '… +2 lines' }).click();
+    await notice.getByRole('button', { name: '… +6 lines' }).click();
     await expect(notice.getByText('Neither strips a BOM.')).toBeVisible();
+    // What the subagent wrote is formatted, like any other message.
+    await expect(notice.locator('strong')).toHaveText('Two files');
+    await expect(notice.locator('li')).toHaveText(['billing.ts', 'reports.ts']);
     await expect(log(page)).not.toContainText(/task-notification|command-name/);
   });
 
