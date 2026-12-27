@@ -367,7 +367,11 @@ export function useLimitsPanes(
   const discard =
     leaving.status === 'blocked'
       ? {
-          onKeep: leaving.reset,
+          // Back can arrive while the pane's own question is open: one answer closes both.
+          onKeep: () => {
+            setDiscarding(undefined);
+            leaving.reset();
+          },
           onDiscard: () => {
             drop();
             leaving.proceed();

@@ -332,6 +332,21 @@ describe('desk agent route', () => {
     expect(screen.getByLabelText('Run time limit')).toHaveValue('36');
   });
 
+  it('Keep editing after browser Back answers the question that was already open too', async () => {
+    const { user, router } = await openPage('Repository and board');
+    await user.click(menuLink('Limits'));
+    await dirtyLiveRuns(user);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await screen.findByRole('dialog', { name: 'Discard changes?' });
+    // Browser Back while the question is open, pushed as in the case above.
+    await act(async () => router.history.push(`${agentPage}?tab=github`));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Keep editing' }),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Run time limit')).toHaveValue('36');
+  });
+
   it('a saved value below the field range shows its message when the pane opens, until it is right', async () => {
     projectRow().doneKeepSeconds = 30;
     const { user } = await openPage();
