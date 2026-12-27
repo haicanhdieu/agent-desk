@@ -95,6 +95,7 @@ describe('RunWorkflow', () => {
       expect(s.parkReasons).toEqual(['stopped']);
       expect(count(s, 'postComment:paused')).toBe(0);
       await resume(s, h);
+      expect(s.createOpts[1]).toMatchObject({ resume: true });
       await h.signal(signals.sessionStarted);
       await waitFor(() => statuses(s).at(-1) === 'idle', 'idle after resume');
       expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
@@ -105,6 +106,7 @@ describe('RunWorkflow', () => {
 
     it('done: the queued write re-opens and the run ends the resume in done, not idle', async () => {
       const { s, h } = await live('done');
+      expect(s.createOpts[1]).toMatchObject({ resume: true });
       expect(s.statuses.find((x) => x.status === 'queued')).toMatchObject({
         reopen: true,
         keepAgentNote: true,
@@ -211,6 +213,30 @@ describe('RunWorkflow', () => {
       await gateForgot(s);
       await cancelRun(h);
       await h.result();
+    });
+
+    it.each([
+      ['a person Resume', (h: WorkflowHandle) => h.executeUpdate(signals.resumeRun)],
+      [
+        'a ticket reply',
+        (h: WorkflowHandle) =>
+          h.executeUpdate(signals.replyRun, { args: [{ text: 'yes', commentId: 'c-1', login: 'octo' }] }),
+      ],
+    ] as const)('%s that cannot be limited puts the run back with the reason', async (name, act) => {
+      const { s, h } = await parked('needs_input');
+      s.resumeCreateFailure = 'NetworkLimitRefused';
+      s.resumeCreateMessage = 'the network limit could not be set up';
+      expect(await act(h)).toEqual({ accepted: true });
+      await waitFor(() => count(s, 'restoreParked') === 1, 'restoreParked');
+      await waitPhase(h, 'parked');
+      expect(s.restores).toEqual([
+        { kind: 'needs_input', sessionExpiresAt: s.lastExpiry, reason: 'the network limit could not be set up' },
+      ]);
+      expect(s.createOpts.slice(1)).toEqual([expect.objectContaining({ resume: true })]);
+      await gateForgot(s);
+      await cancelRun(h);
+      await h.result();
+      if (name === 'a person Resume') await replayHistory('run-network-refused', h);
     });
 
     it('a resume refused for Exposed secrets turned off puts the run back naming the variable', async () => {

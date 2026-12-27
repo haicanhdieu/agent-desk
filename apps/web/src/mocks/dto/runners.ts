@@ -1,4 +1,4 @@
-import type { RuleDto, RunDto, RunnerSize, SetupTestStatus } from '@agentdesk/contracts';
+import type { RuleDto, RunDto, RunnerNetworkAccess, RunnerSize, SetupTestStatus } from '@agentdesk/contracts';
 import { ruleFixtures } from '@/mocks/dto/rules';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { environmentFixtures, setupScriptFixtures } from '@/mocks/dto/setup';
@@ -36,6 +36,7 @@ export interface RunnerDtoFixture {
   setupState: RunnerSetupStateFixture;
   /** `rules`: spawners whose runs start on it (the default runner also counts the ones on Project default). */
   usage: { rules: number; blockingRuns: number };
+  networkAccess: RunnerNetworkAccess;
   createdAt: string;
   updatedAt: string;
 }
@@ -60,6 +61,22 @@ export const runnerIds = {
 const CORE = 1000;
 const GB = 1024;
 const size = (cores: number, gb: number): RunnerSize => ({ cpuMillicores: cores * CORE, memoryMiB: gb * GB });
+const network = (
+  level: RunnerNetworkAccess['level'],
+  allowedRules: string[] = [],
+  allowPackageManagers = true,
+): RunnerNetworkAccess => ({ level, allowedRules, allowPackageManagers });
+/** A runner from before the release, as the migration leaves it. */
+const FULL_NETWORK = network('full');
+
+/** invoicer-api runners by network access case; every other seeded runner is Full. */
+export const networkRunners = {
+  none: runnerIds.triage,
+  limited: runnerIds.largeBuild,
+  full: runnerIds.default,
+  withPaths: runnerIds.nightly,
+} as const;
+
 /** The platform default size (a runner whose `size` is null). */
 export const PLATFORM_DEFAULT_SIZE = size(1, 2);
 /** invoicer-api's project maximum in these fixtures. */
@@ -84,6 +101,7 @@ const runner = (over: Partial<RunnerDtoFixture> & Pick<RunnerDtoFixture, 'id' | 
   exposedSecrets: over.secrets ?? 0,
   setupState: { version: null, lastTest: null },
   usage: { rules: 0, blockingRuns: 0 },
+  networkAccess: FULL_NETWORK,
   createdAt: '2026-11-01T09:00:00.000Z',
   updatedAt: '2026-11-10T09:00:00.000Z',
   ...over,
@@ -126,10 +144,12 @@ export const runnerFixtures: RunnerDtoFixture[] = [
     secrets: 1,
     setupState: passed(2),
     usage: { rules: 1, blockingRuns: 0 },
+    networkAccess: network('limited'),
   }),
   runner({
     id: runnerIds.nightly,
     name: 'Nightly dependency check',
+    networkAccess: network('limited', ['example.com', 'api.example.com/repos/*/issues'], false),
     variables: 1,
     secrets: 0,
     setupState: {
@@ -140,6 +160,7 @@ export const runnerFixtures: RunnerDtoFixture[] = [
   runner({
     id: runnerIds.triage,
     name: 'Triage',
+    networkAccess: network('none'),
     description: 'Light jobs that only read the ticket.',
     size: size(0.5, 1),
     effectiveSize: size(0.5, 1),

@@ -1,7 +1,7 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { and, eq, isNull } from 'drizzle-orm';
 import { GatewaySpec } from '@agentdesk/contracts';
-import { projectEnvSecretName, type SecretStore } from '@agentdesk/core';
+import { PodAccessInvalidError, parsePodAccess, projectEnvSecretName, type SecretStore } from '@agentdesk/core';
 import { orgSecretPolicies, projectEnvVars, withOrg, type Db } from '@agentdesk/db';
 
 export interface LoadedGatewaySecret {
@@ -157,4 +157,36 @@ export async function loadProjectEnv(
         : [],
     ),
   };
+}
+
+type PodAccess = NonNullable<ReturnType<typeof parsePodAccess>>;
+
+/**
+ * The pod access of one Gateway secret: its value, routed to its hosts on every path, attached in the slot the admin
+ * picked, with the variable name as the pod's placeholder env. The contract's header `scheme` becomes the prefix.
+ */
+export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess {
+  const a = g.spec.attach;
+  const attach: Extract<PodAccess['routes'][number], { attach: unknown }>['attach'] =
+    a.kind === 'header'
+      ? { kind: 'header', name: a.name, ...(a.scheme ? { prefix: `${a.scheme} ` } : {}) }
+      : a.kind === 'basic'
+        ? { kind: 'basic', ...(a.username === undefined ? {} : { username: a.username }) }
+        : { kind: 'query', name: a.name };
+  try {
+    const access = parsePodAccess({
+      credentials: [{ id: 'value', value: g.value }],
+      routes: [
+        { credentialId: 'value', hosts: g.spec.hosts, methods: g.spec.methods ?? [], paths: ['/', '/**'], attach },
+      ],
+      env: [{ name: g.name, credentialId: 'value' }],
+    });
+    if (access !== null) return access;
+  } catch (err) {
+    if (!(err instanceof PodAccessInvalidError)) throw err;
+  }
+  throw ApplicationFailure.nonRetryable(
+    `the gateway settings of variable ${g.name} cannot be used; save it again`,
+    'ProjectEnvGatewayInvalid',
+  );
 }

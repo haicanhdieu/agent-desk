@@ -281,6 +281,17 @@ export const runners = pgTable(
     isDefault: boolean('is_default').notNull().default(false),
     /** Null means the platform default size. */
     size: jsonb('size').$type<RunnerSize>(),
+    /**
+     * Network access of the runner's pods. The column default stays 'full' so a runner inserted by an older API is not
+     * limited without anything enforcing it; the API writes 'limited' for a new runner.
+     */
+    networkLevel: text('network_level').$type<'none' | 'limited' | 'full'>().notNull().default('full'),
+    /** Allowed rules of the 'limited' level; kept while another level is chosen. */
+    allowedRules: text('allowed_rules')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    allowPackageManagers: boolean('allow_package_managers').notNull().default(true),
     createdBy: text('created_by'),
     createdAt: ts('created_at').notNull().defaultNow(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
@@ -292,6 +303,7 @@ export const runners = pgTable(
       .on(t.projectId)
       .where(sql`${t.isDefault}`),
     check('runners_name_check', sql`char_length(${t.name}) between 1 and 64`),
+    check('runners_network_level_check', sql`${t.networkLevel} in ('none','limited','full')`),
     check('runners_description_check', sql`${t.description} is null or char_length(${t.description}) <= 200`),
     check(
       'runners_size_check',
@@ -546,6 +558,8 @@ export const runs = pgTable(
     failureReason: text('failure_reason'),
     costUsd: numeric('cost_usd', { precision: 12, scale: 4 }),
     outbox: jsonb('outbox').$type<Record<string, unknown>>().notNull().default({}),
+    /** Rows in run_blocked_sites, so a run is read and its new sites are noticed without counting them. */
+    blockedSiteCount: integer('blocked_site_count').notNull().default(0),
     /** Setup script version this run used; null until recorded, or when the project had no script. */
     setupScriptVersion: integer('setup_script_version'),
     /** Which phase failed: 'setup' (repo setup script) or 'agent'. Null otherwise. */
@@ -851,6 +865,29 @@ export const runChangeRequests = pgTable(
     check('run_change_requests_url_check', sql`${t.url} like 'https://%' and char_length(${t.url}) <= 500`),
     check('run_change_requests_ref_check', sql`char_length(${t.ref}) between 1 and 64`),
     check('run_change_requests_source_check', sql`${t.source} in ('broker','hook')`),
+    orgPolicy(),
+  ],
+);
+
+/** One row per host the run's gateway refused; `path` means only some paths of the host were refused. */
+export const runBlockedSites = pgTable(
+  'run_blocked_sites',
+  {
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    host: text('host').notNull(),
+    kind: text('kind').$type<'site' | 'path'>().notNull(),
+    firstBlockedAt: ts('first_blocked_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'run_blocked_sites_pkey', columns: [t.runId, t.host] }),
+    index('run_blocked_sites_org_idx').on(t.orgId),
+    index('run_blocked_sites_list_idx').on(t.runId, t.firstBlockedAt, t.host),
+    check('run_blocked_sites_host_check', sql`char_length(${t.host}) between 1 and 253`),
+    check('run_blocked_sites_kind_check', sql`${t.kind} in ('site','path')`),
     orgPolicy(),
   ],
 );

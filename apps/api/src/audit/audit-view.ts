@@ -170,8 +170,13 @@ function labelOf(
   return target !== undefined && viewer.seesProject(target.projectId) ? target.label : null;
 }
 
-/** Actions whose rows name the projects they belong to: invitations and the resource limit and runner size changes. */
-const PROJECT_LEVEL_ACTIONS = ['invitation.', 'resource_allocation.', 'project.runner_size.'] as const;
+/** Actions whose rows name the projects they belong to: invitations and the resource limit and runner setting changes. */
+const PROJECT_LEVEL_ACTIONS = [
+  'invitation.',
+  'resource_allocation.',
+  'project.runner_size.',
+  'project.runner_network.',
+] as const;
 
 /** Rows of those actions only: the listed projects that still exist and the viewer may see, by name then id. */
 function projectsOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): AuditEntryDto['projects'] {

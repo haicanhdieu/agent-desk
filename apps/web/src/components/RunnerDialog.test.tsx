@@ -39,6 +39,9 @@ describe('RunnerDialog', () => {
     render(<RunnerDialog mode="duplicate" sourceName="Large build" onCancel={() => {}} onSubmit={() => {}} />);
     expect(screen.getByRole('dialog', { name: 'Duplicate Large build' })).toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveValue('Large build copy');
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'Copies its size, network access, variables, secrets and setup script (as version 1). Secret values are copied on the server and never shown.',
+    );
     expect(screen.getByRole('button', { name: 'Duplicate runner' })).toBeInTheDocument();
   });
 

@@ -294,6 +294,7 @@ describe('run page, the terminal size in the bar (TC-65.7)', () => {
       reopenedAt: null,
       idleEndsAt: null,
       sessionExtensionsLeft: 2,
+      blockedSiteCount: 0,
     });
     // The server has the run in this status by the time it streams it (the status change refetches the run).
     const settle = (state: 'paused' | 'running') =>

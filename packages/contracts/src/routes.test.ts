@@ -178,7 +178,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(175);
+    expect(Object.keys(flat)).toHaveLength(177);
     expect(flat['orgSecretPolicy.get']).toMatchObject({ method: 'GET', path: '/api/orgs/:orgId/secret-policy' });
     expect(flat['orgSecretPolicy.put']).toMatchObject({ method: 'PUT', path: '/api/orgs/:orgId/secret-policy' });
     expect(flat['projectSecretPolicy.get']).toMatchObject({
@@ -504,6 +504,7 @@ describe('runner routes', () => {
     'runners.get': ['GET', '/api/runners/:runnerId'],
     'runners.update': ['PATCH', '/api/runners/:runnerId'],
     'runners.size': ['PUT', '/api/runners/:runnerId/size'],
+    'runners.networkAccess': ['PUT', '/api/runners/:runnerId/network-access'],
     'runners.setDefault': ['POST', '/api/runners/:runnerId/default'],
     'runners.remove': ['DELETE', '/api/runners/:runnerId'],
     'runnerEnv.list': ['GET', '/api/runners/:runnerId/env'],
@@ -533,6 +534,15 @@ describe('runner routes', () => {
     expect(routes.runnerEnv.removeSecret.params.safeParse({ runnerId: P, name: 'PATH' }).success).toBe(false);
     expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '3' }).success).toBe(true);
     expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '0' }).success).toBe(false);
+  });
+});
+
+describe('blocked sites route', () => {
+  it('is a paged GET blocked-sites on the run, with project run:read', () => {
+    const route = flattenRoutes(routes)['runs.blockedSites'];
+    expect([route?.method, route?.path]).toEqual(['GET', '/api/runs/:runId/blocked-sites']);
+    expect(routes.runs.blockedSites.query.safeParse({ page: '2' }).success).toBe(true);
+    expect(routeAccess['runs.blockedSites']).toEqual({ scope: 'project', permission: 'run:read', param: 'runId' });
   });
 });
 

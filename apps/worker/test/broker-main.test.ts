@@ -1,10 +1,20 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, connect, type Server } from 'node:net';
-import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  GrantWriter,
   MemoryGrantBackend,
+  createRunCa,
+  grantSecretName,
+  hashProxyKey,
+  issueLeaf,
+  newPlaceholder,
+  newProxyKey,
   parseConfig,
   skipPodDirectory,
   type BrokerProxyOptions,
@@ -170,6 +180,123 @@ describe('broker entrypoint', () => {
     const seen: Seen = {};
     await start(config, seen);
     expect(seen.upstreamCa).toBeUndefined();
+  });
+});
+
+describe('broker entrypoint: the dev Gateway host gw.e2e.test', () => {
+  const clock = { now: () => new Date() };
+
+  async function dialOf(config: Config): Promise<BrokerProxyOptions['dial']> {
+    const deps = fakeDeps({});
+    let dial: BrokerProxyOptions['dial'];
+    const b = await startBroker(config, {
+      ...deps,
+      createProxy: (o: BrokerProxyOptions) => {
+        dial = o.dial;
+        return deps.createProxy(o);
+      },
+    });
+    closers.push(() => b.close());
+    return dial;
+  }
+
+  it('maps only gw.e2e.test:443 to the dev gateway port in fake mode', async () => {
+    const dial = await dialOf(cfg({ FAKE_GATEWAY_HOST_PORT: '4555' }));
+    expect(dial?.('gw.e2e.test', 443)).toEqual({ address: '127.0.0.1', port: 4555, servername: 'localhost' });
+    expect(dial?.('gw.e2e.test', 8443)).toBeUndefined();
+    expect(dial?.('other.e2e.test', 443)).toBeUndefined();
+  });
+
+  it('maps model.e2e.test:443 to the dev fake hosts port in fake mode', async () => {
+    const dial = await dialOf(cfg({ FAKE_HOSTS_PORT: '4444' }));
+    expect(dial?.('model.e2e.test', 443)).toEqual({ address: '127.0.0.1', port: 4444, servername: 'localhost' });
+    expect(dial?.('model.e2e.test', 8443)).toBeUndefined();
+  });
+
+  it('gives a non-fake broker no override', async () => {
+    const dial = await dialOf(
+      cfg({
+        KUBE_MODE: 'incluster',
+        BROKER_PROXY_URL: 'http://broker:3128',
+        BROKER_HEALTH_URL: 'http://broker:3129/healthz',
+        BROKER_POD_SELECTOR: 'namespace=agentdesk-broker,app=agentdesk-broker',
+      }),
+    );
+    expect(dial).toBeUndefined();
+  });
+
+  it('a fake broker reaches the dev gateway as gw.e2e.test and adds the secret', async () => {
+    const devCa = await createRunCa({ clock, validForMs: 3_600_000 });
+    const leaf = await issueLeaf(devCa, 'localhost', { clock });
+    const seenAuth: (string | undefined)[] = [];
+    const gateway = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, (req, res) => {
+      seenAuth.push(req.headers.authorization);
+      res.end('ok');
+    });
+    await new Promise<void>((r) => gateway.listen(0, '127.0.0.1', r));
+    closers.push(async () => {
+      gateway.closeAllConnections();
+      await new Promise<void>((r) => void gateway.close(() => r()));
+    });
+    const config = cfg({
+      FAKE_GATEWAY_HOST_PORT: String((gateway.address() as AddressInfo).port),
+      RUN_EGRESS_ALLOW_CIDRS: '127.0.0.0/8',
+    });
+    await mkdir(join(config.FAKE_STATE_DIR, 'dev-hosts'), { recursive: true });
+    await writeFile(join(config.FAKE_STATE_DIR, 'dev-hosts', 'ca.crt'), devCa.certPem);
+
+    const backend = new MemoryGrantBackend();
+    const runCa = await createRunCa({ clock, validForMs: 3_600_000 });
+    const key = newProxyKey();
+    const placeholder = newPlaceholder();
+    await new GrantWriter(backend).write({
+      version: 1,
+      orgId: '6f9a1c1e-0000-4000-8000-000000000001',
+      projectId: '6f9a1c1e-0000-4000-8000-000000000003',
+      subject: 'run',
+      subjectId: '6f9a1c1e-0000-4000-8000-000000000002',
+      routes: [
+        {
+          index: 0,
+          credentialKey: 'secret.GW',
+          hosts: ['gw.e2e.test:443'],
+          methods: ['GET'],
+          paths: ['/', '/**'],
+          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+        },
+      ],
+      values: { 'secret.GW': 'gateway-test-value' },
+      placeholders: { 'secret.GW': placeholder },
+      proxyKeySha256: hashProxyKey(key),
+      ca: runCa,
+      createdAt: clock.now().toISOString(),
+    });
+    const b = await startBroker(config, { grantBackend: backend, podDirectory: skipPodDirectory() });
+    closers.push(() => b.close());
+
+    const name = grantSecretName('6f9a1c1e-0000-4000-8000-000000000001', 'run', '6f9a1c1e-0000-4000-8000-000000000002');
+    const socket = connect(b.proxyPort, '127.0.0.1');
+    closers.push(async () => void socket.destroy());
+    const auth = Buffer.from(`${name}:${key}`).toString('base64');
+    socket.write(`CONNECT gw.e2e.test:443 HTTP/1.1\r\nProxy-Authorization: Basic ${auth}\r\n\r\n`);
+    await new Promise<void>((r) => socket.once('data', () => r()));
+    const tls = tlsConnect({ socket, servername: 'gw.e2e.test', ca: runCa.certPem });
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = httpRequest({
+        createConnection: () => tls,
+        path: '/',
+        headers: { host: 'gw.e2e.test', authorization: `Bearer ${placeholder}` },
+      });
+      req.on('error', reject);
+      req.on('response', (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.end();
+    });
+    tls.destroy();
+    expect(status).toBe(200);
+    expect(seenAuth).toEqual(['Bearer gateway-test-value']);
   });
 });
 

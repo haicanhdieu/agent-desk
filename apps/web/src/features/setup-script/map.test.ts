@@ -634,6 +634,7 @@ describe('runnerSetupWarningOf', () => {
     exposedSecrets: 0,
     setupState: { version: 1, lastTest: null },
     usage: { rules: 1, blockingRuns: 0 },
+    networkAccess: { level: 'full', allowedRules: [], allowPackageManagers: true },
     createdAt: local(9, 0),
     updatedAt: local(9, 0),
     ...over,
@@ -885,5 +886,40 @@ describe('toEnvRows', () => {
 
   it('keeps the server order', () => {
     expect(toEnvRows([entry({ name: 'B' }), entry({ name: 'A' })], at).map((r) => r.name)).toEqual(['B', 'A']);
+  });
+});
+
+describe('a setup test with blocked sites', () => {
+  const blockedEvents = (hosts: string[]) =>
+    hosts.map((host) =>
+      ev(local(14, 22, 5), { kind: 'blocked_site', host, scope: 'site', text: `Network access blocked ${host}.` }),
+    );
+  const outputLines = (n: number) =>
+    Array.from({ length: n }, (_, i) => ev(local(14, 22, 6), { kind: 'setup_output', text: `out ${i + 1}\n` }));
+  const failedWith = (events: RunEventDto[]) =>
+    props({
+      latest: test({ status: 'failed', exitCode: 1, finishedAt: local(14, 23) }),
+      events: [...events, ev(local(14, 22, 30), { kind: 'setup_failed', exitCode: 1 })],
+    });
+
+  it('keeps every blocked site line of a long log', () => {
+    const p = props({ latest: test(), events: [...blockedEvents(['a.test', 'b.test']), ...outputLines(5001)] });
+    const lines = p.test?.lines.map((l) => l.map((x) => x.text).join('')) ?? [];
+    expect(lines.filter((l) => /^Network access blocked/.test(l))).toEqual([
+      'Network access blocked a.test.',
+      'Network access blocked b.test.',
+    ]);
+    expect(lines.filter((l) => /^out /.test(l))).toHaveLength(5000);
+    expect(lines).not.toContain('out 1');
+  });
+
+  it.each([
+    [['a.test'], 'Network access blocked a.test.'],
+    [['a.test', 'b.test', 'c.test', 'd.test'], 'Network access blocked a.test and 3 more. The log lists them all.'],
+  ])('names the blocked sites %s in the failure banner', (hosts, text) => {
+    expect(failedWith(blockedEvents(hosts)).test?.failure).toEqual({
+      title: 'Setup script failed: exit 1',
+      detail: text,
+    });
   });
 });

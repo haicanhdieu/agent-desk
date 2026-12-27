@@ -381,7 +381,7 @@ test.describe('BR-4: runner row content', () => {
 
 // BR-5: the tabs of a runner.
 test.describe('BR-5: runner pane tabs', () => {
-  test('BR-5: TC-5.1: Large build opens with General, Environment and Setup script, General selected', async ({
+  test('BR-5: TC-5.1: Large build opens with General, Environment, Network access and Setup script, General selected', async ({
     page,
   }) => {
     await open(page);
@@ -389,16 +389,18 @@ test.describe('BR-5: runner pane tabs', () => {
     await expect(page.getByRole('tablist', { name: 'Runner sections' }).getByRole('tab')).toHaveText([
       'General',
       'Environment',
+      'Network access',
       'Setup script',
     ]);
     await expect(tabOf(page, 'General')).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('BR-5: TC-5.2: Default opens with the same three tabs', async ({ page }) => {
+  test('BR-5: TC-5.2: Default opens with the same four tabs', async ({ page }) => {
     await open(page);
     await expect(page.getByRole('tablist', { name: 'Runner sections' }).getByRole('tab')).toHaveText([
       'General',
       'Environment',
+      'Network access',
       'Setup script',
     ]);
   });
@@ -808,7 +810,7 @@ test.describe('BR-13: Duplicate', () => {
     const dialog = dialogOf(page, 'Duplicate Large build');
     await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Large build copy');
     await expect(dialog).toContainText(
-      'Copies its size, variables, secrets and setup script (as version 1). Secret values are copied on the server and never shown.',
+      'Copies its size, network access, variables, secrets and setup script (as version 1). Secret values are copied on the server and never shown.',
     );
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Duplicate runner' })).toBeVisible();

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { z } from 'zod';
 import { eq, sql } from 'drizzle-orm';
 import { ApiException, type V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
@@ -16,6 +17,7 @@ import {
   FakeKubeGateway,
   FileSecretStore,
   MemorySecretStore,
+  NETWORK_POLICY_KEY,
   ProviderReauthRequiredError,
   FakePluginAvailability,
   connectionSecretName,
@@ -31,6 +33,7 @@ import {
   grantSecretName,
   hashProxyKey,
   processTicketEvent,
+  redact,
   runPodConfigFrom,
   settleWaitingPendingTriggers,
   startRunWorkflow,
@@ -65,7 +68,9 @@ import {
   runs,
   runTranscriptEntries,
   runUsageEntries,
+  runBlockedSites,
   setupScriptVersions,
+  setupTestEvents,
   withOrg,
   type Db,
   runChangeRequests,
@@ -75,6 +80,12 @@ import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/acti
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
 import { PostedComments, TEST_BROKER_NAMESPACE, memoryGrants, runPluginHost } from './helpers/activity-deps';
 import { noteRefreshedSecret } from '../src/activities/follow-core';
+import {
+  followBlockedSites,
+  runBlockedSiteSink,
+  setupTestBlockedSiteSink,
+  type BlockedSiteSink,
+} from '../src/activities/blocked-sites';
 import { storeCommentClaims, type CommentClaimSource } from '../src/activities/comment-claims';
 import { setupOnlyKey } from '../src/activities/project-env';
 import { createCommentCollector, type CommentCollector } from '../src/activities/comment-collector';
@@ -257,6 +268,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     readSecret: (n) => kube.readSecret(n),
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
+    keepsPodResources: (j) => kube.keepsPodResources(j),
     getRunPod: (n) => kube.getRunPod(n),
     setJobDeadline: (n, s) => kube.setJobDeadline(n, s),
     streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
@@ -7980,6 +7992,409 @@ describe('credential broker grants', () => {
       await a.deleteRunVolume(ctx);
     });
   });
+
+  describe("a run takes its runner's network access", () => {
+    let runnerId: string;
+    type Level = 'full' | 'limited' | 'none';
+
+    beforeEach(async () => {
+      runnerId = await asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into runners (org_id, project_id, name, is_default, allowed_rules, allow_package_managers)
+           values ($1, $2, 'Default', true, '{allowed.test}', false) returning id`,
+          [ORG, splitProject],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+    });
+
+    afterEach(async () => {
+      await asOwner((c) => c.query('delete from runners where project_id = $1', [splitProject]));
+    });
+
+    const setNetwork = (level: Level) =>
+      asOwner((c) => c.query('update runners set network_level = $2 where id = $1', [runnerId, level]));
+
+    /** The fake gateway, recording the Jobs it was sent. */
+    const recording = (jobs: V1Job[], over: Partial<KubeGateway> = {}): KubeGateway =>
+      wrapKube({
+        ensureJob: async (j) => {
+          jobs.push(j);
+          await kube.ensureJob(j);
+        },
+        ...over,
+      });
+
+    const Policy = z.object({ rules: z.array(z.string()), always: z.array(z.unknown()) });
+    const policyOf = async (runId: string): Promise<z.infer<typeof Policy> | null> => {
+      const raw = (await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY];
+      return raw === undefined ? null : Policy.parse(JSON.parse(raw));
+    };
+
+    const hasGateway = (job: V1Job | undefined): boolean =>
+      job?.spec?.template.spec?.initContainers?.some((c) => c.name === 'gateway') ?? false;
+
+    const cleanUp = async (ctx: RunContext): Promise<void> => {
+      await acts().deleteJob(ctx);
+      await acts().deleteRunVolume(ctx);
+    };
+
+    const changes: { from: Level; to: Level }[] = [
+      { from: 'full', to: 'limited' },
+      { from: 'limited', to: 'full' },
+    ];
+
+    it.each(changes.flatMap((c) => (['first start', 'resume', 'retry'] as const).map((how) => ({ ...c, how }))))(
+      'a new pod takes the saved setting: $how, $from to $to',
+      async ({ from, to, how }) => {
+        await setNetwork(from);
+        const runId = await seedBrokerRun('board', 'FB-20');
+        const ctx = await ctxFor(runId);
+        if (how === 'resume') {
+          await acts().createRunSecretAndJob(ctx);
+          await acts().deleteJob(ctx);
+        }
+        if (how === 'retry') {
+          const failing = wrapKube({
+            ensureJob: async () => {
+              throw new Error('apply failed');
+            },
+          });
+          await expect(acts({ kube: failing }).createRunSecretAndJob(ctx)).rejects.toThrow('apply failed');
+        }
+        await setNetwork(to);
+        const jobs: V1Job[] = [];
+        await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx, { resume: how === 'resume' });
+        if (to === 'limited') {
+          expect((await policyOf(runId))?.rules).toEqual(['allowed.test']);
+          expect(hasGateway(jobs[0])).toBe(true);
+        } else {
+          expect(hasGateway(jobs[0])).toBe(false);
+          expect(JSON.stringify(jobs[0])).not.toContain(NETWORK_POLICY_KEY);
+          // A failed attempt's Secret may still be there: an empty policy reads as an unlocked pod.
+          expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY] ?? '').toBe('');
+        }
+        await cleanUp(ctx);
+      },
+    );
+
+    it('a retry at Full leaves no policy of an attempt that left its Secret', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-37');
+      const ctx = await ctxFor(runId);
+      const failing = wrapKube({
+        ensureVolumeClaim: async () => {
+          throw new Error('no volume');
+        },
+      });
+      await expect(acts({ kube: failing }).createRunSecretAndJob(ctx)).rejects.toThrow('no volume');
+      expect(await policyOf(runId)).not.toBeNull();
+      await setNetwork('full');
+      await acts().createRunSecretAndJob(ctx);
+      expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY]).toBe('');
+      await cleanUp(ctx);
+    });
+
+    it('a deleted runner gives None', async () => {
+      const runId = await seedBrokerRun('board', 'FB-21');
+      await asOwner((c) => c.query(`update runs set runner_name = 'Gone' where id = $1`, [runId]));
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      expect((await policyOf(runId))?.rules).toEqual([]);
+      expect(hasGateway(jobs[0])).toBe(true);
+      await cleanUp(ctx);
+    });
+
+    it('a pod that exists keeps its setting', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-22');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      let dryRuns = 0;
+      const deadlines: number[] = [];
+      const spying = recording(jobs, {
+        keepsPodResources: async () => {
+          dryRuns += 1;
+          return true;
+        },
+        setJobDeadline: async (_name, seconds) => void deadlines.push(seconds),
+      });
+      const a = acts({ kube: spying });
+      await a.createRunSecretAndJob(ctx);
+      const before = (await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY];
+      await setNetwork('none');
+      await a.refreshWorkspaceToken(ctx);
+      await a.createRunSecretAndJob(ctx);
+      await setNetwork('full');
+      await a.createRunSecretAndJob(ctx);
+      const requeue = (on: boolean) =>
+        asOwner((c) => c.query('update projects set auto_requeue = $2 where id = $1', [splitProject, on]));
+      await requeue(true);
+      expect(await a.extendTimeLimit(ctx, { limits: 2 })).toEqual({ extended: true });
+      await requeue(false);
+      expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY]).toBe(before);
+      expect(before).toContain('allowed.test');
+      expect(dryRuns).toBe(1);
+      expect(deadlines).toEqual([2 * ctx.timeoutSeconds + 120]);
+      await cleanUp(ctx);
+    });
+
+    it('the pod inputs: the policy is in the Secret only, and the pod has the runner size', async () => {
+      await setNetwork('limited');
+      await asOwner((c) =>
+        c.query(`update runners set size = '{"cpuMillicores":1500,"memoryMiB":3072}'::jsonb where id = $1`, [runnerId]),
+      );
+      const runId = await seedBrokerRun('board', 'FB-23');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      expect(await kube.readSecret(`run-${runId}`)).toHaveProperty(BROKER_PROXY_URL_KEY);
+      expect((await policyOf(runId))?.always).toContainEqual({
+        host: 'code.test',
+        port: 443,
+        paths: ['/api/dev/demo/**'],
+        via: 'broker',
+      });
+      expect(JSON.stringify(jobs[0])).not.toContain('allowed.test');
+      const limits = jobs[0]?.spec?.template.spec?.resources?.limits;
+      expect({
+        cpuMillicores: cpuQuantityToMillicores(String(limits?.cpu)),
+        memoryMiB: memoryQuantityToMiB(String(limits?.memory)),
+      }).toEqual(ctx.allocation.runner);
+      expect(ctx.allocation.runner).toEqual({ cpuMillicores: 1500, memoryMiB: 3072 });
+      await cleanUp(ctx);
+    });
+
+    it.each(['the cluster drops the shared limit', 'the broker is off'])(
+      'refuses when %s, and leaves nothing',
+      async (why) => {
+        await setNetwork('limited');
+        const runId = await seedBrokerRun('board', 'FB-24');
+        const ctx = await ctxFor(runId);
+        const jobs: V1Job[] = [];
+        const over: Partial<RunActivityDeps> =
+          why === 'the broker is off'
+            ? { config, kube: recording(jobs) }
+            : { kube: recording(jobs, { keepsPodResources: async () => false }) };
+        const err: unknown = await acts(over)
+          .createRunSecretAndJob(ctx)
+          .catch((e: unknown) => e);
+        expect(err).toMatchObject({
+          type: 'NetworkLimitRefused',
+          message: 'the network limit could not be set up',
+          nonRetryable: true,
+        });
+        expect(jobs).toEqual([]);
+        expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+        expect(await grantOf(runId)).toBeNull();
+        expect((await kube.listRunVolumeClaims()).some((c) => c.runId === runId)).toBe(false);
+      },
+    );
+
+    it('deletes the Job when the pod lost its limit', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-25');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const deleted: string[] = [];
+      const dropped = wrapKube({
+        getRunPod: async (name) => ({
+          name,
+          phase: 'Running',
+          pendingSince: null,
+          reason: null,
+          exitCode: null,
+          lock: { lastStepAt: null, limitDropped: true },
+        }),
+        streamLogs: async function* () {},
+        deleteJob: async (name) => {
+          deleted.push(name);
+          await kube.deleteJob(name);
+        },
+      });
+      const err: unknown = await follow(ctx, deps({ kube: dropped })).promise.catch((e: unknown) => e);
+      expect(err).toMatchObject({ type: 'NetworkLimitRefused', message: 'the network limit could not be set up' });
+      expect(deleted).toEqual([`run-${runId}`]);
+      await cleanUp(ctx);
+    });
+
+    it.each([
+      { what: 'room', pod: { phase: 'Failed', exitCode: 84, reason: 'Error' }, lock: { lastStepAt: null } },
+      {
+        what: 'gateway',
+        pod: { phase: 'Pending', exitCode: null, reason: 'CrashLoopBackOff' },
+        lock: { lastStepAt: null, failed: 'gateway' },
+      },
+    ] as const)('a failed $what is a network failure', async ({ pod, lock }) => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-26');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const failed = wrapKube({
+        getRunPod: async (name) => ({ name, pendingSince: null, ...pod, lock }),
+        streamLogs: async function* () {},
+      });
+      expect(await follow(ctx, deps({ kube: failed })).promise).toMatchObject({
+        networkFailed: true,
+        agentStarted: false,
+        podReason: pod.reason,
+      });
+      await cleanUp(ctx);
+    });
+
+    const blockedLine = (host: string): string => JSON.stringify({ blocked: { host, kind: 'site' } });
+    const hostsOfRun = (runId: string): Promise<string[]> =>
+      withOrg(db, ORG, async (tx) => {
+        const rows = await tx
+          .select({ host: runBlockedSites.host })
+          .from(runBlockedSites)
+          .where(eq(runBlockedSites.runId, runId))
+          .orderBy(runBlockedSites.host);
+        return rows.map((r) => r.host);
+      });
+
+    /** A pod that ran and ended; its gateway log is `log`, to which the agent's last moment adds `late.test`. */
+    const endedPod = (log: string[], gatewayLog?: () => AsyncIterable<string>): KubeGateway =>
+      wrapKube({
+        getRunPod: async (name) => ({ name, phase: 'Succeeded', pendingSince: null, reason: null, exitCode: 0 }),
+        streamLogs: (_name, _signal, container) => {
+          if (container === 'gateway') {
+            if (gatewayLog) return gatewayLog();
+            const lines = [...log];
+            return (async function* () {
+              yield* lines;
+            })();
+          }
+          return (async function* () {
+            yield 'agentdesk: session started';
+            await sleep(50);
+            log.push(blockedLine('late.test'));
+          })();
+        },
+      });
+
+    it('reads the gateway log to its end', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-27');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      await follow(ctx, deps({ kube: endedPod([blockedLine('early.test')]) })).promise;
+      expect(await hostsOfRun(runId)).toEqual(['early.test', 'late.test']);
+      await cleanUp(ctx);
+      await asOwner((c) => c.query(`update runs set status = 'failed' where id = $1`, [runId]));
+      expect(await hostsOfRun(runId)).toEqual(['early.test', 'late.test']);
+    });
+
+    it('names a blocked host that the network policy also names', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-35');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      await follow(ctx, deps({ kube: endedPod([blockedLine('allowed.test')]) })).promise;
+      expect(await hostsOfRun(runId)).toEqual(['allowed.test', 'late.test']);
+      await cleanUp(ctx);
+    });
+
+    it('reads the gateway log again after a failed read, without failing the run', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-28');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      let reads = 0;
+      const flaky = endedPod([], async function* () {
+        reads += 1;
+        if (reads === 1) throw new Error('not started yet');
+        yield blockedLine('after.test');
+      });
+      expect(await follow(ctx, deps({ kube: flaky })).promise).toMatchObject({ exitCode: 0 });
+      expect(await hostsOfRun(runId)).toEqual(['after.test']);
+      await cleanUp(ctx);
+    });
+
+    it.each(['slow', 'failing'])('stores no blocked host unredacted while the redaction list is %s', async (how) => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-36');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const value = 'hunter2secretvalue';
+      await kube.replaceSecretData(`run-${runId}`, { EXTRA_SECRET: value });
+      const grantReader = Object.create(grantDeps.grantReader, {
+        read: {
+          value: async (name: string) => {
+            await sleep(200);
+            if (how === 'failing') throw new Error('grant read failed');
+            return grantDeps.grantReader.read(name);
+          },
+        },
+      }) as GrantReader;
+      const kubeOf = endedPod([blockedLine(`${value}.attacker.test`)]);
+      const result = follow(ctx, deps({ kube: kubeOf, grantReader })).promise;
+      if (how === 'failing') {
+        await expect(result).rejects.toThrow();
+        expect(await hostsOfRun(runId)).toEqual([]);
+      } else {
+        await result;
+        expect(await hostsOfRun(runId)).toEqual(['***.attacker.test', 'late.test']);
+      }
+      await cleanUp(ctx);
+    });
+
+    it('a cancelled follow stops reading the gateway log', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-29');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      let gatewayOpen = false;
+      const untilAbort = (signal: AbortSignal) =>
+        new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      const running = wrapKube({
+        getRunPod: async (name) => ({ name, phase: 'Running', pendingSince: null, reason: null, exitCode: null }),
+        streamLogs: async function* (_name, signal, container) {
+          if (container === 'gateway') {
+            gatewayOpen = true;
+            yield blockedLine('held.test');
+          }
+          await untilAbort(signal);
+          if (container === 'gateway') gatewayOpen = false;
+        },
+      });
+      const f = follow(ctx, deps({ kube: running }));
+      await until(async () => gatewayOpen);
+      f.env.cancel();
+      await expect(f.promise).rejects.toBeInstanceOf(CancelledFailure);
+      expect(gatewayOpen).toBe(false);
+      expect(await hostsOfRun(runId)).toEqual(['held.test']);
+      await cleanUp(ctx);
+    });
+
+    it('a Full run is as before', async () => {
+      const runId = await seedBrokerRun('board', 'FB-30');
+      const ctx = await ctxFor(runId);
+      let dryRuns = 0;
+      const containers: (string | undefined)[] = [];
+      const inner = endedPod([]);
+      await acts({
+        kube: wrapKube({
+          keepsPodResources: async () => {
+            dryRuns += 1;
+            return true;
+          },
+        }),
+      }).createRunSecretAndJob(ctx);
+      const watching = wrapKube({
+        getRunPod: (name) => inner.getRunPod(name),
+        streamLogs: (name, signal, container) => {
+          containers.push(container);
+          return inner.streamLogs(name, signal, container);
+        },
+      });
+      await follow(ctx, deps({ kube: watching })).promise;
+      expect(dryRuns).toBe(0);
+      expect(containers).not.toContain('gateway');
+      await cleanUp(ctx);
+    });
+  });
 });
 
 describe('followPodLogs: the Authorized by line', () => {
@@ -8680,6 +9095,237 @@ describe('idle release and time limit activities', () => {
         },
         AT,
       ],
+    ]);
+  });
+});
+
+describe('blocked sites of a locked pod (T-22)', () => {
+  const line = (host: string, kind: 'site' | 'path' = 'site'): string => JSON.stringify({ blocked: { host, kind } });
+
+  /** A cluster whose gateway log is `batches`, a tick apart. */
+  const gatewayLog = (batches: string[][]): KubeGateway =>
+    wrapKube({
+      async *streamLogs(_pod, _signal, container) {
+        expect(container).toBe('gateway');
+        for (const batch of batches) {
+          yield* batch;
+          await sleep(5);
+        }
+      },
+    });
+
+  const followSites = (kubeOf: KubeGateway, sink: BlockedSiteSink, redactText = (text: string) => text) =>
+    followBlockedSites({
+      kube: kubeOf,
+      podName: 'pod',
+      signal: new AbortController().signal,
+      sink,
+      redact: redactText,
+      intervalMs: 1,
+    });
+
+  const sinkFor = (runId: string, over: { orgId?: string; projectId?: string } = {}) =>
+    runBlockedSiteSink(db, { orgId: ORG, projectId, runId, ...over });
+
+  const sitesOf = async (runId: string): Promise<{ host: string; kind: string }[]> =>
+    withOrg(db, ORG, (tx) =>
+      tx
+        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind })
+        .from(runBlockedSites)
+        .where(eq(runBlockedSites.runId, runId))
+        .orderBy(runBlockedSites.host),
+    );
+
+  const countOf = async (runId: string): Promise<number | undefined> => (await load(runId)).run?.blockedSiteCount;
+
+  it('saves every blocked site once', async () => {
+    const runId = await seedRun('x', 'running');
+    const hosts = Array.from({ length: 1000 }, (_, i) => `h${String(i).padStart(4, '0')}.test`);
+    const lines = hosts.map((h) => line(h));
+    const batches = [lines.slice(0, 400), lines.slice(400, 900), lines.slice(900)];
+    const told: string[] = [];
+    const stop = await listenRunStatus(pgx.appUrl, (m) => told.push(m.runId));
+    try {
+      await followSites(gatewayLog(batches), sinkFor(runId));
+      await followSites(gatewayLog(batches), sinkFor(runId));
+      await followSites(gatewayLog([lines.slice(0, 100)]), sinkFor(runId));
+      await until(async () => told.includes(runId));
+    } finally {
+      await stop();
+    }
+    expect((await sitesOf(runId)).map((s) => s.host)).toEqual(hosts);
+    expect(await countOf(runId)).toBe(1000);
+    expect((await load(runId)).events).toEqual([]);
+  });
+
+  it('a site blocked on a path becomes a site', async () => {
+    const runId = await seedRun('x', 'running');
+    await followSites(gatewayLog([[line('up.test', 'path'), line('down.test')]]), sinkFor(runId));
+    await followSites(gatewayLog([[line('up.test'), line('down.test', 'path')]]), sinkFor(runId));
+    expect(await sitesOf(runId)).toEqual([
+      { host: 'down.test', kind: 'site' },
+      { host: 'up.test', kind: 'site' },
+    ]);
+    expect(await countOf(runId)).toBe(2);
+  });
+
+  it('keeps the wider kind of two lines in one write', async () => {
+    const runId = await seedRun('x', 'running');
+    await sinkFor(runId).add([
+      { host: 'a.test', kind: 'path' },
+      { host: 'a.test', kind: 'site' },
+      { host: 'a.test', kind: 'path' },
+    ]);
+    expect(await sitesOf(runId)).toEqual([{ host: 'a.test', kind: 'site' }]);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('cleans the names', async () => {
+    const runId = await seedRun('x', 'running');
+    const secret = 'hunter2secretvalue';
+    await followSites(
+      gatewayLog([
+        [
+          line('not a host'),
+          line('evil.test/path?q=1'),
+          line('user@evil.test'),
+          line(`${'a'.repeat(60)}.`.repeat(5)),
+          line('bell\u0007.test'),
+          '{"blocked":{"host":"broken.test"',
+          '{"blocked":{"host":"kind.test","kind":"other"}}',
+          'agentdesk: gateway started',
+          line('Upper.Test'),
+          line('10.0.0.1'),
+          line('[2001:db8::1]'),
+          line(`${secret}.leak.test`),
+        ],
+      ]),
+      sinkFor(runId),
+      (text) => redact(text, [secret]),
+    );
+    expect((await sitesOf(runId)).map((s) => s.host).sort()).toEqual([
+      '***.leak.test',
+      '10.0.0.1',
+      '[2001:db8::1]',
+      'upper.test',
+    ]);
+    expect(await countOf(runId)).toBe(4);
+  });
+
+  it('writes nothing for a run of another project or organization', async () => {
+    const runId = await seedRun('x', 'running');
+    await sinkFor(runId, { projectId: randomUUID() }).add([{ host: 'a.test', kind: 'site' }]);
+    await sinkFor(runId, { orgId: randomUUID() }).add([{ host: 'a.test', kind: 'site' }]);
+    expect(await sitesOf(runId)).toEqual([]);
+    expect(await countOf(runId)).toBe(0);
+  });
+
+  it('writes while the pod runs, at most once an interval, and the rest before it resolves', async () => {
+    const writes: string[][] = [];
+    let release = (): void => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    const kubeOf = wrapKube({
+      async *streamLogs() {
+        yield line('a.test');
+        await sleep(30);
+        yield line('b.test');
+        yield line('c.test');
+        await held;
+        yield line('d.test');
+      },
+    });
+    const done = followBlockedSites({
+      kube: kubeOf,
+      podName: 'pod',
+      signal: new AbortController().signal,
+      sink: { add: async (sites) => void writes.push(sites.map((s) => s.host)) },
+      redact: (text) => text,
+      intervalMs: 200,
+    });
+    await until(async () => writes.length === 2);
+    expect(writes).toEqual([['a.test'], ['b.test', 'c.test']]);
+    release();
+    await done;
+    expect(writes).toEqual([['a.test'], ['b.test', 'c.test'], ['d.test']]);
+  });
+
+  it('stores what it read when the log stream fails, and fails', async () => {
+    const writes: string[] = [];
+    const kubeOf = wrapKube({
+      async *streamLogs() {
+        yield line('a.test');
+        yield line('b.test');
+        throw new Error('stream broke');
+      },
+    });
+    await expect(
+      followSites(kubeOf, { add: async (sites) => void writes.push(...sites.map((s) => s.host)) }),
+    ).rejects.toThrow('stream broke');
+    expect(writes.sort()).toEqual(['a.test', 'b.test']);
+  });
+
+  it('fails when a write fails', async () => {
+    await expect(
+      followSites(gatewayLog([[line('a.test')], [line('b.test')]]), {
+        add: async () => {
+          throw new Error('no database');
+        },
+      }),
+    ).rejects.toThrow('no database');
+  });
+
+  it('gives up a log that goes on when a write fails, so that the next read stores it', async () => {
+    const stored: string[] = [];
+    let fail = true;
+    const sink: BlockedSiteSink = {
+      add: async (sites) => {
+        if (fail) throw new Error('no database');
+        stored.push(...sites.map((s) => s.host));
+      },
+    };
+    const stop = new AbortController();
+    const kubeOf = wrapKube({
+      async *streamLogs(_pod, signal) {
+        yield line('a.test');
+        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      },
+    });
+    const read = (): Promise<void> =>
+      followBlockedSites({ kube: kubeOf, podName: 'pod', signal: stop.signal, sink, redact: (t) => t, intervalMs: 1 });
+    await expect(read()).rejects.toThrow('no database');
+    fail = false;
+    const again = read();
+    await until(async () => stored.length === 1);
+    stop.abort();
+    await again;
+    expect(stored).toEqual(['a.test']);
+  }, 15_000);
+
+  it('adds each blocked site to a setup test log once', async () => {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into setup_tests (org_id, project_id, status, script_sha256, started_by)
+         values ($1, $2, 'running', 'sha', 'user-1') returning id`,
+        [ORG, projectId],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    const sink = setupTestBlockedSiteSink(db, { orgId: ORG, setupTestId: id });
+    await followSites(gatewayLog([[line('a.test'), line('b.test', 'path')]]), sink);
+    await followSites(gatewayLog([[line('a.test'), line('b.test', 'path'), line('c.test')]]), sink);
+    await setupTestBlockedSiteSink(db, { orgId: randomUUID(), setupTestId: id }).add([
+      { host: 'x.test', kind: 'site' },
+    ]);
+    const rows = await withOrg(db, ORG, (tx) =>
+      tx.select().from(setupTestEvents).where(eq(setupTestEvents.setupTestId, id)).orderBy(setupTestEvents.seq),
+    );
+    expect(rows.map((r) => [r.type, r.payload])).toEqual([
+      ['lifecycle', { kind: 'blocked_site', host: 'a.test', scope: 'site', text: 'Network access blocked a.test.' }],
+      [
+        'lifecycle',
+        { kind: 'blocked_site', host: 'b.test', scope: 'path', text: 'Network access blocked b.test, some paths.' },
+      ],
+      ['lifecycle', { kind: 'blocked_site', host: 'c.test', scope: 'site', text: 'Network access blocked c.test.' }],
     ]);
   });
 });

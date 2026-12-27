@@ -75,6 +75,7 @@ const expected: Record<RouteKey, RouteAccess> = {
   'runners.get': project('setup:read', 'runnerId'),
   'runners.update': project('setup:update', 'runnerId'),
   'runners.size': project('project:update', 'runnerId'),
+  'runners.networkAccess': project('setup:update', 'runnerId'),
   'runners.setDefault': project('setup:update', 'runnerId'),
   'runners.remove': project('setup:update', 'runnerId'),
   'runnerEnv.list': project('setup:read', 'runnerId'),
@@ -96,6 +97,7 @@ const expected: Record<RouteKey, RouteAccess> = {
   'runs.byNumber': project('run:read'),
   'runs.get': project('run:read', 'runId'),
   'runs.log': project('run:read', 'runId'),
+  'runs.blockedSites': project('run:read', 'runId'),
   'runs.cancel': project('run:cancel', 'runId'),
   'runs.finish': project('run:update', 'runId'),
   'runs.resume': project('run:update', 'runId'),
@@ -200,8 +202,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 175 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(175);
+  it('matches the approved permission map for all 177 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(177);
     expect(routeAccess).toEqual(expected);
   });
 

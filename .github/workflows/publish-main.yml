@@ -41,6 +41,8 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      # The runner context bundles the gateway with the workspace's own Vite.
+      - uses: ./.github/actions/setup
       - name: Build the four images
         shell: bash
         run: |

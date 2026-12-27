@@ -14,6 +14,9 @@ import {
 // Not re-exported from the package index; the package has no exports map, so the deep path is stable for v2.
 import { WebSocketHandler } from '@kubernetes/client-node/dist/web-socket-handler.js';
 import {
+  FETCH_TOOLS_CONTAINER,
+  GATEWAY_CONTAINER,
+  ROOM_SECCOMP_PROFILE,
   RUN_CONTAINER,
   RUN_LABELS,
   SETUP_TEST_KIND,
@@ -24,6 +27,7 @@ import {
   setupTestRefFromLabels,
   type ExecSession,
   type KubeGateway,
+  type PodLock,
   type RunJobRef,
   type RunPod,
   type RunPodPhase,
@@ -105,6 +109,66 @@ function setupStatus(pod: V1Pod): RunPod['setup'] {
   const status = pod.status?.initContainerStatuses?.find((c) => c.name === SETUP_CONTAINER);
   if (status) return status.state?.running || status.state?.terminated ? 'started' : 'pending';
   return pod.spec?.initContainers?.some((c) => c.name === SETUP_CONTAINER) ? 'pending' : undefined;
+}
+
+/**
+ * What the waiting message of a container holds when the node has no room profile. Assumed, not tried: check it on a real
+ * cluster with docs/runbooks/network-access-cluster-check.md. The waiting reason is not matched.
+ */
+const MISSING_PROFILE_MESSAGE_PARTS = ['seccomp', ROOM_SECCOMP_PROFILE] as const;
+
+const initStatus = (pod: V1Pod, name: string): V1ContainerStatus | undefined =>
+  pod.status?.initContainerStatuses?.find((c) => c.name === name);
+
+function lockFailure(pod: V1Pod): PodLock['failed'] {
+  const init = pod.status?.initContainerStatuses ?? [];
+  const main = pod.status?.containerStatuses ?? [];
+  const missingProfile = [...init, ...main].some((c) => {
+    const message = c.state?.waiting?.message;
+    return message !== undefined && MISSING_PROFILE_MESSAGE_PARTS.every((part) => message.includes(part));
+  });
+  if (missingProfile) return 'profile';
+  const toolsEnd = initStatus(pod, FETCH_TOOLS_CONTAINER)?.state?.terminated;
+  if (toolsEnd && toolsEnd.exitCode !== 0) return 'tools';
+  // Once a later container ran, the gateway had passed its probe: a restart or the end of the pod is not a failed start.
+  const past = [...init, ...main].some(
+    (c) => c.name !== GATEWAY_CONTAINER && (c.state?.running || c.state?.terminated),
+  );
+  const gateway = initStatus(pod, GATEWAY_CONTAINER);
+  if (past || !gateway || gateway.started) return undefined;
+  const end = gateway.state?.terminated ?? gateway.lastState?.terminated;
+  const crashed = gateway.state?.waiting?.reason === 'CrashLoopBackOff' || (end !== undefined && end.exitCode !== 0);
+  return crashed ? 'gateway' : undefined;
+}
+
+/** The lock of a pod with a `gateway` container; undefined for any other pod. */
+function podLock(pod: V1Pod): PodLock | undefined {
+  const spec = pod.spec;
+  if (!spec?.initContainers?.some((c) => c.name === GATEWAY_CONTAINER)) return undefined;
+  const gateway = initStatus(pod, GATEWAY_CONTAINER);
+  const toolsEnd = initStatus(pod, FETCH_TOOLS_CONTAINER)?.state?.terminated;
+  // Kubernetes gives no time for a passed probe: the gateway's own start is the closest one.
+  const steps = [
+    gateway?.started ? gateway.state?.running?.startedAt : undefined,
+    toolsEnd?.exitCode === 0 ? toolsEnd.finishedAt : undefined,
+  ].flatMap((at) => (at ? [at.getTime()] : []));
+  const limited = [GATEWAY_CONTAINER, SETUP_CONTAINER, RUN_CONTAINER];
+  const ownLimit = [...spec.initContainers, ...spec.containers].some(
+    (c) => limited.includes(c.name) && c.resources?.limits?.['memory'] !== undefined,
+  );
+  const failed = lockFailure(pod);
+  return {
+    lastStepAt: steps.length > 0 ? new Date(Math.max(...steps)) : null,
+    ...(failed ? { failed } : {}),
+    ...(ownLimit || spec.resources?.limits?.['memory'] === undefined ? { limitDropped: true as const } : {}),
+  };
+}
+
+/** The first start step of a locked pod with a cause of its own: the containers behind it only read "PodInitializing". */
+function lockedStepWaiting(pod: V1Pod): V1ContainerStatus | undefined {
+  return [GATEWAY_CONTAINER, FETCH_TOOLS_CONTAINER, SETUP_CONTAINER]
+    .map((name) => initStatus(pod, name))
+    .find((c) => c?.state?.waiting?.reason && c.state.waiting.reason !== 'PodInitializing');
 }
 
 function waitingReason(pod: V1Pod, cs: V1ContainerStatus | undefined): string | null {
@@ -212,6 +276,17 @@ export class RealKubeGateway implements KubeGateway {
     await this.deps.batch.createNamespacedJob({ namespace: this.ns, body: spec }).then(() => undefined, ignore(409));
   }
 
+  async keepsPodResources(spec: V1Job): Promise<boolean> {
+    try {
+      const job = await this.deps.batch.createNamespacedJob({ namespace: this.ns, body: spec, dryRun: 'All' });
+      return job.spec?.template.spec?.resources !== undefined;
+    } catch (err) {
+      // The Job is there already (a retry): it passed this check, and its pod's `lock` is checked when read.
+      if (kubeStatusOf(err) === 409) return true;
+      throw err;
+    }
+  }
+
   async setJobDeadline(jobName: string, seconds: number): Promise<void> {
     try {
       await this.deps.batch.patchNamespacedJob(
@@ -246,19 +321,19 @@ export class RealKubeGateway implements KubeGateway {
     const setupFailed =
       phase === 'Failed' && !cs?.state?.terminated && setupEnd && setupEnd.exitCode !== 0 ? setupEnd : undefined;
     const terminated = cs?.state?.terminated ?? setupFailed;
+    const lock = podLock(pod);
+    const waiting = (lock ? lockedStepWaiting(pod) : undefined) ?? (setupCs?.state?.waiting ? setupCs : cs);
     return {
       name: pod.metadata.name,
       phase,
       pendingSince: phase === 'Pending' ? (pod.metadata.creationTimestamp ?? null) : null,
       // A waiting init container is the cause; the agent container behind it only reads "PodInitializing".
-      reason:
-        phase === 'Pending'
-          ? waitingReason(pod, setupCs?.state?.waiting ? setupCs : cs)
-          : (terminated?.reason ?? pod.status?.reason ?? null),
+      reason: phase === 'Pending' ? waitingReason(pod, waiting) : (terminated?.reason ?? pod.status?.reason ?? null),
       exitCode: terminated ? terminated.exitCode : null,
       ...(setup ? { setup } : {}),
       ...(setupCs?.state?.running ? { setupRunning: true as const } : {}),
       ...(setupFailed ? { agentNeverRan: true as const } : {}),
+      ...(lock ? { lock } : {}),
     };
   }
 

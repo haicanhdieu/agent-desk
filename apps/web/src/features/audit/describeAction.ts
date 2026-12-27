@@ -65,6 +65,7 @@ const KEY_NOUN: Record<string, string> = {
   'pendingTriggers.runsCreate': 'run',
   'runners.setDefault': 'default runner',
   'runners.size': 'runner',
+  'runners.networkAccess': 'runner',
   'projectConnections.webhookConfigurationReplace': 'connection webhook',
   'projectConnections.webhookCreate': 'connection webhook',
   'projectConnections.webhookRemove': 'connection webhook',
@@ -75,6 +76,7 @@ const KEY_PAST: Record<string, string> = {
   'rules.runNow': 'ran',
   'pendingTriggers.runsCreate': 'started',
   'runners.size': 'resized',
+  'runners.networkAccess': 'updated the network access on',
   'projectConnections.remove': 'disconnected',
   'projectConnections.webhookConfigurationReplace': 'configured',
   'projectConnections.webhookCreate': 'created',
@@ -209,6 +211,10 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return label === null
         ? [plain(' revoked Platform admin access')]
         : [plain(' revoked Platform admin access from '), strong(label)];
+    case 'project.runner_network.updated':
+      return label === null
+        ? [plain(' updated the network access on a runner')]
+        : [plain(' updated the network access on runner '), strong(label)];
     case 'system_prompt.updated':
       return [plain(' updated the system prompt')];
     case 'system_prompt.restored':

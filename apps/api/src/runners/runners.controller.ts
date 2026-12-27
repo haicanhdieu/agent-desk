@@ -4,6 +4,7 @@ import {
   type CreateRunnerRequest,
   type Page,
   type PageQuery,
+  type PutRunnerNetworkAccessRequest,
   type PutRunnerSizeRequest,
   type RunnerDto,
   type UpdateRunnerRequest,
@@ -20,6 +21,7 @@ const ListQuery = new ZodPipe(routes.runners.list.query);
 const CreateBody = new ZodPipe(routes.runners.create.body);
 const UpdateBody = new ZodPipe(routes.runners.update.body);
 const SizeBody = new ZodPipe(routes.runners.size.body);
+const NetworkAccessBody = new ZodPipe(routes.runners.networkAccess.body);
 
 /** The guard has already decided 403 (permission) and 404 (project or runner scope) for every route here. */
 @Controller()
@@ -67,6 +69,15 @@ export class RunnersController {
     @Body(SizeBody) body: PutRunnerSizeRequest,
   ): Promise<RunnerDto> {
     return this.service.putSize(org, p.runnerId, body);
+  }
+
+  @Put(routePath(routes.runners.networkAccess))
+  networkAccess(
+    @CurrentOrg() org: OrgContext,
+    @Param(RunnerParam) p: { runnerId: string },
+    @Body(NetworkAccessBody) body: PutRunnerNetworkAccessRequest,
+  ): Promise<RunnerDto> {
+    return this.service.putNetworkAccess(org, p.runnerId, body);
   }
 
   @Post(routePath(routes.runners.setDefault))

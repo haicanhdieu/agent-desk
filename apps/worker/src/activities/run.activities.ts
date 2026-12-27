@@ -156,10 +156,17 @@ export interface FollowPodLogsResult {
    * The run parks with its volume kept instead of failing.
    */
   contactLost?: true;
+  /** The pod's network lock failed: the room exited 84, or the gateway or the tool step failed. */
+  networkFailed?: true;
 }
 
 /** Non-retryable `ApplicationFailure` type thrown by `followPodLogs` when the pod stays Pending for over 2 min. */
 export const POD_PENDING_TIMEOUT = 'PodPendingTimeout';
+
+/** The failure reason of a run or setup test whose network limit could not be set up. */
+export const NETWORK_LIMIT_REASON = 'the network limit could not be set up';
+/** Non-retryable `ApplicationFailure` type: the cluster or node cannot lock this pod, and would not on a retry. */
+export const NETWORK_LIMIT_REFUSED = 'NetworkLimitRefused';
 
 export interface RunActivities {
   /** Reads the run, its project and agent under `withOrg`. Non-retryable when the run does not exist. */

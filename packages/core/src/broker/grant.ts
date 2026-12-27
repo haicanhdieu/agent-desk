@@ -142,6 +142,13 @@ export function fillPathTemplate(template: string, run: PodAccessRun): string | 
   return failed ? null : filled;
 }
 
+/** A route's path as the run fills it, its `/**` ending kept; null when the run cannot fill it. */
+export function fillRoutePath(template: string, run: PodAccessRun): string | null {
+  const wild = template.endsWith('/**');
+  const filled = fillPathTemplate(wild ? template.slice(0, -3) : template, run);
+  return filled === null || !wild ? filled : `${filled}/**`;
+}
+
 export function newPlaceholder(prefix = ''): string {
   return `${prefix}agentdesk-placeholder-${randomBytes(16).toString('hex')}`;
 }
@@ -256,12 +263,7 @@ export function compileGrant(input: {
     };
 
     for (const r of access.routes) {
-      const paths: string[] = [];
-      for (const template of r.paths) {
-        const wild = template.endsWith('/**');
-        const filled = fillPathTemplate(wild ? template.slice(0, -3) : template, input.run);
-        if (filled !== null) paths.push(wild ? `${filled}/**` : filled);
-      }
+      const paths = r.paths.flatMap((template) => fillRoutePath(template, input.run) ?? []);
       if (paths.length === 0) continue;
       const base = { index: routes.length, hosts: r.hosts, methods: r.methods, paths };
       if (isAnswerRoute(r)) {

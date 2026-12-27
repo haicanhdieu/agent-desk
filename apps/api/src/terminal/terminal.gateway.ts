@@ -8,15 +8,7 @@ import type { RawData, WebSocket } from 'ws';
 import { z } from 'zod';
 import { withOrg, type Db } from '@agentdesk/db';
 import { TERMINAL_CLOSE_ORG_CHANGED, routeAccess, routes } from '@agentdesk/contracts';
-import {
-  EXEC_NOT_FOUND,
-  TMUX_ATTACH,
-  attachCommand,
-  detachCommand,
-  runWorkflowId,
-  type ExecSession,
-  type KubeGateway,
-} from '@agentdesk/core';
+import { attachCommand, detachCommand, runWorkflowId, type ExecSession, type KubeGateway } from '@agentdesk/core';
 import { checkTenantAccess } from '../access/check-access';
 import { AUTH, type Auth } from '../auth/auth';
 import { toHeaders } from '../auth/session.guard';
@@ -99,10 +91,6 @@ interface Conn {
   readonly connId: string;
   /** Set just before the attach exec is issued: the pod a detach must be sent to. Unset means nothing was exec'd. */
   podName?: string;
-  /** The old-pod fallback (plain `tmux attach`) was already tried once. */
-  fellBack: boolean;
-  /** Latest resize, replayed on a fallback session. */
-  lastResize?: { cols: number; rows: number };
   pending: Buffer[];
   pendingBytes: number;
   /** The latest resize that arrived before the exec session was up (browsers send one right after open). */
@@ -234,7 +222,6 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
       orgId: '',
       closed: false,
       connId: randomUUID(),
-      fellBack: false,
       leased: false,
       slotHeld: false,
       attached: false,
@@ -341,7 +328,6 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
       () => false,
     );
     if (conn.pendingResize) {
-      conn.lastResize = conn.pendingResize;
       session.resize(conn.pendingResize.cols, conn.pendingResize.rows);
     }
     const pending = conn.pending.splice(0);
@@ -396,42 +382,16 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   /**
-   * Wires an exec session to the socket. Exit 3 means the tmux session is gone (4410, the browser must not retry);
-   * exit 127 on the named attach means an old runner image without `agentdesk-attach`: retry once with plain
-   * `tmux attach` (remove this fallback 7 days after the new image is live).
+   * Wires an exec session to the socket. Exit 3 means the tmux session is gone (4410, the browser must not retry).
+   * There is no other way in: a plain `tmux attach` would run outside the room of a locked pod.
    */
   private bind(conn: Conn, session: ExecSession): void {
     conn.session = session;
     session.onData((d) => this.onOutput(conn, d));
     session.onClose((code) => {
       if (conn.closed || conn.session !== session) return;
-      if (code === EXEC_NOT_FOUND && !conn.fellBack && conn.podName) {
-        conn.fellBack = true;
-        // Input typed until the fallback is bound is held in `pending` (onFrame buffers while there is no session).
-        conn.session = undefined;
-        void this.fallbackAttach(conn, conn.podName);
-        return;
-      }
       this.shut(conn, code === ATTACH_NO_SESSION ? CLOSE.sessionEnded : CLOSE.normal);
     });
-  }
-
-  private async fallbackAttach(conn: Conn, podName: string): Promise<void> {
-    try {
-      const session = await this.kube.exec(podName, [...TMUX_ATTACH], { tty: true });
-      if (conn.closed) {
-        session.close();
-        return;
-      }
-      this.bind(conn, session);
-      if (conn.lastResize) session.resize(conn.lastResize.cols, conn.lastResize.rows);
-      const pending = conn.pending.splice(0);
-      conn.pendingBytes = 0;
-      for (const b of pending) this.onInput(conn, b);
-    } catch (err) {
-      this.log.error(`terminal fallback attach failed ${conn.target.kind}=${conn.runId}: ${errorName(err)}`);
-      this.shut(conn, CLOSE.internal);
-    }
   }
 
   private async authorize(
@@ -517,7 +477,6 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
     }
     const resize = ResizeFrame.safeParse(json);
     if (!resize.success) return;
-    conn.lastResize = resize.data;
     if (conn.session) conn.session.resize(resize.data.cols, resize.data.rows);
     else conn.pendingResize = resize.data;
   }

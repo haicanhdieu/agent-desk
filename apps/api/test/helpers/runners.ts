@@ -42,3 +42,13 @@ export function putRunnerSize(t: TestApp, cookie: string, runnerId: string, size
     payload: { size },
   });
 }
+
+/** Sends PUT /api/runners/:runnerId/network-access and returns the raw response (the caller asserts the status). */
+export function putRunnerNetwork(t: TestApp, cookie: string, runnerId: string, body: unknown) {
+  return t.app.inject({
+    method: 'PUT',
+    url: `/api/runners/${runnerId}/network-access`,
+    headers: { cookie, 'content-type': 'application/json' },
+    payload: JSON.stringify(body),
+  });
+}

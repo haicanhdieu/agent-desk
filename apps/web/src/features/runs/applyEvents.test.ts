@@ -778,3 +778,26 @@ describe('applyRunStatus', () => {
     expect(hasPendingAction(qc, ids.run(1, 61))).toBe(false);
   });
 });
+
+const fullChange = {
+  waitingOn: null,
+  pausedAt: null,
+  sessionExpiresAt: null,
+  sessionEndingAt: null,
+  pauseReason: null,
+  reopenedAt: null,
+  idleEndsAt: null,
+  sessionExtensionsLeft: 0,
+};
+
+describe('applyRunStatus, blocked sites', () => {
+  it('patches the count of the cached run and leaves the run list alone', () => {
+    const qc = seeded();
+    const before = qc.getQueryData(L('all').queryKey);
+    applyRunStatus(qc, org, projectId, { ...status(61, 'running'), ...fullChange, blockedSiteCount: 3 });
+    expect(qc.getQueryData(runsQueries.detail(org, projectId, 61).queryKey)?.blockedSiteCount).toBe(3);
+    const rows = qc.getQueryData(L('all').queryKey)?.items ?? [];
+    expect(rows.filter((r) => 'blockedSiteCount' in r && r.blockedSiteCount === 3)).toEqual([]);
+    expect(rows).toHaveLength(before?.items.length ?? 0);
+  });
+});

@@ -2,12 +2,20 @@ import { can, type AgentActivity, type RunListItem } from '@agentdesk/contracts'
 import { ApiError } from '@agentdesk/contracts/client';
 import { useInfiniteQuery, useQuery, useSuspenseQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
-import { lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
-import { WHOLE_SET } from '@/app/pagination';
+import {
+  PageSearch,
+  pageOfSearch,
+  pageToSearch,
+  useClampToLastPage,
+  usePaginationProps,
+  usePageSize,
+  WHOLE_SET,
+} from '@/app/pagination';
 import { useNow } from '@/app/useNow';
-import type { TerminalKey, TranscriptProps } from '@/components';
+import type { RunBlockedSitesProps, TerminalKey, TranscriptProps } from '@/components';
 import type { LiveTerminalHandle, TerminalSize } from '@/components/LiveTerminal';
 import { ProjectNotices } from '@/components/ProjectNotices';
 import { BELOW_DESKTOP, Banner, Skeleton, useMediaQuery, useToast } from '@/ds';
@@ -22,6 +30,7 @@ import {
   streamConnection,
   terminalArea,
   terminalConnection,
+  toBlockedSiteViews,
   toRunDetail,
   waitingOf,
   withDetailPrStates,
@@ -59,6 +68,8 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/$run')({
   staticData: {
     chrome: { mode: 'standard', scope: 'project', item: 'runs', parent: true, fill: true, startCollapsed: true },
   },
+  // `page`: of the Blocked sites list; an invalid one is page 1.
+  validateSearch: PageSearch,
   beforeLoad: ({ params }) => {
     if (!RunParam.safeParse(params.run).success) throw notFound();
   },
@@ -97,6 +108,52 @@ function activityViewOf(
   return { state: 'error', message: 'The activity could not be loaded.', requestId };
 }
 
+/**
+ * The Blocked sites section's props. `count` is the run's: a higher one than the shown page knows reloads that page,
+ * unless it is full. A page past the end (an old link) gives way to the last one.
+ */
+function useBlockedSites(org: string, runId: string, count: number): RunBlockedSitesProps {
+  const page = pageOfSearch(Route.useSearch());
+  const navigate = Route.useNavigate();
+  const [pageSize] = usePageSize();
+  const query = useQuery({ ...runsQueries.blockedSites(org, runId, { page, pageSize }), enabled: count > 0 });
+  const { data, isPlaceholderData, refetch } = query;
+  const go = useCallback((next: number) => void navigate({ search: { page: pageToSearch(next) } }), [navigate]);
+  const clamp = useCallback(
+    (last: number) => void navigate({ search: { page: pageToSearch(last) }, replace: true }),
+    [navigate],
+  );
+  useClampToLastPage(page, pageSize, data !== undefined && !isPlaceholderData ? data.total : 0, clamp);
+  // Asked for once per count and page, so a server that still answers the old total is not asked in a loop.
+  const asked = useRef<string>(undefined);
+  const behind = data !== undefined && !isPlaceholderData && count > data.total && data.items.length < data.pageSize;
+  useEffect(() => {
+    const key = `${runId}:${page}:${pageSize}:${count}`;
+    if (!behind || asked.current === key) return;
+    asked.current = key;
+    void refetch();
+  }, [behind, runId, page, pageSize, count, refetch]);
+  const pagination = usePaginationProps({
+    page: data?.page ?? page,
+    pageSize: data?.pageSize,
+    total: count,
+    busy: isPlaceholderData,
+    go,
+  });
+  // The last list stays through a failed reload.
+  const state: RunBlockedSitesProps['state'] =
+    data !== undefined
+      ? { kind: 'ready', sites: toBlockedSiteViews(data.items) }
+      : query.isError
+        ? {
+            kind: 'error',
+            ...(query.error instanceof ApiError &&
+              query.error.requestId !== undefined && { requestId: query.error.requestId }),
+          }
+        : { kind: 'loading' };
+  return { count, state, onRetry: () => void refetch(), pagination };
+}
+
 function RunDetailRoute() {
   const { org, project: projectId, run } = Route.useParams();
   const number = Number(run);
@@ -130,6 +187,7 @@ function RunDetailRoute() {
   // cache entry; `stale` marks it while the stream reconnects.
   const activityQuery = useQuery(runsQueries.activity(org, dto.id));
   const activityView = activityViewOf(activityQuery, stale, now);
+  const blockedSites = useBlockedSites(org, dto.id, dto.blockedSiteCount);
   // The chip comes from the run's summary until the activity arrives, so it shows before the GET answers.
   const chip = mapRunChip({ status: dto.status, activity: dto.activity ?? null }, activityView);
   // Turned final while open: the run and its log (the final scrollback) reload.
@@ -345,6 +403,7 @@ function RunDetailRoute() {
   return (
     <RunDetail
       data={data}
+      blockedSites={blockedSites}
       agentLabel={agentLabel}
       chip={chip}
       onRetryActivity={() => void activityQuery.refetch()}

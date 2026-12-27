@@ -130,6 +130,7 @@ import {
   UpdateEnvVarRequest,
 } from './schemas/env';
 import { ProjectSecretPolicyDto, PutSecretPolicyRequest, SecretPolicyDto } from './schemas/secret-policy';
+import { BlockedSitePage, PutRunnerNetworkAccessRequest } from './schemas/network-access';
 import { CreateRunnerRequest, PutRunnerSizeRequest, RunnerDto, UpdateRunnerRequest } from './schemas/runners';
 import { AgentActivity } from './schemas/activity';
 import { RunStatusEvent, ProjectRunEvent } from './schemas/events';
@@ -668,6 +669,13 @@ export const routes = {
       body: PutRunnerSizeRequest,
       response: RunnerDto,
     },
+    networkAccess: {
+      method: 'PUT',
+      path: '/api/runners/:runnerId/network-access',
+      params: runnerParams,
+      body: PutRunnerNetworkAccessRequest,
+      response: RunnerDto,
+    },
     setDefault: { method: 'POST', path: '/api/runners/:runnerId/default', params: runnerParams, response: RunnerDto },
     remove: { method: 'DELETE', path: '/api/runners/:runnerId', params: runnerParams, response: empty },
   },
@@ -786,6 +794,13 @@ export const routes = {
     },
     get: { method: 'GET', path: '/api/runs/:runId', params: runParams, response: RunDto },
     log: { method: 'GET', path: '/api/runs/:runId/log', params: runParams, response: RunLogResponse },
+    blockedSites: {
+      method: 'GET',
+      path: '/api/runs/:runId/blocked-sites',
+      params: runParams,
+      query: PageQuery,
+      response: BlockedSitePage,
+    },
     cancel: { method: 'POST', path: '/api/runs/:runId/cancel', params: runParams, response: empty },
     finish: { method: 'POST', path: '/api/runs/:runId/finish', params: runParams, response: empty },
     resume: { method: 'POST', path: '/api/runs/:runId/resume', params: runParams, response: empty },

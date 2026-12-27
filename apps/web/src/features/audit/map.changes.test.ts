@@ -51,6 +51,7 @@ const VALUE_CHANGE = new Set([
   'org.reactivated',
   'resource_allocation.updated',
   'project.runner_size.updated',
+  'project.runner_network.updated',
 ]);
 
 describe('org and project feed: the detail table for every audit action', () => {

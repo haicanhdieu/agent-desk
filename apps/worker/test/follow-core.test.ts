@@ -28,7 +28,7 @@ import {
   type ContactEvents,
   type FollowHooks,
 } from '../src/activities/follow-core';
-import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
+import { NETWORK_LIMIT_REFUSED, POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
 import { createRunActivities } from '../src/activities/run.activities.impl';
 import { stubPluginHost } from './helpers/activity-deps';
 
@@ -50,6 +50,7 @@ function kubeWith(over: Partial<KubeGateway>): KubeGateway {
     readSecret: async () => null,
     deleteSecret: unused,
     ensureJob: unused,
+    keepsPodResources: unused,
     getRunPod: async () => null,
     setJobDeadline: unused,
     streamLogs: () => ({ [Symbol.asyncIterator]: () => ({ next: unused }) }),
@@ -122,6 +123,112 @@ describe('waitForPod (shared by runs and setup tests)', () => {
     const ac = new AbortController();
     ac.abort();
     await expect(waitForPod({ kube, clock, ...timing }, 'job', ac.signal)).rejects.toBeInstanceOf(CancelledFailure);
+  });
+});
+
+describe('waitForPod with a locked pod (T-31)', () => {
+  const clock = { now: () => new Date() };
+  const timing = { pendingLimitMs: 120_000, pollMs: 1000, heartbeatMs: 1000, reconnectWindowMs: 1000 };
+
+  afterEach(() => void vi.useRealTimers());
+
+  /** Waits on a pod that never starts; the returned function moves to T0 + ms and gives the failure, if any yet. */
+  function waiting(lock: (t0: number) => RunPod['lock']) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const t0 = Date.now();
+    const found = lock(t0);
+    const got: RunPod = { ...pod('Pending', new Date(t0)), ...(found ? { lock: found } : {}) };
+    const kube = kubeWith({ getRunPod: async () => got });
+    let failure: unknown;
+    void waitForPod({ kube, clock, ...timing }, 'job', new AbortController().signal).catch(
+      (e: unknown) => (failure = e),
+    );
+    return async (ms: number): Promise<unknown> => {
+      await vi.advanceTimersByTimeAsync(t0 + ms - Date.now());
+      return failure;
+    };
+  }
+
+  it('counts the start limit from the last finished step', async () => {
+    const at = waiting((t0) => ({ lastStepAt: new Date(t0 + 110_000) }));
+    expect(await at(200_000)).toBeUndefined();
+    expect(await at(230_000)).toBeUndefined();
+    expect(await at(231_000)).toMatchObject({ type: POD_PENDING_TIMEOUT });
+  });
+
+  it('a stuck step still times out', async () => {
+    const at = waiting(() => ({ lastStepAt: null }));
+    expect(await at(120_000)).toBeUndefined();
+    expect(await at(121_000)).toMatchObject({ type: POD_PENDING_TIMEOUT });
+  });
+
+  it('a pod without a lock times out as before', async () => {
+    const at = waiting(() => undefined);
+    expect(await at(120_000)).toBeUndefined();
+    expect(await at(121_000)).toMatchObject({ type: POD_PENDING_TIMEOUT });
+  });
+
+  it.each([
+    ['a node without the profile', { lastStepAt: null, failed: 'profile' as const }],
+    ['a pod that lost the shared limit', { lastStepAt: null, limitDropped: true as const }],
+  ])('%s is refused at once', async (_name, lock) => {
+    for (const phase of ['Pending', 'Running'] as const) {
+      const kube = kubeWith({ getRunPod: async () => ({ ...pod(phase, new Date()), lock }) });
+      const err = await waitForPod({ kube, clock, ...timing }, 'job', new AbortController().signal).catch(
+        (e: unknown) => e,
+      );
+      expect(err).toMatchObject({
+        type: NETWORK_LIMIT_REFUSED,
+        nonRetryable: true,
+        message: 'the network limit could not be set up',
+      });
+    }
+  });
+
+  it.each(['gateway', 'tools'] as const)('returns a pod whose %s step failed, without waiting', async (failed) => {
+    const got: RunPod = { ...pod('Pending', new Date()), lock: { lastStepAt: null, failed } };
+    const kube = kubeWith({ getRunPod: async () => got });
+    await expect(waitForPod({ kube, clock, ...timing }, 'job', new AbortController().signal)).resolves.toBe(got);
+  });
+});
+
+describe('followPodLog with a failed lock step', () => {
+  it.each([
+    ['before setup', 'pending' as const],
+    ['on a resume pod', undefined],
+  ])('asks no container for a log that never existed, %s', async (_name, setup) => {
+    const asked: (string | undefined)[] = [];
+    const got: RunPod = {
+      ...pod('Pending', new Date()),
+      ...(setup ? { setup } : {}),
+      lock: { lastStepAt: null, failed: 'gateway' },
+    };
+    const kube = kubeWith({
+      getRunPod: async () => got,
+      async *streamLogs(_name: string, _signal: AbortSignal, container?: string) {
+        asked.push(container);
+        yield 'never';
+      },
+    });
+    const hooks: FollowHooks<string> = {
+      what: 'test follow',
+      jobName: 'job',
+      secrets: async () => [],
+      storedBudget: async () => ({ chars: 0, truncated: false }),
+      storeLifecycle: async () => undefined,
+      onContactLost: async () => ({ done: 'parked' }),
+      afterStream: async () => ({ done: 'finished' }),
+    };
+    const env = {
+      kube,
+      clock: { now: () => new Date() },
+      pollMs: 5,
+      heartbeatMs: 1000,
+      pendingLimitMs: 1000,
+      reconnectWindowMs: 1000,
+    };
+    await expect(new MockActivityEnvironment().run(() => followPodLog(env, hooks))).resolves.toBe('finished');
+    expect(asked).toEqual([]);
   });
 });
 

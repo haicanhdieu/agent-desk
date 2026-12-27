@@ -297,6 +297,57 @@ test.describe('issue 397: a project entry with recorded changes', () => {
     // an entry that records no old value (a member added) has no toggle
     await expect(rowOf(page, 'Mira Chen').first().getByRole('button')).toHaveCount(0);
   });
+
+  test('TC-40.4: a runner network access change shows who did it and the old and new values of its three fields', async ({
+    page,
+  }) => {
+    // The audit fixtures hold no such entry, so the page is given the one the API records.
+    await seedProjectSpace(page, { role: 'projectAdmin' });
+    await answerJson(page, [
+      {
+        path: `/api/projects/${P}/audit$`,
+        body: {
+          items: [
+            {
+              id: 'b5000000-0000-4000-8000-000000000940',
+              at: new Date(Date.parse(AUDIT_MOCK_NOW) - 5 * 60_000).toISOString(),
+              actor: { userId: 'user-alice', name: 'Alice Doe', handle: 'alice' },
+              actorKind: 'member',
+              action: 'project.runner_network.updated',
+              target: { type: 'runners', id: 'a9200000-0000-4000-8000-000000000002', label: 'Large build' },
+              changes: [
+                { field: 'networkLevel', from: 'full', to: 'limited' },
+                { field: 'allowedRules', from: 'example.com', to: 'example.com, *.example.org' },
+                { field: 'allowPackageManagers', from: 'false', to: 'true' },
+              ],
+              projects: [],
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+        },
+      },
+    ]);
+    await page.clock.setFixedTime(new Date(AUDIT_MOCK_NOW));
+    await page.goto(AUDIT);
+    await loaded(page);
+
+    const row = rowOf(page, 'Large build').first();
+    await expect(whatOf(row)).toContainText('Alice Doe updated the network access on runner Large build');
+    await row.getByRole('button', { name: /^Show changes/ }).click();
+    await expect(row.getByRole('table', { name: 'Changes' }).getByRole('cell')).toHaveText([
+      'Network access',
+      'Full',
+      'Limited',
+      'Allowed sites',
+      'example.com',
+      'example.com, *.example.org',
+      'Allow package managers',
+      'Off',
+      'On',
+    ]);
+  });
 });
 
 test.describe('BR-40: audit entries name "spawner"', () => {

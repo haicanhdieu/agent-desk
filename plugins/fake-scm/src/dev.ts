@@ -196,6 +196,10 @@ async function scm(store: FakeStore, req: IncomingMessage, res: ServerResponse, 
   if (isEcho && credential !== null && credential.includes(PLACEHOLDER_MARK)) return send(res, 200, { credential });
   if (credential !== FAKE_WORKSPACE_TOKEN) throw new HttpAnswer(401);
   if (isEcho) return send(res, 200, { credential });
+  if (rest.length === 1 && rest[0] === 'graphql' && req.method === 'POST') {
+    req.resume();
+    return send(res, 200, { data: {} });
+  }
   const repoPath = pathOf(rest[0], rest[1]);
   const action = rest.slice(2).join('/');
   if (action === '' && req.method === 'GET') {
@@ -280,17 +284,57 @@ function guarded(
   };
 }
 
+const MODEL_HOST = 'model.e2e.test';
+
+/** The fake model API: one fixed answer, only to a key that is not a placeholder (the broker put the real one in). */
+function model(req: IncomingMessage, res: ServerResponse): void {
+  const key = req.headers['x-api-key'];
+  if (typeof key !== 'string' || key === '' || key.includes(PLACEHOLDER_MARK)) throw new HttpAnswer(401);
+  req.resume();
+  send(res, 200, { type: 'message', role: 'assistant', content: [{ type: 'text', text: 'fake model answer' }] });
+}
+
+/** The names a fake pod's gateway sends here as other sites (only `FakeKubeGateway` maps them). */
+const SlowStream = z.object({
+  ms: z.coerce.number().int().positive().max(300_000),
+  every: z.coerce.number().int().positive(),
+});
+
+/** An answer that arrives slowly: a `.` each `every` ms for `ms`, then `done`. */
+function slowStream(res: ServerResponse, url: URL): Promise<void> {
+  const query = SlowStream.safeParse(Object.fromEntries(url.searchParams));
+  if (!query.success) return Promise.reject(new HttpAnswer(400));
+  const { ms, every } = query.data;
+  res.writeHead(200, { 'content-type': 'text/plain' });
+  let left = Math.ceil(ms / every);
+  const timer = setInterval(() => {
+    res.write('.');
+    if (--left > 0) return;
+    clearInterval(timer);
+    res.end('done');
+  }, every);
+  res.on('close', () => clearInterval(timer));
+  return Promise.resolve();
+}
+
+const isOtherSite = (host: string): boolean => host.replace(/:\d+$/, '').endsWith('.e2e.test');
+
 /**
  * The handler for `localhost:${FAKE_HOSTS_PORT}`. Under `/scm/`: repo info, push recording, change requests,
  * comments read and post and the code echo endpoint, all with the workspace token. Under `/board/`: card read, comments read, comment post and the
  * board echo endpoint, with the connection's key and token as query values. Echo endpoints answer with the credential
- * they received. Any other path, or a missing or wrong credential, is a 404 or a 401.
+ * they received. A GET on any other path of a `*.e2e.test` name answers 200 with that name. Any other path, or a missing
+ * or wrong credential, is a 404 or a 401.
  */
 export function fakeHostHandler(store: FakeStore): (req: IncomingMessage, res: ServerResponse) => void {
   return guarded(async (req, res, url) => {
     if (url.pathname === SCM_PREFIX || url.pathname.startsWith(`${SCM_PREFIX}/`)) return scm(store, req, res, url);
     if (url.pathname === BOARD_PREFIX || url.pathname.startsWith(`${BOARD_PREFIX}/`))
       return board(store, req, res, url);
+    const host = req.headers.host ?? '';
+    if (host === MODEL_HOST && req.method === 'POST' && url.pathname === '/v1/messages') return model(req, res);
+    if (req.method === 'GET' && isOtherSite(host) && url.pathname === '/slow-stream') return slowStream(res, url);
+    if (req.method === 'GET' && isOtherSite(host)) return send(res, 200, { host });
     throw new HttpAnswer(404);
   });
 }

@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -282,6 +283,82 @@ describe('agentdesk-end', () => {
     expect(end(t.env).status).toBe(0);
     expect(readdirSync(join(t.runDir, 'stop'))).toEqual([]);
     expect(readdirSync(t.runDir)).toEqual(['stop']);
+  });
+});
+
+describe('a locked pod', () => {
+  const ENTER = '-t 1 -U -n --preserve-credentials --';
+  // An nsenter double on PATH: logs its argv, then runs what follows the double dash (or fails, as a gone room would).
+  function locked(t: ReturnType<typeof setup>, { fails = false } = {}) {
+    const own = join(t.dir, 'bin');
+    const log = join(t.dir, 'nsenter.log');
+    mkdirSync(own);
+    writeFileSync(log, '');
+    const body = fails ? 'exit 1' : 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"';
+    writeFileSync(join(own, 'nsenter'), `#!/bin/bash\nprintf '%s\\n' "$*" >> '${log}'\n${body}\n`);
+    chmodSync(join(own, 'nsenter'), 0o755);
+    return {
+      env: { ...t.env, PATH: `${own}:${t.env.PATH}`, AGENTDESK_LOCKED: '1' },
+      entered: () => readFileSync(log, 'utf8').split('\n').filter(Boolean),
+    };
+  }
+  const argsOf = (script: string) => (script === 'agentdesk-end' ? [] : [ID]);
+  const SCRIPTS = ['agentdesk-attach', 'agentdesk-detach', 'agentdesk-end'];
+
+  it('enters the room in a locked pod', () => {
+    const t = setup();
+    const l = locked(t);
+    expect(run('agentdesk-attach', ID, l.env).status).toBe(0);
+    expect(l.entered()).toContain(`${ENTER} tmux -u attach -t =agent`);
+    expect(t.calls()).toContainEqual(['-u', 'attach', '-t', '=agent']);
+  });
+
+  it('enters the room to detach and to end', () => {
+    const t = setup();
+    const l = locked(t);
+    expect(run('agentdesk-detach', ID, l.env).status).toBe(0);
+    expect(spawnSync('bash', [join(bin, 'agentdesk-end')], { env: l.env }).status).toBe(0);
+    expect(l.entered()).toEqual([
+      `${ENTER} bash ${join(bin, 'agentdesk-detach')} ${ID}`,
+      `${ENTER} bash ${join(bin, 'agentdesk-end')}`,
+    ]);
+    expect(existsSync(join(t.runDir, 'attach', `${ID}.pid`))).toBe(true);
+    expect(existsSync(join(t.runDir, 'stop'))).toBe(true);
+  });
+
+  it.each(SCRIPTS)('%s does nothing when the room cannot be entered', (script) => {
+    const t = setup();
+    const l = locked(t, { fails: true });
+    const r = spawnSync('bash', [join(bin, script), ...argsOf(script)], { env: l.env, encoding: 'utf8' });
+    expect(r.status).not.toBe(0);
+    expect(t.calls()).toEqual([]);
+    expect(existsSync(t.runDir) ? readdirSync(t.runDir) : []).toEqual([]);
+  });
+
+  it.each(SCRIPTS)('%s runs as today without AGENTDESK_LOCKED', (script) => {
+    const t = setup();
+    const l = locked(t);
+    const env: Record<string, string> = { ...l.env, AGENTDESK_LOCKED: '' };
+    expect(spawnSync('bash', [join(bin, script), ...argsOf(script)], { env }).status).toBe(0);
+    expect(l.entered()).toEqual([]);
+  });
+
+  it('detach ends an attach client that is still entering the room', async () => {
+    const t = setup();
+    const a = spawn('sleep', ['60'], { stdio: 'ignore' });
+    const closed = new Promise<void>((r) => a.on('close', () => r()));
+    try {
+      mkdirSync(join(t.procDir, String(a.pid)));
+      writeFileSync(join(t.procDir, String(a.pid), 'comm'), 'nsenter\n');
+      mkdirSync(join(t.runDir, 'attach'), { recursive: true });
+      writeFileSync(join(t.runDir, 'attach', `${ID}.pid`), `${a.pid}\n`);
+      expect(run('agentdesk-detach', ID, t.env).status).toBe(0);
+      a.kill('SIGKILL');
+      await closed;
+      expect(a.signalCode).toBe('SIGTERM');
+    } finally {
+      a.kill('SIGKILL');
+    }
   });
 });
 

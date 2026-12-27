@@ -1,4 +1,4 @@
-import type { AuditEntryDto } from '@agentdesk/contracts';
+import { AUDIT_CHANGE_FIELDS, AuditAction, type AuditEntryDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { describeAction } from './describeAction';
 
@@ -85,6 +85,20 @@ describe('describeAction: runner targets (BR-42, BR-54)', () => {
 
   it('BR-42 words a runner size change', () => {
     expect(joined('PUT runners.size')).toBe(' resized runner Large build');
+  });
+
+  it('words a network access change on the runner', () => {
+    expect(AuditAction.options).toContain('project.runner_network.updated');
+    expect(AUDIT_CHANGE_FIELDS).toEqual(
+      expect.arrayContaining(['networkLevel', 'allowedRules', 'allowPackageManagers']),
+    );
+    expect(joined('project.runner_network.updated')).toBe(' updated the network access on runner Large build');
+    expect(joined('project.runner_network.updated', null)).toBe(' updated the network access on a runner');
+  });
+
+  it('words the network access route like the typed entry', () => {
+    expect(joined('PUT runners.networkAccess')).toBe(' updated the network access on runner Large build');
+    expect(joined('PUT runners.networkAccess', null)).toBe(' updated the network access on a runner');
   });
 
   it('BR-42 words a secret on the runner', () => {

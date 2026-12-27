@@ -11,6 +11,29 @@ afterAll(stopHarness);
 const OOM = { exitCode: 137, agentStarted: true, podReason: 'OOMKilled' } as const;
 
 describe('RunWorkflow automatic resume retry wait', () => {
+  it('a pod that could not be locked is tried again, and the last try names the network limit', async () => {
+    const s = newRun({ autoResumeMax: 2 });
+    s.parkKeepSeconds = 3600;
+    s.resumeResult = { exitCode: 84, agentStarted: false, networkFailed: true };
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.sessionStarted);
+    s.logs.resolve(OOM);
+    await skipUntil(() => count(s, 'postComment:paused') === 1, 'the tries being used up');
+
+    expect(s.restores.map((r) => r.reason)).toEqual([
+      'the network limit could not be set up',
+      'the network limit could not be set up',
+    ]);
+    expect(s.autoResumes.map((r) => r.event)).toEqual(['resume', 'resume', 'gave_up']);
+    expect(s.createOpts.slice(1)).toEqual([
+      expect.objectContaining({ resume: true }),
+      expect.objectContaining({ resume: true }),
+    ]);
+    await cancelRun(h);
+    expect((await h.result()).status).toBe('cancelled');
+  });
+
   it('an automatic try that could not start is retried after the wait and comes up', async () => {
     const s = newRun({ autoResumeMax: 3 });
     s.parkKeepSeconds = 3600;

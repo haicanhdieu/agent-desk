@@ -1,4 +1,7 @@
 // Installs the CLI tools the connection plugins declare (ADR 0107). Fresh start only, before the agent runs.
+// `--fetch <dir>` (a locked pod's `fetch-tools` container, before the room closes): downloads each tool's artifact for
+// this machine into <dir>/<file name of the URL> and checks its sha256. It installs nothing and needs no HOME; the
+// install later reads the files through AGENTDESK_TOOLS_LOCAL_DIR.
 // Input: AGENTDESK_RUNNER_TOOLS, JSON [{name, version, tokenEnv, artifacts: [{arch, url, sha256}]}], validated again
 // here (the control plane already did). For each tool: pick the artifact for `uname -m`, download it to a temp file,
 // check its sha256, extract the binary named <name> into $HOME/.agentdesk/tools/<name>/ and link it as <name> in
@@ -128,12 +131,23 @@ function relink(home) {
   }
 }
 
-async function install(tool, home) {
+// The tool's file for this machine, downloaded and checked.
+async function verifiedArtifact(tool) {
   const arch = currentArch();
   const artifact = tool.artifacts.find((a) => a.arch === arch);
   if (!artifact) throw new Error('arch');
   const bytes = await download(artifact.url);
   if (createHash('sha256').update(bytes).digest('hex') !== artifact.sha256) throw new Error('sha256');
+  return { url: artifact.url, bytes };
+}
+
+async function fetchArtifact(tool, dir) {
+  const { url, bytes } = await verifiedArtifact(tool);
+  writeFileSync(join(dir, basename(new URL(url).pathname)), bytes);
+}
+
+async function install(tool, home) {
+  const { bytes } = await verifiedArtifact(tool);
   const work = mkdtempSync(join(tmpdir(), 'agentdesk-install-'));
   try {
     const archive = join(work, 'artifact.tar.gz');
@@ -160,10 +174,20 @@ if (process.argv.includes('--relink')) {
   if (home) relink(home);
 } else {
   const tools = parseTools(process.env.AGENTDESK_RUNNER_TOOLS || '[]');
-  if (tools.length > 0 && !home) fail('home');
+  const flag = process.argv.indexOf('--fetch');
+  const fetchDir = flag === -1 ? null : process.argv[flag + 1];
+  if (fetchDir === null) {
+    if (tools.length > 0 && !home) fail('home');
+  } else {
+    try {
+      mkdirSync(fetchDir, { recursive: true });
+    } catch {
+      fail('list');
+    }
+  }
   for (const tool of tools) {
     try {
-      await install(tool, home);
+      await (fetchDir === null ? install(tool, home) : fetchArtifact(tool, fetchDir));
     } catch {
       fail(tool.name);
     }

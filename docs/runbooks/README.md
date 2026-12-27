@@ -21,19 +21,20 @@ A runbook says **how to do one task**. Write it as numbered steps with commands 
 
 ## Operations
 
-| Runbook                                      | Use it to…                                                                                         |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [incident-response.md](incident-response.md) | Contain and recover from a leaked secret, rogue run or tenant exposure                             |
-| [platform-setup.md](platform-setup.md)       | Set up a new Agent Desk platform: config, migrate, start, seed the first platform admin, first org |
-| [releases.md](releases.md)                   | Cut a release, fix a released version, install or upgrade a pinned version                         |
-| [connect-gitlab.md](connect-gitlab.md)       | Create the GitLab OAuth app for a deployed Agent Desk and hand over its values                     |
-| [connect-jira.md](connect-jira.md)           | Create the Atlassian OAuth 2.0 (3LO) app for Jira and hand over its values                         |
-| [connect-trello.md](connect-trello.md)       | Create the Trello Power-Up API key and hand over its values                                        |
-| `agentdesk-prereqs.md` _(planned)_           | Prepare the Mac mini host before install                                                           |
-| `agentdesk-install.md` _(planned)_           | First QA install: age key, secrets, tunnel, bootstrap, first sign-in                               |
-| `agentdesk-operate.md` _(planned)_           | See what's deployed, read logs, roll back, pause, rotate tokens                                    |
-| `agentdesk-capacity.md` _(planned)_          | Measure memory peaks during real runs; tune limits                                                 |
-| `agentdesk-teardown.md` _(planned)_          | Remove the QA install without touching neighbouring workloads                                      |
+| Runbook                                                            | Use it to…                                                                                         |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| [incident-response.md](incident-response.md)                       | Contain and recover from a leaked secret, rogue run or tenant exposure                             |
+| [platform-setup.md](platform-setup.md)                             | Set up a new Agent Desk platform: config, migrate, start, seed the first platform admin, first org |
+| [network-access-cluster-check.md](network-access-cluster-check.md) | Prove the None and Limited network limit on a real cluster (runc, and gVisor if used)              |
+| [releases.md](releases.md)                                         | Cut a release, fix a released version, install or upgrade a pinned version                         |
+| [connect-gitlab.md](connect-gitlab.md)                             | Create the GitLab OAuth app for a deployed Agent Desk and hand over its values                     |
+| [connect-jira.md](connect-jira.md)                                 | Create the Atlassian OAuth 2.0 (3LO) app for Jira and hand over its values                         |
+| [connect-trello.md](connect-trello.md)                             | Create the Trello Power-Up API key and hand over its values                                        |
+| `agentdesk-prereqs.md` _(planned)_                                 | Prepare the Mac mini host before install                                                           |
+| `agentdesk-install.md` _(planned)_                                 | First QA install: age key, secrets, tunnel, bootstrap, first sign-in                               |
+| `agentdesk-operate.md` _(planned)_                                 | See what's deployed, read logs, roll back, pause, rotate tokens                                    |
+| `agentdesk-capacity.md` _(planned)_                                | Measure memory peaks during real runs; tune limits                                                 |
+| `agentdesk-teardown.md` _(planned)_                                | Remove the QA install without touching neighbouring workloads                                      |
 
 The planned ops runbooks are not written yet. Planned deployment is described in [ADR-0113](../adr/0113-build-ci-and-deployment.md).
 

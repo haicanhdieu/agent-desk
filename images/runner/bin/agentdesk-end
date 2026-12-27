@@ -12,6 +12,11 @@ if [ "$#" -ne 0 ]; then
   exit 2
 fi
 
+# In a locked pod the script runs again inside the room of PID 1 (the emptied variable stops a second entry).
+if [ "${AGENTDESK_LOCKED:-}" = 1 ]; then
+  AGENTDESK_LOCKED='' exec nsenter -t 1 -U -n --preserve-credentials -- bash "$0"
+fi
+
 dir="${AGENTDESK_RUN_DIR:-/run/agentdesk}"
 mkdir -p -- "$dir"
 tmp="$(mktemp "$dir/.stop.XXXXXX")"

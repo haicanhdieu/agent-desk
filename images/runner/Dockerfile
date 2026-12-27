@@ -34,6 +34,13 @@ COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs
 # The loopback proxy entrypoint.sh starts when the credential broker is on (ADR 0107).
 COPY pod-proxy.mjs /usr/local/lib/agentdesk/pod-proxy.mjs
+# The run pod's gateway and locked room (ADR 0107): the gateway container runs gateway.mjs (bundled into the context by
+# scripts/runner-context.mjs), setup and agent start through room.sh. Perl and util-linux come with the base image. The
+# seccomp profile is for the nodes (docs/runbooks/platform-setup.md); the image only carries it.
+COPY gateway.mjs /usr/local/lib/agentdesk/gateway.mjs
+COPY room.sh /usr/local/bin/room.sh
+COPY room-relay.pl /usr/local/lib/agentdesk/room-relay.pl
+COPY seccomp/room.json /usr/local/share/agentdesk/seccomp/room.json
 # Rotating workspace token: the git credential helper reads $AGENTDESK_TOKEN_FILE on every call.
 COPY git-credential-agentdesk /usr/local/lib/agentdesk/git-credential-agentdesk
 # The same token in the env var of every CLI: the entrypoint points BASH_ENV at it for `bash -c`; login shells
@@ -75,8 +82,9 @@ RUN node -e ' \
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/lib/agentdesk/git-credential-agentdesk \
     /usr/local/lib/agentdesk/hooks/prepare-commit-msg /usr/local/lib/agentdesk/bin/agentdesk-attach \
     /usr/local/lib/agentdesk/bin/agentdesk-detach /usr/local/lib/agentdesk/bin/agentdesk-session \
-    /usr/local/lib/agentdesk/bin/agentdesk-end \
- && chmod 0644 /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/pod-proxy.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
+    /usr/local/lib/agentdesk/bin/agentdesk-end /usr/local/bin/room.sh \
+ && chmod 0644 /usr/local/lib/agentdesk/gateway.mjs /usr/local/lib/agentdesk/room-relay.pl \
+    /usr/local/share/agentdesk/seccomp/room.json /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/pod-proxy.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
     /etc/claude-code/managed-settings.json /etc/codex/requirements.toml /etc/opencode/opencode.json \
     /usr/local/lib/agentdesk/shell/token-env.sh \
  && ln -s /usr/local/lib/agentdesk/shell/token-env.sh /etc/profile.d/agentdesk-token-env.sh \
