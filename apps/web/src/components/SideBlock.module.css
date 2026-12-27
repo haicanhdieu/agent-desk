@@ -9,10 +9,21 @@
   gap: 8px;
   padding: 16px;
 }
+.head + .part {
+  padding-top: 0;
+}
 .part + .part {
   border-top: 1px solid var(--line);
 }
+/* The header (with Edit) stays at the top of the scroll area while any of its block shows: a block can be taller than a
+   short window. */
 .head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 16px 8px;
+  border-radius: var(--radius-10) var(--radius-10) 0 0;
+  background: var(--bg);
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

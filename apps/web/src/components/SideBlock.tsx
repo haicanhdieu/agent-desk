@@ -69,18 +69,19 @@ export function SideBlock({
 }: SideBlockProps) {
   return (
     <section className={styles.block} aria-label={`${title} settings`}>
-      <div className={styles.part}>
-        <div className={styles.head}>
-          <div className={styles.row}>
-            <h2>{title}</h2>
-            <span className={`muted ${styles.meta}`}>{description}</span>
-          </div>
-          {state === 'ready' && choice && onEdit && (
-            <Button size="sm" onClick={onEdit} aria-label={`${copy.edit} ${title.toLowerCase()}`}>
-              {copy.edit}
-            </Button>
-          )}
+      {/* A child of the block, not of its first part, so it can stay pinned over the whole block. */}
+      <div className={styles.head}>
+        <div className={styles.row}>
+          <h2>{title}</h2>
+          <span className={`muted ${styles.meta}`}>{description}</span>
         </div>
+        {state === 'ready' && choice && onEdit && (
+          <Button size="sm" onClick={onEdit} aria-label={`${copy.edit} ${title.toLowerCase()}`}>
+            {copy.edit}
+          </Button>
+        )}
+      </div>
+      <div className={styles.part}>
         {state === 'loading' && (
           <div role="status" aria-busy="true" aria-label={`Loading ${title.toLowerCase()}`}>
             <Skeleton variant="text" lines={3} width="70%" />

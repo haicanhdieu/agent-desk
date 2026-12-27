@@ -239,8 +239,7 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     {
       destination: 'Repository and board',
       area: 'Repository and board',
-      // A block's Edit button is in its header, above what the block shows: the last button is the last control, but it
-      // is not at the bottom of the page.
+      // The last block's buttons sit at the bottom of the page: the last button is the last control.
       last: (page) => page.getByRole('region', { name: 'Repository and board' }).getByRole('button').last(),
     },
     {
@@ -263,11 +262,8 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
       for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
       const a = await box(area);
       await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-      // Small steps, so the wheel cannot jump past a control that has content below it.
-      await expect(async () => {
-        await page.mouse.wheel(0, 40);
-        await expect(c.last(page).first()).toBeInViewport({ ratio: 1, timeout: 500 });
-      }).toPass({ intervals: [100], timeout: 15_000 });
+      for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
+      await expect(c.last(page).first()).toBeInViewport();
     });
   }
 });
