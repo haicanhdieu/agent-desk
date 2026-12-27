@@ -88,3 +88,4 @@ export const RunnerSizeChanged: Story = { args: { row: runnerAuditRows.sizeChang
 export const RunnerDeleted: Story = { args: { row: runnerAuditRows.deleted } };
 export const RunnerCreated: Story = { args: { row: runnerAuditRows.created } };
 export const RunnerMadeDefault: Story = { args: { row: runnerAuditRows.madeDefault } };
+export const RunnerNetworkChanged: Story = { args: { row: runnerAuditRows.networkChanged } };

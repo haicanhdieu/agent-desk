@@ -28,6 +28,59 @@
       "title": true
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/PackageManagerListDialog.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/PackageManagerListDialog.stories.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/PackageManagerListDialog.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunBlockedSites.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunBlockedSites.stories.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunBlockedSites.tsx",
+      "rewrites": [
+        {
+          "from": "./Section",
+          "to": "@/components/Section"
+        },
+        {
+          "from": "./RunFacts",
+          "to": "@/components/RunFacts"
+        },
+        {
+          "from": "./Pagination",
+          "to": "@/components/Pagination"
+        }
+      ]
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/RunnerDialog.module.css",
       "baseBlob": "d82135f203613becfa745a04fecb5c7dd3f961f6",
@@ -45,6 +98,31 @@
       "product": "apps/web/src/components/RunnerDialog.tsx",
       "baseBlob": "b77a27bd00df5cf6621a6bdf0323118d5e42cb25",
       "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerNetworkFields.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerNetworkFields.stories.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerNetworkFields.tsx",
+      "rewrites": [
+        {
+          "from": "./useMenuNav",
+          "to": "@/components/useMenuNav"
+        }
+      ]
     },
     {
       "op": "clone",
@@ -868,6 +946,10 @@
         {
           "from": "./dto/ids",
           "to": "@/mocks/dto/ids"
+        },
+        {
+          "from": "@/components/RunBlockedSites",
+          "to": "../components/RunBlockedSites"
         }
       ]
     },
@@ -887,6 +969,14 @@
         {
           "from": "../components/RunnerList",
           "to": "@/components/RunnerList"
+        },
+        {
+          "from": "@/components/RunnerNetworkFields",
+          "to": "../components/RunnerNetworkFields"
+        },
+        {
+          "from": "@/components/PackageManagerListDialog",
+          "to": "../components/PackageManagerListDialog"
         }
       ]
     },
@@ -918,6 +1008,16 @@
       "product": "apps/web/src/mocks/types.ts",
       "baseBlob": "93c55d376b01bcb90ae9f520fe15ade242e7e19d",
       "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/screens/DeskRunnerNetwork.tsx",
+      "rewrites": [
+        {
+          "from": "@/components",
+          "to": "../components"
+        }
+      ]
     },
     {
       "op": "clone",

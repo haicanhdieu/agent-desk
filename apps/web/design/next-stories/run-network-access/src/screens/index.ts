@@ -55,3 +55,4 @@ export {
   type PlatformOrgDetailView,
 } from '@/screens/PlatformOrgDetail';
 export { OrgSuspended, type OrgSuspendedProps } from '@/screens/OrgSuspended';
+export { DeskRunnerNetwork, type DeskRunnerNetworkProps } from './DeskRunnerNetwork';

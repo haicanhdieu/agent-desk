@@ -21,6 +21,7 @@ import {
   type TermLine,
   type TerminalKey,
   type TranscriptProps,
+  type RunBlockedSitesProps,
 } from '../components';
 import { mapRunChip, type ChipView } from '@/features/runs/activity.map';
 import { formatCores, formatGb } from '@/features/resources/format';
@@ -202,6 +203,8 @@ export interface RunDetailProps {
   chip?: ChipView | null;
   /** Retry on the Activity section's error banner. */
   onRetryActivity?(): void;
+  /** The Blocked sites section of the side panel. */
+  blockedSites?: RunBlockedSitesProps;
 }
 
 type RunView = 'terminal' | 'details';
@@ -267,6 +270,7 @@ export function RunDetail({
   viewportHeight,
   chip: chipProp,
   onRetryActivity,
+  blockedSites,
 }: RunDetailProps) {
   const { run } = data;
   // Below 1024px the terminal and the context panel are two views of one page: both stay mounted (one socket, one
@@ -514,6 +518,7 @@ export function RunDetail({
           links={{ skills: links?.skills, rules: links?.rules, setup: links?.setup, runner: links?.runner }}
           maxRunsPerTicket={maxRunsPerTicket}
           onRetryActivity={onRetryActivity}
+          blockedSites={blockedSites}
         />
       </div>
     </>

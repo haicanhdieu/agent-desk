@@ -63,6 +63,8 @@ import {
   runnerById,
   runnerIds,
   runnerListItems,
+  networkDrafts,
+  packageManagerGroups,
   runnerSetupWarnings,
   runnerSpawnerNames,
   runnerUsageText,
@@ -74,6 +76,7 @@ import {
   type RunnerGeneralView,
   type RunnerPermissions,
 } from './DeskRunners';
+import type { DeskRunnerNetworkProps } from './DeskRunnerNetwork';
 import type { RunnerSetupScriptProps } from '@/screens/RunnerSetupScript';
 import { DeskAudit as DeskAuditScreen } from '@/screens/DeskAudit';
 import { DeskMembers as DeskMembersScreen, type DeskMembersProps } from '@/screens/DeskMembers';
@@ -2125,3 +2128,97 @@ export const DeskAuditPhone: Story = {
     />
   ),
 };
+
+// The Network access tab of the open runner.
+const networkProps: DeskRunnerNetworkProps = { value: networkDrafts.limited, packageManagers: packageManagerGroups };
+const networkScreen = (network: Partial<DeskRunnerNetworkProps> = {}, more: Partial<DeskRunnersProps> = {}) =>
+  runnersScreen({ tab: 'network', network: { ...networkProps, ...network }, ...more });
+const networkStory = (name: string, network: Partial<DeskRunnerNetworkProps> = {}): Story =>
+  runnerStory(`Runners, network access${name}`, () => networkScreen(network));
+const badLine = 'Line 3: "https://example.org" is not a valid rule. Leave out https://.';
+
+export const DeskRunnerNetworkLimited: Story = networkStory(', Limited');
+export const DeskRunnerNetworkLevelOpen: Story = {
+  ...networkStory(', level list open'),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: /^Network access/ }));
+  },
+};
+export const DeskRunnerNetworkNoRules: Story = networkStory(', Limited with no rules', { value: networkDrafts.empty });
+export const DeskRunnerNetworkNone: Story = networkStory(', None', {
+  value: { ...networkDrafts.limited, level: 'none' },
+});
+export const DeskRunnerNetworkFull: Story = networkStory(', Full', { value: networkDrafts.full });
+export const DeskRunnerNetworkDirty: Story = networkStory(', unsaved', { draft: { packageManagers: false } });
+export const DeskRunnerNetworkSaving: Story = networkStory(', saving', {
+  draft: { packageManagers: false },
+  saving: true,
+});
+export const DeskRunnerNetworkLineError: Story = networkStory(', line error', {
+  draft: networkDrafts.badLine,
+  ruleError: badLine,
+});
+export const DeskRunnerNetworkSaveError: Story = networkStory(', save failed', {
+  draft: { packageManagers: false },
+  saveError: { title: 'The server did not answer.', requestId: 'req_01JF8R2N4Q' },
+});
+export const DeskRunnerNetworkReadOnly: Story = runnerStory('Runners, network access, read-only', () =>
+  networkScreen({ readOnly: true }, { permissions: { update: false, duplicate: false, resize: false } }),
+);
+export const DeskRunnerNetworkPackageList: Story = {
+  ...networkStory(', package manager list'),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'View the list' }));
+  },
+};
+export const DeskRunnerNetworkPhone: Story = {
+  name: 'Phone: runner network access',
+  decorators: deskPhoneArtboard('setup', 'Runners'),
+  globals: viewport(390, 844),
+  render: () => networkScreen(),
+};
+
+/** A setup test that failed on a blocked site: the banner names it, the log has one line per site. */
+const blockedTest = (name: string, detail: string, sites: string[]): Story =>
+  runnerStory(`Runners, setup script, ${name}`, () =>
+    scriptScreen({
+      test: {
+        status: 'failed',
+        phases: setupPhases.failed,
+        plugins: setupPlugins.result,
+        lines: [...setupTestTerminal, ...sites.map((site) => [{ text: `Network access blocked ${site}.` }])],
+        failure: { title: 'Setup script failed: exit 1', detail },
+        scriptLabel: 'Saved, v4',
+        checkout: 'main a91c3e2',
+        started: '14:31:05 by kim-hale',
+      },
+    }),
+  );
+export const DeskRunnerScriptTestBlockedOne: Story = blockedTest(
+  'test failed on one blocked site',
+  'Network access blocked nuget.harbor.internal.',
+  ['nuget.harbor.internal'],
+);
+export const DeskRunnerScriptTestBlockedMany: Story = blockedTest(
+  'test failed on several blocked sites',
+  'Network access blocked nuget.harbor.internal and 3 more. The log lists them all.',
+  ['nuget.harbor.internal', 'telemetry.example.net', 'dot.net', 'example.com, some paths'],
+);
+export const DeskRunnerScriptTestNotLimited: Story = runnerStory(
+  'Runners, setup script, network limit not set up',
+  () =>
+    scriptScreen({
+      test: {
+        status: 'failed',
+        phases: [],
+        plugins: [],
+        lines: [[{ text: 'The setup test did not start: the network limit could not be set up.' }]],
+        scriptLabel: 'Saved, v4',
+        checkout: 'main',
+        started: '14:31:05 by kim-hale',
+      },
+    }),
+);
+export const DeskRunnerScriptLastTestNotLimited: Story = scriptStory(', last test failed to start', () => ({
+  lastTest: { result: 'failed', matchesSaved: true, summary: 'Today 14:31 by kim-hale.' },
+}));
