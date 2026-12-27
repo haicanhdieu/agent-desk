@@ -21,6 +21,8 @@ import {
   setDefaultModel,
   signInAndCreateProject,
   signInAndStartProject,
+  editLimits,
+  saveLimitsPane,
 } from './helpers';
 
 /*
@@ -240,19 +242,20 @@ test('TC-8.1 Save agent after another session changed a run limit keeps that lim
   await openPane(page, handle, projectId);
   await openAgent(sessionB, handle, projectId, 'limits');
   const limit = (p: Page) => p.getByLabel('Run time limit', { exact: true });
+  await editLimits(sessionB, 'live runs');
   const before = await limit(sessionB).inputValue();
   // Given: session A loaded with default model sonnet.
   await expect(modelSelect(page)).toHaveValue('sonnet');
   const changed = before === '12' ? '10' : '12';
 
   await limit(sessionB).fill(changed);
-  await sessionB.getByRole('button', { name: 'Save limits' }).click();
-  await expect(sessionB.getByText('Limits saved')).toBeVisible();
+  await saveLimitsPane(sessionB);
 
   // Session A was not reloaded: it saves the model with the pane it has.
   await modelSelect(page).selectOption({ label: 'haiku' });
   expect(await saveAgent(page)).toBe(200);
   await openAgent(page, handle, projectId, 'limits');
+  await editLimits(page, 'live runs');
   await expect(limit(page)).toHaveValue(changed);
   await openPane(page, handle, projectId);
   await expect(modelSelect(page)).toHaveValue('haiku');

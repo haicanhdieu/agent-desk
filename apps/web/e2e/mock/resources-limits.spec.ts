@@ -300,13 +300,15 @@ test.describe('BR-27: a project without limits uses the org Maximum', () => {
     await openLimits(page);
 
     const cpuBar = page.getByRole('meter', { name: /^CPU:/ }).first();
-    await expect(cpuBar).toHaveAccessibleName('CPU: 0 of 8 cores running now, 0 cores borrowed, 8 cores available');
+    await expect(cpuBar).toHaveAccessibleName(
+      'CPU: 0 of 8 cores running now, 0 cores borrowed, 8 cores available, 0 cores guaranteed',
+    );
     await expect(cpuBar).toHaveAttribute('aria-valuemax', '8');
     await expect(cpuBar.locator('[data-marker="guaranteed"]')).toHaveAttribute('style', /left: 0%/);
     const memoryBar = page.getByRole('meter', { name: /^Memory:/ }).first();
     await expect(memoryBar).toHaveAttribute('aria-valuemax', '32');
     await expect(memoryBar.locator('[data-marker="guaranteed"]')).toHaveAttribute('style', /left: 0%/);
-    const card = cpuBar.locator('xpath=ancestor::div[contains(@class, "card")][1]');
+    const card = page.getByRole('region', { name: 'Capacity', exact: true });
     await expect(card).toContainText('0 of 8 CPU');
     await expect(card).toContainText('0 of 32 GB');
   });
@@ -322,7 +324,9 @@ test.describe('BR-27: a project without limits uses the org Maximum', () => {
     await openLimits(page);
 
     await expect(page.getByText('0 of 0 CPU', { exact: true })).toBeVisible();
-    await expect(page.getByText('No limits set yet', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('No limits set yet. Runs wait until an organization admin sets a maximum.', { exact: true }),
+    ).toBeVisible();
 
     await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: /^Runs/ }).click();
     await expect(page.getByText('Blocked: no capacity allocated to this project').first()).toBeVisible();
@@ -330,13 +334,13 @@ test.describe('BR-27: a project without limits uses the org Maximum', () => {
 });
 
 test.describe('BR-28: Limits has no Runner size (runners spec)', () => {
-  test('BR-28: TC-28.1: Limits shows Capacity and Run lifecycle, with no Runner size section and no CPU (cores) field', async ({
+  test('BR-28: TC-28.1: Limits shows the run cards and Capacity, with no Runner size section and no CPU (cores) field', async ({
     page,
   }) => {
     await openLimits(page, 'projectAdmin');
 
     await expect(page.getByRole('heading', { name: 'Capacity', level: 2 })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Run lifecycle' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Live runs', level: 2 })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Runner size' })).toHaveCount(0);
     await expect(page.getByText('Runner size', { exact: true })).toHaveCount(0);
     await expect(cpu(page)).toHaveCount(0);

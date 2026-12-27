@@ -101,6 +101,9 @@ const RUNS_PER_TICKET_MESSAGE = 'Runs per ticket must be a whole number from 0 t
 export const SideTarget = z.object({ connectionId: Id, path: z.string().min(1) });
 export type SideTarget = z.infer<typeof SideTarget>;
 
+/** The most finished sessions a project can be told to keep: what the integer column holds. */
+export const PROJECT_KEPT_DONE_SESSIONS_MAX = 2_147_483_647;
+
 export const UpdateProjectRequest = z.object({
   name: z.string().min(1).optional(),
   triggerMode: TriggerMode.optional(),
@@ -144,7 +147,7 @@ export const UpdateProjectRequest = z.object({
     .min(AGENT_AUTO_RESUME_MAX_MIN, { message: 'Automatic resumes must be between 0 and 10' })
     .max(AGENT_AUTO_RESUME_MAX_MAX, { message: 'Automatic resumes must be between 0 and 10' })
     .optional(),
-  keptDoneSessionsMax: z.number().int().min(0).optional(),
+  keptDoneSessionsMax: z.number().int().min(0).max(PROJECT_KEPT_DONE_SESSIONS_MAX).optional(),
   autoRequeue: z.boolean().optional(),
   setupStep: SetupStep.optional(),
   /** Set, switch or (null) clear the repository side. */

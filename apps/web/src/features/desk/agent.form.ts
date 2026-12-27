@@ -1,181 +1,20 @@
-import {
-  AGENT_NAME_MAX,
-  CreateAgentRequest,
-  UpdateAgentRequest,
-  type AgentDto,
-  type CredentialType,
-  type ProjectDto,
-  type ProjectResources,
-  type UpdateProjectRequest,
-} from '@agentdesk/contracts';
+import { AGENT_NAME_MAX, CreateAgentRequest, UpdateAgentRequest, type CredentialType } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import type { z } from 'zod';
 import type { AgentPaneField, AgentPaneValues } from '@/components';
-import type { AgentPaneAgent, AgentSettings } from '@/mocks/types';
-import type { AgentLimits, LimitField } from '@/screens';
-import type { LimitsCapacity } from '@/screens/DeskAgentPanels';
+import type { AgentPaneAgent } from '@/mocks/types';
 import { api } from '../api';
 import { checklistKey } from '../onboarding/checklist';
-import { projectsListKey, projectsQueries } from '../projects/queries';
 import { runnerMessage } from '../runners/mutations';
-import { relativeTime } from '../relativeTime';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from './problem';
 import { agentsKey, deskQueries, rulesKey } from './queries';
 
-// Desk, Agent & settings: limits and the credential. Trigger mode and delete are in mutations.ts. The runner size
-// helpers live in features/runners/mutations.ts; `runnerMessage` stays exported here for the setup wizard.
+// Desk, Agent & settings: the agents and their credentials. Limits are in limits.form.ts, trigger mode and delete in
+// mutations.ts. The runner size helpers live in features/runners/mutations.ts; `runnerMessage` stays exported here for
+// the setup wizard.
 export { runnerMessage };
-
-/** The Agent & settings screen's view of the agent and project. Pass `useNow()`. */
-export function toAgentSettings(agent: AgentDto, project: ProjectDto, now: Date): AgentSettings {
-  const { credential } = agent;
-  return {
-    agent: 'Claude',
-    model: agent.model,
-    baseUrl: agent.baseUrl ?? '',
-    credential: {
-      type: credential.type ?? 'oauth_token',
-      // Empty when no credential is set: the screen then shows no "Set … by …" line.
-      setAt: credential.set && credential.updatedAt ? relativeTime(credential.updatedAt, now) : '',
-      setBy: credential.setBy ?? '',
-    },
-    ...limitsOf(project),
-  };
-}
-
-export function limitsOf(project: ProjectDto): AgentLimits {
-  return {
-    timeoutMinutes: Math.round(project.timeoutSeconds / 60),
-    pausedKeepMinutes: Math.round(project.pausedKeepSeconds / 60),
-    doneKeepMinutes: Math.round(project.doneKeepSeconds / 60),
-    idleEndSeconds: project.idleEndSeconds,
-    keptDoneSessionsMax: project.keptDoneSessionsMax,
-    autoRequeue: project.autoRequeue,
-    // Derived from the runner size and the project maximum, never edited; null (unlimited) reads as 0.
-    maxConcurrent: project.maxConcurrentRuns ?? 0,
-    maxRunsPerTicket: project.maxRunsPerTicket,
-    autoResumeMax: project.autoResumeMax,
-  };
-}
-
-/** The limit fields of `UpdateProjectRequest`: every limit is project-wide and one request writes them. */
-export type LimitsRequests = Pick<
-  UpdateProjectRequest,
-  | 'maxRunsPerTicket'
-  | 'timeoutSeconds'
-  | 'pausedKeepSeconds'
-  | 'doneKeepSeconds'
-  | 'idleEndSeconds'
-  | 'keptDoneSessionsMax'
-  | 'autoRequeue'
-  | 'autoResumeMax'
->;
-
-/**
- * What a limits save sends: only the fields changed since `base` (what the form opened with, or last saved), so a
- * limit changed elsewhere meanwhile is not overwritten. Minutes become seconds.
- */
-export function limitsRequests(base: AgentLimits, next: AgentLimits): LimitsRequests {
-  const changed = (k: LimitField) => !Object.is(base[k], next[k]);
-  return {
-    ...(changed('maxRunsPerTicket') && { maxRunsPerTicket: next.maxRunsPerTicket }),
-    ...(changed('timeoutMinutes') && { timeoutSeconds: Math.round(next.timeoutMinutes * 60) }),
-    ...(changed('pausedKeepMinutes') && { pausedKeepSeconds: Math.round(next.pausedKeepMinutes * 60) }),
-    ...(changed('doneKeepMinutes') && { doneKeepSeconds: Math.round(next.doneKeepMinutes * 60) }),
-    ...(changed('idleEndSeconds') && { idleEndSeconds: next.idleEndSeconds }),
-    ...(changed('keptDoneSessionsMax') && { keptDoneSessionsMax: next.keptDoneSessionsMax }),
-    ...(changed('autoRequeue') && { autoRequeue: next.autoRequeue }),
-    ...(changed('autoResumeMax') && { autoResumeMax: next.autoResumeMax }),
-  };
-}
-
-/** problem+json pointers of the limits request → the screen's limit fields. */
-export const LIMIT_POINTERS: Record<string, LimitField> = {
-  '/timeoutSeconds': 'timeoutMinutes',
-  '/pausedKeepSeconds': 'pausedKeepMinutes',
-  '/doneKeepSeconds': 'doneKeepMinutes',
-  '/idleEndSeconds': 'idleEndSeconds',
-  '/keptDoneSessionsMax': 'keptDoneSessionsMax',
-  '/autoRequeue': 'autoRequeue',
-  '/maxRunsPerTicket': 'maxRunsPerTicket',
-  '/autoResumeMax': 'autoResumeMax',
-};
-
-const LIMIT_FIELDS: ReadonlySet<string> = new Set(Object.values(LIMIT_POINTERS));
-const isLimitField = (k: string): k is LimitField => LIMIT_FIELDS.has(k);
-
-/** True when a limits save has something to send. */
-export const hasLimitChanges = (req: LimitsRequests): boolean => Object.keys(req).length > 0;
-
-/** The Limits tab's capacity block: the project's figures and the state of that read. */
-export function capacityOf(args: {
-  resources: { status: 'pending' | 'error' | 'success'; data?: ProjectResources };
-  onRetry(): void;
-}): LimitsCapacity {
-  const { resources, onRetry } = args;
-  const data = resources.status === 'success' ? resources.data : undefined;
-  if (data === undefined) {
-    return { summary: { figures: null, state: resources.status === 'error' ? 'error' : 'loading', onRetry } };
-  }
-  const { platformUnset, ...figures } = data;
-  const noLimits =
-    figures.cpu.guaranteed === 0 &&
-    figures.cpu.maximum === 0 &&
-    figures.memory.guaranteed === 0 &&
-    figures.memory.maximum === 0;
-  return {
-    summary: platformUnset
-      ? { figures: null, state: 'unset', onRetry }
-      : noLimits
-        ? { figures: null, state: 'empty', onRetry }
-        : { figures, state: 'ready', onRetry },
-    ...(platformUnset && { platformUnset: true }),
-  };
-}
-
-/**
- * Saves the project-wide limits with one `projects.update` (they apply to every agent). Field messages come from the
- * problem pointers; one save at a time.
- */
-export function useSaveLimits(org: string, projectId: string, initial: AgentLimits, { onSaved }: { onSaved(): void }) {
-  const qc = useQueryClient();
-  const base = useRef(initial);
-  const inFlight = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<Partial<Record<LimitField, string>>>({});
-  const [formError, setFormError] = useState<string>();
-
-  const save = async (next: AgentLimits) => {
-    if (inFlight.current) return;
-    const body = limitsRequests(base.current, next);
-    // Nothing changed since the last save: nothing to send and nothing to confirm.
-    if (!hasLimitChanges(body)) return;
-    inFlight.current = true;
-    setSaving(true);
-    setErrors({});
-    setFormError(undefined);
-    try {
-      const saved = await api.projects.update({ params: { projectId }, body });
-      qc.setQueryData(projectsQueries.detail(org, projectId).queryKey, saved);
-      base.current = limitsOf(saved);
-      void qc.invalidateQueries({ queryKey: projectsListKey(org) });
-      onSaved();
-    } catch (e) {
-      const problem = fieldErrorsFromProblem(e, LIMIT_POINTERS);
-      // The problem's fields are keyed by the map's values, i.e. limit fields.
-      const fields: Partial<Record<LimitField, string>> = {};
-      for (const [k, v] of Object.entries(problem.fields)) if (isLimitField(k)) fields[k] = v;
-      setErrors(fields);
-      setFormError(problem.form);
-    } finally {
-      inFlight.current = false;
-      setSaving(false);
-    }
-  };
-  return { save, saving, errors, formError };
-}
 
 /** problem+json pointers of the create and update requests → the pane's fields. */
 const AGENT_POINTERS: Record<string, AgentPaneField> = {

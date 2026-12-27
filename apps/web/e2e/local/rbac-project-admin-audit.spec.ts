@@ -467,8 +467,8 @@ test.describe('BR-18: project changes are audited', () => {
       await expect(table.locator('tbody tr').filter({ hasText: 'Name' })).toHaveText(
         new RegExp(`Name\\s*${escaped(before)}\\s*${escaped(renamed)}`),
       );
-      await expect(table.locator('tbody tr').filter({ hasText: 'Max runs per ticket' })).toHaveText(
-        new RegExp(`Max runs per ticket\\s*${oldLimit}\\s*7$`),
+      await expect(table.locator('tbody tr').filter({ hasText: 'Runs per ticket' })).toHaveText(
+        new RegExp(`Runs per ticket\\s*${oldLimit}\\s*7$`),
       );
     };
     await expectTable(a.page, auditUrl(cast, p1));

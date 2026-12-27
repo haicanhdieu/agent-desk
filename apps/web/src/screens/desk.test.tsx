@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { deskFrame, pausedRules, rules, scheduledRules, skills } from '@/mocks';
+import { deskFrame, pausedRules, rules, runnerSetupWarnings, scheduledRules, skills } from '@/mocks';
+import { deskLimits } from '@/mocks/limits';
 import { useState, type ReactElement } from 'react';
 import { DeskSkills } from './DeskSkills';
 import { ProjectShellFrame } from './projectShellFrame';
@@ -10,7 +11,6 @@ import { DeskAgent } from './DeskAgent';
 import { vi } from 'vitest';
 import { toModelList, type PaginationProps } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
-import { projectResourceFixtures } from '@/mocks/dto/resources';
 import { boardPane, manyBoards, boardPicker, page, repositoryPane } from '@/mocks/repositoryBoard';
 
 const skillNames = skills.map((s) => s.name);
@@ -562,18 +562,7 @@ describe('DeskRules', () => {
   });
 });
 
-const limitsValues = {
-  timeoutMinutes: 30,
-  pausedKeepMinutes: 10080,
-  doneKeepMinutes: 1440,
-  idleEndSeconds: 300,
-  autoRequeue: false,
-  keptDoneSessionsMax: 10,
-  maxConcurrent: 2,
-  maxRunsPerTicket: 10,
-  autoResumeMax: 5,
-};
-const base = { frame: deskFrame, limits: limitsValues, repositoryBoard: page() };
+const base = { frame: deskFrame, limitsPage: deskLimits(), repositoryBoard: page() };
 
 describe('DeskAgent', () => {
   it("a switch of sides empties the Edit pane's search", async () => {
@@ -587,7 +576,6 @@ describe('DeskAgent', () => {
   });
 
   const panels = ['Repository and board', 'Limits', 'Danger zone'];
-  const panelOf = () => screen.getByRole('heading', { level: 1 }).closest('header')!.nextElementSibling as HTMLElement;
 
   it('has one main, the h1 and no tab strip; Repository and board is the panel without a tab', () => {
     render(<DeskAgent {...base} onDeleteProject={vi.fn()} />);
@@ -612,45 +600,19 @@ describe('DeskAgent', () => {
   it('#365: Limits keeps its description in the page header, without the Project-wide badge or a section heading', () => {
     render(<DeskAgent {...base} tab="limits" />);
     const header = screen.getByRole('heading', { level: 1, name: 'Limits' }).closest('header')!;
-    expect(header).toContainElement(screen.getByText('Applies to every agent in this project.'));
+    expect(header).toHaveTextContent('Applies to every agent in this project.');
     expect(screen.queryByText('Project-wide')).toBeNull();
     expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
-    expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit live runs' })).toBeInTheDocument();
   });
 
-  // #381: the run-lifecycle fields sit in a section with its own subject column, like Runner size, not a bare grid.
-  it('#381: the run-lifecycle fields sit in a section with a subject column', () => {
-    render(<DeskAgent {...base} tab="limits" />);
-    const subject = screen.getByRole('heading', { level: 2, name: 'Run lifecycle' });
-    const section = subject.closest('section');
-    if (!section) throw new Error('the Run lifecycle heading is not inside a section');
-    expect(section).toContainElement(screen.getByText('How long a run and its sessions last.'));
-    for (const label of [
-      'Run time limit',
-      'Keep a paused run for',
-      "Keep a finished run's session for",
-      'Finished runs to keep',
-      'Pause idle runs after',
-      'Runs per ticket',
-      'Automatic resumes after a crash',
-    ]) {
-      expect(section).toContainElement(screen.getByLabelText(label));
-    }
-  });
-
-  it('#381: the run-lifecycle fields are read-only when the limits are read-only', () => {
-    render(<DeskAgent {...base} tab="limits" limitsReadOnly />);
-    for (const label of [
-      'Run time limit',
-      'Keep a paused run for',
-      "Keep a finished run's session for",
-      'Finished runs to keep',
-      'Pause idle runs after',
-      'Runs per ticket',
-      'Automatic resumes after a crash',
-    ]) {
-      expect(screen.getByLabelText(label)).toBeDisabled();
-    }
+  it('Limits shows the setup warning of the shell first, and asks about repository picks held behind it', () => {
+    const frame = { ...deskFrame, warning: runnerSetupWarnings.failed };
+    const discard = { onKeep: vi.fn(), onDiscard: vi.fn() };
+    render(<DeskAgent {...base} frame={frame} tab="limits" repositoryBoard={page({ discard })} />);
+    const region = screen.getByRole('region', { name: 'Limits' });
+    expect(within(region).getByText(runnerSetupWarnings.failed.title)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   /** Each destination's one scrolling region; the page header names the destination (#365 dropped the section headings). */
@@ -670,211 +632,6 @@ describe('DeskAgent', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     expect(screen.queryByRole('tablist')).toBeNull();
-  });
-
-  it('TC-58.4: drops unsaved limit edits when the caller switches away and back', async () => {
-    const { rerender } = render(<DeskAgent {...base} tab="limits" />);
-    const idle = screen.getByLabelText('Pause idle runs after');
-    await userEvent.clear(idle);
-    await userEvent.type(idle, '45');
-    rerender(<DeskAgent {...base} tab="github" />);
-    rerender(<DeskAgent {...base} tab="limits" />);
-    expect(screen.getByLabelText('Pause idle runs after')).toHaveValue(String(base.limits.idleEndSeconds));
-  });
-
-  describe('Limits tab', () => {
-    const open = (extra: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
-      render(<DeskAgent {...base} tab="limits" {...extra} />);
-
-    it('has the seven limit fields in its scrolling region', () => {
-      open();
-      expect(screen.getByRole('region', { name: 'Limits' })).toHaveAttribute('tabindex', '0');
-      expect(screen.getByLabelText('Run time limit')).toHaveValue('30');
-      expect(screen.getByLabelText('Runs per ticket')).toHaveValue('10');
-    });
-
-    it('the Save limits bar sits outside the scrolling panel (BR-61)', () => {
-      open();
-      const scroll = screen.getByRole('region', { name: 'Limits' });
-      const save = screen.getByRole('button', { name: 'Save limits' });
-      expect(scroll.contains(save)).toBe(false);
-      expect(panelOf()).toContainElement(save);
-    });
-
-    it('shows limit field errors on their inputs and disables Save limits while saving', () => {
-      open({ savingLimits: true, limitsErrors: { timeoutMinutes: 'Max 55 minutes.' }, limitsError: 'Saving failed.' });
-      const timeout = screen.getByLabelText('Run time limit');
-      expect(timeout).toHaveAttribute('aria-invalid', 'true');
-      expect(timeout).toHaveAccessibleDescription(expect.stringContaining('Max 55 minutes.'));
-      expect(screen.getByRole('alert')).toHaveTextContent('Saving failed.');
-      expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled();
-    });
-
-    it('orders the grid fields as the spec and puts Auto requeue under them', () => {
-      open();
-      const fields = [
-        'Run time limit',
-        'Keep a paused run for',
-        "Keep a finished run's session for",
-        'Finished runs to keep',
-        'Pause idle runs after',
-        'Runs per ticket',
-        'Automatic resumes after a crash',
-      ].map((label) => screen.getByLabelText(label));
-      const all = [...fields, screen.getByRole('checkbox', { name: 'Auto requeue' })];
-      all.slice(1).forEach((el, i) => {
-        expect(all[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      });
-    });
-
-    it('read-only disables the Auto requeue checkbox', () => {
-      open({ limitsReadOnly: true });
-      expect(screen.getByRole('checkbox', { name: 'Auto requeue' })).toBeDisabled();
-    });
-
-    it('Pause idle runs after is editable and its value goes to onSaveLimits', async () => {
-      const onSaveLimits = vi.fn();
-      open({ onSaveLimits });
-      const idle = screen.getByLabelText('Pause idle runs after');
-      await userEvent.clear(idle);
-      await userEvent.type(idle, '45');
-      await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-      expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ idleEndSeconds: 45 }));
-    });
-
-    it('Runs per ticket says 0 or empty means unlimited, and an empty field saves 0', async () => {
-      const onSaveLimits = vi.fn();
-      open({ onSaveLimits });
-      const perTicket = screen.getByLabelText('Runs per ticket');
-      expect(perTicket).toHaveAccessibleDescription(expect.stringContaining('0 or empty means unlimited'));
-      await userEvent.clear(perTicket);
-      await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-      expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ maxRunsPerTicket: 0 }));
-    });
-
-    it('read-only: the fields are disabled and there is no Save limits', () => {
-      open({ limitsReadOnly: true });
-      expect(screen.getByLabelText('Run time limit')).toBeDisabled();
-      expect(screen.queryByRole('button', { name: 'Save limits' })).toBeNull();
-    });
-
-    const HELP =
-      'How many times in a row a run resumes by itself after its pod is killed or the agent crashes. Typing in the terminal or pressing Resume starts the count again. 0 turns it off.';
-
-    it('Automatic resumes is the last field, after Runs per ticket, with its help text', () => {
-      open();
-      const input = screen.getByRole('textbox', { name: 'Automatic resumes after a crash' });
-      expect(input).toHaveValue('5');
-      expect(input).toHaveAccessibleDescription(HELP);
-      const perTicket = screen.getByLabelText('Runs per ticket');
-      expect(perTicket.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(
-        within(screen.getByRole('region', { name: 'Limits' }))
-          .getAllByRole('textbox')
-          .at(-1),
-      ).toBe(input);
-    });
-
-    it('a refused save marks it invalid and shows the message under the help text', () => {
-      open({
-        limits: { ...limitsValues, autoResumeMax: 12 },
-        limitsErrors: { autoResumeMax: 'Automatic resumes must be between 0 and 10' },
-      });
-      const input = screen.getByRole('textbox', { name: 'Automatic resumes after a crash' });
-      expect(input).toHaveAttribute('aria-invalid', 'true');
-      const ids = (input.getAttribute('aria-describedby') ?? '').split(' ');
-      expect(document.getElementById(ids[0] ?? '')).toHaveTextContent(HELP);
-      expect(document.getElementById(ids[1] ?? '')).toHaveTextContent('Automatic resumes must be between 0 and 10');
-    });
-
-    it('typing a number and Save limits sends it as autoResumeMax', async () => {
-      const onSaveLimits = vi.fn();
-      open({ onSaveLimits });
-      const input = screen.getByRole('textbox', { name: 'Automatic resumes after a crash' });
-      await userEvent.clear(input);
-      await userEvent.type(input, '2');
-      await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-      expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ autoResumeMax: 2 }));
-    });
-
-    // The runner size cases moved to Runners (deskRunners.test.tsx): each runner has its own size now.
-    describe('runner size and capacity (#367)', () => {
-      const capacity = (over: Partial<NonNullable<React.ComponentProps<typeof DeskAgent>['capacity']>> = {}) => ({
-        summary: { figures: projectResourceFixtures.ready, state: 'ready' as const, onRetry: vi.fn() },
-        ...over,
-      });
-
-      it('shows the capacity the organization gave and no Runner size section', () => {
-        open({ capacity: capacity() });
-        const region = screen.getByRole('region', { name: 'Limits' });
-        expect(within(region).getByText('Set by your organization')).toBeInTheDocument();
-        expect(within(region).getByRole('meter', { name: /CPU/ })).toBeInTheDocument();
-        expect(within(region).queryByText('Runner size')).toBeNull();
-        expect(within(region).queryByLabelText('CPU (cores)')).toBeNull();
-        expect(within(region).queryByLabelText('Memory (GB)')).toBeNull();
-        expect(within(region).queryByLabelText('Runs at once')).toBeNull();
-      });
-
-      it('no Runner size section', () => {
-        open({ capacity: capacity() });
-        expect(screen.queryByRole('heading', { name: 'Runner size' })).toBeNull();
-        expect(screen.queryByText(/Applies to new runs\. Running runs keep their reservation\./)).toBeNull();
-      });
-
-      it('has no editable Concurrent runs field any more', () => {
-        open({ capacity: capacity() });
-        expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
-      });
-
-      it('Save limits calls onSaveLimits with the limits only (one argument)', async () => {
-        const onSaveLimits = vi.fn();
-        open({ capacity: capacity(), onSaveLimits });
-        const timeout = screen.getByLabelText('Run time limit');
-        await userEvent.clear(timeout);
-        await userEvent.type(timeout, '45');
-        await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-        expect(onSaveLimits).toHaveBeenCalledOnce();
-        expect(onSaveLimits.mock.calls[0]).toHaveLength(1);
-        expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ timeoutMinutes: 45 }));
-      });
-
-      it('no limits set: the summary says so', () => {
-        open({ capacity: capacity({ summary: { figures: null, state: 'empty', onRetry: vi.fn() } }) });
-        expect(screen.getAllByText(/No limits set yet/).length).toBeGreaterThan(0);
-      });
-
-      it('platform total not set: shows the warning banner', () => {
-        open({
-          capacity: capacity({ platformUnset: true, summary: { figures: null, state: 'unset', onRetry: vi.fn() } }),
-        });
-        expect(
-          screen.getByText('Platform capacity is not set. Runs wait until the operator sets it.'),
-        ).toBeInTheDocument();
-      });
-
-      it('platform total set: no warning banner', () => {
-        open({ capacity: capacity() });
-        expect(screen.queryByText(/Platform capacity is not set/)).toBeNull();
-      });
-
-      it('usage loading shows a busy card', () => {
-        open({ capacity: capacity({ summary: { figures: null, state: 'loading', onRetry: vi.fn() } }) });
-        expect(screen.getByRole('group', { name: 'Loading resources' })).toHaveAttribute('aria-busy', 'true');
-      });
-
-      it('usage error shows Retry', async () => {
-        const onRetry = vi.fn();
-        open({ capacity: capacity({ summary: { figures: null, state: 'error', onRetry } }) });
-        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-        expect(onRetry).toHaveBeenCalledOnce();
-      });
-
-      it('read-only: the usage is shown, there is no Save limits', () => {
-        open({ capacity: capacity(), limitsReadOnly: true });
-        expect(screen.getByRole('meter', { name: /CPU/ })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Save limits' })).toBeNull();
-      });
-    });
   });
 
   describe('Danger zone destination', () => {

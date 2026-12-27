@@ -458,7 +458,7 @@ describe('connection missing, provider users menu and sign-in only boards (provi
 
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(18);
+    expect(modules).toHaveLength(19);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

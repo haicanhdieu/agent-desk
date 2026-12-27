@@ -186,7 +186,8 @@ describe('the rest of /desk is untouched (BR-82)', () => {
     await waitFor(() =>
       expect(within(nav).getByRole('link', { name: 'Limits' })).toHaveAttribute('aria-current', 'page'),
     );
-    expect(await screen.findByLabelText('Run time limit')).toBeInTheDocument();
+    const liveRuns = await screen.findByRole('region', { name: 'Live runs' });
+    expect(within(liveRuns).getByText('Run time limit')).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=limits`));
   });
 

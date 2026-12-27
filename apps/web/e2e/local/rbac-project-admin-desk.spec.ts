@@ -24,6 +24,9 @@ import {
   setProjectSides,
   sideBlock,
   waitForSideRegistration,
+  editLimits,
+  limitsCard,
+  saveLimitsPane,
 } from './helpers';
 import { REPO_NEW, buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
@@ -79,7 +82,10 @@ test('TC-21.4 A opens P1 Agent & settings and finds no Delete project control', 
   await expect(a.page.getByRole('button', { name: 'Add connector', exact: true })).toBeVisible();
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
   await menu.getByRole('link', { name: 'Limits', exact: true }).click();
-  await expect(a.page.getByRole('button', { name: 'Save limits' })).toBeVisible();
+  await expect(a.page.getByRole('button', { name: 'Edit live runs' })).toBeVisible();
+  // Capacity is the organization's: a project admin is told whom to ask and gets no link (#718).
+  await expect(a.page.getByText('Ask an organization admin to change it.')).toBeVisible();
+  await expect(a.page.getByRole('link', { name: 'Change in organization Resources' })).toHaveCount(0);
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
   await expect(a.page.getByText('Delete project')).toHaveCount(0);
   await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
@@ -224,19 +230,19 @@ test('TC-22.5 A changes the concurrency of P1, saves it, and the new value shows
 
 test('TC-22.6 A changes the per-ticket limit of P1, saves it, and the new value shows after a reload', async () => {
   const { a, slug, p1 } = cast;
-  const field = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('Runs per ticket', { exact: true });
+  const field = (): ReturnType<Page['getByLabel']> => a.page.getByRole('textbox', { name: 'Runs per ticket, number' });
   const before = ProjectDto.parse(await ok(await a.api.get(`/api/projects/${p1}`), 200, 'project')).maxRunsPerTicket;
   const next = String(before === 7 ? 8 : 7);
   await openAgent(a.page, slug, p1, 'limits');
+  await editLimits(a.page, 'new runs');
   await expect(field()).toHaveValue(String(before));
   await field().fill(next);
   const saved = answerTo(a.page, 'PATCH', projectPath);
-  await a.page.getByRole('button', { name: 'Save limits' }).click();
+  await saveLimitsPane(a.page);
   expect((await saved).status(), 'the limits save is accepted').toBe(200);
-  await expect(a.page.getByText('Limits saved')).toBeVisible();
 
   await openAgent(a.page, slug, p1, 'limits');
-  await expect(field()).toHaveValue(next);
+  await expect(limitsCard(a.page, 'New runs')).toContainText(`At most ${next}`);
 });
 
 test('TC-22.7 A changes the agent of P1, saves it, and the change shows after a reload', async () => {

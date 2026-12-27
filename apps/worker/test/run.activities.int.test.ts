@@ -551,6 +551,28 @@ describe('loadRun', () => {
       expect((await load(runId)).run?.idleEndSeconds).toBe(500);
     });
 
+    it('records the time limit the run started with on the run row (#718)', async () => {
+      await setLegacy('timeout_seconds', 123);
+      const runId = await seedRun('x', 'queued');
+      const ctx = await ctxFor(runId);
+      expect((await load(runId)).run?.timeoutSeconds).toBe(ctx.timeoutSeconds);
+      expect(ctx.timeoutSeconds).toBe(900);
+    });
+
+    it('keeps the stored times of a run that is loaded again after the settings changed (#718)', async () => {
+      const runId = await seedRun('x', 'queued');
+      const first = await ctxFor(runId);
+      await asOwner((c) => c.query(`update projects set timeout_seconds = 1200 where id = $1`, [projectId]));
+      await setProject('idle_end_seconds', 500);
+      try {
+        const second = await ctxFor(runId);
+        expect(second).toMatchObject({ timeoutSeconds: first.timeoutSeconds, idleEndSeconds: first.idleEndSeconds });
+        expect((await load(runId)).run).toMatchObject({ timeoutSeconds: 900, idleEndSeconds: 300 });
+      } finally {
+        await asOwner((c) => c.query(`update projects set timeout_seconds = 900 where id = $1`, [projectId]));
+      }
+    });
+
     it('takes autoResumeMax and the timeout from the project, not the agent row', async () => {
       await setProject('auto_resume_max', 2);
       await setLegacy('auto_resume_max', 9);

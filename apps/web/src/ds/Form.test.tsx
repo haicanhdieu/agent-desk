@@ -16,7 +16,6 @@ import {
   StaticInput,
   TextInput,
   Toggle,
-  UnitInput,
 } from '.';
 
 describe('Field', () => {
@@ -82,17 +81,15 @@ describe('inputs', () => {
     expect(screen.getByRole('button', { name: 'Show token' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('PrefixInput, UnitInput, SearchInput, StaticInput render', () => {
+  it('PrefixInput, SearchInput, StaticInput render', () => {
     render(
       <>
         <PrefixInput prefix="/" aria-label="cmd" />
-        <UnitInput unit="minutes" aria-label="timeout" />
         <SearchInput placeholder="Search runs" aria-label="search" />
         <StaticInput icon="branch">main, default branch</StaticInput>
       </>,
     );
     expect(screen.getByLabelText('cmd')).toBeInTheDocument();
-    expect(screen.getByText('minutes')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Search runs')).toBeInTheDocument();
     expect(screen.getByText('main, default branch')).toBeInTheDocument();
   });

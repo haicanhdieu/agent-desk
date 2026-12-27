@@ -13,44 +13,51 @@ import {
 } from './mock';
 
 const runUrl = (number: number) => `/o/${ORG}/p/${INVOICER_API}/runs/${number}`;
-const field = (page: import('@playwright/test').Page) => page.getByLabel('Automatic resumes after a crash');
+const limitsUrl = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`;
+type Page = import('@playwright/test').Page;
+const field = (page: Page) => page.getByRole('textbox', { name: 'Automatic resumes after a crash, times in a row' });
+const liveCard = (page: Page) => page.getByRole('region', { name: 'Live runs', exact: true });
+const editLive = (page: Page) => page.getByRole('button', { name: 'Edit live runs', exact: true });
 const GAVE_UP_TEXT = /Tried to resume automatically/;
 
 test('Automatic resumes after a crash shows 5 by default with its help text', async ({ page }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
+  await page.goto(limitsUrl);
+  await expect(liveCard(page)).toContainText('Up to 5 times in a row');
+  await editLive(page).click();
   await expect(field(page)).toHaveValue('5');
-  await expect(page.getByText(/resumes by itself after its pod is killed or the agent crashes/)).toBeVisible();
   await expect(
-    page.getByText(/Typing in the terminal or pressing Resume starts the count again\. 0 turns it off\./),
+    page.getByText('When the agent crashes or its runner is lost. After the last try the run stays Paused.', {
+      exact: true,
+    }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'What starts the count again?' }).click();
+  await expect(page.getByText('Typing in the terminal, pressing Resume or a /reply on the ticket.')).toBeVisible();
 });
 
 test('a saved change to 2 is shown again after leaving the page', async ({ page }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
+  await page.goto(limitsUrl);
+  await editLive(page).click();
   await field(page).fill('2');
   await page.getByRole('button', { name: 'Save limits' }).click();
   await expect(page.getByText('Limits saved')).toBeVisible();
 
-  // Leave by link (a reload would reseed the mock store) and come back: the saved value is read from the agent.
+  // Leave by link (a reload would reseed the mock store) and come back: the saved value is read from the project.
   await page.getByRole('link', { name: 'Spawners' }).click();
   await openAgentDestination(page, 'Limits');
-  await expect(field(page)).toHaveValue('2');
+  await expect(liveCard(page)).toContainText('Up to 2 times in a row');
 });
 
-test('12 is refused with "Automatic resumes must be between 0 and 10", the field marked invalid, and nothing saved', async ({
+test('12 automatic resumes is refused with a message, the field marked invalid, and nothing saved', async ({
   page,
 }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
+  await page.goto(limitsUrl);
+  await editLive(page).click();
   await field(page).fill('12');
-  await page.getByRole('button', { name: 'Save limits' }).click();
-  await expect(page.getByText('Automatic resumes must be between 0 and 10')).toBeVisible();
+  await field(page).blur();
+  await expect(page.getByText('Enter a whole number from 1 to 10.')).toBeVisible();
   await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByText('Limits saved')).toHaveCount(0);
-
-  // Nothing was saved: leave by link (a reload would reseed the mock store) and come back, the agent still has 5.
-  await page.getByRole('link', { name: 'Spawners' }).click();
-  await openAgentDestination(page, 'Limits');
-  await expect(field(page)).toHaveValue('5');
+  await expect(page.getByRole('button', { name: 'Save limits' })).toBeDisabled();
+  await expect(liveCard(page)).toContainText('Up to 5 times in a row');
 });
 
 test('a killed run with automatic resume off or not tried shows no gave-up line', async ({ page }) => {
