@@ -1,7 +1,7 @@
 # 0101. Web app
 
 - Status: Accepted
-- Last verified: 2026-12-14 against e03d69ee
+- Last verified: 2026-12-27 against 2b8ba93d; only the Untrusted text rules on the two Markdown renderers re-checked (earlier: 2026-12-14 against e03d69ee)
 - Replaces: ADR-0003, ADR-0028 (UI side), ADR-0054 (web stays provider-agnostic)
 
 ## Scope
@@ -52,9 +52,9 @@ The SPA in `apps/web`: routing, org pinning, serving, the shell, layers, lists a
 
 ### Untrusted text
 
-- Repo, ticket and agent text is untrusted. Markdown is rendered only with Streamdown's sanitizing pipeline; MUST NOT use `dangerouslySetInnerHTML`. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/Transcript.tsx`
-- In both renderers, images are never fetched (alt text or URL is shown), unsafe link schemes are dropped, and links open in a new tab with `noopener noreferrer`. New renderers MUST do the same. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/Transcript.tsx`
-- The skill preview also skips raw HTML (`skipHtml`). The transcript sanitizes raw HTML instead of skipping it. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/Transcript.tsx`
+- Repo, ticket and agent text is untrusted. Markdown is rendered only with Streamdown's sanitizing pipeline; MUST NOT use `dangerouslySetInnerHTML`. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
+- In both renderers, images are never fetched (alt text or URL is shown), unsafe link schemes are dropped, and links open in a new tab with `noopener noreferrer`. New renderers MUST do the same. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
+- The skill preview also skips raw HTML (`skipHtml`). The transcript sanitizes raw HTML instead of skipping it. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
 - Mermaid is drawn only in the skill preview, with `securityLevel: 'strict'` and `img`, `style`, `src` and `srcset` forbidden. `apps/web/src/components/SkillPreview.tsx`
 
 ### Provider names

@@ -12,6 +12,7 @@ import {
   STOPPED_RUN,
   STOP_IDLE_RUN,
   STOP_RUNNING_RUN,
+  TRANSCRIPT_CLAUDE_RUN,
   TRANSCRIPT_FLAKY_RUN,
   TRANSCRIPT_LONG_RUN,
   sessionEventFixtures,
@@ -866,6 +867,19 @@ describe('run detail route, stop session and the saved Transcript', () => {
     expect(screen.getByText('Paused, read-only')).toBeInTheDocument();
     expect(posts(STOPPED_RUN, 'resume')).toBe(0);
     expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("shows the run the way its agent's CLI does, and loads a subagent's transcript when it is opened", async () => {
+    const { user } = await open(TRANSCRIPT_CLAUDE_RUN);
+    const log = await screen.findByRole('log', { name: 'Transcript of the agent conversation' });
+    // The call's mark and its parentheses come from the agent's manifest.
+    await waitFor(() => expect(log).toHaveTextContent('●Agent(Find exporter callers)'));
+    expect(log).not.toHaveTextContent('There is no docs folder.');
+    expect(transcriptCalls(TRANSCRIPT_CLAUDE_RUN)).toBe(1);
+    const [, docs] = within(log).getAllByRole('button', { name: /^Subagent transcript/ });
+    await user.click(docs!);
+    expect(await within(log).findByText('There is no docs folder.')).toBeInTheDocument();
+    expect(transcriptCalls(TRANSCRIPT_CLAUDE_RUN)).toBe(2);
   });
 
   it('a paused run with no entries and stored scrollback falls back to Saved scrollback after the empty page', async () => {

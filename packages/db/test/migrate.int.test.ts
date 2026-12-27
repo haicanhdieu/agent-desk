@@ -1424,6 +1424,22 @@ describe('bootstrap and migrations', () => {
       await expect(inOrg(async (c) => entry(c, await runIdOf(c, 'c-2'), 3, 'src-3', 'thinking'))).rejects.toMatchObject(
         { code: '23514', constraint: 'run_transcript_entries_kind_check' },
       );
+      // 0099: tool results, and the columns an entry saved before it reads as.
+      await inOrg(async (c) => entry(c, await runIdOf(c, 'c-2'), 4, 'src-4', 'result'));
+      await inOrg(async (c) => {
+        const old = await c.query('select * from run_transcript_entries where seq = 1');
+        expect(old.rows[0]).toMatchObject({
+          call_id: null,
+          parent_call_id: null,
+          failed: false,
+          format: null,
+          more_lines: null,
+          note: null,
+        });
+      });
+      await expect(
+        inOrg((c) => c.query(`update run_transcript_entries set format = 'html' where seq = 4`).then(() => undefined)),
+      ).rejects.toMatchObject({ code: '23514', constraint: 'run_transcript_entries_format_check' });
       await inOrg(async (c) => {
         await c.query(`delete from runs where trigger_comment_id = 'c-2'`);
         const left = await c.query('select 1 from run_transcript_entries');

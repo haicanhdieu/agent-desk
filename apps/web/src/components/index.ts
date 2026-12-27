@@ -46,7 +46,13 @@ export {
   type TerminalPaneProps,
   type TerminalPlaceholderProps,
 } from './Terminal';
-export { Transcript, type TranscriptItem, type TranscriptProps } from './Transcript';
+export { Transcript, type TranscriptProps } from './Transcript';
+export {
+  TranscriptThread,
+  type TranscriptItem,
+  type TranscriptResult,
+  type TranscriptThreadProps,
+} from './TranscriptThread';
 export { TerminalBar, type TerminalBarProps } from './TerminalBar';
 export { TerminalFindBar, type TerminalFindBarProps } from './TerminalFindBar';
 export { findMatches, logText, type TermMatch } from './terminalFind';

@@ -1,0 +1,377 @@
+import type { AgentTranscriptStyle } from '@agentdesk/contracts';
+import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { Streamdown, type ExtraProps } from 'streamdown';
+import { Banner, Button, Skeleton } from '@/ds';
+import { parseDiff, type DiffLine } from './transcriptDiff';
+import styles from './Transcript.module.css';
+
+/** What a tool call gave back. */
+export interface TranscriptResult {
+  text: string;
+  failed?: boolean;
+  /** `diff`: hunks shown as numbered lines. */
+  format?: 'diff';
+  /** Lines of the output that were not saved. */
+  moreLines?: number;
+  /** The text was cut inside a line. */
+  truncated?: boolean;
+  /** The line the CLI prints after the output, such as the exit code. */
+  note?: string;
+  /** Starts closed whatever its length. */
+  folded?: boolean;
+}
+
+export interface TranscriptItem {
+  key: string;
+  kind: 'user' | 'agent' | 'tool' | 'result' | 'notice';
+  /** user: 'Prompt' or 'You'; agent: the agent's name. Read out, not shown: the marks tell them apart. */
+  label?: string;
+  /** Local "14:13". */
+  time: string;
+  /** Tool name; kind 'tool' only. */
+  tool?: string;
+  /** Text (already stripped of control and bidi characters by the caller); agent text is rendered as Markdown. */
+  text: string;
+  truncated: boolean;
+  /** Shown under the entry; the whole entry for kind 'result' (its call is not on this page). */
+  result?: TranscriptResult;
+  /** The subagent this call started: the id its own transcript is asked for with, and how many entries it has. */
+  subagent?: { call: string; entries: number };
+}
+
+export interface TranscriptThreadProps {
+  state: 'loading' | 'error' | 'ready';
+  items: TranscriptItem[];
+  /** How the run agent's CLI draws a conversation; a neutral style when absent. */
+  look?: AgentTranscriptStyle;
+  /** The transcript of the subagent a call started, asked for when it is opened. */
+  renderSubagent?(call: string): ReactNode;
+  /** The failed request's id (error state). */
+  requestId?: string;
+  onRetry?(): void;
+  /** Older entries exist: shows "Show earlier messages". */
+  hasEarlier?: boolean;
+  loadingEarlier?: boolean;
+  onShowEarlier?(): void;
+}
+
+const NEUTRAL: AgentTranscriptStyle = {
+  userMark: '>',
+  agentMark: '',
+  toolMark: '',
+  resultMark: '',
+  toolLabel: 'words',
+  layout: 'lines',
+};
+
+/** Lines of a result shown before "… +N lines". */
+const RESULT_LINES = 20;
+
+type Anchor = ComponentProps<'a'>;
+type Image = ComponentProps<'img'>;
+
+// The page title is the h1 and the tabs sit below it, so Markdown headings sit three levels down (h1 -> h4 ... capped at h6).
+const HEADING_TAGS = { 1: 'h4', 2: 'h5', 3: 'h6', 4: 'h6', 5: 'h6', 6: 'h6' } as const;
+
+function heading(level: keyof typeof HEADING_TAGS) {
+  const Tag = HEADING_TAGS[level];
+  return function Heading({ children }: ComponentProps<'h1'> & ExtraProps) {
+    return <Tag>{children}</Tag>;
+  };
+}
+
+function Link({ href, children }: Anchor & ExtraProps) {
+  if (!href) return <span>{children}</span>;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
+
+// Images are never fetched: show the alt text, or the URL when there is none.
+function ImageAsText({ alt, src }: Image & ExtraProps) {
+  const label = alt?.trim() ? alt : typeof src === 'string' ? src : '';
+  return <span>{label}</span>;
+}
+
+// Streamdown draws bold as a <span> styled by a Tailwind class this app does not ship: use the real element.
+function Strong({ children }: ComponentProps<'strong'> & ExtraProps) {
+  return <strong>{children}</strong>;
+}
+
+// Module constant: Streamdown's memo compares linkSafety by reference, so an inline object re-parses every entry on each render.
+const LINK_SAFETY = { enabled: false };
+
+const markdownComponents = {
+  h1: heading(1),
+  h2: heading(2),
+  h3: heading(3),
+  h4: heading(4),
+  h5: heading(5),
+  h6: heading(6),
+  a: Link,
+  img: ImageAsText,
+  strong: Strong,
+};
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** A mark the CLI prints before a line; decoration, so it is not read out. */
+function Mark({ mark, tone }: { mark: string; tone?: string | undefined }) {
+  if (mark === '') return null;
+  return (
+    <span className={tone ? `${styles.mark} ${tone}` : styles.mark} aria-hidden="true">
+      {mark}
+    </span>
+  );
+}
+
+function DiffRows({ lines, width }: { lines: DiffLine[]; width: number }) {
+  return lines.map((line, i) => {
+    if (line.kind === 'text') return <div key={i}>{line.text === '' ? '\u00a0' : line.text}</div>;
+    if (line.kind === 'gap') return <div key={i}>⋮</div>;
+    const sign = line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ';
+    return (
+      <div key={i} className={`${styles.diffLine} ${styles[line.kind] ?? ''}`}>
+        <span className={styles.lineNumber}>{String(line.number).padStart(width)}</span>
+        <span>
+          {sign}
+          {line.text}
+        </span>
+      </div>
+    );
+  });
+}
+
+/** What a call gave back: the first lines, and the rest behind "… +N lines". */
+function Result({ result }: { result: TranscriptResult }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const { text, format } = result;
+  const lines = useMemo<DiffLine[]>(
+    () =>
+      format === 'diff'
+        ? parseDiff(text)
+        : text === ''
+          ? []
+          : text.split('\n').map((line) => ({ kind: 'text', text: line })),
+    [text, format],
+  );
+  const width = useMemo(() => String(Math.max(0, ...lines.map((l) => ('number' in l ? l.number : 0)))).length, [lines]);
+  // One line more than the limit is shown: the button would take its place.
+  const fits = result.folded ? lines.length === 0 : lines.length <= RESULT_LINES + 1;
+  const shown = fits || open ? lines : lines.slice(0, result.folded ? 0 : RESULT_LINES);
+  const hidden = lines.length - shown.length;
+  return (
+    <div className={result.failed ? `${styles.output} ${styles.failed}` : styles.output}>
+      {result.failed && <span className="sr-only">Failed: </span>}
+      <div id={id} className={styles.outputText}>
+        <DiffRows lines={shown} width={width} />
+      </div>
+      {!fits && (
+        <button
+          type="button"
+          className={styles.fold}
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? 'Show less' : `… +${count(hidden, 'line')}`}
+        </button>
+      )}
+      {hidden === 0 && result.moreLines !== undefined && (
+        <div className={styles.cut}>… +{count(result.moreLines, 'line')} not saved</div>
+      )}
+      {hidden === 0 && result.moreLines === undefined && result.truncated && <div className={styles.cut}>… (cut)</div>}
+      {result.note !== undefined && <div className={styles.note}>{result.note}</div>}
+    </div>
+  );
+}
+
+function Subagent({
+  subagent,
+  render,
+}: {
+  subagent: NonNullable<TranscriptItem['subagent']>;
+  render(call: string): ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={styles.subagent}>
+      <button
+        type="button"
+        className={styles.fold}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span> Subagent transcript, {count(subagent.entries, 'step')}
+      </button>
+      <div id={id} className={styles.nested} hidden={!open}>
+        {open && render(subagent.call)}
+      </div>
+    </div>
+  );
+}
+
+function ToolLabel({ item, style }: { item: TranscriptItem; style: AgentTranscriptStyle }) {
+  const text = item.truncated ? `${item.text}…` : item.text;
+  if (style.toolLabel === 'call') {
+    return (
+      <>
+        <b>{item.tool}</b>
+        {text !== '' && <>({text})</>}
+      </>
+    );
+  }
+  return (
+    <>
+      <b>{item.tool}</b>
+      {text !== '' && <> {text}</>}
+    </>
+  );
+}
+
+function Entry({
+  item,
+  style,
+  renderSubagent,
+}: {
+  item: TranscriptItem;
+  style: AgentTranscriptStyle;
+  renderSubagent: TranscriptThreadProps['renderSubagent'];
+}) {
+  const panels = style.layout === 'panels';
+  const panel = panels ? styles.panel : undefined;
+  const { result } = item;
+  const cut = item.truncated && <span className={styles.cut}>… (cut)</span>;
+  const under = result && (
+    <div className={styles.row}>
+      <Mark mark={style.resultMark} />
+      <Result result={result} />
+    </div>
+  );
+
+  if (item.kind === 'user') {
+    return (
+      <div data-entry="user" className={`${styles.entry} ${styles.user} ${panel ?? ''}`}>
+        <Mark mark={style.userMark} />
+        <div className={styles.body}>
+          <span className="sr-only">{item.label} </span>
+          <span className={styles.plain}>{item.text}</span>
+          {cut}
+        </div>
+        <span className={styles.time}>{item.time}</span>
+      </div>
+    );
+  }
+  if (item.kind === 'agent') {
+    return (
+      <div data-entry="agent" className={styles.entry}>
+        <Mark mark={style.agentMark} />
+        <div className={`${styles.body} ${styles.text}`}>
+          <span className="sr-only">{item.label} </span>
+          {/* Untrusted text: Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered); images show as text, links open in a new tab. */}
+          <Streamdown
+            mode="static"
+            parseIncompleteMarkdown={false}
+            controls={false}
+            linkSafety={LINK_SAFETY}
+            components={markdownComponents}
+          >
+            {item.text}
+          </Streamdown>
+          {cut}
+        </div>
+        <span className={styles.time}>{item.time}</span>
+      </div>
+    );
+  }
+  if (item.kind === 'notice') {
+    return (
+      <div data-entry="notice" className={styles.block}>
+        <div className={styles.notice}>{item.text}</div>
+        {under}
+      </div>
+    );
+  }
+  if (item.kind === 'result') {
+    return (
+      <div data-entry="result" className={`${styles.block} ${panel ?? ''}`}>
+        {under}
+      </div>
+    );
+  }
+  const subagent = item.subagent && renderSubagent && <Subagent subagent={item.subagent} render={renderSubagent} />;
+  return (
+    // A panel holds output: a call without any is one line, as in the CLI.
+    <div data-entry="tool" className={`${styles.block} ${(result && panel) ?? ''}`}>
+      <div className={styles.row}>
+        <Mark mark={style.toolMark} tone={result && (result.failed ? styles.markFailed : styles.markDone)} />
+        <div className={`${styles.body} ${styles.tool}`}>
+          <ToolLabel item={item} style={style} />
+        </div>
+      </div>
+      {under}
+      {subagent}
+    </div>
+  );
+}
+
+/** One conversation of a run, the main one or a subagent's, drawn the way the agent's CLI prints it. */
+export function TranscriptThread({
+  state,
+  items,
+  look = NEUTRAL,
+  renderSubagent,
+  requestId,
+  onRetry,
+  hasEarlier,
+  loadingEarlier,
+  onShowEarlier,
+}: TranscriptThreadProps) {
+  if (state === 'loading') {
+    return (
+      <div role="status" aria-busy="true" aria-label="Loading the transcript">
+        <Skeleton variant="text" lines={3} width="60%" />
+      </div>
+    );
+  }
+  if (state === 'error') {
+    return (
+      <Banner
+        tone="err"
+        title="Couldn't load the transcript"
+        actions={
+          <Button size="sm" icon="refresh" onClick={onRetry}>
+            Retry
+          </Button>
+        }
+      >
+        {requestId && <span className={styles.requestId}>Request ID {requestId}</span>}
+      </Banner>
+    );
+  }
+  if (items.length === 0) return <div className={styles.notice}>Nothing was saved here.</div>;
+  return (
+    <div className={look.layout === 'panels' ? `${styles.thread} ${styles.panels}` : styles.thread}>
+      {hasEarlier && (
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="chevron-up"
+          className={styles.more}
+          disabled={loadingEarlier}
+          onClick={onShowEarlier}
+        >
+          Show earlier messages
+        </Button>
+      )}
+      {items.map((item) => (
+        <Entry key={item.key} item={item} style={look} renderSubagent={renderSubagent} />
+      ))}
+    </div>
+  );
+}

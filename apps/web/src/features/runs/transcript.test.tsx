@@ -1,4 +1,4 @@
-import type { RunTranscriptEntryDto, RunTranscriptResponse } from '@agentdesk/contracts';
+import type { AgentTranscriptStyle, RunTranscriptEntryDto, RunTranscriptResponse } from '@agentdesk/contracts';
 import { InfiniteQueryObserver, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -23,6 +23,12 @@ const entry = (seq: number, over: Partial<RunTranscriptEntryDto> = {}): RunTrans
   tool: null,
   text: `message ${seq}`,
   truncated: false,
+  callId: null,
+  failed: false,
+  format: null,
+  moreLines: null,
+  note: null,
+  subagentEntries: 0,
   ...over,
 });
 const page = (items: RunTranscriptEntryDto[], nextBefore: number | null = null): RunTranscriptResponse => ({
@@ -71,6 +77,132 @@ describe('transcriptItems', () => {
   });
 });
 
+describe('transcriptItems, results and subagents', () => {
+  const items = (...entries: RunTranscriptEntryDto[]) => transcriptItems([page(entries)], 'Claude');
+
+  it("puts a call's result in the call's item, also when other calls stand between them", () => {
+    const got = items(
+      entry(1, { kind: 'tool', tool: 'Bash', callId: 'a' }),
+      entry(2, { kind: 'tool', tool: 'Read', callId: 'b' }),
+      entry(3, { kind: 'result', callId: 'b', text: 'two' }),
+      entry(4, {
+        kind: 'result',
+        callId: 'a',
+        text: 'one\u0007',
+        failed: true,
+        format: 'diff',
+        moreLines: 3,
+        note: 'Exit\u202e code: 1',
+        truncated: true,
+      }),
+    );
+    expect(got.map((i) => [i.key, i.result?.text])).toEqual([
+      ['1', 'one'],
+      ['2', 'two'],
+    ]);
+    expect(got[0]?.result).toEqual({
+      text: 'one',
+      failed: true,
+      format: 'diff',
+      moreLines: 3,
+      note: 'Exit code: 1',
+      truncated: true,
+    });
+  });
+
+  it('shows a result alone until the older page brings its call', () => {
+    const newest = page([entry(3, { kind: 'result', callId: 'a', text: 'out' }), entry(4)], 3);
+    expect(transcriptItems([newest], 'Claude').map((i) => i.kind)).toEqual(['result', 'agent']);
+    const older = page([entry(2, { kind: 'tool', tool: 'Bash', callId: 'a' })]);
+    const both = transcriptItems([newest, older], 'Claude');
+    expect(both.map((i) => [i.key, i.kind, i.result?.text])).toEqual([
+      ['2', 'tool', 'out'],
+      ['4', 'agent', undefined],
+    ]);
+  });
+
+  it('a call that started a subagent carries its thread and size', () => {
+    const got = items(
+      entry(1, { kind: 'tool', tool: 'Agent', callId: 'a', subagentEntries: 9 }),
+      entry(2, { kind: 'tool', tool: 'Bash', callId: 'b' }),
+    );
+    expect(got.map((i) => i.subagent)).toEqual([{ call: 'a', entries: 9 }, undefined]);
+  });
+});
+
+const TAGGED: AgentTranscriptStyle = {
+  userMark: '',
+  agentMark: '',
+  toolMark: '',
+  resultMark: '',
+  toolLabel: 'call',
+  layout: 'lines',
+  oldTaggedText: true,
+};
+
+describe('transcriptItems, runs saved before the runner drew the conversation', () => {
+  const one = (over: Partial<RunTranscriptEntryDto>) => transcriptItems([page([entry(1, over)])], 'Claude', TAGGED)[0];
+  const note = (inner: string) => `<task-notification>\n<task-id>x</task-id>\n${inner}`;
+
+  it('a background task that finished is a notice with its answer folded, not something a person typed', () => {
+    const text = note('<summary>Agent "Find" finished</summary>\n<result>Two\ncallers</result>\n</task-notification>');
+    expect(one({ kind: 'user', text })).toEqual({
+      key: '1',
+      time: '14:13',
+      kind: 'notice',
+      text: '● Agent "Find" finished',
+      truncated: false,
+      result: { text: 'Two\ncallers', folded: true, truncated: false },
+    });
+    expect(
+      one({ kind: 'user', text: note('<summary>Done</summary>\n<result>cut he'), truncated: true })?.result,
+    ).toEqual({
+      text: 'cut he',
+      folded: true,
+      truncated: true,
+    });
+    expect(one({ kind: 'user', text: note('') })).toMatchObject({ text: '● A background task finished' });
+    expect(one({ kind: 'user', text: note('') })?.result).toBeUndefined();
+  });
+
+  it('a notice does not take the Prompt label', () => {
+    const got = transcriptItems(
+      [page([entry(1, { kind: 'user', text: note('') }), entry(2, { kind: 'user', text: 'Hi' })])],
+      'Claude',
+      TAGGED,
+    );
+    expect(got.map((i) => i.label)).toEqual([undefined, 'Prompt']);
+  });
+
+  it('an agent whose manifest does not say so keeps such a text as it was typed', () => {
+    const text = note('<summary>Done</summary>');
+    const plain = { ...TAGGED, oldTaggedText: false };
+    for (const look of [undefined, plain]) {
+      const [item] = transcriptItems([page([entry(1, { kind: 'user', text })])], 'Codex', look);
+      expect(item).toMatchObject({ kind: 'user', text });
+    }
+  });
+
+  it('a slash command reads as it was typed', () => {
+    const text =
+      '<command-message>dev</command-message>\n<command-name>/dev</command-name>\n<command-args>fix it</command-args>';
+    expect(one({ kind: 'user', text })).toMatchObject({ kind: 'user', text: '/dev fix it', label: 'Prompt' });
+    expect(one({ kind: 'user', text: '<command-name>/clear</command-name>' })?.text).toBe('/clear');
+    expect(one({ kind: 'user', text: '<command-name>' })?.text).toBe('<command-name>');
+  });
+
+  it("a subagent call shows its description, and a new run's call is left as it is", () => {
+    const text = '{"description":"Find \\"all\\" callers","prompt":"List every';
+    expect(one({ kind: 'tool', tool: 'Agent', text, truncated: true })).toMatchObject({
+      text: 'Find "all" callers',
+      truncated: false,
+    });
+    expect(one({ kind: 'tool', tool: 'x', text, callId: 'c' })?.text).toBe(text);
+    expect(one({ kind: 'tool', tool: 'Grep', text: '{"pattern":"foo"}' })?.text).toBe('{"pattern":"foo"}');
+    expect(one({ kind: 'tool', tool: 'x', text: '{"description":"cut he' })?.text).toBe('{"description":"cut he');
+  });
+});
+
 describe('transcriptConnection', () => {
   it('gives Ending…, Paused, read-only, Paused, Ended, read-only and Ended', () => {
     expect(transcriptConnection('pausing', false)).toEqual({ state: 'none', label: 'Ending…' });
@@ -114,6 +246,21 @@ describe('runsQueries.transcript', () => {
       { before: null, limit: String(TRANSCRIPT_PAGE_SIZE) },
       { before: '5', limit: String(TRANSCRIPT_PAGE_SIZE) },
     ]);
+  });
+
+  it("asks for a subagent's thread by its call, under the run's transcript key", async () => {
+    const parents: Array<string | null> = [];
+    server.use(
+      routeHandler('runs.transcript', (request) => {
+        parents.push(new URL(request.url).searchParams.get('parent'));
+        return Promise.resolve(jsonResponse(page([entry(9)])));
+      }),
+    );
+    const options = runsQueries.transcript(org, projectId, 61, 'call-1');
+    const main = runsQueries.transcript(org, projectId, 61).queryKey;
+    expect(options.queryKey.slice(0, main.length)).toEqual([...main]);
+    await new QueryClient().fetchInfiniteQuery(options);
+    expect(parents).toEqual(['call-1']);
   });
 
   it('refetches cached pages when it is mounted again', async () => {

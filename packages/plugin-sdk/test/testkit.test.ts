@@ -519,8 +519,8 @@ describe('webhookSetup', () => {
     expect(failed(await run([method]))).toContain('app registration has setup');
   });
 
-  it('the SDK contract version is 2.17.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.17.0');
+  it('the SDK contract version is 2.18.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.18.0');
   });
 
   it('issuedSecret with usesSecret is recorded', async () => {

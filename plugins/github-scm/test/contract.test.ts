@@ -137,7 +137,7 @@ describe('GitHub provider contract', () => {
       ['clientId', 'text', true],
       ['clientSecret', 'secret', true],
     ]);
-    expect(githubManifest.contractVersion).toBe('2.17.0');
+    expect(githubManifest.contractVersion).toBe('2.18.0');
   });
 
   it('manifest carries a short webhookTip and an https docsUrl', () => {
