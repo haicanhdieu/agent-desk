@@ -202,10 +202,13 @@ function keepTyped(node: MarkdownNode, source: string) {
 }
 
 /** Typed text stays readable: a prompt says `<your answer>` or `[ERROR]: timeout`, and the page would drop it. */
-function literalText(this: { data(): { micromarkExtensions?: unknown[] } }) {
+function literalText(this: { data(): object }) {
   // `&#x202E;` and `&lt;` stay as typed: decoded, one could reorder or change what was written.
   const data = this.data();
-  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), { disable: { null: ['characterReference'] } }];
+  // Reflect: the field is remark-parse's, whose types this app does not depend on.
+  const known: unknown = Reflect.get(data, 'micromarkExtensions');
+  const extensions: unknown[] = Array.isArray(known) ? known : [];
+  Reflect.set(data, 'micromarkExtensions', [...extensions, { disable: { null: ['characterReference'] } }]);
   // The parser counts positions from after a leading byte-order mark.
   return (tree: MarkdownNode, file: { toString(): string }) => keepTyped(tree, String(file).replace(/^\uFEFF/, ''));
 }
