@@ -1,7 +1,7 @@
 # 0104. Access control (RBAC)
 
 - Status: Accepted
-- Last verified: 2026-12-23 against cf45e5f4
+- Last verified: the hidden runner network access request row (Audit) on 2026-12-27 with the #697 review fixes; the rest 2026-12-23 against cf45e5f4
 - Replaces: ADR-0036, ADR-0031 (roles and assignments), ADR-0037 (platform permissions)
 
 ## Scope
@@ -76,7 +76,7 @@ The permission model and how every route, stream and terminal is checked against
 ### Audit
 
 - `audit:read` (org level) reads the org audit log; `project-audit:read` (project level) reads the rows tagged with that project in `audit_log.project_ids`. `apps/api/src/audit/audit.service.ts`
-- Audit payloads are redacted on write and again on read, and the view is built field by field; change values come only from an explicit allow-list. An invitee email is shown only to an org-level `member:read` holder, or to a holder of `assignment:read` on every project the invitation lists. `apps/api/src/audit/audit-entry.ts`, `apps/api/src/audit/audit-view.ts`, `apps/api/src/audit/audit-changes.ts`
+- Audit payloads are redacted on write and again on read, and the view is built field by field; change values come only from an explicit allow-list. The request row of a runner network access save (`PUT runners.networkAccess`) is stored but listed on no audit page: the typed `project.runner_network.updated` entry says it, and an unchanged save shows nothing. An invitee email is shown only to an org-level `member:read` holder, or to a holder of `assignment:read` on every project the invitation lists. `apps/api/src/audit/audit-entry.ts`, `apps/api/src/audit/audit-view.ts`, `apps/api/src/audit/audit-changes.ts`
 
 ## Why
 
