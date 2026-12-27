@@ -1143,6 +1143,26 @@ test.describe('the time limit', () => {
     }
   });
 
+  test('#718: Change time limit on a paused run leads to its note on Live runs, and back to the run', async () => {
+    const run = await startWorking(w);
+    await w.page.goto(run.url);
+    await expect(limitHeadline(w.page)).toBeVisible({ timeout: 120_000 });
+    const { number } = await runOf(w.page, run.runId);
+
+    await w.page.getByRole('link', { name: 'Change time limit' }).click();
+    await expect(w.page).toHaveURL(new RegExp(`tab=limits&run=${number}&from=paused$`));
+    await expect(liveCard(w.page).getByText('Resume gives this run its old time limit again')).toBeInViewport({
+      timeout: 30_000,
+    });
+    await expect(liveCard(w.page)).toContainText(
+      'A new limit counts for runs created after you save. Keep going, if you choose it, works for this run too.',
+    );
+    await expect(w.page.getByRole('complementary', { name: 'Edit live runs' })).toHaveCount(0);
+
+    await w.page.getByRole('link', { name: 'Back to the run' }).click();
+    await expect(limitHeadline(w.page)).toBeVisible({ timeout: 30_000 });
+  });
+
   test('TC-22.2: a waiting run shows Paused because of the time limit and offers Resume', async () => {
     const run = await startRun(w);
     await waitForStatus(w.page, run.runId, 'idle');

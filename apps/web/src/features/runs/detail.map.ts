@@ -425,7 +425,9 @@ function endNote(
       return {
         title: `Timed out at the ${formatLimit(run.timeoutSeconds)} limit`,
         body: run.failureReason ?? '',
-        actions: links.agent ? [{ label: 'Change time limit', href: `${links.agent}?tab=limits`, icon: 'clock' }] : [],
+        actions: links.agent
+          ? [{ label: 'Change time limit', href: timeLimitHref(links.agent, run.number, 'timed_out'), icon: 'clock' }]
+          : [],
       };
     default:
       return { title: endedAt ? `Cancelled at ${endedAt}.` : 'Cancelled.', body: '', actions: [] };
@@ -588,6 +590,10 @@ function countdownOf(run: RunCore, project: ProjectDto): RunDetailData['countdow
   };
 }
 
+/** Limits, told which run sent the person there: the page shows that run's note. */
+const timeLimitHref = (agent: string, run: number, from: 'paused' | 'timed_out'): string =>
+  `${agent}?tab=limits&run=${run}&from=${from}`;
+
 /** The kept (paused, or succeeded with a session that is still kept) or expired session of a run (ADR 0108). */
 function sessionOf(run: RunCore, events: RunEventDto[], now: Date, links: RunDetailLinks): RunDetailData['session'] {
   if (run.status === 'expired') {
@@ -645,7 +651,7 @@ function sessionOf(run: RunCore, events: RunEventDto[], now: Date, links: RunDet
     return {
       state: 'paused',
       ...(stopped && { stopped: true as const }),
-      ...(timedUp && links.agent !== undefined && { timeLimitHref: `${links.agent}?tab=limits` }),
+      ...(timedUp && links.agent !== undefined && { timeLimitHref: timeLimitHref(links.agent, run.number, 'paused') }),
       ...(headline !== undefined && { headline }),
       ...(detail !== undefined && { detail }),
       ...(gaveUp !== undefined && { autoResumeGaveUp: gaveUp }),

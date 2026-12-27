@@ -1,5 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answerRequest, INVOICER_API, ORG, openAgentDestination, seedOnboarding, seedProjectSpace } from './mock';
+import {
+  answerRequest,
+  INVOICER_API,
+  ORG,
+  openAgentDestination,
+  seedOnboarding,
+  seedProjectSpace,
+  TRANSCRIPT_TIMED_OUT_RUN,
+} from './mock';
 
 /*
  * The Limits page (#718): the saved values on four cards, changed in one Edit pane at a time. A reload reseeds the mock
@@ -342,6 +350,30 @@ for (const [from, title] of [
       await expect(page.getByRole('complementary')).toHaveCount(0);
     });
   }
+}
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const) {
+  test(`Change time limit on a timed out run at ${width}px leads to its note, and back to the run`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${PROJECT}/runs/${TRANSCRIPT_TIMED_OUT_RUN}`);
+    await page.getByRole('link', { name: 'Change time limit' }).click();
+    await expect(page).toHaveURL(new RegExp(`tab=limits&run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
+    const note = card(page, 'Live runs');
+    await expect(
+      note.getByText("This run timed out before its agent started, so it can't be resumed"),
+    ).toBeInViewport();
+    await expect(note).toContainText(
+      'A new limit counts for runs created after you save. Post the command again to start one.',
+    );
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Back to the run' }).click();
+    await expect(page).toHaveURL(new RegExp(`/runs/${TRANSCRIPT_TIMED_OUT_RUN}$`));
+  });
 }
 
 test('bad arrival values are ignored', async ({ page }) => {

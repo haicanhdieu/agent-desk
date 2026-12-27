@@ -794,8 +794,11 @@ test.describe('BR-65: the run page at 390', () => {
     await expectRunPageFits(page);
     await page.getByRole('radiogroup', { name: 'Run view switch' }).getByRole('radio', { name: 'Terminal' }).tap();
     await page.getByRole('link', { name: 'Change time limit' }).tap();
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
+    await expect(page).toHaveURL(
+      new RegExp(`/desk/agent\\?tab=limits&run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`),
+    );
     await expectAgentDestination(page, 'Limits');
+    await expect(page.getByRole('link', { name: 'Back to the run' })).toBeInViewport();
     await expectPageFits(page, 390);
 
     // "Replace credential" on a run that failed for a missing credential.

@@ -338,6 +338,8 @@ test.describe('BR-60: links land on the right destination', () => {
     await page.getByRole('link', { name: 'Change time limit' }).click();
     await expectAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`tab=limits&run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
+    await expect(page.getByRole('link', { name: 'Back to the run' })).toBeVisible();
   });
 
   test('TC-60.5: Routing rules has no "Change" link for runs per ticket (#656)', async ({ page }) => {
