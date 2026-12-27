@@ -483,10 +483,14 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await page.goto(`/o/${ORG}/projects`);
     const button = page.getByRole('button', { name: 'Switch to polling for docs-site' });
     await expectUsable(page, [button]);
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'docs-site', exact: true }) });
+    await expect(row).toContainText('Board: No webhooks for 2 days');
+    await button.click();
+    // One click switches the side the card names; the repository, also silent, keeps its own mode (ADR-0106).
+    await expect(row).toContainText('Repository: No webhooks for 2 days');
     await button.click();
     await expect(button).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
-    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'docs-site', exact: true }) });
     await expect(row).toContainText(/Polling every \d+ min/);
   });
 
