@@ -570,8 +570,17 @@ describe('DeskAgent', () => {
     const board = boardPane({ picker: boardPicker({ items }) });
     const code = repositoryPane({ picker: { ...repositoryPane().picker, items } });
     const { rerender } = render(<DeskAgent {...base} repositoryBoard={page({ pane: board })} />);
+    const open = (side: 'Repository' | 'Board') =>
+      userEvent.click(
+        within(screen.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` })).getByRole('button', {
+          name: new RegExp(`^${side}`),
+        }),
+      );
+    await open('Board');
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search boards' }), 'Docs');
     rerender(<DeskAgent {...base} repositoryBoard={page({ pane: code })} />);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await open('Repository');
     expect(screen.getByRole('searchbox', { name: 'Search repositories' })).toHaveValue('');
   });
 

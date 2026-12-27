@@ -360,9 +360,11 @@ describe('switching project from Connections and settings (BR-68)', () => {
       return within(await screen.findByRole('complementary', { name: 'Edit board' }));
     };
     let pane = await editBoard();
-    expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeChecked();
+    const trigger = () => pane.getByRole('button', { name: /^Trigger mode/ });
+    expect(trigger()).toHaveAccessibleName(/^Trigger mode Webhook/);
+    await user.click(trigger());
     await user.click(pane.getByRole('radio', { name: /^Polling/ }));
-    expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+    expect(trigger()).toHaveAccessibleName(/^Trigger mode Polling/);
     expect(pane.getByRole('combobox', { name: 'Check every' })).toHaveValue('5 min');
 
     // The pick is not saved, so leaving asks first. The navigation settles only once the question is answered.
@@ -378,7 +380,7 @@ describe('switching project from Connections and settings (BR-68)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
     expect(screen.queryByRole('complementary', { name: 'Edit board' })).toBeNull();
     pane = await editBoard();
-    expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+    expect(trigger()).toHaveAccessibleName(/^Trigger mode Polling/);
     expect(pane.getByRole('combobox', { name: 'Check every' })).toHaveValue('30 min');
   });
 });

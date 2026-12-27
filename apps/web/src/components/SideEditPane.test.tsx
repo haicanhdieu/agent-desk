@@ -42,7 +42,8 @@ describe('SideEditPane', () => {
   it('takes no new pick while a save is in flight', () => {
     render(<SideEditPane {...boardPane({ saving: true })} />);
     expect(screen.getByLabelText('Connection')).toBeDisabled();
-    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Board/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Trigger mode/ })).toBeDisabled();
   });
 
   it('says next to Webhook why only one side of the connection can use it (open point 2)', () => {

@@ -57,6 +57,7 @@ import {
   type RunTranscriptEntryDto,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
+import { paneSelect } from '../select';
 
 // Shared by the local e2e specs: the stack's addresses, the platform-admin org and invitation setup, the project setup, the fake board and fake pod
 // helpers (the stack from `pnpm dev` with KUBE_MODE=fake).
@@ -1425,9 +1426,8 @@ export const sideBlock = (page: Page, side: BoardSide) =>
   page.getByRole('region', { name: `${side} settings`, exact: true });
 export const sidePane = (page: Page, side: BoardSide) =>
   page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}`, exact: true });
-/** A trigger mode choice in a side's open pane. */
-export const paneMode = (page: Page, side: BoardSide, mode: 'Webhook' | 'Polling') =>
-  sidePane(page, side).getByRole('radio', { name: mode, exact: true });
+/** The trigger mode dropdown of a side's open pane: its text is the picked mode. */
+export const paneMode = (page: Page, side: BoardSide) => paneSelect(sidePane(page, side), 'Trigger mode');
 export const paneInterval = (page: Page, side: BoardSide) =>
   sidePane(page, side).getByRole('combobox', { name: 'Check every', exact: true });
 export const isProjectPatch = (r: { url(): string; request(): { method(): string } }) =>

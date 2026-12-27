@@ -427,6 +427,10 @@ function useRepositoryBoard(org: string, projectId: string, active: boolean) {
         providers: providerList,
         value: { connectionId: edit.connectionId, path: edit.path },
         items,
+        // A board the list no longer has is still named, not shown as its id (#495).
+        ...(side === 'board' &&
+          saved?.path &&
+          project.boardName && { savedPick: { path: saved.path, label: project.boardName } }),
         onConnectionChange: (id) => {
           const next = connectionList.find((c) => c.id === id);
           const nextProvider = providerList.find((p) => p.id === next?.provider);
