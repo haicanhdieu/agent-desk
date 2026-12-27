@@ -373,12 +373,49 @@ test.describe("a run reads as in its agent's own terminal", () => {
     const call = tool(page, 'Agent(Find exporter callers)');
     await expect(page.getByText('Neither strips a BOM')).toHaveCount(0);
     await call.getByRole('button', { name: 'Subagent transcript, 5 steps' }).press('Enter');
-    await expect(call.getByText('List every caller of exportInvoices')).toBeVisible();
+    // Its task is Markdown, like what a person types.
+    await expect(entries(page, 'user', 'List every caller').locator('li')).toHaveText([
+      'name the file of each',
+      'say if any strips a BOM',
+    ]);
     await expect(call.locator('[data-entry="tool"]').first()).toContainText('Bash(grep -rn exportInvoices src)');
     await expect(call.locator('[data-entry="tool"]').first()).toContainText('src/reports.ts:1:');
     await expect(call.getByText('Neither strips a BOM')).toBeVisible();
     await call.getByRole('button', { name: /^Subagent transcript/ }).click();
     await expect(page.getByText('Neither strips a BOM')).toHaveCount(0);
+  });
+
+  test('Claude: what a person typed is formatted and hides nothing; a command reads as it ran', async ({ page }) => {
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const message = entries(page, 'user', 'Reply as');
+    await expect(message.locator('strong')).toHaveText(['last', 'tabbed']);
+    await expect(message).toContainText('Reply as <your answer>, for the last run:');
+    await expect(message).toContainText('[ERROR]: timeout');
+    // What is on the screen keeps the line breaks and indentation as typed.
+    expect(await message.locator('li', { hasText: 'quote' }).innerText()).toBe('quote the log\non its own line');
+    // A capital in the scheme and character references show as typed; the leading byte-order mark costs no letter.
+    expect(await message.locator('p', { hasText: 'See' }).innerText()).toBe(
+      'See Https://example.com/a for &#x202E; and &lt; in %USERPROFILE%\\.claude',
+    );
+    expect(await message.locator('p', { hasText: '<config>' }).innerText()).toBe(
+      '<config>\n    <retries>3</retries>\n</config>',
+    );
+    await expect(entries(page, 'user', '! find')).toContainText('! find . -name "*.ts" -o -name "*.tsx"');
+  });
+
+  test('Claude: a slash command keeps its first line as typed and formats the prompt after it', async ({ page }) => {
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const prompt = entries(page, 'user', '/dev-review 713');
+    await expect(prompt.getByRole('heading', { name: 'Rules' })).toBeVisible();
+    await expect(prompt.locator('strong')).toHaveText(['never', 'Check', 'Rule:']);
+    // A relative address is not a link here, so it stays in sight.
+    await expect(prompt).toContainText('[the conventions](docs/conventions/README.md)');
+    await expect(prompt).not.toContainText('[blocked]');
+    expect(await prompt.locator('p', { hasText: 'Traceback' }).innerText()).toBe('Traceback:\n  File "a.py"');
+    expect(await prompt.locator('p', { hasText: 'Check' }).innerText()).toBe(
+      'Check [http://127.0.0.1:$PORT/health] first',
+    );
+    expect(await prompt.locator('li', { hasText: 'Rule:' }).innerText()).toBe('Rule: x\ny');
   });
 
   test('Codex: a command shows its exit code and time, and an edit of two files names each', async ({ page }) => {
@@ -425,8 +462,11 @@ test.describe("a run reads as in its agent's own terminal", () => {
     const notice = entries(page, 'notice');
     await expect(notice).toContainText('● Agent "Find exporter callers" finished');
     await expect(page.getByText('Neither strips a BOM.')).toHaveCount(0);
-    await notice.getByRole('button', { name: '… +2 lines' }).click();
+    await notice.getByRole('button', { name: '… +6 lines' }).click();
     await expect(notice.getByText('Neither strips a BOM.')).toBeVisible();
+    // What the subagent wrote is formatted, like any other message.
+    await expect(notice.locator('strong')).toHaveText('Two files');
+    await expect(notice.locator('li')).toHaveText(['billing.ts', 'reports.ts']);
     await expect(log(page)).not.toContainText(/task-notification|command-name/);
   });
 

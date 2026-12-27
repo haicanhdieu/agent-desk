@@ -71,7 +71,7 @@ describe('Transcript', () => {
     expect(places[0]).toBe(0);
   });
 
-  it('renders Markdown in agent text (headings, emphasis, lists, links, tables, code) and typed text as it is', () => {
+  it('renders Markdown in what the agent and a person wrote (headings, emphasis, lists, links, tables, code)', () => {
     const md = [
       '# Plan',
       '',
@@ -98,8 +98,9 @@ describe('Transcript', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Plan' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Ask' })).toBeNull();
-    expect(container.textContent).toContain('## Ask\n\n1. one\n2. two');
+    expect(screen.getByRole('heading', { name: 'Ask' })).toBeInTheDocument();
+    expect(container.querySelectorAll('ol li')).toHaveLength(2);
+    expect(container.textContent).not.toContain('## Ask');
     expect(container.querySelector('strong')?.textContent).toBe('bold');
     expect(container.querySelector('p code')?.textContent).toBe('inline');
     const link = screen.getByRole('link', { name: 'link' });
@@ -131,6 +132,35 @@ describe('Transcript', () => {
     expect(container.querySelector('script')).toBeNull();
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('[onerror], [onclick]')).toBeNull();
+    for (const a of Array.from(container.querySelectorAll('a'))) {
+      expect(a.getAttribute('href') ?? '').not.toMatch(/^\s*javascript:/i);
+    }
+  });
+
+  it("unsafe content in a person's message or a subagent's report is never rendered or fetched", async () => {
+    const text = [
+      '<script>alert(1)</script>',
+      '<img src="https://evil.example/x.png" onerror="alert(1)">',
+      '<a href="javascript:alert(1)" onclick="alert(1)">raw</a>',
+      '',
+      '![pic](https://evil.example/y.png)',
+      '',
+      '[bad](javascript:alert(1)) and [titled](javascript:alert(1) "t") and [ref][r]',
+      '',
+      '[r]: javascript:alert(1)',
+    ].join('\n');
+    const { container } = render(
+      <Transcript
+        state="ready"
+        items={[
+          item({ key: 'a', kind: 'user', label: 'You', text }),
+          item({ key: 'b', kind: 'notice', text: '● Agent finished', result: { text, report: true } }),
+        ]}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^… \+/ }));
+    expect(screen.getAllByText(/<script>alert\(1\)<\/script>/)).toHaveLength(2);
+    expect(container.querySelector('script, img, [onerror], [onclick]')).toBeNull();
     for (const a of Array.from(container.querySelectorAll('a'))) {
       expect(a.getAttribute('href') ?? '').not.toMatch(/^\s*javascript:/i);
     }

@@ -152,13 +152,13 @@ describe('transcriptItems, runs saved before the runner drew the conversation', 
       kind: 'notice',
       text: '● Agent "Find" finished',
       truncated: false,
-      result: { text: 'Two\ncallers', folded: true, truncated: false },
+      result: { text: 'Two\ncallers', report: true, truncated: false },
     });
     expect(
       one({ kind: 'user', text: note('<summary>Done</summary>\n<result>cut he'), truncated: true })?.result,
     ).toEqual({
       text: 'cut he',
-      folded: true,
+      report: true,
       truncated: true,
     });
     expect(one({ kind: 'user', text: note('') })).toMatchObject({ text: '● A background task finished' });
