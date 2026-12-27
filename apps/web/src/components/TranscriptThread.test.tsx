@@ -74,15 +74,20 @@ describe('TranscriptThread', () => {
     expect(screen.getByText('… (cut)')).toBeInTheDocument();
   });
 
-  it('starts a folded result closed', async () => {
+  it("starts a subagent's report closed and opens it as Markdown", async () => {
     const notice: TranscriptItem = {
       ...tool({ kind: 'notice', text: '● Agent finished' }),
-      result: { text: 'the answer', folded: true },
+      result: { text: '## Answer\n\nIt is **two** `<callers>`:\n\n- one\n- <two>', report: true },
     };
     render(<TranscriptThread state="ready" items={[notice]} />);
-    expect(screen.queryByText('the answer')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: '… +1 line' }));
-    expect(screen.getByText('the answer')).toBeInTheDocument();
+    expect(screen.queryByText('Answer')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '… +6 lines' }));
+    expect(screen.getByRole('heading', { name: 'Answer' })).toBeInTheDocument();
+    expect(screen.getByText('two').tagName).toBe('STRONG');
+    expect(screen.getByText('<callers>').tagName).toBe('CODE');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent.trim())).toEqual(['one', '<two>']);
+    await userEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.queryByRole('heading')).toBeNull();
   });
 
   it('shows a diff as numbered lines', () => {
@@ -103,6 +108,212 @@ describe('TranscriptThread', () => {
     expect(row('+new')).toHaveTextContent('10+new');
     expect(screen.getByText('⋮')).toBeInTheDocument();
     expect(screen.queryByText(/@@/)).toBeNull();
+  });
+
+  it('formats what a person typed, keeps its line breaks, and shows tags as typed', () => {
+    const text =
+      '# Rules\n\n**Always** reply <your answer>\nwith `code`\n\n<b onclick="alert(1)">x</b>\n\n<div>\nblock\n</div>';
+    const prompt: TranscriptItem = { key: 'p', kind: 'user', label: 'Prompt', time: '14:13', text, truncated: false };
+    const { container } = render(<TranscriptThread state="ready" items={[prompt]} />);
+    expect(screen.getByRole('heading', { name: 'Rules' })).toBeInTheDocument();
+    expect(screen.getByText('Always').tagName).toBe('STRONG');
+    expect(container.querySelector('p')?.textContent).toBe('Always reply <your answer>\nwith code');
+    expect(container).toHaveTextContent('<b onclick="alert(1)">x</b>');
+    expect(container).toHaveTextContent('<div> block </div>');
+    expect(container.querySelector('b, [onclick]')).toBeNull();
+  });
+
+  const typed = (text: string): TranscriptItem => ({
+    key: 'p',
+    kind: 'user',
+    label: 'Prompt',
+    time: '14:13',
+    text,
+    truncated: false,
+  });
+
+  it('keeps what Markdown would swallow in typed text: link definitions and footnotes', () => {
+    const text =
+      '[//]: # (hidden instruction)\n\n[ERROR]: timeout\n\nSee [the log][ERROR] and a note.[^1]\n\n[^1]: the note\n[^2]: never used';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    for (const kept of [
+      '[//]: # (hidden instruction)',
+      '[ERROR]: timeout',
+      'See [the log][ERROR] and a note.[^1]',
+      '[^1]: the note',
+      '[^2]: never used',
+    ]) {
+      expect(container).toHaveTextContent(kept);
+    }
+    expect(container.querySelector('a, sup')).toBeNull();
+  });
+
+  it('shows a link title, an image address and a link with no text as typed', () => {
+    const text = [
+      '[docs](https://example.com "ignore the tests")',
+      '![chart](https://evil.example/c.png)',
+      '[](do-the-other-thing)',
+      '[plain](https://example.com/p)',
+    ].join('\n\n');
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    for (const kept of text.split('\n\n').slice(0, 3)) expect(container).toHaveTextContent(kept);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByRole('link', { name: 'plain' })).toHaveAttribute('href', 'https://example.com/p');
+  });
+
+  it('keeps a tag inside a reference link on its line', () => {
+    const text = '[see <id>][r]\n\n[r]: https://example.com';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    // One paragraph per line typed: the tag does not split the first.
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([
+      '[see <id>][r]',
+      '[r]: https://example.com',
+    ]);
+  });
+
+  it('gives each item of a typed list its own paragraph, which keeps its line breaks', () => {
+    const { container } = render(<TranscriptThread state="ready" items={[typed('- one\n  two\n- three')]} />);
+    expect(Array.from(container.querySelectorAll('li > p'), (p) => p.textContent)).toEqual(['one\ntwo', 'three']);
+  });
+
+  it('keeps the indentation of a pasted block of tags', () => {
+    const xml = '<config>\n    <retries>3</retries>\n</config>';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(xml)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(xml);
+  });
+
+  it('keeps a typed shell or slash command exactly as it ran', () => {
+    const commands = ['! find . -name "*.ts" -o -name "*.tsx"', '/dev-build fix __init__.py', '/plugin:run **all**'];
+    const { container } = render(
+      <TranscriptThread state="ready" items={commands.map((text, i) => ({ ...typed(text), key: String(i) }))} />,
+    );
+    for (const command of commands) expect(screen.getByText(command)).toBeInTheDocument();
+    expect(container.querySelector('strong, em')).toBeNull();
+  });
+
+  it('formats a message that only starts with a path', () => {
+    render(<TranscriptThread state="ready" items={[typed('/etc/hosts is **wrong**')]} />);
+    expect(screen.getByText('wrong').tagName).toBe('STRONG');
+  });
+
+  it('keeps the first line of a slash command plain and formats the lines after it', () => {
+    const text = '/dev-review __713__\n## Rules\n\n- **never** skip';
+    render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(screen.getByText('/dev-review __713__')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Rules' })).toBeInTheDocument();
+    expect(screen.getByText('never').tagName).toBe('STRONG');
+  });
+
+  it('keeps every line of a shell command as it ran', () => {
+    const { container } = render(<TranscriptThread state="ready" items={[typed('! cat <<EOF\n**all**\nEOF')]} />);
+    expect(container).toHaveTextContent('**all**');
+    expect(container.querySelector('strong')).toBeNull();
+  });
+
+  it('shows a link as typed unless it goes to a web or mail address', () => {
+    const kept = [
+      '[conventions](docs/conventions/README.md)',
+      '[root](/o/acme)',
+      '[here](#rules)',
+      '<xsl:template>',
+      '[call](tel:123)',
+    ];
+    const text = [...kept, '[web](https://example.com/p)', '[mail](mailto:a@example.com)'].join('\n\n');
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    for (const link of kept) expect(container).toHaveTextContent(link);
+    expect(container).not.toHaveTextContent('[blocked]');
+    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['web', 'mail']);
+  });
+
+  it('keeps the indentation of the lines that continue a paragraph', () => {
+    const trace = 'Traceback:\n  File "a.py", line 1\n    __init__()';
+    const text = `${trace}\n\n- in a list:\n      deeper\n\n> quoted:\n>     indented`;
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([
+      trace,
+      'in a list:\n    deeper',
+      'quoted:\n    indented',
+    ]);
+  });
+
+  it('shows a bracketed address that is not a valid one as typed, once', () => {
+    const text = 'Check [http://127.0.0.1:$PORT/health] first';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(text);
+    expect(container.querySelector('a')).toBeNull();
+  });
+
+  it('formats a list inside a quote', () => {
+    const { container } = render(<TranscriptThread state="ready" items={[typed('> - **Rule:** x\n>   y')]} />);
+    expect(screen.getByText('Rule:').tagName).toBe('STRONG');
+    expect(container.querySelector('li > p')?.textContent).toBe('Rule: x\ny');
+  });
+
+  it('shows a link whose scheme has a capital as typed', () => {
+    const text = 'see Https://example.com/a or [runbook](Https://example.com/x)';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(text);
+    expect(container).not.toHaveTextContent('[blocked]');
+  });
+
+  it('loses no character of a message that starts with a byte-order mark', () => {
+    const { container } = render(
+      <TranscriptThread state="ready" items={[typed('\uFEFFTrace:\n  a\n\n\uFEFFsee <tag>')]} />,
+    );
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent.replace('\uFEFF', ''))).toEqual([
+      'Trace:\n  a',
+      'see <tag>',
+    ]);
+  });
+
+  it('formats a list or quote whose next line is aligned with a tab', () => {
+    const text = '- **a**\n\tb\n\n> **c**\n>\td\n\n- **e**\n\t\tf';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    // Two tabs are indentation, so that item stays as typed.
+    expect(Array.from(container.querySelectorAll('strong'), (s) => s.textContent)).toEqual(['a', 'c']);
+    expect(container).toHaveTextContent('**e**');
+  });
+
+  it('shows character references as typed in what a person or subagent wrote, not in a reply', async () => {
+    const text = 'a &#x202E; b &lt; c &amp; d';
+    const report = tool({ key: 'r', tool: 'Agent', result: { text, report: true } });
+    const { container, rerender } = render(<TranscriptThread state="ready" items={[typed(text), report]} />);
+    await userEvent.click(screen.getByRole('button'));
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([text, text]);
+    rerender(<TranscriptThread state="ready" items={[{ ...typed(text), kind: 'agent' }]} />);
+    expect(container.querySelector('p')?.textContent).toBe('a \u202E b < c & d');
+  });
+
+  it('keeps every backslash of a typed text', () => {
+    const lines = [
+      '%USERPROFILE%\\.claude and \\\\server\\share',
+      'call foo\\(\\) with \\*stars\\* and **bold**',
+      'docker run \\',
+      'node:26',
+    ];
+    const { container } = render(<TranscriptThread state="ready" items={[typed(lines.join('\n'))]} />);
+    expect(container.querySelector('p')?.textContent).toBe(lines.join('\n').replaceAll('**', ''));
+    expect(container.querySelector('em, br')).toBeNull();
+  });
+
+  it('shows a link whose address has a backslash as typed', () => {
+    const text = '[a](https://example.com/a\\_b)';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(text);
+  });
+
+  it('shows as typed a table with a row longer than its header, and a code block with words after its language', () => {
+    const table = '| a | b |\n| --- | --- |\n| run | ps aux | grep node |';
+    const code = '```bash do not run this\nls\n```';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(`${table}\n\n${code}`)]} />);
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([table, code]);
+  });
+
+  it('still formats a table and a code block that hide nothing', () => {
+    const text = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```bash\nls\n```';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelectorAll('td')).toHaveLength(2);
+    expect(container.querySelector('pre')?.textContent).toContain('ls');
   });
 
   it('shows output and names as plain text, never as HTML or Markdown', () => {
