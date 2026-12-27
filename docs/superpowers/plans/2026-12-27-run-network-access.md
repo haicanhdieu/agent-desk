@@ -583,7 +583,7 @@ export function matchesPath(pattern: NonNullable<NetworkRule['path']>, target: s
 export function patternOfTemplate(template: string): NonNullable<NetworkRule['path']> | null; // null: every path
 ```
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 const p = (rules: string[], always: AlwaysReachable[] = []) => compilePolicy({ version: 1, rules, always });
@@ -629,10 +629,10 @@ it('sends a host that is both always reachable and in a rule through the broker'
 
   "Another path of a grant host" also goes `via: 'broker'` when a rule allows it: the broker forwards an uncovered request without a credential, as today.
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/policy.test.ts -t "matches hosts"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Compare parts after `decodePath`: a `['*']` part of a rule matches one part with one piece; other parts match piece by piece, case-sensitive. `below` needs at least one more part. `kind` is `path` when `names(host, port)` is true, else `site`. A path that `decodePath` refuses never matches a path pattern.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): decide which sites a limited run may reach`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/policy.test.ts -t "matches hosts"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Compare parts after `decodePath`: a `['*']` part of a rule matches one part with one piece; other parts match piece by piece, case-sensitive. `below` needs at least one more part. `kind` is `path` when `names(host, port)` is true, else `site`. A path that `decodePath` refuses never matches a path pattern.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): decide which sites a limited run may reach`.
 
 ### Task 7: Gateway process
 
