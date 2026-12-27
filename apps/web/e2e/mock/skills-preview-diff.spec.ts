@@ -27,6 +27,9 @@ const scrollToDiagram = (page: Page, heading: string) =>
     .evaluate((block) => block.scrollIntoView({ block: 'center' }));
 
 test('Preview shows the skill as formatted Markdown with its diagram', async ({ page }) => {
+  // A height at which the Flow heading fits in the Preview column and its diagram block starts below the column's edge,
+  // so a scroll that stops at the heading never draws the diagram (#710).
+  await page.setViewportSize({ width: 1280, height: 760 });
   await open(page);
   await view(page, 'Preview');
   const region = preview(page);
