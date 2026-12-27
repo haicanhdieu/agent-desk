@@ -74,7 +74,7 @@ export function toTranscriptRow(entry: TranscriptWireEntry, secrets: string[], n
     sourceId: entry.id,
     at: plausible ? new Date(parsed) : now,
     kind: entry.kind,
-    tool: entry.tool === undefined ? null : redact(entry.tool, secrets),
+    tool: entry.tool === undefined ? null : redact(entry.tool, secrets).replaceAll('\u0000', '\uFFFD'),
     text,
     truncated: entry.truncated === true || cut,
     callId: entry.call ?? null,

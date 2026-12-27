@@ -98,6 +98,7 @@ describe('toTranscriptRow secret and NUL safety', () => {
   it("redacts a tool's name, which can hold what the agent wrote", () => {
     const row = toTranscriptRow(wire('x', { kind: 'tool', tool: 'made-up-secret Subagent' }), ['made-up-secret'], NOW);
     expect(row.tool).toBe('*** Subagent');
+    expect(toTranscriptRow(wire('x', { kind: 'tool', tool: 'a\u0000b' }), [], NOW).tool).toBe('a\uFFFDb');
   });
 
   it('replaces a NUL character, which Postgres text rejects', () => {
