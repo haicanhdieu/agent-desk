@@ -31,19 +31,56 @@ export interface PluginDeps {
   log: { warn(fields: Record<string, string | number>, msg: string): void };
 }
 
+/** An account a redirect connect can be completed on. `id` is what `completeConnect` takes as `account`. */
+export interface ConnectAccount {
+  id: string;
+  name: string;
+}
+
 export interface ConnectPart {
+  /**
+   * `lookup: true` says the provider may never send the browser back, so the host asks `lookupConnect` with the same
+   * setup values instead of only waiting for the callback. It needs the method's setup fields and `lookupConnect`.
+   */
   startConnect(i: {
     methodId: string;
     state: string;
     redirectUri: string;
     setup?: Record<string, string>;
-  }): Promise<{ url: string }>;
+  }): Promise<{ url: string; lookup?: boolean }>;
+  /**
+   * The accounts a started connect can be completed on now, read with the setup values alone; none while the person is
+   * not done at the provider. `approval` says someone else has to approve it there first. Called again and again.
+   */
+  lookupConnect?(i: {
+    methodId: string;
+    setup: Record<string, string>;
+  }): Promise<{ accounts: ConnectAccount[]; approval?: boolean }>;
+  /**
+   * The provider page where the person proves they may use the account, when these setup values ask for that; null when
+   * nothing has to be proven. `account` is the one chosen, else the one the callback `params` name; it is given back so
+   * that the host can hand it to `completeConnect` when the person returns.
+   */
+  confirmConnect?(i: {
+    methodId: string;
+    state: string;
+    redirectUri: string;
+    setup: Record<string, string>;
+    account?: string;
+    params?: Record<string, string>;
+  }): Promise<{ url: string; account: string } | null>;
+  /**
+   * Completes a connect from the callback `params`, a form's `fields`, or the `account` chosen from `lookupConnect`. A
+   * callback that lacks the proof `confirmConnect` asks for throws `conflict` with reason `confirmation_required`; one
+   * that says somebody has to approve first throws `conflict` with reason `approval_pending`.
+   */
   completeConnect(i: {
     methodId: string;
     params?: Record<string, string>;
     fields?: Record<string, string>;
     redirectUri: string;
     setup?: Record<string, string>;
+    account?: string;
   }): Promise<CompletedConnection>;
   checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'>;
   /**

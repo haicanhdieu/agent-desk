@@ -336,6 +336,21 @@ export class FakeStore {
     return (await this.readOrNull(this.revokedFile(externalId))) !== null;
   }
 
+  // ---- accounts an App that sends nobody back is installed on, one file per App id
+
+  private installsFile(appId: string): string {
+    return this.path('app-installs', `${encodeURIComponent(appId).replace(/\./g, '%2E')}.jsonl`);
+  }
+
+  async recordAppInstall(appId: string, account: number): Promise<void> {
+    await this.appendLine(this.installsFile(appId), account);
+  }
+
+  /** The account numbers the App is installed on, each once, in the order they were added. */
+  async appInstalls(appId: string): Promise<number[]> {
+    return [...new Set(await this.readLines(this.installsFile(appId), z.number().int().positive()))];
+  }
+
   private hooksFile(externalId: string): string {
     return this.path('hooks', `${encodeURIComponent(externalId).replace(/\./g, '%2E')}.jsonl`);
   }

@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { sha1, type FakeStore } from './store';
 
 const REDIRECT_METHODS = new Set(['app']);
+/**
+ * An `appId` that starts with these digits stands for an App the provider never sends the browser back from: its page
+ * records the install and stops there, so only `lookupConnect` can find it.
+ */
+const NO_RETURN_APP = /^99[0-9]+$/;
 const ACCOUNT = /^[1-9]\d{0,5}$/;
 
 /** The fake account number a dev callback carries: 1 when absent, `unavailable` when it is not a small number. */
@@ -43,10 +48,18 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
       if (setup?.appId !== undefined && !/^[0-9]+$/.test(setup.appId)) {
         return Promise.reject(new PluginError('conflict', { reason: 'setup_field_invalid', field: 'appId' }));
       }
+      if (setup?.appId !== undefined && NO_RETURN_APP.test(setup.appId)) {
+        const q = new URLSearchParams({ app: setup.appId });
+        return Promise.resolve({ url: `${deps.publicOrigin}/dev/fake/install?${q.toString()}`, lookup: true });
+      }
       const q = new URLSearchParams({ kind: 'connect', state, account: '1', redirect_uri: redirectUri });
       return Promise.resolve({ url: `${deps.publicOrigin}/dev/fake/authorize?${q.toString()}` });
     },
-    completeConnect({ methodId, params, fields, setup }): Promise<CompletedConnection> {
+    async lookupConnect({ setup }) {
+      const installs = await store.appInstalls(setup.appId ?? '');
+      return { accounts: installs.map((n) => ({ id: String(n), name: `Fake account ${n}` })) };
+    },
+    completeConnect({ methodId, params, fields, setup, account }): Promise<CompletedConnection> {
       const base = { capabilities: { code: true, board: true }, config: {}, manageUrl: null };
       if (methodId === 'token') {
         const token = fields?.token;
@@ -62,7 +75,7 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
       if (!REDIRECT_METHODS.has(methodId)) return Promise.reject(new PluginError('unavailable'));
       let n: number;
       try {
-        n = accountNumber(params?.account);
+        n = accountNumber(params?.account ?? account);
       } catch (e) {
         return Promise.reject(e instanceof Error ? e : new PluginError('unavailable'));
       }

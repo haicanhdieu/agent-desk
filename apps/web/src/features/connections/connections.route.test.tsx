@@ -628,6 +628,139 @@ describe('project Connections page', () => {
     expect(seen).toContain(`POST /api/projects/${P}/connection-requests`);
   });
 
+  describe('a start that names a request waits here for the provider', () => {
+    const REQUEST = '5f0c8a3e-2b1d-4c77-9a65-0d4e8f7b6c21';
+    const PAGE = 'https://github.invalid/install';
+    const connectedAnswer = { status: 'connected', connectionId: '0b9d6c1a-7e42-4f58-8c3b-6a1f2e5d4c70' };
+    const foundOn = (...names: string[]) => ({
+      status: 'found',
+      accounts: names.map((name, i) => ({ id: String(i + 1), name })),
+      accountId: names.length === 1 ? '1' : null,
+    });
+
+    /** Answers the start, the reads in order (the last one repeats; a number is an error status) and the completion. */
+    function script(reads: (object | number)[], completion: object | number = connectedAnswer) {
+      const bodies: unknown[] = [];
+      let read = 0;
+      const answer = (body: object | number, status: number) =>
+        typeof body === 'number'
+          ? HttpResponse.json(
+              { type: 'about:blank', title: 'error', status: body },
+              { status: body, headers: { 'content-type': 'application/problem+json' } },
+            )
+          : HttpResponse.json(body, { status });
+      server.use(
+        http.post('*/api/projects/:projectId/connection-requests', () =>
+          HttpResponse.json({ url: PAGE, requestId: REQUEST }, { status: 201 }),
+        ),
+        http.get(`*/api/projects/:projectId/connection-requests/${REQUEST}`, () => {
+          const next = reads[Math.min(read, reads.length - 1)] ?? 404;
+          read += 1;
+          return answer(next, 200);
+        }),
+        http.post(`*/api/projects/:projectId/connection-requests/${REQUEST}/completion`, async ({ request }) => {
+          bodies.push(await request.json());
+          return answer(completion, 201);
+        }),
+      );
+      return { bodies };
+    }
+
+    async function startApp() {
+      const { user } = await open('owner');
+      await heading();
+      const pane = await addPlugin(user, 'GitHub');
+      await user.click(within(pane).getByRole('button', { name: 'Continue' }));
+      await user.type(within(pane).getByLabelText('App ID'), '1234567');
+      await user.type(within(pane).getByLabelText('App slug'), 'harbor-labs-desk');
+      await user.upload(
+        within(pane).getByLabelText(/Private key/),
+        new File(['-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n'], 'app.pem'),
+      );
+      await user.click(within(pane).getByRole('button', { name: 'Continue to GitHub' }));
+      return { user };
+    }
+    /** The person comes back to this tab: the page reads at once instead of on its next turn. */
+    const comeBack = () => act(() => void window.dispatchEvent(new Event('visibilitychange')));
+
+    it('opens the provider once in a new tab, stays here, and completes the one account it finds', async () => {
+      const to = vi.spyOn(redirects, 'to').mockImplementation(() => undefined);
+      const opened = vi.spyOn(redirects, 'open').mockReturnValue(true);
+      const waiting = { status: 'waiting', approval: false };
+      const { bodies } = script([waiting, waiting, foundOn('harbor-labs')]);
+      await startApp();
+      expect(await screen.findByRole('heading', { name: 'Waiting for GitHub' })).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Open GitHub again' })).toHaveAttribute('href', PAGE);
+      comeBack();
+      await waitFor(() => expect(seen.filter((s) => s.endsWith(REQUEST)).length).toBeGreaterThanOrEqual(2));
+      comeBack();
+      expect(await screen.findByText('Connected GitHub.')).toBeInTheDocument();
+      expect(bodies).toEqual([{ accountId: '1' }]);
+      expect(opened).toHaveBeenCalledExactlyOnceWith(PAGE);
+      expect(to).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    });
+
+    it('says to open the provider when the browser blocks the tab, and Back returns to the filled form', async () => {
+      vi.spyOn(redirects, 'open').mockReturnValue(false);
+      script([{ status: 'waiting', approval: true }]);
+      const { user } = await startApp();
+      expect(await screen.findByRole('heading', { name: 'Waiting for an approval' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open GitHub' })).toHaveAttribute('href', PAGE);
+      await user.click(screen.getByRole('button', { name: 'Back to the details' }));
+      expect(screen.getByLabelText('App ID')).toHaveValue('1234567');
+      expect(screen.getByRole('button', { name: 'Continue to GitHub' })).toBeEnabled();
+    });
+
+    it('completes the account the person picks, then opens the confirmation the provider asks for', async () => {
+      const opened = vi.spyOn(redirects, 'open').mockReturnValue(true);
+      const confirm = { status: 'confirm', url: 'https://github.invalid/authorize' };
+      const { bodies } = script([foundOn('harbor-labs', 'kim-hale'), connectedAnswer], confirm);
+      const { user } = await startApp();
+      await new Promise((r) => setTimeout(r, 2500));
+      console.log('SEEN', seen.slice(-6));
+      console.log(document.querySelector('aside')?.textContent?.slice(0, 300));
+      await user.click(await screen.findByRole('radio', { name: 'kim-hale' }));
+      await user.click(screen.getByRole('button', { name: 'Connect' }));
+      expect(await screen.findByRole('heading', { name: 'Confirm on GitHub' })).toBeInTheDocument();
+      expect(bodies).toEqual([{ accountId: '2' }]);
+      expect(opened).toHaveBeenCalledExactlyOnceWith('https://github.invalid/authorize');
+      comeBack();
+      expect(await screen.findByText('Connected GitHub.')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a completion the API refuses', [foundOn('harbor-labs')], 409],
+      ['a request that is gone', [404], 409],
+      ['a provider that does not answer the first read', [503], 409],
+    ] as const)('%s returns to the form with what went wrong', async (_name, reads, completion) => {
+      vi.spyOn(redirects, 'open').mockReturnValue(true);
+      script([...reads], completion);
+      await startApp();
+      expect(await screen.findByText('Could not connect to GitHub')).toBeInTheDocument();
+      expect(screen.getByLabelText('App ID')).toHaveValue('1234567');
+      expect(screen.queryByText('Connected GitHub.')).not.toBeInTheDocument();
+    });
+
+    it('a new tab gets no way back to this page, and a blocked one is reported', () => {
+      const tab = { opener: window };
+      const spy = vi
+        .spyOn(window, 'open')
+        .mockReturnValueOnce(tab as unknown as Window)
+        .mockReturnValueOnce(null);
+      expect(redirects.open(PAGE)).toBe(true);
+      expect(tab.opener).toBeNull();
+      expect(redirects.open(PAGE)).toBe(false);
+      spy.mockRestore();
+    });
+  });
+
+  it('?connectPending= says an owner has to approve, and is no failure', async () => {
+    await open('owner', `${PATH}?connectPending=github`);
+    expect(await screen.findByText('GitHub waits for an approval')).toBeInTheDocument();
+    expect(screen.queryByText('GitHub was not connected')).not.toBeInTheDocument();
+  });
+
   it('Reconnect on a form connection opens its fields and replaces the credential', async () => {
     const seed = () =>
       mockDb.state.connections.push({

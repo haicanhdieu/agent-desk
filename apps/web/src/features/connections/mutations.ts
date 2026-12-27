@@ -18,11 +18,18 @@ import { projectConnectionsKey } from './queries';
 /** Where the person leaves for the provider; a seam so tests can watch the address without leaving the page. */
 export const redirects = {
   to: (url: string): void => window.location.assign(url),
+  /** Opens the provider in a new tab that cannot reach this page; false when the browser blocked it. */
+  open: (url: string): boolean => {
+    const tab = window.open(url, '_blank');
+    if (tab === null) return false;
+    tab.opener = null;
+    return true;
+  },
 };
 
 // No optimistic add: a connection shows only once the API has made it and the list is read again. Every write reads
 // again what it can change: the connections list, the project (its sides), its connection health and the projects list.
-const settled = (queryClient: QueryClient, org: string, projectId: string) =>
+export const settled = (queryClient: QueryClient, org: string, projectId: string) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: projectConnectionsKey(org, projectId) }),
     // The project's key is the prefix of its connection health.
@@ -47,7 +54,10 @@ export function useConnectForm(
   });
 }
 
-/** A redirect method (or a reconnect, with `connectionId`): the answer is where the person goes next. */
+/**
+ * A redirect method (or a reconnect, with `connectionId`): the answer is where the person goes next. With a `requestId`
+ * they do not leave: the caller waits for that request here (`useWaitingConnect`).
+ */
 export function useStartConnect(
   org: string,
   projectId: string,
@@ -55,7 +65,9 @@ export function useStartConnect(
   const queryClient = useQueryClient();
   return useMutation<ConnectStartResponse, ApiError, ConnectionRequestBody>({
     mutationFn: (body) => api.projectConnections.requestsCreate({ params: { projectId }, body }),
-    onSuccess: (res) => redirects.to(res.url),
+    onSuccess: (res) => {
+      if (res.requestId === undefined) redirects.to(res.url);
+    },
     onError: () => settled(queryClient, org, projectId),
   });
 }

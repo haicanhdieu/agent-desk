@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { ConnectFieldDto, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { ConnectAccountDto, ConnectFieldDto, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
 import { Banner, Button, Field, Icon, RadioCard, TextInput } from '@/ds';
 import {
   fieldLink,
@@ -21,6 +21,22 @@ export interface ConnectStart {
   method: string;
   setup: Record<string, string>;
 }
+
+/**
+ * A started connect while the person finishes at the provider, in another tab: `waiting` for them, `approval` for
+ * somebody who has to approve it there, `confirm` for their own confirmation, `choose` when they pick the account.
+ */
+export type ConnectWaiting =
+  | {
+      step: 'waiting' | 'approval' | 'confirm';
+      /** The provider's page for this step. */
+      url: string;
+      /** False when the browser blocked the new tab: the person opens it from the pane. */
+      opened: boolean;
+      /** The provider did not answer the last read; it is asked again. */
+      silent: boolean;
+    }
+  | { step: 'choose'; url: string; accounts: ConnectAccountDto[] };
 
 export interface ConnectPaneProps {
   /** Add: starts on the plugin choices; Reconnect: starts on the saved method's fields, with no plugin choices. */
@@ -44,6 +60,12 @@ export interface ConnectPaneProps {
   /** A redirect method: the person goes to the provider, with the setup fields the method declares (none: `{}`). */
   onStart: (start: ConnectStart) => void;
   onClose: () => void;
+  /** Set while a started connect waits for the provider: the pane shows that instead of the fields, which keep their text. */
+  waiting?: ConnectWaiting;
+  /** The person picked the account to connect (`waiting.step` is `choose`). */
+  onChooseAccount?: (accountId: string) => void;
+  /** Back from waiting to the fields. */
+  onStopWaiting?: () => void;
   /** The connection being reconnected; the body starts over (empty fields, first step) when it changes. */
   connectionId?: string;
   /** The connection being reconnected has a managed webhook at the provider: a note says new credentials remove it. */
@@ -128,6 +150,9 @@ function ConnectPaneBody({
   onSubmit,
   onStart,
   onClose,
+  waiting,
+  onChooseAccount,
+  onStopWaiting,
   webhookConfigured,
   refusedField,
   error,
@@ -270,6 +295,22 @@ function ConnectPaneBody({
   const primary = step === 'choose' ? 'Continue' : redirect ? `Continue to ${provider.displayName}` : 'Connect';
   const busy = redirect ? `Continuing to ${provider.displayName}…` : 'Connecting…';
 
+  if (waiting !== undefined) {
+    return (
+      <WaitingPane
+        key={waiting.step}
+        title={<PaneTitle mode={mode} provider={provider} />}
+        name={provider.displayName}
+        waiting={waiting}
+        // Only filled optional fields can make the provider ask for a confirmation the required ones do not need.
+        optionalFilled={fields.filter((f) => f.optional && (values[f.key] ?? '').trim() !== '').map((f) => f.label)}
+        onChoose={onChooseAccount ?? noop}
+        onBack={onStopWaiting ?? noop}
+        onClose={onClose}
+      />
+    );
+  }
+
   return (
     <SidePane
       title={<PaneTitle mode={mode} provider={provider} />}
@@ -363,6 +404,112 @@ function ConnectPaneBody({
         )}
         {step === 'fields' && method?.note !== undefined && <p className={styles.note}>{method.note}</p>}
       </form>
+    </SidePane>
+  );
+}
+
+const listed = (labels: string[]) =>
+  labels.length < 2 ? (labels[0] ?? '') : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+
+/** What a started connect waits for, with a link to the provider's page and Back to the fields. */
+function WaitingPane({
+  title,
+  name,
+  waiting,
+  optionalFilled,
+  onChoose,
+  onBack,
+  onClose,
+}: {
+  title: ReactNode;
+  name: string;
+  waiting: ConnectWaiting;
+  optionalFilled: string[];
+  onChoose: (accountId: string) => void;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const choose = waiting.step === 'choose';
+  return (
+    <SidePane
+      title={title}
+      onClose={onClose}
+      footer={
+        <div className={styles.footer}>
+          <Button variant="ghost" icon="chevron-left" onClick={onBack}>
+            Back to the details
+          </Button>
+          {choose ? (
+            <Button variant="primary" disabled={picked === null} onClick={() => picked !== null && onChoose(picked)}>
+              Connect
+            </Button>
+          ) : (
+            <Button
+              variant={waiting.opened ? 'default' : 'primary'}
+              href={waiting.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {waiting.opened ? `Open ${name} again` : `Open ${name}`}
+            </Button>
+          )}
+        </div>
+      }
+    >
+      <div className={styles.body}>
+        <h3 ref={heading} tabIndex={-1} className={styles.waitingTitle}>
+          {waiting.step === 'waiting' && `Waiting for ${name}`}
+          {waiting.step === 'approval' && 'Waiting for an approval'}
+          {waiting.step === 'confirm' && `Confirm on ${name}`}
+          {choose && `Which ${name} account?`}
+        </h3>
+        {waiting.step === 'choose' ? (
+          <>
+            <div role="radiogroup" aria-label={`${name} account`} className={styles.choices}>
+              {waiting.accounts.map((a) => (
+                <RadioCard
+                  key={a.id}
+                  type="radio"
+                  name="connect-account"
+                  checked={a.id === picked}
+                  onChange={() => setPicked(a.id)}
+                  title={a.name}
+                />
+              ))}
+            </div>
+            <p className={styles.note}>
+              Not in the list?{' '}
+              <a className={styles.link} href={waiting.url} target="_blank" rel="noopener noreferrer">
+                Add an account on {name}
+              </a>
+              , then come back here.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className={styles.text}>
+              {waiting.opened ? `${name} opened in a new tab. ` : `Open ${name} with the button below. `}
+              {waiting.step === 'waiting' && 'Finish there, and Agent Desk connects by itself. Keep this page open.'}
+              {waiting.step === 'approval' &&
+                `An owner of the ${name} account has to approve the request first. Agent Desk connects by itself after that if this page is still open. If you close it, connect again once the request is approved.`}
+              {waiting.step === 'confirm' && 'Confirm there that you can use this account, and Agent Desk connects.'}
+            </p>
+            {waiting.step === 'confirm' && optionalFilled.length > 0 && (
+              <p className={styles.note}>
+                {name} asks for this because {listed(optionalFilled)} {optionalFilled.length > 1 ? 'are' : 'is'} filled
+                in. If {name} shows an error instead, go back to the details, empty {listed(optionalFilled)} and
+                continue: Agent Desk can connect without {optionalFilled.length > 1 ? 'them' : 'it'}.
+              </p>
+            )}
+            <p role="status" className={styles.note}>
+              {waiting.silent ? `${name} is not answering. Agent Desk keeps trying.` : ''}
+            </p>
+          </>
+        )}
+      </div>
     </SidePane>
   );
 }

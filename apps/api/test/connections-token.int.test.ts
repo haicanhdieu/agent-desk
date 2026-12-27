@@ -2,8 +2,8 @@ import { generateKeyPairSync } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { connectionSecretName } from '@agentdesk/core';
-import { connections, withOrg } from '@agentdesk/db';
-import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
+import { auditLog, connections, withOrg } from '@agentdesk/db';
+import type { ConnectionDto, ConnectionRequestDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -32,6 +32,8 @@ const app = {
   installations: new Map<string, string>([['11', 'me']]),
   /** The App's own list of installations: empty is a first install, which goes to the install page. */
   listed: [] as number[],
+  /** Whether a member asked an owner to install the App. */
+  requested: false,
 };
 const api: { seen: string[]; user: { id: number; login: string } } = { seen: [], user: { id: 7, login: 'tokenuser' } };
 
@@ -57,7 +59,12 @@ beforeAll(async () => {
         api.seen.push('/app');
         return json({ id: app.id, slug: app.slug, owner: { login: 'acme' } });
       }
-      if (url.pathname === '/app/installations') return json(app.listed.map((id) => ({ id })));
+      if (url.pathname === '/app/installations') {
+        return json(
+          app.listed.map((id) => ({ id, account: { login: app.installations.get(String(id)) ?? `account-${id}` } })),
+        );
+      }
+      if (url.pathname === '/app/installation-requests') return json(app.requested ? [{ id: 1 }] : []);
       const installation = /^\/app\/installations\/(\d+)$/.exec(url.pathname);
       if (installation) {
         api.seen.push(url.pathname);
@@ -90,6 +97,7 @@ beforeEach(() => {
   app.slug = SLUG;
   app.installations = new Map([['11', 'me']]);
   app.listed = [];
+  app.requested = false;
 });
 
 const inject = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, cookie: string, payload?: object) =>
@@ -276,6 +284,247 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
     expect(String(cb.headers['location'])).toMatch(/connectError=github$/);
     expect(stub.seen).toHaveLength(0);
     expect(api.seen).toHaveLength(seenBefore);
+  });
+});
+
+/**
+ * The App is made and owned outside Agent Desk, so it may have no Setup URL: GitHub then leaves the person on its own
+ * page after the install and no callback ever comes. The page that started the connect asks for it instead.
+ */
+describe('a first connection that GitHub never sends back', () => {
+  const PLAIN = { appId: APP_ID, slug: SLUG, privateKey: PEM };
+
+  async function begin(o: Owner, setup: Record<string, string> = PLAIN, extra: object = {}) {
+    const res = await inject('POST', `/api/projects/${o.projectId}/connection-requests`, o.cookie, {
+      provider: 'github',
+      method: 'app',
+      setup,
+      ...extra,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const { url, requestId } = expectContract('projectConnections.requestsCreate', res) as {
+      url: string;
+      requestId?: string;
+    };
+    return {
+      url: new URL(url),
+      state: new URL(url).searchParams.get('state') ?? '',
+      path: `/api/projects/${o.projectId}/connection-requests/${requestId ?? 'none'}`,
+    };
+  }
+  const read = async (o: Owner, path: string) => {
+    const res = await inject('GET', path, o.cookie);
+    expect(res.statusCode, res.body).toBe(200);
+    return expectContract('projectConnections.requestsGet', res) as ConnectionRequestDto;
+  };
+  const complete = (o: Owner, path: string, accountId: string) =>
+    inject('POST', `${path}/completion`, o.cookie, { accountId });
+  const done = (res: Awaited<ReturnType<typeof complete>>) => {
+    expect(res.statusCode, res.body).toBe(201);
+    return expectContract('projectConnections.requestCompletionsCreate', res) as ConnectionRequestDto;
+  };
+  const callback = (o: Owner, query: Record<string, string>) =>
+    inject('GET', `/api/connections/github/callback?${new URLSearchParams(query).toString()}`, o.cookie);
+  const audited = (o: Owner, action: string) =>
+    withOrg(t.db, o.orgId, (tx) => tx.select().from(auditLog).where(eq(auditLog.action, action)));
+
+  it('waits for the install, finds it with the entered details and connects, with no callback', async () => {
+    const o = await owner();
+    const { url, path } = await begin(o);
+    expect(url.pathname).toBe(`/apps/${SLUG}/installations/new`);
+    expect(await read(o, path)).toEqual({ status: 'waiting', approval: false });
+    expect(await listOf(o)).toEqual([]);
+
+    app.listed = [11];
+    expect(await read(o, path)).toEqual({
+      status: 'found',
+      accounts: [{ id: '11', name: 'me' }],
+      accountId: '11',
+    });
+    // Reading saves nothing: the completion does.
+    expect(await listOf(o)).toEqual([]);
+    const connected = done(await complete(o, path, '11'));
+    const [conn] = await listOf(o);
+    expect(connected).toEqual({ status: 'connected', connectionId: conn?.id });
+    expect(conn).toMatchObject({ provider: 'github', accountName: 'me', health: 'working', method: { id: 'app' } });
+    expect(await read(o, path)).toEqual(connected);
+    // The waiting key is gone; the connection holds its own copy, and the key is in no response.
+    const waiting = await t.secrets.get(`org-${o.orgId}-connect-setup-${o.projectId}-github`);
+    expect(waiting).toBeNull();
+    expect(JSON.stringify([connected, conn])).not.toContain('PRIVATE KEY');
+    expect(await audited(o, 'connection.connected')).toHaveLength(1);
+  });
+
+  it('says when an owner has to approve the install, and connects after that', async () => {
+    const o = await owner();
+    const { state, path } = await begin(o);
+    app.requested = true;
+    expect(await read(o, path)).toEqual({ status: 'waiting', approval: true });
+    // An App with a Setup URL sends the member back with the same news.
+    const back = await callback(o, { setup_action: 'request', state });
+    expect(String(back.headers['location'])).toMatch(/\/desk\/connections\?connectPending=github$/);
+    app.listed = [11];
+    done(await complete(o, path, '11'));
+    expect(await listOf(o)).toHaveLength(1);
+  });
+
+  it('asks which account when the App is on several, and connects only one of its own', async () => {
+    app.installations = new Map([
+      ['11', 'me'],
+      ['12', 'team'],
+    ]);
+    app.listed = [11, 12];
+    const o = await owner();
+    const { path } = await begin(o);
+    expect(await read(o, path)).toEqual({
+      status: 'found',
+      accounts: [
+        { id: '11', name: 'me' },
+        { id: '12', name: 'team' },
+      ],
+      accountId: null,
+    });
+    // An installation of another App: GitHub does not know it for this App's key.
+    const foreign = await complete(o, path, '999');
+    expect(foreign.statusCode, foreign.body).toBe(409);
+    expect(await listOf(o)).toEqual([]);
+    expect(await audited(o, 'connection.connect_refused')).toHaveLength(1);
+    done(await complete(o, path, '12'));
+    expect((await listOf(o)).map((c) => c.accountName)).toEqual(['team']);
+  });
+
+  it('with a client id and secret nothing is saved before the person authorized: the callback completes it', async () => {
+    app.listed = [11, 12];
+    app.installations.set('12', 'team');
+    stub.reset({
+      installations: [
+        { id: 11, login: 'me' },
+        { id: 12, login: 'team' },
+      ],
+    });
+    const o = await owner();
+    const { path } = await begin(o, SETUP);
+    const confirm = done(await complete(o, path, '12'));
+    if (confirm.status !== 'confirm') throw new Error(`unexpected ${confirm.status}`);
+    const url = new URL(confirm.url);
+    expect(url.origin + url.pathname).toBe('https://github.com/login/oauth/authorize');
+    expect(confirm.url).not.toContain('csecret');
+    expect(await listOf(o)).toEqual([]);
+    expect((await read(o, path)).status).toBe('confirm');
+    // The return names no installation: the one chosen here is used, though the person sees two.
+    const cb = await callback(o, { code: 'good-code', state: url.searchParams.get('state') ?? '' });
+    expect(String(cb.headers['location'])).toContain('/desk/connections?connected=github&connection=');
+    const [conn] = await listOf(o);
+    expect(conn?.accountName).toBe('team');
+    expect(await read(o, path)).toEqual({ status: 'connected', connectionId: conn?.id });
+  });
+
+  it('a chosen account the authorized person cannot see is refused', async () => {
+    app.listed = [11];
+    stub.reset({ installations: [{ id: 12, login: 'someone-else' }] });
+    const o = await owner();
+    const { path } = await begin(o, SETUP);
+    const confirm = done(await complete(o, path, '11'));
+    if (confirm.status !== 'confirm') throw new Error(`unexpected ${confirm.status}`);
+    const cb = await callback(o, { code: 'good-code', state: new URL(confirm.url).searchParams.get('state') ?? '' });
+    expect(String(cb.headers['location'])).toMatch(/connectError=github$/);
+    expect(await listOf(o)).toEqual([]);
+  });
+
+  it('a Setup URL return without a code goes on to the authorization instead of failing', async () => {
+    const o = await owner();
+    const { state } = await begin(o, SETUP);
+    const back = await callback(o, { installation_id: '11', setup_action: 'install', state });
+    expect(back.statusCode).toBe(302);
+    const next = new URL(String(back.headers['location']));
+    expect(next.origin + next.pathname).toBe('https://github.com/login/oauth/authorize');
+    expect(await listOf(o)).toEqual([]);
+    const cb = await callback(o, { code: 'good-code', state: next.searchParams.get('state') ?? '' });
+    expect(String(cb.headers['location'])).toContain('connected=github');
+    expect(await listOf(o)).toHaveLength(1);
+    // A person who declines comes back with an error, and is not sent round again.
+    const again = await begin(o, SETUP);
+    const declined = await callback(o, { error: 'access_denied', installation_id: '11', state: again.state });
+    expect(String(declined.headers['location'])).toMatch(/connectError=github$/);
+  });
+
+  it('the page and the return of one start make one connection and one audit entry, in either order', async () => {
+    app.listed = [11];
+    const first = await owner();
+    const a = await begin(first);
+    done(await complete(first, a.path, '11'));
+    const late = await callback(first, { installation_id: '11', state: a.state });
+    expect(String(late.headers['location'])).toContain('/desk/connections?connected=github&connection=');
+    expect(await listOf(first)).toHaveLength(1);
+    expect(await audited(first, 'connection.connected')).toHaveLength(1);
+
+    const second = await owner();
+    const b = await begin(second);
+    const back = await callback(second, { installation_id: '11', state: b.state });
+    expect(String(back.headers['location'])).toContain('connected=github');
+    expect(done(await complete(second, b.path, '11')).status).toBe('connected');
+
+    const third = await owner();
+    const c = await begin(third);
+    const both = await Promise.all([
+      complete(third, c.path, '11'),
+      callback(third, { installation_id: '11', state: c.state }),
+    ]);
+    expect(both[0].statusCode, both[0].body).toBe(201);
+    expect(String(both[1].headers['location'])).toContain('connected=github');
+    expect(await listOf(third)).toHaveLength(1);
+  });
+
+  it('a start is only for the person who made it, in its own project, until another start takes its place', async () => {
+    app.listed = [11];
+    const o = await owner();
+    const { path, state } = await begin(o);
+    const colleague = await inviteAndLogin(t, o.orgId, `${o.handle}-co`, 'owner', { type: 'org' });
+    const elsewhere = (await inject('POST', '/api/projects', o.cookie, { name: 'P2' })).json() as ProjectDto;
+    const other = await owner();
+    for (const [cookie, url] of [
+      [colleague, path],
+      [o.cookie, path.replace(o.projectId, elsewhere.id)],
+      [other.cookie, path],
+    ] as const) {
+      expect((await inject('GET', url, cookie)).statusCode).toBe(404);
+      expect((await inject('POST', `${url}/completion`, cookie, { accountId: '11' })).statusCode).toBe(404);
+    }
+    const next = await begin(o);
+    expect((await inject('GET', path, o.cookie)).statusCode).toBe(404);
+    // The first start's return must not use the second one's details.
+    const stale = await callback(o, { installation_id: '11', state });
+    expect(String(stale.headers['location'])).toMatch(/connectError=github$/);
+    expect(await listOf(o)).toEqual([]);
+    done(await complete(o, next.path, '11'));
+    expect((await inject('GET', next.path, colleague)).statusCode).toBe(404);
+  });
+
+  it('a start older than a day is over and its key is removed', async () => {
+    app.listed = [11];
+    const o = await owner();
+    const { path } = await begin(o);
+    const name = `org-${o.orgId}-connect-setup-${o.projectId}-github`;
+    const kept = (await t.secrets.get(name)) ?? {};
+    const request = JSON.parse(kept['_request'] ?? '{}') as object;
+    const startedAt = new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000).toISOString();
+    await t.secrets.put(name, { ...kept, _request: JSON.stringify({ ...request, startedAt }) });
+    expect((await inject('GET', path, o.cookie)).statusCode).toBe(404);
+    expect(await t.secrets.get(name)).toBeNull();
+  });
+
+  it('a reconnect stays on its own account when the App is on several, and refuses another one', async () => {
+    app.listed = [11];
+    const o = await owner();
+    done(await complete(o, (await begin(o)).path, '11'));
+    const [conn] = await listOf(o);
+    app.installations.set('12', 'team');
+    app.listed = [12, 11];
+    const { path } = await begin(o, PLAIN, { connectionId: conn?.id });
+    expect(await read(o, path)).toMatchObject({ status: 'found', accountId: '11' });
+    expect((await complete(o, path, '12')).statusCode).toBe(409);
+    done(await complete(o, path, '11'));
+    expect((await listOf(o)).map((c) => [c.id, c.accountName])).toEqual([[conn?.id, 'me']]);
   });
 });
 

@@ -247,12 +247,17 @@ describe('project env contract', () => {
 });
 
 describe('project connection routes', () => {
-  it('registers the eleven routes with their methods and paths', () => {
+  it('registers the routes with their methods and paths', () => {
     const c = routes.projectConnections;
     const base = '/api/projects/:projectId';
     expect(c.list).toMatchObject({ method: 'GET', path: `${base}/connections` });
     expect(c.connect).toMatchObject({ method: 'POST', path: `${base}/connections` });
     expect(c.requestsCreate).toMatchObject({ method: 'POST', path: `${base}/connection-requests` });
+    expect(c.requestsGet).toMatchObject({ method: 'GET', path: `${base}/connection-requests/:requestId` });
+    expect(c.requestCompletionsCreate).toMatchObject({
+      method: 'POST',
+      path: `${base}/connection-requests/:requestId/completion`,
+    });
     expect(c.credentialUpdate).toMatchObject({
       method: 'PUT',
       path: `${base}/connections/:connectionId/credential`,

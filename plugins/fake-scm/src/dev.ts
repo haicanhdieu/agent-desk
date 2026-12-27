@@ -68,6 +68,9 @@ export function fakeDevControls(store: FakeStore) {
     /** Comments the desk itself posted, oldest first. */
     posted: (): Promise<PostedComment[]> => store.listPosted(),
     ...fakeHostReadBacks(store),
+    /** Installs an App that sends nobody back on an account number (1 when none): `lookupConnect` finds it from now on. */
+    installApp: (appId: string, account?: string): Promise<void> =>
+      store.recordAppInstall(appId, accountNumber(account)),
     /**
      * Where the dev authorize page sends the browser back to: the `redirect_uri` the plugin put in the start URL,
      * carrying the `state` and the chosen `account` number (1 when none).

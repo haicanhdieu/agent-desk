@@ -50,6 +50,7 @@ describe('describeAction: project connections', () => {
   it.each([
     ['POST projectConnections.connect', ' connected a connection'],
     ['POST projectConnections.requestsCreate', ' created a connection request'],
+    ['POST projectConnections.requestCompletionsCreate', ' completed a connection request'],
     ['PUT projectConnections.credentialUpdate', ' updated a credential'],
     ['DELETE projectConnections.remove', ' disconnected a connection'],
     ['PATCH projects.update', ' updated a project'],

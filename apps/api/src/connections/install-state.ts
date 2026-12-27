@@ -10,6 +10,7 @@ const Payload = z.object({
   provider: z.string().min(1).optional(),
   methodId: z.string().min(1).optional(),
   connectionId: z.string().min(1).optional(),
+  requestId: z.string().min(1).optional(),
   exp: z.number().int(),
 });
 
@@ -23,6 +24,8 @@ export interface InstallState {
   methodId?: string;
   /** Set when the state reconnects this existing connection instead of creating or refreshing one. */
   connectionId?: string;
+  /** The start this state belongs to: the callback uses the waiting setup values only when they are of the same start. */
+  requestId?: string;
 }
 
 const mac = (secret: string, payload: string): Buffer => createHmac('sha256', secret).update(payload).digest();
@@ -49,7 +52,7 @@ export function verifyState(secret: string, state: string, now: Date = new Date(
   }
   const parsed = Payload.safeParse(json);
   if (!parsed.success || parsed.data.exp <= now.getTime()) return null;
-  const { orgId, userId, projectId, provider, methodId, connectionId } = parsed.data;
+  const { orgId, userId, projectId, provider, methodId, connectionId, requestId } = parsed.data;
   return {
     orgId,
     userId,
@@ -57,5 +60,6 @@ export function verifyState(secret: string, state: string, now: Date = new Date(
     ...(provider ? { provider } : {}),
     ...(methodId ? { methodId } : {}),
     ...(connectionId ? { connectionId } : {}),
+    ...(requestId ? { requestId } : {}),
   };
 }

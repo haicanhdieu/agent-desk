@@ -532,3 +532,80 @@ describe('GitLab methods', () => {
     expect(field(label)).toHaveAttribute('type', 'password');
   });
 });
+
+describe('ConnectPane while a started connect waits for the provider', () => {
+  const PAGE = 'https://github.test/apps/desk/installations/new';
+  const waitingPane = (waiting: ConnectPaneProps['waiting'], over: Partial<ConnectPaneProps> = {}) =>
+    appDialog({ ...(waiting && { waiting }), ...over });
+
+  it('says what it waits for, links to the provider in a new tab, and Back returns to the fields as typed', async () => {
+    const onStopWaiting = vi.fn();
+    const start = appDialog();
+    const view = render(<ConnectPane {...start} />);
+    await userEvent.type(field('App ID'), '1234567');
+    view.rerender(
+      <ConnectPane
+        {...start}
+        waiting={{ step: 'waiting', url: PAGE, opened: true, silent: false }}
+        onStopWaiting={onStopWaiting}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Waiting for GitHub' })).toHaveFocus();
+    expect(screen.getByText(/GitHub opened in a new tab.*Agent Desk connects by itself/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Open GitHub again' });
+    expect(link).toHaveAttribute('href', PAGE);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(screen.queryByLabelText('App ID')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the details' }));
+    expect(onStopWaiting).toHaveBeenCalledOnce();
+    view.rerender(<ConnectPane {...start} />);
+    expect(field('App ID')).toHaveValue('1234567');
+  });
+
+  it('asks the person to open the provider when the browser blocked the tab, and says when it does not answer', () => {
+    render(<ConnectPane {...waitingPane({ step: 'waiting', url: PAGE, opened: false, silent: true })} />);
+    expect(screen.getByRole('link', { name: 'Open GitHub' })).toHaveAttribute('href', PAGE);
+    expect(screen.getByText(/Open GitHub with the button below/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('GitHub is not answering. Agent Desk keeps trying.');
+  });
+
+  it('says when an owner has to approve', () => {
+    render(<ConnectPane {...waitingPane({ step: 'approval', url: PAGE, opened: true, silent: false })} />);
+    expect(screen.getByRole('heading', { name: 'Waiting for an approval' })).toBeInTheDocument();
+    expect(screen.getByText(/An owner of the GitHub account has to approve the request first/)).toBeInTheDocument();
+  });
+
+  it('names the filled optional fields that make the provider ask for a confirmation', async () => {
+    const start = appDialog();
+    const view = render(<ConnectPane {...start} />);
+    const waiting = { step: 'confirm', url: PAGE, opened: true, silent: false } as const;
+    view.rerender(<ConnectPane {...start} waiting={waiting} />);
+    expect(screen.queryByText(/asks for this because/)).toBeNull();
+    view.rerender(<ConnectPane {...start} />);
+    await userEvent.type(field('Client ID'), 'Iv1.abc');
+    await userEvent.type(field('Client secret'), 'shh');
+    view.rerender(<ConnectPane {...start} waiting={waiting} />);
+    expect(screen.getByRole('heading', { name: 'Confirm on GitHub' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/because Client ID and Client secret are filled in.*Agent Desk can connect without them/),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('shh');
+  });
+
+  it('asks which account and connects the picked one', async () => {
+    const onChooseAccount = vi.fn();
+    const accounts = [
+      { id: '11', name: 'harbor-labs' },
+      { id: '12', name: 'kim-hale' },
+    ];
+    render(<ConnectPane {...waitingPane({ step: 'choose', url: PAGE, accounts }, { onChooseAccount })} />);
+    const group = screen.getByRole('radiogroup', { name: 'GitHub account' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+    await userEvent.click(within(group).getByRole('radio', { name: 'kim-hale' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(onChooseAccount).toHaveBeenCalledExactlyOnceWith('12');
+    expect(screen.getByRole('link', { name: 'Add an account on GitHub' })).toHaveAttribute('href', PAGE);
+  });
+});

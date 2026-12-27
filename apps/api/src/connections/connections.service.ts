@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -17,6 +18,7 @@ import {
   type ConnectionDto,
   type ConnectionHealth,
   type ConnectionRequestBody,
+  type ConnectionRequestDto,
   type ConnectStartResponse,
   type CredentialUpdateRequest,
   type ProjectConnectFormRequest,
@@ -39,6 +41,7 @@ import {
   triggerModesOf,
   webhookAvailableOf,
   webhookReadyOf,
+  type ConnectRequest,
   type InstalledProvider,
   type PluginAvailability,
   type PluginHost,
@@ -58,7 +61,7 @@ import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { ProjectSchedules } from '../projects/project-schedules';
 import { ProjectsService, RunsInProgressException, countRunsInProgress } from '../projects/projects.service';
 import { SECRET_STORE } from '../secrets/secret-store.module';
-import { signState, verifyState } from './install-state';
+import { signState, verifyState, type InstallState } from './install-state';
 import { ManagedWebhooksService } from './managed-webhooks.service';
 
 type ConnectionRow = typeof connections.$inferSelect;
@@ -92,6 +95,11 @@ export function healthOfStatus(status: string): ConnectionHealth {
  */
 /** The key of `connections.config` that holds the labelled, non-secret values a plugin shows (host.ts DISPLAY_VALUES_CONFIG_KEY). */
 const DISPLAY_VALUES_KEY = 'displayValues';
+
+/** The key of `connections.config` that holds the id of the start that last connected the row. */
+const CONNECT_REQUEST_KEY = 'connectRequest';
+/** How long a started connect waits for the person, or for an owner's approval at the provider. */
+const REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 
 function displayValuesOf(config: ConnectionRow['config']): ConnectionDto['displayValues'] {
   const parsed = z.array(DisplayValueDto).safeParse(config[DISPLAY_VALUES_KEY]);
@@ -133,7 +141,13 @@ export function toConnectionDto(
 
 /** The stored config after a (re)connect: what the connection had, minus what depends on the method, plus the fresh values. */
 function nextConfig(existing: ConnectionRow['config'], fresh: ConnectionRow['config']): ConnectionRow['config'] {
-  const { method: _method, actingAs: _actingAs, [DISPLAY_VALUES_KEY]: _shown, ...kept } = existing;
+  const {
+    method: _method,
+    actingAs: _actingAs,
+    [DISPLAY_VALUES_KEY]: _shown,
+    [CONNECT_REQUEST_KEY]: _request,
+    ...kept
+  } = existing;
   return { ...kept, ...fresh };
 }
 
@@ -421,17 +435,18 @@ export class ConnectionsService {
       if (row.provider !== provider.manifest.id) throw new BadRequestException('The connection is of another provider');
     }
     const setup = this.checkedSetup(method, body.setup ?? {});
-    const state = signState(this.config.BETTER_AUTH_SECRET, {
-      orgId,
+    const request: ConnectRequest = {
+      id: randomUUID(),
       userId,
-      projectId,
-      provider: provider.manifest.id,
       methodId: method.id,
       ...(body.connectionId ? { connectionId: body.connectionId } : {}),
-    });
+      startedAt: new Date().toISOString(),
+    };
+    const state = this.stateOf(orgId, projectId, provider, request);
     let url: string;
+    let lookup: boolean | undefined;
     try {
-      ({ url } = await provider.runtime().connect.startConnect({
+      ({ url, lookup } = await provider.runtime().connect.startConnect({
         methodId: method.id,
         state,
         redirectUri: this.redirectUri(provider),
@@ -454,8 +469,178 @@ export class ConnectionsService {
       }
       throw pluginFailure(e);
     }
-    if (method.setup) await this.host.putConnectSetup(orgId, projectId, provider.manifest.id, setup);
-    return { url };
+    if (!method.setup) return { url };
+    await this.host.putConnectSetup(orgId, projectId, provider.manifest.id, setup, request);
+    const canLookUp = lookup === true && provider.runtime().connect.lookupConnect !== undefined;
+    return { url, ...(canLookUp ? { requestId: request.id } : {}) };
+  }
+
+  /** The signed state of one start, for the provider to hand back. Each call gives it a new expiry. */
+  private stateOf(orgId: string, projectId: string, provider: InstalledProvider, request: ConnectRequest): string {
+    return signState(this.config.BETTER_AUTH_SECRET, {
+      orgId,
+      userId: request.userId,
+      projectId,
+      provider: provider.manifest.id,
+      methodId: request.methodId,
+      requestId: request.id,
+      ...(request.connectionId ? { connectionId: request.connectionId } : {}),
+    });
+  }
+
+  /**
+   * The start `requestId` while it waits: only for the person who made it, in this project. Null once it was completed,
+   * another start took its place, or it is too old (its setup values are then removed).
+   */
+  private async waitingRequest(
+    orgId: string,
+    userId: string,
+    projectId: string,
+    requestId: string,
+  ): Promise<{ provider: InstalledProvider; request: ConnectRequest; setup: Record<string, string> } | null> {
+    for (const provider of this.host.registry.list()) {
+      if (provider.runtime().connect.lookupConnect === undefined) continue;
+      const { id } = provider.manifest;
+      const waiting = await this.host.readConnectRequest(orgId, projectId, id);
+      if (waiting?.request.id !== requestId || waiting.request.userId !== userId) continue;
+      if (Date.now() - Date.parse(waiting.request.startedAt) >= REQUEST_TTL_MS) {
+        await this.host.deleteConnectSetup(orgId, projectId, id);
+        return null;
+      }
+      await this.assertEnabled(orgId, provider);
+      return { provider, ...waiting };
+    }
+    return null;
+  }
+
+  /** The connection the start `requestId` ended in; null when it ended in none, or for another person's start. */
+  private async connectionOfRequest(
+    orgId: string,
+    userId: string,
+    projectId: string,
+    requestId: string,
+  ): Promise<string | null> {
+    const rows = await withOrg(this.db, orgId, (tx) =>
+      tx
+        .select({ id: connections.id, config: connections.config })
+        .from(connections)
+        .where(and(eq(connections.ownerProjectId, projectId), eq(connections.linkedByUserId, userId))),
+    );
+    return rows.find((r) => configString(r.config, CONNECT_REQUEST_KEY) === requestId)?.id ?? null;
+  }
+
+  /**
+   * Where a start is. The provider may never send the browser back (an App without a return address), so the web reads
+   * this while the person is there: the plugin looks for the accounts with the setup values that wait. Saves nothing.
+   */
+  async requestOf(orgId: string, userId: string, projectId: string, requestId: string): Promise<ConnectionRequestDto> {
+    const waiting = await this.waitingRequest(orgId, userId, projectId, requestId);
+    if (!waiting) return this.connectedRequest(orgId, userId, projectId, requestId);
+    const { provider, request, setup } = waiting;
+    const connect = provider.runtime().connect;
+    try {
+      if (request.account !== undefined) {
+        const confirm = await this.confirmUrl(orgId, projectId, waiting, { account: request.account });
+        if (confirm) return { status: 'confirm', url: confirm.url };
+      }
+      const found = await connect.lookupConnect?.({ methodId: request.methodId, setup });
+      if (!found || found.accounts.length === 0) return { status: 'waiting', approval: found?.approval === true };
+      const { accounts } = found;
+      // A reconnect stays on its own account when that is one of them; a single account needs no choice.
+      const own = request.connectionId
+        ? (await this.rowOf(orgId, projectId, request.connectionId)).externalId
+        : undefined;
+      const chosen = accounts.find((a) => a.id === own) ?? (accounts.length === 1 ? accounts[0] : undefined);
+      return { status: 'found', accounts, accountId: chosen?.id ?? null };
+    } catch (e) {
+      throw pluginFailure(e);
+    }
+  }
+
+  private async connectedRequest(
+    orgId: string,
+    userId: string,
+    projectId: string,
+    requestId: string,
+  ): Promise<ConnectionRequestDto> {
+    const connectionId = await this.connectionOfRequest(orgId, userId, projectId, requestId);
+    if (!connectionId) throw new NotFoundException('Connection request not found');
+    return { status: 'connected', connectionId };
+  }
+
+  /** The page where the person proves they may use the account, and that account; null when the plugin asks for no proof. */
+  private async confirmUrl(
+    orgId: string,
+    projectId: string,
+    i: { provider: InstalledProvider; request: ConnectRequest; setup: Record<string, string> },
+    from: { account?: string; params?: Record<string, string> },
+  ): Promise<{ url: string; account: string } | null> {
+    const answer = await i.provider.runtime().connect.confirmConnect?.({
+      methodId: i.request.methodId,
+      state: this.stateOf(orgId, projectId, i.provider, i.request),
+      redirectUri: this.redirectUri(i.provider),
+      setup: i.setup,
+      ...from,
+    });
+    return answer ?? null;
+  }
+
+  /**
+   * Completes a start on the account it was found on. The plugin checks the account with the same rules as the callback:
+   * it must be one of the project's own App, and when the setup values ask for the person's own authorization that
+   * still has to run, so the answer is then `confirm` and the callback completes it.
+   */
+  async completeRequest(
+    orgId: string,
+    userId: string,
+    projectId: string,
+    requestId: string,
+    accountId: string,
+  ): Promise<ConnectionRequestDto> {
+    const waiting = await this.waitingRequest(orgId, userId, projectId, requestId);
+    if (!waiting) return this.connectedRequest(orgId, userId, projectId, requestId);
+    const { provider, request, setup } = waiting;
+    const providerId = provider.manifest.id;
+    const method = this.redirectMethod(provider, request.methodId);
+    try {
+      const confirm = await this.confirmUrl(orgId, projectId, waiting, { account: accountId });
+      if (confirm) {
+        await this.host.putConnectSetup(orgId, projectId, providerId, setup, { ...request, account: confirm.account });
+        return { status: 'confirm', url: confirm.url };
+      }
+      const completed = await provider.runtime().connect.completeConnect({
+        methodId: method.id,
+        account: accountId,
+        redirectUri: this.redirectUri(provider),
+        setup,
+      });
+      const row = await this.finish({
+        orgId,
+        userId,
+        projectId,
+        provider,
+        method,
+        completed,
+        connectionId: request.connectionId,
+        requestId,
+      });
+      return { status: 'connected', connectionId: row.id };
+    } catch (e) {
+      const refusedAccount = e instanceof ConnectRefused;
+      if (!refusedAccount && codeOf(e) !== 'reauth' && codeOf(e) !== 'conflict') throw pluginFailure(e);
+      this.logger.warn(`connect refused provider=${providerId} method=${method.id} code=${codeOf(e)}`);
+      await this.auditRefused({
+        orgId,
+        userId,
+        projectId,
+        providerId,
+        methodId: method.id,
+        connectionId: request.connectionId,
+        reason: refusedAccount ? e.reason : 'provider',
+      });
+      if (refusedAccount) throw new ConflictException('The details belong to a different account');
+      throw new ProviderReauthRequiredError();
+    }
   }
 
   /** The setup values against the method's declared fields: no unknown key, required ones given, patterns matched. */
@@ -494,7 +679,8 @@ export class ConnectionsService {
    * Verifies the signed state, completes the connect at the provider and saves the connection. Returns the redirect
    * target. The state binds {orgId, userId, projectId}: only that user (session) may redeem it, and must still be a
    * member of the org and still hold project-level connection:create on that project (checked now, not when the state was
-   * minted). Nothing is saved otherwise. A replay finds the pending setup spent and saves nothing more.
+   * minted). Nothing is saved otherwise. A replay finds the pending setup spent and saves nothing more; when its own
+   * start is the one that connected, it lands on that connection.
    */
   async complete(providerId: string, params: Record<string, string>, sessionUserId: string): Promise<string> {
     const identity = verifyState(this.config.BETTER_AUTH_SECRET, params['state'] ?? '');
@@ -536,9 +722,19 @@ export class ConnectionsService {
 
     try {
       const { state: _state, ...providerParams } = params;
-      // A method with setup fields needs the values its start kept; without them (a replay, or none was started) nothing is saved.
-      const setup = method.setup ? await this.host.readConnectSetup(orgId, projectId, providerId) : null;
-      if (method.setup && !setup) throw new ConnectRefused('provider');
+      // A method with setup fields needs the values its own start kept; without them (a replay, none was started, or a
+      // later start took the slot) nothing is saved.
+      const waiting = method.setup ? await this.waitingFor(orgId, projectId, providerId, identity) : null;
+      if (method.setup && !waiting) {
+        // The same start was completed already, from the page that waited for it: the person is connected.
+        const done = identity.requestId
+          ? await this.connectionOfRequest(orgId, userId, projectId, identity.requestId)
+          : null;
+        if (done) return `${page}?connected=${encodeURIComponent(providerId)}&connection=${done}`;
+        throw new ConnectRefused('provider');
+      }
+      const setup = waiting?.setup;
+      const account = waiting?.request?.account;
       let completed: Completed;
       try {
         completed = await provider.runtime().connect.completeConnect({
@@ -546,12 +742,19 @@ export class ConnectionsService {
           params: providerParams,
           redirectUri: this.redirectUri(provider),
           ...(setup ? { setup } : {}),
+          ...(account ? { account } : {}),
         });
       } catch (e) {
+        if (reasonOf(e) === 'approval_pending') return `${page}?connectPending=${encodeURIComponent(providerId)}`;
+        const confirm =
+          reasonOf(e) === 'confirmation_required' && waiting?.request
+            ? await this.confirmReturn(orgId, projectId, provider, waiting.request, waiting.setup, providerParams)
+            : null;
+        if (confirm) return confirm;
         this.logger.warn(`connect refused provider=${providerId} method=${method.id} code=${codeOf(e)}`);
         throw new ConnectRefused('provider');
       }
-      const row = await this.save({
+      const row = await this.finish({
         orgId,
         userId,
         projectId,
@@ -559,46 +762,126 @@ export class ConnectionsService {
         method,
         completed,
         connectionId: identity.connectionId,
+        requestId: identity.requestId,
       });
-      if (setup) await this.host.deleteConnectSetup(orgId, projectId, providerId);
-      // BR-37: the project's audit shows the connect. Ids and names only, never a value.
-      // The connection is already saved and the setup Secret gone: a failed audit write must not turn that into a 500.
-      try {
-        await withOrg(this.db, orgId, (tx) =>
-          writeAuditEntry(tx, {
-            orgId,
-            actorUserId: userId,
-            actorKind: 'member',
-            action: 'connection.connected',
-            targetType: 'connection',
-            targetId: row.id,
-            payload: { provider: providerId, method: method.id, reconnect: identity.connectionId !== undefined },
-            projectIds: [projectId],
-          }),
-        );
-      } catch (e) {
-        this.logger.error(`connect audit write failed provider=${providerId} connectionId=${row.id} code=${codeOf(e)}`);
-      }
       return `${page}?connected=${encodeURIComponent(providerId)}&connection=${row.id}`;
     } catch (e) {
       if (e instanceof ConnectRefused) {
         // The setup values are kept on a refusal: a stale or foreign callback must not spend a later start's values.
-        await withOrg(this.db, orgId, (tx) =>
-          writeAuditEntry(tx, {
-            orgId,
-            actorUserId: userId,
-            actorKind: 'member',
-            action: 'connection.connect_refused',
-            targetType: 'connection',
-            targetId: identity.connectionId ?? projectId,
-            payload: { provider: providerId, method: method.id, reason: e.reason },
-            projectIds: [projectId],
-          }),
-        );
+        await this.auditRefused({
+          orgId,
+          userId,
+          projectId,
+          providerId,
+          methodId: method.id,
+          connectionId: identity.connectionId,
+          reason: e.reason,
+        });
         return `${page}?connectError=${encodeURIComponent(providerId)}`;
       }
       throw e;
     }
+  }
+
+  /** The setup values that wait for the start a callback's state names; a state from before starts had ids takes any. */
+  private async waitingFor(
+    orgId: string,
+    projectId: string,
+    providerId: string,
+    identity: InstallState,
+  ): Promise<{ setup: Record<string, string>; request?: ConnectRequest } | null> {
+    if (identity.requestId === undefined) {
+      const setup = await this.host.readConnectSetup(orgId, projectId, providerId);
+      return setup ? { setup } : null;
+    }
+    const waiting = await this.host.readConnectRequest(orgId, projectId, providerId);
+    return waiting?.request.id === identity.requestId ? waiting : null;
+  }
+
+  /**
+   * A callback that names an account without the person's proof goes on to the page that gives it, then comes back here.
+   * The account waits with the setup values: that return may not name it.
+   */
+  private async confirmReturn(
+    orgId: string,
+    projectId: string,
+    provider: InstalledProvider,
+    request: ConnectRequest,
+    setup: Record<string, string>,
+    params: Record<string, string>,
+  ): Promise<string | null> {
+    let confirm: { url: string; account: string } | null;
+    try {
+      confirm = await this.confirmUrl(orgId, projectId, { provider, request, setup }, { params });
+    } catch {
+      return null;
+    }
+    if (!confirm) return null;
+    const next = { ...request, account: confirm.account };
+    await this.host.putConnectSetup(orgId, projectId, provider.manifest.id, setup, next);
+    return confirm.url;
+  }
+
+  /** Saves a completed redirect connect, drops its waiting setup values and writes the audit entry. */
+  private async finish(i: {
+    orgId: string;
+    userId: string;
+    projectId: string;
+    provider: InstalledProvider;
+    method: RedirectMethod;
+    completed: Completed;
+    connectionId: string | undefined;
+    requestId: string | undefined;
+  }): Promise<ConnectionRow> {
+    const { orgId, userId, projectId, method, requestId } = i;
+    const providerId = i.provider.manifest.id;
+    // The page that waits and the provider's return can both complete one start: the second changes nothing new.
+    const earlier = requestId ? await this.connectionOfRequest(orgId, userId, projectId, requestId) : null;
+    const row = await this.save(i);
+    if (method.setup) await this.host.deleteConnectSetup(orgId, projectId, providerId);
+    if (earlier === row.id) return row;
+    // BR-37: the project's audit shows the connect. Ids and names only, never a value.
+    // The connection is already saved and the setup Secret gone: a failed audit write must not turn that into a 500.
+    try {
+      await withOrg(this.db, orgId, (tx) =>
+        writeAuditEntry(tx, {
+          orgId,
+          actorUserId: userId,
+          actorKind: 'member',
+          action: 'connection.connected',
+          targetType: 'connection',
+          targetId: row.id,
+          payload: { provider: providerId, method: method.id, reconnect: i.connectionId !== undefined },
+          projectIds: [projectId],
+        }),
+      );
+    } catch (e) {
+      this.logger.error(`connect audit write failed provider=${providerId} connectionId=${row.id} code=${codeOf(e)}`);
+    }
+    return row;
+  }
+
+  private async auditRefused(i: {
+    orgId: string;
+    userId: string;
+    projectId: string;
+    providerId: string;
+    methodId: string;
+    connectionId: string | undefined;
+    reason: ConnectRefused['reason'];
+  }): Promise<void> {
+    await withOrg(this.db, i.orgId, (tx) =>
+      writeAuditEntry(tx, {
+        orgId: i.orgId,
+        actorUserId: i.userId,
+        actorKind: 'member',
+        action: 'connection.connect_refused',
+        targetType: 'connection',
+        targetId: i.connectionId ?? i.projectId,
+        payload: { provider: i.providerId, method: i.methodId, reason: i.reason },
+        projectIds: [i.projectId],
+      }),
+    );
   }
 
   async connectForm(
@@ -755,6 +1038,8 @@ export class ConnectionsService {
     method: Method;
     completed: Completed;
     connectionId?: string | undefined;
+    /** The start this completes; kept on the row, so a second completion of it finds the connection. */
+    requestId?: string | undefined;
   }): Promise<ConnectionRow> {
     const { orgId, userId, projectId, provider, method, completed } = i;
     const fresh: ConnectionRow['config'] = {
@@ -763,21 +1048,27 @@ export class ConnectionsService {
       ...(completed.actingAs ? { actingAs: completed.actingAs.login } : {}),
       ...(completed.manageUrl ? { manageUrl: completed.manageUrl } : {}),
       ...(completed.displayValues ? { [DISPLAY_VALUES_KEY]: completed.displayValues } : {}),
+      ...(i.requestId ? { [CONNECT_REQUEST_KEY]: i.requestId } : {}),
     };
     // An App the project brings itself: the method asks for its values before the redirect.
     const ownApp = 'setup' in method && method.setup !== undefined;
     let row: ConnectionRow;
     let existed: boolean;
+    const write = {
+      ownApp,
+      orgId,
+      userId,
+      projectId,
+      providerId: provider.manifest.id,
+      completed,
+      fresh,
+      connectionId: i.connectionId,
+    };
     try {
-      ({ row, existed } = await this.upsert({
-        ownApp,
-        orgId,
-        userId,
-        projectId,
-        providerId: provider.manifest.id,
-        completed,
-        fresh,
-        connectionId: i.connectionId,
+      ({ row, existed } = await this.upsert(write).catch((err: unknown) => {
+        // The waiting page and the provider's return completed one start at the same moment: the row is there now.
+        if (i.requestId && !i.connectionId && isUniqueViolation(err)) return this.upsert(write);
+        throw err;
       }));
     } catch (err) {
       // (org_id, owner_project_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.

@@ -38,6 +38,14 @@
   margin: 0;
   color: var(--text);
 }
+.waitingTitle {
+  margin: 0;
+  font-size: var(--fs-14);
+  color: var(--text);
+}
+.waitingTitle:focus {
+  outline: none;
+}
 .note {
   margin: 0;
   font-size: var(--fs-12);

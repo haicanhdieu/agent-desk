@@ -81,6 +81,8 @@ function reasonError(e: PluginError, name: string): Error | null {
     case 'repo_file_unreadable':
       return new RepoFileError('unreadable');
     case 'setup_field_invalid':
+    case 'confirmation_required':
+    case 'approval_pending':
     case 'webhook_unreachable':
       return null;
     case undefined:

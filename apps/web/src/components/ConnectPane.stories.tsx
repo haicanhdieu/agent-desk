@@ -213,3 +213,61 @@ export const JiraUnreachable: Story = {
 export const JiraReconnectNoNote: Story = {
   args: { provider: jira, initialFields: typed, webhookConfigured: true },
 };
+
+const installPage = 'https://github.com/apps/harbor-labs-desk/installations/new';
+/** Started: the provider is open in another tab and this pane connects by itself once the person is done there. */
+export const WaitingForProvider: Story = {
+  args: {
+    provider: github,
+    initialMethod: 'app',
+    waiting: { step: 'waiting', url: installPage, opened: true, silent: false },
+  },
+};
+/** The browser blocked the new tab: the button here is the way there. */
+export const WaitingTabBlocked: Story = {
+  args: {
+    provider: github,
+    initialMethod: 'app',
+    waiting: { step: 'waiting', url: installPage, opened: false, silent: false },
+  },
+};
+/** The provider did not answer the last read. */
+export const WaitingProviderSilent: Story = {
+  args: {
+    provider: github,
+    initialMethod: 'app',
+    waiting: { step: 'waiting', url: installPage, opened: true, silent: true },
+  },
+};
+/** A member asked for the install: an owner of the account has to approve it. */
+export const WaitingForApproval: Story = {
+  args: {
+    provider: github,
+    initialMethod: 'app',
+    waiting: { step: 'approval', url: installPage, opened: true, silent: false },
+  },
+};
+/** The optional client id and secret are filled in, so the person confirms at the provider first. */
+export const WaitingForConfirmation: Story = {
+  args: {
+    provider: github,
+    initialMethod: 'app',
+    initialFields: { ...appTyped, clientId: 'Iv1.8a61f9b3a7aba766' },
+    waiting: { step: 'confirm', url: 'https://github.com/login/oauth/authorize', opened: true, silent: false },
+  },
+};
+/** The App is on several accounts: the person picks one. */
+export const ChooseAccount: Story = {
+  args: {
+    provider: github,
+    initialMethod: 'app',
+    waiting: {
+      step: 'choose',
+      url: installPage,
+      accounts: [
+        { id: '1001', name: 'harbor-labs' },
+        { id: '1002', name: 'kim-hale' },
+      ],
+    },
+  },
+};

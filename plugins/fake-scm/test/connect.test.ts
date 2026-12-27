@@ -119,6 +119,37 @@ describe('fake connect', () => {
     expect(JSON.stringify(done.displayValues)).not.toContain('pem');
   });
 
+  it('an App id that starts with 99 is never sent back: only the lookup finds its installs', async () => {
+    const setup = { appId: '991', privateKey: 'pem' };
+    const started = await rt.connect.startConnect({
+      methodId: 'app',
+      state: 's-1',
+      redirectUri: 'https://desk.test/cb',
+      setup,
+    });
+    expect(started).toEqual({ url: 'https://desk.test/dev/fake/install?app=991', lookup: true });
+    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup })).toEqual({ accounts: [] });
+
+    const controls = fakeDevControls(new FakeStore(dir));
+    await controls.installApp('991', '2');
+    await controls.installApp('991');
+    await controls.installApp('991', '2');
+    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup })).toEqual({
+      accounts: [
+        { id: '2', name: 'Fake account 2' },
+        { id: '1', name: 'Fake account 1' },
+      ],
+    });
+    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup: { appId: '992' } })).toEqual({ accounts: [] });
+    const done = await rt.connect.completeConnect({
+      methodId: 'app',
+      account: '2',
+      setup,
+      redirectUri: 'https://desk.test/cb',
+    });
+    expect(done).toMatchObject({ externalId: 'fake-2', config: { appId: '991' } });
+  });
+
   it('startConnect with a non-digit appId fails on field appId', async () => {
     await expect(
       rt.connect.startConnect({

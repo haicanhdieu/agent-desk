@@ -15,6 +15,7 @@ import {
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
+  ConnectionCompletionBody,
   ConnectionRequestBody,
   CreateWebhookRequestSchema,
   CredentialUpdateRequest,
@@ -24,6 +25,7 @@ import {
   routes,
   type BoardDto,
   type ConnectionDto,
+  type ConnectionRequestDto,
   type ConnectStartResponse,
   type CreateWebhookRequest,
   type ProjectConnectionItemDto,
@@ -43,6 +45,8 @@ const ConnectionParams = new ZodPipe(routes.projectConnections.remove.params);
 const CallbackQuery = new ZodPipe(z.record(z.string(), z.string()));
 const ConnectFormBody = new ZodPipe(ProjectConnectFormRequest);
 const RequestBody = new ZodPipe(ConnectionRequestBody);
+const RequestParams = new ZodPipe(routes.projectConnections.requestsGet.params);
+const CompletionBody = new ZodPipe(ConnectionCompletionBody);
 const CredentialBody = new ZodPipe(CredentialUpdateRequest);
 const WebhookConfigurationBody = new ZodPipe(UpdateWebhookConfigurationRequest);
 const CreateWebhookBody = new ZodPipe(CreateWebhookRequestSchema);
@@ -82,6 +86,23 @@ export class ConnectionsController {
     @Body(RequestBody) body: ConnectionRequestBody,
   ): Promise<ConnectStartResponse> {
     return this.service.startRequest(org.orgId, org.userId, params.projectId, body);
+  }
+
+  @Get(routePath(routes.projectConnections.requestsGet))
+  projectRequestsGet(
+    @CurrentOrg() org: OrgContext,
+    @Param(RequestParams) params: { projectId: string; requestId: string },
+  ): Promise<ConnectionRequestDto> {
+    return this.service.requestOf(org.orgId, org.userId, params.projectId, params.requestId);
+  }
+
+  @Post(routePath(routes.projectConnections.requestCompletionsCreate))
+  projectRequestCompletionsCreate(
+    @CurrentOrg() org: OrgContext,
+    @Param(RequestParams) params: { projectId: string; requestId: string },
+    @Body(CompletionBody) body: ConnectionCompletionBody,
+  ): Promise<ConnectionRequestDto> {
+    return this.service.completeRequest(org.orgId, org.userId, params.projectId, params.requestId, body.accountId);
   }
 
   @Put(routePath(routes.projectConnections.credentialUpdate))

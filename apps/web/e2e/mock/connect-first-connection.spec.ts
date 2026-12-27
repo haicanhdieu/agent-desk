@@ -1,0 +1,194 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { ConnectionRequestDto } from '@agentdesk/contracts';
+import { providerFixtures } from '../../src/mocks/dto/providers';
+import { INVOICER_API, ORG, answerJson } from './mock';
+
+/*
+ * A first connection to an App made outside Agent Desk (mocked API). Such an App may have no return address, so the
+ * provider leaves the person on its own page. Agent Desk opens it in a new tab, waits here and connects by itself.
+ * The API side (the look-up with the entered details) is proved by apps/api/test/connections-token.int.test.ts, and the
+ * whole path by e2e/local/connect-first-connection.spec.ts.
+ */
+test.use({ timezoneId: 'UTC', locale: 'en-US' });
+
+const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
+const PLUGINS_PATH = '^/api/projects/[^/]+/available-plugins$';
+const REQUEST_ID = '5f0c8a3e-2b1d-4c77-9a65-0d4e8f7b6c21';
+const CONNECTION_ID = '0b9d6c1a-7e42-4f58-8c3b-6a1f2e5d4c70';
+const INSTALL = 'https://provider.example/apps/desk/installations/new';
+const CONFIRM = 'https://provider.example/authorize';
+const PEM = '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n';
+
+interface Script {
+  /** What each read of the request answers, in order; the last one repeats. A number is an error status. */
+  reads: (ConnectionRequestDto | number)[];
+  completion?: ConnectionRequestDto | number;
+}
+
+const connected: ConnectionRequestDto = { status: 'connected', connectionId: CONNECTION_ID };
+const waiting: ConnectionRequestDto = { status: 'waiting', approval: false };
+const found = (...names: string[]): ConnectionRequestDto => ({
+  status: 'found',
+  accounts: names.map((name, i) => ({ id: String(i + 1), name })),
+  accountId: names.length === 1 ? '1' : null,
+});
+
+/** Answers the start, the reads and the completion of a connection request; the calls made are in `window.__requests`. */
+async function scriptRequest(page: Page, script: Script): Promise<void> {
+  await page
+    .context()
+    .route('https://provider.example/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<h1>Provider page</h1>' }),
+    );
+  await page.addInitScript(
+    ({ reads, completion, start }) => {
+      const calls: string[] = [];
+      Object.assign(window, { __requests: calls });
+      const original = window.fetch.bind(window);
+      let read = 0;
+      const answer = (body: unknown, ok: number) =>
+        typeof body === 'number'
+          ? new Response(JSON.stringify({ type: 'about:blank', title: 'error', status: body }), {
+              status: body,
+              headers: { 'content-type': 'application/problem+json' },
+            })
+          : new Response(JSON.stringify(body), { status: ok, headers: { 'content-type': 'application/json' } });
+      window.fetch = async (input, init) => {
+        const req = input instanceof Request ? input : undefined;
+        const { pathname } = new URL(req ? req.url : String(input), window.location.href);
+        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+        const at = pathname.indexOf('/connection-requests');
+        if (at < 0) return original(input, init);
+        const tail = pathname.slice(at + '/connection-requests'.length);
+        const text = typeof init?.body === 'string' ? init.body : ((await req?.clone().text()) ?? '');
+        calls.push(`${method} ${tail}${tail.endsWith('/completion') ? ` ${text}` : ''}`);
+        if (tail === '') return answer(start, 201);
+        if (tail.endsWith('/completion')) return answer(completion ?? { status: 'connected' }, 201);
+        const next = reads[Math.min(read, reads.length - 1)];
+        read += 1;
+        return answer(next, 200);
+      };
+    },
+    { ...script, start: { url: INSTALL, requestId: REQUEST_ID } },
+  );
+}
+
+const callsOf = (page: Page) => page.evaluate(() => (window as unknown as { __requests: string[] }).__requests);
+
+/** The GitHub App form, filled in as an admin has it from the App's own settings. */
+async function fillApp(page: Page, client = false): Promise<Locator> {
+  await answerJson(page, [{ path: PLUGINS_PATH, body: { agents: [], connectors: providerFixtures } }]);
+  await page.goto(CONNECTIONS);
+  await page.getByRole('button', { name: 'Add connector' }).first().click();
+  const pane = page.getByRole('complementary');
+  await pane.getByRole('radio', { name: 'GitHub', exact: true }).click();
+  await pane.getByRole('radio', { name: /GitHub App/ }).check();
+  await pane.getByRole('button', { name: 'Continue' }).click();
+  await pane.getByLabel('App ID').fill('1234567');
+  await pane.getByLabel('App slug').fill('harbor-labs-desk');
+  await pane
+    .getByLabel('Private key')
+    .setInputFiles({ name: 'desk.pem', mimeType: 'text/plain', buffer: Buffer.from(PEM) });
+  if (client) {
+    await pane.getByLabel('Client ID').fill('Iv1.abc');
+    await pane.getByLabel('Client secret').fill('client-secret-1');
+  }
+  return pane;
+}
+const submit = (pane: Locator) => pane.getByRole('button', { name: 'Continue to GitHub' }).click();
+
+test.describe('a first connection to an App with no return address', () => {
+  test('GitHub opens in a new tab, this page waits and connects by itself', async ({ page }) => {
+    await scriptRequest(page, { reads: [waiting, waiting, found('harbor-labs')], completion: connected });
+    const pane = await fillApp(page);
+    const popup = page.waitForEvent('popup');
+    await submit(pane);
+    const tab = await popup;
+    await expect(tab).toHaveURL(INSTALL);
+    expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+    await expect(pane.getByRole('heading', { name: 'Waiting for GitHub' })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(CONNECTIONS);
+
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    const calls = await callsOf(page);
+    expect(calls.filter((c) => c.startsWith('POST'))).toEqual([
+      'POST ',
+      `POST /${REQUEST_ID}/completion {"accountId":"1"}`,
+    ]);
+    // One tab, however often the page read.
+    expect(page.context().pages()).toHaveLength(2);
+  });
+
+  test('an App that is installed already connects at once, with no tab', async ({ page }) => {
+    await scriptRequest(page, { reads: [found('harbor-labs')], completion: connected });
+    await submit(await fillApp(page));
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible();
+    expect(page.context().pages()).toHaveLength(1);
+  });
+
+  test('an App on several accounts asks which one', async ({ page }) => {
+    await scriptRequest(page, { reads: [found('harbor-labs', 'kim-hale')], completion: connected });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByRole('heading', { name: 'Which GitHub account?' })).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
+    await pane.getByRole('radio', { name: 'kim-hale' }).check();
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible();
+    expect(await callsOf(page)).toContain(`POST /${REQUEST_ID}/completion {"accountId":"2"}`);
+  });
+
+  test('an install that an owner has to approve says so and keeps waiting', async ({ page }) => {
+    await scriptRequest(page, { reads: [waiting, { status: 'waiting', approval: true }] });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByRole('heading', { name: 'Waiting for an approval' })).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('with a client id, the person confirms on GitHub; Back keeps the form as it was', async ({ page }) => {
+    const confirm: ConnectionRequestDto = { status: 'confirm', url: CONFIRM };
+    await scriptRequest(page, { reads: [found('harbor-labs'), confirm], completion: confirm });
+    const pane = await fillApp(page, true);
+    const popup = page.waitForEvent('popup');
+    await submit(pane);
+    await expect(await popup).toHaveURL(CONFIRM);
+    await expect(pane.getByRole('heading', { name: 'Confirm on GitHub' })).toBeVisible();
+    await expect(pane.getByText(/because Client ID and Client secret are filled in/)).toBeVisible();
+    await pane.getByRole('button', { name: 'Back to the details' }).click();
+    await expect(pane.getByLabel('App ID')).toHaveValue('1234567');
+    await expect(pane.getByText('desk.pem')).toBeVisible();
+  });
+
+  test('a provider that does not answer for a moment is asked again; a request that is gone ends the wait', async ({
+    page,
+  }) => {
+    await scriptRequest(page, { reads: [waiting, 503, 404] });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByText('GitHub is not answering. Agent Desk keeps trying.')).toBeVisible({ timeout: 15_000 });
+    await expect(pane.getByText('Could not connect to GitHub')).toBeVisible({ timeout: 15_000 });
+    await expect(pane.getByLabel('App ID')).toHaveValue('1234567');
+  });
+
+  test('closing the pane ends the wait: nothing is read or connected after it', async ({ page }) => {
+    await scriptRequest(page, { reads: [waiting, waiting, found('harbor-labs')], completion: connected });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByRole('heading', { name: 'Waiting for GitHub' })).toBeVisible();
+    // Back from the provider's tab, as the person is when they press a key here.
+    await page.bringToFront();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    const before = (await callsOf(page)).length;
+    // Longer than two reads apart.
+    await page.waitForTimeout(7000);
+    expect(await callsOf(page)).toHaveLength(before);
+  });
+
+  test('back from an App with a return address, an install that waits for an owner says so', async ({ page }) => {
+    await page.goto(`${CONNECTIONS}?connectPending=github`);
+    await expect(page.getByText('GitHub waits for an approval')).toBeVisible();
+    await expect(page.getByText('GitHub was not connected')).toHaveCount(0);
+  });
+});

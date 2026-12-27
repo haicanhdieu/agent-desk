@@ -461,6 +461,22 @@ describe('dev fake routes on the fake plugin package', () => {
     expect((await get('/dev/fake/authorize?redirect_uri=' + encodeURIComponent(redirectUri))).statusCode).toBe(400);
   });
 
+  it('the install page records an App install and sends nobody back', async () => {
+    const page = await get('/dev/fake/install?app=991');
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('/dev/fake/install?app=991&amp;account=2&amp;install=1');
+    const store = new FakeStore(stateDir);
+    expect(await store.appInstalls('991')).toEqual([]);
+    const done = await get('/dev/fake/install?app=991&account=2&install=1');
+    expect(done.statusCode).toBe(200);
+    expect(done.headers['location']).toBeUndefined();
+    expect(done.body).toContain('installed on account 2');
+    expect(await store.appInstalls('991')).toEqual([2]);
+    expect((await get('/dev/fake/install?app=<b>')).statusCode).toBe(400);
+    expect((await get('/dev/fake/install?app=991&account=0&install=1')).statusCode).toBe(400);
+    expect((await get('/dev/fake/install?app=991', null)).statusCode).toBe(401);
+  });
+
   it('every dev route needs a session', async () => {
     expect((await post('/dev/fake/tickets', {}, null)).statusCode).toBe(401);
     expect((await post('/dev/fake/connections/fake-1/revoke', {}, null)).statusCode).toBe(401);

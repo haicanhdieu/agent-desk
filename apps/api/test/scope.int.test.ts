@@ -184,6 +184,13 @@ describe('BR-28: a project outside the caller scope is 404', () => {
       `/api/projects/${p2}/connection-requests`,
       { provider: 'fake', method: 'app', setup: { appId: '1', privateKey: 'k' } },
     ],
+    ['projectConnections.requestsGet', 'GET', `/api/projects/${p2}/connection-requests/${connectionP2}`, undefined],
+    [
+      'projectConnections.requestCompletionsCreate',
+      'POST',
+      `/api/projects/${p2}/connection-requests/${connectionP2}/completion`,
+      { accountId: '1' },
+    ],
     [
       'projectConnections.credentialUpdate',
       'PUT',

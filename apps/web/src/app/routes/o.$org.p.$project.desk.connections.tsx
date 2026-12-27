@@ -33,6 +33,7 @@ import {
   toggleKind,
   type ProjectPluginKind,
 } from '@/features/connections/pluginRows';
+import { useWaitingConnect } from '@/features/connections/waitingConnect';
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
 import { useAgentPane, useAgentRowActions, useAgentTester } from '@/features/desk/agent.pane';
 import { toAgentRowView } from '@/features/desk/agents.map';
@@ -45,13 +46,14 @@ import type { AgentRowView } from '@/mocks/types';
 import { ProjectConnections, type ConnectorsPane, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
 
 /**
- * What the provider's redirect leaves in the address: `connected` or `connectError`, each a provider id, and the
- * support reference of a refused one. The filter and the open pane live here too, so a reload or a shared address
+ * What the provider's redirect leaves in the address: `connected`, `connectPending` (somebody has to approve it at the
+ * provider first) or `connectError`, each a provider id, and the support reference of a refused one. The filter and the open pane live here too, so a reload or a shared address
  * shows the same page: `kind` is the kinds shown, `add` is `new` (the plugin choices) or a plugin's id, `edit` is an
  * agent's id, `reconnect` is a connection's id.
  */
 const ConnectionsSearch = z.object({
   connected: ProviderId.optional().catch(undefined),
+  connectPending: ProviderId.optional().catch(undefined),
   connectError: ProviderId.optional().catch(undefined),
   requestId: z.string().max(200).optional().catch(undefined),
   // The kinds shown (`agent`, `repo`, `board`, comma-separated); missing or invalid means every kind the viewer may read.
@@ -170,7 +172,7 @@ function ConnectionsRoute() {
   const ready = !agentsPending && !connectionsPending;
 
   // Back from the provider: the heading takes focus once the page is there, and the banner says what happened.
-  const returned = search.connected ?? search.connectError;
+  const returned = search.connected ?? search.connectPending ?? search.connectError;
   const focused = useRef(false);
   useEffect(() => {
     if (returned === undefined || !ready || focused.current) return;
@@ -339,8 +341,36 @@ function ConnectionsRoute() {
     return () => document.removeEventListener('keydown', onKey);
   });
 
+  const waitingFor = useRef<ProviderDto | null>(null);
+  const waitingConnect = useWaitingConnect({
+    org,
+    projectId,
+    onConnected: () => {
+      startConnect.reset();
+      if (waitingFor.current) connected(waitingFor.current);
+    },
+    onFailed: (e) => {
+      startConnect.reset();
+      failure(e);
+    },
+  });
+  const stopWaiting = () => {
+    waitingConnect.stop();
+    startConnect.reset();
+  };
+  // Leaving the pane (Back in the browser, another plugin) ends the wait, so nothing connects behind the person's back.
+  const leavePane = useRef(stopWaiting);
+  useEffect(() => {
+    leavePane.current = stopWaiting;
+  });
+  useEffect(() => () => leavePane.current(), [paneKey]);
   const saving =
-    connectForm.isPending || updateCredential.isPending || startConnect.isPending || startConnect.isSuccess;
+    connectForm.isPending ||
+    updateCredential.isPending ||
+    startConnect.isPending ||
+    // Without a request the browser is leaving for the provider.
+    (startConnect.isSuccess && startConnect.data.requestId === undefined) ||
+    waitingConnect.busy;
 
   const submit = (method: string, fields: Record<string, string>) => {
     if (paneTarget === null || paneTarget.provider === null || saving) return;
@@ -372,7 +402,14 @@ function ConnectionsRoute() {
         ...(Object.keys(setup).length > 0 && { setup }),
         ...(connection && { connectionId: connection.id }),
       },
-      { onError: failure },
+      {
+        onSuccess: ({ url, requestId }) => {
+          if (requestId === undefined) return;
+          waitingFor.current = provider;
+          waitingConnect.start({ requestId, url });
+        },
+        onError: failure,
+      },
     );
   };
 
@@ -479,7 +516,13 @@ function ConnectionsRoute() {
           formError,
           onSubmit: submit,
           onStart: redirect,
-          onClose: close,
+          onClose: () => {
+            stopWaiting();
+            close();
+          },
+          ...(waitingConnect.waiting && { waiting: waitingConnect.waiting }),
+          onChooseAccount: waitingConnect.choose,
+          onStopWaiting: stopWaiting,
           ...(formError !== null && { error: formError.kind }),
           ...(initialMethod !== undefined && { initialMethod }),
           // New credentials remove a managed webhook: say so while this connection has one (BR-36).
@@ -524,7 +567,9 @@ function ConnectionsRoute() {
     <>
       {returned !== undefined && ready && (
         <ReturnBanner
-          failed={search.connectError !== undefined}
+          outcome={
+            search.connected !== undefined ? 'connected' : search.connectPending !== undefined ? 'pending' : 'failed'
+          }
           name={returnedName ?? returned}
           requestId={search.requestId}
           backHref={connectionsHref}
@@ -645,17 +690,24 @@ function ConnectionsRoute() {
 }
 
 function ReturnBanner({
-  failed,
+  outcome,
   name,
   requestId,
   backHref,
 }: {
-  failed: boolean;
+  outcome: 'connected' | 'pending' | 'failed';
   name: string;
   requestId: string | undefined;
   backHref: string;
 }) {
-  return failed ? (
+  if (outcome === 'pending') {
+    return (
+      <Banner tone="late" icon={<Icon name="info" size={16} />} live="polite" title={`${name} waits for an approval`}>
+        An owner of the {name} account has to approve the request. Once they have, connect {name} again here.
+      </Banner>
+    );
+  }
+  return outcome === 'failed' ? (
     <Banner
       tone="err"
       icon={<Icon name="warning" size={16} />}
