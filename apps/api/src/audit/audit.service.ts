@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { agents, auditLog, invitations, projects, rules, runners, runs, user, withOrg, type Db } from '@agentdesk/db';
 import {
   Id,
@@ -13,6 +13,12 @@ import {
 import { DB } from '../db/db.module';
 import { loadAllRoles } from '../orgs/roles';
 import { auditViewerOf, toAuditEntry, type AuditLookups } from './audit-view';
+
+/**
+ * The interceptor's request row of this route stays in `audit_log` but is not listed: the typed
+ * `project.runner_network.updated` entry says the same, and an unchanged save must show nothing.
+ */
+const HIDDEN_REQUEST_ACTION = 'PUT runners.networkAccess';
 
 @Injectable()
 export class AuditService {
@@ -49,15 +55,16 @@ export class AuditService {
   private async page(access: Access, orgId: string, q: PageQuery, where: SQL): Promise<Page<AuditEntryDto>> {
     const { limit, offset } = pageWindow(q);
     const viewer = auditViewerOf(access);
+    const shown = sql`${where} and ${ne(auditLog.action, HIDDEN_REQUEST_ACTION)}`;
     return withOrg(this.db, orgId, async (tx) => {
       const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(auditLog)
-        .where(where);
+        .where(shown);
       const rows = await tx
         .select()
         .from(auditLog)
-        .where(where)
+        .where(shown)
         .orderBy(desc(auditLog.at), desc(auditLog.id))
         .limit(limit)
         .offset(offset);

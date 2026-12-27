@@ -1202,6 +1202,29 @@ describe('runners network access', () => {
     expect((rows[0]?.['at'] as Date).getTime()).toBeGreaterThan(before - 60_000);
   });
 
+  it('shows one audit entry per change in the project and org audit logs, none for an unchanged save', async () => {
+    const p = await newProject();
+    const r = await createRunner(t, owner, p, { name: 'Viewed net' });
+    await save(r.id, NONE);
+    await save(r.id, NONE);
+    await save(r.id, { ...NONE, level: 'full' });
+    for (const url of [`/api/projects/${p}/audit?pageSize=100`, `/api/orgs/${orgA}/audit?pageSize=100`]) {
+      const res = await send('GET', url, owner);
+      expect(res.statusCode, res.body).toBe(200);
+      const { items } = res.json<{ items: { action: string; target: { id: string | null } }[] }>();
+      expect(
+        items.filter((e) => e.target.id === r.id && /network/i.test(e.action)).map((e) => e.action),
+        url,
+      ).toEqual(['project.runner_network.updated', 'project.runner_network.updated']);
+    }
+    // The request row is still written (security.md: every mutating call).
+    const requests = await asOrg(orgA, `select 1 from audit_log where action = $1 and target_id = $2`, [
+      'PUT runners.networkAccess',
+      r.id,
+    ]);
+    expect(requests.rows).toHaveLength(3);
+  });
+
   it('keeps the last of two saves and audits both', async () => {
     const p = await newProject();
     const id = await defaultRunnerId(t, orgA, p);
