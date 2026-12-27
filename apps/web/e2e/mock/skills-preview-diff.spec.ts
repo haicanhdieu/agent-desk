@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG } from './mock';
 
 // The Skills editor's Preview and Diff views, against the qa-e2e fixture (src/mocks/skills.ts). Each test starts from
@@ -18,8 +18,21 @@ const preview = (page: Page) => page.getByRole('region', { name: 'Skill preview'
 const diff = (page: Page) => page.getByRole('region', { name: 'Changes against main' });
 const commit = (page: Page) => page.getByRole('button', { name: 'Submit changes' });
 const unsaved = (page: Page) => page.getByText('Unsaved changes');
+// Streamdown draws a diagram only once its own block shows inside the Preview column; the heading above it can be in
+// view while the block is still below the column's edge. So scroll the block itself, the one after the heading.
+const blockAfter = (page: Page, heading: string) =>
+  preview(page).getByRole('heading', { name: heading }).locator('xpath=following-sibling::*[1]');
+// The block may still be the loading placeholder, which the diagram replaces, so scroll and check again until it passes.
+const scrollUntil = (block: Locator, check: () => Promise<void>) =>
+  expect(async () => {
+    await block.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await check();
+  }).toPass({ timeout: 15_000 });
 
 test('Preview shows the skill as formatted Markdown with its diagram', async ({ page }) => {
+  // Short enough that the Flow heading starts below the Preview column's edge, so it can always be scrolled to that
+  // edge, which leaves its diagram block out of view.
+  await page.setViewportSize({ width: 1280, height: 560 });
   await open(page);
   await view(page, 'Preview');
   const region = preview(page);
@@ -28,11 +41,22 @@ test('Preview shows the skill as formatted Markdown with its diagram', async ({ 
   await expect(region.getByRole('heading', { level: 3, name: 'qa-e2e' })).toBeVisible();
   await expect(region.getByRole('table')).toBeVisible();
   await expect(region.getByRole('columnheader', { name: 'What to try' })).toBeVisible();
-  // Streamdown draws a diagram once it is scrolled near the view, so bring each fence into the column first (the shell's
-  // header and setup warning leave the column less room than the old frame did).
-  await region.getByRole('heading', { name: 'Flow' }).scrollIntoViewIfNeeded();
-  await expect(region.locator('svg').filter({ hasText: 'Explore' }).first()).toBeVisible();
-  await region.getByRole('heading', { name: 'Not drawn' }).scrollIntoViewIfNeeded();
+  const flow = blockAfter(page, 'Flow');
+  // A scroll that stops at the heading leaves the diagram block out of view, so it is never drawn (#710). Retried
+  // because a late font or layout change above the heading moves it.
+  const flowHeading = region.getByRole('heading', { name: 'Flow' });
+  await expect(async () => {
+    await flowHeading.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    await expect(flowHeading).toBeInViewport({ timeout: 2000 });
+    await expect(flow).not.toBeInViewport({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  await scrollUntil(flow, () =>
+    expect(flow.locator('svg').filter({ hasText: 'Explore' }).first()).toBeVisible({ timeout: 2000 }),
+  );
+  const notDrawn = blockAfter(page, 'Not drawn');
+  await scrollUntil(notDrawn, () =>
+    expect(notDrawn).toContainText('This diagram could not be drawn', { timeout: 2000 }),
+  );
   await expect(region.getByText('This diagram could not be drawn')).toHaveCount(1);
   await expect(source(page)).toHaveCount(0);
 });
