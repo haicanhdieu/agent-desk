@@ -2017,6 +2017,8 @@ export interface BrokerCallSpec {
   body?: string;
   /** Calls of one list with the same `session` go in order over one TLS connection. */
   session?: string;
+  /** Over HTTP/2, on a connection of its own, with no total time limit. */
+  h2?: boolean;
 }
 
 const encodeBrokerCalls = (calls: BrokerCallSpec[]): string => Buffer.from(JSON.stringify(calls)).toString('base64');

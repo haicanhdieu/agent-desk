@@ -24,7 +24,7 @@
 //     port), the call goes direct, trusting the PEM at FAKE_DIRECT_CA_PATH when set. Otherwise it goes through HTTPS_PROXY
 //     (an HTTP CONNECT tunnel), even for a host in NO_PROXY (the one known difference from a real pod), trusting
 //     BROKER_CA_PATH. Calls of one list with the same `session` go in order over one TLS connection; a `Host` in
-//     `headers` is sent as given. Each logs `agentdesk: broker-call <name> <status|error> <b64 body>`; a setup test also writes
+//     `headers` is sent as given. A call with `h2: true` goes over HTTP/2. Each logs `agentdesk: broker-call <name> <status|error> <b64 body>`; a setup test also writes
 //     `setup| broker-call <name> <status|error>` to its prepare log. The prompt is data, never executed;
 //   - a failed setup in a real run exits 78 before `session started`, like the runner;
 //   - RUN_MODE=setup_test: session started after the setup markers (pass or fail), the pane is a shell that echoes typed
@@ -91,6 +91,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
+import { connect as h2Connect } from 'node:http2';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { connect as tlsConnect } from 'node:tls';
 import {
@@ -405,9 +406,35 @@ const oneConnection = async (target) => {
   agent.createConnection = () => connection;
   return agent;
 };
+// One HTTP/2 request on a TLS connection of its own. It has no total limit: only 15 s without data ends it.
+const h2Call = async (call, target) => {
+  const { trust, socket } = await routeTo(target);
+  const to = socket ? { socket } : { host: target.hostname, port: Number(target.port || 443) };
+  const session = h2Connect(target.origin, {
+    createConnection: () => tlsConnect({ ...to, servername: target.hostname, ALPNProtocols: ['h2'], ...trust }),
+  });
+  return new Promise((resolve, reject) => {
+    session.on('error', reject);
+    const path = `${target.pathname}${target.search}`;
+    const stream = session.request({ ':method': call.method, ':path': path, ...call.headers });
+    let status = 0;
+    const chunks = [];
+    stream.on('response', (headers) => (status = headers[':status']));
+    stream.on('data', (c) => chunks.push(c));
+    stream.on('error', reject);
+    stream.on('close', () => {
+      session.close();
+      if (stream.rstCode === 0 && status !== 0) resolve({ status, body: Buffer.concat(chunks) });
+      else reject(new Error(`stream closed early (${stream.rstCode})`));
+    });
+    stream.setTimeout(15_000, () => stream.destroy(new Error('call timeout')));
+    stream.end(typeof call.body === 'string' ? call.body : undefined);
+  });
+};
 const brokerCall = async (call, agent) => {
   const target = new URL(call.url);
   if (target.protocol !== 'https:') throw new Error('https only');
+  if (call.h2 === true) return h2Call(call, target);
   let route = { agent };
   if (!agent) {
     const { trust, socket } = await routeTo(target);

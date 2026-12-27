@@ -295,6 +295,28 @@ function model(req: IncomingMessage, res: ServerResponse): void {
 }
 
 /** The names a fake pod's gateway sends here as other sites (only `FakeKubeGateway` maps them). */
+const SlowStream = z.object({
+  ms: z.coerce.number().int().positive().max(300_000),
+  every: z.coerce.number().int().positive(),
+});
+
+/** An answer that arrives slowly: a `.` each `every` ms for `ms`, then `done`. */
+function slowStream(res: ServerResponse, url: URL): Promise<void> {
+  const query = SlowStream.safeParse(Object.fromEntries(url.searchParams));
+  if (!query.success) return Promise.reject(new HttpAnswer(400));
+  const { ms, every } = query.data;
+  res.writeHead(200, { 'content-type': 'text/plain' });
+  let left = Math.ceil(ms / every);
+  const timer = setInterval(() => {
+    res.write('.');
+    if (--left > 0) return;
+    clearInterval(timer);
+    res.end('done');
+  }, every);
+  res.on('close', () => clearInterval(timer));
+  return Promise.resolve();
+}
+
 const isOtherSite = (host: string): boolean => host.replace(/:\d+$/, '').endsWith('.e2e.test');
 
 /**
@@ -311,6 +333,7 @@ export function fakeHostHandler(store: FakeStore): (req: IncomingMessage, res: S
       return board(store, req, res, url);
     const host = req.headers.host ?? '';
     if (host === MODEL_HOST && req.method === 'POST' && url.pathname === '/v1/messages') return model(req, res);
+    if (req.method === 'GET' && isOtherSite(host) && url.pathname === '/slow-stream') return slowStream(res, url);
     if (req.method === 'GET' && isOtherSite(host)) return send(res, 200, { host });
     throw new HttpAnswer(404);
   });

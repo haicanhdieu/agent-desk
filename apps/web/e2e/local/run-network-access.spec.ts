@@ -682,6 +682,16 @@ test.describe('BR-23, BR-27 and BR-46: what a blocked call says', () => {
     await expectNothingBlocked(runId);
   });
 
+  test('R3-1: an HTTP/2 answer that streams past the idle limit is not cut', async () => {
+    const runId = await runWith(limited(['allowed.e2e.test']));
+    // The gateway's idle limit is 120 s and fixed; the site keeps sending for 135 s.
+    const url = e2eUrl('allowed', '/slow-stream?ms=135000&every=1000');
+    const done = await sendCalls(runId, [{ name: 'slow', method: 'GET', url, h2: true }], 'run', 200_000);
+    expect(done['slow']?.status, done['slow']?.body).toBe(200);
+    expect(done['slow']?.body).toBe(`${'.'.repeat(135)}done`);
+    await expectNothingBlocked(runId);
+  });
+
   test('TC-27.1: a blocked call ends with an error answer, not a timeout, naming the site', async () => {
     const runId = await runWith(limited([]));
     // "At once": the answer, not only an error in the end, is due 15 s after the call is queued in an idle pod.

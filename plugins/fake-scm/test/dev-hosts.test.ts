@@ -90,6 +90,28 @@ describe('the fake scm host', () => {
   });
 });
 
+describe('the fake slow site', () => {
+  const read = (path: string) =>
+    new Promise<{ status: number; body: string }>((done, fail) => {
+      const req = httpRequest(`${base}${path}`, { headers: { host: 'allowed.e2e.test' } }, (res) => {
+        let body = '';
+        res.on('data', (c: Buffer) => (body += c.toString()));
+        res.on('end', () => done({ status: res.statusCode ?? 0, body }));
+      });
+      req.on('error', fail);
+      req.end();
+    });
+
+  it('sends a piece at each interval for the asked time, then "done"', async () => {
+    expect(await read('/slow-stream?ms=50&every=10')).toEqual({ status: 200, body: '.....done' });
+  });
+
+  it('refuses a time over five minutes or a missing interval', async () => {
+    expect((await read('/slow-stream?ms=300001&every=10')).status).toBe(400);
+    expect((await read('/slow-stream?ms=50')).status).toBe(400);
+  });
+});
+
 describe('the fake model host', () => {
   const ask = (headers: Record<string, string>) =>
     new Promise<{ status: number; body: string }>((resolve, reject) => {
