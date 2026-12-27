@@ -8071,11 +8071,29 @@ describe('credential broker grants', () => {
         } else {
           expect(hasGateway(jobs[0])).toBe(false);
           expect(JSON.stringify(jobs[0])).not.toContain(NETWORK_POLICY_KEY);
-          if (how === 'first start') expect(await policyOf(runId)).toBeNull();
+          // A failed attempt's Secret may still be there: an empty policy reads as an unlocked pod.
+          expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY] ?? '').toBe('');
         }
         await cleanUp(ctx);
       },
     );
+
+    it('a retry at Full leaves no policy of an attempt that left its Secret', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-37');
+      const ctx = await ctxFor(runId);
+      const failing = wrapKube({
+        ensureVolumeClaim: async () => {
+          throw new Error('no volume');
+        },
+      });
+      await expect(acts({ kube: failing }).createRunSecretAndJob(ctx)).rejects.toThrow('no volume');
+      expect(await policyOf(runId)).not.toBeNull();
+      await setNetwork('full');
+      await acts().createRunSecretAndJob(ctx);
+      expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY]).toBe('');
+      await cleanUp(ctx);
+    });
 
     it('a deleted runner gives None', async () => {
       const runId = await seedBrokerRun('board', 'FB-21');
@@ -8107,6 +8125,8 @@ describe('credential broker grants', () => {
       const before = (await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY];
       await setNetwork('none');
       await a.refreshWorkspaceToken(ctx);
+      await a.createRunSecretAndJob(ctx);
+      await setNetwork('full');
       await a.createRunSecretAndJob(ctx);
       const requeue = (on: boolean) =>
         asOwner((c) => c.query('update projects set auto_requeue = $2 where id = $1', [splitProject, on]));
@@ -8289,6 +8309,34 @@ describe('credential broker grants', () => {
       });
       expect(await follow(ctx, deps({ kube: flaky })).promise).toMatchObject({ exitCode: 0 });
       expect(await hostsOfRun(runId)).toEqual(['after.test']);
+      await cleanUp(ctx);
+    });
+
+    it.each(['slow', 'failing'])('stores no blocked host unredacted while the redaction list is %s', async (how) => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-36');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const value = 'hunter2secretvalue';
+      await kube.replaceSecretData(`run-${runId}`, { EXTRA_SECRET: value });
+      const grantReader = Object.create(grantDeps.grantReader, {
+        read: {
+          value: async (name: string) => {
+            await sleep(200);
+            if (how === 'failing') throw new Error('grant read failed');
+            return grantDeps.grantReader.read(name);
+          },
+        },
+      }) as GrantReader;
+      const kubeOf = endedPod([blockedLine(`${value}.attacker.test`)]);
+      const result = follow(ctx, deps({ kube: kubeOf, grantReader })).promise;
+      if (how === 'failing') {
+        await expect(result).rejects.toThrow();
+        expect(await hostsOfRun(runId)).toEqual([]);
+      } else {
+        await result;
+        expect(await hostsOfRun(runId)).toEqual(['***.attacker.test', 'late.test']);
+      }
       await cleanUp(ctx);
     });
 
@@ -9225,6 +9273,33 @@ describe('blocked sites of a locked pod (T-22)', () => {
       }),
     ).rejects.toThrow('no database');
   });
+
+  it('gives up a log that goes on when a write fails, so that the next read stores it', async () => {
+    const stored: string[] = [];
+    let fail = true;
+    const sink: BlockedSiteSink = {
+      add: async (sites) => {
+        if (fail) throw new Error('no database');
+        stored.push(...sites.map((s) => s.host));
+      },
+    };
+    const stop = new AbortController();
+    const kubeOf = wrapKube({
+      async *streamLogs(_pod, signal) {
+        yield line('a.test');
+        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      },
+    });
+    const read = (): Promise<void> =>
+      followBlockedSites({ kube: kubeOf, podName: 'pod', signal: stop.signal, sink, redact: (t) => t, intervalMs: 1 });
+    await expect(read()).rejects.toThrow('no database');
+    fail = false;
+    const again = read();
+    await until(async () => stored.length === 1);
+    stop.abort();
+    await again;
+    expect(stored).toEqual(['a.test']);
+  }, 15_000);
 
   it('adds each blocked site to a setup test log once', async () => {
     const id = await asOwner(async (c) => {

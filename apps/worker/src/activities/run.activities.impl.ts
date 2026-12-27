@@ -1746,6 +1746,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
+      // A policy left by a failed Limited attempt would make this Full pod read as locked. A pod that is there keeps its
+      // own lock.
+      if (!locked && existing[NETWORK_POLICY_KEY] && (await kube.getRunPod(name)) === null) {
+        await kube.replaceSecretData(name, { [NETWORK_POLICY_KEY]: '' });
+      }
       // Recorded once (only while null), redacted with the same list as run output. The PROMPT env stays as built.
       const finalPrompt = redact(prompt, await redactionList(ctx));
       await withOrg(db, ctx.orgId, (tx) =>
@@ -2543,12 +2548,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           if (!(await isLocked(ctx))) return;
           const pod = await kube.getRunPod(runJobName(ctx.runId));
           if (pod) {
+            // Loaded before a line is read: the follow of the pod may not have its list yet. A failed load stores nothing.
+            const loaded = await redactionList(ctx);
             await followBlockedSites({
               kube,
               podName: pod.name,
               signal: abort.signal,
               sink,
-              redact: (text) => redact(text, secrets()),
+              redact: (text) => redact(text, [...new Set([...loaded, ...secrets()])]),
             });
           }
         } catch {

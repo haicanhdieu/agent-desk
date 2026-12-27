@@ -1857,6 +1857,18 @@ describe("a setup test takes its runner's network access", () => {
     expect(await start('full')).toEqual({ policy: null, gateway: false });
   });
 
+  it('a retry at Full leaves no policy of an earlier attempt', async () => {
+    await setNetwork('full');
+    const ref = await seedTest('make setup');
+    const name = setupTestJobName(ref.setupTestId);
+    // What a Limited attempt that died before its Job leaves behind.
+    await kube.ensureSecret(name, { [NETWORK_POLICY_KEY]: '{"version":1,"rules":[],"always":[]}' }, {});
+    const acts = createSetupTestActivities(on());
+    await acts.createSetupTestJob(ref);
+    expect((await kube.readSecret(name))?.[NETWORK_POLICY_KEY]).toBe('');
+    await acts.finalizeSetupTest(ref);
+  });
+
   it('a locked test whose code plugin declares no pod access still gets its gateway', async () => {
     await setNetwork('none');
     podAccessOf = null;

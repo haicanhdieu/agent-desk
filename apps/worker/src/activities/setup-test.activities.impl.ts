@@ -469,6 +469,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
+      // A policy left by a failed Limited attempt would make this Full pod read as locked. A pod that is there keeps its
+      // own lock.
+      if (!locked && existing[NETWORK_POLICY_KEY] && (await kube.getRunPod(name)) === null) {
+        await kube.replaceSecretData(name, { [NETWORK_POLICY_KEY]: '' });
+      }
       try {
         await kube.ensureJob(job);
       } catch (err) {

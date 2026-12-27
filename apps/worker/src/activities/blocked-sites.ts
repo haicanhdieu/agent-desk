@@ -133,6 +133,9 @@ export async function followBlockedSites(o: {
   let lastWrite = 0;
   let writing = Promise.resolve();
   let failure: { error: unknown } | undefined;
+  // A failed write ends the read: the caller reads the log again, which a log that goes on would otherwise never allow.
+  const failed = new AbortController();
+  const signal = AbortSignal.any([o.signal, failed.signal]);
 
   const write = (): Promise<void> => {
     clearTimeout(timer);
@@ -146,20 +149,21 @@ export async function followBlockedSites(o: {
         await o.sink.add(batch);
       } catch (error) {
         failure = { error };
+        failed.abort();
       }
     });
     return writing;
   };
 
   try {
-    for await (const line of o.kube.streamLogs(o.podName, o.signal, GATEWAY_CONTAINER)) {
+    for await (const line of o.kube.streamLogs(o.podName, signal, GATEWAY_CONTAINER)) {
       const site = blockedSiteOf(line, (text) => o.redact(text));
       if (!site) continue;
       widest([site], pending);
       timer ??= setTimeout(() => void write(), Math.max(0, lastWrite + intervalMs - Date.now()));
     }
   } catch (err) {
-    if (!o.signal.aborted) throw err;
+    if (!signal.aborted) throw err;
   } finally {
     await write();
   }
