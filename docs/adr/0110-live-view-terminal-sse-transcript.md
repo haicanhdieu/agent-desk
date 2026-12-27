@@ -1,7 +1,7 @@
 # 0110. Live view: terminal, SSE and transcript
 
 - Status: Accepted
-- Last verified: 2026-12-26 against cfbd2656; only the typing signal, idle time and status frame rules, and on 6bf2e3dc plus the tool results and subagent threads change the Transcript section, re-checked (earlier: 2026-12-19 against 9f71664b)
+- Last verified: 2026-12-27 against 2b8ba93d; only the Transcript section re-checked (earlier: 2026-12-26 against cfbd2656 for the typing signal, idle time and status frame rules; 2026-12-19 against 9f71664b)
 - Replaces: ADR-0014, ADR-0015, ADR-0027 (old numbers, for search)
 
 ## Scope

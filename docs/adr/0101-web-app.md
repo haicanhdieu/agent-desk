@@ -1,7 +1,7 @@
 # 0101. Web app
 
 - Status: Accepted
-- Last verified: 2026-12-14 against e03d69ee
+- Last verified: 2026-12-27 against 2b8ba93d; only the Untrusted text rules on the two Markdown renderers re-checked (earlier: 2026-12-14 against e03d69ee)
 - Replaces: ADR-0003, ADR-0028 (UI side), ADR-0054 (web stays provider-agnostic)
 
 ## Scope
