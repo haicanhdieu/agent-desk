@@ -21,6 +21,15 @@ export const SETUP_TEST_KIND = 'setup-test';
 /** The container that runs the agent in a run pod. */
 export const RUN_CONTAINER = 'agent';
 
+/** The sidecar of a locked pod: its only way out. */
+export const GATEWAY_CONTAINER = 'gateway';
+/** The init container of a locked pod that downloads the agent's tools. */
+export const FETCH_TOOLS_CONTAINER = 'fetch-tools';
+/** Seccomp profile of `setup` and `agent` in a locked pod, relative to the kubelet's seccomp folder. */
+export const ROOM_SECCOMP_PROFILE = 'agentdesk/room.json';
+/** Exit code of a container whose room could not be made. */
+export const ROOM_FAILED_EXIT_CODE = 84;
+
 export const runJobName = (runId: string): string => `run-${runId}`;
 
 /** Name of a run's volume claim (same as its Job and Secret). */
@@ -29,6 +38,16 @@ export const runVolumeName = (runId: string): string => `run-${runId}`;
 export const setupTestJobName = (setupTestId: string): string => `setup-test-${setupTestId}`;
 
 export type RunPodPhase = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Unknown';
+
+/** Only on a pod that has a `gateway` container. */
+export interface PodLock {
+  /** When the last start step finished: the gateway passed its probe, or fetch-tools ended. Null before the first. */
+  lastStepAt: Date | null;
+  /** A step of the lock failed: the gateway or fetch-tools ended with an error, or the node has no room profile. */
+  failed?: 'gateway' | 'tools' | 'profile';
+  /** The pod has no `spec.resources` memory limit, or `setup`, `agent` or `gateway` got a memory limit of its own. */
+  limitDropped?: true;
+}
 
 export interface RunPod {
   name: string;
@@ -48,6 +67,7 @@ export interface RunPod {
   setup?: 'pending' | 'started';
   /** The `setup` init container is running now: its log stream ending does not mean setup ended. */
   setupRunning?: true;
+  lock?: PodLock;
 }
 
 /** A pods/exec session (tty). Bytes in both directions are opaque. */
@@ -120,6 +140,8 @@ export interface KubeGateway {
   /** Volume claims carrying the run labels. */
   listRunVolumeClaims(): Promise<RunVolumeRef[]>;
   ensureJob(spec: V1Job): Promise<void>;
+  /** Sends the Job as a dry run; true when the answer keeps `spec.template.spec.resources`. Creates nothing. */
+  keepsPodResources(spec: V1Job): Promise<boolean>;
   getRunPod(jobName: string): Promise<RunPod | null>;
   /** Sets the Job's `activeDeadlineSeconds` (absolute, so a retry is safe); a missing Job is success. */
   setJobDeadline(jobName: string, seconds: number): Promise<void>;

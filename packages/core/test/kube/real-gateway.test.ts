@@ -1,5 +1,12 @@
 import type { Writable } from 'node:stream';
-import { ApiException, type V1Job, type V1Pod } from '@kubernetes/client-node';
+import {
+  ApiException,
+  type V1ContainerState,
+  type V1ContainerStatus,
+  type V1Job,
+  type V1Pod,
+  type V1PodSpec,
+} from '@kubernetes/client-node';
 import { describe, expect, it, vi } from 'vitest';
 import { classifyKubeError } from '../../src/kube/transient';
 import {
@@ -10,13 +17,14 @@ import {
   type KubeCoreApi,
   type KubeLogApi,
 } from '../../src/kube/real-gateway';
+import { FakeKubeGateway } from '../../src/kube/fake-gateway';
 
 const NS = 'agentdesk-runs';
 const apiErr = (code: number) => new ApiException(code, `HTTP ${code}`, {}, {});
 
 function mocks() {
   const batch = {
-    createNamespacedJob: vi.fn(async (_: { namespace: string; body: V1Job }) => ({})),
+    createNamespacedJob: vi.fn(async (_: { namespace: string; body: V1Job; dryRun?: string }): Promise<V1Job> => ({})),
     deleteNamespacedJob: vi.fn(async (_: { name: string; namespace: string; propagationPolicy?: string }) => ({})),
     listNamespacedJob: vi.fn(async (_: { namespace: string; labelSelector?: string }) => ({ items: [] as V1Job[] })),
     patchNamespacedJob: vi.fn(async (_: { name: string; namespace: string; body: unknown }, __?: unknown) => ({})),
@@ -608,5 +616,170 @@ describe('RealKubeGateway volume claims', () => {
       namespace: NS,
       labelSelector: 'agentdesk/run-id',
     });
+  });
+});
+
+describe('RealKubeGateway lock states', () => {
+  const POD_LIMITS = { limits: { cpu: '2', memory: '4Gi' } };
+  const T1 = new Date('2026-12-27T10:00:00Z');
+  const T2 = new Date('2026-12-27T10:01:00Z');
+
+  const status = (
+    name: string,
+    state: V1ContainerState,
+    extra: Partial<V1ContainerStatus> = {},
+  ): V1ContainerStatus => ({
+    name,
+    image: 'i',
+    imageID: '',
+    ready: false,
+    restartCount: 0,
+    state,
+    ...extra,
+  });
+  const initializing = { waiting: { reason: 'PodInitializing' } };
+
+  function lockedPod(
+    init: V1ContainerStatus[],
+    opts: { phase?: string; agent?: V1ContainerState; spec?: Partial<V1PodSpec> } = {},
+  ): V1Pod {
+    return {
+      metadata: { name: 'run-x-abc' },
+      spec: {
+        resources: POD_LIMITS,
+        initContainers: [{ name: 'gateway' }, { name: 'fetch-tools' }, { name: 'setup' }],
+        containers: [{ name: 'agent' }],
+        ...opts.spec,
+      },
+      status: {
+        phase: opts.phase ?? 'Pending',
+        initContainerStatuses: init,
+        containerStatuses: [status('agent', opts.agent ?? initializing)],
+      },
+    };
+  }
+
+  async function read(pod: V1Pod) {
+    const m = mocks();
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod] });
+    return m.gw.getRunPod('run-x');
+  }
+
+  const job: V1Job = {
+    metadata: { name: 'run-x' },
+    spec: { template: { spec: { resources: POD_LIMITS, containers: [{ name: 'agent' }] } } },
+  };
+
+  it('a dry run that drops spec.resources is noticed', async () => {
+    const m = mocks();
+    m.batch.createNamespacedJob.mockResolvedValueOnce({
+      spec: { template: { spec: { containers: [{ name: 'agent' }] } } },
+    });
+    expect(await m.gw.keepsPodResources(job)).toBe(false);
+    m.batch.createNamespacedJob.mockResolvedValueOnce(job);
+    expect(await m.gw.keepsPodResources(job)).toBe(true);
+    expect(m.batch.createNamespacedJob.mock.calls).toEqual([
+      [{ namespace: NS, body: job, dryRun: 'All' }],
+      [{ namespace: NS, body: job, dryRun: 'All' }],
+    ]);
+  });
+
+  it('a dry run of a Job that already exists passes; another error propagates', async () => {
+    const m = mocks();
+    m.batch.createNamespacedJob.mockRejectedValueOnce(apiErr(409));
+    expect(await m.gw.keepsPodResources(job)).toBe(true);
+    m.batch.createNamespacedJob.mockRejectedValueOnce(apiErr(403));
+    await expect(m.gw.keepsPodResources(job)).rejects.toThrow();
+  });
+
+  it('the fake cluster keeps spec.resources, having none to drop it', async () => {
+    expect(await new FakeKubeGateway('/nonexistent/fake-kube').keepsPodResources(job)).toBe(true);
+  });
+
+  it('a pod whose container got its own memory limit', async () => {
+    const limited = { resources: { limits: { memory: '1Gi' } } };
+    for (const spec of [
+      { initContainers: [{ name: 'gateway', ...limited }, { name: 'setup' }] },
+      { initContainers: [{ name: 'gateway' }, { name: 'setup', ...limited }] },
+      { containers: [{ name: 'agent', ...limited }] },
+      { resources: undefined },
+      { resources: { limits: { cpu: '2' } } },
+    ]) {
+      expect((await read(lockedPod([], { spec })))?.lock?.limitDropped).toBe(true);
+    }
+    const right = await read(
+      lockedPod([], { spec: { containers: [{ name: 'agent', resources: { requests: { memory: '1Gi' } } }] } }),
+    );
+    expect(right?.lock).toEqual({ lastStepAt: null });
+  });
+
+  it('a node without the room profile', async () => {
+    const message =
+      'cannot load seccomp profile "/var/lib/kubelet/seccomp/agentdesk/room.json": no such file or directory';
+    const waiting = (name: string, reason: string, text: string) =>
+      status(name, { waiting: { reason, message: text } });
+    const setup = await read(lockedPod([waiting('setup', 'CreateContainerError', message)]));
+    expect(setup?.lock?.failed).toBe('profile');
+    const resume = await read(lockedPod([], { agent: { waiting: { reason: 'CreateContainerError', message } } }));
+    expect(resume?.lock?.failed).toBe('profile');
+    const other = await read(lockedPod([waiting('setup', 'CreateContainerError', 'no such secret')]));
+    expect(other?.lock).toEqual({ lastStepAt: null });
+    const pull = await read(lockedPod([waiting('setup', 'ImagePullBackOff', 'Back-off pulling image')]));
+    expect(pull?.lock).toEqual({ lastStepAt: null });
+  });
+
+  it('a failed gateway or tool step is a failed start', async () => {
+    const started = status('gateway', { running: { startedAt: T1 } }, { started: true });
+    const exit1 = { terminated: { exitCode: 1, reason: 'Error' } };
+    const tools = await read(lockedPod([started, status('fetch-tools', exit1)], { phase: 'Failed' }));
+    expect(tools).toMatchObject({ name: 'run-x-abc', phase: 'Failed', lock: { failed: 'tools' } });
+    for (const gateway of [
+      status('gateway', { waiting: { reason: 'CrashLoopBackOff' } }, { started: false, lastState: exit1 }),
+      status('gateway', { running: { startedAt: T2 } }, { started: false, restartCount: 1, lastState: exit1 }),
+      status('gateway', exit1, { started: false }),
+    ]) {
+      const pod = await read(lockedPod([gateway, status('setup', initializing)]));
+      expect(pod?.lock).toEqual({ lastStepAt: null, failed: 'gateway' });
+    }
+  });
+
+  it('a gateway that restarts or ends after the pod got past it has not failed', async () => {
+    const ended = status('gateway', { terminated: { exitCode: 143 } }, { started: false });
+    for (const pod of [
+      lockedPod([ended], { phase: 'Running', agent: { running: { startedAt: T2 } } }),
+      lockedPod([ended], { phase: 'Failed', agent: { terminated: { exitCode: 1 } } }),
+      lockedPod([ended, status('setup', { terminated: { exitCode: 78 } })], { phase: 'Failed' }),
+    ]) {
+      expect((await read(pod))?.lock?.failed).toBeUndefined();
+    }
+  });
+
+  it('the last finished step', async () => {
+    const gateway = status('gateway', { running: { startedAt: T1 } }, { started: true });
+    const fetched = status('fetch-tools', { terminated: { exitCode: 0, finishedAt: T2 } });
+    expect((await read(lockedPod([gateway, fetched])))?.lock?.lastStepAt).toEqual(T2);
+    expect((await read(lockedPod([gateway])))?.lock?.lastStepAt).toEqual(T1);
+    const probing = status('gateway', { running: { startedAt: T1 } }, { started: false });
+    expect((await read(lockedPod([probing])))?.lock?.lastStepAt).toBeNull();
+  });
+
+  it('a locked pod reports why the gateway waits, not the containers behind it', async () => {
+    const pod = await read(
+      lockedPod([
+        status('gateway', { waiting: { reason: 'ImagePullBackOff', message: 'no such image' } }),
+        status('fetch-tools', initializing),
+        status('setup', initializing),
+      ]),
+    );
+    expect(pod?.reason).toBe('ImagePullBackOff: no such image');
+  });
+
+  it('a pod without a gateway container has no lock', async () => {
+    const pod = await read({
+      metadata: { name: 'run-x-abc' },
+      spec: { containers: [{ name: 'agent', resources: { limits: { memory: '1Gi' } } }] },
+      status: { phase: 'Running' },
+    });
+    expect(pod).toEqual({ name: 'run-x-abc', phase: 'Running', pendingSince: null, reason: null, exitCode: null });
   });
 });

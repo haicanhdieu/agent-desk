@@ -832,17 +832,17 @@ keepsPodResources(spec: V1Job): Promise<boolean>;
 
   `streamLogs(pod, signal, GATEWAY_CONTAINER)` needs no new method. The fake answers `true`, which is right for good: it has no cluster to drop the field.
 
-- [ ] **Step 1: Write the failing tests** (T-16, T-17 client part) with the file's client double:
+- [x] **Step 1: Write the failing tests** (T-16, T-17 client part) with the file's client double:
   - "a dry run that drops spec.resources is noticed": the double returns the Job without `resources` → `false`; with it → `true`; the call has `dryRun: 'All'` and no Job is created.
   - "a pod whose container got its own memory limit": `lock.limitDropped === true`; the same for a missing `spec.resources`; both present and right → key absent.
   - "a node without the room profile": init container `setup` waiting with reason `CreateContainerError` and message `cannot load seccomp profile "/var/lib/kubelet/seccomp/agentdesk/room.json": no such file or directory` → `lock.failed === 'profile'`. The same reason with another message, and `ImagePullBackOff` → no `failed`.
   - "a failed gateway or tool step is a failed start": `fetch-tools` terminated with exit 1, or `gateway` in a crash loop before `started` → `failed: 'tools' | 'gateway'`, and `getRunPod` does not answer null.
   - "the last finished step": `gateway` started at T1 and `fetch-tools` ended at T2 → `lastStepAt` = T2; only `gateway` started → T1.
   - "a pod without a gateway container has no lock": `lock` is undefined and every other field is as today.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/real-gateway.test.ts -t "a dry run that drops"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Match the profile case on the waiting message containing `seccomp` and `agentdesk/room.json`, not on the reason. The spec says the exact text was not tried, so put the assumed text in one constant with a comment that names `docs/runbooks/network-access-cluster-check.md`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): notice a cluster or node that cannot lock a pod`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/real-gateway.test.ts -t "a dry run that drops"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Match the profile case on the waiting message containing `seccomp` and `agentdesk/room.json`, not on the reason. The spec says the exact text was not tried, so put the assumed text in one constant with a comment that names `docs/runbooks/network-access-cluster-check.md`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): notice a cluster or node that cannot lock a pod`.
 
 ### Task 10: The locked pod's Job spec
 

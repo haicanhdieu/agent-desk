@@ -336,6 +336,12 @@ export class FakeKubeGateway implements KubeGateway {
     return used;
   }
 
+  /** No cluster here to drop the field. */
+  async keepsPodResources(_spec: V1Job): Promise<boolean> {
+    this.assertReachable();
+    return true;
+  }
+
   async ensureJob(spec: V1Job): Promise<void> {
     this.assertReachable();
     const name = spec.metadata?.name ?? '';
