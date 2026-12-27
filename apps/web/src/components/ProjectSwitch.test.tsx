@@ -179,6 +179,21 @@ describe('ProjectSwitch menu', () => {
       expect(button()).toHaveFocus();
     });
 
+    it('the footer links hold focus while loading; the first project takes it when the list arrives', async () => {
+      const footer = { allProjectsHref: '/o/acme/projects', newProjectHref: '/o/acme/projects/new' };
+      const { user, show } = mount({ status: 'loading', ...footer });
+      button().focus();
+      await user.keyboard('{Enter}');
+      expect(screen.getAllByRole('link')[0]).toHaveFocus();
+      expect(screen.getByRole('link', { name: 'All projects' })).toHaveFocus();
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('link', { name: 'New project' })).toHaveFocus();
+      show({ status: 'ready', items: items.slice(0, 2), ...footer });
+      expect(screen.getByRole('link', { name: /invoicer-api/ })).toHaveFocus();
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('link', { name: /invoicer-web/ })).toHaveFocus();
+    });
+
     it('Escape closes the menu while it is still loading', async () => {
       const { user } = mount({ status: 'loading' });
       button().focus();
