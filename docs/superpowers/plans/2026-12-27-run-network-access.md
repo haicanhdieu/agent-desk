@@ -1340,12 +1340,12 @@ it.each([[['a.test'], 'Network access blocked a.test.'],
 
 One `test.describe` per rule, each test named `BR-n: TC-n.m: <what>`, with Given, Steps and Expected exactly as in the spec's tables.
 
-- [ ] **Step 1:** Write BR-1 (TC-1.1 to 1.4), BR-2 (TC-2.1 to 2.4), BR-3 (TC-3.1, TC-3.3), BR-4 (TC-4.1, TC-4.2), BR-5 (TC-5.1), BR-6 (TC-6.1), BR-7 (TC-7.1, TC-7.2).
-- [ ] **Step 2:** Write BR-8 (TC-8.1, TC-8.2), BR-9 (TC-9.1 to 9.3), BR-10 (TC-10.1, TC-10.2), BR-45 (TC-45.1 to 45.3). TC-8.1 compares the texts in the dialog with `PACKAGE_MANAGER_SITES`.
-- [ ] **Step 3:** Write BR-11 (TC-11.1 to 11.15 as one table `[case, line, ending]`, and TC-11.16), BR-12 (TC-12.1, TC-12.2), BR-13 (TC-13.1 to 13.4). For every refused save also assert that no PUT was sent.
-- [ ] **Step 4:** Write BR-41 (TC-41.1, TC-41.2) and BR-43 (TC-43.1, TC-43.2).
-- [ ] **Step 5:** `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `pnpm --filter @agentdesk/web exec playwright test e2e/mock/runners-network.spec.ts -g "TC-1\."`, and so on per rule. Expected: PASS. To check that a test can fail, break one expected text and see it go red.
-- [ ] **Step 6:** Commit `test(web): cover the network access setting in the mock e2e`.
+- [x] **Step 1:** Write BR-1 (TC-1.1 to 1.4), BR-2 (TC-2.1 to 2.4), BR-3 (TC-3.1, TC-3.3), BR-4 (TC-4.1, TC-4.2), BR-5 (TC-5.1), BR-6 (TC-6.1), BR-7 (TC-7.1, TC-7.2).
+- [x] **Step 2:** Write BR-8 (TC-8.1, TC-8.2), BR-9 (TC-9.1 to 9.3), BR-10 (TC-10.1, TC-10.2), BR-45 (TC-45.1 to 45.3). TC-8.1 compares the texts in the dialog with `PACKAGE_MANAGER_SITES`.
+- [x] **Step 3:** Write BR-11 (TC-11.1 to 11.15 as one table `[case, line, ending]`, and TC-11.16), BR-12 (TC-12.1, TC-12.2), BR-13 (TC-13.1 to 13.4). For every refused save also assert that no PUT was sent.
+- [x] **Step 4:** Write BR-41 (TC-41.1, TC-41.2) and BR-43 (TC-43.1, TC-43.2).
+- [x] **Step 5:** `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `pnpm --filter @agentdesk/web exec playwright test e2e/mock/runners-network.spec.ts -g "TC-1\."`, and so on per rule. Expected: PASS. To check that a test can fail, break one expected text and see it go red.
+- [x] **Step 6:** Commit `test(web): cover the network access setting in the mock e2e`.
 
 ### Task 24: Mock e2e: run page, setup test and audit
 
