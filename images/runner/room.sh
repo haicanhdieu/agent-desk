@@ -37,11 +37,14 @@ log="$(mktemp)" || fail "relay"
 pid=$!
 ready=''
 for _ in {1..100}; do # at most 5 s
+  # Asked before the log is read: a line written just before the relay ended is still seen.
+  alive=1
+  kill -0 "$pid" 2>/dev/null || alive=''
   if grep -q '^relay ready' "$log"; then
     ready=1
     break
   fi
-  kill -0 "$pid" 2>/dev/null || break
+  [ -n "$alive" ] || break
   sleep 0.05
 done
 if [ -z "$ready" ]; then
