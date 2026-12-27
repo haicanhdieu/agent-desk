@@ -20,7 +20,6 @@ import type {
   RunDto,
   RunnerDto,
   RunEventDto,
-  RunTranscriptEntryDto,
   SetupScriptDto,
   SetupTestDto,
   SkillDto,
@@ -28,6 +27,7 @@ import type {
 import { invitationFixtures, memberFixtures } from '../dto/access';
 import { auditEntryFixtures, otherProjectAuditFixtures, projectAuditFixtures } from '../dto/audit';
 import { agentFixtures } from '../dto/agents';
+import type { StoredTranscriptEntry } from '../dto/sessionRuns';
 import type { AgentModelsScenario } from './agentModels';
 import { connectionFixtures, connectionOrg, repoFixtures } from '../dto/connections';
 import { runEventFixtures } from '../dto/events';
@@ -209,7 +209,7 @@ export interface MockState {
   runs: MockRun[];
   runEvents: Record<string, RunEventDto[]>;
   /** Saved transcript entries per run id, oldest first. */
-  runTranscripts: Record<string, RunTranscriptEntryDto[]>;
+  runTranscripts: Record<string, StoredTranscriptEntry[]>;
   /** Saved setup script versions per project, oldest first. */
   setupScripts: Record<string, SetupScriptDto[]>;
   /** Setup tests (oldest first); like the DTO they never carry the script text. */
@@ -482,7 +482,7 @@ export const mockDb = {
     Object.assign(state.runEvents, structuredClone(events));
   },
   /** Adds saved transcripts by run id, for the browser mock's extra fixtures. A reset drops them. */
-  addTranscripts(byRunId: Record<string, RunTranscriptEntryDto[]>): void {
+  addTranscripts(byRunId: Record<string, StoredTranscriptEntry[]>): void {
     Object.assign(state.runTranscripts, structuredClone(byRunId));
   },
   /** Runs `hook` on every reset (live.ts stops scripted runs and drops stream listeners). */

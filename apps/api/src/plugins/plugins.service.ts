@@ -225,6 +225,7 @@ export class PluginsService {
         skillFolder: manifest.skillFolder,
         reservedEnvPrefixes: manifest.reservedEnvPrefixes,
         ...(manifest.terminal ? { terminal: manifest.terminal } : {}),
+        ...(manifest.transcript ? { transcript: manifest.transcript } : {}),
         ...(manifest.agentPlugins ? { agentPlugins: manifest.agentPlugins } : {}),
       }));
     return { connectors, agents };

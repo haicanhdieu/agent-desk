@@ -1527,9 +1527,62 @@ describe('transcript', () => {
     expect(await read(empty.id)).toEqual({ items: [], nextBefore: null });
   });
 
-  it.each(['?limit=0', '?limit=501', '?before=0'])('rejects %s with a 400', async (query) => {
+  it.each(['?limit=0', '?limit=501', '?before=0', '?parent=a%20b', '?parent='])(
+    'rejects %s with a 400',
+    async (query) => {
+      const run = await insertRun();
+      expect((await get(`/api/runs/${run.id}/transcript${query}`)).statusCode).toBe(400);
+    },
+  );
+
+  it('keeps a subagent thread out of the main one, counts it on its call and returns it for `parent`', async () => {
     const run = await insertRun();
-    expect((await get(`/api/runs/${run.id}/transcript${query}`)).statusCode).toBe(400);
+    const row = (seq: number, values: Partial<typeof runTranscriptEntries.$inferInsert>) => ({
+      orgId,
+      runId: run.id,
+      seq,
+      sourceId: `s${seq}`,
+      at: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)),
+      kind: 'agent',
+      text: `entry ${seq}`,
+      ...values,
+    });
+    await withOrg(t.db, orgId, (tx) =>
+      tx.insert(runTranscriptEntries).values([
+        row(1, { kind: 'tool', tool: 'Agent', callId: 'call-1' }),
+        row(2, { parentCallId: 'call-1' }),
+        row(3, {
+          kind: 'result',
+          callId: 'call-1',
+          failed: true,
+          format: 'diff',
+          moreLines: 4,
+          note: 'Exit code: 1',
+        }),
+        row(4, { kind: 'tool', tool: 'Agent', callId: 'call-2', parentCallId: 'call-1' }),
+        row(5, { parentCallId: 'call-2' }),
+        // Part of the call it answers, so not counted.
+        row(6, { kind: 'result', callId: 'call-2', parentCallId: 'call-1' }),
+      ]),
+    );
+    const main = await read(run.id);
+    expect(main.items.map((e) => [e.seq, e.subagentEntries])).toEqual([
+      [1, 2],
+      [3, 0],
+    ]);
+    expect(main.items[1]).toMatchObject({
+      callId: 'call-1',
+      failed: true,
+      format: 'diff',
+      moreLines: 4,
+      note: 'Exit code: 1',
+    });
+    const child = await read(run.id, '?parent=call-1&limit=1&before=6');
+    expect(child.items.map((e) => [e.seq, e.subagentEntries])).toEqual([[4, 1]]);
+    expect(child.nextBefore).toBe(4);
+    expect((await read(run.id, '?parent=call-1&limit=1&before=4')).items.map((e) => e.seq)).toEqual([2]);
+    expect((await read(run.id, '?parent=unknown')).items).toEqual([]);
+    expect((await get(`/api/runs/${run.id}/transcript?parent=call-1`, bob)).statusCode).toBe(404);
   });
 
   it("another org's run is 404 and without a session is 401", async () => {

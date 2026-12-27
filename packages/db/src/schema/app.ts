@@ -696,13 +696,26 @@ export const runTranscriptEntries = pgTable(
     tool: text('tool'),
     text: text('text').notNull(),
     truncated: boolean('truncated').notNull().default(false),
+    /** The tool call this entry is, or answers. */
+    callId: text('call_id'),
+    /** The call that started the subagent this entry belongs to; null in the main thread. */
+    parentCallId: text('parent_call_id'),
+    failed: boolean('failed').notNull().default(false),
+    format: text('format'),
+    moreLines: integer('more_lines'),
+    note: text('note'),
   },
   (t) => [
     primaryKey({ name: 'run_transcript_entries_pkey', columns: [t.runId, t.seq] }),
     unique('run_transcript_entries_source_key').on(t.runId, t.sourceId),
     index('run_transcript_entries_org_idx').on(t.orgId),
+    index('run_transcript_entries_parent_idx')
+      .on(t.runId, t.parentCallId, t.seq)
+      .where(sql`${t.parentCallId} is not null`),
     // Literals mirror TranscriptKind in @agentdesk/contracts.
-    check('run_transcript_entries_kind_check', sql`${t.kind} in ('user','agent','tool','notice')`),
+    check('run_transcript_entries_kind_check', sql`${t.kind} in ('user','agent','tool','result','notice')`),
+    // Literals mirror TranscriptFormat in @agentdesk/contracts.
+    check('run_transcript_entries_format_check', sql`${t.format} in ('diff')`),
     orgPolicy(),
   ],
 );

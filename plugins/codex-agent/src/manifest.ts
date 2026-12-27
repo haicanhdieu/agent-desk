@@ -43,4 +43,13 @@ export const manifest: AgentManifest = {
   secretShapes: [],
   skillFolder: '.agents/skills',
   reservedEnvPrefixes: ['CODEX_'],
+  // The runner's transcript adapter puts the CLI's own mark in each tool label (`$`, `• Edited`), so there is none here.
+  transcript: {
+    userMark: '›',
+    agentMark: '•',
+    toolMark: '',
+    resultMark: '',
+    toolLabel: 'words',
+    layout: 'lines',
+  },
 };

@@ -2,7 +2,8 @@ import type { ComponentProps } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { Transcript, isPrepend, type TranscriptItem } from './Transcript';
+import { Transcript, isPrepend } from './Transcript';
+import type { TranscriptItem } from './TranscriptThread';
 
 const linkSafetySeen = vi.hoisted(() => [] as unknown[]);
 vi.mock('streamdown', async (importOriginal) => {
@@ -33,7 +34,7 @@ describe('Transcript', () => {
     expect(linkSafetySeen[1]).toBe(linkSafetySeen[0]);
   });
 
-  it('labels person messages You or Prompt and agent replies with the agent name and time', () => {
+  it('names who wrote each message for a screen reader, with its time', () => {
     render(
       <Transcript
         state="ready"
@@ -53,15 +54,7 @@ describe('Transcript', () => {
     expect(within(log).getByText('Review the PR')).toBeInTheDocument();
   });
 
-  it('a tool step shows the tool name in bold and its summary in mono', () => {
-    render(<Transcript state="ready" items={[item({ key: 't', kind: 'tool', tool: 'Bash', text: 'dotnet test' })]} />);
-    const tool = screen.getByText('Bash');
-    expect(tool.tagName).toBe('B');
-    expect(screen.getByText('dotnet test')).toBeInTheDocument();
-    expect(tool.parentElement?.querySelector('svg')).not.toBeNull();
-  });
-
-  it('notices render as centred rule lines in order', () => {
+  it('notices stand between the messages in order', () => {
     render(
       <Transcript
         state="ready"
@@ -72,14 +65,13 @@ describe('Transcript', () => {
         ]}
       />,
     );
-    const log = screen.getByRole('log');
-    const texts = Array.from(log.children).map((c) => c.textContent ?? '');
-    expect(texts[0]).toBe('Conversation compacted');
-    expect(texts[1]).toContain('Hello');
-    expect(texts[2]).toBe('Transcript limit reached; later messages were not saved');
+    const text = screen.getByRole('log').textContent ?? '';
+    const places = ['Conversation compacted', 'Hello', 'Transcript limit reached'].map((t) => text.indexOf(t));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(places[0]).toBe(0);
   });
 
-  it('renders Markdown in user and agent text: headings, emphasis, lists, links, tables, inline and fenced code', () => {
+  it('renders Markdown in agent text (headings, emphasis, lists, links, tables, code) and typed text as it is', () => {
     const md = [
       '# Plan',
       '',
@@ -106,7 +98,8 @@ describe('Transcript', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Plan' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Ask' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Ask' })).toBeNull();
+    expect(container.textContent).toContain('## Ask\n\n1. one\n2. two');
     expect(container.querySelector('strong')?.textContent).toBe('bold');
     expect(container.querySelector('p code')?.textContent).toBe('inline');
     const link = screen.getByRole('link', { name: 'link' });
@@ -114,7 +107,6 @@ describe('Transcript', () => {
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
     expect(container.querySelectorAll('ul li')).toHaveLength(2);
-    expect(container.querySelectorAll('ol li')).toHaveLength(2);
     expect(screen.getByRole('table')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'a' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '2' })).toBeInTheDocument();
@@ -196,6 +188,11 @@ describe('isPrepend', () => {
     expect(isPrepend(['b', 'c'], ['a', 'b', 'c'])).toBe(true);
     expect(isPrepend(['b', 'c'], ['b', 'c', 'd'])).toBe(false);
     expect(isPrepend([], ['a'])).toBe(false);
+  });
+
+  it('is true when the old first item, a result shown alone, moved under its call on the older page', () => {
+    expect(isPrepend(['r', 'b', 'c'], ['a', 'call', 'b', 'c'])).toBe(true);
+    expect(isPrepend(['r', 'b', 'c'], ['b', 'c'])).toBe(false);
   });
 
   it('is false when the list was replaced', () => {

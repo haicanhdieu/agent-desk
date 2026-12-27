@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   ENDING_RUN,
   EXPIRED_STOPPED_RUN,
@@ -18,11 +18,15 @@ import {
   STOP_RUNNING_ENDING_RUN,
   STOP_RUNNING_RUN,
   TRANSCRIPT_CANCELLED_RUN,
+  TRANSCRIPT_CLAUDE_RUN,
+  TRANSCRIPT_CODEX_RUN,
   TRANSCRIPT_ERROR_NO_ID_RUN,
   TRANSCRIPT_ERROR_RUN,
   TRANSCRIPT_FAILED_RUN,
   TRANSCRIPT_FLAKY_RUN,
   TRANSCRIPT_LONG_RUN,
+  TRANSCRIPT_OLD_RUN,
+  TRANSCRIPT_OPENCODE_RUN,
   TRANSCRIPT_RESUMING_RUN,
   TRANSCRIPT_RICH_RUN,
   TRANSCRIPT_SLOW_RUN,
@@ -31,16 +35,12 @@ import {
 } from './mock';
 
 /*
- * The read-only Transcript view (ADR-0110, BR-28 to BR-49 and BR-56). Runs 72 to 97 are
+ * The read-only Transcript view (ADR-0110, BR-28 to BR-49 and BR-56). Runs 72 to 98 and 130 to 133 are
  * seeded into the browser mock only (src/mocks/dto/sessionRuns.ts). Every test installs the fixed clock before its
  * first goto, and the browser timezone is UTC so a time like "14:13" is the same everywhere.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC' });
-
-// A message's Markdown paragraph sits two wrappers (the text box, Streamdown's own div) below the message block.
-const TEXT_BOX = 'xpath=../..';
-const MESSAGE = 'xpath=../../..';
 
 const runUrl = (number: number) => `/o/${ORG}/p/${INVOICER_API}/runs/${number}`;
 
@@ -52,6 +52,10 @@ async function open(page: Page, number: number): Promise<void> {
 const pill = (page: Page, label: string) => runHeader(page).getByText(label, { exact: true });
 const area = (page: Page) => page.getByRole('region', { name: /^(Terminal|Transcript)$/ });
 const log = (page: Page) => page.getByRole('log', { name: 'Transcript of the agent conversation' });
+type Kind = 'user' | 'agent' | 'tool' | 'result' | 'notice';
+/** The Transcript's entries of one kind (a subagent's own entries included once it is open), all or those with a text. */
+const entries = (page: Page, kind: Kind, hasText?: string | RegExp) =>
+  log(page).locator(`[data-entry="${kind}"]`, hasText === undefined ? {} : { hasText });
 const liveTerminal = (page: Page) => page.getByRole('group', { name: 'Claude Code terminal' });
 const transcriptTab = (page: Page) => page.getByRole('tab', { name: 'Transcript', selected: true });
 const skeleton = (page: Page) => page.getByRole('status', { name: 'Loading the transcript' });
@@ -268,111 +272,171 @@ test.describe('BR-37: viewing never starts a pod', () => {
   });
 });
 
-/** A notice is a centred line between rules: a rule before and after its text, in a muted colour. */
-async function noticeLook(notice: Locator): Promise<{ rules: string[]; muted: boolean }> {
-  return notice.evaluate((el) => {
-    const s = getComputedStyle(el);
-    const body = getComputedStyle(el.closest('[role="log"]') as Element);
-    return {
-      rules: [getComputedStyle(el, '::before').borderTopWidth, getComputedStyle(el, '::after').borderTopWidth],
-      muted: s.color !== body.color && s.alignItems === 'center',
-    };
-  });
-}
+const colour = (el: Element) => getComputedStyle(el).color;
+const fill = (el: Element) => getComputedStyle(el).backgroundColor;
+const family = (el: Element) => getComputedStyle(el).fontFamily;
 
 test.describe('BR-38 to BR-41: entries of the Transcript', () => {
-  test('TC-38.1 the first entry is the Prompt and a person message is a raised box labelled You with its time', async ({
+  test('TC-38.1 the first entry is the Prompt and what a person typed is a highlighted line with its time', async ({
     page,
   }) => {
     await open(page, TRANSCRIPT_RICH_RUN);
-    const first = log(page).locator('p').first();
-    await expect(first).toContainText('Add a refunds column to the weekly report');
-    // The label sits with the first entry (the prompt's own block), not on a later one.
-    await expect(first.locator(MESSAGE).getByText('Prompt', { exact: true })).toBeVisible();
+    const typed = entries(page, 'user');
+    await expect(typed.first()).toContainText('Add a refunds column to the weekly report');
+    // The CLI's prompt mark tells who wrote it; the name is there for a screen reader.
+    await expect(typed.first().getByText('Prompt', { exact: true })).toBeAttached();
     await expect(log(page).getByText('Prompt', { exact: true })).toHaveCount(1);
-    const reply = log(page).locator('p', { hasText: 'Please also keep the totals row.' });
-    const message = reply.locator(MESSAGE);
-    const text = reply.locator(TEXT_BOX);
-    await expect(message.getByText('You', { exact: true })).toBeVisible();
+    const message = entries(page, 'user', 'Please also keep the totals row.');
+    await expect(message).toHaveText(/^❯You Please also keep the totals row\.14:16$/);
     await expect(message.getByText('14:16', { exact: true })).toBeVisible();
-    // A raised, bordered box: a border and a fill that differ from the plain reply's.
-    const look = (el: Element) => {
-      const s = getComputedStyle(el);
-      return { border: s.borderTopWidth, fill: s.backgroundColor };
-    };
-    const box = await text.evaluate(look);
-    const plain = await log(page)
-      .locator('p', { hasText: 'I will start with the report builder.' })
-      .locator(TEXT_BOX)
-      .evaluate(look);
-    expect(box.border).toBe('1px');
-    expect(box.fill).not.toBe(plain.fill);
-    expect(plain.border).toBe('0px');
+    expect(await message.evaluate(fill)).not.toBe('rgba(0, 0, 0, 0)');
   });
 
-  test('TC-39.1 an agent reply is Markdown text labelled Claude with its time and has no box', async ({ page }) => {
+  test('TC-39.1 an agent reply is Markdown text after its mark, with its time and no highlight', async ({ page }) => {
     await open(page, TRANSCRIPT_RICH_RUN);
-    const paragraph = log(page).locator('p', { hasText: 'I will start with the report builder.' });
-    const text = paragraph.locator(TEXT_BOX);
-    const reply = paragraph.locator(MESSAGE);
-    await expect(reply.getByText('Claude', { exact: true })).toBeVisible();
-    await expect(reply.getByText('14:13', { exact: true })).toBeVisible();
-    // No box around the reply, nor around its block.
-    for (const el of [text, reply]) {
-      expect(await el.evaluate((e) => getComputedStyle(e).borderTopWidth)).toBe('0px');
-      expect(await el.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    const reply = entries(page, 'agent', 'I will start with the report builder.');
+    await expect(reply).toHaveText(/^●Claude I will start with the report builder\.14:13$/);
+    await expect(reply.locator('p')).toHaveCount(1);
+    expect(await reply.evaluate(fill)).toBe('rgba(0, 0, 0, 0)');
+  });
+
+  test("TC-40.1 a Bash step reads as in the agent's terminal, in the terminal's font", async ({ page }) => {
+    await open(page, TRANSCRIPT_RICH_RUN);
+    const step = entries(page, 'tool', 'dotnet test');
+    await expect(step).toHaveText('●Bash(dotnet test)');
+    expect(await step.locator('b').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('600');
+    for (const kind of ['user', 'agent', 'tool', 'notice'] as const) {
+      expect(await entries(page, kind).first().evaluate(family)).toMatch(/mono/i);
     }
   });
 
-  test('TC-40.1 a Bash step is one muted line with a terminal icon, Bash in bold and the command in mono', async ({
-    page,
-  }) => {
-    await open(page, TRANSCRIPT_RICH_RUN);
-    const step = log(page).locator('div', { hasText: /^Bashdotnet test$/ });
-    await expect(step).toHaveCount(1);
-    await expect(step.locator('svg')).toHaveCount(1);
-    await expect(step.locator('b')).toHaveText('Bash');
-    const family = (el: Element) => getComputedStyle(el).fontFamily;
-    expect(await step.locator('span').evaluate(family)).toMatch(/mono/i);
-    expect(await log(page).locator('p').first().evaluate(family)).not.toMatch(/mono/i);
-    expect(await step.locator('b').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('600');
-    await expect(step.locator('span')).toHaveText('dotnet test');
-    // Muted: the line's colour differs from a plain agent reply's text colour.
-    const colour = (el: Element) => getComputedStyle(el).color;
-    const reply = log(page).locator('p', { hasText: 'I will start with the report builder.' });
-    expect(await step.evaluate(colour)).not.toBe(await reply.evaluate(colour));
-  });
-
-  test('TC-40.2 Edit, Write and Read steps show the tool name in bold and the file path in mono', async ({ page }) => {
+  test('TC-40.2 Edit, Write and Read steps show the tool name and the file path', async ({ page }) => {
     await open(page, TRANSCRIPT_RICH_RUN);
     for (const [tool, path] of [
       ['Edit', 'src/Reports/ReportBuilder.cs'],
       ['Write', 'tests/Reports/RefundsColumnTests.cs'],
       ['Read', 'src/Reports/ReportRow.cs'],
     ] as const) {
-      const step = log(page).locator('div', { hasText: new RegExp(`^${tool}${path.replace(/\./g, '\\.')}$`) });
-      await expect(step).toHaveCount(1);
-      await expect(step.locator('b')).toHaveText(tool);
-      await expect(step.locator('span')).toHaveText(path);
+      await expect(entries(page, 'tool', path)).toHaveText(`●${tool}(${path})`);
     }
   });
 
-  test('TC-41.1 notices are centred muted lines in entry order', async ({ page }) => {
+  test('TC-41.1 notices are muted lines in entry order', async ({ page }) => {
     await open(page, TRANSCRIPT_RICH_RUN);
-    const texts = [
+    const notices = entries(page, 'notice');
+    await expect(notices).toHaveText([
       'Conversation compacted',
       'API Error: 401 invalid credential',
       'Transcript limit reached; later messages were not saved',
-    ];
-    const boxes = [];
-    for (const text of texts) {
-      const notice = log(page).getByText(text, { exact: true });
-      await expect(notice).toBeVisible();
-      boxes.push(await notice.boundingBox());
-      expect(await noticeLook(notice)).toEqual({ rules: ['1px', '1px'], muted: true });
+    ]);
+    const plain = await entries(page, 'agent').first().evaluate(colour);
+    expect(await notices.first().locator('div').evaluate(colour)).not.toBe(plain);
+  });
+});
+
+test.describe("a run reads as in its agent's own terminal", () => {
+  const tool = (page: Page, hasText: string | RegExp) => entries(page, 'tool', hasText);
+
+  test('Claude: each output is under its call, a failed one is red and an edit is a numbered diff', async ({
+    page,
+  }) => {
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const failed = tool(page, 'Bash(ls missing-folder)');
+    await expect(failed).toContainText('⎿Failed: Error: Exit code 2');
+    const red = await failed.getByText('Error: Exit code 2').evaluate(colour);
+    expect(red).not.toBe(await tool(page, 'Read(src/exporter.ts)').getByText('Read 6 lines').evaluate(colour));
+    const edit = tool(page, 'Update(src/exporter.ts)');
+    await expect(edit).toContainText('⎿Added 2 lines, removed 1 line');
+    await expect(edit).toContainText("5-  await writeFile(path, body, 'utf8');");
+    await expect(edit).toContainText('5+  // Excel needs the mark to read accented names.');
+    await expect(log(page)).not.toContainText('@@');
+    await expect(tool(page, 'Write(src/exporter.test.ts)')).toContainText('Wrote 3 lines');
+    await expect(entries(page, 'notice').first()).toHaveText('✻ Worked for 48s');
+  });
+
+  test('Claude: a long output opens and closes, and says how many lines were not saved', async ({ page }) => {
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const step = tool(page, 'Bash(cat src/results.txt)');
+    await expect(step.getByText('test 20 passed', { exact: true })).toBeVisible();
+    await expect(step.getByText('test 21 passed', { exact: true })).toHaveCount(0);
+    await step.getByRole('button', { name: '… +20 lines' }).click();
+    await expect(step.getByText('test 40 passed', { exact: true })).toBeVisible();
+    await expect(step.getByText('… +120 lines not saved')).toBeVisible();
+    await step.getByRole('button', { name: 'Show less' }).click();
+    await expect(step.getByText('test 21 passed', { exact: true })).toHaveCount(0);
+  });
+
+  test("Claude: a subagent's own transcript opens under its call, with its calls and their output", async ({
+    page,
+  }) => {
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const call = tool(page, 'Agent(Find exporter callers)');
+    await expect(page.getByText('Neither strips a BOM')).toHaveCount(0);
+    await call.getByRole('button', { name: 'Subagent transcript, 5 steps' }).press('Enter');
+    await expect(call.getByText('List every caller of exportInvoices')).toBeVisible();
+    await expect(call.locator('[data-entry="tool"]').first()).toContainText('Bash(grep -rn exportInvoices src)');
+    await expect(call.locator('[data-entry="tool"]').first()).toContainText('src/reports.ts:1:');
+    await expect(call.getByText('Neither strips a BOM')).toBeVisible();
+    await call.getByRole('button', { name: /^Subagent transcript/ }).click();
+    await expect(page.getByText('Neither strips a BOM')).toHaveCount(0);
+  });
+
+  test('Codex: a command shows its exit code and time, and an edit of two files names each', async ({ page }) => {
+    await open(page, TRANSCRIPT_CODEX_RUN);
+    await expect(entries(page, 'user').first()).toHaveText(/^›Prompt Review the invoice exporter/);
+    await expect(tool(page, '$ ls missing-folder')).toContainText('✗ (2) • 0ms');
+    const edit = tool(page, '• Edited 2 files (+5 -1)');
+    await expect(edit).toContainText('└ src/exporter.test.ts (+3 -0)');
+    await expect(edit).toContainText("1+import { test } from 'node:test';");
+    await expect(edit).toContainText('└ src/exporter.ts (+2 -1)');
+    const started = tool(page, '• Started `/root/find_callers`');
+    await started.getByRole('button', { name: /^Subagent transcript/ }).click();
+    await expect(started.getByText('$ grep -rn exportInvoices src')).toBeVisible();
+    await expect(entries(page, 'notice', 'Worked for').first()).toHaveText('Worked for 52s');
+  });
+
+  test('OpenCode: the prompt and each output stand in a box, and a file that was read is one line', async ({
+    page,
+  }) => {
+    await open(page, TRANSCRIPT_OPENCODE_RUN);
+    const border = (el: Element) => getComputedStyle(el).borderLeftWidth;
+    const read = tool(page, '→ Read src/exporter.ts');
+    await expect(read).toHaveText('→ Read src/exporter.ts');
+    expect(await read.evaluate(border)).toBe('0px');
+    for (const boxed of [entries(page, 'user').first(), tool(page, '$ ls missing-folder'), tool(page, '# Todos')]) {
+      expect(await boxed.evaluate(border)).toBe('3px');
     }
-    expect(boxes[0]?.y ?? 0).toBeLessThan(boxes[1]?.y ?? 0);
-    expect(boxes[1]?.y ?? 0).toBeLessThan(boxes[2]?.y ?? 0);
+    await expect(tool(page, '$ ls missing-folder')).toContainText('Exit code: 2');
+    await expect(tool(page, '← Edit src/exporter.ts')).toContainText('5+  // Excel needs the mark');
+    await expect(tool(page, '# Todos')).toContainText('[✓] Write the BOM');
+    const child = tool(page, 'General Subagent — Find exporter callers');
+    await child.getByRole('button', { name: /^Subagent transcript/ }).click();
+    await expect(child.getByText('✱ Grep "exportInvoices" in src (3 matches)')).toBeVisible();
+    await expect(entries(page, 'notice', '↳ General finished · Find exporter callers')).toBeVisible();
+  });
+
+  test('a run saved before outputs were kept shows no notice as typed by a person', async ({ page }) => {
+    await open(page, TRANSCRIPT_OLD_RUN);
+    await expect(entries(page, 'user')).toHaveText([
+      /^❯Prompt \/dev-build fix the export for Excel/,
+      /^❯You Also check the README\./,
+    ]);
+    await expect(tool(page, 'Agent(Find exporter callers)')).toBeVisible();
+    const notice = entries(page, 'notice');
+    await expect(notice).toContainText('● Agent "Find exporter callers" finished');
+    await expect(page.getByText('Neither strips a BOM.')).toHaveCount(0);
+    await notice.getByRole('button', { name: '… +2 lines' }).click();
+    await expect(notice.getByText('Neither strips a BOM.')).toBeVisible();
+    await expect(log(page)).not.toContainText(/task-notification|command-name/);
+  });
+
+  test('on a phone nothing is wider than the Transcript', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const run of [TRANSCRIPT_CLAUDE_RUN, TRANSCRIPT_CODEX_RUN, TRANSCRIPT_OPENCODE_RUN]) {
+      await open(page, run);
+      await expect(log(page)).toBeVisible();
+      expect(await log(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
   });
 });
 
@@ -492,7 +556,7 @@ test.describe('BR-45: scroll, order and earlier messages', () => {
     }));
     expect(scroll.atBottom).toBe(true);
     // The newest step of 1,000 is at the bottom; the entries run oldest first downward.
-    const texts = await log(page).locator('p, div:has(> b)').allTextContents();
+    const texts = await log(page).locator('[data-entry]').allTextContents();
     expect(texts.length).toBeGreaterThan(2);
     const steps = texts.flatMap((t) => (/Step (\d+):/.exec(t) ? [Number(/Step (\d+):/.exec(t)?.[1])] : []));
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
@@ -529,8 +593,8 @@ test.describe('BR-45: scroll, order and earlier messages', () => {
     await log(page).evaluate((el) => {
       el.scrollTop = 0;
     });
-    await expect(log(page).locator('p').first()).toContainText('Add a refunds column to the weekly report');
-    await expect(log(page).getByText('Prompt', { exact: true })).toBeVisible();
+    await expect(entries(page, 'user').first()).toContainText('Add a refunds column to the weekly report');
+    await expect(log(page).getByText('Prompt', { exact: true })).toHaveCount(1);
   });
 
   test('TC-45.4 a one-page Transcript has no Show earlier messages button', async ({ page }) => {
@@ -633,12 +697,11 @@ test.describe('BR-49: nothing saved', () => {
 });
 
 test.describe('BR-56: agent-side error notice', () => {
-  test('TC-56.1 the API error is a centred notice in the Transcript below the prompt', async ({ page }) => {
+  test('TC-56.1 the API error is a notice in the Transcript below the prompt', async ({ page }) => {
     await open(page, TRANSCRIPT_FAILED_RUN);
-    const notice = log(page).getByText('API Error: 401 invalid credential', { exact: true });
+    const notice = entries(page, 'notice', 'API Error: 401 invalid credential');
     await expect(notice).toBeVisible();
-    expect(await noticeLook(notice)).toEqual({ rules: ['1px', '1px'], muted: true });
-    const prompt = await log(page).locator('p').first().boundingBox();
+    const prompt = await entries(page, 'user').first().boundingBox();
     const error = await notice.boundingBox();
     expect(error?.y ?? 0).toBeGreaterThan(prompt?.y ?? Infinity);
   });
