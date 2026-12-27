@@ -68,7 +68,7 @@ export const claudeSpecs: CliSpec[] = [
   { kind: 'user', text: '! find . -name "*.ts" -o -name "*.tsx"' },
   {
     kind: 'user',
-    text: '/dev-review 713\n## Rules\n\n- **never** skip [the conventions](docs/conventions/README.md)\n\nTraceback:\n  File "a.py"',
+    text: '/dev-review 713\n## Rules\n\n- **never** skip [the conventions](docs/conventions/README.md)\n\nTraceback:\n  File "a.py"\n\n**Check** [http://127.0.0.1:$PORT/health] first\n\n> - **Rule:** x\n>   y',
   },
   {
     kind: 'user',

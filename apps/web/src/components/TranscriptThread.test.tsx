@@ -236,6 +236,19 @@ describe('TranscriptThread', () => {
     ]);
   });
 
+  it('shows a bracketed address that is not a valid one as typed, once', () => {
+    const text = 'Check [http://127.0.0.1:$PORT/health] first';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(text);
+    expect(container.querySelector('a')).toBeNull();
+  });
+
+  it('formats a list inside a quote', () => {
+    const { container } = render(<TranscriptThread state="ready" items={[typed('> - **Rule:** x\n>   y')]} />);
+    expect(screen.getByText('Rule:').tagName).toBe('STRONG');
+    expect(container.querySelector('li > p')?.textContent).toBe('Rule: x\ny');
+  });
+
   it('shows output and names as plain text, never as HTML or Markdown', () => {
     const { container } = render(
       <TranscriptThread

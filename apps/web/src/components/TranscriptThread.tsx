@@ -168,9 +168,13 @@ const hidesText = (node: MarkdownNode) =>
 function indentedSource(node: MarkdownNode, source: string): string | undefined {
   const { start, end } = node.position ?? { start: {}, end: {} };
   const [first = '', ...rest] = source.slice(start.offset, end.offset).split('\n');
-  // What the quote or list around the paragraph put before each line is not part of it.
-  const prefix = new RegExp(`^(?: {0,3}>)+ ?|^ {0,${(start.column ?? 1) - 1}}`);
-  const lines = rest.map((line) => line.replace(prefix, ''));
+  // Neither the quote marks before a line nor what stands up to the paragraph's own column is indentation.
+  const column = (start.column ?? 1) - 1;
+  const lines = rest.map((line) => {
+    const quoted = line.replace(/^(?: {0,3}>)+ ?/, '');
+    const margin = Math.max(0, column - (line.length - quoted.length));
+    return quoted.replace(new RegExp(`^ {0,${margin}}`), '');
+  });
   return lines.some((line) => /^[ \t]/.test(line)) ? [first, ...lines].join('\n') : undefined;
 }
 
@@ -188,7 +192,9 @@ function keepTyped(node: MarkdownNode, source: string) {
       return child;
     }
     const { start, end } = child.position ?? { start: {}, end: {} };
-    const text = asIs(child.value ?? source.slice(start.offset, end.offset));
+    // An address found inside brackets has no position: its own text is what was typed.
+    const typed = start.offset === undefined ? child.children?.map((c) => c.value).join('') : undefined;
+    const text = asIs(child.value ?? typed ?? source.slice(start.offset, end.offset));
     return INLINE_PARENTS.has(node.type) ? text : { type: 'paragraph', children: [text] };
   });
 }

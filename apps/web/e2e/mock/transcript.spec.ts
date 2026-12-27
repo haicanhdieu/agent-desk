@@ -403,11 +403,15 @@ test.describe("a run reads as in its agent's own terminal", () => {
     await open(page, TRANSCRIPT_CLAUDE_RUN);
     const prompt = entries(page, 'user', '/dev-review 713');
     await expect(prompt.getByRole('heading', { name: 'Rules' })).toBeVisible();
-    await expect(prompt.locator('strong')).toHaveText('never');
+    await expect(prompt.locator('strong')).toHaveText(['never', 'Check', 'Rule:']);
     // A relative address is not a link here, so it stays in sight.
     await expect(prompt).toContainText('[the conventions](docs/conventions/README.md)');
     await expect(prompt).not.toContainText('[blocked]');
     expect(await prompt.locator('p', { hasText: 'Traceback' }).innerText()).toBe('Traceback:\n  File "a.py"');
+    expect(await prompt.locator('p', { hasText: 'Check' }).innerText()).toBe(
+      'Check [http://127.0.0.1:$PORT/health] first',
+    );
+    expect(await prompt.locator('li', { hasText: 'Rule:' }).innerText()).toBe('Rule: x\ny');
   });
 
   test('Codex: a command shows its exit code and time, and an edit of two files names each', async ({ page }) => {
