@@ -226,6 +226,7 @@ export {
   type AgentPaneField,
   type AgentPaneCredential,
 } from './AgentPane';
+export { CardSelect, type CardSelectProps, type CardSelectOption } from './CardSelect';
 export { ProviderPicker, type ProviderPickerProps, type ProviderPickerOption } from './ProviderPicker';
 export { PageHeader, type PageHeaderProps } from './PageHeader';
 export { TerminalKeys, type TerminalKey, type TerminalKeysProps } from './TerminalKeys';

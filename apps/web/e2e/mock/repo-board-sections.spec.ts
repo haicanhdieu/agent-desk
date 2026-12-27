@@ -11,6 +11,7 @@ import {
   seedShell,
   setProjectConnectionsScenario,
 } from './mock';
+import { closeSelect, expectMode, openSelect, paneSelect, pickOption } from '../select';
 
 /*
  * The Repository and Board blocks of the project's Repository and board page, and the Edit pane of each side, mocked
@@ -62,9 +63,6 @@ const block = (page: Page, side: Side): Locator => page.getByRole('region', { na
 const pane = (page: Page, side: Side): Locator =>
   page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` });
 const connectionSelect = (edit: Locator): Locator => edit.getByLabel('Connection', { exact: true });
-const choices = (edit: Locator, side: Side): Locator => edit.getByRole('radiogroup', { name: side, exact: true });
-const mode = (edit: Locator, name: 'Webhook' | 'Polling'): Locator =>
-  edit.getByRole('radio', { name: new RegExp(`^${name}`) });
 const saveButton = (edit: Locator, side: Side): Locator =>
   edit.getByRole('button', { name: `Save ${side.toLowerCase()}` });
 
@@ -99,7 +97,7 @@ async function choose(page: Page, side: Side): Promise<Locator> {
 /** The pane of a set side, with another repository or board of the same connection picked from the list. */
 async function change(page: Page, side: Side, path: string): Promise<Locator> {
   const opened = await edit(page, side);
-  await choices(opened, side).getByRole('radio', { name: path }).check();
+  await pickOption(opened, side, path);
   return opened;
 }
 
@@ -315,7 +313,7 @@ test.describe('BR-18: switching the board', () => {
     await open(page, 'github-and-jira');
     const opened = await edit(page, 'Board');
     await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
-    await choices(opened, 'Board').getByRole('radio', { name: 'invoicer-web issues' }).check();
+    await pickOption(opened, 'Board', 'invoicer-web issues');
     await saveButton(opened, 'Board').click();
 
     const board = block(page, 'Board');
@@ -341,7 +339,7 @@ test.describe('BR-15: one Save of the pane', () => {
     const sent = patchesOf(page);
     await open(page, 'webhook-ready');
     const opened = await change(page, 'Board', 'invoicer-web issues');
-    await mode(opened, 'Polling').check();
+    await pickOption(opened, 'Trigger mode', 'Polling');
     expect(sent).toHaveLength(0);
 
     await saveButton(opened, 'Board').click();
@@ -359,7 +357,7 @@ test.describe('BR-15: one Save of the pane', () => {
     await answerRequest(page, { method: 'PATCH', path: `/api/projects/${INVOICER_API}$`, times: 1, hold: true });
     await open(page, 'webhook-ready');
     const opened = await edit(page, 'Board');
-    await mode(opened, 'Polling').check();
+    await pickOption(opened, 'Trigger mode', 'Polling');
     await saveButton(opened, 'Board').click();
 
     await expect(opened.getByRole('button', { name: 'Saving…' })).toBeDisabled();
@@ -389,14 +387,14 @@ test.describe('BR-16: leaving the pane with unsaved picks asks first', () => {
     const sent = patchesOf(page);
     await open(page, 'same-connection');
     const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
-    const picked = choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-web' });
+    const picked = paneSelect(opened, 'Repository');
     const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Keep editing' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(picked).toBeChecked();
+    await expect(picked).toContainText('harbor-labs/invoicer-web');
 
     await opened.getByRole('button', { name: 'Cancel' }).click();
     await dialog.getByRole('button', { name: 'Discard' }).click();
@@ -417,7 +415,7 @@ test.describe('BR-20: a switch or Remove is refused while runs are in progress',
 
     await expect(opened.getByText(refusal(2))).toBeVisible();
     await expect(opened.getByRole('link', { name: 'View runs in progress' })).toBeVisible();
-    await expect(choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+    await expect(paneSelect(opened, 'Repository')).toContainText('harbor-labs/invoicer-web');
     await expect(saveButton(opened, 'Repository')).toBeEnabled();
   });
 
@@ -427,7 +425,7 @@ test.describe('BR-20: a switch or Remove is refused while runs are in progress',
     await saveButton(opened, 'Board').click();
 
     await expect(opened.getByText(refusal(1))).toBeVisible();
-    await expect(choices(opened, 'Board')).toBeVisible();
+    await expect(paneSelect(opened, 'Board')).toContainText('invoicer-web issues');
     await expect(block(page, 'Repository').getByText(/runs are still in progress/)).toHaveCount(0);
   });
 
@@ -467,13 +465,13 @@ test.describe('BR-32: leaving a webhook says what happens to it', () => {
     await open(page, 'webhook-ready');
 
     const repository = await edit(page, 'Repository');
-    await mode(repository, 'Polling').check();
+    await pickOption(repository, 'Trigger mode', 'Polling');
     await expect(repository.getByText('Keep the webhook at GitHub, because the board still uses it.')).toBeVisible();
     await saveButton(repository, 'Repository').click();
     await expect(pane(page, 'Repository')).toHaveCount(0);
 
     const board = await edit(page, 'Board');
-    await mode(board, 'Polling').check();
+    await pickOption(board, 'Trigger mode', 'Polling');
     await expect(
       board.getByText("Agent Desk cannot remove old webhooks at GitHub. Delete the old webhook in GitHub's settings."),
     ).toBeVisible();
@@ -487,9 +485,9 @@ test.describe('BR-8: a connection that is not ready turns Webhook off on both si
 
     for (const side of ['Repository', 'Board'] as const) {
       const opened = await edit(page, side);
-      await expect(mode(opened, 'Webhook')).toBeDisabled();
-      await expect(mode(opened, 'Polling')).toBeEnabled();
-      await expect(mode(opened, 'Polling')).toBeChecked();
+      await expectMode(opened, 'Webhook', 'disabled');
+      await expectMode(opened, 'Polling', 'enabled');
+      await expect(paneSelect(opened, 'Trigger mode')).toContainText('Polling');
       await expect(opened.getByText('Not set up for GitLab yet.')).toBeVisible();
       await expect(opened.getByRole('button', { name: 'Set up webhook' })).toBeVisible();
       await opened.getByRole('button', { name: 'Cancel' }).click();
@@ -534,9 +532,9 @@ test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not read
     await expect(board.getByText('Webhook is not set up for GitHub yet.')).toBeVisible();
 
     const opened = await edit(page, 'Board');
-    await expect(mode(opened, 'Webhook')).toBeChecked();
-    await mode(opened, 'Polling').check();
-    await expect(mode(opened, 'Webhook')).toBeDisabled();
+    await expect(paneSelect(opened, 'Trigger mode')).toContainText('Webhook');
+    await pickOption(opened, 'Trigger mode', 'Polling');
+    await expectMode(opened, 'Webhook', 'disabled');
     await saveButton(opened, 'Board').click();
 
     await expect(board.getByText(/^Polling every/)).toBeVisible();
@@ -562,8 +560,8 @@ test.describe('BR-11: a ready connection offers both modes', () => {
 
     for (const side of ['Repository', 'Board'] as const) {
       const opened = await edit(page, side);
-      await expect(mode(opened, 'Webhook')).toBeEnabled();
-      await expect(mode(opened, 'Polling')).toBeEnabled();
+      await expectMode(opened, 'Webhook', 'enabled');
+      await expectMode(opened, 'Polling', 'enabled');
       await expect(opened.getByText(/Not set up for/)).toHaveCount(0);
       await opened.getByRole('button', { name: 'Cancel' }).click();
     }
@@ -581,7 +579,7 @@ test.describe('BR-13: a connection shared by both sides', () => {
       ),
     ).toBeVisible();
 
-    await mode(opened, 'Polling').check();
+    await pickOption(opened, 'Trigger mode', 'Polling');
     await saveButton(opened, picked).click();
 
     await expect(block(page, picked).getByText(/^Polling every/)).toBeVisible();
@@ -713,7 +711,7 @@ test.describe('BR-47: connecting an empty side is not blocked', () => {
     await open(page, 'repository-only', runsInProgress(2));
     const opened = await choose(page, 'Board');
     await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
-    await choices(opened, 'Board').getByRole('radio', { name: 'invoicer-api issues' }).check();
+    await pickOption(opened, 'Board', 'invoicer-api issues');
     await saveButton(opened, 'Board').click();
 
     await expect(block(page, 'Board').getByText('invoicer-api issues', { exact: true })).toBeVisible();
@@ -757,7 +755,7 @@ test.describe('BR-48: Remove empties one side only', () => {
 
     const opened = await choose(page, 'Board');
     await connectionSelect(opened).selectOption(items.jiraBoardOnly.id);
-    await choices(opened, 'Board').getByRole('radio', { name: 'Acme product board' }).check();
+    await pickOption(opened, 'Board', 'Acme product board');
     await saveButton(opened, 'Board').click();
 
     await expect(block(page, 'Board')).toContainText('Jira');
@@ -829,7 +827,7 @@ test.describe('BR-51: picking and saving the repository', () => {
 
     const opened = await choose(page, 'Repository');
     await connectionSelect(opened).selectOption(items.githubBoth.id);
-    await choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-api', exact: true }).check();
+    await pickOption(opened, 'Repository', 'harbor-labs/invoicer-api');
     await saveButton(opened, 'Repository').click();
 
     const repository = block(page, 'Repository');
@@ -882,7 +880,7 @@ test.describe('BR-52: picking and saving the board', () => {
 
     const opened = await choose(page, 'Board');
     await connectionSelect(opened).selectOption(items.githubBoth.id);
-    await choices(opened, 'Board').getByRole('radio', { name: 'invoicer-web issues' }).check();
+    await pickOption(opened, 'Board', 'invoicer-web issues');
     await saveButton(opened, 'Board').click();
 
     const board = block(page, 'Board');
@@ -920,10 +918,36 @@ test.describe('#495: a board shows its name, not its id', () => {
     await expect(board.getByText('Sprint board', { exact: true })).toBeVisible();
     await expect(board.getByText(boardId)).toHaveCount(0);
 
-    const list = choices(await edit(page, 'Board'), 'Board');
+    const list = await openSelect(await edit(page, 'Board'), 'Board');
     await expect(list.getByRole('radio', { name: 'Sprint board' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'Other board' })).toBeVisible();
   });
+});
+
+test.describe('#729: the Edit pane selectors are dropdowns', () => {
+  for (const side of ['Repository', 'Board'] as const) {
+    test(`#729: Edit ${side.toLowerCase()} shows only the picked items until a dropdown is opened`, async ({
+      page,
+    }) => {
+      await open(page, 'webhook-ready');
+      const opened = await edit(page, side);
+      await expect(paneSelect(opened, side)).toContainText('harbor-labs/invoicer-api');
+      await expect(paneSelect(opened, 'Trigger mode')).toContainText('Webhook');
+      await expect(opened.getByRole('radio')).toHaveCount(0);
+
+      const list = await openSelect(opened, side);
+      await expect(list.getByRole('radio', { name: 'harbor-labs/invoicer-api', exact: true })).toBeChecked();
+      await page.keyboard.press('Escape');
+      await expect(opened.getByRole('radio')).toHaveCount(0);
+      await expect(opened).toBeVisible();
+
+      const modes = await openSelect(opened, 'Trigger mode');
+      await expect(modes.getByRole('radio')).toHaveCount(2);
+      await pickOption(opened, 'Trigger mode', 'Polling');
+      await expect(paneSelect(opened, 'Trigger mode')).toContainText('Polling');
+      await expect(opened.getByRole('radio')).toHaveCount(0);
+    });
+  }
 });
 
 test.describe('BR-53: changing the plugin empties the choice', () => {
@@ -933,15 +957,16 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     await twoPlugins(page);
     const opened = await choose(page, 'Repository');
     await connectionSelect(opened).selectOption(items.githubBoth.id);
-    const list = choices(opened, 'Repository');
-    await list.getByRole('radio', { name: 'first-org/api' }).check();
+    await pickOption(opened, 'Repository', 'first-org/api');
     await expect(saveButton(opened, 'Repository')).toBeEnabled();
 
     await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
 
+    const list = await openSelect(opened, 'Repository');
     await expect(list.getByRole('radio', { name: 'first-org/api' })).toHaveCount(0);
     await expect(list.getByRole('radio', { name: 'second-org/infra' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'second-org/infra' })).not.toBeChecked();
+    await closeSelect(opened, 'Repository');
     await expect(saveButton(opened, 'Repository')).toBeDisabled();
   });
 
@@ -949,9 +974,9 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     await twoPlugins(page);
     const opened = await choose(page, 'Repository');
     await connectionSelect(opened).selectOption(items.githubBoth.id);
-    await choices(opened, 'Repository').getByRole('radio', { name: 'first-org/api' }).check();
+    await pickOption(opened, 'Repository', 'first-org/api');
     await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
-    await choices(opened, 'Repository').getByRole('radio', { name: 'second-org/infra' }).check();
+    await pickOption(opened, 'Repository', 'second-org/infra');
 
     await expect(saveButton(opened, 'Repository')).toBeEnabled();
   });
@@ -960,15 +985,16 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     await twoPlugins(page);
     const opened = await choose(page, 'Board');
     await connectionSelect(opened).selectOption(items.githubBoth.id);
-    const list = choices(opened, 'Board');
-    await list.getByRole('radio', { name: 'First board' }).check();
+    await pickOption(opened, 'Board', 'First board');
     await expect(saveButton(opened, 'Board')).toBeEnabled();
 
     await connectionSelect(opened).selectOption(items.githubRepositoryOnly.id);
 
+    const list = await openSelect(opened, 'Board');
     await expect(list.getByRole('radio', { name: 'First board' })).toHaveCount(0);
     await expect(list.getByRole('radio', { name: 'Second board' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'Second board' })).not.toBeChecked();
+    await closeSelect(opened, 'Board');
     await expect(saveButton(opened, 'Board')).toBeDisabled();
   });
 });
@@ -984,7 +1010,7 @@ test.describe('Unsaved changes ask before they are dropped', () => {
     await leave.click();
     await dialog.getByRole('button', { name: 'Keep editing' }).click();
     await expect(page).toHaveURL(/desk\/agent\?tab=github/);
-    await expect(choices(opened, 'Repository').getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+    await expect(paneSelect(opened, 'Repository')).toContainText('harbor-labs/invoicer-web');
 
     await leave.click();
     await dialog.getByRole('button', { name: 'Discard' }).click();
@@ -1015,13 +1041,13 @@ test.describe('BR-16: going back to the saved connection', () => {
     ]);
     await open(page, 'webhook-ready');
     const board = await edit(page, 'Board');
-    await expect(mode(board, 'Webhook')).toBeChecked();
+    await expect(paneSelect(board, 'Trigger mode')).toContainText('Webhook');
 
     await connectionSelect(board).selectOption(items.jiraBoardOnly.id);
-    await expect(mode(board, 'Polling')).toBeChecked();
+    await expect(paneSelect(board, 'Trigger mode')).toContainText('Polling');
     await connectionSelect(board).selectOption(GITHUB.id);
-    await expect(mode(board, 'Webhook')).toBeChecked();
-    await choices(board, 'Board').getByRole('radio', { name: 'invoicer-api issues' }).check();
+    await expect(paneSelect(board, 'Trigger mode')).toContainText('Webhook');
+    await pickOption(board, 'Board', 'invoicer-api issues');
     await expect(saveButton(board, 'Board')).toBeDisabled();
   });
 });
@@ -1030,7 +1056,7 @@ test.describe('BR-17: per-repository webhooks of two repositories', () => {
   test('BR-17: leaving Webhook on one does not say the other side still uses that webhook', async ({ page }) => {
     await open(page, 'gitlab-two-repos-webhook');
     const repository = await edit(page, 'Repository');
-    await mode(repository, 'Polling').check();
+    await pickOption(repository, 'Trigger mode', 'Polling');
 
     await expect(
       repository.getByText(

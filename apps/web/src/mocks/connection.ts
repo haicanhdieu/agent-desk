@@ -283,8 +283,14 @@ export const projectNoticeCopy = {
 
 /** The empty picker of a side. */
 export const sidePickerCopy = {
-  code: { noun: 'repository', plural: 'repositories', label: 'Repository', empty: 'No repositories found' },
-  board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found' },
+  code: {
+    noun: 'repository',
+    plural: 'repositories',
+    label: 'Repository',
+    empty: 'No repositories found',
+    choose: 'Choose a repository',
+  },
+  board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found', choose: 'Choose a board' },
 } as const;
 
 /** The copy of the redesigned "Repository and board" page: two blocks, a status line and one Edit pane per side. */

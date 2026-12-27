@@ -12,11 +12,13 @@ const base: TriggerModeSettingProps = {
 const group = () => screen.getByRole('group', { name: 'Trigger mode' });
 const webhook = () => within(group()).getByRole('radio', { name: /^Webhook/ });
 const polling = () => within(group()).getByRole('radio', { name: /^Polling/ });
+const trigger = () => within(group()).getByRole('button', { name: /^Trigger mode/ });
+const open = () => userEvent.click(trigger());
 
 describe('TriggerModeSetting', () => {
   it('BR-8: one offered mode still shows the mode control, with the interval control while polling', () => {
     render(<TriggerModeSetting {...base} modes={['polling']} />);
-    expect(polling()).toBeChecked();
+    expect(trigger()).toHaveTextContent('Polling');
     expect(screen.getByRole('combobox', { name: 'Check every' })).toHaveValue('10 min');
   });
 
@@ -35,7 +37,7 @@ describe('TriggerModeSetting', () => {
 
   it('setting_up disables the controls', () => {
     render(<TriggerModeSetting {...base} state="setting_up" />);
-    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(trigger()).toBeDisabled();
     expect(screen.getByRole('combobox', { name: 'Check every' })).toBeDisabled();
   });
 
@@ -84,6 +86,7 @@ describe('TriggerModeSetting webhook readiness', () => {
   it('BR-8: not ready disables Webhook, keeps Polling pickable, and says why', async () => {
     const onChange = vi.fn();
     render(<TriggerModeSetting {...base} webhookReady={notReady} onChange={onChange} />);
+    await open();
     expect(webhook()).toBeDisabled();
     expect(polling()).toBeEnabled();
     await userEvent.click(webhook());
@@ -98,8 +101,9 @@ describe('TriggerModeSetting webhook readiness', () => {
     ).toBeInTheDocument();
   });
 
-  it('BR-11: ready enables both options', () => {
+  it('BR-11: ready enables both options', async () => {
     render(<TriggerModeSetting {...base} webhookReady={{ ready: true, reason: null }} />);
+    await open();
     expect(webhook()).toBeEnabled();
     expect(polling()).toBeEnabled();
   });
@@ -107,6 +111,7 @@ describe('TriggerModeSetting webhook readiness', () => {
   it('BR-10: saved as Webhook but not ready still shows both, and Polling can be picked', async () => {
     const onChange = vi.fn();
     render(<TriggerModeSetting {...base} mode="webhook" webhookReady={notReady} onChange={onChange} />);
+    await open();
     expect(webhook()).toBeChecked();
     await userEvent.click(polling());
     expect(onChange).toHaveBeenCalledWith({ mode: 'polling', interval: '10 min' });
@@ -120,11 +125,28 @@ describe('TriggerModeSetting webhook readiness', () => {
 });
 
 describe('TriggerModeSetting with one offered mode', () => {
-  it('still shows the selector when the saved mode is not offered, so polling can be picked', () => {
+  it('still shows the selector when the saved mode is not offered, so polling can be picked', async () => {
     const onChange = vi.fn();
     render(<TriggerModeSetting {...base} mode="webhook" modes={['polling']} onChange={onChange} />);
+    await open();
     expect(webhook()).toBeChecked();
     fireEvent.click(polling());
     expect(onChange).toHaveBeenCalledWith({ mode: 'polling', interval: '10 min' });
+  });
+});
+
+describe('TriggerModeSetting as a dropdown', () => {
+  it('#729: closed it shows only the picked mode; opening it lists the modes, and a pick closes it', async () => {
+    const onChange = vi.fn();
+    render(<TriggerModeSetting {...base} onChange={onChange} />);
+    const trigger = within(group()).getByRole('button', { name: /^Trigger mode/ });
+    expect(trigger).toHaveTextContent('Polling');
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByText('Webhook')).toBeNull();
+    await userEvent.click(trigger);
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    await userEvent.click(webhook());
+    expect(onChange).toHaveBeenCalledWith({ mode: 'webhook', interval: '10 min' });
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 });

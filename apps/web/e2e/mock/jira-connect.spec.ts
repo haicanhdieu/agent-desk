@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { MANAGED_WEBHOOK_SCENARIO_KEY, type ManagedWebhookScenario } from '../../src/mocks/msw/connections';
 import { INVOICER_API, ORG, answerJson, seedLists, setProjectConnectionsScenario } from './mock';
+import { closeSelect, expectMode, openSelect, paneSelect } from '../select';
 
 /*
  * The Jira connect and Configure webhook dialogs and the connection row menu, mocked (jira-connector-parity BR-1 to
@@ -306,12 +307,13 @@ test.describe('Jira BR-8: a valid connect', () => {
     await page.getByRole('region', { name: 'Board settings' }).getByRole('button', { name: 'Choose board' }).click();
     const board = page.getByRole('complementary', { name: 'Edit board' });
     await board.getByLabel('Connection').selectOption({ label: 'Jira · your-team.atlassian.net' });
-    const picker = board.getByRole('radiogroup', { name: 'Board', exact: true });
+    const picker = await openSelect(board, 'Board');
     await expect(picker.getByRole('radio', { name: /Acme product board/ })).toBeVisible();
     await expect(picker.getByRole('radio', { name: /Billing/ })).toBeVisible();
     // No mode was chosen by the connect: nothing is set on Webhook.
-    await expect(board.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await expect(board.getByRole('radio', { name: 'Webhook', checked: true })).toHaveCount(0);
+    await closeSelect(board, 'Board');
+    await expect(paneSelect(board, 'Trigger mode')).toContainText('Polling');
+    await expect(paneSelect(board, 'Trigger mode')).not.toContainText('Webhook');
   }
 
   test('TC-8.1: the row is Working, the Jira projects are pickable, no webhook and no Webhook mode', async ({
@@ -351,7 +353,7 @@ test.describe('Jira BR-10 and BR-17: the Configure webhook dialog', () => {
     await page.goto(AGENT_CONNECTION_TAB);
     await page.getByRole('region', { name: 'Board settings' }).getByRole('button', { name: 'Edit board' }).click();
     const board = page.getByRole('complementary', { name: 'Edit board' });
-    await expect(board.getByRole('radio', { name: 'Webhook' })).toBeDisabled();
+    await expectMode(board, 'Webhook', 'disabled');
     await expect(board.getByText(JIRA_WEBHOOK_TIP)).toBeVisible();
     await expect(board.getByRole('link', { name: 'Setup guide' })).toHaveAttribute('href', JIRA_RUNBOOK);
   });

@@ -26,6 +26,8 @@ const props = (over: Partial<SidePickerProps> = {}): SidePickerProps => ({
   ...over,
 });
 
+const open = (name = 'Repository') => userEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+
 describe('SidePicker', () => {
   it('BR-17: the Repository picker offers only connections that have the repository type', () => {
     render(<SidePicker {...props()} />);
@@ -57,14 +59,16 @@ describe('SidePicker', () => {
     const onPathChange = vi.fn();
     render(<SidePicker {...props({ onPathChange })} />);
     expect(screen.getByRole('combobox', { name: 'Connected plugin' })).toHaveValue(githubBoth.id);
+    await open();
     const group = screen.getByRole('radiogroup', { name: 'Repository' });
     expect(group).toBeInTheDocument();
     await userEvent.click(screen.getByRole('radio', { name: 'harbor-labs/invoicer-web' }));
     expect(onPathChange).toHaveBeenCalledWith('harbor-labs/invoicer-web');
   });
 
-  it('preselects the current path', () => {
+  it('preselects the current path', async () => {
     render(<SidePicker {...props({ value: { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' } })} />);
+    await open();
     expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).not.toBeChecked();
   });
@@ -91,8 +95,10 @@ describe('SidePicker', () => {
       );
     }
     render(<Harness />);
+    await open();
     expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeChecked();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Connected plugin' }), githubRepositoryOnly.id);
+    await open();
     expect(screen.queryByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'other/repo' })).not.toBeChecked();
   });
@@ -106,12 +112,13 @@ describe('SidePicker', () => {
     expect(onPathChange).toHaveBeenCalledWith('');
   });
 
-  it('a name with markup renders as text', () => {
+  it('a name with markup renders as text', async () => {
     const { container } = render(
       <SidePicker
         {...props({ items: { state: 'ready', list: [{ path: 'x', label: '<img src=x onerror=alert(1)>' }] } })}
       />,
     );
+    await open();
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
   });
@@ -173,19 +180,22 @@ describe('SidePicker', () => {
   });
   const search = () => screen.getByRole('searchbox', { name: 'Search repositories' });
 
-  it('a list of 8 items has no search box', () => {
+  it('a list of 8 items has no search box', async () => {
     render(<SidePicker {...props({ items: many(8) })} />);
+    await open();
     expect(screen.getAllByRole('radio')).toHaveLength(8);
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
-  it('a list of 9 items has a search box', () => {
+  it('a list of 9 items has a search box', async () => {
     render(<SidePicker {...props({ items: many(9) })} />);
+    await open();
     expect(search()).toBeInTheDocument();
   });
 
   it('the search filters the list, ignoring case', async () => {
     render(<SidePicker {...props({ items: many(9) })} />);
+    await open();
     await userEvent.type(search(), 'REPO-9');
     expect(screen.getAllByRole('radio')).toHaveLength(1);
     expect(screen.getByRole('radio', { name: 'org/repo-9' })).toBeInTheDocument();
@@ -193,6 +203,7 @@ describe('SidePicker', () => {
 
   it('a search with no match says so and lists nothing', async () => {
     render(<SidePicker {...props({ items: many(9) })} />);
+    await open();
     await userEvent.type(search(), 'zzz');
     expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.getByText('Nothing matches your search.')).toBeInTheDocument();
@@ -200,10 +211,25 @@ describe('SidePicker', () => {
 
   it('the search box and the no-match line are outside the radio group', async () => {
     render(<SidePicker {...props({ items: many(9) })} />);
+    await open();
     const group = () => screen.queryByRole('radiogroup', { name: 'Repository' });
     expect(group()).not.toContainElement(search());
     await userEvent.type(search(), 'zzz');
     const none = screen.getByText('Nothing matches your search.');
     expect(group()?.contains(none) ?? false).toBe(false);
+  });
+
+  it('#729: closed it shows only the picked repository; opening it lists them, and a pick closes it', async () => {
+    const onPathChange = vi.fn();
+    render(<SidePicker {...props({ value: { connectionId: githubBoth.id, path: repos[0].path }, onPathChange })} />);
+    const trigger = screen.getByRole('button', { name: /^Repository/ });
+    expect(trigger).toHaveTextContent('harbor-labs/invoicer-api');
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByText('harbor-labs/invoicer-web')).toBeNull();
+    await userEvent.click(trigger);
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    expect(onPathChange).toHaveBeenCalledWith('harbor-labs/invoicer-web');
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 });

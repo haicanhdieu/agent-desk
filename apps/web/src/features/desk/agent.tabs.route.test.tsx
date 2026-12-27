@@ -98,8 +98,10 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     expect(search(router).tab).toBe('github');
     await user.click(screen.getByRole('button', { name: 'Edit board' }));
     const modes = within(await screen.findByRole('group', { name: 'Trigger mode' }));
+    await user.click(modes.getByRole('button', { name: /^Trigger mode/ }));
     expect(modes.getByRole('radio', { name: /^Webhook/ })).toBeChecked();
     expect(modes.getByRole('radio', { name: /^Polling/ })).not.toBeChecked();
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await pick(user, 'Limits');
     expect(liveRuns().getByText('Run time limit')).toBeInTheDocument();
@@ -182,6 +184,7 @@ describe('Repository and board destination', () => {
   it('#495: the Board picker offers each board by its name, not its id', async () => {
     const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
     await user.click(await screen.findByRole('button', { name: 'Edit board' }));
+    await user.click(await screen.findByRole('button', { name: /^Board/ }));
     const list = await screen.findByRole('radiogroup', { name: 'Board' });
     expect(await within(list).findByRole('radio', { name: 'invoicer-web issues' })).toBeInTheDocument();
     expect(within(list).queryByRole('radio', { name: 'harbor-labs/invoicer-web' })).not.toBeInTheDocument();
@@ -220,6 +223,7 @@ describe('Repository and board destination', () => {
     const board = await sideBlock('Board');
     expect(board.getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Edit board' }));
+    await user.click(await screen.findByRole('button', { name: /^Board/ }));
     const list = await screen.findByRole('radiogroup', { name: 'Board' });
     expect(await within(list).findByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeInTheDocument();
   });
@@ -290,9 +294,9 @@ describe('Repository and board destination, trigger mode per side', () => {
     const board = await sideBlock('Board');
     await user.click(screen.getByRole('button', { name: 'Edit board' }));
     const form = within(screen.getByRole('complementary', { name: 'Edit board' }));
-    expect(form.getByRole('radio', { name: /^Webhook/ })).toBeChecked();
+    expect(form.getByRole('button', { name: /^Trigger mode/ })).toHaveTextContent('Webhook');
     await user.click(await board.findByRole('button', { name: 'Use Polling, every 10 min' }));
-    await waitFor(() => expect(form.getByRole('radio', { name: /^Polling/ })).toBeChecked());
+    await waitFor(() => expect(form.getByRole('button', { name: /^Trigger mode/ })).toHaveTextContent('Polling'));
     await user.click(form.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
     expect(screen.queryByRole('complementary')).toBeNull();

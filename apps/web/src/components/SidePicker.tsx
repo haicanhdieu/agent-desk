@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
-import { Banner, Field, Icon, RadioCard, SearchInput, Select, Skeleton } from '@/ds';
+import { Banner, Field, Icon, SearchInput, Select, Skeleton } from '@/ds';
 import { repositoryBoardCopy, sidePickerCopy } from '@/mocks/connection';
 import styles from './ConnectPane.module.css';
+import { CardSelect } from './CardSelect';
 import { needsReconnectMessage, unavailableMessage } from './ProjectNotices';
 
 export interface SidePickerProps {
@@ -28,7 +29,7 @@ const nameOf = (id: string, providers: readonly ProviderDto[]) =>
   providers.find((p) => p.id === id)?.displayName ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
 
 /**
- * "Connected plugin" select, then the repository or board list of the chosen connection. A plugin change empties the
+ * "Connected plugin" select, then the repository or board dropdown of the chosen connection. A plugin change empties the
  * path, so Save stays off until one is picked from the new list. Names are drawn as text, never as markup.
  */
 export function SidePicker({
@@ -50,6 +51,14 @@ export function SidePicker({
   const searchable = items.list.length >= SEARCH_FROM;
   const wanted = query.trim().toLowerCase();
   const shown = searchable && wanted ? items.list.filter((i) => i.label.toLowerCase().includes(wanted)) : items.list;
+  const card = (item: { path: string; label: string }) => ({
+    value: item.path,
+    title: <span className="mono">{item.label}</span>,
+  });
+  // The closed control keeps naming the pick while a search hides it, or when the list no longer has it.
+  const picked = value.path
+    ? card(items.list.find((i) => i.path === value.path) ?? { path: value.path, label: value.path })
+    : undefined;
   return (
     <div className={styles.body}>
       <Field label={connectionLabel}>
@@ -105,33 +114,27 @@ export function SidePicker({
         </Banner>
       )}
       {working && items.state === 'ready' && items.list.length > 0 && (
-        <>
-          {searchable && (
-            <SearchInput
-              aria-label={repositoryBoardCopy.search[side]}
-              placeholder={repositoryBoardCopy.search[side]}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onClear={() => setQuery('')}
-            />
-          )}
-          {shown.length === 0 ? (
-            <span className="muted">{repositoryBoardCopy.search.none}</span>
-          ) : (
-            <div role="radiogroup" aria-label={copy.label} className={styles.choices}>
-              {shown.map((item) => (
-                <RadioCard
-                  key={item.path}
-                  type="radio"
-                  name={`${side}-pick`}
-                  checked={item.path === value.path}
-                  onChange={() => onPathChange(item.path)}
-                  title={<span className="mono">{item.label}</span>}
-                />
-              ))}
-            </div>
-          )}
-        </>
+        <CardSelect
+          label={copy.label}
+          value={value.path || null}
+          picked={picked}
+          placeholder={copy.choose}
+          options={shown.map(card)}
+          onChange={onPathChange}
+          onClose={() => setQuery('')}
+          emptyText={repositoryBoardCopy.search.none}
+          header={
+            searchable ? (
+              <SearchInput
+                aria-label={repositoryBoardCopy.search[side]}
+                placeholder={repositoryBoardCopy.search[side]}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onClear={() => setQuery('')}
+              />
+            ) : undefined
+          }
+        />
       )}
     </div>
   );
