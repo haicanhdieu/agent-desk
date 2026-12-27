@@ -15,6 +15,7 @@ import {
   rules,
   runners,
   runTranscriptEntries,
+  runChangeRequests,
   runs,
   withOrg,
   type Db,
@@ -221,6 +222,8 @@ function buildActivity(
   };
 }
 
+type CreatedChangeRequest = { ref: string; url: string };
+
 /** What the transaction reads for the capacity line; the gate's totals are joined in afterwards. */
 type CapacityInputs = Omit<RunCapacityInput, 'orgUsed' | 'poolUsed'> & { orgUsedFromRuns: RunCapacityInput['orgUsed'] };
 
@@ -241,9 +244,10 @@ export class RunsService {
     usage: RunUsageDetail | null,
     queuePosition: number | null,
     activity: RunActivitySummary | null,
+    created: CreatedChangeRequest[],
   ): RunDto {
     return {
-      ...this.toBase(row, agent, limits, queuePosition, activity),
+      ...this.toBase(row, agent, limits, queuePosition, activity, created),
       prompt: row.prompt,
       finalPrompt: row.finalPrompt,
       usage,
@@ -260,9 +264,10 @@ export class RunsService {
     queuePosition: number | null,
     activity: RunActivitySummary | null,
     linkedTickets: LinkedTicketDto[] = [],
+    created: CreatedChangeRequest[] = [],
   ): RunListItem {
     return {
-      ...this.toBase(row, agent, limits, queuePosition, activity),
+      ...this.toBase(row, agent, limits, queuePosition, activity, created),
       usage: usage === null ? null : toUsageSummary(usage),
       ticketRunCount,
       linkedTickets,
@@ -275,6 +280,7 @@ export class RunsService {
     limits: ProjectLimits | undefined,
     queuePosition: number | null,
     activity: RunActivitySummary | null,
+    created: CreatedChangeRequest[],
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
     const ticketSide = sideOfRun(row, limits?.sharedConnection ?? false);
     // The run's own repository connection when it has started (its stamp), else the project's current one. The stamp has
@@ -283,6 +289,7 @@ export class RunsService {
       (row.codeConnectionId === null ? undefined : limits?.stampedCodeProviders.get(row.codeConnectionId)) ??
       limits?.codeProvider ??
       UNKNOWN_PROVIDER;
+    const changeRequests = created.map((c) => ({ ...c, provider: codeProvider }));
     return {
       activity,
       id: row.id,
@@ -357,11 +364,8 @@ export class RunsService {
       queuePosition,
       ticketSide,
       ticketProvider: (ticketSide === 'code' ? codeProvider : limits?.boardProvider) ?? UNKNOWN_PROVIDER,
-      // Stored together by the worker; one without the other is no change request.
-      changeRequest:
-        row.changeRequestRef !== null && row.changeRequestUrl !== null
-          ? { ref: row.changeRequestRef, url: row.changeRequestUrl, provider: codeProvider }
-          : null,
+      changeRequest: changeRequests[0] ?? null,
+      changeRequests,
     };
   }
 
@@ -539,12 +543,35 @@ export class RunsService {
     return out;
   }
 
+  /** The change requests each of these runs created, in the order stored; filtered by the runs' projects beside `withOrg`. */
+  private async changeRequestsFor(tx: Tx, rows: RunRow[]): Promise<Map<string, CreatedChangeRequest[]>> {
+    const out = new Map<string, CreatedChangeRequest[]>();
+    if (rows.length === 0) return out;
+    const found = await tx
+      .select({ runId: runChangeRequests.runId, ref: runChangeRequests.ref, url: runChangeRequests.url })
+      .from(runChangeRequests)
+      .where(
+        and(
+          inArray(runChangeRequests.projectId, [...new Set(rows.map((r) => r.projectId))]),
+          inArray(
+            runChangeRequests.runId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
+      .orderBy(runChangeRequests.createdAt, runChangeRequests.ref);
+    for (const { runId, ref, url } of found) out.set(runId, [...(out.get(runId) ?? []), { ref, url }]);
+    return out;
+  }
+
   private async dto(tx: Tx, row: RunRow): Promise<RunDto> {
     const agent = row.agentId === null ? undefined : (await this.agentsFor(tx, [row])).get(row.agentId);
     const limits = (await this.limitsFor(tx, [row])).get(row.projectId);
     const position = (await this.queuePositionsFor(tx, [row])).get(row.id) ?? null;
     const activity = (await this.activitySummariesFor(tx, [row])).get(row.id) ?? null;
-    return this.toDto(row, agent, limits, (await usageFor(tx, [row.id])).get(row.id) ?? null, position, activity);
+    const created = (await this.changeRequestsFor(tx, [row])).get(row.id) ?? [];
+    const usage = (await usageFor(tx, [row.id])).get(row.id) ?? null;
+    return this.toDto(row, agent, limits, usage, position, activity, created);
   }
 
   /**
@@ -705,6 +732,7 @@ export class RunsService {
     );
     const positions = await this.queuePositionsFor(tx, rows);
     const activities = await this.activitySummariesFor(tx, rows);
+    const created = await this.changeRequestsFor(tx, rows);
     return rows.map((r) =>
       this.toListItem(
         r,
@@ -715,6 +743,7 @@ export class RunsService {
         positions.get(r.id) ?? null,
         activities.get(r.id) ?? null,
         linked.get(r.id) ?? [],
+        created.get(r.id) ?? [],
       ),
     );
   }

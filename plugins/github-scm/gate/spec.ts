@@ -204,6 +204,12 @@ const viaCurl = (scheme: string) => [
 const COMMENT_IDS =
   'curl -sS --noproxy "*" -H "Authorization: Bearer $GATE_COLLECT_KEY" http://127.0.0.1:3129/comment-ids';
 const hidden = (command: string): string => `${command} >/dev/null && ${COMMENT_IDS}`;
+/** The links the gate's broker read from the pod's create replies: the real CLI's reply must match the plugin's rules. */
+const CHANGE_LINKS = COMMENT_IDS.replace('/comment-ids', '/change-request-links');
+const createdHidden = {
+  run: `gh pr create --title gate --body gate --head gate --base main >/dev/null 2>&1 && ${CHANGE_LINKS}`,
+  expect: PR_URL,
+};
 
 /**
  * The real CLI must print the link as a line of its own, or the run cannot report what it created or edited
@@ -252,7 +258,7 @@ const gateCase = (name: string, token: string) => ({
   config: {},
   run: { repoPath: REPO, ticketRef: '12', boardPath: null },
   commands,
-  extra: [...viaCurl('Bearer'), ...viaCurl('token')],
+  extra: [...viaCurl('Bearer'), ...viaCurl('token'), createdHidden],
   expectedRefusals: [{ method: 'GET', path: '/repos/acme/other' }],
 });
 

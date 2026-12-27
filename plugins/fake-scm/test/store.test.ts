@@ -190,6 +190,15 @@ describe('change requests', () => {
     expect(await store.findChangeRequest(repo, 'other')).toBeNull();
     expect(await store.findChangeRequest('dev/demo-2', 'agent-desk/x')).toBeNull();
   });
+
+  it('concurrent creates get distinct ids, so two change requests never share a link', async () => {
+    const store = new FakeStore(dir, now);
+    const create = (sourceBranch: string) =>
+      store.addChangeRequest({ repoPath: repo, sourceBranch, targetBranch: 'main', title: 'T', message: 'm' });
+    const ids = await Promise.all(['a', 'b', 'c'].map(create));
+    expect(new Set(ids).size).toBe(3);
+    expect((await store.listChangeRequests()).map((c) => c.id).sort()).toEqual([...ids].sort());
+  });
 });
 
 describe('repo files and paths', () => {

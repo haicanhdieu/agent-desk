@@ -114,6 +114,7 @@ async function startProxy(
     resolve?: () => Promise<string[]>;
     limits?: Partial<BrokerLimits>;
     commentBook?: CommentBook;
+    changeRequestBook?: CommentBook;
   } = {},
 ): Promise<Harness> {
   const backend = new MemoryGrantBackend();
@@ -130,6 +131,7 @@ async function startProxy(
     clock,
     ...(o.limits ? { limits: o.limits } : {}),
     ...(o.commentBook ? { commentBook: o.commentBook } : {}),
+    ...(o.changeRequestBook ? { changeRequestBook: o.changeRequestBook } : {}),
   });
   await new Promise<void>((resolve) => proxy.server.listen(0, '127.0.0.1', resolve));
   cleanups.push(() => proxy.close());
@@ -2302,5 +2304,122 @@ describe('comment commands: a code plugin for a new host is data only', () => {
     const refusal = (command: string) => guard.hiddenCommentMessage({ toolInput: { command }, env });
     expect(refusal('hosty pr comment 5 --body x >/dev/null')).toContain('hides its output');
     expect(refusal('hosty pr comment 5 --body x')).toBeNull();
+  });
+});
+
+describe('createBrokerProxy: change request replies', () => {
+  const LINK = 'https://code.example/acme/web/pull/7';
+  const RULES = {
+    rest: { path: '/repos/acme/web/pulls', at: ['html_url'] },
+    create: {
+      path: '/graphql',
+      at: ['data', 'createPullRequest', 'pullRequest', 'url'],
+      mutation: 'createPullRequest',
+    },
+    revert: {
+      path: '/graphql',
+      at: ['data', 'revertPullRequest', 'revertPullRequest', 'url'],
+      mutation: 'revertPullRequest',
+    },
+    gitlabRest: { path: '/api/v4/projects/acme%2Fweb/merge_requests', at: ['web_url'] },
+    gitlabGraphql: {
+      path: '/api/graphql',
+      at: ['data', 'mergeRequestCreate', 'mergeRequest', 'webUrl'],
+      mutation: 'mergeRequestCreate',
+    },
+  } as const;
+
+  async function send(o: {
+    rule: keyof typeof RULES;
+    reply: unknown;
+    query?: string;
+    method?: string;
+    status?: number;
+  }) {
+    const host = await startDouble(upstream, (_req, res) => {
+      res.writeHead(o.status ?? 201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(o.reply));
+    });
+    cleanups.push(() => host.close());
+    const commentBook = createCommentBook({ now: () => Date.now() });
+    const changeRequestBook = createCommentBook({ now: () => Date.now() });
+    const h = await startProxy({ commentBook, changeRequestBook });
+    const run = await addRun(h, { routes: [headerRoute(host.host, { paths: ['/**'] })] });
+    const collectKey = newCollectKey();
+    const rule = RULES[o.rule];
+    await h.writer.write({
+      ...run.grant,
+      collectKey,
+      changeRequestReplies: [{ host: host.host, ...rule, at: [...rule.at] }],
+    });
+    await viaProxy(h, run, {
+      target: host.host,
+      trust: run.ca.certPem,
+      method: o.method ?? 'POST',
+      path: rule.path,
+      headers: { authorization: `Bearer ${run.placeholder}` },
+      ...(o.query === undefined ? {} : { body: JSON.stringify({ query: o.query }) }),
+    });
+    await vi.waitFor(() => expect(h.logs.some((l) => l.method !== undefined && l.status !== undefined)).toBe(true));
+    return { links: changeRequestBook.list(collectKey)?.ids, comments: commentBook.list(collectKey), logs: h.logs };
+  }
+
+  it.each([
+    ['GitHub REST', { rule: 'rest', reply: { html_url: LINK } }],
+    [
+      'GitHub GraphQL create',
+      {
+        rule: 'create',
+        query: 'mutation C($i:X!){createPullRequest(input:$i){pullRequest{id url}}}',
+        reply: { data: { createPullRequest: { pullRequest: { url: LINK } } } },
+      },
+    ],
+    [
+      'GitHub GraphQL revert',
+      {
+        rule: 'revert',
+        query: 'mutation R($i:X!){revertPullRequest(input:$i){revertPullRequest{url}}}',
+        reply: { data: { revertPullRequest: { revertPullRequest: { url: LINK } } } },
+      },
+    ],
+    ['GitLab REST', { rule: 'gitlabRest', reply: { web_url: LINK } }],
+    [
+      'GitLab GraphQL',
+      {
+        rule: 'gitlabGraphql',
+        query: 'mutation M($i:X!){mergeRequestCreate(input:$i){mergeRequest{webUrl}}}',
+        reply: { data: { mergeRequestCreate: { mergeRequest: { webUrl: LINK } } } },
+      },
+    ],
+  ] as const)('change request reply: %s records the whole link', async (_name, call) => {
+    const r = await send(call);
+    expect(r.links).toEqual([LINK]);
+    expect(r.comments).toBeNull();
+    expect(JSON.stringify(r.logs)).not.toContain(LINK);
+  });
+
+  it.each([
+    [
+      'a read with an alias',
+      {
+        rule: 'create',
+        query: 'query { createPullRequest: node(id: "x") { pullRequest: id } }',
+        reply: { data: { createPullRequest: { pullRequest: { url: LINK } } } },
+      },
+    ],
+    [
+      'a GraphQL error',
+      {
+        rule: 'create',
+        query: 'mutation C($i:X!){createPullRequest(input:$i){pullRequest{url}}}',
+        reply: { data: { createPullRequest: null }, errors: [{ message: 'already exists' }] },
+      },
+    ],
+    ['a 4xx', { rule: 'rest', status: 422, reply: { html_url: LINK } }],
+    ['a GET', { rule: 'rest', method: 'GET', status: 200, reply: { html_url: LINK } }],
+    ['a link that is not https', { rule: 'rest', reply: { html_url: 'http://code.example/acme/web/pull/7' } }],
+    ['a number in place of the link', { rule: 'rest', reply: { html_url: 7 } }],
+  ] as const)('change request reply: %s records nothing', async (_name, call) => {
+    expect((await send(call)).links).toBeUndefined();
   });
 });

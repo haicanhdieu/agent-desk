@@ -13,6 +13,7 @@ import {
   runners,
   rules,
   runTranscriptEntries,
+  runChangeRequests,
   runs,
   withOrg,
 } from '@agentdesk/db';
@@ -75,6 +76,8 @@ async function insertRun(
   project = projectId,
 ): Promise<typeof runs.$inferSelect> {
   seq += 1;
+  // A change request the run created is a row of its own (run_change_requests), never the old run columns.
+  const { changeRequestUrl, changeRequestRef, ...values } = over;
   return withOrg(t.db, orgId, async (tx) => {
     const [row] = await tx
       .insert(runs)
@@ -91,10 +94,20 @@ async function insertRun(
         ticketKind: 'issue',
         checkoutRef: 'refs/heads/main',
         triggerSource: 'webhook',
-        ...over,
+        ...values,
       })
       .returning();
     if (!row) throw new Error('no row');
+    if (changeRequestUrl && changeRequestRef) {
+      await tx.insert(runChangeRequests).values({
+        orgId,
+        projectId: project,
+        runId: row.id,
+        url: changeRequestUrl,
+        ref: changeRequestRef,
+        source: 'broker',
+      });
+    }
     return row;
   });
 }
@@ -634,9 +647,39 @@ describe('run reads', () => {
     expect(listed).not.toMatch(/delivered/i);
   });
 
-  it('a change request needs both its ref and its url', async () => {
-    const urlOnly = await insertRun({ changeRequestUrl: 'https://git.example.com/a/b/pull/9' });
-    expect(expectContract('runs.get', await get(`/api/runs/${urlOnly.id}`))).toMatchObject({ changeRequest: null });
+  it('the old run columns of a change request are not read (#714)', async () => {
+    const old = await insertRun();
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(runs)
+        .set({ changeRequestRef: '#9', changeRequestUrl: 'https://git.example.com/a/b/pull/9' })
+        .where(eq(runs.id, old.id)),
+    );
+    expect(expectContract('runs.get', await get(`/api/runs/${old.id}`))).toMatchObject({
+      changeRequest: null,
+      changeRequests: [],
+    });
+  });
+
+  it('a run that created two change requests lists both, the first one as changeRequest (#714)', async () => {
+    const run = await insertRun();
+    const add = (n: number, createdAt: string) =>
+      withOrg(t.db, orgId, (tx) =>
+        tx.insert(runChangeRequests).values({
+          orgId,
+          projectId,
+          runId: run.id,
+          url: `https://git.example.com/two/pull/${n}`,
+          ref: `#${n}`,
+          source: 'broker',
+          createdAt: new Date(createdAt),
+        }),
+      );
+    await add(12, '2026-01-02T00:00:00Z');
+    await add(11, '2026-01-01T00:00:00Z');
+    const dto = expectContract('runs.get', await get(`/api/runs/${run.id}`)) as RunDto;
+    expect(dto.changeRequests.map((c) => c.ref)).toEqual(['#11', '#12']);
+    expect(dto.changeRequest).toEqual(dto.changeRequests[0]);
   });
 
   it('a run DTO carries ruleKind, prompt and finalPrompt', async () => {
@@ -1898,6 +1941,28 @@ describe('runs list search (q)', () => {
     expect(idsOf(await search(pid, 'route pods'))).toEqual(want(i, p));
   });
 
+  it('both change requests one issue run created group under its issue and are found by search (#714)', async () => {
+    const pid = await newProject();
+    const i = await row(pid, { ticketRef: '#602', ticketKind: 'issue', ticketTitle: 'Two changes' });
+    for (const n of [616, 617]) {
+      await withOrg(t.db, orgId, (tx) =>
+        tx.insert(runChangeRequests).values({
+          orgId,
+          projectId: pid,
+          runId: i.id,
+          url: `https://example.test/pull/${n}`,
+          ref: `#${n}`,
+          source: 'hook',
+        }),
+      );
+    }
+    const prs = [];
+    for (const n of [616, 617]) {
+      prs.push(await row(pid, { ticketRef: `#${n}`, ticketKind: 'pr', ticketUrl: `https://example.test/pull/${n}` }));
+    }
+    expect(idsOf(await search(pid, 'two changes'))).toEqual(want(i, ...prs));
+  });
+
   it('a change request of another repository does not link a PR with the same number', async () => {
     const pid = await newProject();
     await row(pid, {
@@ -2355,7 +2420,7 @@ describe('runs list linkedTickets', () => {
     expect(refs(await linkedOf(pid, i.id))).toEqual(['#2', '#10']);
   });
 
-  /** An issue run that opened PR `n`: the run row holds the change request's URL, as the follower stores it. */
+  /** An issue run that opened PR `n`: its change request row holds the URL, as the follower stores it. */
   const opener = (pid: string, issueNumber: number, n: number) =>
     issue(pid, issueNumber, { changeRequestUrl: `https://example.test/pull/${n}`, changeRequestRef: `#${n}` });
 
@@ -2400,11 +2465,11 @@ describe('runs list linkedTickets', () => {
     expect(await linkedOf(pid, i.id)).toEqual([]);
   });
 
-  it('a PR opened by several issue runs joins the first issue in natural order', async () => {
+  it('a PR one issue run created that also closes another issue joins the first issue in natural order', async () => {
     const pid = await newProject();
     const i10 = await opener(pid, 10, 616);
-    const i2 = await opener(pid, 2, 616);
-    const p = await pr(pid, 616, []);
+    const i2 = await issue(pid, 2);
+    const p = await pr(pid, 616, ['2']);
     expect(refs(await linkedOf(pid, p.id))).toEqual(['#2']);
     expect(refs(await linkedOf(pid, i2.id))).toEqual(['#616']);
     expect(await linkedOf(pid, i10.id)).toEqual([]);
@@ -2511,11 +2576,19 @@ describe('runs after the repository changed (BR-10, BR-38, BR-43)', () => {
   it('BR-38: after a switch to another provider a run keeps its own change request provider and ticket URL; with no repository and no board it is still listed and read', async () => {
     const { pid, run } = await stoppedRun('other-path');
     await withOrg(t.db, orgId, (tx) =>
+      tx.insert(runChangeRequests).values({
+        orgId,
+        projectId: pid,
+        runId: run.id,
+        ref: '7',
+        url: 'https://example.test/pr/7',
+        source: 'broker',
+      }),
+    );
+    await withOrg(t.db, orgId, (tx) =>
       tx
         .update(runs)
         .set({
-          changeRequestRef: '7',
-          changeRequestUrl: 'https://example.test/pr/7',
           ticketUrl: 'https://example.test/issues/1',
           ticketSide: 'code',
         })

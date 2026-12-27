@@ -349,7 +349,7 @@ const DATABASE_URL =
 
 /**
  * The local fake pod opens no change request, so the Given is set through the stack's Postgres: the PR run's ticket URL
- * and the issue run's change request URL become the same https URL (a change request URL must be https).
+ * and a change request the issue run created get the same https URL.
  */
 async function setOpenedPr(issueRunId: string, prRunId: string, prNumber: number): Promise<void> {
   const url = `https://fake.invalid/e2e/opened/pull/${prNumber}`;
@@ -357,11 +357,12 @@ async function setOpenedPr(issueRunId: string, prRunId: string, prNumber: number
   await client.connect();
   try {
     const pr = await client.query('UPDATE runs SET ticket_url = $2 WHERE id = $1', [z.uuid().parse(prRunId), url]);
-    const issue = await client.query('UPDATE runs SET change_request_url = $2 WHERE id = $1', [
-      z.uuid().parse(issueRunId),
-      url,
-    ]);
-    expect([pr.rowCount, issue.rowCount], 'both run rows were updated').toEqual([1, 1]);
+    const issue = await client.query(
+      `INSERT INTO run_change_requests (org_id, project_id, run_id, url, ref, source)
+       SELECT org_id, project_id, id, $2, $3, 'broker' FROM runs WHERE id = $1`,
+      [z.uuid().parse(issueRunId), url, `#${prNumber}`],
+    );
+    expect([pr.rowCount, issue.rowCount], 'the PR run and the change request row were written').toEqual([1, 1]);
   } finally {
     await client.end();
   }

@@ -212,6 +212,11 @@ export interface RunJobInput {
   commentCommands?: readonly CommentCommand[];
   /** The code plugin's commands that create or edit a change request; the runner reports which one. Default none. */
   changeRequestCommands?: readonly ChangeRequestCommand[];
+  /**
+   * The run's created change request links are not collected: the runner reports them and refuses a create whose link it
+   * could not read.
+   */
+  reportCreatedChangeRequests?: boolean;
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
 }
@@ -550,6 +555,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
   const common: V1EnvVar[] = [
     ...VOLUME_HOME_ENV,
     { name: 'AGENTDESK_CHANGE_REQUEST_COMMANDS', value: JSON.stringify(changeRequestCommands) },
+    ...(input.reportCreatedChangeRequests ? [{ name: 'AGENTDESK_CHANGE_REQUEST_CREATES', value: '1' }] : []),
     { name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(commentIdShapes) },
     ...(commentCommands ? [{ name: 'AGENTDESK_COMMENT_COMMANDS', value: JSON.stringify(commentCommands) }] : []),
     { name: 'BOT_NAME', value: input.botName },

@@ -137,6 +137,8 @@ export interface RunHostOptions {
       onlyIfMissing: boolean;
     }): void | Promise<void>;
   };
+  /** What the code part says about who created a change request (default: the part has no such method). */
+  changeRequestOrigin?: NonNullable<BoundCode['changeRequestOrigin']>;
   /** What the board part lets a run pod reach (default: the part declares no podAccess). */
   boardPodAccess?: (i: { connectionId: string; run: PodAccessRun }) => PodAccess | null;
 }
@@ -181,6 +183,12 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
       return { commentId: await o.store.postBotComment(i.repoPath, i.ref, i.text) };
     },
     ...(o.commentCommands ? { commentCommands: o.commentCommands } : {}),
+    ...(o.changeRequestOrigin
+      ? {
+          changeRequestOrigin: async (_ctx: unknown, i: { repoPath: string; ref: string }) =>
+            o.changeRequestOrigin?.(i),
+        }
+      : {}),
     ...(o.changeRequests
       ? {
           changeRequestRefOf: (i: { repoPath: string; text: string }) => o.changeRequests?.refOf(i.text, i.repoPath),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reportChangeRequests } from '../agents/change-request-report.mjs';
+import { hiddenCommentMessage } from '../agents/comment-guard.mjs';
 
 const LINK = 'https://hosty\\.test/[\\w./-]+/pull/\\d+';
 const otherRepo = ['--repo', '-R', 'HOSTY_REPO'];
@@ -141,5 +142,88 @@ describe('change request report', () => {
       write: (line) => written.push(line),
     });
     expect(written).toEqual([]);
+  });
+});
+
+describe('created change request report', () => {
+  const EXISTING = 'a pull request for branch .+ into branch .+ already exists';
+  const rules = JSON.stringify([
+    ...['create', 'new', 'revert'].map((verb) => ({
+      words: ['hosty', 'pr', verb],
+      notWith: ['--web'],
+      link: LINK,
+      creates: true,
+      existing: EXISTING,
+    })),
+    { words: ['hosty', 'pr', 'edit'], link: LINK, ref: `#?\\d+|${LINK}` },
+  ]);
+  const created = (command: string, output: string, on = true): string[] => {
+    const written: string[] = [];
+    reportChangeRequests({
+      toolInput: { command },
+      toolResult: { stdout: output },
+      env: { AGENTDESK_CHANGE_REQUEST_COMMANDS: rules, ...(on ? { AGENTDESK_CHANGE_REQUEST_CREATES: '1' } : {}) },
+      write: (line) => written.push(line),
+    });
+    return written.filter((l) => l.startsWith('agentdesk: change-request-created '));
+  };
+  const line = (...links: string[]) => [
+    `agentdesk: change-request-created ${Buffer.from(JSON.stringify(links), 'utf8').toString('base64')}`,
+  ];
+
+  it.each(['hosty pr create --fill', 'hosty pr new --fill', 'hosty pr revert 3'])(
+    'created: %s reports the printed link',
+    (command) => {
+      expect(created(command, `Creating...\n${URL_5}\n`)).toEqual(line(URL_5));
+    },
+  );
+
+  it('created: an edit is not a creation', () => {
+    expect(created('hosty pr edit 5 --body x', URL_5)).toEqual([]);
+    expect(created('hosty pr create --fill && hosty pr edit 6', URL_5)).toEqual([]);
+  });
+
+  it.each(['hosty pr create --fill', 'hosty pr create --fill 2>&1 || true'])(
+    'created: "already exists" is not a creation: %s',
+    (command) => {
+      expect(created(command, `a pull request for branch "x" into branch "main" already exists:\n${URL_5}\n`)).toEqual(
+        [],
+      );
+    },
+  );
+
+  it('created: nothing is reported in a run whose links are collected', () => {
+    expect(created('hosty pr create --fill', URL_5, false)).toEqual([]);
+  });
+});
+
+describe('the guard of a create whose link could not be read', () => {
+  const env = {
+    AGENTDESK_CHANGE_REQUEST_COMMANDS: JSON.stringify([
+      { words: ['hosty', 'pr', 'create'], link: LINK, creates: true },
+    ]),
+    AGENTDESK_CHANGE_REQUEST_CREATES: '1',
+  };
+  const refusal = (command: string, e: NodeJS.ProcessEnv = env): string | null =>
+    hiddenCommentMessage({ toolInput: { command }, env: e });
+
+  it.each([
+    'hosty pr create --fill >/dev/null',
+    'URL=$(hosty pr create --fill)',
+    'hosty pr create --fill > out.txt',
+    'hosty pr create --fill; curl -s https://hosty.test/api',
+  ])('refuses: %s', (command) => {
+    expect(refusal(command)).toContain('Nothing was created');
+  });
+
+  it.each(['hosty pr create --fill', 'git push -q && hosty pr create --fill 2>/dev/null', 'hosty pr list >/dev/null'])(
+    'allows: %s',
+    (command) => {
+      expect(refusal(command)).toBeNull();
+    },
+  );
+
+  it('allows everything in a run whose links are collected', () => {
+    expect(refusal('hosty pr create >/dev/null', { ...env, AGENTDESK_CHANGE_REQUEST_CREATES: undefined })).toBeNull();
   });
 });

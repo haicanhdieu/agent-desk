@@ -43,6 +43,9 @@ beforeAll(async () => {
     await tx.execute(
       sql`insert into run_comment_claims (org_id, project_id, run_id, comment_id) values (${ORG_A}, ${a.projectId}, ${a.runId}, 'seed-c')`,
     );
+    await tx.execute(
+      sql`insert into run_change_requests (org_id, project_id, run_id, url, ref, source) values (${ORG_A}, ${a.projectId}, ${a.runId}, 'https://x.test/pr/seed', '1', 'broker')`,
+    );
     // The RLS loop reads at least one org secret policy as org A.
     await tx.execute(sql`insert into org_secret_policies (org_id, exposed_secrets) values (${ORG_A}, 'owner_only')`);
   });
@@ -79,6 +82,10 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
   run_comment_claims: (tx, o) =>
     tx.execute(
       sql`insert into run_comment_claims (org_id, project_id, run_id, comment_id) values (${o}, ${a.projectId}, ${a.runId}, ${`c-${Math.random()}`})`,
+    ),
+  run_change_requests: (tx, o) =>
+    tx.execute(
+      sql`insert into run_change_requests (org_id, project_id, run_id, url, ref, source) values (${o}, ${a.projectId}, ${a.runId}, ${`https://x.test/pr/${Math.random()}`}, '1', 'hook')`,
     ),
   org_secret_policies: (tx, o) =>
     tx.execute(sql`insert into org_secret_policies (org_id, exposed_secrets) values (${o}, 'allowed')`),

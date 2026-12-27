@@ -206,6 +206,26 @@ describe('broker entrypoint: GET /comment-ids', () => {
     });
   }
 
+  it('change-request-links: a known key gets its run and links, apart from the comment ids', async () => {
+    const deps = fakeDeps({});
+    let links: CommentBook | undefined;
+    const b = await startBroker(cfg(), {
+      ...deps,
+      createProxy: (o: BrokerProxyOptions) => {
+        links = o.changeRequestBook;
+        return deps.createProxy(o);
+      },
+    });
+    closers.push(() => b.close());
+    if (!links) throw new Error('no book');
+    links.add(keyA, runA, 'https://code.example/pull/1');
+    const read = async (path: string, key: string): Promise<unknown> =>
+      (await fetch(`http://127.0.0.1:${b.healthPort}/${path}`, { headers: { authorization: `Bearer ${key}` } })).json();
+    expect(await read('change-request-links', keyA)).toEqual({ ...runA, links: ['https://code.example/pull/1'] });
+    expect(await read('change-request-links', keyB)).toEqual({ links: [] });
+    expect(await read('comment-ids', keyA)).toEqual({ ids: [] });
+  });
+
   it('comment-ids: a known key gets its run and ids', async () => {
     const { b, book } = await startWithBook();
     book.add(keyA, runA, '99');

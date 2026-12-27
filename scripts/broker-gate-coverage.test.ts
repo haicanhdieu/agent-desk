@@ -98,6 +98,9 @@ describe('broker gate coverage', () => {
         expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_call');
         expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_call_not_run');
         expect(c.commands, `${folder} ${c.name}`).toHaveProperty('visible_comment_call');
+        expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_create');
+        expect(c.commands, `${folder} ${c.name}`).toHaveProperty('refused_create_not_run');
+        expect(c.commands, `${folder} ${c.name}`).toHaveProperty('reported_create');
       }
     }
   });

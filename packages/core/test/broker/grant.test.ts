@@ -450,3 +450,19 @@ describe('compileGrant comment replies', () => {
     expect(compileGrant({ parts: [{ partKey: 'board', access }], run }).commentReplies).toEqual([]);
   });
 });
+
+describe('compileGrant change request replies', () => {
+  const access = PodAccessSchema.parse({
+    credentials: [],
+    routes: [],
+    env: [],
+    changeRequestReplies: [{ host: 'code.example.test', path: '/repos/{repoPath}/pulls', at: ['html_url'] }],
+  });
+
+  it('fills the path of each rule of the code part and of no other part', () => {
+    expect(compileGrant({ parts: [{ partKey: 'code', access }], run }).changeRequestReplies).toEqual([
+      { host: 'code.example.test', path: '/repos/acme/web/pulls', at: ['html_url'] },
+    ]);
+    expect(compileGrant({ parts: [{ partKey: 'board', access }], run }).changeRequestReplies).toEqual([]);
+  });
+});

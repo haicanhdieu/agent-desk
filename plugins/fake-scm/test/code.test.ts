@@ -281,6 +281,23 @@ describe('fake code part: change requests', () => {
     expect(await code.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: 'nope' })).toBeNull();
   });
 
+  it('changeRequestOrigin says who created a change request and when, and null for one that is not there', async () => {
+    const id = await store.addChangeRequest({
+      repoPath: 'dev/demo',
+      sourceBranch: 'e2e/origin',
+      targetBranch: 'main',
+      title: 'T',
+      message: 'm',
+      author: 'someone-else',
+    });
+    const origin = await code.changeRequestOrigin?.(ctx, { repoPath: 'dev/demo', ref: `#${id}` });
+    expect(origin).toMatchObject({ author: 'someone-else', authorIsDesk: false });
+    expect(origin?.url.endsWith(`/fake/dev/demo/pulls/${id}`)).toBe(true);
+    expect(Number.isNaN(Date.parse(origin?.createdAt ?? ''))).toBe(false);
+    expect(await code.changeRequestOrigin?.(ctx, { repoPath: 'dev/demo', ref: '#999' })).toBeNull();
+    expect(await code.changeRequestOrigin?.(ctx, { repoPath: 'dev/other', ref: `#${id}` })).toBeNull();
+  });
+
   it('change request links are https on the fake hosts port, as a real code host returns', async () => {
     const https = createCodePart(store, { now, publicOrigin: ORIGIN }, { hostsPort: 3555 });
     const id = await store.addChangeRequest({
@@ -509,6 +526,7 @@ describe('change request commands', () => {
   it('change request: names the commands that create or edit one, and finds what they touched', () => {
     const commands = code.changeRequestCommands ?? [];
     expect(commands.map((c) => c.words.join(' '))).toEqual(['fake-scm pr create', 'fake-scm pr edit']);
+    expect(commands.map((c) => c.creates === true)).toEqual([true, false]);
     for (const c of commands) expect(c.notWith).toEqual(expect.arrayContaining(['--web']));
     for (const c of commands) expect(c.otherRepo).toEqual(['--repo']);
     const [create, edit] = commands;
