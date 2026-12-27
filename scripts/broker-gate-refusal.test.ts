@@ -247,6 +247,20 @@ const opencodeSignInModel: Model = (calls, answered) => {
 };
 
 describe('broker gate refusal: the scripted model', () => {
+  // Claude Code joins assistant messages that share an id and drops a tool call whose id it has seen, so a history
+  // can stop growing: a repeated id makes the model ask for the same call for ever.
+  it('claude never repeats a message or tool call id, even for a history of the same length', () => {
+    const turn = { tools: [{ name: 'Bash' }], messages: [{ role: 'user', content: 'Carry on.' }] };
+    const reply = () =>
+      JSON.parse(handle(claude, 'api.anthropic.com', '/v1/messages', turn, 'k').body ?? '{}') as {
+        id: string;
+        content: { id: string }[];
+      };
+    const [first, second] = [reply(), reply()];
+    expect(second.id).not.toBe(first.id);
+    expect(second.content[0]?.id).not.toBe(first.content[0]?.id);
+  });
+
   it.each([
     ['claude', claudeModel],
     ['codex', codexModel],

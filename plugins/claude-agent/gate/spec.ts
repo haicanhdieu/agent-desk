@@ -30,6 +30,12 @@ interface Turn {
   messages?: { role: string; content: unknown }[];
 }
 
+/**
+ * How many replies were made, for their ids. The CLI joins assistant messages that share an id and drops a tool call
+ * whose id it has seen, so a repeated id stops the history from growing and the same call is asked for ever.
+ */
+let replies = 0;
+
 /** A new prompt makes the call the hook refuses; its result, the file check and the status command; then it ends. */
 function answer(turn: Turn): Block {
   // The CLI may add messages of its own after a tool result, so look at everything since the model last spoke.
@@ -44,13 +50,13 @@ function answer(turn: Turn): Block {
     : null;
   if (command === null) return { type: 'text', text: 'ok' };
   const input = { command, description: 'Report the gate turn' };
-  return { type: 'tool_use', id: `toolu_${turn.messages?.length ?? 0}`, name: 'Bash', input };
+  return { type: 'tool_use', id: `toolu_gate_${replies}`, name: 'Bash', input };
 }
 
 function message(turn: Turn, block: Block): GateResponse {
   const stop = block.type === 'tool_use' ? 'tool_use' : 'end_turn';
   const body = {
-    id: 'msg_gate',
+    id: `msg_gate_${replies}`,
     type: 'message',
     role: 'assistant',
     model: turn.model ?? 'claude-gate',
@@ -100,6 +106,7 @@ function api(prefix: string) {
     if (req.method !== 'POST' || req.path !== `${prefix}/v1/messages`) return null;
     if (!signedIn(req, secrets.value ?? '')) return { status: 401, body: 'unauthorized', verdict: 'missing' };
     const turn = JSON.parse(req.body) as Turn;
+    replies += 1;
     return message(turn, answer(turn));
   };
 }
