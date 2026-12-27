@@ -20,7 +20,7 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
   const query = useInfiniteQuery(runsQueries.transcript(org, projectId, number, call));
   return (
     <TranscriptThread
-      {...transcriptView(query, agentName)}
+      {...transcriptView(query, agentName, look)}
       {...(look && { look })}
       renderSubagent={(nested) => <SubagentTranscript {...props} call={nested} />}
     />

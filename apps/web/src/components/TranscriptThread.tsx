@@ -165,6 +165,7 @@ function Result({ result }: { result: TranscriptResult }) {
   const hidden = lines.length - shown.length;
   return (
     <div className={result.failed ? `${styles.output} ${styles.failed}` : styles.output}>
+      {result.failed && <span className="sr-only">Failed: </span>}
       <div id={id} className={styles.outputText}>
         <DiffRows lines={shown} width={width} />
       </div>
@@ -206,7 +207,7 @@ function Subagent({
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
       >
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span> Subagent transcript, {count(subagent.entries, 'message')}
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span> Subagent transcript, {count(subagent.entries, 'step')}
       </button>
       <div id={id} className={styles.nested} hidden={!open}>
         {open && render(subagent.call)}

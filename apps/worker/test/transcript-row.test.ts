@@ -87,6 +87,19 @@ describe('toTranscriptRow secret and NUL safety', () => {
     expect(row).toMatchObject({ text: 'cat key.pem', truncated: true, moreLines: 20 });
   });
 
+  it('drops a cut tail that starts a value inside a pasted credentials file', () => {
+    const file = JSON.stringify({ tokens: { access: 'made-up-access-value' } });
+    const row = toTranscriptRow(wire('token: made-up-acc', { truncated: true }), [file], NOW);
+    expect(row.text).toBe('token:');
+    // Too short to be told from ordinary text.
+    expect(toTranscriptRow(wire('it was mad', { truncated: true }), [file], NOW).text).toBe('it was mad');
+  });
+
+  it("redacts a tool's name, which can hold what the agent wrote", () => {
+    const row = toTranscriptRow(wire('x', { kind: 'tool', tool: 'made-up-secret Subagent' }), ['made-up-secret'], NOW);
+    expect(row.tool).toBe('*** Subagent');
+  });
+
   it('replaces a NUL character, which Postgres text rejects', () => {
     expect(toTranscriptRow(wire('a\u0000b'), [], NOW).text).toBe('a�b');
   });

@@ -119,8 +119,8 @@ export const plainOutput = (text) =>
     .join('\n');
 
 /**
- * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is
- * left to `wireLine`, which cuts inside it.
+ * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is cut
+ * inside, on a character boundary.
  * @param {string} text
  * @returns {{ text: string; truncated?: true; moreLines?: number }}
  */
@@ -132,6 +132,14 @@ export function preview(text) {
     bytes += Buffer.byteLength(line) + 1;
     if (kept > 0 && bytes > RESULT_MAX_BYTES) break;
     kept += 1;
+  }
+  const [first = ''] = lines;
+  if (Buffer.byteLength(first) > RESULT_MAX_BYTES) {
+    const bytesOf = Buffer.from(first);
+    let end = RESULT_MAX_BYTES;
+    while (/** @type {number} */ (bytesOf[end] & 0xc0) === 0x80) end -= 1;
+    const rest = lines.length - 1;
+    return { text: bytesOf.toString('utf8', 0, end), truncated: true, ...(rest > 0 ? { moreLines: rest } : {}) };
   }
   if (kept === lines.length) return { text: lines.join('\n') };
   return { text: lines.slice(0, kept).join('\n'), truncated: true, moreLines: lines.length - kept };
@@ -444,13 +452,13 @@ export function mapEntry(row, sessionId, thread = {}) {
 }
 
 /**
- * The wire entries of a whole export, oldest first.
+ * The wire entries of each message of a whole export, oldest first.
  * @param {string} text
  * @param {string} sessionId
- * @param {boolean} [child] the export is a subagent's session
- * @returns {WireEntry[]}
+ * @param {boolean} child the export is a subagent's session
+ * @returns {{ row: unknown; entries: WireEntry[] }[]}
  */
-export function entriesOf(text, sessionId, child = false) {
+function messagesOf(text, sessionId, child) {
   const { info, messages } = documentOf(text);
   const cwd = str(rec(info.location).directory) || str(info.directory);
   /** @type {Thread} */
@@ -458,13 +466,38 @@ export function entriesOf(text, sessionId, child = false) {
     ...(child || str(info.parentID) !== '' ? { parent: sessionPrefix(sessionId) } : {}),
     ...(cwd === '' ? {} : { cwd }),
   };
-  return messages.flatMap((row) => {
+  return messages.map((row) => {
     if (isRecord(row) && row.type === 'user' && typeof rec(row.time).created === 'number') {
       thread.turnStart = /** @type {number} */ (rec(row.time).created);
     }
-    return mapEntry(row, sessionId, thread);
+    return { row, entries: mapEntry(row, sessionId, thread) };
   });
 }
+
+/**
+ * The wire entries of a whole export, oldest first.
+ * @param {string} text
+ * @param {string} sessionId
+ * @param {boolean} [child] the export is a subagent's session
+ * @returns {WireEntry[]}
+ */
+export const entriesOf = (text, sessionId, child = false) =>
+  messagesOf(text, sessionId, child).flatMap((m) => m.entries);
+
+/**
+ * How many messages of a session an earlier version of this adapter sent. It gave a reply's text the id of the message
+ * alone, which no entry of a reply has now, so without this a resumed run would send them all again.
+ * @param {{ row: unknown }[]} messages
+ * @param {string} sessionId
+ * @param {Set<string>} known the ids already sent
+ * @returns {number}
+ */
+const sentBefore = (messages, sessionId, known) =>
+  messages
+    .map(
+      ({ row }) => isRecord(row) && row.type === 'assistant' && known.has(`${sessionPrefix(sessionId)}:${str(row.id)}`),
+    )
+    .lastIndexOf(true) + 1;
 
 /** @typedef {{ id: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; cacheWriteLongTokens: number; reasoningTokens: number }} UsageWire */
 
@@ -626,14 +659,17 @@ export function sendAll({ exports, stateDir, out, waitMs = 0, staleMs = LOCK_STA
   if (outcome) outcome.locked = true;
   try {
     const sent = readSent(stateDir);
+    const before = new Set(sent);
     const known = new Set(sent);
     /** @type {string[]} */
     const wire = [];
     /** @type {string[]} */
     const fresh = [];
     for (const { id, text, child } of exports) {
-      for (const entry of entriesOf(text, id, child)) {
-        if (known.has(entry.id)) continue;
+      const messages = messagesOf(text, id, child === true);
+      for (const entry of messages.slice(sentBefore(messages, id, known)).flatMap((m) => m.entries)) {
+        // A result goes out with its call: one whose call was sent alone is from an earlier version too.
+        if (known.has(entry.id) || (entry.id.endsWith(':r') && before.has(entry.id.slice(0, -2)))) continue;
         known.add(entry.id);
         fresh.push(entry.id);
         wire.push(wireLine(entry));

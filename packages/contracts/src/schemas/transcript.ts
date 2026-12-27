@@ -80,7 +80,7 @@ export const RunTranscriptEntryDto = z.object({
   /** Lines of a result that were not saved. */
   moreLines: z.number().int().nullable(),
   note: z.string().nullable(),
-  /** Entries in the thread of the subagent this call started, read with `parent`; 0 for every other entry. */
+  /** Entries, results not counted, in the thread of the subagent this call started (read with `parent`); 0 for every other entry. */
   subagentEntries: z.number().int().min(0),
 });
 export type RunTranscriptEntryDto = z.infer<typeof RunTranscriptEntryDto>;

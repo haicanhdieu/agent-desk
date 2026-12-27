@@ -238,7 +238,7 @@ test.describe('BR-40: tool steps', () => {
     await expect(log(page).getByText('● Agent "Find callers" finished', { exact: true })).toBeVisible();
     await expect(page.getByText('SUBAGENT-ANSWER')).toHaveCount(0);
     expect((await transcriptOf(page, s.runId)).map((e) => e.text)).not.toContain('SUBAGENT-TASK');
-    await call.getByRole('button', { name: 'Subagent transcript, 5 messages' }).click();
+    await call.getByRole('button', { name: 'Subagent transcript, 4 steps' }).click();
     await expect(call.getByText('SUBAGENT-TASK', { exact: true })).toBeVisible();
     await expect(call.getByText('Bash(grep -rn total src)', { exact: true })).toBeVisible();
     await expect(call.getByText('src/a.cs:3', { exact: true })).toBeVisible();

@@ -7,7 +7,7 @@ import {
   type TranscriptKind,
   type TranscriptWireEntry,
 } from '@agentdesk/contracts';
-import { redact, unfinishedTokenStart } from '@agentdesk/core';
+import { redact, secretFragmentStart, unfinishedTokenStart } from '@agentdesk/core';
 import { runs, runTranscriptEntries, withOrg, type Db, type Tx } from '@agentdesk/db';
 import { appendSeqEvent } from './follow-core';
 
@@ -33,20 +33,6 @@ export interface TranscriptRow {
   format: TranscriptFormat | null;
   moreLines: number | null;
   note: string | null;
-}
-
-/** Start index of the longest tail of `text` that is a prefix of one of the known `secrets`, else the length. */
-function secretFragmentStart(text: string, secrets: string[]): number {
-  let start = text.length;
-  for (const secret of secrets) {
-    for (let k = Math.min(secret.length, text.length); k >= 1; k -= 1) {
-      if (text.endsWith(secret.slice(0, k))) {
-        start = Math.min(start, text.length - k);
-        break;
-      }
-    }
-  }
-  return start;
 }
 
 /** The first line of a private key whose end is missing: `redact` only masks a whole block. */
@@ -88,7 +74,7 @@ export function toTranscriptRow(entry: TranscriptWireEntry, secrets: string[], n
     sourceId: entry.id,
     at: plausible ? new Date(parsed) : now,
     kind: entry.kind,
-    tool: entry.tool ?? null,
+    tool: entry.tool === undefined ? null : redact(entry.tool, secrets),
     text,
     truncated: entry.truncated === true || cut,
     callId: entry.call ?? null,

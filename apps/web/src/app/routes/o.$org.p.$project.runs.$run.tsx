@@ -238,14 +238,14 @@ function RunDetailRoute() {
   const stored = final || dto.status === 'paused';
   const scrollbackStored = stored ? scrollbackText(events) : undefined;
   const firstPage = transcriptQuery.data?.pages[0];
-  const view = transcriptView(transcriptQuery, dto.agent.name);
+  // The CLI's look comes from the run agent's manifest (`transcript`), never from its name.
+  const look = runAgent?.transcript;
+  const view = transcriptView(transcriptQuery, dto.agent.name, look);
   const hasEntries = (firstPage?.items.length ?? 0) > 0;
   // An empty saved Transcript on a paused or ended run falls back to the stored scrollback when there is one (the
   // session ending always shows the Transcript: the end flush lands with the park and the page refetches then).
   const showTranscript =
     wantsTranscript && (pausing || hasEntries || view.state !== 'ready' || scrollbackStored === undefined);
-  // The CLI's look comes from the run agent's manifest (`transcript`), never from its name.
-  const look = runAgent?.transcript;
   const transcript: TranscriptProps | undefined = showTranscript
     ? {
         ...view,

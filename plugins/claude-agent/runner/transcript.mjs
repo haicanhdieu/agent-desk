@@ -75,8 +75,8 @@ export const plainOutput = (text) =>
     .join('\n');
 
 /**
- * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is
- * left to `wireLine`, which cuts inside it.
+ * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is cut
+ * inside, on a character boundary.
  * @param {string} text
  * @returns {{ text: string; truncated?: true; moreLines?: number }}
  */
@@ -88,6 +88,14 @@ export function preview(text) {
     bytes += Buffer.byteLength(line) + 1;
     if (kept > 0 && bytes > RESULT_MAX_BYTES) break;
     kept += 1;
+  }
+  const [first = ''] = lines;
+  if (Buffer.byteLength(first) > RESULT_MAX_BYTES) {
+    const bytesOf = Buffer.from(first);
+    let end = RESULT_MAX_BYTES;
+    while (/** @type {number} */ (bytesOf[end] & 0xc0) === 0x80) end -= 1;
+    const rest = lines.length - 1;
+    return { text: bytesOf.toString('utf8', 0, end), truncated: true, ...(rest > 0 ? { moreLines: rest } : {}) };
   }
   if (kept === lines.length) return { text: lines.join('\n') };
   return { text: lines.slice(0, kept).join('\n'), truncated: true, moreLines: lines.length - kept };
@@ -113,6 +121,15 @@ function shownPath(path, cwd) {
 
 /** Calls the CLI draws nothing for. */
 const HIDDEN_TOOLS = new Set(['ToolSearch']);
+/** Tools that read or write a file, and what is printed for a result of theirs that has no known shape. */
+const FILE_TOOLS = new Map([
+  ['Read', 'Read file'],
+  ['NotebookRead', 'Read file'],
+  ['Edit', 'Updated file'],
+  ['MultiEdit', 'Updated file'],
+  ['Write', 'Wrote file'],
+  ['NotebookEdit', 'Updated cell'],
+]);
 /** Tools the CLI prints under another name. */
 const TOOL_NAMES = new Map([
   ['Edit', 'Update'],
@@ -186,20 +203,28 @@ const linesOf = (content) => content.replace(/\n$/, '').split('\n');
 
 /**
  * What the CLI prints under a call, from the log's structured result (`toolUseResult`) when its shape is known, else from
- * the text the model got.
+ * the text the model got. For a tool that works on a file that text can be the file, so it is never used.
  * @param {Record<string, unknown>} block a `tool_result` block
  * @param {unknown} result the entry's `toolUseResult`
+ * @param {string | undefined} fileTool the tool that was called, when it is one of `FILE_TOOLS`
  * @returns {{ text: string; failed?: true; format?: 'diff'; truncated?: true; moreLines?: number } | undefined} undefined for a call that is not drawn
  */
-function toolResult(block, result) {
-  const content = plainOutput(typeof block.content === 'string' ? block.content : textOf(block.content));
+function toolResult(block, result, fileTool) {
+  const content = plainOutput(typeof block.content === 'string' ? block.content : textOf(block.content)).replace(
+    /<system-reminder>[\s\S]*?<\/system-reminder>/g,
+    '',
+  );
   if (block.is_error === true) {
-    const text = content.replace(/^<tool_use_error>|<\/tool_use_error>$/g, '').trim();
+    const text = content
+      .trim()
+      .replace(/^<tool_use_error>|<\/tool_use_error>$/g, '')
+      .trim();
     return { ...preview(/^error\b/i.test(text) ? text : `Error: ${text}`), failed: true };
   }
   if (isRecord(result)) {
     if (Array.isArray(result.matches) && 'total_deferred_tools' in result) return undefined; // ToolSearch
-    if (typeof result.display === 'string' && result.display !== '') return preview(plainOutput(result.display));
+    if (!fileTool && typeof result.display === 'string' && result.display !== '')
+      return preview(plainOutput(result.display));
     if (result.status === 'async_launched') return { text: 'Backgrounded agent' };
     if (typeof result.agentId === 'string' && isCount(result.totalDurationMs)) {
       const parts = [
@@ -211,8 +236,11 @@ function toolResult(block, result) {
     }
     if (typeof result.backgroundTaskId === 'string') return { text: 'Running in the background' };
     if (typeof result.commandName === 'string') return { text: 'Loaded skill' };
-    if (isRecord(result.file) && typeof result.file.content === 'string') {
-      return { text: `Read ${count(linesOf(result.file.content).length, 'line')}` };
+    if (isRecord(result.file)) {
+      const { content: read, cells } = result.file;
+      if (typeof read === 'string') return { text: `Read ${count(linesOf(read).length, 'line')}` };
+      if (Array.isArray(cells)) return { text: `Read ${count(cells.length, 'cell')}` };
+      return { text: result.type === 'image' ? 'Read image' : result.type === 'pdf' ? 'Read PDF' : 'Read file' };
     }
     if (result.type === 'create' && typeof result.content === 'string') {
       const lines = linesOf(result.content);
@@ -233,7 +261,8 @@ function toolResult(block, result) {
       return text.trim() === '' ? { text: '(No output)' } : preview(text);
     }
   }
-  const text = content.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  if (fileTool) return { text: /** @type {string} */ (FILE_TOOLS.get(fileTool)) };
+  const text = content.trim();
   return text === '' ? { text: '(No output)' } : preview(text);
 }
 
@@ -288,9 +317,10 @@ function userText(text) {
  * Claude log entry (one parsed JSONL line) to wire entries; unknown shapes give [].
  * @param {unknown} entry
  * @param {string} [parent] the call that started the subagent whose log this is
+ * @param {Map<string, string>} [fileCalls] the tools of the calls on files that have no result yet, by call id; updated
  * @returns {WireEntry[]}
  */
-export function mapEntry(entry, parent) {
+export function mapEntry(entry, parent, fileCalls = new Map()) {
   if (!isRecord(entry) || typeof entry.uuid !== 'string' || entry.uuid === '') return [];
   const uuid = entry.uuid;
   const at = toAt(entry.timestamp);
@@ -322,7 +352,8 @@ export function mapEntry(entry, parent) {
     (Array.isArray(content) ? content : []).forEach((block, n) => {
       if (!isRecord(block) || block.type !== 'tool_result') return;
       const call = callId(block.tool_use_id);
-      const result = toolResult(block, entry.toolUseResult);
+      const result = toolResult(block, entry.toolUseResult, call ? fileCalls.get(call) : undefined);
+      if (call) fileCalls.delete(call);
       if (result) results.push(make(n, { kind: 'result', ...(call ? { call } : {}), ...result }));
     });
     if (results.length > 0) return results;
@@ -343,6 +374,7 @@ export function mapEntry(entry, parent) {
       } else if (block.type === 'tool_use' && typeof block.name === 'string' && block.name !== '') {
         if (HIDDEN_TOOLS.has(block.name)) return;
         const call = callId(block.id);
+        if (call && FILE_TOOLS.has(block.name)) fileCalls.set(call, block.name);
         result.push(
           make(n, {
             kind: 'tool',
@@ -460,18 +492,35 @@ const stateFileOf = (stateDir) => join(stateDir, 'transcript.json');
 /** Most usage lines kept for a retry when the output stays unwritable. */
 const MAX_PENDING_USAGE = 500;
 
-/** @param {string} stateDir @returns {{ files: Record<string, { offset: number }>; pending: string[] }} */
+/** Most calls on files kept while they have no result (a call that was interrupted never gets one). */
+const MAX_FILE_CALLS = 100;
+
+/**
+ * How far a file was read: `usageOffset` is set while its entries wait and its usage is already sent; `fileCalls` are the
+ * calls on files (id and tool) whose result was not read yet.
+ * @typedef {{ offset: number; usageOffset?: number; fileCalls?: [string, string][] }} FileState
+ */
+
+/** @param {unknown} v @returns {v is number} */
+const isOffset = (v) => typeof v === 'number' && v >= 0;
+
+/** @param {string} stateDir @returns {{ files: Record<string, FileState>; pending: string[] }} */
 function readState(stateDir) {
   try {
     const parsed = JSON.parse(readFileSync(stateFileOf(stateDir), 'utf8'));
     const files = isRecord(parsed) && isRecord(parsed.files) ? parsed.files : {};
     // A state file from before usage lines has no version: every tracked file restarts at offset 0 once.
     const restart = !isRecord(parsed) || parsed.version !== STATE_VERSION;
-    /** @type {Record<string, { offset: number }>} */
+    /** @type {Record<string, FileState>} */
     const result = {};
     for (const [path, v] of Object.entries(files)) {
+      const saved = !restart && isRecord(v) ? v : {};
       result[path] = {
-        offset: !restart && isRecord(v) && typeof v.offset === 'number' && v.offset >= 0 ? v.offset : 0,
+        offset: isOffset(saved.offset) ? saved.offset : 0,
+        ...(isOffset(saved.usageOffset) ? { usageOffset: saved.usageOffset } : {}),
+        ...(Array.isArray(saved.fileCalls)
+          ? { fileCalls: saved.fileCalls.filter((c) => Array.isArray(c) && FILE_TOOLS.has(c[1])) }
+          : {}),
       };
     }
     const pending =
@@ -502,15 +551,15 @@ function subagentFiles(path) {
 }
 
 /**
- * The call that started the subagent of a log, from the `.meta.json` Claude Code writes next to it. Without one the
- * thread has no place in the conversation, so its entries are not sent.
+ * The call that started the subagent of a log, from the `.meta.json` Claude Code writes next to it. A thread without a
+ * call has no place in the conversation, so its entries are not sent.
  * @param {string} path a subagent log
- * @returns {string | undefined}
+ * @returns {string | null | undefined} null when the file names no call, undefined when it is not there or not whole yet
  */
 function subagentCall(path) {
   try {
     const meta = JSON.parse(readFileSync(path.replace(/\.jsonl$/, '.meta.json'), 'utf8'));
-    return isRecord(meta) ? callId(meta.toolUseId) : undefined;
+    return (isRecord(meta) ? callId(meta.toolUseId) : undefined) ?? null;
   } catch {
     return undefined;
   }
@@ -592,9 +641,12 @@ export function sendNew({ paths, stateDir, out, waitMs = 0, staleMs = LOCK_STALE
     let written = 0;
     for (const [path, state] of Object.entries(files)) {
       try {
-        const { lines, offset } = readNew(path, state.offset);
         const isSubagent = basename(dirname(path)) === 'subagents';
-        const parent = isSubagent && lines.length > 0 ? subagentCall(path) : undefined;
+        const parent = isSubagent ? subagentCall(path) : undefined;
+        // Its call is not known yet: send the usage now, and the entries once it is.
+        const waits = isSubagent && parent === undefined;
+        const { lines, offset } = readNew(path, waits ? (state.usageOffset ?? state.offset) : state.offset);
+        const fileCalls = new Map(state.fileCalls);
         /** @type {string[]} */
         const wire = [];
         for (const line of lines) {
@@ -605,7 +657,7 @@ export function sendNew({ paths, stateDir, out, waitMs = 0, staleMs = LOCK_STALE
             continue;
           }
           if (!isSubagent || parent) {
-            for (const e of mapEntry(entry, parent)) wire.push(wireLine(e));
+            for (const e of mapEntry(entry, parent ?? undefined, fileCalls)) wire.push(wireLine(e));
           }
           const u = mapUsage(entry);
           // One line per id per pass: the row with the larger output wins (a streaming placeholder never beats the
@@ -615,7 +667,14 @@ export function sendNew({ paths, stateDir, out, waitMs = 0, staleMs = LOCK_STALE
         }
         if (wire.length > 0) appendFileSync(out, `${wire.join('\n')}\n`);
         written += wire.length;
+        if (waits) {
+          state.usageOffset = offset;
+          continue;
+        }
         state.offset = offset;
+        delete state.usageOffset;
+        delete state.fileCalls;
+        if (fileCalls.size > 0) state.fileCalls = [...fileCalls].slice(-MAX_FILE_CALLS);
       } catch {
         // A missing or unreadable file, or an unwritable output: its offset stays, so the next call retries.
       }

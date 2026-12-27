@@ -47,6 +47,7 @@ export const claudeManifest: AgentManifest = {
     resultMark: '⎿',
     toolLabel: 'call',
     layout: 'lines',
+    oldTaggedText: true,
   },
   agentPlugins: { settingsPath: '.claude/settings.json' },
 };

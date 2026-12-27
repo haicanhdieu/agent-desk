@@ -338,6 +338,43 @@ describe('claude transcript adapter', () => {
       expect(result({ structuredPatch: [] })).toEqual([{ text: 'No changes', format: 'diff' }]);
     });
 
+    it('never sends what a file tool gave the model, whatever its result looks like', () => {
+      const cells = [{ cell_type: 'code', source: 'SECRET', outputs: ['SECRET'] }, { source: 'SECRET' }];
+      expect(result({ type: 'notebook', file: { filePath: 'a.ipynb', cells } })).toEqual([{ text: 'Read 2 cells' }]);
+      expect(result({ type: 'image', file: { base64: 'SECRET' } })).toEqual([{ text: 'Read image' }]);
+      expect(result({ type: 'pdf', file: { base64: 'SECRET' } })).toEqual([{ text: 'Read PDF' }]);
+      expect(result({ type: 'parts', file: { count: 2 } })).toEqual([{ text: 'Read file' }]);
+      // No structured result at all: only the call says that a file was read.
+      const after = (name: string, toolUseResult?: unknown) => {
+        const calls = new Map<string, string>();
+        mapEntry(
+          { type: 'assistant', uuid: 'a', message: { content: [{ type: 'tool_use', id: 't1', name, input: {} }] } },
+          undefined,
+          calls,
+        );
+        const block = { type: 'tool_result', tool_use_id: 't1', content: '1→SECRET' };
+        const got = mapEntry(
+          { type: 'user', uuid: 'u', toolUseResult, message: { content: [block] } },
+          undefined,
+          calls,
+        );
+        expect(calls.size).toBe(0);
+        return got.map((e) => e.text);
+      };
+      expect(after('Read')).toEqual(['Read file']);
+      expect(after('Read', { display: '1→SECRET' })).toEqual(['Read file']);
+      expect(after('Edit')).toEqual(['Updated file']);
+      expect(after('Write')).toEqual(['Wrote file']);
+      expect(after('NotebookEdit', { new_source: 'SECRET' })).toEqual(['Updated cell']);
+      expect(after('Bash')).toEqual(['1→SECRET']);
+    });
+
+    it('keeps notes to the model out of results, failed ones too', () => {
+      const content = 'gone<system-reminder>be careful</system-reminder>';
+      expect(result(undefined, { content })).toEqual([{ text: 'gone' }]);
+      expect(result('Error', { content, is_error: true })).toEqual([{ text: 'Error: gone', failed: true }]);
+    });
+
     it('draws a skill, a started subagent and a finished one', () => {
       expect(result({ commandName: 'pdf', success: true })).toEqual([{ text: 'Loaded skill' }]);
       expect(result({ status: 'async_launched', agentId: 'x' })).toEqual([{ text: 'Backgrounded agent' }]);
@@ -354,6 +391,14 @@ describe('claude transcript adapter', () => {
       expect(Buffer.byteLength(r!.text)).toBeLessThanOrEqual(4000);
       expect(kept).toEqual(lines.slice(0, kept.length));
       expect(r).toMatchObject({ truncated: true, moreLines: 1000 - kept.length });
+    });
+
+    it('cuts a first line that is too long on its own at 4,000 bytes, between characters', () => {
+      expect(result({ stdout: `a${'é'.repeat(3000)}\nb\nc` })).toEqual([
+        { text: `a${'é'.repeat(1999)}`, truncated: true, moreLines: 2 },
+      ]);
+      expect(result({ stdout: 'x'.repeat(4001) })).toEqual([{ text: 'x'.repeat(4000), truncated: true }]);
+      expect(result({ stdout: 'x'.repeat(4000) })).toEqual([{ text: 'x'.repeat(4000) }]);
     });
 
     it('never shows what Claude Code wrote itself as typed by a person', () => {
@@ -411,5 +456,36 @@ describe('claude transcript adapter', () => {
     expect((await sent()).filter((e) => e.id.startsWith('s'))).toEqual([
       { id: 's1:0', kind: 'agent', text: 'Two callers', parent: 'toolu_1' },
     ]);
+  });
+
+  it("keeps a subagent's entries until the file that names its call is whole", async () => {
+    const path = await copyFixture('continue.jsonl');
+    const dir = join(home, 'continue', 'subagents');
+    await mkdir(dir, { recursive: true });
+    const log = (uuid: string) =>
+      `${JSON.stringify({ type: 'assistant', uuid, message: { content: [{ type: 'text', text: uuid }] } })}\n`;
+    await writeFile(join(dir, 'agent-1.jsonl'), log('s1'));
+    sendNew({ paths: [path], stateDir, out });
+    await writeFile(join(dir, 'agent-1.meta.json'), '{"toolUse');
+    await appendFile(join(dir, 'agent-1.jsonl'), log('s2'));
+    sendNew({ paths: [path], stateDir, out });
+    const ofSubagent = async () => (await sent()).filter((e) => e.parent).map((e) => e.id);
+    expect(await ofSubagent()).toEqual([]);
+    await writeFile(join(dir, 'agent-1.meta.json'), JSON.stringify({ toolUseId: 'toolu_1' }));
+    sendNew({ paths: [path], stateDir, out });
+    sendNew({ paths: [path], stateDir, out });
+    expect(await ofSubagent()).toEqual(['s1:0', 's2:0']);
+  });
+
+  it('remembers across calls that a result belongs to a file read', async () => {
+    const path = join(home, 's.jsonl');
+    const line = (type: string, uuid: string, block: unknown) =>
+      `${JSON.stringify({ type, uuid, message: { content: [block] } })}\n`;
+    await writeFile(path, line('assistant', 'a', { type: 'tool_use', id: 't1', name: 'Read', input: {} }));
+    sendNew({ paths: [path], stateDir, out });
+    await appendFile(path, line('user', 'b', { type: 'tool_result', tool_use_id: 't1', content: 'SECRET' }));
+    sendNew({ paths: [path], stateDir, out });
+    expect((await sent()).map((e) => e.text)).toEqual(['', 'Read file']);
+    expect(await readFile(join(stateDir, 'transcript.json'), 'utf8')).not.toContain('fileCalls');
   });
 });

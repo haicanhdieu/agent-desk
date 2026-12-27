@@ -233,6 +233,19 @@ describe('codex transcript adapter', () => {
     expect(sessionOf({ type: 'other' })).toBeUndefined();
   });
 
+  it("reads a file's first line again when the saved state is from before sessions were kept", async () => {
+    const child = '00000000-0000-7000-8000-00000000000c';
+    const path = join(home, `rollout-2026-11-25T08-16-00-${child}.jsonl`);
+    const first = row(0, 'session_meta', { id: child, cwd: '/work', parent_thread_id: SESSION });
+    const item = { type: 'AgentMessage', content: [{ type: 'Text', text: 'Resumed' }] };
+    await writeFile(path, first + row(1, 'event_msg', { type: 'item_completed', thread_id: child, item }));
+    await mkdir(stateDir, { recursive: true });
+    const state = { version: 1, files: { [path]: { offset: Buffer.byteLength(first) } } };
+    await writeFile(join(stateDir, 'transcript.json'), JSON.stringify(state));
+    sendNew({ paths: [], stateDir, out });
+    expect(await sent()).toMatchObject([{ text: 'Resumed', parent: child }]);
+  });
+
   it('skips meta, reasoning, developer messages and unknown shapes', () => {
     const p = SESSION;
     for (const [type, payload] of [
@@ -293,6 +306,17 @@ describe('codex transcript adapter', () => {
     expect(await sent()).toEqual([]);
     transcriptStep({ transcript_path: session }, env);
     expect(await sent()).toHaveLength(3);
+  });
+
+  it("transcriptStep also takes a subagent's own path from the hook that says it stopped", async () => {
+    const env = { HOME: home, AGENTDESK_STATE_DIR: stateDir, AGENTDESK_STATUS_OUT: out };
+    const child = join(home, 'rollout-2026-11-25T08-16-00-00000000-0000-7000-8000-00000000000c.jsonl');
+    const item = { type: 'AgentMessage', content: [{ type: 'Text', text: 'From the subagent' }] };
+    await writeFile(child, row(1, 'event_msg', { type: 'item_completed', item }));
+    transcriptStep({ transcript_path: session, agent_transcript_path: '/etc/passwd' }, env);
+    expect(await sent()).toHaveLength(3);
+    transcriptStep({ transcript_path: session, agent_transcript_path: child }, env);
+    expect((await sent()).at(-1)?.text).toBe('From the subagent');
   });
 
   it('flush sends the newest session file under CODEX_HOME and exits 0', async () => {

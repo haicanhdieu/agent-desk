@@ -84,6 +84,11 @@ export const AgentTranscriptStyleSchema = z.object({
   toolLabel: z.enum(['call', 'words']),
   /** `lines` prints everything on the page's background; `panels` puts the prompt and each tool call with a result in a box. */
   layout: z.enum(['lines', 'panels']),
+  /**
+   * Runs saved before the adapter drew them hold what the CLI wrote itself as tagged text in the person's messages
+   * (`<task-notification>`, `<command-name>`); the page then shows a notice and the command instead.
+   */
+  oldTaggedText: z.boolean().optional(),
 });
 export type AgentTranscriptStyle = z.infer<typeof AgentTranscriptStyleSchema>;
 

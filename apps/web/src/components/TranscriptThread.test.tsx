@@ -46,6 +46,8 @@ describe('TranscriptThread', () => {
     );
     expect(screen.getByText('no such file')).toBeInTheDocument();
     expect(screen.getByText('✗ (2) • 0ms')).toBeInTheDocument();
+    // Not by colour alone.
+    expect(screen.getByText('Failed:')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -121,7 +123,7 @@ describe('TranscriptThread', () => {
     const renderSubagent = vi.fn((call: string) => <p>thread of {call}</p>);
     const items = [tool({ tool: 'Agent', text: 'Find callers', subagent: { call: 'c1', entries: 5 } })];
     const { rerender } = render(<TranscriptThread state="ready" items={items} renderSubagent={renderSubagent} />);
-    const toggle = screen.getByRole('button', { name: 'Subagent transcript, 5 messages', expanded: false });
+    const toggle = screen.getByRole('button', { name: 'Subagent transcript, 5 steps', expanded: false });
     expect(renderSubagent).not.toHaveBeenCalled();
     await userEvent.click(toggle);
     expect(screen.getByText('thread of c1')).toBeVisible();

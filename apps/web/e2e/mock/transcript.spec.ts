@@ -342,7 +342,7 @@ test.describe("a run reads as in its agent's own terminal", () => {
   }) => {
     await open(page, TRANSCRIPT_CLAUDE_RUN);
     const failed = tool(page, 'Bash(ls missing-folder)');
-    await expect(failed).toContainText('⎿Error: Exit code 2');
+    await expect(failed).toContainText('⎿Failed: Error: Exit code 2');
     const red = await failed.getByText('Error: Exit code 2').evaluate(colour);
     expect(red).not.toBe(await tool(page, 'Read(src/exporter.ts)').getByText('Read 6 lines').evaluate(colour));
     const edit = tool(page, 'Update(src/exporter.ts)');
@@ -372,7 +372,7 @@ test.describe("a run reads as in its agent's own terminal", () => {
     await open(page, TRANSCRIPT_CLAUDE_RUN);
     const call = tool(page, 'Agent(Find exporter callers)');
     await expect(page.getByText('Neither strips a BOM')).toHaveCount(0);
-    await call.getByRole('button', { name: 'Subagent transcript, 7 messages' }).press('Enter');
+    await call.getByRole('button', { name: 'Subagent transcript, 5 steps' }).press('Enter');
     await expect(call.getByText('List every caller of exportInvoices')).toBeVisible();
     await expect(call.locator('[data-entry="tool"]').first()).toContainText('Bash(grep -rn exportInvoices src)');
     await expect(call.locator('[data-entry="tool"]').first()).toContainText('src/reports.ts:1:');

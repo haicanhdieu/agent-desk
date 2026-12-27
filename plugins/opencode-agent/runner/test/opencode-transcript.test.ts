@@ -128,6 +128,37 @@ describe('opencode transcript adapter', () => {
     ]);
   });
 
+  it('after a resume, sends nothing again that an earlier version of the adapter sent', async () => {
+    const text = (id: string, said: string) => ({
+      id,
+      time: { created: 1, completed: 2 },
+      type: 'assistant',
+      content: [{ type: 'text', text: said }],
+    });
+    const call = (id: string) => ({
+      ...text(id, ''),
+      content: [
+        {
+          type: 'tool',
+          name: 'shell',
+          state: { status: 'completed', input: { command: 'ls' }, content: [{ type: 'text', text: 'a' }] },
+        },
+      ],
+    });
+    const skill = { id: 'm2', time: { created: 1 }, type: 'skill', name: 'pdf' };
+    const messages = [text('m1', 'one'), skill, text('m3', 'two'), call('m4')];
+    await mkdir(stateDir, { recursive: true });
+    // The earlier version: a reply under the id of its message, a call without a result, no line for a skill.
+    const ids = [`${SESSION}:m1`, `${SESSION}:m3`, `${SESSION}:m4:0`];
+    await writeFile(join(stateDir, 'transcript.json'), JSON.stringify({ version: 1, sent: ids }));
+    const send = (rows: unknown[]) =>
+      sendExport({ id: SESSION, text: JSON.stringify({ info: { id: SESSION }, messages: rows }), stateDir, out });
+    send(messages);
+    expect(await sent()).toEqual([]);
+    send([...messages, text('m5', 'three'), call('m6')]);
+    expect((await sent()).map((e) => e.id)).toEqual(['m5:0', 'm6:0', 'm6:0:r'].map((id) => `${SESSION}:${id}`));
+  });
+
   it('waits for an assistant message to complete, and skips idle, empty text and unknown shapes', () => {
     const t = { created: 1795596309714 };
     expect(mapEntry({ id: 'm', time: t, type: 'assistant', content: [{ type: 'text', text: 'x' }] }, SESSION)).toEqual(

@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
@@ -990,7 +990,14 @@ export class RunsService {
               await tx
                 .select({ call: runTranscriptEntries.parentCallId, n: sql<number>`count(*)::int` })
                 .from(runTranscriptEntries)
-                .where(and(eq(runTranscriptEntries.runId, runId), inArray(runTranscriptEntries.parentCallId, calls)))
+                .where(
+                  and(
+                    eq(runTranscriptEntries.runId, runId),
+                    inArray(runTranscriptEntries.parentCallId, calls),
+                    // A result is shown as part of its call.
+                    ne(runTranscriptEntries.kind, 'result'),
+                  ),
+                )
                 .groupBy(runTranscriptEntries.parentCallId)
             ).map((r) => [r.call, r.n] as const),
       );

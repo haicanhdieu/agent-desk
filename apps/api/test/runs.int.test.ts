@@ -1561,6 +1561,8 @@ describe('transcript', () => {
         }),
         row(4, { kind: 'tool', tool: 'Agent', callId: 'call-2', parentCallId: 'call-1' }),
         row(5, { parentCallId: 'call-2' }),
+        // Part of the call it answers, so not counted.
+        row(6, { kind: 'result', callId: 'call-2', parentCallId: 'call-1' }),
       ]),
     );
     const main = await read(run.id);
@@ -1575,7 +1577,7 @@ describe('transcript', () => {
       moreLines: 4,
       note: 'Exit code: 1',
     });
-    const child = await read(run.id, '?parent=call-1&limit=1');
+    const child = await read(run.id, '?parent=call-1&limit=1&before=6');
     expect(child.items.map((e) => [e.seq, e.subagentEntries])).toEqual([[4, 1]]);
     expect(child.nextBefore).toBe(4);
     expect((await read(run.id, '?parent=call-1&limit=1&before=4')).items.map((e) => e.seq)).toEqual([2]);

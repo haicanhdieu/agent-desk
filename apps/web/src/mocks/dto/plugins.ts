@@ -51,6 +51,7 @@ const claude = AgentPluginDto.parse({
     resultMark: '⎿',
     toolLabel: 'call',
     layout: 'lines',
+    oldTaggedText: true,
   },
   reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
   agentPlugins: { settingsPath: '.claude/settings.json' },

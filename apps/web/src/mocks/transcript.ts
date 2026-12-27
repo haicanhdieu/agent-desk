@@ -124,11 +124,12 @@ export interface CliTranscript {
 
 function cliTranscript(provider: string, name: string, specs: CliSpec[]): CliTranscript {
   const entries = entriesFrom('2026-11-19T14:00:00.000Z', specs);
+  const look = agentPluginDtos.find((p) => p.id === provider)?.transcript;
   const thread = (parent: string | null) =>
-    transcriptItems([{ items: entries.filter((e) => e.parent === parent), nextBefore: null }], name);
+    transcriptItems([{ items: entries.filter((e) => e.parent === parent), nextBefore: null }], name, look);
   const parents = new Set(entries.flatMap((e) => (e.parent === null ? [] : [e.parent])));
   return {
-    look: agentPluginDtos.find((p) => p.id === provider)?.transcript,
+    look,
     items: thread(null),
     subagents: Object.fromEntries([...parents].map((p) => [p, thread(p)])),
   };

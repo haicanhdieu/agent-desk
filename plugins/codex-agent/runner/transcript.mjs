@@ -25,6 +25,8 @@ const BASE64_MAX = 12000;
 const OTHER_TOOL_SUMMARY_MAX = 200;
 // A result is a preview of what the CLI prints under the call, not a copy of the output.
 const RESULT_MAX_BYTES = 4000;
+// The first line of a session file holds the CLI's instructions to the model too (about 20 KB).
+const FIRST_LINE_MAX_BYTES = 1024 * 1024;
 const LOCK_STALE_MS = 30_000;
 // The final flush runs after the last hook: it waits briefly for a hook holding the lock and reaps a lock left by a
 // killed hook sooner, all well inside the entrypoint's 5 s timeout. Resends are safe: the store dedupes by entry id.
@@ -99,8 +101,8 @@ export const plainOutput = (text) =>
     .join('\n');
 
 /**
- * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is
- * left to `wireLine`, which cuts inside it.
+ * The start of an output, in whole lines, and how many lines follow it. A first line that is too long on its own is cut
+ * inside, on a character boundary.
  * @param {string} text
  * @returns {{ text: string; truncated?: true; moreLines?: number }}
  */
@@ -112,6 +114,14 @@ export function preview(text) {
     bytes += Buffer.byteLength(line) + 1;
     if (kept > 0 && bytes > RESULT_MAX_BYTES) break;
     kept += 1;
+  }
+  const [first = ''] = lines;
+  if (Buffer.byteLength(first) > RESULT_MAX_BYTES) {
+    const bytesOf = Buffer.from(first);
+    let end = RESULT_MAX_BYTES;
+    while (/** @type {number} */ (bytesOf[end] & 0xc0) === 0x80) end -= 1;
+    const rest = lines.length - 1;
+    return { text: bytesOf.toString('utf8', 0, end), truncated: true, ...(rest > 0 ? { moreLines: rest } : {}) };
   }
   if (kept === lines.length) return { text: lines.join('\n') };
   return { text: lines.slice(0, kept).join('\n'), truncated: true, moreLines: lines.length - kept };
@@ -403,6 +413,20 @@ const stateFileOf = (stateDir) => join(stateDir, 'transcript.json');
 
 /** @typedef {{ offset: number; session?: Session }} FileState */
 
+/** @param {string} path @returns {Session | undefined} what the first line of a session file says about it */
+function sessionAt(path) {
+  const buf = Buffer.alloc(FIRST_LINE_MAX_BYTES);
+  const fd = openSync(path, 'r');
+  try {
+    const text = buf.toString('utf8', 0, readSync(fd, buf, 0, buf.length, 0));
+    return sessionOf(JSON.parse(text.slice(0, text.indexOf('\n'))));
+  } catch {
+    return undefined;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** @param {string} stateDir @returns {Record<string, FileState>} */
 function readState(stateDir) {
   try {
@@ -499,7 +523,8 @@ export function sendNew({ paths, stateDir, out, waitMs = 0, staleMs = LOCK_STALE
       try {
         const { lines, offset } = readNew(path, state.offset);
         const prefix = sessionPrefix(path);
-        let session = state.session;
+        // A state file from before sessions were kept has read past the first line already.
+        let session = state.session ?? (state.offset > 0 && lines.length > 0 ? sessionAt(path) : undefined);
         /** @type {string[]} */
         const wire = [];
         for (const line of lines) {
@@ -546,18 +571,20 @@ const dirs = (env) => {
 };
 
 /**
- * Hook entry point: records input.transcript_path (a string under $HOME) and sends; never throws.
+ * Hook entry point: records input.transcript_path, and a subagent's own input.agent_transcript_path (strings under
+ * $HOME), and sends; never throws.
  * @param {unknown} input
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {void}
  */
 export function transcriptStep(input, env = process.env) {
   try {
-    if (!isRecord(input) || typeof input.transcript_path !== 'string') return;
+    if (!isRecord(input)) return;
     const { home, stateDir, out } = dirs(env);
-    const path = resolve(input.transcript_path);
-    if (!path.startsWith(resolve(home) + sep)) return;
-    sendNew({ paths: [path], stateDir, out });
+    const paths = [input.transcript_path, input.agent_transcript_path]
+      .flatMap((p) => (typeof p === 'string' ? [resolve(p)] : []))
+      .filter((p) => p.startsWith(resolve(home) + sep));
+    if (paths.length > 0) sendNew({ paths, stateDir, out });
   } catch {
     // The transcript step never changes the hook's result.
   }

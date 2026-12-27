@@ -316,7 +316,8 @@ export function entriesFrom(from: string, specs: Spec[]): StoredTranscriptEntry[
     format: s.format ?? null,
     moreLines: s.moreLines ?? null,
     note: s.note ?? null,
-    subagentEntries: s.kind === 'tool' && s.call ? specs.filter((o) => o.parent === s.call).length : 0,
+    subagentEntries:
+      s.kind === 'tool' && s.call ? specs.filter((o) => o.parent === s.call && o.kind !== 'result').length : 0,
     parent: s.parent ?? null,
   }));
 }

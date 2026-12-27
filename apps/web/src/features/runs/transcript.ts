@@ -1,4 +1,4 @@
-import type { RunTranscriptEntryDto, RunTranscriptResponse } from '@agentdesk/contracts';
+import type { AgentTranscriptStyle, RunTranscriptEntryDto, RunTranscriptResponse } from '@agentdesk/contracts';
 import { useQueryClient, type InfiniteData, type UseInfiniteQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { ApiError } from '@agentdesk/contracts/client';
@@ -31,12 +31,16 @@ function jsonString(text: string, key: string): string | undefined {
 }
 
 /**
- * Runs saved before the runner drew these itself: an entry typed by no one was saved as a person's message, and a
- * subagent call as cut JSON. Told apart by the text alone, so what the runner sends now passes through unchanged.
+ * Runs saved before the runner drew these itself: an entry typed by no one was saved as a person's message (only read
+ * this way for an agent whose manifest says so, `oldTaggedText`), and a subagent call as cut JSON. Told apart by the text
+ * alone, so what the runner sends now passes through unchanged.
  */
-function readable(e: RunTranscriptEntryDto): Pick<TranscriptItem, 'kind' | 'text' | 'truncated' | 'result'> {
+function readable(
+  e: RunTranscriptEntryDto,
+  taggedText: boolean,
+): Pick<TranscriptItem, 'kind' | 'text' | 'truncated' | 'result'> {
   const same = { kind: e.kind, text: e.text, truncated: e.truncated };
-  if (e.kind === 'user') {
+  if (e.kind === 'user' && taggedText) {
     const text = e.text.trimStart();
     if (text.startsWith(NOTIFICATION)) {
       const result = tag(text, 'result');
@@ -72,7 +76,11 @@ const resultOf = (e: RunTranscriptEntryDto): TranscriptResult => ({
  * on an older page is an item of its own until that page loads. The lowest-seq user entry is the prompt once no older
  * page exists; later user entries are the person's messages. Text is untrusted and goes through plainText.
  */
-export function transcriptItems(pages: RunTranscriptResponse[], agentName: string): TranscriptItem[] {
+export function transcriptItems(
+  pages: RunTranscriptResponse[],
+  agentName: string,
+  look?: AgentTranscriptStyle,
+): TranscriptItem[] {
   const entries = [...pages].reverse().flatMap((p) => p.items);
   const oldest = pages.at(-1);
   const complete = oldest !== undefined && oldest.nextBefore === null;
@@ -87,7 +95,7 @@ export function transcriptItems(pages: RunTranscriptResponse[], agentName: strin
       else items.push({ ...base, kind: 'result', text: '', truncated: false, result: resultOf(e) });
       continue;
     }
-    const { result, ...shown } = readable(e);
+    const { result, ...shown } = readable(e, look?.oldTaggedText === true);
     const item: TranscriptItem = {
       ...base,
       ...shown,
@@ -109,6 +117,7 @@ export function transcriptItems(pages: RunTranscriptResponse[], agentName: strin
 export function transcriptView(
   query: UseInfiniteQueryResult<InfiniteData<RunTranscriptResponse>>,
   agentName: string,
+  look?: AgentTranscriptStyle,
 ): TranscriptThreadProps {
   // A failed refetch keeps the pages already loaded; only a load that never succeeded shows the error.
   if (query.data === undefined) {
@@ -123,7 +132,7 @@ export function transcriptView(
   }
   return {
     state: 'ready',
-    items: transcriptItems(query.data.pages, agentName),
+    items: transcriptItems(query.data.pages, agentName, look),
     hasEarlier: query.hasNextPage,
     loadingEarlier: query.isFetchingNextPage,
     onShowEarlier: () => void query.fetchNextPage(),

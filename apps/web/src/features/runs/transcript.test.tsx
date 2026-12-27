@@ -1,4 +1,4 @@
-import type { RunTranscriptEntryDto, RunTranscriptResponse } from '@agentdesk/contracts';
+import type { AgentTranscriptStyle, RunTranscriptEntryDto, RunTranscriptResponse } from '@agentdesk/contracts';
 import { InfiniteQueryObserver, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -130,8 +130,18 @@ describe('transcriptItems, results and subagents', () => {
   });
 });
 
+const TAGGED: AgentTranscriptStyle = {
+  userMark: '',
+  agentMark: '',
+  toolMark: '',
+  resultMark: '',
+  toolLabel: 'call',
+  layout: 'lines',
+  oldTaggedText: true,
+};
+
 describe('transcriptItems, runs saved before the runner drew the conversation', () => {
-  const one = (over: Partial<RunTranscriptEntryDto>) => transcriptItems([page([entry(1, over)])], 'Claude')[0];
+  const one = (over: Partial<RunTranscriptEntryDto>) => transcriptItems([page([entry(1, over)])], 'Claude', TAGGED)[0];
   const note = (inner: string) => `<task-notification>\n<task-id>x</task-id>\n${inner}`;
 
   it('a background task that finished is a notice with its answer folded, not something a person typed', () => {
@@ -159,8 +169,18 @@ describe('transcriptItems, runs saved before the runner drew the conversation', 
     const got = transcriptItems(
       [page([entry(1, { kind: 'user', text: note('') }), entry(2, { kind: 'user', text: 'Hi' })])],
       'Claude',
+      TAGGED,
     );
     expect(got.map((i) => i.label)).toEqual([undefined, 'Prompt']);
+  });
+
+  it('an agent whose manifest does not say so keeps such a text as it was typed', () => {
+    const text = note('<summary>Done</summary>');
+    const plain = { ...TAGGED, oldTaggedText: false };
+    for (const look of [undefined, plain]) {
+      const [item] = transcriptItems([page([entry(1, { kind: 'user', text })])], 'Codex', look);
+      expect(item).toMatchObject({ kind: 'user', text });
+    }
   });
 
   it('a slash command reads as it was typed', () => {

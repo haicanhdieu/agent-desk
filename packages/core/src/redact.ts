@@ -167,6 +167,29 @@ export function redact(text: string, secrets: string[]): string {
 }
 
 /**
+ * Where the longest tail of `text` that starts one of the given secrets begins, or the text's length when none does: the
+ * end of a cut text can hold the start of a secret, which `redact` does not know. One character is enough for a secret
+ * itself; for what `redact` derives from it (a value inside pasted JSON, a line, an encoded form) it takes MIN_CUT_PREFIX,
+ * since with so many of them some start matches any text.
+ */
+export function secretFragmentStart(text: string, secrets: string[]): number {
+  let start = text.length;
+  const find = (value: string, min: number) => {
+    for (let k = Math.min(value.length, text.length); k >= min; k -= 1) {
+      if (text.endsWith(value.slice(0, k))) {
+        start = Math.min(start, text.length - k);
+        return;
+      }
+    }
+  };
+  for (const secret of secrets) {
+    find(secret, 1);
+    if (secret !== '') for (const value of maskTargets(secret)) find(value, MIN_CUT_PREFIX);
+  }
+  return start;
+}
+
+/**
  * Where a token that the end of `text` leaves unfinished starts (a text that was cut can end inside a token, which no
  * pattern in `redact` then matches): the earliest such start, or the text's length when it ends in none. The start can be
  * the whole literal start with a body so far, or a cut piece of the literal start at least MIN_CUT_PREFIX long.

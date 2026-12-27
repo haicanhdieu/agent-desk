@@ -34,6 +34,7 @@ export const AgentTranscriptStyle = z.object({
   resultMark: TranscriptMark,
   toolLabel: z.enum(['call', 'words']),
   layout: z.enum(['lines', 'panels']),
+  oldTaggedText: z.boolean().optional(),
 });
 export type AgentTranscriptStyle = z.infer<typeof AgentTranscriptStyle>;
 
