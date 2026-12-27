@@ -31,6 +31,7 @@ function kubeWith(over: Partial<KubeGateway>): KubeGateway {
     listSetupTestSecrets: async () => [],
     ensureVolumeClaim: unused,
     deleteVolumeClaim: unused,
+    keepsPodResources: unused,
     listRunVolumeClaims: async () => [],
     ...over,
   };
