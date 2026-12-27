@@ -1048,7 +1048,7 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: `runRunner`, `networkAccessOfRunner`, `alwaysReachable`, `networkPolicyOf`, `NETWORK_POLICY_KEY`, `RunJobInput.locked`, `keepsPodResources`, `followBlockedSites`, `runBlockedSiteSink`, `NETWORK_LIMIT_REFUSED`.
 - Produces: `createRunSecretAndJob` and `followPodLogs` with the same signatures; `networkFailed` is set.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - T-13 "a new pod takes the saved setting", one `it.each` over: first start, `{ resume: true }`, a retry after `ensureJob` failed with no pod; each in both directions Full ↔ Limited. Assert `network-policy` in the Secret (`rules: ['allowed.test']`) and the containers of the Job; at Full the Job has no gateway and mounts no policy, and a first start writes no key.
   - "a deleted runner gives None": runner deleted, `runner_name` kept → policy with `rules: []`.
   - T-12 "a pod that exists keeps its setting": start at Limited, save None through the table, then a token refresh, a second `createRunSecretAndJob`, and `setJobDeadline` → the Secret's `network-policy` and the Job template are unchanged; only `activeDeadlineSeconds` moved.
@@ -1057,10 +1057,10 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
   - T-17 "a failed gateway or room is a network failure": exit 84, and `lock.failed: 'gateway'`, both → `networkFailed: true`, not `podReason` lost.
   - T-22 "reads the gateway log to its end": lines written just before the pod ends are in the table when `followPodLogs` resolves; still there after the run is final.
   - "a Full run is as before": `keepsPodResources` is never called and no gateway log is read.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "a new pod takes the saved setting"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Read the runner once per call under `withOrg` and `project_id`. Build the always-reachable list from the same `parts` the grant is compiled from, all `via: 'broker'`. Write `network-policy` where the broker keys are written, so `grantKept` guards both. On a retry with no pod, a key left by an earlier attempt is replaced; at Full the Job has no gateway, so a leftover key is never mounted. Call `keepsPodResources` before `ensureSecret`, so a refusal leaves nothing. Run `followBlockedSites` beside the log follow and await it in the same `finally` that stops the collection.
-- [ ] **Step 4:** Update ADR-0109: one limit on the pod for locked runs, with the dry-run refusal, and its `Last verified` line. Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): start runs with their runner's network access`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "a new pod takes the saved setting"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Read the runner once per call under `withOrg` and `project_id`. Build the always-reachable list from the same `parts` the grant is compiled from, all `via: 'broker'`. Write `network-policy` where the broker keys are written, so `grantKept` guards both. On a retry with no pod, a key left by an earlier attempt is replaced; at Full the Job has no gateway, so a leftover key is never mounted. Call `keepsPodResources` before `ensureSecret`, so a refusal leaves nothing. Run `followBlockedSites` beside the log follow and await it in the same `finally` that stops the collection.
+- [x] **Step 4:** Update ADR-0109: one limit on the pod for locked runs, with the dry-run refusal, and its `Last verified` line. Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): start runs with their runner's network access`.
 
 ### Task 16: Setup tests start with their runner's setting
 

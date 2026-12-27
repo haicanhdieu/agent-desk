@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { z } from 'zod';
 import { eq, sql } from 'drizzle-orm';
 import { ApiException, type V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
@@ -16,6 +17,7 @@ import {
   FakeKubeGateway,
   FileSecretStore,
   MemorySecretStore,
+  NETWORK_POLICY_KEY,
   ProviderReauthRequiredError,
   FakePluginAvailability,
   connectionSecretName,
@@ -266,6 +268,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     readSecret: (n) => kube.readSecret(n),
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
+    keepsPodResources: (j) => kube.keepsPodResources(j),
     getRunPod: (n) => kube.getRunPod(n),
     setJobDeadline: (n, s) => kube.setJobDeadline(n, s),
     streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
@@ -7987,6 +7990,351 @@ describe('credential broker grants', () => {
       expect(row?.d).toEqual([{ name: 'E2E_GW_TOKEN', mode: 'gateway' }]);
       await a.deleteJob(ctx);
       await a.deleteRunVolume(ctx);
+    });
+  });
+
+  describe("a run takes its runner's network access", () => {
+    let runnerId: string;
+    type Level = 'full' | 'limited' | 'none';
+
+    beforeEach(async () => {
+      runnerId = await asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into runners (org_id, project_id, name, is_default, allowed_rules, allow_package_managers)
+           values ($1, $2, 'Default', true, '{allowed.test}', false) returning id`,
+          [ORG, splitProject],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+    });
+
+    afterEach(async () => {
+      await asOwner((c) => c.query('delete from runners where project_id = $1', [splitProject]));
+    });
+
+    const setNetwork = (level: Level) =>
+      asOwner((c) => c.query('update runners set network_level = $2 where id = $1', [runnerId, level]));
+
+    /** The fake gateway, recording the Jobs it was sent. */
+    const recording = (jobs: V1Job[], over: Partial<KubeGateway> = {}): KubeGateway =>
+      wrapKube({
+        ensureJob: async (j) => {
+          jobs.push(j);
+          await kube.ensureJob(j);
+        },
+        ...over,
+      });
+
+    const Policy = z.object({ rules: z.array(z.string()), always: z.array(z.unknown()) });
+    const policyOf = async (runId: string): Promise<z.infer<typeof Policy> | null> => {
+      const raw = (await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY];
+      return raw === undefined ? null : Policy.parse(JSON.parse(raw));
+    };
+
+    const hasGateway = (job: V1Job | undefined): boolean =>
+      job?.spec?.template.spec?.initContainers?.some((c) => c.name === 'gateway') ?? false;
+
+    const cleanUp = async (ctx: RunContext): Promise<void> => {
+      await acts().deleteJob(ctx);
+      await acts().deleteRunVolume(ctx);
+    };
+
+    const changes: { from: Level; to: Level }[] = [
+      { from: 'full', to: 'limited' },
+      { from: 'limited', to: 'full' },
+    ];
+
+    it.each(changes.flatMap((c) => (['first start', 'resume', 'retry'] as const).map((how) => ({ ...c, how }))))(
+      'a new pod takes the saved setting: $how, $from to $to',
+      async ({ from, to, how }) => {
+        await setNetwork(from);
+        const runId = await seedBrokerRun('board', 'FB-20');
+        const ctx = await ctxFor(runId);
+        if (how === 'resume') {
+          await acts().createRunSecretAndJob(ctx);
+          await acts().deleteJob(ctx);
+        }
+        if (how === 'retry') {
+          const failing = wrapKube({
+            ensureJob: async () => {
+              throw new Error('apply failed');
+            },
+          });
+          await expect(acts({ kube: failing }).createRunSecretAndJob(ctx)).rejects.toThrow('apply failed');
+        }
+        await setNetwork(to);
+        const jobs: V1Job[] = [];
+        await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx, { resume: how === 'resume' });
+        if (to === 'limited') {
+          expect((await policyOf(runId))?.rules).toEqual(['allowed.test']);
+          expect(hasGateway(jobs[0])).toBe(true);
+        } else {
+          expect(hasGateway(jobs[0])).toBe(false);
+          expect(JSON.stringify(jobs[0])).not.toContain(NETWORK_POLICY_KEY);
+          if (how === 'first start') expect(await policyOf(runId)).toBeNull();
+        }
+        await cleanUp(ctx);
+      },
+    );
+
+    it('a deleted runner gives None', async () => {
+      const runId = await seedBrokerRun('board', 'FB-21');
+      await asOwner((c) => c.query(`update runs set runner_name = 'Gone' where id = $1`, [runId]));
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      expect((await policyOf(runId))?.rules).toEqual([]);
+      expect(hasGateway(jobs[0])).toBe(true);
+      await cleanUp(ctx);
+    });
+
+    it('a pod that exists keeps its setting', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-22');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      let dryRuns = 0;
+      const deadlines: number[] = [];
+      const spying = recording(jobs, {
+        keepsPodResources: async () => {
+          dryRuns += 1;
+          return true;
+        },
+        setJobDeadline: async (_name, seconds) => void deadlines.push(seconds),
+      });
+      const a = acts({ kube: spying });
+      await a.createRunSecretAndJob(ctx);
+      const before = (await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY];
+      await setNetwork('none');
+      await a.refreshWorkspaceToken(ctx);
+      await a.createRunSecretAndJob(ctx);
+      const requeue = (on: boolean) =>
+        asOwner((c) => c.query('update projects set auto_requeue = $2 where id = $1', [splitProject, on]));
+      await requeue(true);
+      expect(await a.extendTimeLimit(ctx, { limits: 2 })).toEqual({ extended: true });
+      await requeue(false);
+      expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY]).toBe(before);
+      expect(before).toContain('allowed.test');
+      expect(dryRuns).toBe(1);
+      expect(deadlines).toEqual([2 * ctx.timeoutSeconds + 120]);
+      await cleanUp(ctx);
+    });
+
+    it('the pod inputs: the policy is in the Secret only, and the pod has the runner size', async () => {
+      await setNetwork('limited');
+      await asOwner((c) =>
+        c.query(`update runners set size = '{"cpuMillicores":1500,"memoryMiB":3072}'::jsonb where id = $1`, [runnerId]),
+      );
+      const runId = await seedBrokerRun('board', 'FB-23');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      expect(await kube.readSecret(`run-${runId}`)).toHaveProperty(BROKER_PROXY_URL_KEY);
+      expect((await policyOf(runId))?.always).toContainEqual({
+        host: 'code.test',
+        port: 443,
+        paths: ['/api/dev/demo/**'],
+        via: 'broker',
+      });
+      expect(JSON.stringify(jobs[0])).not.toContain('allowed.test');
+      const limits = jobs[0]?.spec?.template.spec?.resources?.limits;
+      expect({
+        cpuMillicores: cpuQuantityToMillicores(String(limits?.cpu)),
+        memoryMiB: memoryQuantityToMiB(String(limits?.memory)),
+      }).toEqual(ctx.allocation.runner);
+      expect(ctx.allocation.runner).toEqual({ cpuMillicores: 1500, memoryMiB: 3072 });
+      await cleanUp(ctx);
+    });
+
+    it.each(['the cluster drops the shared limit', 'the broker is off'])(
+      'refuses when %s, and leaves nothing',
+      async (why) => {
+        await setNetwork('limited');
+        const runId = await seedBrokerRun('board', 'FB-24');
+        const ctx = await ctxFor(runId);
+        const jobs: V1Job[] = [];
+        const over: Partial<RunActivityDeps> =
+          why === 'the broker is off'
+            ? { config, kube: recording(jobs) }
+            : { kube: recording(jobs, { keepsPodResources: async () => false }) };
+        const err: unknown = await acts(over)
+          .createRunSecretAndJob(ctx)
+          .catch((e: unknown) => e);
+        expect(err).toMatchObject({
+          type: 'NetworkLimitRefused',
+          message: 'the network limit could not be set up',
+          nonRetryable: true,
+        });
+        expect(jobs).toEqual([]);
+        expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+        expect(await grantOf(runId)).toBeNull();
+        expect((await kube.listRunVolumeClaims()).some((c) => c.runId === runId)).toBe(false);
+      },
+    );
+
+    it('deletes the Job when the pod lost its limit', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-25');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const deleted: string[] = [];
+      const dropped = wrapKube({
+        getRunPod: async (name) => ({
+          name,
+          phase: 'Running',
+          pendingSince: null,
+          reason: null,
+          exitCode: null,
+          lock: { lastStepAt: null, limitDropped: true },
+        }),
+        streamLogs: async function* () {},
+        deleteJob: async (name) => {
+          deleted.push(name);
+          await kube.deleteJob(name);
+        },
+      });
+      const err: unknown = await follow(ctx, deps({ kube: dropped })).promise.catch((e: unknown) => e);
+      expect(err).toMatchObject({ type: 'NetworkLimitRefused', message: 'the network limit could not be set up' });
+      expect(deleted).toEqual([`run-${runId}`]);
+      await cleanUp(ctx);
+    });
+
+    it.each([
+      { what: 'room', pod: { phase: 'Failed', exitCode: 84, reason: 'Error' }, lock: { lastStepAt: null } },
+      {
+        what: 'gateway',
+        pod: { phase: 'Pending', exitCode: null, reason: 'CrashLoopBackOff' },
+        lock: { lastStepAt: null, failed: 'gateway' },
+      },
+    ] as const)('a failed $what is a network failure', async ({ pod, lock }) => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-26');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const failed = wrapKube({
+        getRunPod: async (name) => ({ name, pendingSince: null, ...pod, lock }),
+        streamLogs: async function* () {},
+      });
+      expect(await follow(ctx, deps({ kube: failed })).promise).toMatchObject({
+        networkFailed: true,
+        agentStarted: false,
+        podReason: pod.reason,
+      });
+      await cleanUp(ctx);
+    });
+
+    const blockedLine = (host: string): string => JSON.stringify({ blocked: { host, kind: 'site' } });
+    const hostsOfRun = (runId: string): Promise<string[]> =>
+      withOrg(db, ORG, async (tx) => {
+        const rows = await tx
+          .select({ host: runBlockedSites.host })
+          .from(runBlockedSites)
+          .where(eq(runBlockedSites.runId, runId))
+          .orderBy(runBlockedSites.host);
+        return rows.map((r) => r.host);
+      });
+
+    /** A pod that ran and ended; its gateway log is `log`, to which the agent's last moment adds `late.test`. */
+    const endedPod = (log: string[], gatewayLog?: () => AsyncIterable<string>): KubeGateway =>
+      wrapKube({
+        getRunPod: async (name) => ({ name, phase: 'Succeeded', pendingSince: null, reason: null, exitCode: 0 }),
+        streamLogs: (_name, _signal, container) => {
+          if (container === 'gateway') {
+            if (gatewayLog) return gatewayLog();
+            const lines = [...log];
+            return (async function* () {
+              yield* lines;
+            })();
+          }
+          return (async function* () {
+            yield 'agentdesk: session started';
+            await sleep(50);
+            log.push(blockedLine('late.test'));
+          })();
+        },
+      });
+
+    it('reads the gateway log to its end', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-27');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      await follow(ctx, deps({ kube: endedPod([blockedLine('early.test')]) })).promise;
+      expect(await hostsOfRun(runId)).toEqual(['early.test', 'late.test']);
+      await cleanUp(ctx);
+      await asOwner((c) => c.query(`update runs set status = 'failed' where id = $1`, [runId]));
+      expect(await hostsOfRun(runId)).toEqual(['early.test', 'late.test']);
+    });
+
+    it('reads the gateway log again after a failed read, without failing the run', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-28');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      let reads = 0;
+      const flaky = endedPod([], async function* () {
+        reads += 1;
+        if (reads === 1) throw new Error('not started yet');
+        yield blockedLine('after.test');
+      });
+      expect(await follow(ctx, deps({ kube: flaky })).promise).toMatchObject({ exitCode: 0 });
+      expect(await hostsOfRun(runId)).toEqual(['after.test']);
+      await cleanUp(ctx);
+    });
+
+    it('a cancelled follow stops reading the gateway log', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-29');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      let gatewayOpen = false;
+      const untilAbort = (signal: AbortSignal) =>
+        new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      const running = wrapKube({
+        getRunPod: async (name) => ({ name, phase: 'Running', pendingSince: null, reason: null, exitCode: null }),
+        streamLogs: async function* (_name, signal, container) {
+          if (container === 'gateway') {
+            gatewayOpen = true;
+            yield blockedLine('held.test');
+          }
+          await untilAbort(signal);
+          if (container === 'gateway') gatewayOpen = false;
+        },
+      });
+      const f = follow(ctx, deps({ kube: running }));
+      await until(async () => gatewayOpen);
+      f.env.cancel();
+      await expect(f.promise).rejects.toBeInstanceOf(CancelledFailure);
+      expect(gatewayOpen).toBe(false);
+      expect(await hostsOfRun(runId)).toEqual(['held.test']);
+      await cleanUp(ctx);
+    });
+
+    it('a Full run is as before', async () => {
+      const runId = await seedBrokerRun('board', 'FB-30');
+      const ctx = await ctxFor(runId);
+      let dryRuns = 0;
+      const containers: (string | undefined)[] = [];
+      const inner = endedPod([]);
+      await acts({
+        kube: wrapKube({
+          keepsPodResources: async () => {
+            dryRuns += 1;
+            return true;
+          },
+        }),
+      }).createRunSecretAndJob(ctx);
+      const watching = wrapKube({
+        getRunPod: (name) => inner.getRunPod(name),
+        streamLogs: (name, signal, container) => {
+          containers.push(container);
+          return inner.streamLogs(name, signal, container);
+        },
+      });
+      await follow(ctx, deps({ kube: watching })).promise;
+      expect(dryRuns).toBe(0);
+      expect(containers).not.toContain('gateway');
+      await cleanUp(ctx);
     });
   });
 });

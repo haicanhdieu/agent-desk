@@ -14,6 +14,7 @@ import {
   type AgentState,
   type AllocationLimits,
   type ResourceVector,
+  type RunnerNetworkAccess,
 } from '@agentdesk/contracts';
 import {
   BROKER_CA_KEY,
@@ -84,6 +85,11 @@ import {
   type KubeGateway,
   type SecretStore,
   MIN_SECRET_LENGTH,
+  NETWORK_POLICY_KEY,
+  ROOM_FAILED_EXIT_CODE,
+  alwaysReachable,
+  networkAccessOfRunner,
+  networkPolicyOf,
 } from '@agentdesk/core';
 import {
   agents,
@@ -120,6 +126,7 @@ import {
   type RunStartPlan,
   type TokenRefreshPlan,
 } from '../workflows/token-refresh';
+import { followBlockedSites, runBlockedSiteSink } from './blocked-sites';
 import { storeCommentClaims, type CommentClaimDeps } from './comment-claims';
 import type { CommentCollector } from './comment-collector';
 import { createReportedLinks, isHttpsLink, storeRunChangeRequests, type ChangeRequestRow } from './run-change-requests';
@@ -130,6 +137,8 @@ import { createTranscriptSink } from './transcript-store';
 import { createUsageSink } from './usage-store';
 import { createActivitySink } from './activity-store';
 import {
+  NETWORK_LIMIT_REASON,
+  NETWORK_LIMIT_REFUSED,
   type CommentKind,
   type FinishDetails,
   type FollowPodLogsResult,
@@ -259,6 +268,14 @@ const TEXT_TAIL_LINES = 50;
 const MAX_BRANCH_LOOKUPS = 60;
 /** Of those, kept for the last lookup when the log ends. */
 const FINAL_BRANCH_LOOKUPS = 20;
+/** The longest wait before the gateway log of a locked pod is read again. */
+const GATEWAY_LOG_RETRY_MAX_MS = 5000;
+/** How long the gateway log may take to end after the follow of its pod did. */
+const GATEWAY_LOG_END_WAIT_MS = 30_000;
+/** A project with no runner row has no setting: its pods are as before. A deleted runner gives None instead. */
+const UNSET_NETWORK: RunnerNetworkAccess = { level: 'full', allowedRules: [], allowPackageManagers: false };
+const networkRefused = (): ApplicationFailure =>
+  ApplicationFailure.nonRetryable(NETWORK_LIMIT_REASON, NETWORK_LIMIT_REFUSED);
 /** How often a branch with no change request is asked about while the log streams, until a change request is reported. */
 const MAX_BRANCH_MISSES = 3;
 /** The runner entrypoint's exit code for a failed (or timed out) setup in a real run. */
@@ -1155,18 +1172,22 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   }
 
   /**
-   * The id of the runner this run is on, recording the project default on a run that has none yet. Null when the
-   * project has no runner row or the run's runner was deleted: the run then reads what no runner owns.
+   * The runner this run is on, recording the project default on a run that has none yet, and the network access a new
+   * pod of the run takes. The id is null when the project has no runner row or the run's runner was deleted: the run
+   * then reads what no runner owns.
    */
-  async function runnerIdOf(ctx: RunContext): Promise<string | null> {
+  async function runnerOf(ctx: RunContext) {
     return withOrg(db, ctx.orgId, async (tx) => {
       const [r] = await tx
         .select({ runnerId: runs.runnerId, runnerName: runs.runnerName })
         .from(runs)
-        .where(eq(runs.id, ctx.runId));
-      if (!r) return null;
+        .where(and(eq(runs.id, ctx.runId), eq(runs.projectId, ctx.projectId)));
+      if (!r) return { id: null, networkAccess: networkAccessOfRunner(null) };
       const runner = await runRunner(tx, { id: ctx.runId, projectId: ctx.projectId, ...r });
-      return runner?.id ?? null;
+      return {
+        id: runner?.id ?? null,
+        networkAccess: runner === null && r.runnerName === null ? UNSET_NETWORK : networkAccessOfRunner(runner),
+      };
     });
   }
 
@@ -1379,7 +1400,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     let delivered: { name: string; mode: string }[] = [];
     try {
       // The setup script does not run again on resume.
-      const runnerId = await runnerIdOf(ctx);
+      const { id: runnerId, networkAccess } = await runnerOf(ctx);
+      const locked = networkAccess.level !== 'full';
       const setupScript = resume ? null : await recordedSetupScript(ctx, runnerId);
       // The script is untrusted text: keep it out of an error too (the failure reason is posted to the ticket).
       if (setupScript !== null && setupScript.length >= MIN_SECRET_LENGTH) known = [...known, setupScript];
@@ -1464,6 +1486,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           'GatewaySecretNeedsBroker',
         );
       }
+      // The gateway of a locked pod reaches the broker's hosts through the broker: with none there is no locked pod.
+      if (locked && !brokerOn) throw networkRefused();
       if (brokerOn && (!deps.grants || !deps.grantReader)) {
         throw ApplicationFailure.nonRetryable('the credential broker is on, but this worker has no grant store');
       }
@@ -1531,7 +1555,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           .map((e) => e.name),
       ]);
       for (const g of projectEnv.gateway) if (taken.has(g.name)) throw new ProjectEnvClashError(g.name);
-      if (brokerOn && parts.length > 0) {
+      // A locked pod's gateway needs the broker even when no part of the run has a route.
+      if (brokerOn && (parts.length > 0 || locked)) {
         const compiled = compileGrant({ parts, run });
         known = [...known, ...secretValues(compiled.values)];
         // Only when the worker can collect and the code host's plugin says how to read an id: without both, nothing
@@ -1604,6 +1629,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           [BROKER_PROXY_URL_KEY]: proxyUrl.toString(),
           [BROKER_CA_KEY]: ca.certPem,
         };
+        const policy = networkPolicyOf(
+          networkAccess,
+          alwaysReachable(
+            parts.map((part) => ({ ...part, via: 'broker' as const })),
+            run,
+          ),
+        );
+        if (policy !== null) brokerKeys[NETWORK_POLICY_KEY] = JSON.stringify(policy);
         Object.assign(secretData, brokerKeys);
         broker = {
           placeholderEnv,
@@ -1619,22 +1652,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       for (const key of Object.keys(projectEnv.secrets)) {
         if (Object.hasOwn(secretData, key)) throw new ProjectEnvClashError(key);
       }
-      // The repo URL carries no credential. The token is its own key, mounted as a file so a refresh reaches the
-      // running pod (ADR 0107); only the repo URL and the agent credential become env vars.
-      // Written before anything reads it back (the prompt redaction below) and before the Job exists.
-      if (grant && !grantKept) await deps.grants?.write(grant);
-      const projectSecretData = { ...projectEnv.secrets, ...setupOnlyData };
-      await kube.ensureSecret(name, { ...projectSecretData, ...secretData }, runLabels(ctx));
-      // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
-      if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
-      // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
-      // keys it lacks, so every secretKeyRef of the Job below finds its key. An existing value is never overwritten (a
-      // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
-      const existing = (await kube.readSecret(name)) ?? {};
-      const missing = Object.fromEntries(
-        Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
-      );
-      if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
       // A ticketless run (a schedule or Run now) is built from its skill or prompt and the repository alone.
       const prompt =
         d.ticketRef === null || d.ticketKind === null
@@ -1648,14 +1665,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
               repoPath: d.repoPath,
               args: d.args,
             });
-      // Recorded once (only while null), redacted with the same list as run output. The PROMPT env stays as built.
-      const finalPrompt = redact(prompt, await redactionList(ctx));
-      await withOrg(db, ctx.orgId, (tx) =>
-        tx
-          .update(runs)
-          .set({ finalPrompt })
-          .where(and(eq(runs.id, ctx.runId), isNull(runs.finalPrompt))),
-      );
       const job = buildRunJob({
         runId: ctx.runId,
         orgId: ctx.orgId,
@@ -1681,6 +1690,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           }),
         ],
         ...(broker ? { broker } : {}),
+        ...(locked ? { locked: { allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS.join(',') } } : {}),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
         ...(opts.note?.kind === 'continue'
@@ -1715,6 +1725,32 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
         ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
       });
+      // Asked before anything is written, so a refusal leaves nothing. A pod that is there already keeps its own lock.
+      if (locked && !grantKept && !(await kube.keepsPodResources(job))) throw networkRefused();
+      // The repo URL carries no credential. The token is its own key, mounted as a file so a refresh reaches the
+      // running pod (ADR 0107); only the repo URL and the agent credential become env vars.
+      // Written before anything reads it back (the prompt redaction below) and before the Job exists.
+      if (grant && !grantKept) await deps.grants?.write(grant);
+      const projectSecretData = { ...projectEnv.secrets, ...setupOnlyData };
+      await kube.ensureSecret(name, { ...projectSecretData, ...secretData }, runLabels(ctx));
+      // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
+      if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
+      // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
+      // keys it lacks, so every secretKeyRef of the Job below finds its key. An existing value is never overwritten (a
+      // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
+      const existing = (await kube.readSecret(name)) ?? {};
+      const missing = Object.fromEntries(
+        Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
+      );
+      if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
+      // Recorded once (only while null), redacted with the same list as run output. The PROMPT env stays as built.
+      const finalPrompt = redact(prompt, await redactionList(ctx));
+      await withOrg(db, ctx.orgId, (tx) =>
+        tx
+          .update(runs)
+          .set({ finalPrompt })
+          .where(and(eq(runs.id, ctx.runId), isNull(runs.finalPrompt))),
+      );
       delivered = [
         ...Object.keys(projectEnv.secrets).map((n) => ({ name: n, mode: 'exposed' })),
         ...Object.keys(setupOnlyDelivered).map((n) => ({ name: n, mode: 'setup_only' })),
@@ -2208,6 +2244,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       missed: new Map(),
       newest: [],
     };
+    const sites = followSites(ctx, () => secrets);
     const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
@@ -2394,6 +2431,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           if (exit === 'running') return 'reattach';
           const exitCode = 'code' in exit ? exit.code : exit;
           const podReason = exit.podReason;
+          const networkFailed =
+            'code' in exit &&
+            (exit.lockStepFailed === true || (exit.code === ROOM_FAILED_EXIT_CODE && (await isLocked(ctx))));
           await flushBlock(pass, pass.index);
           await pass.flushPending();
           pass.markDurable(pass.index);
@@ -2438,6 +2478,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
               exitCode,
               ...(endReason ? { endReason } : {}),
               ...(podReason !== undefined ? { podReason } : {}),
+              ...(networkFailed ? { networkFailed: true as const } : {}),
               ...(tail !== undefined ? { scrollbackTail: tail } : {}),
               agentStarted: pre.agentStarted,
               ...(resumeFailed ? { resumeFailed: true as const } : {}),
@@ -2448,17 +2489,87 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         },
       },
     );
+    let podMayStillRun = true;
     try {
-      return await followed;
+      const result = await followed;
+      podMayStillRun = result.contactLost === true;
+      return result;
+    } catch (err) {
+      // The pod runs without the limit it was built with: it must not run on.
+      if (err instanceof ApplicationFailure && err.type === NETWORK_LIMIT_REFUSED) {
+        await kube.deleteJob(runJobName(ctx.runId)).catch(() => {
+          log.warn('delete unlimited run Job failed', { runId: ctx.runId });
+        });
+      }
+      throw err;
     } finally {
       // A cancel, contact loss or error ends the pass without `afterStream`: store what is buffered before the activity
       // ends, instead of leaving it to the timer.
       try {
         await transcriptSink.flush();
       } finally {
-        await collection.stop();
+        try {
+          await sites.stop(podMayStillRun);
+        } finally {
+          await collection.stop();
+        }
       }
     }
+  }
+
+  /** Whether the run's pod was started locked: only then does its Secret hold a network policy. */
+  async function isLocked(ctx: RunContext): Promise<boolean> {
+    return Boolean((await kube.readSecret(runJobName(ctx.runId)))?.[NETWORK_POLICY_KEY]);
+  }
+
+  /**
+   * Reads the gateway log of a locked pod beside the follow of the pod. A read that fails or ends early is made again,
+   * and the last one begins after the pod's follow ended: every line is in the table then. `stop(true)` gives up at
+   * once, for a pod that may still run; the next follow reads the log from its start.
+   */
+  function followSites(ctx: RunContext, secrets: () => string[]): { stop(now: boolean): Promise<void> } {
+    const abort = new AbortController();
+    const ended = new AbortController();
+    const sink = runBlockedSiteSink(db, { orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId });
+    const read = async (): Promise<void> => {
+      let wait = pollMs;
+      while (!abort.signal.aborted) {
+        const last = ended.signal.aborted;
+        try {
+          // A Full pod has no gateway, and this pod never gets one: there is nothing to come back for.
+          if (!(await isLocked(ctx))) return;
+          const pod = await kube.getRunPod(runJobName(ctx.runId));
+          if (pod) {
+            await followBlockedSites({
+              kube,
+              podName: pod.name,
+              signal: abort.signal,
+              sink,
+              redact: (text) => redact(text, secrets()),
+            });
+          }
+        } catch {
+          // Never the error: it may quote the log. The run goes on; only its list of blocked sites is late.
+          warn('read blocked sites failed', { runId: ctx.runId });
+        }
+        if (last) return;
+        await sleep(wait, AbortSignal.any([abort.signal, ended.signal]));
+        wait = Math.min(wait * 2, GATEWAY_LOG_RETRY_MAX_MS);
+      }
+    };
+    const reading = read();
+    return {
+      async stop(now) {
+        if (now) abort.abort();
+        ended.abort();
+        const timer = setTimeout(() => abort.abort(), GATEWAY_LOG_END_WAIT_MS);
+        try {
+          await reading;
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+    };
   }
 
   /**
@@ -2470,7 +2581,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     ctx: RunContext,
     signal: AbortSignal,
     cluster: FollowPass['cluster'],
-  ): Promise<{ code: number; podReason?: string } | 'running' | { gone: string; podReason?: string }> {
+  ): Promise<
+    { code: number; podReason?: string; lockStepFailed?: true } | 'running' | { gone: string; podReason?: string }
+  > {
     const deadline = clock.now().getTime() + EXIT_WAIT_MS;
     // The kill reason of the last pod read, kept beside the code (and beside `gone`) when it is a plain word.
     let reason: string | undefined;
@@ -2480,6 +2593,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const podReason = reason !== undefined ? { podReason: reason } : {};
       if (!pod) return { gone: 'the run pod disappeared before it reported an exit code', ...podReason };
       if (pod.exitCode !== null) return { code: pod.exitCode, ...podReason };
+      // The containers behind a failed start step never run, so no exit code comes.
+      if ((pod.lock?.failed === 'gateway' || pod.lock?.failed === 'tools') && pod.phase !== 'Running') {
+        return { code: -1, lockStepFailed: true, ...podReason };
+      }
       if (clock.now().getTime() > deadline) {
         if (pod.phase === 'Running') return 'running';
         const why = pod.reason ? `: ${oneLine(pod.reason).slice(0, ERROR_MESSAGE_MAX)}` : '';
