@@ -986,11 +986,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       store: (found) => storeChangeRequests(ctx, found, 'hook'),
       warn: () => log.warn('reported change request not checked', { runId: ctx.runId }),
     });
-    const pass = async (): Promise<void> => {
+    const pass = async (last = false): Promise<void> => {
       const found = await collection();
       if (found?.comments) await collectClaims(ctx, found.key, storedIds);
       if (found?.links) await collectLinks(ctx, found.key, storedLinks);
-      await reported.retry();
+      await reported.retry({ last });
     };
     let stopped = false;
     let timer: NodeJS.Timeout | undefined;
@@ -1012,7 +1012,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         stopped = true;
         clearTimeout(timer);
         await running;
-        await pass();
+        await pass(true);
       },
     };
   }

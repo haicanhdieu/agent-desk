@@ -331,7 +331,13 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       const { owner, repo } = splitRepoPath(repoPath);
       const n = parseGithubRef(ref);
       if (n === null) return null;
-      const res = await client.request(client.authOf(ctx), 'GET', `/repos/${owner}/${repo}/pulls/${n}`);
+      let res;
+      try {
+        res = await client.request(client.authOf(ctx), 'GET', `/repos/${owner}/${repo}/pulls/${n}`);
+      } catch (e) {
+        if (e instanceof PluginError && e.code === 'not_found') return null;
+        throw e;
+      }
       const pr = client.parse(PullOrigin, res.data);
       // The author as a ticket event names it (`board.ts`), so the desk is recognised the same way.
       return { url: pr.html_url, createdAt: pr.created_at, author: pr.user?.login ?? 'ghost' };

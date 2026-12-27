@@ -3605,6 +3605,24 @@ describe('run activities on the plugin host', () => {
     expect(await storedOf(runId)).toEqual([{ url: linkOf(8), ref: '8', source: 'hook' }]);
   });
 
+  it('a code host that was down for every lookup of the follow is asked once more at the end (#714)', async () => {
+    const runId = await issueRun();
+    const links = Array.from({ length: 20 }, (_, i) => linkOf(100 + i));
+    let calls = 0;
+    // Down for the 60 lookups the follow may spend: the reports below use them all.
+    const host = originHost({
+      origin: async (ref) => {
+        if (calls++ < 60) throw new Error('down');
+        return { url: linkOf(ref), createdAt: new Date().toISOString(), author: config.BOT_NAME };
+      },
+    });
+    // A line holds at most 5 links; every report checks all that are pending: 5 + 10 + 15 + 20 + 20 lookups.
+    const lines = [0, 5, 10, 15].map((at) => createdLine(links.slice(at, at + 5)));
+    const log = logging(['agentdesk: session started', ...lines, createdLine(links.slice(0, 5))]);
+    await follow(await ctxFor(runId), deps({ host, kube: log })).promise;
+    expect((await storedOf(runId)).map((r) => r.url)).toEqual(links);
+  });
+
   describe('a run whose links the broker collects', () => {
     const collected = async (links: string[], lines: string[] = []) => {
       const runId = await issueRun();
@@ -3666,6 +3684,20 @@ describe('run activities on the plugin host', () => {
     expect((await storedOf(a)).map((r) => r.ref)).toEqual(['31', '32']);
     expect((await storedOf(b)).map((r) => r.ref)).toEqual(['33']);
     expect(await storedOf(c)).toEqual([]);
+  });
+
+  it('two links stored in one pass keep the order they arrived in (#714)', async () => {
+    const runId = await issueRun();
+    const found = [9, 10].map((n) => ({ url: linkOf(n), ref: String(n) }));
+    await storeRunChangeRequests(db, await ctxFor(runId), found, 'broker');
+    const ordered = await withOrg(db, ORG, (tx) =>
+      tx
+        .select({ ref: runChangeRequests.ref })
+        .from(runChangeRequests)
+        .where(eq(runChangeRequests.runId, runId))
+        .orderBy(runChangeRequests.createdAt, runChangeRequests.ref),
+    );
+    expect(ordered.map((r) => r.ref)).toEqual(['9', '10']);
   });
 
   it('skips the checkout ref while later pushed branches are still looked up', async () => {

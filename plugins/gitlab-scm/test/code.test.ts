@@ -673,6 +673,18 @@ describe('changeRequestOrigin', () => {
       authorIsDesk: false,
     });
   });
+
+  it('is null when there is no such merge request', async () => {
+    const { code } = setup([
+      {
+        method: 'GET',
+        url: /projects\/acme%2Fwidgets\/merge_requests\/5$/,
+        status: 404,
+        body: { message: '404 Not found' },
+      },
+    ]);
+    expect(await code.changeRequestOrigin?.(ctx, { repoPath: 'acme/widgets', ref: '!5' })).toBeNull();
+  });
 });
 
 describe('change request commands', () => {

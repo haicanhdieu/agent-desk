@@ -688,6 +688,11 @@ describe('changeRequestOrigin', () => {
       author: 'agent-desk[bot]',
     });
   });
+
+  it('is null when there is no such pull request', async () => {
+    const code = codeOf(async () => Response.json({ message: 'Not Found' }, { status: 404 }));
+    expect(await code.changeRequestOrigin?.(tokenConn, { repoPath: 'acme/widgets', ref: '#7' })).toBeNull();
+  });
 });
 
 describe('change request commands', () => {

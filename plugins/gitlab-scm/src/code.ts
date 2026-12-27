@@ -395,11 +395,17 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       if (description !== null) await client.request(token, 'PUT', path, { body: { description } });
     },
     async changeRequestOrigin(ctx, { repoPath, ref }) {
-      const res = await client.request(
-        client.tokenFor(ctx),
-        'GET',
-        `/projects/${projectSegment(repoPath)}/merge_requests/${mergeRequestNumber(ref)}`,
-      );
+      let res;
+      try {
+        res = await client.request(
+          client.tokenFor(ctx),
+          'GET',
+          `/projects/${projectSegment(repoPath)}/merge_requests/${mergeRequestNumber(ref)}`,
+        );
+      } catch (e) {
+        if (e instanceof PluginError && e.code === 'not_found') return null;
+        throw e;
+      }
       const mr = client.parse(MergeRequestOrigin, res.data);
       return {
         url: mr.web_url,

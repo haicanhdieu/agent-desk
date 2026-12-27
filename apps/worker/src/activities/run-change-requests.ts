@@ -5,7 +5,10 @@ import type { RunContext } from './run.activities';
 
 /** Most change requests one run can store. */
 export const MAX_CHANGE_REQUESTS_PER_RUN = 20;
-/** A pod cannot drive more calls to the code host than these in one follow, however many links it reports. */
+/**
+ * A pod cannot drive more calls to the code host than these in one follow, however many links it reports: at most
+ * `MAX_LOOKUPS` while the log is followed, then one for each link still pending at its end.
+ */
 const MAX_PENDING = 20;
 const MAX_LOOKUPS = 60;
 const LINK_MAX = 500;
@@ -47,7 +50,16 @@ export async function storeRunChangeRequests(
       }
       const insert = tx
         .insert(runChangeRequests)
-        .values({ orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId, url, ref, source });
+        // The list is oldest first, and `now()` is one value for the whole transaction.
+        .values({
+          orgId: ctx.orgId,
+          projectId: ctx.projectId,
+          runId: ctx.runId,
+          url,
+          ref,
+          source,
+          createdAt: sql`clock_timestamp()`,
+        });
       const written = await (
         source === 'broker'
           ? insert.onConflictDoUpdate({
@@ -78,8 +90,8 @@ export interface ReportedLinkTarget {
  */
 export interface ReportedLinks {
   report(links: string[]): Promise<void>;
-  /** Tries the kept links again. */
-  retry(): Promise<void>;
+  /** Tries the kept links again. `last`: the follow ends, so each is tried even when the lookups are used up. */
+  retry(o?: { last?: boolean }): Promise<void>;
 }
 
 export function createReportedLinks(o: {
@@ -101,7 +113,13 @@ export function createReportedLinks(o: {
     done.add(link);
   };
 
-  const check = async (): Promise<void> => {
+  const warn = (): void => {
+    if (warned) return;
+    warned = true;
+    o.warn();
+  };
+
+  const check = async (last: boolean): Promise<void> => {
     if (pending.size === 0) return;
     const collected = await o.collected();
     if (collected === undefined) return;
@@ -113,32 +131,35 @@ export function createReportedLinks(o: {
     const since = Math.floor(target.startedAt.getTime() / 1000) * 1000;
     for (const link of [...pending]) {
       const ref = isHttpsLink(link) ? (code.changeRequestRefOf?.({ repoPath, text: link }) ?? null) : null;
-      if (ref === null || !code.changeRequestOrigin || lookups >= MAX_LOOKUPS) {
+      if (ref === null || !code.changeRequestOrigin) {
         settle(link);
         continue;
       }
+      // Not asked is not checked: it stays for the last try.
+      if (!last && lookups >= MAX_LOOKUPS) continue;
       lookups += 1;
-      const origin = await code.changeRequestOrigin({ repoPath, ref });
-      if (
-        origin !== null &&
-        Date.parse(origin.createdAt) >= since &&
-        isDeskAuthor(origin, o.botLogin) &&
-        isHttpsLink(origin.url)
-      ) {
-        await o.store([{ url: origin.url, ref }]);
+      // One link's failure must not keep the others from being checked; it stays pending.
+      try {
+        const origin = await code.changeRequestOrigin({ repoPath, ref });
+        if (
+          origin !== null &&
+          Date.parse(origin.createdAt) >= since &&
+          isDeskAuthor(origin, o.botLogin) &&
+          isHttpsLink(origin.url)
+        ) {
+          await o.store([{ url: origin.url, ref }]);
+        }
+        settle(link);
+      } catch {
+        warn();
       }
-      settle(link);
     }
   };
 
   // One check at a time: a report and the timer's retry must not ask the code host about the same link twice.
   let running = Promise.resolve();
-  const retry = (): Promise<void> => {
-    running = running.then(check).catch(() => {
-      if (warned) return;
-      warned = true;
-      o.warn();
-    });
+  const retry = (opts?: { last?: boolean }): Promise<void> => {
+    running = running.then(() => check(opts?.last ?? false)).catch(warn);
     return running;
   };
 
