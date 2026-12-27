@@ -141,5 +141,18 @@ describe('gitlab comment reply rules (#703)', () => {
   it('comment reply: keeps the path prefix and port of a self-hosted instance', async () => {
     const a = await access(run, { GITLAB_BASE_URL: 'https://git.example.com:8443/gitlab' });
     expect(a?.commentReplies).toEqual(rules('git.example.com:8443', '/gitlab'));
+    expect(a?.changeRequestReplies).toEqual([
+      {
+        host: 'git.example.com:8443',
+        path: '/gitlab/api/v4/projects/{repoPathEncoded}/merge_requests',
+        at: ['web_url'],
+      },
+      {
+        host: 'git.example.com:8443',
+        path: '/gitlab/api/graphql',
+        at: ['data', 'mergeRequestCreate', 'mergeRequest', 'webUrl'],
+        mutation: 'mergeRequestCreate',
+      },
+    ]);
   });
 });

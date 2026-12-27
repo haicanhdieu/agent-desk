@@ -36,6 +36,7 @@ const APP_TABLES = [
   'run_activity_state',
   'runners',
   'run_comment_claims',
+  'run_change_requests',
   'pending_triggers',
   'org_secret_policies',
 ];

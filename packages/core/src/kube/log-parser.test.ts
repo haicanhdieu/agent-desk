@@ -143,3 +143,18 @@ describe('change request line', () => {
     expect(parseLogLine(line)).toEqual(empty);
   });
 });
+
+describe('created change request lines', () => {
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v), 'utf8').toString('base64');
+
+  it('reads the links apart from the change-request line', () => {
+    expect(parseLogLine(`agentdesk: change-request-created ${b64(['https://code.example/pull/1'])}`)).toMatchObject({
+      kind: 'created_change_requests',
+      createdChangeRequestLinks: ['https://code.example/pull/1'],
+    });
+  });
+
+  it.each(['%%%', b64('not a list'), b64(Array.from({ length: 6 }, () => 'x'))])('yields none for %s', (body) => {
+    expect(parseLogLine(`agentdesk: change-request-created ${body}`).createdChangeRequestLinks).toEqual([]);
+  });
+});

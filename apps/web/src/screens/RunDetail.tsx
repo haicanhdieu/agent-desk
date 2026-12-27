@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { RunnerSize, WaitReason } from '@agentdesk/contracts';
 import {
   BELOW_DESKTOP,
@@ -129,6 +129,8 @@ export interface RunDetailRefs {
   ticketProvider: TicketRefProviderInfo;
   /** The change request the run opened; null while none is open yet. */
   changeRequest: { ref: string; url: string; provider: TicketRefProviderInfo } | null;
+  /** The other change requests the run created. */
+  moreChangeRequests?: { ref: string; url: string; provider: TicketRefProviderInfo }[];
 }
 
 export interface RunDetailProps {
@@ -454,6 +456,12 @@ export function RunDetail({
           <>
             {' '}
             opened <TicketRef refText={refs.changeRequest.ref} kind="pr" provider={refs.changeRequest.provider} />
+            {refs.moreChangeRequests?.map((cr) => (
+              <Fragment key={cr.url}>
+                {', '}
+                <TicketRef refText={cr.ref} kind="pr" provider={cr.provider} />
+              </Fragment>
+            ))}
           </>
         )}
       </span>
@@ -470,6 +478,11 @@ export function RunDetail({
         ) : (
           <span className="muted">No change request yet</span>
         ))}
+      {refs?.moreChangeRequests?.map((cr) => (
+        <a key={cr.url} href={cr.url} target="_blank" rel="noopener noreferrer">
+          Open {cr.ref} in {cr.provider.displayName}
+        </a>
+      ))}
       <span className="num muted" title="Last run: how long the latest runner pod was up">
         <span className="sr-only">Last run </span>
         {ended ? (run.duration ?? data.elapsed) : data.elapsed}

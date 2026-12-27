@@ -16,7 +16,7 @@ import type {
   StoredTicket,
 } from './store';
 import { accountNumber } from './connect';
-import { formatTicketRef, parseTicketNumber } from './store';
+import { FAKE_BOT, formatTicketRef, parseTicketNumber } from './store';
 
 /** The state store the controls act on: the api builds one over the same folder and clock as the plugins. */
 export { FakeStore, parseTicketNumber, parseWebhookOutcome } from './store';
@@ -102,6 +102,8 @@ const ChangeRequestBody = z.object({
   sourceBranch: z.string().min(1).max(250),
   targetBranch: z.string().min(1).max(250),
   title: z.string().min(1).max(500),
+  /** Another author than the desk's account: a change request someone else opened. */
+  author: z.string().min(1).max(100).optional(),
   message: z.string().max(20_000).default(''),
 });
 const CommentBody = z.object({ text: z.string().min(1).max(20_000) });
@@ -207,8 +209,9 @@ async function scm(store: FakeStore, req: IncomingMessage, res: ServerResponse, 
   }
   if (action === 'pulls' && req.method === 'POST') {
     const body = await readJson(req, ChangeRequestBody);
-    const id = await store.addChangeRequest({ repoPath, ...body });
-    return send(res, 201, { id });
+    const id = await store.addChangeRequest({ repoPath, author: FAKE_BOT, ...body });
+    // The link a real code host's "created" reply carries: the broker reads it here.
+    return send(res, 201, { id, url: `https://${req.headers.host}/fake/${repoPath}/pulls/${id}` });
   }
   if (action === 'comments' && req.method === 'GET') {
     const comments = (await store.listComments()).filter((c) => c.repoPath === repoPath);

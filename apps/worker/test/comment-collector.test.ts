@@ -150,3 +150,24 @@ describe('comment collector', () => {
     }
   });
 });
+
+describe('change request link collector', () => {
+  const links = (list: string[], over: Partial<typeof run> = {}): string =>
+    JSON.stringify({ ...run, ...over, links: list });
+
+  it('joins the links of the replicas and asks the link endpoint', async () => {
+    const r = replicas({ '10.0.0.1': links(['https://code.example/pull/1']), '10.0.0.2': '{"links":[]}' });
+    expect(await r.collector.collectLinks(run, KEY)).toEqual(['https://code.example/pull/1']);
+    expect(r.request).toHaveBeenCalledWith(expect.objectContaining({ path: '/change-request-links' }));
+    expect(r.warnings).toEqual([]);
+  });
+
+  it.each([
+    ['names another run', links(['https://code.example/pull/1'], { runId: 'other' })],
+    ['holds a link that is not https', links(['http://code.example/pull/1'])],
+  ])('drops a reply that %s', async (_name, body) => {
+    const r = replicas({ '10.0.0.1': body });
+    expect(await r.collector.collectLinks(run, KEY)).toEqual([]);
+    expect(r.warnings).toHaveLength(1);
+  });
+});
