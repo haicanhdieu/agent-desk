@@ -336,7 +336,7 @@ export const PACKAGE_MANAGER_GROUPS: readonly { name: string; sites: readonly st
 export const PACKAGE_MANAGER_SITES: readonly string[]; // all groups, flat, in order
 ```
 
-- [ ] **Step 1: Write the failing tests** in `network-access.test.ts` (T-1, T-4, `decodePath` table of T-3):
+- [x] **Step 1: Write the failing tests** in `network-access.test.ts` (T-1, T-4, `decodePath` table of T-3):
 
 ```ts
 const put = (allowedRules: string[]) =>
@@ -407,10 +407,10 @@ it('has the package list of issue #697 and every entry is a rule', () => {
 });
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/network-access.test.ts -t "names line 3"`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement.** Copy the list from issue #697, "Default allowed domains (package manager list)", with its group names: `gh issue view 697 --json body --jq .body`. Check the group names and order against `packageManagerGroups` in `apps/web/src/mocks/runners.ts` (or its next copy), and set `SNAPSHOT_SHA256` from the issue text, not from the constant. Order of checks for a line: trim, blank, length, scheme (`://`), `?` or `#`, bare `*`, IP, port, wildcard, the rest. A line reports its first problem, and the request reports the first bad line only. Host: at least two labels, each 1 to 63 of `[a-z0-9-]` with no hyphen at either end, at most 253 in all, last label not all digits. After one decode a part is refused when it is empty, `.` or `..`, or holds a control character, `\`, `;`, `#`, `?` or `%`. Export the file from `src/index.ts`.
-- [ ] **Step 4:** Run each `it` title above with `-t`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): add the network access rule parser and package list`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/network-access.test.ts -t "names line 3"`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement.** Copy the list from issue #697, "Default allowed domains (package manager list)", with its group names: `gh issue view 697 --json body --jq .body`. Check the group names and order against `packageManagerGroups` in `apps/web/src/mocks/runners.ts` (or its next copy), and set `SNAPSHOT_SHA256` from the issue text, not from the constant. Order of checks for a line: trim, blank, length, scheme (`://`), `?` or `#`, bare `*`, IP, port, wildcard, the rest. A line reports its first problem, and the request reports the first bad line only. Host: at least two labels, each 1 to 63 of `[a-z0-9-]` with no hyphen at either end, at most 253 in all, last label not all digits. After one decode a part is refused when it is empty, `.` or `..`, or holds a control character, `\`, `;`, `#`, `?` or `%`. Export the file from `src/index.ts`.
+- [x] **Step 4:** Run each `it` title above with `-t`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): add the network access rule parser and package list`.
 
 ### Task 3: Columns, table and migrations
 
