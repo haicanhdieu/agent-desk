@@ -1,4 +1,5 @@
 import type { ConnectionHealth } from '@agentdesk/contracts';
+import { useLayoutEffect, useRef } from 'react';
 import { Banner, Button, Icon, InlineStatus, Skeleton } from '@/ds';
 import { repositoryBoardCopy as copy } from '@/mocks/connection';
 import styles from './SideBlock.module.css';
@@ -67,20 +68,32 @@ export function SideBlock({
   problems,
   onEdit,
 }: SideBlockProps) {
+  const head = useRef<HTMLDivElement>(null);
+  // The measured height of the pinned header is the room its scroll area keeps clear for focus and paging.
+  useLayoutEffect(() => {
+    const el = head.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      el.closest<HTMLElement>('[data-pinned-heads]')?.style.setProperty('--head-height', `${el.offsetHeight}px`);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section className={styles.block} aria-label={`${title} settings`}>
+      {/* A child of the block, not of its first part, so it can stay pinned over the whole block. */}
+      {/* Only the title and Edit are pinned: more would fill a short, narrow window. */}
+      <div ref={head} className={styles.head}>
+        <h2>{title}</h2>
+        {state === 'ready' && choice && onEdit && (
+          <Button size="sm" onClick={onEdit} aria-label={`${copy.edit} ${title.toLowerCase()}`}>
+            {copy.edit}
+          </Button>
+        )}
+      </div>
       <div className={styles.part}>
-        <div className={styles.head}>
-          <div className={styles.row}>
-            <h2>{title}</h2>
-            <span className={`muted ${styles.meta}`}>{description}</span>
-          </div>
-          {state === 'ready' && choice && onEdit && (
-            <Button size="sm" onClick={onEdit} aria-label={`${copy.edit} ${title.toLowerCase()}`}>
-              {copy.edit}
-            </Button>
-          )}
-        </div>
+        <span className={`muted ${styles.meta}`}>{description}</span>
         {state === 'loading' && (
           <div role="status" aria-busy="true" aria-label={`Loading ${title.toLowerCase()}`}>
             <Skeleton variant="text" lines={3} width="70%" />

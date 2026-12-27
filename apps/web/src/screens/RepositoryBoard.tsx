@@ -40,7 +40,7 @@ export function RepositoryBoardPanel({
   lead,
 }: RepositoryBoardProps & { lead?: ReactNode }) {
   return (
-    <div className={styles.agentScroll} role="region" aria-label={copy.pageTitle} tabIndex={0}>
+    <div className={styles.agentScroll} role="region" aria-label={copy.pageTitle} tabIndex={0} data-pinned-heads>
       {lead}
       <div className={`${styles.agentPanelBody} ${styles.agentPanelBodyUncapped}`}>
         {state === 'loading' && (

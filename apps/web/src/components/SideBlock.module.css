@@ -9,15 +9,50 @@
   gap: 8px;
   padding: 16px;
 }
+.head + .part {
+  padding-top: 12px;
+}
 .part + .part {
   border-top: 1px solid var(--line);
 }
+/* The header (title and Edit) stays at the top of the scroll area while any of its block shows: a block can be taller
+   than a short window. */
 .head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 50px; /* the same with and without Edit, so both blocks report one height */
+  padding: 12px 16px;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+/* The header draws its own top of the card, with a bottom edge for what scrolls under it. The square behind it hides
+   scrolled content outside the rounded corners. */
+.head::before,
+.head::after {
+  content: '';
+  position: absolute;
+  inset: -1px -1px 0;
+  background: var(--bg);
+}
+.head::before {
+  z-index: -2;
+}
+.head::after {
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10) var(--radius-10) 0 0;
+}
+/* Focus scrolls a control and its outline (4px) clear of the pinned header, not under it (WCAG 2.4.11): the scroll area
+   keeps the header's height free, and this adds the outline. Edit is in the header itself, so it needs no room. */
+.part :is(a, button) {
+  scroll-margin-top: 4px;
+}
+.head button {
+  scroll-margin-top: calc(-1 * var(--head-height, 0px));
 }
 .head h2 {
   margin: 0;
