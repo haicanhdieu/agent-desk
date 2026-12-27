@@ -4,7 +4,7 @@
 // AGENTDESK_CHANGE_REQUEST_CREATES it also refuses a command that creates a change request whose link could not be read.
 // It never throws and writes nothing: a failure here must never block a tool call.
 
-import { parseRules as parseChangeRequestRules, unreadableCreate } from './change-request-report.mjs';
+import { parseRules as parseChangeRequestRules, unreadableCreate } from './change-request-rules.mjs';
 import { matchCommand, parseCommands } from './shell-words.mjs';
 
 export const HIDDEN_COMMENT_MESSAGE =
