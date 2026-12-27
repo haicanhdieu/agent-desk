@@ -1108,7 +1108,7 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: `NETWORK_LIMIT_REASON`, `NETWORK_LIMIT_REFUSED` (mirrored as workflow constants, as `NO_AGENT_CREDENTIAL` is), `FollowPodLogsResult.networkFailed`.
 - Produces: patch name `network-start-refused`; the failed run's `failureReason` and `restoreParked({ reason })` are `the network limit could not be set up`.
 
-- [ ] **Step 1: Write the failing tests** (time skipping, T-28 and T-30):
+- [x] **Step 1: Write the failing tests** (time skipping, T-28 and T-30):
   - "a new run that cannot be limited fails with the reason": the start activity rejects with `NetworkLimitRefused` → status `failed`, that reason, slot released. The same for a first pod with `networkFailed`.
   - `it.each` over a person's Resume and a ticket reply: `NetworkLimitRefused` → `restoreParked` with kind `needs_input` and the reason; one start call only.
   - "a refused reopen stays finished": `restoreParked` with kind `done` and the reason.
@@ -1117,10 +1117,10 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
   - T-30: in the existing case of each resume kind, where it is missing, assert `createRunSecretAndJob` was called with `{ resume: true, ... }`.
   - In-process case of the refused resume in `run.workflow.in-process.test.ts`, because workflow code is hidden from coverage.
   - Replay: every existing `run-*-history.json` still replays (the case in `run.workflow.auto-resume.test.ts` reads the folder), and the new one too. `run-idle-release-history.json` still gives `the pod could not start` for its kind of failure.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.workflow.resuming.test.ts -t "cannot be limited"` (use your titles). Expected: FAIL.
-- [ ] **Step 3: Implement.** Add `'network_refused'` to the `failure` union for the refusal; keep `'could_not_start'` with the network reason for `networkFailed`, so `autoResumeDecision` treats it as today. Call `patched('network-start-refused')` only at the point where the new reason would be used, so an old history without such a failure records no marker. Record the new history the way the existing fixtures were (`historyToJSON` in `run.workflow.test.ts`).
-- [ ] **Step 4:** Update ADR-0108: each new pod reads the current setting, the patch name, the start limit counted from the last finished step. Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): say when a run's network limit could not be set up`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.workflow.resuming.test.ts -t "cannot be limited"` (use your titles). Expected: FAIL.
+- [x] **Step 3: Implement.** Add `'network_refused'` to the `failure` union for the refusal; keep `'could_not_start'` with the network reason for `networkFailed`, so `autoResumeDecision` treats it as today. Call `patched('network-start-refused')` only at the point where the new reason would be used, so an old history without such a failure records no marker. Record the new history the way the existing fixtures were (`historyToJSON` in `run.workflow.test.ts`).
+- [x] **Step 4:** Update ADR-0108: each new pod reads the current setting, the patch name, the start limit counted from the last finished step. Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): say when a run's network limit could not be set up`.
 
 ### Task 18: The gateway in the runner image
 
