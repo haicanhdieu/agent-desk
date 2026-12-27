@@ -329,15 +329,26 @@ describe('switching project from Connections and settings (BR-68)', () => {
     const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=limits`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Limits' });
     const timeout = () => screen.getByLabelText('Run time limit');
+    const editLiveRuns = async () => user.click(await screen.findByRole('button', { name: 'Edit live runs' }));
+    await editLiveRuns();
     expect(timeout()).toHaveValue('24');
     await user.clear(timeout());
     await user.type(timeout(), '5');
     expect(timeout()).toHaveValue('5');
 
-    await switchTo(router, at(P2, 'connections'));
+    // The value is not saved, so leaving asks first. The navigation settles only once the question is answered.
+    await act(async () => {
+      void router.navigate({ to: at(P2, 'connections') });
+    });
+    const ask = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    await user.click(within(ask).getByRole('button', { name: 'Discard' }));
     await connectionsHeading();
     await user.click(menuLink('Limits'));
 
+    const liveRuns = await screen.findByRole('region', { name: 'Live runs' });
+    expect(within(liveRuns).getByText('2 hours, then the run is paused')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Edit live runs' })).toBeNull();
+    await editLiveRuns();
     expect(timeout()).toHaveValue('2');
   });
 
@@ -379,7 +390,8 @@ describe('the project layout keeps the page for the same project (BR-68)', () =>
     await act(async () => {
       await router.navigate({ to: at(P1, 'agent'), search: { tab: 'limits' } });
     });
-    await screen.findByLabelText('Run time limit');
+    const liveRuns = await screen.findByRole('region', { name: 'Live runs' });
+    expect(within(liveRuns).getByText('Run time limit')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Limits' })).toBe(h1);
   });
 });

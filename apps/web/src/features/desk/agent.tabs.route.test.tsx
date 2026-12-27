@@ -57,6 +57,8 @@ const serveBothModes = () =>
     ),
   );
 const panel = (name: string) => screen.getByRole('region', { name });
+/** The card of the Limits page that says the run time limit. */
+const liveRuns = () => within(panel('Live runs'));
 
 async function open(path = `${agentPage}?tab=limits`, scenario?: () => void, title = 'Limits') {
   const rendered = await renderRoute(path, scenario ? { scenario } : {});
@@ -79,7 +81,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     }
     expect(within(menu()).queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
     expect(currentItems()).toEqual(['Limits']);
-    expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
+    expect(liveRuns().getByText('Run time limit')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Board settings' })).not.toBeInTheDocument();
   });
 
@@ -100,7 +102,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     expect(modes.getByRole('radio', { name: /^Polling/ })).not.toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await pick(user, 'Limits');
-    expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
+    expect(liveRuns().getByText('Run time limit')).toBeInTheDocument();
     expect(search(router).tab).toBe('limits');
     await pick(user, 'Delete project');
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
