@@ -528,7 +528,7 @@ it('carries the blocked site count on a run, not on a list item', () => {
   - `AuditAction` `'project.runner_network.updated'`; `AUDIT_CHANGE_FIELDS` `'networkLevel'`, `'allowedRules'`, `'allowPackageManagers'`.
   - In `audit-changes.ts`: `runnerNetworkAuditEntry(input: { projectId: string; runner: { id: string; name: string }; before: RunnerNetworkAccess; after: RunnerNetworkAccess })`, the same shape as `runnerSizeAuditEntry` (`targetType: 'runners'`), with payload `{ projectId, runnerId, runnerName, before, after }`, where `before` and `after` are `{ networkLevel, allowedRules: rules.join(', ') || null, allowPackageManagers }`. To avoid a dependency on Task 2, type the inputs structurally: `{ level: string; allowedRules: readonly string[]; allowPackageManagers: boolean }`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('names the network access fields and values', () => {
@@ -545,10 +545,10 @@ it('names the network access fields and values', () => {
 // describeAction.test.ts: 'project.runner_network.updated' on runner "Large build" reads 'updated the network access on runner Large build'
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/audit/changeRows.test.ts -t "names the network access"`. Expected: FAIL.
-- [ ] **Step 3: Implement**, with a line in `AUDIT_CHANGE_ALLOWLIST` and a branch in `recordedChanges` beside the runner size ones.
-- [ ] **Step 4:** Run both cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): describe a runner network change in the audit log`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/audit/changeRows.test.ts -t "names the network access"`. Expected: FAIL.
+- [x] **Step 3: Implement**, with a line in `AUDIT_CHANGE_ALLOWLIST` and a branch in `recordedChanges` beside the runner size ones.
+- [x] **Step 4:** Run both cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): describe a runner network change in the audit log`.
 
 ### Task 6: Gateway policy and path matching
 

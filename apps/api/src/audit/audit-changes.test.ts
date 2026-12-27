@@ -5,6 +5,8 @@ import {
   changedFields,
   recordAuditChange,
   recordAuditRunner,
+  recordedChanges,
+  runnerNetworkAuditEntry,
   runnerSizeAuditEntry,
   takeAuditChange,
   takeAuditRunner,
@@ -163,5 +165,39 @@ describe('runnerSizeAuditEntry', () => {
       targetId: 'r1',
       payload: { projectId: 'p1', runnerId: 'r1', runnerName: 'Large', before, after: null },
     });
+  });
+});
+
+describe('runnerNetworkAuditEntry', () => {
+  const runner = { id: 'r1', name: 'Large' };
+  const before = { level: 'full', allowedRules: [], allowPackageManagers: false };
+  const after = { level: 'limited', allowedRules: ['example.com', '*.example.org'], allowPackageManagers: true };
+
+  it('targets the runner and carries the old and new network setting, rules as one text', () => {
+    expect(runnerNetworkAuditEntry({ projectId: 'p1', runner, before, after })).toEqual({
+      action: 'project.runner_network.updated',
+      targetType: 'runners',
+      targetId: 'r1',
+      payload: {
+        projectId: 'p1',
+        runnerId: 'r1',
+        runnerName: 'Large',
+        before: { networkLevel: 'full', allowedRules: null, allowPackageManagers: false },
+        after: { networkLevel: 'limited', allowedRules: 'example.com, *.example.org', allowPackageManagers: true },
+      },
+    });
+  });
+
+  it('records the network changes of the entry as text, unchanged fields left out', () => {
+    const changesTo = (next: typeof after) => {
+      const entry = runnerNetworkAuditEntry({ projectId: 'p1', runner, before, after: next });
+      return recordedChanges(entry.action, entry.payload);
+    };
+    expect(changesTo(after)).toEqual([
+      { field: 'networkLevel', from: 'full', to: 'limited' },
+      { field: 'allowedRules', from: null, to: 'example.com, *.example.org' },
+      { field: 'allowPackageManagers', from: 'false', to: 'true' },
+    ]);
+    expect(changesTo({ ...before, level: 'none' })).toEqual([{ field: 'networkLevel', from: 'full', to: 'none' }]);
   });
 });
