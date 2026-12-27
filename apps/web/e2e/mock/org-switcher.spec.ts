@@ -37,7 +37,8 @@ test.describe('BR-53: keyboard while the project switcher loads', () => {
     const popover = page.getByRole('dialog', { name: 'Projects' });
     await expect(popover.getByRole('status')).toHaveText('Loading projects');
     await release(page, 'projectList');
-    const links = popover.getByRole('link');
+    // The footer links are there (and focused) while the list loads, so only the project links count.
+    const links = popover.getByRole('link').filter({ hasNotText: /^(All projects|New project)$/ });
     await expect(links.first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(links.nth(1)).toBeFocused();
