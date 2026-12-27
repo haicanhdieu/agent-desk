@@ -19,7 +19,6 @@ export { Field, type FieldProps } from './Field';
 export {
   TextInput,
   PrefixInput,
-  UnitInput,
   DurationInput,
   PasswordInput,
   SearchInput,
@@ -33,9 +32,9 @@ export {
   DAYS_FROM_MINUTES,
   MINUTES_PER_DAY,
   MINUTES_PER_HOUR,
-  minutesIn,
-  splitMinutes,
+  splitSeconds,
   type DurationUnit,
+  type TimeUnit,
 } from './duration';
 export { SegmentedControl, type SegmentedControlProps } from './SegmentedControl';
 export { Toggle, type ToggleProps } from './Toggle';

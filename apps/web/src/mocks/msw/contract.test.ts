@@ -100,6 +100,7 @@ import { prStateFixtures } from '../dto/prStates';
 import { environmentFixtures, pluginFixtures, setupScriptFixtures } from '../dto/setup';
 import { skillFixtures } from '../dto/skills';
 import { mockDb } from './db';
+import { setRunStatus } from './live';
 import { applyMockLists } from './e2eLists';
 import { RUNNERS_SCENARIO_KEY, applyRunnersScenario, routeHandlers, setActivityScenario } from './handlers';
 import { linkedTicketsFor } from './linkedTickets';
@@ -1602,6 +1603,33 @@ describe('MSW handler semantics', () => {
       expect(Date.parse(once.idleEndsAt ?? '')).toBeGreaterThanOrEqual(before + once.idleEndSeconds * 1000);
       await api.runs.extendSession({ params: { runId: run.id } });
       expect(await rejection(api.runs.extendSession({ params: { runId: run.id } }))).toMatchObject({ status: 409 });
+    });
+
+    it('a started run keeps its own idle time when the project changes it, also for Keep session', async () => {
+      const run = await runOf(62);
+      await api.projects.update({ params: { projectId: P }, body: { idleEndSeconds: 600, pausedKeepSeconds: 7200 } });
+      const kept = { idleEndSeconds: 300, pausedKeepSeconds: 7200 };
+      await expect(runOf(62)).resolves.toMatchObject(kept);
+      await expect(api.runs.get({ params: { runId: run.id } })).resolves.toMatchObject(kept);
+      const list = await api.runs.list({ params: { projectId: P }, query: {} });
+      expect(list.items.find((r) => r.id === run.id)).toMatchObject(kept);
+      const before = Date.now();
+      await api.runs.extendSession({ params: { runId: run.id } });
+      const deadline = Date.parse((await runOf(62)).idleEndsAt ?? '');
+      expect(deadline).toBeGreaterThanOrEqual(before + 300_000);
+      expect(deadline).toBeLessThan(before + 600_000);
+    });
+
+    it('a queued run keeps the idle time it was created with, also once it starts', async () => {
+      await api.projects.update({ params: { projectId: P }, body: { idleEndSeconds: 120 } });
+      await expect(runOf(63)).resolves.toMatchObject({ startedAt: null, idleEndSeconds: 300 });
+      const row = mockDb.state.runs.find((r) => r.projectId === P && r.number === 63);
+      if (!row) throw new Error('run 63 missing');
+      setRunStatus(row, 'starting');
+      setRunStatus(row, 'idle');
+      const idle = await runOf(63);
+      expect(idle.idleEndSeconds).toBe(300);
+      expect(Date.parse(idle.idleEndsAt ?? '')).toBe(Date.parse(idle.idleSince ?? '') + 300_000);
     });
 
     it('Keep session is a 409 on a run that is neither waiting nor done', async () => {

@@ -69,3 +69,8 @@
   flex-direction: column;
   gap: 10px;
 }
+.plain {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

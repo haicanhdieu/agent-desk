@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Button, Field, UnitInput } from '@/ds';
+import { Button, Field, TextInput } from '@/ds';
 import { SettingsSection } from './SettingsSection';
 
 const meta = {
@@ -16,10 +16,8 @@ export const Limits: Story = {
     description: 'Guards against runaway cost and stuck runs.',
     children: (
       <>
-        <Field label="Run time limit" help="Max 55. The repo token expires after 60.">
-          {({ id, describedBy }) => (
-            <UnitInput unit="minutes" id={id} aria-describedby={describedBy} defaultValue="30" />
-          )}
+        <Field label="Run time limit in minutes" help="Max 55. The repo token expires after 60.">
+          {({ id, describedBy }) => <TextInput numeric id={id} aria-describedby={describedBy} defaultValue="30" />}
         </Field>
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button variant="primary">Save limits</Button>

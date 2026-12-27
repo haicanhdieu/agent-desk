@@ -76,69 +76,49 @@ test('TC-61.1: the Connectors rows scroll under a fixed top bar and heading', as
   await expectColumnFits(page);
 });
 
-test('TC-61.3: Save limits stays pinned while the Limits panel scrolls', async ({ page }) => {
+test('TC-61.3: the Limits cards scroll under a fixed top bar and heading', async ({ page }) => {
   await open(page, 420);
   await openAgentDestination(page, 'Limits');
   const area = panel(page, 'Limits');
-  const save = page.getByRole('button', { name: 'Save limits' });
-  await expect(save).toBeVisible();
+  const first = area.getByRole('region', { name: 'New runs', exact: true });
+  await expect(first).toBeVisible();
   await expectPageFits(page);
-
-  const save0 = await box(save);
-  const areaBox = await box(area);
-  expect(save0.y).toBeGreaterThanOrEqual(areaBox.y + areaBox.height - 1);
-  expect(save0.y + save0.height).toBeLessThanOrEqual(420);
+  const h0 = await box(heading(page));
+  const card0 = await box(first);
   expect(await scrollPanel(page, area)).toBeGreaterThan(0);
-  expect((await box(save)).y).toBe(save0.y);
-  await expectPageFits(page);
-  await expectColumnFits(page);
-
-  // A field the form refuses: its message sits in the scrolling panel, "Save limits" stays.
-  await area.evaluate((el) => el.scrollTo(0, 0));
-  await page.getByLabel('Pause idle runs after').fill('2');
-  await save.click();
-  await expect(page.getByText('Idle runs must pause after 30 to 600 whole seconds').first()).toBeVisible();
-  await expectColumnFits(page);
-  const save1 = await box(save);
-  expect(save1.y + save1.height).toBeLessThanOrEqual(420);
-  expect(await scrollPanel(page, area)).toBeGreaterThan(0);
-  expect((await box(save)).y).toBe(save1.y);
+  expect((await box(first)).y).toBeLessThan(card0.y);
+  expect((await box(heading(page))).y).toBe(h0.y);
   await expectPageFits(page);
   await expectColumnFits(page);
 });
 
-test('TC-314: Save limits aligns with the form fields', async ({ page }) => {
+test('TC-314: Save limits sits at the bottom of the Edit pane, beside Cancel', async ({ page }) => {
   await open(page, 900);
   await openAgentDestination(page, 'Limits');
-  const label = box(page.getByText('Run time limit', { exact: true }));
-  const save = box(page.getByRole('button', { name: 'Save limits' }));
-  const area = box(panel(page, 'Limits'));
-  expect((await save).x).toBeCloseTo((await label).x, 0);
-  expect((await save).y).toBeGreaterThanOrEqual((await area).y + (await area).height - 1);
+  await page.getByRole('button', { name: 'Edit live runs' }).click();
+  const pane = await box(page.getByRole('complementary', { name: 'Edit live runs' }));
+  const save = await box(page.getByRole('button', { name: 'Save limits' }));
+  const cancel = await box(page.getByRole('button', { name: 'Cancel', exact: true }));
+  expect(save.y).toBe(cancel.y);
+  expect(save.x).toBeGreaterThan(cancel.x + cancel.width - 1);
+  // Both on the right of the pane.
+  expect(cancel.x).toBeGreaterThan(pane.x + pane.width / 2);
   await expectPageFits(page);
 });
 
-test('TC-314: at a narrow width the supporting row stays above the form and Save limits aligns with it', async ({
-  page,
-}) => {
+test('TC-314: at a narrow width the supporting row stays above the cards', async ({ page }) => {
   await seedAgents(page, 'manyAgents');
   await page.setViewportSize({ width: 640, height: 900 });
   await page.goto(AGENT);
   await expect(heading(page)).toBeVisible();
   await openAgentDestination(page, 'Limits');
-  // #365: the description is the page header's row, above the fields, at every width.
-  const copy = box(page.getByText('Applies to every agent in this project.', { exact: true }));
-  const label = box(page.getByText('Run time limit', { exact: true }));
-  const save = box(page.getByRole('button', { name: 'Save limits' }));
-  expect((await copy).y + (await copy).height).toBeLessThanOrEqual((await label).y);
-  expect((await save).x).toBeCloseTo((await label).x, 0);
+  const copy = await box(page.getByText(/Applies to every agent in this project\./));
+  const card = await box(page.getByRole('region', { name: 'New runs', exact: true }));
+  expect(copy.y + copy.height).toBeLessThanOrEqual(card.y);
   await expectPageFits(page);
 });
 
-test('TC-61.3: the error banner of a refused save stays pinned with Save limits while the panel scrolls', async ({
-  page,
-}) => {
-  // The save is refused by the server (500): the form shows its error banner.
+test('TC-61.3: the banner of a failed save stays with Save limits while the pane scrolls', async ({ page }) => {
   await answerRequest(page, {
     method: 'PATCH',
     path: '/api/projects/',
@@ -147,37 +127,18 @@ test('TC-61.3: the error banner of a refused save stays pinned with Save limits 
   });
   await open(page, 420);
   await openAgentDestination(page, 'Limits');
-  const area = panel(page, 'Limits');
+  await page.getByRole('button', { name: 'Edit live runs' }).click();
+  await page.getByLabel('Run time limit', { exact: true }).fill('36');
   const save = page.getByRole('button', { name: 'Save limits' });
-  await page.getByLabel('Pause idle runs after').fill('45');
   await save.click();
-  const banner = page.getByRole('alert').filter({ hasText: 'Limits cannot be saved right now. Try again.' });
+  const banner = page.getByRole('alert').filter({ hasText: 'Not saved. Something went wrong. Try again.' });
   await expect(banner).toBeVisible();
-  await expectColumnFits(page);
-  // Web fonts change text metrics when they finish loading: take the baseline boxes only after that.
-  await expect.poll(() => page.evaluate(async () => (await document.fonts.ready).status)).toBe('loaded');
-  // Let the layout settle after the banner appears (the Save button's box stops moving).
-  let last = -1;
-  await expect
-    .poll(async () => {
-      const y = (await box(save)).y;
-      const same = y === last;
-      last = y;
-      return same;
-    })
-    .toBe(true);
-
-  const save0 = await box(save);
-  const banner0 = await box(banner);
+  const [save0, banner0] = [await box(save), await box(banner)];
   expect(save0.y + save0.height).toBeLessThanOrEqual(420);
-  // The banner is pinned: it sits outside the scrolling panel, next to "Save limits".
-  const areaBox = await box(area);
-  expect(banner0.y).toBeGreaterThanOrEqual(areaBox.y + areaBox.height - 1);
-  expect(await scrollPanel(page, area)).toBeGreaterThan(0);
+  expect(banner0.y + banner0.height).toBeLessThanOrEqual(save0.y);
+  await page.getByRole('switch', { name: 'Automatic resumes after a crash' }).scrollIntoViewIfNeeded();
   expect((await box(save)).y).toBe(save0.y);
   expect((await box(banner)).y).toBe(banner0.y);
-  await expectPageFits(page);
-  await expectColumnFits(page);
 });
 
 // At 360 px the Repository and board panel overflows. The Danger zone panel holds one short card and fits at 420 px, so it
@@ -263,7 +224,7 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     await reachesLastControl(page, {
       destination: 'Limits',
       area: 'Limits',
-      last: (p) => p.getByRole('button', { name: 'Save limits' }),
+      last: (p) => p.getByRole('link', { name: 'Change in organization Resources' }),
     });
   });
 
@@ -428,15 +389,15 @@ for (const height of [420, 240]) {
     expect([h1.x, h1.y, h1.height]).toEqual([h0.x, h0.y, h0.height]);
     expect((await box(panel(page, 'Repository and board'))).height).toBe(area0.height);
 
-    // The Limits destination's pinned footer ("Save limits") stays too.
+    // The Limits page's heading stays too.
     await openAgentDestination(page, 'Limits');
-    const save = page.getByRole('button', { name: 'Save limits' });
-    await expect(save).toBeVisible();
-    const save0 = await box(save);
+    const card = page.getByRole('region', { name: 'New runs', exact: true });
+    await expect(card).toBeVisible();
+    const card0 = await box(card);
     await (await menuScroller(page)).evaluate((el) => el.scrollTo(0, 0));
     await (await menuScroller(page)).evaluate((el) => el.scrollTo(0, 5000));
-    const save1 = await box(save);
-    expect([save1.x, save1.y, save1.height]).toEqual([save0.x, save0.y, save0.height]);
+    const card1 = await box(card);
+    expect([card1.x, card1.y, card1.height]).toEqual([card0.x, card0.y, card0.height]);
     await expectPageFits(page);
   });
 }

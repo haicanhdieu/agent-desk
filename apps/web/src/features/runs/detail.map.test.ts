@@ -923,7 +923,7 @@ describe('toRunDetail', () => {
       const d = detail(r);
       expect(d.endNote?.title).toBe('Timed out at the 30 min limit');
       expect(d.endNote?.actions).toEqual([
-        { label: 'Change time limit', href: `${links.agent}?tab=limits`, icon: 'clock' },
+        { label: 'Change time limit', href: `${links.agent}?tab=limits&run=${r.number}&from=timed_out`, icon: 'clock' },
       ]);
       expect(d.time).toEqual({ elapsed: '30:00', limit: '30 min', percent: 100 });
     });
@@ -1514,7 +1514,7 @@ describe('toRunDetail, idle release', () => {
       state: 'paused',
       headline: 'Paused: reached the 30 min time limit. Can be resumed for 5 days.',
       detail: 'Paused 2 min ago, at the run time limit',
-      timeLimitHref: '/o/alice/p/p1/desk/agent?tab=limits',
+      timeLimitHref: `/o/alice/p/p1/desk/agent?tab=limits&run=${paused().number}&from=paused`,
     });
   });
 

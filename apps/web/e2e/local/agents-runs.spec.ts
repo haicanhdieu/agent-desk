@@ -31,6 +31,10 @@ import {
   lifecycleTexts,
   waitForStatus,
   runHeader,
+  editLimits,
+  fillIdleSeconds,
+  limitsCard,
+  saveLimitsPane,
 } from './helpers';
 
 /*
@@ -577,24 +581,21 @@ test.describe('BR-45: limits are project-wide', () => {
     const a = await readAgent(page, projectId);
     const b = await createAgent(page.request, handle, projectId, { provider: 'claude', name: `B-${rand()}` });
     await openAgent(page, handle, projectId, 'limits');
-    const field = page.getByLabel('Pause idle runs after', { exact: true });
-    const before = await field.inputValue();
-    const changed = before === '45' ? '50' : '45';
-    await field.fill(changed);
-    await page.getByRole('button', { name: 'Save limits' }).click();
-    await expect(page.getByText('Limits saved')).toBeVisible();
+    await editLimits(page, 'live runs');
+    await fillIdleSeconds(page, '45');
+    await saveLimitsPane(page);
 
     await page.reload();
     await openAgent(page, handle, projectId, 'limits');
-    await expect(page.getByLabel('Pause idle runs after', { exact: true })).toHaveValue(changed);
+    await expect(limitsCard(page, 'Live runs')).toContainText('45 seconds');
     for (const agent of [a, b]) {
       await openAgentPane(page, handle, projectId, agent.id);
       const pane = agentPane(page);
       for (const label of [
         'Run time limit',
-        'Keep a paused run for',
-        "Keep a finished run's session for",
-        'Pause idle runs after',
+        'Keep paused runs for',
+        'Keep for',
+        'Pause after no activity',
         'Concurrent runs',
         'Runs per ticket',
         'Automatic resumes after a crash',
@@ -619,9 +620,9 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
 
     // Step 1: the Limits tab, the shortest value the field allows (30 seconds), Save limits.
     await openAgent(page, handle, projectId, 'limits');
-    await page.getByLabel('Pause idle runs after', { exact: true }).fill('30');
-    await page.getByRole('button', { name: 'Save limits' }).click();
-    await expect(page.getByText('Limits saved')).toBeVisible();
+    await editLimits(page, 'live runs');
+    await fillIdleSeconds(page, '30');
+    await saveLimitsPane(page);
 
     const run1 = await commentOnNewTicket(page, handle, projectId, `/${r1}`);
     const run2 = await commentOnNewTicket(page, handle, projectId, `/${r2}`);

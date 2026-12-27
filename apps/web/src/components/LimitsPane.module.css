@@ -1,0 +1,101 @@
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.setting + .setting {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-13);
+}
+.number {
+  width: 90px;
+}
+.range {
+  font-size: var(--fs-12_5);
+  color: var(--muted);
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.label {
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.label small {
+  font-weight: 400;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+.help {
+  margin: 0;
+  font-size: var(--fs-12_5);
+  color: var(--muted);
+}
+.error {
+  font-size: var(--fs-12_5);
+  color: var(--fail);
+}
+.more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.moreButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-12_5);
+  cursor: pointer;
+}
+.moreButton:hover {
+  text-decoration: underline;
+}
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.reach {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

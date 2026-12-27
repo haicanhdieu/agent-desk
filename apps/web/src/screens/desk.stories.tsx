@@ -78,7 +78,9 @@ import type { RunnerSetupScriptProps } from './RunnerSetupScript';
 import { DeskAudit as DeskAuditScreen } from './DeskAudit';
 import { DeskMembers as DeskMembersScreen, type DeskMembersProps } from './DeskMembers';
 import screenStyles from './Screens.module.css';
-import { DeskAgent as DeskAgentBase, type AgentLimits, type DeskAgentProps } from './DeskAgent';
+import { DeskAgent as DeskAgentBase, type DeskAgentProps } from './DeskAgent';
+import type { DeskLimitsProps } from './DeskLimits';
+import { deskLimits, limitsCapacity, limitsDraft, limitsEveryday, limitsPane } from '@/mocks/limits';
 import type { DeskSetupEnvironmentProps, EnvListGroup } from './DeskSetupEnvironment';
 import { DeskRules as DeskRulesScreen, RulePane } from './DeskRules';
 import { DeskSkills as DeskSkillsScreen, type DeskSkillsProps } from './DeskSkills';
@@ -901,17 +903,6 @@ export const DeskSpawnerAgentWarning: Story = {
   ),
 };
 
-const agentLimits: AgentLimits = {
-  timeoutMinutes: 30,
-  pausedKeepMinutes: 1440,
-  doneKeepMinutes: 120,
-  idleEndSeconds: 300,
-  keptDoneSessionsMax: 10,
-  autoRequeue: false,
-  maxConcurrent: 2,
-  maxRunsPerTicket: 10,
-  autoResumeMax: 5,
-};
 const noop = () => undefined;
 
 /** An Agent & settings board. One 1440x900 artboard; the panel scrolls. */
@@ -919,77 +910,46 @@ const agentBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['
   name,
   render: () => (
     <AgentShell crumb={agentDestinationTitle(props.tab)}>
-      <DeskAgentScreen frame={deskFrame} limits={agentLimits} {...props} />
+      <DeskAgentScreen frame={deskFrame} {...props} />
     </AgentShell>
   ),
   play,
 });
 
-// Limits
-const limitsBoard = (name: string, props: Partial<DeskAgentProps>): Story =>
-  agentBoard(name, { tab: 'limits', ...props });
-export const DeskAgentLimits: Story = limitsBoard('Limits, project-wide', {});
+// Limits: the states of the page and its panes are in limits stories (Screens/Limits); these keep the Desk boards.
+const limitsBoard = (name: string, over: Partial<DeskLimitsProps> = {}): Story =>
+  agentBoard(name, { tab: 'limits', limitsPage: deskLimits(over) });
+export const DeskAgentLimits: Story = limitsBoard('Limits, project-wide');
 export const DeskAgentLimitsAutoRequeue: Story = limitsBoard('Limits, Auto requeue on, all finished runs kept', {
-  limits: { ...agentLimits, autoRequeue: true, keptDoneSessionsMax: 0 },
+  limits: { ...limitsEveryday, autoRequeue: true, keptDoneSessionsMax: 0 },
 });
-export const DeskAgentLimitsSaving: Story = limitsBoard('Limits, saving', { savingLimits: true });
+export const DeskAgentLimitsSaving: Story = limitsBoard('Limits, saving', {
+  pane: limitsPane('live', { canSave: true, saving: true }),
+});
 export const DeskAgentLimitsFieldErrors: Story = limitsBoard('Limits, field errors', {
-  limits: { ...agentLimits, autoResumeMax: 12, idleEndSeconds: 900 },
-  limitsErrors: {
-    idleEndSeconds: 'Idle runs must pause after 30 to 600 whole seconds',
-    timeoutMinutes: 'Too big: expected number to be <=10080',
-    autoResumeMax: 'Automatic resumes must be between 0 and 10',
-  },
+  pane: limitsPane('live', {
+    draft: { ...limitsDraft(), autoResumeMax: { on: true, value: '12' } },
+    errors: { autoResumeMax: 'Enter a whole number from 1 to 10.' },
+  }),
 });
 export const DeskAgentLimitsError: Story = limitsBoard('Limits, the save failed', {
-  limitsError: 'Internal server error',
+  pane: limitsPane('saved', { canSave: true, error: 'Not saved. Something went wrong. Try again.' }),
 });
-export const DeskAgentLimitsReadOnly: Story = limitsBoard('Limits, read-only', { limitsReadOnly: true });
+export const DeskAgentLimitsReadOnly: Story = limitsBoard('Limits, read-only', { onEdit: undefined });
 
-// Limits with the capacity the organization gave the project (#367). The runner size moved to each runner's General tab.
-const CORE = 1000;
-const GB = 1024;
-const dimension = (guaranteed: number, maximum: number, reserved: number) => ({
-  guaranteed,
-  maximum,
-  reserved,
-  borrowed: Math.max(0, reserved - guaranteed),
-  available: Math.max(0, maximum - reserved),
+export const DeskAgentLimitsCapacity: Story = limitsBoard('Limits, with the project capacity');
+export const DeskAgentLimitsNoLimits: Story = limitsBoard('Limits, no limits set yet', {
+  capacity: limitsCapacity('empty'),
 });
-/** invoicer-api: guaranteed 4 CPU and 16 GB, maximum 8 CPU and 32 GB, all of it running now. */
-const projectFigures = {
-  cpu: dimension(4 * CORE, 8 * CORE, 8 * CORE),
-  memory: dimension(16 * GB, 32 * GB, 32 * GB),
-};
-const capacityOf = (
-  over: Partial<NonNullable<DeskAgentProps['capacity']>> = {},
-): NonNullable<DeskAgentProps['capacity']> => ({
-  summary: { figures: projectFigures, state: 'ready', onRetry: noop },
-  ...over,
+export const DeskAgentLimitsPlatformUnset: Story = limitsBoard('Limits, platform total not set', {
+  capacity: { ...limitsCapacity('unset'), platformUnset: true },
 });
-const capacityBoard = (
-  name: string,
-  capacity: DeskAgentProps['capacity'],
-  props: Partial<DeskAgentProps> = {},
-): Story => limitsBoard(name, { capacity, ...props });
-
-export const DeskAgentLimitsCapacity: Story = capacityBoard('Limits, with the project capacity', capacityOf());
-export const DeskAgentLimitsNoLimits: Story = capacityBoard(
-  'Limits, no limits set yet',
-  capacityOf({ summary: { figures: null, state: 'empty', onRetry: noop } }),
-);
-export const DeskAgentLimitsPlatformUnset: Story = capacityBoard(
-  'Limits, platform total not set',
-  capacityOf({ platformUnset: true, summary: { figures: null, state: 'unset', onRetry: noop } }),
-);
-export const DeskAgentLimitsUsageLoading: Story = capacityBoard(
-  'Limits, loading usage',
-  capacityOf({ summary: { figures: null, state: 'loading', onRetry: noop } }),
-);
-export const DeskAgentLimitsUsageError: Story = capacityBoard(
-  'Limits, usage could not load',
-  capacityOf({ summary: { figures: null, state: 'error', onRetry: noop } }),
-);
+export const DeskAgentLimitsUsageLoading: Story = limitsBoard('Limits, loading usage', {
+  capacity: limitsCapacity('loading'),
+});
+export const DeskAgentLimitsUsageError: Story = limitsBoard('Limits, usage could not load', {
+  capacity: limitsCapacity('error'),
+});
 
 // The Runners page (Configure > Runners), 1440x900 boards: the list beside the open runner's pane. The default runner is
 // open unless a story picks another; every board is drawn by an admin unless it says otherwise.
@@ -1957,7 +1917,7 @@ export const DeskAgentSideMenu: Story = deskShellStory({
   name: 'Agent & settings, side menu',
   render: () => (
     <ProjectShellFrame page="repoBoard" fill crumbs={[{ label: 'Repository and board' }]}>
-      <DeskAgentScreen frame={deskFrame} tab="github" limits={agentLimits} repositoryBoard={repositoryBoardPage()} />
+      <DeskAgentScreen frame={deskFrame} tab="github" repositoryBoard={repositoryBoardPage()} />
     </ProjectShellFrame>
   ),
 });
@@ -2061,7 +2021,7 @@ export const DeskSkillsPhone: Story = {
   render: () => <DeskSkillsScreen {...skillsProps} />,
 };
 
-// BR-65: Agent & settings at 390x844 (phone boards). Limits is one column with Save limits pinned. The real shell frame draws the bar and the menu.
+// BR-65: Agent & settings at 390x844 (phone boards). Limits is one column of cards. The real shell frame draws the bar and the menu.
 const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   decorators: deskPhoneArtboard(
@@ -2069,12 +2029,13 @@ const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['
     agentDestinationTitle(props.tab),
   ),
   globals: viewport(390, 844),
-  render: () => <DeskAgentScreen frame={deskFrame} limits={agentLimits} {...props} />,
+  render: () => <DeskAgentScreen frame={deskFrame} {...props} />,
   play,
 });
 
-export const DeskAgentLimitsPhone: Story = agentPhone('Phone: limits, one column with Save limits pinned', {
+export const DeskAgentLimitsPhone: Story = agentPhone('Phone: limits, the cards in one column', {
   tab: 'limits',
+  limitsPage: deskLimits(),
 });
 
 // BR-65: Runners at 390x844 (phone boards). The list sits above the pane with a capped height; on the Setup script tab

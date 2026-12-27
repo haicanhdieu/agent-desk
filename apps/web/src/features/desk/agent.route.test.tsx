@@ -6,7 +6,7 @@ import { tenantAccessFixtures } from '@/mocks/dto/access';
 import { projectConnectionItems } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
 import { clearProjectSide } from '@/mocks/msw/connections';
-import { routeHandler } from '@/mocks/msw/http';
+import { problemResponse, routeHandler } from '@/mocks/msw/http';
 import { resourcesScenarioHandlers } from '@/mocks/msw/resourcesScenarios';
 import { defaultTriggerState, mockDb } from '@/mocks/msw/db';
 import { applyProjectSpace, type ProjectSpaceRole } from '@/mocks/msw/projectSpaceScenarios';
@@ -70,19 +70,30 @@ async function openPage(destination: 'Limits' | 'Repository and board' | 'Danger
   return rendered;
 }
 
-const field = (label: string) => screen.getByLabelText(label);
-const unitSelect = () => screen.getByLabelText('Run time limit unit');
+type User = Awaited<ReturnType<typeof openPage>>['user'];
+const card = (name: 'New runs' | 'Live runs' | 'Saved sessions' | 'Capacity') => screen.getByRole('region', { name });
+const editCard = async (user: User, name: 'new runs' | 'live runs' | 'saved sessions') => {
+  await user.click(screen.getByRole('button', { name: `Edit ${name}` }));
+  return within(screen.getByRole('complementary', { name: `Edit ${name}` }));
+};
+const save = () => screen.getByRole('button', { name: 'Save limits' });
+/** The save was one PATCH with exactly this body. */
+const saved = async (sent: Sent[], body: Record<string, unknown>) => {
+  await waitFor(() => expect(sent.length).toBeGreaterThan(0));
+  expect((await screen.findAllByText('Limits saved')).length).toBeGreaterThan(0);
+  await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+  await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
+  expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body }]);
+};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('desk agent route', () => {
   it('shows the limits and the connection from the API', async () => {
     const { user } = await openPage();
-    expect(field('Run time limit')).toHaveValue('24');
-    expect(unitSelect()).toHaveValue('hours');
+    expect(card('New runs')).toHaveTextContent('At most 10');
     // Runs at once is derived from a runner's size, so it lives on that runner's General tab, never on Limits.
     expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
     expect(screen.queryByRole('status', { name: 'Runs at once' })).toBeNull();
-    expect(field('Runs per ticket')).toHaveValue('10');
     await user.click(menuLink('Repository and board'));
     // The project reads its tickets from its own repository, so the Repository and the Board block both name it.
     const panel = screen.getByRole('region', { name: 'Repository and board' });
@@ -90,193 +101,296 @@ describe('desk agent route', () => {
     expect(within(panel).getAllByText('Webhook')).toHaveLength(2);
   });
 
-  it('shows a 24 h limit as 24 hours', async () => {
-    projectRow().timeoutSeconds = 86400;
+  it('shows the saved values on four cards, in words', async () => {
     await openPage();
-    expect(field('Run time limit')).toHaveValue('24');
-    expect(unitSelect()).toHaveValue('hours');
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'New runs',
+      'Live runs',
+      'Saved sessions',
+      'Capacity',
+    ]);
+    expect(card('New runs')).toHaveTextContent('At most 10');
+    expect(card('Live runs')).toHaveTextContent('24 hours, then the run is paused');
+    expect(card('Live runs')).toHaveTextContent('5 minutes');
+    expect(card('Live runs')).toHaveTextContent('Up to 5 times in a row');
+    expect(card('Saved sessions')).toHaveTextContent('7 days');
+    expect(card('Saved sessions')).toHaveTextContent('24 hours, at most 10 sessions');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save limits' })).toBeNull();
   });
 
-  it('shows a 7 day limit as 7 days', async () => {
-    projectRow().timeoutSeconds = 604800;
-    await openPage();
-    expect(field('Run time limit')).toHaveValue('7');
-    expect(unitSelect()).toHaveValue('days');
-  });
-
-  it('saving 2 days sends 172800 seconds; saving 30 hours sends 108000', async () => {
+  it('New runs: No limit sends 0 and reads back as words', async () => {
     const sent = captureWrites();
     const { user } = await openPage();
-    const timeout = field('Run time limit');
-    await user.selectOptions(unitSelect(), 'days');
+    const pane = await editCard(user, 'new runs');
+    expect(save()).toBeDisabled();
+    await user.click(pane.getByRole('radio', { name: 'No limit' }));
+    await user.click(save());
+    await saved(sent, { maxRunsPerTicket: 0 });
+    expect(card('New runs')).toHaveTextContent('No limit');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit new runs' })).toHaveFocus();
+  });
+
+  it('Live runs: sends only the changed fields in one PATCH, in seconds', async () => {
+    const sent = captureWrites();
+    const { user } = await openPage();
+    const pane = await editCard(user, 'live runs');
+    const timeout = pane.getByLabelText('Run time limit');
     await user.clear(timeout);
-    await user.type(timeout, '2');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { timeoutSeconds: 172800 } }]);
-    expect(projectRow().timeoutSeconds).toBe(172800);
+    await user.type(timeout, '1.5');
+    await user.click(pane.getByRole('radio', { name: /Keep going/ }));
+    await user.click(pane.getByRole('switch', { name: 'Automatic resumes after a crash' }));
+    await user.click(save());
+    await saved(sent, { timeoutSeconds: 5400, autoRequeue: true, autoResumeMax: 0 });
+    expect(card('Live runs')).toHaveTextContent('90 minutes, then a working run keeps going');
+    expect(card('Live runs')).toHaveTextContent('A crashed run stays Paused until someone resumes it.');
+  });
+
+  it('Saved sessions: Off sends 0, and turning it on again fills the defaults', async () => {
+    const sent = captureWrites();
+    const { user } = await openPage();
+    let pane = await editCard(user, 'saved sessions');
+    await user.click(pane.getByRole('switch', { name: 'Keep succeeded sessions' }));
+    await user.click(save());
+    await saved(sent, { doneKeepSeconds: 0 });
+    expect(card('Saved sessions')).toHaveTextContent("New succeeded runs can't be reopened.");
 
     sent.length = 0;
-    await user.selectOptions(unitSelect(), 'hours');
-    await user.clear(timeout);
-    await user.type(timeout, '30');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    await waitFor(() => expect(projectRow().timeoutSeconds).toBe(108000));
+    pane = await editCard(user, 'saved sessions');
+    await user.click(pane.getByRole('switch', { name: 'Keep succeeded sessions' }));
+    expect(pane.getByLabelText('Keep for')).toHaveValue('24');
+    expect(pane.getByLabelText('Keep for unit')).toHaveValue('hours');
+    await user.click(save());
+    await saved(sent, { doneKeepSeconds: 86400 });
   });
 
-  it('a limit above 7 days is refused: the /timeoutSeconds message shows on Run time limit and the form stays filled', async () => {
+  it('two people editing different fields of a pane do not undo each other', async () => {
     const sent = captureWrites();
     const { user } = await openPage();
-    const timeout = field('Run time limit');
-    await user.selectOptions(unitSelect(), 'days');
+    const pane = await editCard(user, 'live runs');
+    // Someone else changes the idle time while the pane is open.
+    projectRow().idleEndSeconds = 90;
+    const timeout = pane.getByLabelText('Run time limit');
     await user.clear(timeout);
-    await user.type(timeout, '8');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
+    await user.type(timeout, '2');
+    await user.click(save());
+    await saved(sent, { timeoutSeconds: 7200 });
+    expect(projectRow()).toMatchObject({ idleEndSeconds: 90, timeoutSeconds: 7200 });
+    expect(card('Live runs')).toHaveTextContent('90 seconds');
+  });
 
-    await waitFor(() => expect(timeout).toHaveAttribute('aria-invalid', 'true'));
-    const describedBy = timeout.getAttribute('aria-describedby') ?? '';
-    const messages = describedBy
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent ?? '')
-      .join(' ');
-    expect(messages).toMatch(/7 days/);
-    expect(timeout).toHaveValue('8');
-    expect(unitSelect()).toHaveValue('days');
-    expect(sent.filter((s) => s.method === 'PATCH' && s.path === projectPath)).toHaveLength(1);
-    expect(sent[0]?.body).toMatchObject({ timeoutSeconds: 691200 });
+  it('a message shows at a wrong field after a short pause and goes away once the value is right', async () => {
+    const { user } = await openPage();
+    const pane = await editCard(user, 'live runs');
+    const idle = pane.getByLabelText('Pause after no activity');
+    await user.clear(idle);
+    expect(save()).toBeDisabled();
+    expect(await pane.findByText('Enter a time from 30 seconds to 10 minutes.', {}, { timeout: 3000 })).toBeVisible();
+    expect(idle).toHaveAttribute('aria-invalid', 'true');
+    await user.type(idle, '2');
+    expect(pane.queryByText('Enter a time from 30 seconds to 10 minutes.')).toBeNull();
+    expect(save()).toBeEnabled();
+  });
+
+  it('a message shows as soon as the person leaves a wrong field', async () => {
+    const { user } = await openPage();
+    const pane = await editCard(user, 'live runs');
+    const timeout = pane.getByLabelText('Run time limit');
+    await user.clear(timeout);
+    await user.tab();
+    expect(pane.getByText('Enter a time from 1 minute to 7 days.')).toBeInTheDocument();
+  });
+
+  it('typing the old value back turns Save limits off again', async () => {
+    const { user } = await openPage();
+    const pane = await editCard(user, 'live runs');
+    const timeout = pane.getByLabelText('Run time limit');
+    await user.clear(timeout);
+    await user.type(timeout, '25');
+    expect(save()).toBeEnabled();
+    await user.clear(timeout);
+    await user.type(timeout, '24');
+    expect(save()).toBeDisabled();
+  });
+
+  it('a server refusal shows its message at the field and keeps what was typed', async () => {
+    const { user } = await openPage();
+    server.use(
+      routeHandler('projects.update', async () =>
+        problemResponse({
+          status: 400,
+          title: 'Validation failed',
+          type: 'validation',
+          errors: [{ pointer: '/timeoutSeconds', detail: 'The run time limit can be at most 7 days' }],
+        }),
+      ),
+    );
+    const pane = await editCard(user, 'live runs');
+    const timeout = pane.getByLabelText('Run time limit');
+    await user.clear(timeout);
+    await user.type(timeout, '30');
+    await user.click(save());
+    expect(await pane.findByText('The run time limit can be at most 7 days')).toBeInTheDocument();
+    expect(timeout).toHaveAttribute('aria-invalid', 'true');
+    expect(timeout).toHaveValue('30');
+    expect(pane.queryByRole('alert', { name: /Not saved/ })).toBeNull();
+    expect(screen.queryByText('Not saved. Something went wrong. Try again.')).toBeNull();
+    expect(screen.queryByText('Limits saved')).toBeNull();
+  });
+
+  it('any other failure shows the Not saved banner and keeps what was typed', async () => {
+    const { user } = await openPage();
+    scenarios.serverError('projects.update');
+    const pane = await editCard(user, 'live runs');
+    const timeout = pane.getByLabelText('Run time limit');
+    await user.clear(timeout);
+    await user.type(timeout, '30');
+    await user.click(save());
+    expect(await pane.findByText('Not saved. Something went wrong. Try again.')).toBeInTheDocument();
+    expect(timeout).toHaveValue('30');
     expect(projectRow().timeoutSeconds).toBe(86400);
   });
 
-  it('shows the keep times from the project: 7 days and 24 hours', async () => {
-    await openPage();
-    expect(field('Keep a paused run for')).toHaveValue('7');
-    expect(screen.getByLabelText('Keep a paused run for unit')).toHaveValue('days');
-    expect(field("Keep a finished run's session for")).toHaveValue('24');
-    expect(screen.getByLabelText("Keep a finished run's session for unit")).toHaveValue('hours');
-    expect(screen.getByText('After this, a paused run expires and its saved session is deleted.')).toBeInTheDocument();
-    expect(screen.getByText('How long a finished run can be reopened. 0 turns this off.')).toBeInTheDocument();
-  });
-
-  it('saving 3 days for a paused run sends pausedKeepSeconds 259200', async () => {
+  it('says Saving, turns the fields off and saves once on a double click', async () => {
     const sent = captureWrites();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const { user } = await openPage();
-    const paused = field('Keep a paused run for');
-    await user.clear(paused);
-    await user.type(paused, '3');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
+    server.use(
+      http.patch(projectPath, async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    const pane = await editCard(user, 'new runs');
+    const perTicket = pane.getByLabelText('Runs per ticket, number');
+    await user.clear(perTicket);
+    await user.type(perTicket, '4');
+    const button = save();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await pane.findByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-busy', 'true');
+    expect(pane.getByLabelText('Runs per ticket, number')).toBeDisabled();
+    release();
     expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { pausedKeepSeconds: 259200 } }]);
-    expect(projectRow().pausedKeepSeconds).toBe(259200);
+    expect(sent.filter((s) => s.method === 'PATCH')).toHaveLength(1);
   });
 
-  it('shows the idle time in seconds as an editable field', async () => {
-    await openPage();
-    const idle = field('Pause idle runs after');
-    expect(idle).toHaveValue('300');
-    expect(idle).not.toHaveAttribute('readonly');
-  });
-
-  it('saving 90 seconds for idle runs sends idleEndSeconds 90 and shows it after a reload', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    const idle = field('Pause idle runs after');
-    await user.clear(idle);
-    await user.type(idle, '90');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { idleEndSeconds: 90 } }]);
-    expect(projectRow().idleEndSeconds).toBe(90);
-    expect(field('Pause idle runs after')).toHaveValue('90');
-  });
-
-  it('29 seconds for idle runs shows the contract message and saves nothing', async () => {
-    const { user } = await openPage();
-    const idle = field('Pause idle runs after');
-    await user.clear(idle);
-    await user.type(idle, '29');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Idle runs must pause after 30 to 600 whole seconds')).toBeInTheDocument();
-    expect(idle).toHaveAttribute('aria-invalid', 'true');
-    expect(idle).toHaveValue('29');
-    expect(screen.queryByText('Limits saved')).toBeNull();
-    expect(projectRow().idleEndSeconds).toBe(300);
-  });
-
-  it('saving 2 automatic resumes sends autoResumeMax 2 and shows it after a reload', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    const resumes = field('Automatic resumes after a crash');
-    expect(resumes).toHaveValue('5');
-    await user.clear(resumes);
-    await user.type(resumes, '2');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { autoResumeMax: 2 } }]);
-    expect(projectRow().autoResumeMax).toBe(2);
-    expect(field('Automatic resumes after a crash')).toHaveValue('2');
-  });
-
-  it('12 automatic resumes shows "Automatic resumes must be between 0 and 10" on the field and saves nothing', async () => {
-    const { user } = await openPage();
-    const resumes = field('Automatic resumes after a crash');
-    await user.clear(resumes);
-    await user.type(resumes, '12');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Automatic resumes must be between 0 and 10')).toBeInTheDocument();
-    expect(resumes).toHaveAttribute('aria-invalid', 'true');
-    expect(resumes).toHaveValue('12');
-    expect(screen.queryByText('Limits saved')).toBeNull();
-    expect(projectRow().autoResumeMax).toBe(5);
-  });
-
-  it('0 for a finished run sends doneKeepSeconds 0', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    const done = field("Keep a finished run's session for");
-    await user.clear(done);
-    await user.type(done, '0');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { doneKeepSeconds: 0 } }]);
-    expect(projectRow().doneKeepSeconds).toBe(0);
-  });
-
-  it('31 days for a paused run shows the contract message and saves nothing', async () => {
-    const { user } = await openPage();
-    const paused = field('Keep a paused run for');
-    await user.selectOptions(screen.getByLabelText('Keep a paused run for unit'), 'days');
-    await user.clear(paused);
-    await user.type(paused, '31');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('A paused run must be kept between 1 hour and 30 days')).toBeInTheDocument();
-    expect(paused).toHaveAttribute('aria-invalid', 'true');
-    expect(paused).toHaveValue('31');
-    expect(screen.queryByText('Limits saved')).toBeNull();
-    expect(projectRow().pausedKeepSeconds).toBe(604800);
-  });
-
-  it('saving limits sends only the changed fields in one project request, never a stale value', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    // Someone changes the runs-per-ticket limit after the page loaded.
-    projectRow().maxRunsPerTicket = 20;
-    const timeout = field('Run time limit');
+  /** Opens Live runs and changes the time limit, unsaved. */
+  const dirtyLiveRuns = async (user: User) => {
+    const pane = await editCard(user, 'live runs');
+    const timeout = pane.getByLabelText('Run time limit');
     await user.clear(timeout);
-    await user.type(timeout, '45');
-    await user.selectOptions(unitSelect(), 'minutes');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
+    await user.type(timeout, '36');
+  };
 
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    // Runs at once is derived: no maxConcurrentRuns, and Limits sends no runnerSize.
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { timeoutSeconds: 2700 } }]);
-    expect(projectRow()).toMatchObject({ maxRunsPerTicket: 20, timeoutSeconds: 2700 });
+  it.each([
+    ['Cancel', (user: User) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['x', (user: User) => user.click(screen.getByRole('button', { name: 'Close' }))],
+    ['Escape', (user: User) => user.keyboard('{Escape}')],
+    ["another card's Edit", (user: User) => user.click(screen.getByRole('button', { name: 'Edit new runs' }))],
+    ['a menu item', (user: User) => user.click(menuLink('Runners'))],
+    ['Repository and board', (user: User) => user.click(menuLink('Repository and board'))],
+  ])('asks before dropping changes on %s', async (_, leave) => {
+    const { user } = await openPage();
+    await dirtyLiveRuns(user);
+    await leave(user);
+    const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    expect(dialog).toHaveTextContent('What you changed is not saved.');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Run time limit')).toHaveValue('36');
+
+    await leave(user);
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit live runs' })).toBeNull());
+    expect(projectRow().timeoutSeconds).toBe(86400);
   });
+
+  it('a question answered through browser Back does not come back at the next change', async () => {
+    const { user, router } = await openPage('Repository and board');
+    await user.click(menuLink('Limits'));
+    await dirtyLiveRuns(user);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await screen.findByRole('dialog', { name: 'Discard changes?' });
+    // Browser Back arrives while the question is open. The memory history of tests never blocks Back, so the same
+    // navigation is pushed: it goes through the same blocker.
+    await act(async () => router.history.push(`${agentPage}?tab=github`));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
+
+    await user.click(menuLink('Limits'));
+    await dirtyLiveRuns(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Run time limit')).toHaveValue('36');
+  });
+
+  it('Keep editing after browser Back answers the question that was already open too', async () => {
+    const { user, router } = await openPage('Repository and board');
+    await user.click(menuLink('Limits'));
+    await dirtyLiveRuns(user);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await screen.findByRole('dialog', { name: 'Discard changes?' });
+    // Browser Back while the question is open, pushed as in the case above.
+    await act(async () => router.history.push(`${agentPage}?tab=github`));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Keep editing' }),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Run time limit')).toHaveValue('36');
+  });
+
+  it('a saved value below the field range shows its message when the pane opens, until it is right', async () => {
+    projectRow().doneKeepSeconds = 30;
+    const { user } = await openPage();
+    const pane = await editCard(user, 'saved sessions');
+    expect(pane.getByText('Enter a time from 1 minute to 7 days.')).toBeInTheDocument();
+    expect(pane.getByLabelText('Keep for')).toHaveAttribute('aria-invalid', 'true');
+    expect(save()).toBeDisabled();
+    await user.clear(pane.getByLabelText('Keep for'));
+    await user.type(pane.getByLabelText('Keep for'), '2');
+    expect(pane.queryByText('Enter a time from 1 minute to 7 days.')).toBeNull();
+    expect(save()).toBeEnabled();
+  });
+
+  it('closes without asking when nothing changed, and the pane does not follow to another destination', async () => {
+    const { user } = await openPage();
+    await editCard(user, 'live runs');
+    await user.click(menuLink('Repository and board'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(menuLink('Limits'));
+    expect(screen.queryByRole('complementary', { name: 'Edit live runs' })).toBeNull();
+  });
+
+  it.each([
+    ['paused', 'Resume gives this run its old time limit again'],
+    ['timed_out', "This run timed out before its agent started, so it can't be resumed"],
+  ])('arriving from a %s run shows the note on Live runs and opens no pane', async (from, title) => {
+    await renderRoute(`${agentPage}?tab=limits&run=424&from=${from}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
+    expect(card('Live runs')).toHaveTextContent(title);
+    expect(screen.getByRole('link', { name: 'Back to the run' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${projectId}/runs/424`,
+    );
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it.each(['run=424&from=other', 'run=abc&from=paused', 'run=0&from=paused', 'from=paused', 'run=424'])(
+    'ignores bad arrival values (%s)',
+    async (query) => {
+      await renderRoute(`${agentPage}?tab=limits&${query}`);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Back to the run' })).toBeNull();
+    },
+  );
 
   it('platform total unset: the banner shows (TC-28.1)', async () => {
     server.use(...resourcesScenarioHandlers('resourcesUnsetTotal'));
@@ -284,56 +398,6 @@ describe('desk agent route', () => {
     expect(
       await screen.findByText('Platform capacity is not set. Runs wait until the operator sets it.'),
     ).toBeInTheDocument();
-  });
-
-  it('nothing changed: Save limits sends nothing and shows no toast', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    await sleep(50);
-    expect(sent).toHaveLength(0);
-    expect(screen.queryByText('Limits saved')).toBeNull();
-  });
-
-  it('a refused limit saves nothing; the retry sends the changed fields once they are valid', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    const perTicket = field('Runs per ticket');
-    await user.clear(perTicket);
-    await user.type(perTicket, '3');
-    const timeout = field('Run time limit');
-    await user.selectOptions(unitSelect(), 'days');
-    await user.clear(timeout);
-    await user.type(timeout, '8');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-
-    await waitFor(() => expect(timeout).toHaveAttribute('aria-invalid', 'true'));
-    expect(perTicket).not.toHaveAttribute('aria-invalid');
-    expect(projectRow().maxRunsPerTicket).not.toBe(3);
-    expect(screen.queryByText('Limits saved')).toBeNull();
-
-    sent.length = 0;
-    await user.selectOptions(unitSelect(), 'minutes');
-    await user.clear(timeout);
-    await user.type(timeout, '45');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((x) => x.body !== undefined)).toBe(true));
-    expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { maxRunsPerTicket: 3, timeoutSeconds: 2700 } }]);
-    expect(timeout).not.toHaveAttribute('aria-invalid');
-  });
-
-  it('a double click on Save limits sends one save', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    const perTicket = field('Runs per ticket');
-    await user.clear(perTicket);
-    await user.type(perTicket, '4');
-    const save = screen.getByRole('button', { name: 'Save limits' });
-    fireEvent.click(save);
-    fireEvent.click(save);
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    expect(sent.filter((s) => s.method === 'PATCH')).toHaveLength(1);
   });
 
   it('delete asks to confirm, removes the project and goes to the projects list', async () => {
@@ -511,6 +575,7 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
 });
 
 describe('desk agent route: Limits is for project admins and owners only (#444)', () => {
+  const COUNTS_RESERVED = /Counts what runs reserve, not what they use\./;
   const limitsPage = `${agentPage}?tab=limits`;
   const usagePath = `/api/projects/${projectId}/resources`;
 
@@ -571,7 +636,7 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
   it('usage is read for the project in the address only, and another project is not found', async () => {
     const gets = logGets();
     await openAs('admin');
-    await screen.findByText('Based on reserved size, not live usage.');
+    await screen.findByText(COUNTS_RESERVED);
     expect(gets.filter((p) => p.endsWith('/resources') && p.startsWith('/api/projects/'))).toEqual([usagePath]);
   });
 
@@ -580,20 +645,35 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
     const other = ids.project.invoicerWeb;
     await openAs('projectAdmin', `/o/alice/p/${other}/desk/agent?tab=limits`);
     await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Limits' })).toBeNull());
-    expect(screen.queryByText('Based on reserved size, not live usage.')).toBeNull();
+    expect(screen.queryByText(COUNTS_RESERVED)).toBeNull();
     expect(gets).not.toContain(`/api/projects/${other}/resources`);
   });
 
-  it('an admin keeps the full page: Capacity, save and the other tabs', async () => {
+  it('an admin keeps the full page: Capacity, Edit and the other tabs', async () => {
     await openAs('admin', limitsPage);
     expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save limits' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Edit / })).toHaveLength(3);
     expect(screen.queryByLabelText('CPU (cores)')).toBeNull();
-    expect(screen.getByText('Based on reserved size, not live usage.')).toBeInTheDocument();
+    expect(await screen.findByText(COUNTS_RESERVED)).toBeInTheDocument();
     expect(
       within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Agents' }),
     ).toBeNull();
     expect(menuLink('Repository and board')).toBeInTheDocument();
+  });
+
+  it('an organization admin gets the link to the organization Resources on Capacity', async () => {
+    await openAs('admin', limitsPage);
+    expect(await screen.findByRole('link', { name: 'Change in organization Resources' })).toHaveAttribute(
+      'href',
+      '/o/alice/settings/resources',
+    );
+    expect(screen.queryByText('Ask an organization admin to change it.')).toBeNull();
+  });
+
+  it('a project admin gets no Resources link on Capacity, only whom to ask', async () => {
+    await openAs('projectAdmin', limitsPage);
+    expect(await screen.findByText('Ask an organization admin to change it.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Change in organization Resources' })).toBeNull();
   });
 });
 
