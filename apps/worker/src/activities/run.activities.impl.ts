@@ -1099,12 +1099,23 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         .from(platformOrgAllocations)
         .where(eq(platformOrgAllocations.targetOrgId, orgId));
       // The run keeps the idle time and time limit it starts with, so its page must say those after the project
-      // settings change.
-      await tx
+      // settings change. The first recorded value stays: a second execution of the run reads it back.
+      const [kept] = await tx
         .update(runs)
-        .set({ idleEndSeconds: idleSecondsFor(r.idleEndSeconds), timeoutSeconds: r.timeoutSeconds })
-        .where(and(eq(runs.id, runId), eq(runs.projectId, r.projectId)));
-      return { ...r, runner, projectRows, orgRows };
+        .set({
+          idleEndSeconds: sql`coalesce(${runs.idleEndSeconds}, ${idleSecondsFor(r.idleEndSeconds)}::int)`,
+          timeoutSeconds: sql`coalesce(${runs.timeoutSeconds}, ${r.timeoutSeconds}::int)`,
+        })
+        .where(and(eq(runs.id, runId), eq(runs.projectId, r.projectId)))
+        .returning({ idleEndSeconds: runs.idleEndSeconds, timeoutSeconds: runs.timeoutSeconds });
+      return {
+        ...r,
+        idleEndSeconds: kept?.idleEndSeconds ?? idleSecondsFor(r.idleEndSeconds),
+        timeoutSeconds: kept?.timeoutSeconds ?? r.timeoutSeconds,
+        runner,
+        projectRows,
+        orgRows,
+      };
     });
     if (!row) throw ApplicationFailure.nonRetryable('run not found');
     const runner = effectiveRunnerSize(row.runner ? row.runner.size : runnerSizeOf(row), runPodConfigFrom(deps.config));
@@ -1118,7 +1129,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       status: RunStatus.parse(row.status),
       timeoutSeconds: row.timeoutSeconds,
       maxConcurrentRuns: row.maxConcurrentRuns,
-      idleEndSeconds: idleSecondsFor(row.idleEndSeconds),
+      idleEndSeconds: row.idleEndSeconds,
       autoResumeMax: row.autoResumeMax,
       endingDeadlineSeconds: deps.config.RUN_ENDING_DEADLINE_SECONDS,
       leaseTtlSeconds: deps.config.RUN_LEASE_TTL_SECONDS,
