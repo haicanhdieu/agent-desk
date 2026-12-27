@@ -602,18 +602,24 @@ test('Limits holds the Capacity and no runner size or max-concurrent field (#367
   await expect(page.getByLabel(/concurrent/i)).toHaveCount(0);
 });
 
-test('an idle run screen shows the idle time the project was saved with, not the default 5 min', async ({ page }) => {
+test('an idle run from before the save keeps its 5 min on the banner and on its Needs you row', async ({ page }) => {
   await openLimits(page);
   await edit(page, 'live runs');
   await field(page, 'Pause after no activity unit').selectOption('seconds');
   await field(page, 'Pause after no activity').fill('90');
   await saved(page, 'live runs');
+  await expect(card(page, 'Live runs')).toContainText('90 seconds');
 
+  // A saved time applies to runs created after the save; an older run keeps the one it has (#718).
   await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: /^Runs/ }).click();
-  await expect(page.getByText(/It pauses after 1 min 30 s without activity/)).toBeVisible();
+  await expect(page.getByText(/It pauses after 5 min without activity/)).toBeVisible();
   await page.getByRole('link', { name: /^Needs you/ }).click();
-  const anyNote = page.getByText(/Pauses after .+ without activity$/);
-  await expect(anyNote.first()).toBeVisible();
-  const total = await anyNote.count();
-  await expect(page.getByText(/Pauses after 1 min 30 s without activity/)).toHaveCount(total);
+  // Needs you is paged and its first page holds paused runs only, so the idle run is found by its number.
+  // Both idle runs existed before the save: 73 and 62.
+  for (const run of [73, 62]) {
+    await page.getByRole('searchbox', { name: 'Search runs' }).fill(`#${run}`);
+    await expect(page.getByRole('row').filter({ hasText: `Run ${run}` })).toContainText(
+      'Pauses after 5 min without activity',
+    );
+  }
 });
