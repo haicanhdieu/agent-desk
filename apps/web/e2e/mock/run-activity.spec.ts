@@ -429,3 +429,17 @@ test.describe('The Activity section collapses and expands', () => {
     expect(await rows.allInnerTexts()).toEqual(before);
   });
 });
+
+test('the Activity list scrolls with its section, not in a box of its own', async ({ page }) => {
+  const tasks = Array.from({ length: 30 }, (_, i) => item(`t${i}`, `Task ${i}`, 'completed'));
+  await open(page, activity({ tasks }));
+  const body = page.getByRole('region', { name: 'Activity', exact: true });
+  await expect(body.getByRole('list', { name: 'Activity' })).toBeVisible();
+  await expect(body).toHaveAttribute('tabindex', '0');
+  const inner = await body.evaluate(
+    (el) =>
+      Array.from(el.querySelectorAll('*')).filter((n) => ['auto', 'scroll'].includes(getComputedStyle(n).overflowY))
+        .length,
+  );
+  expect(inner).toBe(0);
+});

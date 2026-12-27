@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { INVOICER_API, ORG, seedProjectSpace } from './mock';
+import { INVOICER_API, ORG, seedProjectSpace, STOP_DONE_RUN } from './mock';
 
 /*
  * The run page's side panel (#730): every section collapses and expands, and a section's content has one maximum
@@ -57,4 +57,17 @@ test('content past the maximum height scrolls inside its section, by keyboard to
   await body.focus();
   await page.keyboard.press('End');
   await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
+
+test('a prompt that was not recorded has its own collapsible section', async ({ page }) => {
+  await seedProjectSpace(page, { role: 'projectAdmin' });
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/${STOP_DONE_RUN}`);
+  const toggle = panel(page).getByRole('button', { name: /^(Show|Hide)$/, description: 'Prompt', exact: true });
+  const sentence = panel(page).getByText('No prompt was recorded for this run.');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(sentence).toBeHidden();
+  await toggle.click();
+  await expect(sentence).toBeVisible();
+  await toggle.click();
+  await expect(sentence).toBeHidden();
 });

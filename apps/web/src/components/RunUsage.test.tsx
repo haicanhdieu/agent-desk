@@ -300,11 +300,16 @@ describe('RunUsage', () => {
     expect(screen.getByText('of which reasoning').parentElement).toHaveTextContent('640');
   });
 
-  it('NoUsage: no toggle and a plain sentence', () => {
+  it('NoUsage: one toggle hides and shows the plain sentence', async () => {
+    const user = userEvent.setup();
     renderUsage(runUsageViews.NoUsage);
     expect(screen.getByText('Usage')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('No usage data for this run.')).toBeInTheDocument();
+    const sentence = screen.getByText('No usage data for this run.');
+    expect(sentence).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(sentence).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+    expect(sentence).toBeVisible();
   });
 
   it('Zero: shows 0 rows and ~$0.00 with the dated note', async () => {

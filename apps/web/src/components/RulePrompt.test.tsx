@@ -147,9 +147,18 @@ describe('RunPromptSection', () => {
     expect(screen.getByRole('region', { name: 'Final prompt' })).toHaveTextContent('line one line two');
   });
 
-  it('says Not recorded for a run started before prompts were kept', () => {
+  it('says Not recorded for a run started before prompts were kept, in a section that expands', async () => {
     render(<RunPromptSection finalPrompt={null} />);
     expect(screen.getByText('Not recorded')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Show' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    expect(screen.getByText('No prompt was recorded for this run.')).toBeVisible();
+  });
+
+  it('stays collapsed when the prompt is recorded after it was rendered', () => {
+    const { rerender } = render(<RunPromptSection finalPrompt={null} />);
+    rerender(<RunPromptSection finalPrompt="Build it" />);
+    expect(screen.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
   });
 });

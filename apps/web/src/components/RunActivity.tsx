@@ -128,11 +128,7 @@ export function RunActivity({ activity, live, onRetry, defaultOpen = true }: Run
           </span>
         )}
         {empty && <span className={styles.empty}>No activity reported yet</span>}
-        {items.length > 0 && (
-          <div className={styles.scroll}>
-            <ActivityList items={items} />
-          </div>
-        )}
+        {items.length > 0 && <ActivityList items={items} />}
         {activity.capReached && <Note>More items are not shown</Note>}
       </div>
     </Section>

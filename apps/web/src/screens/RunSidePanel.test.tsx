@@ -13,6 +13,7 @@ const fixtures: [string, RunDetailData][] = [
   ['idle', runDetails.RunIdle],
   ['succeeded', runDetails.RunSucceeded],
   ['no usage', { ...runDetails.RunSucceeded, usage: { state: 'none' } }],
+  ['prompt not recorded', { ...runDetails.RunSucceeded, finalPrompt: null }],
 ];
 
 const sections = (): HTMLElement[] =>
@@ -23,8 +24,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('RunSidePanel sections', () => {
   it.each(fixtures)('every section of a %s run collapses and expands', async (_name, data) => {
     const user = userEvent.setup();
-    // No prompt recorded has no content to collapse, so these runs all have one.
-    render(<RunSidePanel data={{ ...data, finalPrompt: 'Build it' }} />);
+    render(<RunSidePanel data={data} />);
     expect(sections().length).toBeGreaterThan(2);
     for (const section of sections()) {
       const [toggle] = within(section).getAllByRole('button', { name: /^(Hide|Show)$/ });
@@ -45,6 +45,11 @@ describe('RunSidePanel sections', () => {
     const body = css.match(/\.secBody\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(body).toMatch(/max-height:\s*360px/);
     expect(body).toMatch(/overflow-y:\s*auto/);
+  });
+
+  it('leaves the Activity list without a scroll of its own inside the section body', () => {
+    const css = readFileSync(resolve(__dirname, '../components/RunActivity.module.css'), 'utf8');
+    expect(css).not.toMatch(/max-height|overflow-y/);
   });
 
   it('makes a section body keyboard scrollable only while its content is taller than the limit', () => {
