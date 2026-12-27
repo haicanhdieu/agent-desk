@@ -5,14 +5,20 @@ import { Logger } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { projectEnvSecretName } from '@agentdesk/core';
 import { projectEnvVars, rules, runners, runs, setupScriptVersions, setupTests, withOrg, type Db } from '@agentdesk/db';
-import { RUNNERS_MAX_PER_PROJECT, type Page, type ProjectDto, type RunnerDto } from '@agentdesk/contracts';
+import {
+  RUNNERS_MAX_PER_PROJECT,
+  type Page,
+  type ProjectDto,
+  type RunnerDto,
+  type RunnerNetworkAccess,
+} from '@agentdesk/contracts';
 import { duplicateRunner } from '../src/runners/runner-duplicate';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { customRole, loginWithRole } from './helpers/project-env';
-import { createRunner, defaultRunnerId, putRunnerSize } from './helpers/runners';
+import { createRunner, defaultRunnerId, putRunnerNetwork, putRunnerSize } from './helpers/runners';
 
 let t: TestApp;
 let orgA: string;
@@ -1110,5 +1116,181 @@ describe('runners access', () => {
         .where(and(eq(runners.id, r.id))),
     );
     expect(stillThere).toHaveLength(1);
+  });
+});
+
+describe('runners network access', () => {
+  const NEW_DEFAULT: RunnerNetworkAccess = { level: 'limited', allowedRules: [], allowPackageManagers: true };
+  const NONE: RunnerNetworkAccess = { level: 'none', allowedRules: ['example.com'], allowPackageManagers: false };
+
+  const readRunner = async (runnerId: string): Promise<RunnerDto> =>
+    expectContract('runners.get', await send('GET', `/api/runners/${runnerId}`, owner)) as RunnerDto;
+
+  const save = async (runnerId: string, body: RunnerNetworkAccess): Promise<RunnerDto> => {
+    const res = await putRunnerNetwork(t, owner, runnerId, body);
+    expect(res.statusCode, res.body).toBe(200);
+    return expectContract('runners.networkAccess', res) as RunnerDto;
+  };
+
+  const networkAudit = async (projectId: string) =>
+    (
+      await asOrg(
+        orgA,
+        `select actor_user_id, at, target_type, target_id, payload from audit_log
+         where action = 'project.runner_network.updated' and $1 = any(project_ids) order by at, id`,
+        [projectId],
+      )
+    ).rows;
+
+  it("stores a new runner and a new project's Default runner as Limited with package managers", async () => {
+    const p = await newProject();
+    expect((await createRunner(t, owner, p, { name: 'New' })).networkAccess).toEqual(NEW_DEFAULT);
+    expect((await readRunner(await defaultRunnerId(t, orgA, p))).networkAccess).toEqual(NEW_DEFAULT);
+  });
+
+  it('refuses a bad line and saves nothing', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const res = await putRunnerNetwork(t, owner, id, {
+      level: 'none',
+      allowedRules: ['example.com', '*'],
+      allowPackageManagers: false,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ errors: object[] }>().errors[0]).toMatchObject({ pointer: '/allowedRules/1' });
+    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+    expect(await networkAudit(p)).toEqual([]);
+  });
+
+  it('keeps the rules and the box across None and back', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    expect((await save(id, NONE)).networkAccess).toEqual(NONE);
+    expect((await readRunner(id)).networkAccess).toEqual(NONE);
+    await save(id, { ...NONE, level: 'limited' });
+    expect((await readRunner(id)).networkAccess).toEqual({ ...NONE, level: 'limited' });
+  });
+
+  it('answers without blank and double lines', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const dto = await save(id, { ...NEW_DEFAULT, allowedRules: ['example.com', '', '  ', ' Example.com ', 'a.test'] });
+    expect(dto.networkAccess.allowedRules).toEqual(['example.com', 'a.test']);
+    expect((await readRunner(id)).networkAccess).toEqual(dto.networkAccess);
+  });
+
+  it('audits who, when, old and new values, and an unchanged save adds none', async () => {
+    const p = await newProject();
+    const r = await createRunner(t, owner, p, { name: 'Audited net' });
+    const before = Date.now();
+    await save(r.id, NONE);
+    await save(r.id, { ...NONE, allowedRules: ['', 'example.com'] });
+    const rows = await networkAudit(p);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      actor_user_id: await userIdOf(t, 'rn-owner'),
+      target_type: 'runners',
+      target_id: r.id,
+      payload: {
+        projectId: p,
+        runnerId: r.id,
+        runnerName: 'Audited net',
+        before: { networkLevel: 'limited', allowedRules: null, allowPackageManagers: true },
+        after: { networkLevel: 'none', allowedRules: 'example.com', allowPackageManagers: false },
+      },
+    });
+    expect((rows[0]?.['at'] as Date).getTime()).toBeGreaterThan(before - 60_000);
+  });
+
+  it('shows one audit entry per change in the project and org audit logs, none for an unchanged save', async () => {
+    const p = await newProject();
+    const r = await createRunner(t, owner, p, { name: 'Viewed net' });
+    await save(r.id, NONE);
+    await save(r.id, NONE);
+    await save(r.id, { ...NONE, level: 'full' });
+    for (const url of [`/api/projects/${p}/audit?pageSize=100`, `/api/orgs/${orgA}/audit?pageSize=100`]) {
+      const res = await send('GET', url, owner);
+      expect(res.statusCode, res.body).toBe(200);
+      const { items } = res.json<{ items: { action: string; target: { id: string | null } }[] }>();
+      expect(
+        items.filter((e) => e.target.id === r.id && /network/i.test(e.action)).map((e) => e.action),
+        url,
+      ).toEqual(['project.runner_network.updated', 'project.runner_network.updated']);
+    }
+    // The request row is still written (security.md: every mutating call).
+    const requests = await asOrg(orgA, `select 1 from audit_log where action = $1 and target_id = $2`, [
+      'PUT runners.networkAccess',
+      r.id,
+    ]);
+    expect(requests.rows).toHaveLength(3);
+  });
+
+  it('keeps the last of two saves and audits both', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    await save(id, NONE);
+    await save(id, { ...NONE, level: 'full' });
+    expect((await readRunner(id)).networkAccess).toEqual({ ...NONE, level: 'full' });
+    expect((await networkAudit(p)).map((row) => row['payload'] as unknown)).toMatchObject([
+      { before: { networkLevel: 'limited' }, after: { networkLevel: 'none' } },
+      { before: { networkLevel: 'none' }, after: { networkLevel: 'full' } },
+    ]);
+  });
+
+  it('copies a None runner as None with its rules and box', async () => {
+    const p = await newProject();
+    const source = await createRunner(t, owner, p, { name: 'Source net' });
+    await save(source.id, NONE);
+    const copy = await createRunner(t, owner, p, { name: 'Copy net', sourceRunnerId: source.id });
+    expect(copy.networkAccess).toEqual(NONE);
+  });
+
+  it('accepts 500 rules of 1,000 characters', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const allowedRules = Array.from({ length: 500 }, (_, i) => `example.com/${i}/`.padEnd(1000, 'a'));
+    const dto = await save(id, { ...NEW_DEFAULT, allowedRules });
+    expect(dto.networkAccess.allowedRules).toHaveLength(500);
+  });
+
+  it('lets owner and project admin read and save, and refuses member and viewer with 403', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const admin = await inviteAndLogin(t, orgA, 'rn-net-admin', 'admin', { type: 'project', projectIds: [p] });
+    const member = await inviteAndLogin(t, orgA, 'rn-net-member', 'member', { type: 'org' });
+    const viewer = await inviteAndLogin(t, orgA, 'rn-net-viewer', 'viewer', { type: 'org' });
+    for (const cookie of [member, viewer]) {
+      expect((await send('GET', `/api/runners/${id}`, cookie)).statusCode).toBe(403);
+      expect((await putRunnerNetwork(t, cookie, id, NONE)).statusCode).toBe(403);
+    }
+    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+    for (const cookie of [owner, admin]) {
+      expect((await send('GET', `/api/runners/${id}`, cookie)).statusCode).toBe(200);
+      expect((await putRunnerNetwork(t, cookie, id, NONE)).statusCode).toBe(200);
+    }
+  });
+
+  it('lets setup:read view the setting but not save it', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const reader = await loginWithRole(t, orgA, 'rn-net-reader', await customRole(t, orgA, ['setup:read']));
+    const got = await send('GET', `/api/runners/${id}`, reader);
+    expect(got.json<RunnerDto>().networkAccess).toEqual(NEW_DEFAULT);
+    expect((await putRunnerNetwork(t, reader, id, NONE)).statusCode).toBe(403);
+    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+  });
+
+  it("answers 404 for another project's or org's runner and 401 signed out, changing nothing", async () => {
+    const p1 = await newProject();
+    const p2 = await newProject();
+    const id = await defaultRunnerId(t, orgA, p2);
+    const admin = await inviteAndLogin(t, orgA, 'rn-net-p1', 'admin', { type: 'project', projectIds: [p1] });
+    for (const cookie of [admin, bob]) {
+      expect((await send('GET', `/api/runners/${id}`, cookie)).statusCode).toBe(404);
+      expect((await putRunnerNetwork(t, cookie, id, NONE)).statusCode).toBe(404);
+    }
+    expect((await putRunnerNetwork(t, '', id, NONE)).statusCode).toBe(401);
+    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+    expect(await networkAudit(p2)).toEqual([]);
   });
 });

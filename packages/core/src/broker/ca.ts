@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { webcrypto } from 'node:crypto';
+import { isIP } from 'node:net';
 import * as x509 from '@peculiar/x509';
 import type { Clock } from '../clock';
 
@@ -13,6 +14,9 @@ const LEAF_MAX_MS = 24 * 3_600_000;
 const ALG = { name: 'ECDSA', namedCurve: 'P-256' } as const;
 const SIGN_ALG = { name: 'ECDSA', hash: 'SHA-256' } as const;
 const HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+/** The same, with the `_` that some real host names hold. */
+const UNDERSCORE_HOST_RE =
+  /^(?=.{1,253}$)[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
 
 const crypto = webcrypto as unknown as Crypto;
 x509.cryptoProvider.set(crypto);
@@ -56,9 +60,14 @@ export async function createRunCa(o: { clock: Clock; validForMs: number; name?: 
   return { certPem: cert.toString('pem'), keyPem: toPem('PRIVATE KEY', pkcs8) };
 }
 
-/** A leaf for one DNS host, signed by the CA, valid 24 h or until the CA ends. */
-export async function issueLeaf(ca: PemPair, host: string, o: { clock: Clock }): Promise<PemPair> {
-  if (!HOST_RE.test(host)) throw new Error('issueLeaf: host must be a plain DNS name (no port, no wildcard)');
+/**
+ * A leaf for one DNS host, signed by the CA, valid 24 h or until the CA ends. With `anySite` (the run's gateway, which
+ * has to tell a tool why any site is blocked) the host may also be an address, or a name with `_`.
+ */
+export async function issueLeaf(ca: PemPair, host: string, o: { clock: Clock; anySite?: boolean }): Promise<PemPair> {
+  const address = o.anySite === true && isIP(host) !== 0;
+  if (!address && !(o.anySite === true ? UNDERSCORE_HOST_RE : HOST_RE).test(host))
+    throw new Error('issueLeaf: host must be a plain DNS name (no port, no wildcard)');
   const caCert = new x509.X509Certificate(ca.certPem);
   const caKey = await crypto.subtle.importKey('pkcs8', fromPem(ca.keyPem), ALG, false, ['sign']);
   const keys = await crypto.subtle.generateKey(ALG, true, ['sign', 'verify']);
@@ -77,7 +86,7 @@ export async function issueLeaf(ca: PemPair, host: string, o: { clock: Clock }):
       new x509.BasicConstraintsExtension(false, undefined, true),
       new x509.KeyUsagesExtension(x509.KeyUsageFlags.digitalSignature, true),
       new x509.ExtendedKeyUsageExtension([x509.ExtendedKeyUsage.serverAuth], false),
-      new x509.SubjectAlternativeNameExtension([{ type: 'dns', value: host }], false),
+      new x509.SubjectAlternativeNameExtension([{ type: address ? 'ip' : 'dns', value: host }], false),
     ],
   });
   const pkcs8 = await crypto.subtle.exportKey('pkcs8', keys.privateKey);

@@ -96,7 +96,14 @@ export { agentsFixture, manyAgents } from './dto/agents';
 export { cliTranscriptFixtures, transcriptFixtures, transcriptStateFixtures, type CliTranscript } from './transcript';
 export { terminalByRun, autoResumedTerminal } from './terminal';
 export { usageCellPage2, usageCellPage3 } from './usage';
-export { runDetails, runDetailPrMerged, runnerRunDetails, runnerRunLinks, runUsageDetails } from './runDetail';
+export {
+  runDetails,
+  runDetailPrMerged,
+  runnerRunDetails,
+  runnerRunLinks,
+  runUsageDetails,
+  blockedSites,
+} from './runDetail';
 export {
   setupScript,
   setupDraft,
@@ -194,6 +201,8 @@ export {
 export { effectiveAgentChoices, orgPluginRows, platformPluginRows } from './pluginFixtures';
 export type { PluginKind, PluginSettingView } from './pluginFixtures';
 export {
+  networkDrafts,
+  packageManagerGroups,
   runnerAuditRows,
   runnerById,
   runnerContentsText,

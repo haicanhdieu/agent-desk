@@ -1,5 +1,5 @@
-import type { RunnerDto, RunnerSize } from '@agentdesk/contracts';
-import type { RunnerListItem, RunnerWhereOption } from '@/components';
+import type { RunnerDto, RunnerNetworkAccess, RunnerSize } from '@agentdesk/contracts';
+import type { NetworkDraft, RunnerListItem, RunnerWhereOption } from '@/components';
 import type { RunnerGeneralView } from '@/screens';
 import { formatCores, formatGb } from '../resources/format';
 
@@ -51,6 +51,11 @@ export function toRunnerGeneral(dto: RunnerDto): RunnerGeneralView {
     maximum: null,
     usage: runnerUseText(dto.usage.rules),
   };
+}
+
+/** The Network access form of the saved setting: one rule per line. */
+export function toNetworkDraft(access: RunnerNetworkAccess): NetworkDraft {
+  return { level: access.level, rules: access.allowedRules.join('\n'), packageManagers: access.allowPackageManagers };
 }
 
 /** The runners as the spawner form's Where offers them, in the order given (the default first). */

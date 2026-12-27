@@ -40,6 +40,7 @@ describe('RunWorkflow reopened session', () => {
     const jobs = count(s, 'createRunSecretAndJob');
     expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
     await waitFor(() => count(s, 'createRunSecretAndJob') > jobs, 'reopen Job');
+    expect(s.createOpts.at(-1)).toMatchObject({ resume: true });
     await h.signal(signals.sessionStarted);
     await waitFor(() => statuses(s).at(-1) === 'done', 'done after reopen');
   }
@@ -70,6 +71,21 @@ describe('RunWorkflow reopened session', () => {
     await h.signal(signals.dropSession);
     expect(await h.executeUpdate(signals.finishRun)).toEqual({ accepted: true });
     await h.result();
+  });
+
+  it('a reopen that cannot be limited leaves the run finished with the reason', async () => {
+    const { s, h } = await succeededAndKept();
+    s.resumeCreateFailure = 'NetworkLimitRefused';
+    s.resumeCreateMessage = 'the network limit could not be set up';
+    expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
+    await waitFor(() => count(s, 'restoreParked') === 1, 'restoreParked');
+    await waitPhase(h, 'parked');
+    expect(s.restores).toEqual([
+      { kind: 'done', sessionExpiresAt: s.lastExpiry, reason: 'the network limit could not be set up' },
+    ]);
+    expect(s.createOpts.slice(1)).toEqual([expect.objectContaining({ resume: true })]);
+    await h.signal(signals.dropSession);
+    expect((await h.result()).status).toBe('succeeded');
   });
 
   it('Close session (finishRun) re-parks as succeeded with a fresh keep time and no ticket comment', async () => {

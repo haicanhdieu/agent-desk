@@ -2813,3 +2813,133 @@ describe('kept endings (idle-release)', () => {
     await expect(sendUpdate(resumeRun)).rejects.toThrow('Only a paused run');
   });
 });
+
+describe('a network limit that cannot be set up', () => {
+  const REASON = 'the network limit could not be set up';
+  const OOM = { exitCode: 137, agentStarted: true, podReason: 'OOMKilled' } as const;
+  const LOCK_FAILED = { exitCode: 84, agentStarted: false, networkFailed: true } as const;
+  const refused = (activity = 'createRunSecretAndJob'): Error =>
+    failedActivity(activity, REASON, 'NetworkLimitRefused');
+  const paused = (h: Harness): number => h.comments.filter((c) => c.kind === 'paused').length;
+  const starts = (h: Harness): number => h.createOpts.filter((o) => o?.resume).length;
+  const releases = (): number => runtime.externalSignals.filter((s) => s.includes('releaseSlot')).length;
+
+  /** The follower of every pod fails with the cluster's refusal. */
+  function refuseInFollow(): void {
+    runtime.activities.followPodLogs = () => Promise.reject(refused('followPodLogs'));
+  }
+
+  it.each([
+    ['the start is refused', (h: Harness) => void (h.startCreateError = refused())],
+    ['the follower is refused', () => refuseInFollow()],
+  ])('a new run fails with the reason when %s', async (_name, arrange) => {
+    const h = start();
+    arrange(h);
+    const outcome = await h.done;
+
+    expect(outcome).toEqual({ status: 'failed', failureReason: REASON });
+    expect(h.statuses.at(-1)).toMatchObject({ status: 'failed', failureReason: REASON });
+    expect(releases()).toBe(1);
+  });
+
+  it('a new run whose first pod could not be locked fails with the reason and its Job is deleted', async () => {
+    const h = start();
+    await toRunning(h);
+    h.pods[0]?.exit(LOCK_FAILED);
+
+    await expect(h.done).resolves.toEqual({ status: 'failed', failureReason: REASON });
+    expect(h.calls).toContain('deleteJob');
+    expect(releases()).toBe(1);
+  });
+
+  it('a history without the patch keeps the old reason for a refused start', async () => {
+    runtime.unpatched.add('network-start-refused');
+    const h = start();
+    h.startCreateError = refused();
+
+    await expect(h.done).resolves.toMatchObject({ failureReason: `createRunSecretAndJob failed: ${REASON}` });
+  });
+
+  it('a history without the patch keeps the old reason for a refused resume', async () => {
+    runtime.unpatched.add('network-start-refused');
+    const h = start();
+    await toParked(h, 'needs_input');
+    h.resumeCreateError = refused();
+    await sendUpdate(resumeRun);
+    await waitFor('restoreParked', () => h.restores.length === 1);
+
+    expect(h.restores[0]?.reason).toBe('the pod could not start');
+  });
+
+  it.each([
+    ['a person Resume', 'needs_input', () => sendUpdate(resumeRun)],
+    ['a ticket reply', 'needs_input', () => sendUpdate(replyRun, { text: 'yes', commentId: 'c1', login: 'octo' })],
+    ['a reopen', 'done', () => sendUpdate(resumeRun)],
+  ] as const)('refused %s is put back as %s with the reason', async (_name, kind, act) => {
+    const h = start();
+    await toParked(h, kind);
+    h.resumeCreateError = refused();
+    await act();
+    await waitFor('restoreParked', () => h.restores.length === 1);
+    await waitFor('parked again', () => phase() === 'parked');
+    await settle();
+
+    expect(h.restores).toEqual([expect.objectContaining({ kind, reason: REASON })]);
+    expect(starts(h)).toBe(1);
+    expect(h.outcome).toBeUndefined();
+  });
+
+  it('a refused automatic resume is not tried again', async () => {
+    const h = start({ autoResumeMax: 3 });
+    await toRunning(h);
+    h.resumeCreateError = refused();
+    h.pods[0]?.exit(OOM);
+    await waitFor('paused comment', () => paused(h) === 1);
+    await settle();
+
+    expect(starts(h)).toBe(1);
+    expect(h.autoResumes.map((r) => r.event)).toEqual(['resume']);
+    expect(h.restores).toEqual([expect.objectContaining({ reason: REASON })]);
+    expect(pendingTimers()).not.toContain(60_000);
+  });
+
+  it('a refused requeue is not tried again and gives its yield back', async () => {
+    const h = await overRun({ autoResumeMax: 3 });
+    h.resumeCreateError = refused();
+    sendSignal(yieldSlot);
+    await waitFor('paused comment', () => paused(h) === 1);
+    await settle();
+
+    expect(starts(h)).toBe(1);
+    expect(h.autoResumes).toEqual([]);
+    expect(runtime.externalSignals.filter((s) => s.startsWith('resource-gate:yieldSettled'))).toHaveLength(1);
+    expect(releases()).toBe(2);
+    expect(pendingTimers()).not.toContain(60_000);
+  });
+
+  it('a resumed pod refused by the follower puts the run back with the reason', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    refuseInFollow();
+    await sendUpdate(resumeRun);
+    await waitFor('restoreParked', () => h.restores.length === 1);
+
+    expect(h.restores[0]?.reason).toBe(REASON);
+  });
+
+  it('a failure inside the pod is tried again, and the last try says it was the network', async () => {
+    const h = start({ autoResumeMax: 2 });
+    await toRunning(h);
+    h.pods[0]?.exit(OOM);
+    await waitFor('first try', () => h.pods.length === 2);
+    h.pods[1]?.exit(LOCK_FAILED);
+    await waitFor('retry timer', () => pendingTimers().includes(60_000));
+    fireTimer(60_000);
+    await waitFor('second try', () => h.pods.length === 3);
+    h.pods[2]?.exit(LOCK_FAILED);
+    await waitFor('gave up', () => paused(h) === 1);
+
+    expect(h.restores.map((r) => r.reason)).toEqual([REASON, REASON]);
+    expect(h.autoResumes.map((r) => r.event)).toEqual(['resume', 'resume', 'gave_up']);
+  });
+});

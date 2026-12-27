@@ -58,6 +58,7 @@ export function statusMessage(run: RunDto, seq: number): RunStatusEvent {
     reopenedAt: run.reopenedAt,
     idleEndsAt: run.idleEndsAt,
     sessionExtensionsLeft: run.sessionExtensionsLeft,
+    blockedSiteCount: run.blockedSiteCount,
   };
 }
 

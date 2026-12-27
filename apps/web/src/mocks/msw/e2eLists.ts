@@ -174,6 +174,7 @@ function runOf(spec: RunSpec): RunDto {
     ticketProvider: 'github',
     changeRequest: null,
     changeRequests: [],
+    blockedSiteCount: 0,
   };
 }
 

@@ -3,6 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import {
   activityFixtures,
   autoResumedTerminal,
+  blockedSites,
   runDetailPrMerged,
   runDetails,
   runnerRunDetails,
@@ -828,5 +829,62 @@ export const RunSucceededKeptAfterFinish: Story = {
     },
     lines: terminalByRun[62],
     onResume: () => undefined,
+  },
+};
+
+// Network access: the Blocked sites section of the side panel, and a run whose network limit could not be set up.
+const blocked = (
+  sites: NonNullable<RunDetailProps['blockedSites']>,
+  data: RunDetailProps['data'] = runDetails.RunRunning,
+  lines: RunDetailProps['lines'] = terminalByRun[61],
+): Story => ({
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data, lines, blockedSites: sites },
+  // The section sits low in the panel: bring it into view.
+  play: ({ canvasElement }) => {
+    within(canvasElement).getByText('Blocked sites').scrollIntoView?.({ block: 'center' });
+  },
+});
+export const RunBlockedSites: Story = blocked(blockedSites.few);
+export const RunBlockedSitesCollapsed: Story = blocked({ ...blockedSites.few, defaultOpen: false });
+export const RunBlockedSitesEnded: Story = blocked(blockedSites.few, runDetails.RunSucceeded, terminalByRun[60]);
+export const RunBlockedSitesQueued: Story = blocked(blockedSites.few, queuedData, terminalByRun[63]);
+export const RunBlockedSitesReconnecting: Story = blocked(blockedSites.few, runDetails.RunReconnect);
+export const RunBlockedSitesPaged: Story = blocked(blockedSites.paged);
+export const RunBlockedSitesPageLoading: Story = blocked(blockedSites.pageLoading);
+export const RunBlockedSitesLoading: Story = blocked(blockedSites.loading);
+export const RunBlockedSitesError: Story = blocked(blockedSites.error);
+
+export const RunNetworkStartFailed: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: {
+      ...runDetails.RunFailed,
+      run: { ...runDetails.RunFailed.run, statusNote: undefined, duration: '3s' },
+      elapsed: '3s',
+      endNote: {
+        title: 'Failed after 3s: the network limit could not be set up',
+        body: 'The agent did not start.',
+        actions: [{ label: 'Copy /code-review', icon: 'copy' }],
+      },
+    },
+    lines: [],
+  },
+};
+export const RunNetworkResumeFailed: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: {
+      ...runDetails.RunPaused,
+      session: {
+        ...runDetails.RunPaused.session,
+        state: 'paused',
+        resumeFailure: 'Resume failed: the network limit could not be set up',
+      },
+    },
+    lines: terminalByRun[62],
   },
 };

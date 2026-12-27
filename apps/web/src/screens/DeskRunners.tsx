@@ -13,14 +13,16 @@ import {
 } from '../components';
 import { DeskFrame, type DeskFrameData } from './DeskFrame';
 import { DeskSetupEnvironment, type DeskSetupEnvironmentProps } from './DeskSetupEnvironment';
+import { DeskRunnerNetwork, type DeskRunnerNetworkProps } from './DeskRunnerNetwork';
 import { RunnerSetupScript, type RunnerSetupScriptProps } from './RunnerSetupScript';
 import styles from './DeskRunners.module.css';
 
-export type RunnerPaneTab = 'general' | 'environment' | 'script';
+export type RunnerPaneTab = 'general' | 'environment' | 'network' | 'script';
 
 const PANE_TABS: { value: RunnerPaneTab; label: string }[] = [
   { value: 'general', label: 'General' },
   { value: 'environment', label: 'Environment' },
+  { value: 'network', label: 'Network access' },
   { value: 'script', label: 'Setup script' },
 ];
 const TAB_PREFIX = 'runner';
@@ -84,6 +86,8 @@ export interface DeskRunnersProps {
   onSaveGeneral?(draft: RunnerGeneralDraft): void;
   /** The open runner's Environment tab. */
   environment?: DeskSetupEnvironmentProps;
+  /** The open runner's Network access tab. */
+  network?: DeskRunnerNetworkProps;
   /** The open runner's Setup script tab. */
   script?: RunnerSetupScriptProps;
   onNew?(): void;
@@ -254,7 +258,7 @@ function DeskRunnersSkeleton() {
   );
 }
 
-/** Runners (Configure > Runners): the project's runners beside the open runner's General, Environment and Setup script tabs. */
+/** Runners (Configure > Runners): the project's runners beside the open runner's General, Environment, Network access and Setup script tabs. */
 export function DeskRunners({
   frame,
   loading,
@@ -273,6 +277,7 @@ export function DeskRunners({
   generalError,
   onSaveGeneral,
   environment,
+  network,
   script,
   onNew,
   onDuplicate,
@@ -369,6 +374,9 @@ export function DeskRunners({
             </TabPanel>
             <TabPanel value="environment" active={tab} idPrefix={TAB_PREFIX}>
               {environment && <DeskSetupEnvironment {...environment} />}
+            </TabPanel>
+            <TabPanel value="network" active={tab} idPrefix={TAB_PREFIX}>
+              {network && <DeskRunnerNetwork key={active.id} {...network} />}
             </TabPanel>
             <TabPanel value="script" active={tab} idPrefix={TAB_PREFIX}>
               {script && (

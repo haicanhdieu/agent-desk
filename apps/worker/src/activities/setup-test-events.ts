@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { BlockedSite } from '@agentdesk/contracts';
 import { setupTestEvents, setupTests, type Tx } from '@agentdesk/db';
 import { appendSeqEvent, storeLineEvent, type LineEventTable } from './follow-core';
 
@@ -41,6 +42,20 @@ export async function appendSetupTestEvent(
       });
     },
   });
+}
+
+/** One `blocked_site` line in the test's log per site, in the order given. Must run inside `withOrg`. */
+export async function appendBlockedSiteEvents(
+  tx: Tx,
+  orgId: string,
+  setupTestId: string,
+  sites: readonly BlockedSite[],
+): Promise<void> {
+  for (const { host, kind } of sites) {
+    const text = `Network access blocked ${host}${kind === 'path' ? ', some paths' : ''}.`;
+    const payload = { kind: 'blocked_site', host, scope: kind, text };
+    await appendSetupTestEvent(tx, orgId, { setupTestId, type: 'lifecycle', payload });
+  }
 }
 
 /** The test's events as the shared line-event store sees them. */

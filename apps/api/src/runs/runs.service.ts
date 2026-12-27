@@ -11,6 +11,7 @@ import {
   projects,
   runActivity,
   runActivityState,
+  runBlockedSites,
   runEvents,
   rules,
   runners,
@@ -57,6 +58,7 @@ import {
   type RunListItem,
   type RunActivitySummary,
   type RunUsageDetail,
+  type BlockedSite,
   type RunListQuery,
   type RunListFilter,
   type RunListResponse,
@@ -251,6 +253,7 @@ export class RunsService {
       prompt: row.prompt,
       finalPrompt: row.finalPrompt,
       usage,
+      blockedSiteCount: row.blockedSiteCount,
     };
   }
 
@@ -964,6 +967,27 @@ export class RunsService {
     return withOrg(this.db, org.orgId, async (tx) => {
       const row = await this.loadRun(tx, runId);
       return this.dto(tx, row);
+    });
+  }
+
+  /** The sites the run's gateway refused, first blocked first; new ones arrive at the end, so no page shifts. */
+  async blockedSites(org: OrgContext, runId: string, q: PageQuery): Promise<Page<BlockedSite>> {
+    return withOrg(this.db, org.orgId, async (tx) => {
+      const run = await this.loadRun(tx, runId);
+      const where = and(eq(runBlockedSites.runId, run.id), eq(runBlockedSites.projectId, run.projectId));
+      const { limit, offset } = pageWindow(q);
+      const [counted] = await tx
+        .select({ total: sql<number>`count(*)::int` })
+        .from(runBlockedSites)
+        .where(where);
+      const rows = await tx
+        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind })
+        .from(runBlockedSites)
+        .where(where)
+        .orderBy(asc(runBlockedSites.firstBlockedAt), asc(runBlockedSites.host))
+        .limit(limit)
+        .offset(offset);
+      return toPage(rows, counted?.total ?? 0, q);
     });
   }
 

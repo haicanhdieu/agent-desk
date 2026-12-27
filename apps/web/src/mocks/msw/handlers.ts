@@ -38,6 +38,7 @@ import {
   type ProjectConnectionDto,
   type ProjectDto,
   type RunDto,
+  type RunnerNetworkAccess,
   type RunListFilter,
   type RunnerDto,
   RUNNERS_MAX_PER_PROJECT,
@@ -99,6 +100,7 @@ import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
 import { agentPluginDtos } from '../dto/plugins';
 import { noPlugins, environmentFixtures, setupScriptFixtures } from '../dto/setup';
 import { migratedRunnerFixtures, runnerFixtures } from '../dto/runners';
+import { blockedSiteFixtures, blockedSitesRun } from '../dto/runs';
 import {
   NO_ROLE,
   concurrencyFor,
@@ -711,13 +713,15 @@ const usageSummary = (detail: RunUsageDetail): RunUsageSummary => ({
 /** As the API: a list item carries how many runs its ticket has had in the project, all statuses. */
 const withTicketRunCount = (
   run: MockRun,
-): Omit<RunDto, 'usage'> & {
+): Omit<RunDto, 'usage' | 'blockedSiteCount'> & {
   usage: RunUsageSummary | null;
   ticketRunCount: number;
   linkedTickets: LinkedTicketDto[];
 } => {
   const projectRuns = db().runs.filter((r) => r.projectId === run.projectId);
-  const dto = toDto(run);
+  // The count is the run page's alone.
+  const dto: Omit<RunDto, 'blockedSiteCount'> & { blockedSiteCount?: number } = { ...toDto(run) };
+  delete dto.blockedSiteCount;
   return {
     ...dto,
     usage: dto.usage ? usageSummary(dto.usage) : null,
@@ -927,6 +931,13 @@ function changeRequestFor(
 
 const findSetupTest = (id: string): SetupTestDto | undefined => db().setupTests.find((t) => t.id === id);
 
+/** What a new runner may reach. */
+const newRunnerNetwork = (): RunnerNetworkAccess => ({
+  level: 'limited',
+  allowedRules: [],
+  allowPackageManagers: true,
+});
+
 /** The project's runners; a project the store has none for (made after the seed) starts with its Default. */
 function runnersOf(projectId: string): RunnerDto[] {
   const existing = db().runners[projectId];
@@ -949,6 +960,7 @@ function runnersOf(projectId: string): RunnerDto[] {
     exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
+    networkAccess: newRunnerNetwork(),
     createdAt,
     updatedAt: createdAt,
   };
@@ -1416,6 +1428,7 @@ function createRunner(
     exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
+    networkAccess: source ? structuredClone(source.networkAccess) : newRunnerNetwork(),
     createdAt: at,
     updatedAt: at,
   };
@@ -2055,6 +2068,12 @@ const impl: Impl = {
     if (row.isDefault) mirrorDefaultRunner(row.projectId);
     return toRunnerDto(row);
   },
+  'runners.networkAccess': ({ params, body }) => {
+    const row = runnerRow(params.runnerId);
+    row.networkAccess = structuredClone(body);
+    row.updatedAt = now();
+    return toRunnerDto(row);
+  },
   'runners.setDefault': ({ params }) => toRunnerDto(makeDefaultRunner(runnerRow(params.runnerId))),
   'runners.remove': ({ params }) => removeRunner(runnerRow(params.runnerId)),
   'runnerEnv.list': ({ params, query }) => listEnv(runnerRow(params.runnerId), query),
@@ -2259,6 +2278,14 @@ const impl: Impl = {
   },
   'runs.get': ({ params }) => toDto(withAgentIdleEnd(runOf(params.runId))),
   'runs.log': ({ params }) => ({ items: db().runEvents[runOf(params.runId).id] ?? [] }),
+  'runs.blockedSites': ({ params, query }) => {
+    const run = runOf(params.runId);
+    if (run.projectId !== ids.project.invoicerApi) return slicePage([], query);
+    if (run.number === blockedSitesRun.error) {
+      throw new Problem({ status: 500, title: 'Internal Server Error', type: 'internal', requestId: 'req-123' });
+    }
+    return slicePage(blockedSiteFixtures[run.number] ?? [], query);
+  },
   'runs.activity': ({ params }) => {
     runOf(params.runId);
     return activityAnswer();

@@ -85,7 +85,7 @@ Several tasks are built in parallel against these. They are fixed.
 - Agent call: of two rules that differ only in host case the first place is kept, in lower case (spec Q4). Reason: host case has no meaning.
 - Agent call: a trailing `/` is part of the path, so `/status` does not allow `/status/`. Reason: the spec says "that exact path".
 - Agent call: a blocked site is `path` when some policy entry covers its host and port for some paths, else `site`. Reason: this is what "some paths" says.
-- Agent call: TC-14.2, TC-21.x and TC-26.x use the dev fake hosts `localhost:3443` and `localhost:3444` in place of `gw.e2e.test`. Reason: a Gateway host goes through the unchanged broker, which looks names up in real DNS.
+- Agent call: TC-14.2 uses the dev fake host `localhost:3443`. TC-21.x and TC-26.x use `gw.e2e.test`, which the broker (and, for a setup test, the fake pod's gateway) dials to the dev Gateway host on `localhost:3444`, in `KUBE_MODE=fake` only. Reason: the cases name `gw.e2e.test`, and it has no DNS record.
 - Agent call: local e2e project helpers save the project's runner at Full unless a spec opts out. Reason: it covers every existing spec in one file.
 - Agent call: a locked fake pod gets no `AGENTDESK_BROKER_HOSTS`, so every call goes to the fake gateway. Reason: this answers spec Q1 and Q2 with the existing `broker-calls` seam.
 - Agent call: a reopened run and a used-up requeue show the same "Resume failed: ..." words (spec Q3). Reason: the existing banner covers both.
@@ -290,12 +290,12 @@ The list is the output of `next-stories.mjs files run-network-access`, plus the 
   - `DeskRunners` gains `network?: DeskRunnerNetworkProps` and the tab value `'network'`; `RunDetail` and `RunSidePanel` gain `blockedSites?: RunBlockedSitesProps`.
   - Fixtures in `@/mocks`: `networkDrafts`, `packageManagerGroups`, `blockedSites`, `runnerAuditRows.networkChanged`.
 
-- [ ] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote run-network-access`. Never copy or retype a next file by hand.
-- [ ] **Step 2:** If it prints `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `promote run-network-access --finish`.
-- [ ] **Step 3:** `git status --short` lists only the files above. The `features/runs` files differ from the product only in import paths, so they may come back unchanged; that is fine.
-- [ ] **Step 4:** Update the tests for what the stories changed, and nothing else: the "BR-5: the open runner has ..." case of `deskRunners.test.tsx` and TC-5.1 and TC-5.2 of `runners.spec.ts` expect General, Environment, Network access, Setup script; a case that quotes the old Duplicate sentence takes the new one from the spec's Copy table. The tab stays empty until Task 21 passes `network`.
-- [ ] **Step 5:** Run `pnpm --filter @agentdesk/web exec vitest run src/screens/deskRunners.test.tsx -t "BR-5: the open runner has"`, `... src/components/RunnerDialog.test.tsx -t "<the Duplicate case>"`, `... src/screens/runDetail.test.tsx -t "the side panel has"`, then `vite build --mode mock` and `playwright test e2e/mock/runners.spec.ts -g "TC-5\.[12]"`. Expected: PASS. Open the promoted stories in Storybook: no `Next/` title is left and each renders. `pnpm --filter @agentdesk/web typecheck` passes.
-- [ ] **Step 6:** Commit `feat(web): promote the network access and blocked sites stories`.
+- [x] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote run-network-access`. Never copy or retype a next file by hand.
+- [x] **Step 2:** If it prints `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `promote run-network-access --finish`.
+- [x] **Step 3:** `git status --short` lists only the files above. The `features/runs` files differ from the product only in import paths, so they may come back unchanged; that is fine.
+- [x] **Step 4:** Update the tests for what the stories changed, and nothing else: the "BR-5: the open runner has ..." case of `deskRunners.test.tsx` and TC-5.1 and TC-5.2 of `runners.spec.ts` expect General, Environment, Network access, Setup script; a case that quotes the old Duplicate sentence takes the new one from the spec's Copy table. The tab stays empty until Task 21 passes `network`.
+- [x] **Step 5:** Run `pnpm --filter @agentdesk/web exec vitest run src/screens/deskRunners.test.tsx -t "BR-5: the open runner has"`, `... src/components/RunnerDialog.test.tsx -t "<the Duplicate case>"`, `... src/screens/runDetail.test.tsx -t "the side panel has"`, then `vite build --mode mock` and `playwright test e2e/mock/runners.spec.ts -g "TC-5\.[12]"`. Expected: PASS. Open the promoted stories in Storybook: no `Next/` title is left and each renders. `pnpm --filter @agentdesk/web typecheck` passes.
+- [x] **Step 6:** Commit `feat(web): promote the network access and blocked sites stories`.
 
 ### Task 2: Rule parser, limits, package list and setting types
 
@@ -336,7 +336,7 @@ export const PACKAGE_MANAGER_GROUPS: readonly { name: string; sites: readonly st
 export const PACKAGE_MANAGER_SITES: readonly string[]; // all groups, flat, in order
 ```
 
-- [ ] **Step 1: Write the failing tests** in `network-access.test.ts` (T-1, T-4, `decodePath` table of T-3):
+- [x] **Step 1: Write the failing tests** in `network-access.test.ts` (T-1, T-4, `decodePath` table of T-3):
 
 ```ts
 const put = (allowedRules: string[]) =>
@@ -407,10 +407,10 @@ it('has the package list of issue #697 and every entry is a rule', () => {
 });
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/network-access.test.ts -t "names line 3"`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement.** Copy the list from issue #697, "Default allowed domains (package manager list)", with its group names: `gh issue view 697 --json body --jq .body`. Check the group names and order against `packageManagerGroups` in `apps/web/src/mocks/runners.ts` (or its next copy), and set `SNAPSHOT_SHA256` from the issue text, not from the constant. Order of checks for a line: trim, blank, length, scheme (`://`), `?` or `#`, bare `*`, IP, port, wildcard, the rest. A line reports its first problem, and the request reports the first bad line only. Host: at least two labels, each 1 to 63 of `[a-z0-9-]` with no hyphen at either end, at most 253 in all, last label not all digits. After one decode a part is refused when it is empty, `.` or `..`, or holds a control character, `\`, `;`, `#`, `?` or `%`. Export the file from `src/index.ts`.
-- [ ] **Step 4:** Run each `it` title above with `-t`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): add the network access rule parser and package list`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/network-access.test.ts -t "names line 3"`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement.** Copy the list from issue #697, "Default allowed domains (package manager list)", with its group names: `gh issue view 697 --json body --jq .body`. Check the group names and order against `packageManagerGroups` in `apps/web/src/mocks/runners.ts` (or its next copy), and set `SNAPSHOT_SHA256` from the issue text, not from the constant. Order of checks for a line: trim, blank, length, scheme (`://`), `?` or `#`, bare `*`, IP, port, wildcard, the rest. A line reports its first problem, and the request reports the first bad line only. Host: at least two labels, each 1 to 63 of `[a-z0-9-]` with no hyphen at either end, at most 253 in all, last label not all digits. After one decode a part is refused when it is empty, `.` or `..`, or holds a control character, `\`, `;`, `#`, `?` or `%`. Export the file from `src/index.ts`.
+- [x] **Step 4:** Run each `it` title above with `-t`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): add the network access rule parser and package list`.
 
 ### Task 3: Columns, table and migrations
 
@@ -419,11 +419,11 @@ it('has the package list of issue #697 and every entry is a rule', () => {
 **Files:**
 
 - Modify: `packages/db/src/schema/app.ts`
-- Create: `packages/db/migrations/0100_runner_network_access.sql`
-- Create: `packages/db/migrations/0101_run_blocked_sites.sql`
+- Create: `packages/db/migrations/0102_runner_network_access.sql`
+- Create: `packages/db/migrations/0103_run_blocked_sites.sql`
 - Modify: `packages/db/migrations/meta/_journal.json`
-- Create: `packages/db/migrations/meta/0100_snapshot.json`
-- Create: `packages/db/migrations/meta/0101_snapshot.json`
+- Create: `packages/db/migrations/meta/0102_snapshot.json`
+- Create: `packages/db/migrations/meta/0103_snapshot.json`
 - Modify: `packages/db/test/applied-migrations.sha256`
 - Test: `packages/db/test/migrate.int.test.ts`
 - Test: `packages/db/test/rls.int.test.ts`
@@ -437,15 +437,15 @@ it('has the package list of issue #697 and every entry is a rule', () => {
   - `runs.blockedSiteCount` (integer, not null, default 0)
   - `runBlockedSites` = table `run_blocked_sites`: `orgId`, `projectId`, `runId` (FK `runs.id`, cascade), `host` (check 1 to 253 characters), `kind` (check `site`, `path`), `firstBlockedAt` (timestamptz, default `now()`); primary key `(run_id, host)`; indexes `run_blocked_sites_org_idx (org_id)` and `run_blocked_sites_list_idx (run_id, first_blocked_at, host)`; `orgPolicy()`.
 
-- [ ] **Step 1: Write the failing tests** (T-7 and the RLS cases):
-  - `migrate.int.test.ts`, "0100 makes every existing runner Full": migrate to `0099`, insert one runner in each of two orgs, migrate on. Both rows are `{ network_level: 'full', allowed_rules: [], allow_package_managers: true }`; a third runner inserted afterwards without the new columns is the same; `network_level = 'open'` fails on `runners_network_level_check`.
-  - `migrate.int.test.ts`, "0101 starts every run at no blocked sites": an existing run has `blocked_site_count = 0`; `run_blocked_sites` is empty; after inserting a row and deleting the run, the row is gone.
+- [x] **Step 1: Write the failing tests** (T-7 and the RLS cases):
+  - `migrate.int.test.ts`, "0102 makes every existing runner Full": migrate to `0100`, insert one runner in each of two orgs, migrate on. Both rows are `{ network_level: 'full', allowed_rules: [], allow_package_managers: true }`; a third runner inserted afterwards without the new columns is the same; `network_level = 'open'` fails on `runners_network_level_check`.
+  - `migrate.int.test.ts`, "0103 starts every run at no blocked sites": an existing run has `blocked_site_count = 0`; `run_blocked_sites` is empty; after inserting a row and deleting the run, the row is gone.
   - `rls.int.test.ts`, "run_blocked_sites does not leak between orgs": org B reads none of org A's rows, an insert under org B with org A's `org_id` is refused, and with no org context nothing is read.
   - `tenant-isolation-catalog.int.test.ts`: add `run_blocked_sites` to the catalog case (forced RLS, policy, `agentdesk_app` grants).
-- [ ] **Step 2:** `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "0100"`. Expected: FAIL.
-- [ ] **Step 3: Implement** the schema, then generate with the repo's drizzle script (`docs/conventions/database.md`). First check that `0100` and `0101` are still free. `0101` also needs `FORCE ROW LEVEL SECURITY` and the grants, written as the last table migration that added a tenant table does it. Add both hashes to `applied-migrations.sha256`.
-- [ ] **Step 4:** Run the four cases with `-t`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(db): add the runner network setting and the blocked sites table`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "0102"`. Expected: FAIL.
+- [x] **Step 3: Implement** the schema, then generate with the repo's drizzle script (`docs/conventions/database.md`). First check that `0102` and `0103` are still free. `0103` also needs `FORCE ROW LEVEL SECURITY` and the grants, written as the last table migration that added a tenant table does it. Add both hashes to `applied-migrations.sha256`.
+- [x] **Step 4:** Run the four cases with `-t`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(db): add the runner network setting and the blocked sites table`.
 
 ### Task 4: DTO fields, routes and the web mock server
 
@@ -486,7 +486,7 @@ it('has the package list of issue #697 and every entry is a rule', () => {
   - `networkAccessOf(row: Pick<RunnerRow, 'networkLevel' | 'allowedRules' | 'allowPackageManagers'>): RunnerNetworkAccess`, exported from `runners.service.ts`.
   - MSW: `networkRunners = { none, limited, full, withPaths }` ids in `mocks/dto/runners.ts`; `blockedSitesRun = { none, few, many, error }` run numbers in `mocks/dto/runs.ts` (0, 2, 150 sites, and a route that answers 500 with a request id). `few` is `example.com` (`path`) and `other.example.com` (`site`); `many` is `s1.example.com` to `s150.example.com`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 // runs.test.ts
@@ -503,10 +503,10 @@ it('carries the blocked site count on a run, not on a list item', () => {
 // "pages blocked sites": blockedSitesRun.many, pageSize 100, pages 1 and 2 give 150 different hosts; .none gives total 0; .error gives 500.
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/runs.test.ts -t "carries the blocked site count"`. Expected: FAIL.
-- [ ] **Step 3: Implement** contracts, then the real one-line mappings in the API (`networkAccess: networkAccessOf(row)`; `blockedSiteCount: row.blockedSiteCount` in the run read and the status frame), the two controller handlers in the style of `size`, the two throwing methods, then MSW. Where another typed fixture fails to compile, add only the new field.
-- [ ] **Step 4:** Run the cases above, plus the existing `route-access.test.ts` and `routes.test.ts` cases that walk every route, by title. `pnpm typecheck` passes in contracts, api and web. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): add network access and blocked sites to runners, runs and routes`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/runs.test.ts -t "carries the blocked site count"`. Expected: FAIL.
+- [x] **Step 3: Implement** contracts, then the real one-line mappings in the API (`networkAccess: networkAccessOf(row)`; `blockedSiteCount: row.blockedSiteCount` in the run read and the status frame), the two controller handlers in the style of `size`, the two throwing methods, then MSW. Where another typed fixture fails to compile, add only the new field.
+- [x] **Step 4:** Run the cases above, plus the existing `route-access.test.ts` and `routes.test.ts` cases that walk every route, by title. `pnpm typecheck` passes in contracts, api and web. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): add network access and blocked sites to runners, runs and routes`.
 
 ### Task 5: Audit entry of a network change
 
@@ -528,7 +528,7 @@ it('carries the blocked site count on a run, not on a list item', () => {
   - `AuditAction` `'project.runner_network.updated'`; `AUDIT_CHANGE_FIELDS` `'networkLevel'`, `'allowedRules'`, `'allowPackageManagers'`.
   - In `audit-changes.ts`: `runnerNetworkAuditEntry(input: { projectId: string; runner: { id: string; name: string }; before: RunnerNetworkAccess; after: RunnerNetworkAccess })`, the same shape as `runnerSizeAuditEntry` (`targetType: 'runners'`), with payload `{ projectId, runnerId, runnerName, before, after }`, where `before` and `after` are `{ networkLevel, allowedRules: rules.join(', ') || null, allowPackageManagers }`. To avoid a dependency on Task 2, type the inputs structurally: `{ level: string; allowedRules: readonly string[]; allowPackageManagers: boolean }`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('names the network access fields and values', () => {
@@ -545,10 +545,10 @@ it('names the network access fields and values', () => {
 // describeAction.test.ts: 'project.runner_network.updated' on runner "Large build" reads 'updated the network access on runner Large build'
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/audit/changeRows.test.ts -t "names the network access"`. Expected: FAIL.
-- [ ] **Step 3: Implement**, with a line in `AUDIT_CHANGE_ALLOWLIST` and a branch in `recordedChanges` beside the runner size ones.
-- [ ] **Step 4:** Run both cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): describe a runner network change in the audit log`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/audit/changeRows.test.ts -t "names the network access"`. Expected: FAIL.
+- [x] **Step 3: Implement**, with a line in `AUDIT_CHANGE_ALLOWLIST` and a branch in `recordedChanges` beside the runner size ones.
+- [x] **Step 4:** Run both cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): describe a runner network change in the audit log`.
 
 ### Task 6: Gateway policy and path matching
 
@@ -583,7 +583,7 @@ export function matchesPath(pattern: NonNullable<NetworkRule['path']>, target: s
 export function patternOfTemplate(template: string): NonNullable<NetworkRule['path']> | null; // null: every path
 ```
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 const p = (rules: string[], always: AlwaysReachable[] = []) => compilePolicy({ version: 1, rules, always });
@@ -629,10 +629,10 @@ it('sends a host that is both always reachable and in a rule through the broker'
 
   "Another path of a grant host" also goes `via: 'broker'` when a rule allows it: the broker forwards an uncovered request without a credential, as today.
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/policy.test.ts -t "matches hosts"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Compare parts after `decodePath`: a `['*']` part of a rule matches one part with one piece; other parts match piece by piece, case-sensitive. `below` needs at least one more part. `kind` is `path` when `names(host, port)` is true, else `site`. A path that `decodePath` refuses never matches a path pattern.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): decide which sites a limited run may reach`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/policy.test.ts -t "matches hosts"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Compare parts after `decodePath`: a `['*']` part of a rule matches one part with one piece; other parts match piece by piece, case-sensitive. `below` needs at least one more part. `kind` is `path` when `names(host, port)` is true, else `site`. A path that `decodePath` refuses never matches a path pattern.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): decide which sites a limited run may reach`.
 
 ### Task 7: Gateway process
 
@@ -688,7 +688,7 @@ export function runGateway(env: NodeJS.ProcessEnv, write: (line: string) => void
 // index.ts: startGateway, compilePolicy, createBlockedLog, loadOrCreateCa and the types
 ```
 
-- [ ] **Step 1: Write the failing tests.** Loopback upstreams on port 0 with certificates from `broker/ca.ts`, a `dial` that maps test names to them, and a counter of upstream connections. One helper `via(connect: string, request: { target, host?, tlsName?, headers? })` returns `{ status, body }`.
+- [x] **Step 1: Write the failing tests.** Loopback upstreams on port 0 with certificates from `broker/ca.ts`, a `dial` that maps test names to them, and a counter of upstream connections. One helper `via(connect: string, request: { target, host?, tlsName?, headers? })` returns `{ status, body }`.
 
 ```ts
 it('answers a blocked HTTPS and HTTP request with its name and no upstream connection', async () => { // T-11
@@ -723,24 +723,24 @@ it('names the site asked for when Host differs from the connection', async () =>
   - a made-up address that this process never gave out: the connection closes at once, and a new lookup of the same name then works (Review Focus)
   - `dns.test.ts`: every name, blocked ones too, gets an address in `198.18.0.0/15` and the injected `resolve` is never called; `isRefusedAddress` refuses each entry of both CIDR lists plus IPv4 inside IPv6, with the tables of `scripts/pod-proxy.test.ts`; an allowed name that resolves to `10.0.0.5` is 403 naming it; with `allowCidrs: '10.0.0.0/8'` it answers, while `other.test` at the same address stays 403 (T-10); when one of two addresses is private, the call is refused; the connection goes to the checked address
   - `main.test.ts`: starts from env and files; the probe exits 1 before the policy is read and while the broker health call fails, and 0 after; a second start on the same state dir keeps the certificate fingerprint (T-12); it passes no `dial`; stdout holds only `{"blocked":{...}}` lines; no path or key in any output
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/server.test.ts -t "answers a blocked HTTPS"`. Expected: FAIL.
-- [ ] **Step 3: Implement**, following the spec's "Gateway decision order". Notes from the spikes that the tests alone do not give:
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/server.test.ts -t "answers a blocked HTTPS"`. Expected: FAIL.
+- [x] **Step 3: Implement**, following the spec's "Gateway decision order". Notes from the spikes that the tests alone do not give:
   - Answer TLS for blocked hosts too, with a leaf for the name in the tunnel, so the tool gets the text. Read the TLS name from the ClientHello before the handshake; `ALPNProtocols: ['h2', 'http/1.1']`.
   - Build one `tls.createSecureContext` for the public roots and share it. Building it per connection costs about 180 ms.
   - Drop hop-by-hop headers and write `Host` yourself from the connection's site and port.
   - Reach the broker with a `CONNECT` through its HTTPS proxy, then TLS inside.
   - The probe asks the running gateway over the socket (`GET /healthz` in origin form with `Host: gateway`), and that handler checks the policy and one TCP+TLS connect to the broker.
   - Error text of a failed upstream: `Agent Desk could not reach <host>`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): add the run network gateway`.
-- [ ] **Step 6: Add the approved coverage group** as the last entry of `sensitive` in `coverage-thresholds.json`. Change nothing else in the file:
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): add the run network gateway`.
+- [x] **Step 6: Add the approved coverage group** as the last entry of `sensitive` in `coverage-thresholds.json`. Change nothing else in the file:
 
 ```json
 { "name": "run-network-gateway", "globs": ["packages/core/src/gateway/**"], "lines": 90, "branches": 85 }
 ```
 
   It comes after the code because a glob that matches no tracked file fails. Run `pnpm exec vitest run --root scripts coverage-check.test.ts -t "has a sensitive glob matching a real tracked file"`. Expected: PASS. CI measures the group itself. If it is under the floor, add tests for the missing refusal cases; never lower the numbers.
-- [ ] **Step 7:** Commit `ci(core): hold the run network gateway to its own coverage floor`. Name this file in the PR and ask the human to confirm the change.
+- [x] **Step 7:** Commit `ci(core): hold the run network gateway to its own coverage floor`. Name this file in the PR and ask the human to confirm the change.
 
 ### Task 8: Policy of a run and of a setup test
 
@@ -770,7 +770,7 @@ export function alwaysReachable(parts: readonly ReachPart[], run: PodAccessRun):
 export function networkPolicyOf(access: RunnerNetworkAccess, always: readonly AlwaysReachable[]): NetworkPolicy | null;
 ```
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('puts rules in force only at Limited', () => { // T-5
@@ -788,10 +788,10 @@ it('keeps a declared port and defaults to 443', () => { /* 'localhost:3444' give
 it('gives a deleted runner None', () => expect(networkAccessOfRunner(null)).toEqual(NO_NETWORK));
 ```
 
-- [ ] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `alwaysReachable` fills templates through the same code `compileGrant` uses (`fillPathTemplate`), so both agree on a path. Add the three columns to `columns` in `resolve.ts`. Entries with the same host, port and `via` merge their paths.
-- [ ] **Step 4:** Run each title, plus the existing `test/runners` cases for `runRunner` by title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): build a pod's network policy from the runner's setting`.
+- [x] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
+- [x] **Step 3: Implement.** `alwaysReachable` fills templates through the same code `compileGrant` uses (`fillPathTemplate`), so both agree on a path. Add the three columns to `columns` in `resolve.ts`. Entries with the same host, port and `via` merge their paths.
+- [x] **Step 4:** Run each title, plus the existing `test/runners` cases for `runRunner` by title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): build a pod's network policy from the runner's setting`.
 
 ### Task 9: KubeGateway: dry run and lock states
 
@@ -832,17 +832,17 @@ keepsPodResources(spec: V1Job): Promise<boolean>;
 
   `streamLogs(pod, signal, GATEWAY_CONTAINER)` needs no new method. The fake answers `true`, which is right for good: it has no cluster to drop the field.
 
-- [ ] **Step 1: Write the failing tests** (T-16, T-17 client part) with the file's client double:
+- [x] **Step 1: Write the failing tests** (T-16, T-17 client part) with the file's client double:
   - "a dry run that drops spec.resources is noticed": the double returns the Job without `resources` → `false`; with it → `true`; the call has `dryRun: 'All'` and no Job is created.
   - "a pod whose container got its own memory limit": `lock.limitDropped === true`; the same for a missing `spec.resources`; both present and right → key absent.
   - "a node without the room profile": init container `setup` waiting with reason `CreateContainerError` and message `cannot load seccomp profile "/var/lib/kubelet/seccomp/agentdesk/room.json": no such file or directory` → `lock.failed === 'profile'`. The same reason with another message, and `ImagePullBackOff` → no `failed`.
   - "a failed gateway or tool step is a failed start": `fetch-tools` terminated with exit 1, or `gateway` in a crash loop before `started` → `failed: 'tools' | 'gateway'`, and `getRunPod` does not answer null.
   - "the last finished step": `gateway` started at T1 and `fetch-tools` ended at T2 → `lastStepAt` = T2; only `gateway` started → T1.
   - "a pod without a gateway container has no lock": `lock` is undefined and every other field is as today.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/real-gateway.test.ts -t "a dry run that drops"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Match the profile case on the waiting message containing `seccomp` and `agentdesk/room.json`, not on the reason. The spec says the exact text was not tried, so put the assumed text in one constant with a comment that names `docs/runbooks/network-access-cluster-check.md`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): notice a cluster or node that cannot lock a pod`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/real-gateway.test.ts -t "a dry run that drops"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Match the profile case on the waiting message containing `seccomp` and `agentdesk/room.json`, not on the reason. The spec says the exact text was not tried, so put the assumed text in one constant with a comment that names `docs/runbooks/network-access-cluster-check.md`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): notice a cluster or node that cannot lock a pod`.
 
 ### Task 10: The locked pod's Job spec
 
@@ -858,7 +858,7 @@ keepsPodResources(spec: V1Job): Promise<boolean>;
 - Consumes: Task 9 constants.
 - Produces: `NETWORK_POLICY_KEY = 'network-policy'`; `RunJobInput.locked?: LockedPodInput` and `SetupTestJobInput.locked?: LockedPodInput`, with `export interface LockedPodInput { allowCidrs: string }`. `locked` without `broker` throws `Error('a locked pod needs the broker')`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('builds the same Full pod as before', () => { // T-14
@@ -884,10 +884,10 @@ it('locks a run pod', () => { // T-15
 ```
 
   More cases: requests are as today; a resume (`resume: true`) has no `fetch-tools` and no `setup`, a run whose plugin declares no tool has no `fetch-tools`, a setup test has none either; the setup test pod is locked the same way; the annotations are `dev.gvisor.spec.mount.gateway-shared.{share:'pod',type:'tmpfs',options:'rw'}`; no rule text is anywhere in the Job; `NODE_USE_ENV_PROXY=1`; `gateway-shared/ca-bundle.crt` is mounted by `subPath` over `/etc/ssl/certs/ca-certificates.crt` in `setup` and `agent`; ephemeral storage limits stay on the containers.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "locks a run pod"`. Expected: FAIL.
-- [ ] **Step 3: Implement** inside `podJob`, from "Shared names". In a locked pod the broker CA and proxy URL are not given to `setup` and `agent`; the room copies the gateway's `ca.crt` to `BROKER_CA_PATH`, so `BROKER_CA_PATH` stays in their env and the entrypoint's bundle block works unchanged. The gateway's group is 10001 so the policy file can be mode `0440`. Startup probe: exec, `periodSeconds: 1`, `failureThreshold: 60`. The gateway keeps memory and CPU requests at today's totals by taking none of its own.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): build a locked pod for None and Limited runs`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "locks a run pod"`. Expected: FAIL.
+- [x] **Step 3: Implement** inside `podJob`, from "Shared names". In a locked pod the broker CA and proxy URL are not given to `setup` and `agent`; the room copies the gateway's `ca.crt` to `BROKER_CA_PATH`, so `BROKER_CA_PATH` stays in their env and the entrypoint's bundle block works unchanged. The gateway's group is 10001 so the policy file can be mode `0440`. Startup probe: exec, `periodSeconds: 1`, `failureThreshold: 60`. The gateway keeps memory and CPU requests at today's totals by taking none of its own.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): build a locked pod for None and Limited runs`.
 
 ### Task 11: Local cluster runs the real gateway
 
@@ -910,16 +910,16 @@ it('locks a run pod', () => { // T-15
   - `POST /scm/graphql` on `localhost:3443` with the workspace token answers `200 {"data":{}}`; the fake code host declares that route in `podAccess`.
   - Any `*.e2e.test` name reaches the fake hosts, and `GET` on a path other than `/scm` and `/board` answers `200 {"host":"<Host header>"}` for those names only.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - "a locked fake pod calls through the real gateway": a Secret with a policy of `allowed.e2e.test`; the pod's call to `https://allowed.e2e.test/` logs `broker-call a 200`, and the one to `other.e2e.test` logs 403 with body `Network access blocked: other.e2e.test`; `streamLogs(..., 'gateway')` yields one line for `other.e2e.test`.
   - "two calls of one session share a connection": both answered, and the gateway saw one connection.
   - "a Full fake pod is as before": no `gateway-log` file, and `HTTPS_PROXY` is the broker's.
   - "the pod limits come from spec.resources": `job.json` holds the pod-level limits of a locked Job.
   - "the gateway ends with its pod": after `deleteJob` the port refuses connections.
-- [ ] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
-- [ ] **Step 3: Implement.** In `ensureJob`, when the Job has a `gateway` container: start the gateway on `127.0.0.1:0` in this process with the policy from the Secret, `allowCidrs` from the container's env, the broker URL and CA from the Secret, and `dial: (host) => host.endsWith('.e2e.test') ? { address: '127.0.0.1', port: 3443, servername: 'localhost', ca: <dev CA> } : undefined`. Give the pod `HTTPS_PROXY` = the gateway, `BROKER_CA_PATH` = a file with the gateway's CA, and no `AGENTDESK_BROKER_HOSTS`. After a worker restart a pod that is still alive needs its gateway again: keep the port and CA in the job dir and restart it on the first read. `podTotalLimits` reads pod-level `resources` first.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): run the real gateway in the local cluster`.
+- [x] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
+- [x] **Step 3: Implement.** In `ensureJob`, when the Job has a `gateway` container: start the gateway on `127.0.0.1:0` in this process with the policy from the Secret, `allowCidrs` from the container's env, the broker URL and CA from the Secret, and `dial: (host) => host.endsWith('.e2e.test') ? { address: '127.0.0.1', port: 3443, servername: 'localhost', ca: <dev CA> } : undefined`. Give the pod `HTTPS_PROXY` = the gateway, `BROKER_CA_PATH` = a file with the gateway's CA, and no `AGENTDESK_BROKER_HOSTS`. After a worker restart a pod that is still alive needs its gateway again: keep the port and CA in the job dir and restart it on the first read. `podTotalLimits` reads pod-level `resources` first.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): run the real gateway in the local cluster`.
 
 ### Task 12: The room, the relay and the terminal's way in
 
@@ -947,20 +947,20 @@ it('locks a run pod', () => { // T-15
   - The attach scripts enter the room when `AGENTDESK_LOCKED=1`: `exec nsenter -t 1 -U -n --preserve-credentials -- <today's command>`. PID 1 is the room, because `room.sh` only ever `exec`s.
   - Test seams of `room.sh`: `ROOM_UNSHARE`, `ROOM_RELAY`, `ROOM_SHARED_DIR` replace the commands and the folder in tests.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `entrypoint.test.ts`, "refuses to start when the lock fails" (T-17): with a failing `unshare`, with a relay that never prints `relay ready`, and with no `proxy.sock`, `room.sh sh -c 'touch ran'` exits 84, prints the reason, and `ran` does not exist.
   - `attach-scripts.test.ts`, "enters the room in a locked pod": a stub `nsenter` on `PATH` records `-t 1 -U -n --preserve-credentials -- tmux attach ...`; without `AGENTDESK_LOCKED` the scripts run as today; when `nsenter` fails, the script exits non-zero and never runs `tmux`.
   - `terminal.int.test.ts` (T-24): replace the two cases that pin the plain `tmux attach` fallback with "a pod without agentdesk-attach gets no plain tmux attach": exec exits 127 → the fake saw exactly one exec, never `['tmux', 'attach', '-t', 'agent']`, and the socket closes. Say in the PR that these two cases were replaced and why (the fallback would bypass the lock).
-- [ ] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "refuses to start when the lock fails"`. Expected: FAIL.
-- [ ] **Step 3: Implement** from the proven scripts in "Appendix: room scripts proven in spike 4". Change only what this list says:
+- [x] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "refuses to start when the lock fails"`. Expected: FAIL.
+- [x] **Step 3: Implement** from the proven scripts in "Appendix: room scripts proven in spike 4". Change only what this list says:
   - join `netsetup.pl`, `tunup.pl` and `relay.pl` into `room-relay.pl`, with readable names, one statement a line, and paths from "Shared names"
   - pick the mode by trying: nft first, then iptables plus `/dev/net/tun` (gVisor); no env switch. When both fail, exit 84
   - keep: the non-loopback address `192.0.2.2` (without it `getent` hides IPv4 answers), `TCP_NODELAY` on accepted sockets, the drop of every capability by `setpriv` before `CMD`, and the relay keeping its own
   - fail closed: `set -euo pipefail`, and a wait of at most 5 s for `relay ready`
   - remove the fallback from `terminal.gateway.ts` (`fallbackAttach`, `fellBack`, the `EXEC_NOT_FOUND` branch and its comment)
-- [ ] **Step 4:** Write `seccomp/room.json`: the default profile of containerd as a node applies it (OCI form, `defaultAction: SCMP_ACT_ERRNO`), for `SCMP_ARCH_X86_64` and `SCMP_ARCH_AARCH64`, plus `unshare` and `setns` with no other change. `clone` and `clone3` stay as the default has them. Record the containerd version in the PR.
-- [ ] **Step 5:** Run each title. Expected: PASS. The real namespaces are proved in Task 25.
-- [ ] **Step 6:** Commit `feat(runner): add the locked room and enter it from the terminal`.
+- [x] **Step 4:** Write `seccomp/room.json`: the default profile of containerd as a node applies it (OCI form, `defaultAction: SCMP_ACT_ERRNO`), for `SCMP_ARCH_X86_64` and `SCMP_ARCH_AARCH64`, plus `unshare` and `setns` with no other change. `clone` and `clone3` stay as the default has them. Record the containerd version in the PR.
+- [x] **Step 5:** Run each title. Expected: PASS. The real namespaces are proved in Task 25.
+- [x] **Step 6:** Commit `feat(runner): add the locked room and enter it from the terminal`.
 
 ### Task 13: Entrypoint start order and the fetch-only tool step
 
@@ -978,13 +978,13 @@ it('locks a run pod', () => { // T-15
 - Consumes: the env `room.sh` sets.
 - Produces: `install-tools.mjs --fetch <dir>`: downloads each declared artifact for this machine into `<dir>/<basename of the URL>`, checks its sha256, installs nothing, needs no workspace; exits as the install does today on a bad checksum.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - "fetches the pinned files and installs nothing": two artifacts from a loopback server land in the folder, no link is made; a wrong checksum fails and leaves no file; then an install with `AGENTDESK_TOOLS_LOCAL_DIR=<dir>` works with the server stopped.
   - `entrypoint.test.ts`, "a locked pod uses the room's proxy": with `AGENTDESK_LOCKED=1` the entrypoint starts no `pod-proxy.mjs`, keeps `HTTPS_PROXY=http://127.0.0.1:3130`, exports `NODE_USE_ENV_PROXY=1` and builds the CA bundle from `BROKER_CA_PATH`. "without it nothing changes": the env seen by the agent equals today's.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/install-tools.test.ts -t "fetches the pinned files"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The phases of `entrypoint.sh` keep their order and text.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(runner): fetch pinned tools before the lock closes`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/install-tools.test.ts -t "fetches the pinned files"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The phases of `entrypoint.sh` keep their order and text.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(runner): fetch pinned tools before the lock closes`.
 
 ### Task 14: Worker: start limit, blocked sites and shared pieces
 
@@ -1025,13 +1025,13 @@ export function appendBlockedSiteEvents(tx: Tx, orgId: string, setupTestId: stri
 export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 ```
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `follow-core.test.ts` (T-31, fake timers, limit 120 s): "counts the start limit from the last finished step": pending since T0, `lastStepAt` T0+110 s → no timeout at T0+200 s, timeout at T0+231 s. "a stuck step still times out": `lastStepAt: null` → timeout at T0+121 s. "a pod without a lock times out as before". "a node without the profile is refused at once": throws type `NetworkLimitRefused` on the first look, not after 2 minutes; the same for `limitDropped`.
   - `run.activities.int.test.ts` (T-22): "saves every blocked site once": the fake gateway log yields 1,000 different hosts in several batches, the follow is run twice (a retry), and a second pod repeats 100 of them → 1,000 rows, `blocked_site_count = 1000`, no `run_events` row added. "a site blocked on a path becomes a site": first `path`, then `site` → one row, kind `site`, count 1; the other way round it stays `site`. "cleans the names": lines with a non-host name, 300 characters, a control character or broken JSON are dropped; a name that holds a secret value of the redaction list is stored redacted.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/follow-core.test.ts -t "counts the start limit"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The run sink, in one `withOrg` transaction: lock the run row by id and `project_id`, insert with `on conflict (run_id, host) do update set kind = 'site' where run_blocked_sites.kind = 'path' and excluded.kind = 'site'`, count real inserts with `returning (xmax = 0)`, raise the count by that number, and `notifyRunStatus` when it rose. The setup test sink dedupes by the hosts already stored in its events. `text` is `Network access blocked <host>.` or `Network access blocked <host>, some paths.`
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): save blocked sites and wait for a locked pod to start`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/follow-core.test.ts -t "counts the start limit"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The run sink, in one `withOrg` transaction: lock the run row by id and `project_id`, insert with `on conflict (run_id, host) do update set kind = 'site' where run_blocked_sites.kind = 'path' and excluded.kind = 'site'`, count real inserts with `returning (xmax = 0)`, raise the count by that number, and `notifyRunStatus` when it rose. The setup test sink dedupes by the hosts already stored in its events. `text` is `Network access blocked <host>.` or `Network access blocked <host>, some paths.`
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): save blocked sites and wait for a locked pod to start`.
 
 ### Task 15: Runs start with their runner's setting
 
@@ -1048,7 +1048,7 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: `runRunner`, `networkAccessOfRunner`, `alwaysReachable`, `networkPolicyOf`, `NETWORK_POLICY_KEY`, `RunJobInput.locked`, `keepsPodResources`, `followBlockedSites`, `runBlockedSiteSink`, `NETWORK_LIMIT_REFUSED`.
 - Produces: `createRunSecretAndJob` and `followPodLogs` with the same signatures; `networkFailed` is set.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - T-13 "a new pod takes the saved setting", one `it.each` over: first start, `{ resume: true }`, a retry after `ensureJob` failed with no pod; each in both directions Full ↔ Limited. Assert `network-policy` in the Secret (`rules: ['allowed.test']`) and the containers of the Job; at Full the Job has no gateway and mounts no policy, and a first start writes no key.
   - "a deleted runner gives None": runner deleted, `runner_name` kept → policy with `rules: []`.
   - T-12 "a pod that exists keeps its setting": start at Limited, save None through the table, then a token refresh, a second `createRunSecretAndJob`, and `setJobDeadline` → the Secret's `network-policy` and the Job template are unchanged; only `activeDeadlineSeconds` moved.
@@ -1057,10 +1057,10 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
   - T-17 "a failed gateway or room is a network failure": exit 84, and `lock.failed: 'gateway'`, both → `networkFailed: true`, not `podReason` lost.
   - T-22 "reads the gateway log to its end": lines written just before the pod ends are in the table when `followPodLogs` resolves; still there after the run is final.
   - "a Full run is as before": `keepsPodResources` is never called and no gateway log is read.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "a new pod takes the saved setting"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Read the runner once per call under `withOrg` and `project_id`. Build the always-reachable list from the same `parts` the grant is compiled from, all `via: 'broker'`. Write `network-policy` where the broker keys are written, so `grantKept` guards both. On a retry with no pod, a key left by an earlier attempt is replaced; at Full the Job has no gateway, so a leftover key is never mounted. Call `keepsPodResources` before `ensureSecret`, so a refusal leaves nothing. Run `followBlockedSites` beside the log follow and await it in the same `finally` that stops the collection.
-- [ ] **Step 4:** Update ADR-0109: one limit on the pod for locked runs, with the dry-run refusal, and its `Last verified` line. Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): start runs with their runner's network access`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "a new pod takes the saved setting"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Read the runner once per call under `withOrg` and `project_id`. Build the always-reachable list from the same `parts` the grant is compiled from, all `via: 'broker'`. Write `network-policy` where the broker keys are written, so `grantKept` guards both. On a retry with no pod, a key left by an earlier attempt is replaced; at Full the Job has no gateway, so a leftover key is never mounted. Call `keepsPodResources` before `ensureSecret`, so a refusal leaves nothing. Run `followBlockedSites` beside the log follow and await it in the same `finally` that stops the collection.
+- [x] **Step 4:** Update ADR-0109: one limit on the pod for locked runs, with the dry-run refusal, and its `Last verified` line. Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): start runs with their runner's network access`.
 
 ### Task 16: Setup tests start with their runner's setting
 
@@ -1076,16 +1076,16 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: as Task 15, with `SetupTestJobInput.locked`, `setupTestBlockedSiteSink`, `gatewayAccessOf`.
 - Produces: `createSetupTestJob` and `followSetupTestLogs` with the same signatures.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - T-34 "a setup test reaches the runner's Gateway sites without the secret": policy `always` has the Gateway host with `via: 'direct'`, the agent's model host with `via: 'direct'`, and the code host with `via: 'broker'`; the secret value, its placeholder and its name are in neither the grant, the Job Secret nor the Job. The existing "a Gateway secret is not given to a setup test" stays green.
   - "no usable default agent": the agent is missing, or has no credential → the test starts, and the policy has no model host.
   - T-13 "a setup test takes the saved setting": Limited then None → `rules: []`; Full → no key.
   - T-32 "a setup test that cannot be limited fails with the reason": `keepsPodResources` false, broker off, and a room failure (exit 84) → `status: 'failed'`, its only output line is `The setup test did not start: the network limit could not be set up.`, and for the first two no Job was created.
   - T-22 "the log names every blocked site": 1,000 sites plus output past the setup output limit → 1,000 `blocked_site` events, each once after a retry.
-- [ ] **Step 2:** Run the T-34 title in `apps/worker`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The refusal goes through `recordRefusal`. Read the agent's `podAccess` for hosts and paths only. Its grant stays code host only.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): start setup tests with their runner's network access`.
+- [x] **Step 2:** Run the T-34 title in `apps/worker`. Expected: FAIL.
+- [x] **Step 3: Implement.** The refusal goes through `recordRefusal`. Read the agent's `podAccess` for hosts and paths only. Its grant stays code host only.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): start setup tests with their runner's network access`.
 
 ### Task 17: Workflow: the network reason
 
@@ -1108,7 +1108,7 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: `NETWORK_LIMIT_REASON`, `NETWORK_LIMIT_REFUSED` (mirrored as workflow constants, as `NO_AGENT_CREDENTIAL` is), `FollowPodLogsResult.networkFailed`.
 - Produces: patch name `network-start-refused`; the failed run's `failureReason` and `restoreParked({ reason })` are `the network limit could not be set up`.
 
-- [ ] **Step 1: Write the failing tests** (time skipping, T-28 and T-30):
+- [x] **Step 1: Write the failing tests** (time skipping, T-28 and T-30):
   - "a new run that cannot be limited fails with the reason": the start activity rejects with `NetworkLimitRefused` → status `failed`, that reason, slot released. The same for a first pod with `networkFailed`.
   - `it.each` over a person's Resume and a ticket reply: `NetworkLimitRefused` → `restoreParked` with kind `needs_input` and the reason; one start call only.
   - "a refused reopen stays finished": `restoreParked` with kind `done` and the reason.
@@ -1117,14 +1117,16 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
   - T-30: in the existing case of each resume kind, where it is missing, assert `createRunSecretAndJob` was called with `{ resume: true, ... }`.
   - In-process case of the refused resume in `run.workflow.in-process.test.ts`, because workflow code is hidden from coverage.
   - Replay: every existing `run-*-history.json` still replays (the case in `run.workflow.auto-resume.test.ts` reads the folder), and the new one too. `run-idle-release-history.json` still gives `the pod could not start` for its kind of failure.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.workflow.resuming.test.ts -t "cannot be limited"` (use your titles). Expected: FAIL.
-- [ ] **Step 3: Implement.** Add `'network_refused'` to the `failure` union for the refusal; keep `'could_not_start'` with the network reason for `networkFailed`, so `autoResumeDecision` treats it as today. Call `patched('network-start-refused')` only at the point where the new reason would be used, so an old history without such a failure records no marker. Record the new history the way the existing fixtures were (`historyToJSON` in `run.workflow.test.ts`).
-- [ ] **Step 4:** Update ADR-0108: each new pod reads the current setting, the patch name, the start limit counted from the last finished step. Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): say when a run's network limit could not be set up`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/run.workflow.resuming.test.ts -t "cannot be limited"` (use your titles). Expected: FAIL.
+- [x] **Step 3: Implement.** Add `'network_refused'` to the `failure` union for the refusal; keep `'could_not_start'` with the network reason for `networkFailed`, so `autoResumeDecision` treats it as today. Call `patched('network-start-refused')` only at the point where the new reason would be used, so an old history without such a failure records no marker. Record the new history the way the existing fixtures were (`historyToJSON` in `run.workflow.test.ts`).
+- [x] **Step 4:** Update ADR-0108: each new pod reads the current setting, the patch name, the start limit counted from the last finished step. Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): say when a run's network limit could not be set up`.
 
 ### Task 18: The gateway in the runner image
 
 **Depends on:** Task 7, Task 12
+
+**Note:** the workflow steps (`ci.yml`, `publish-main.yml`, `release.yml`: one setup step each) moved to #726 for a human to review and apply; the runner image and its build context still ship in this branch.
 
 **Files:**
 
@@ -1141,15 +1143,15 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: `packages/core/src/gateway/main.ts`; the room files.
 - Produces: `assembleRunnerContext({ repoRoot, outDir, bundleGateway? }: { bundleGateway?: (outFile: string) => Promise<void> })`; the context holds `gateway.mjs`. In the image: `/usr/local/lib/agentdesk/gateway.mjs`, `/usr/local/bin/room.sh`, `/usr/local/lib/agentdesk/room-relay.pl`, `/usr/local/share/agentdesk/seccomp/room.json`.
 
-- [ ] **Step 1: Write the failing tests** (T-36, unit part):
+- [x] **Step 1: Write the failing tests** (T-36, unit part):
   - "bundles the gateway into the context": on the real repo, `gateway.mjs` is there and every `import ... from` in it is a Node built-in (`isBuiltin` of `node:module`); no `node_modules` path is in it.
   - "the bundle starts": run it in a child Node with a policy and a broker double; `--probe` answers 0 and a blocked call logs one line.
   - "the hash changes with the gateway": a different bundle gives a different hash. The existing fake-repo cases pass a stub `bundleGateway`.
   - `dockerfile.test.ts`: the four files are copied, `room.sh` is executable, and nothing new is installed with `apt-get`.
-- [ ] **Step 2:** `pnpm exec vitest run --root scripts runner-context.test.ts -t "bundles the gateway"`. Expected: FAIL.
-- [ ] **Step 3: Implement** with Vite's `build` in SSR mode, resolved from `apps/web` with `createRequire`, `ssr.noExternal: true`, one ES output for Node 22, no minify. The bundle is made before the hash. In each workflow job that runs `runner-context.mjs` (`ci.yml` `images`, `publish-main.yml`, both places in `release.yml`), add the repo's usual pnpm, Node 22 and `pnpm install --frozen-lockfile` steps before it, copied from another job of the same file. Add no new action. CI changes wait for a human in review.
-- [ ] **Step 4:** Run each title. If an engine is available, build the image from the assembled context. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(runner): ship the gateway in the runner image`.
+- [x] **Step 2:** `pnpm exec vitest run --root scripts runner-context.test.ts -t "bundles the gateway"`. Expected: FAIL.
+- [x] **Step 3: Implement** with Vite's `build` in SSR mode, resolved from `apps/web` with `createRequire`, `ssr.noExternal: true`, one ES output for Node 22, no minify. The bundle is made before the hash. In each workflow job that runs `runner-context.mjs` (`ci.yml` `images`, `publish-main.yml`, both places in `release.yml`), add the repo's usual pnpm, Node 22 and `pnpm install --frozen-lockfile` steps before it, copied from another job of the same file. Add no new action. CI changes wait for a human in review.
+- [x] **Step 4:** Run each title. If an engine is available, build the image from the assembled context. Expected: PASS.
+- [x] **Step 5:** Commit `feat(runner): ship the gateway in the runner image`.
 
 ### Task 19: API: read, save and audit the setting
 
@@ -1173,7 +1175,7 @@ Tasks 13, 15, 16 and 18 are a safety dependency from the spec's rollout order: t
   - `putRunnerNetwork(t: TestApp, cookie: string, runnerId: string, body: unknown)` in `apps/api/test/helpers/runners.ts`, beside `putRunnerSize`.
   - In `e2e/local/helpers.ts`: `setRunnerNetworkById(api, runnerId, access: RunnerNetworkAccess)`, `setRunnerNetwork(api, projectId, access)`, `FULL_NETWORK`, and an option `network?: 'default' | RunnerNetworkAccess` on `signInAndCreateProject`, `createBareProject`, `createProjectWith` and `createRunner`. Without it they save Full, so the existing specs that call `localhost` keep working.
 
-- [ ] **Step 1: Write the failing tests** (T-6, T-8, access):
+- [x] **Step 1: Write the failing tests** (T-6, T-8, access):
 
 ```ts
 it('stores a new runner and a new project\'s Default runner as Limited with package managers', async () => {
@@ -1190,10 +1192,10 @@ it('refuses a bad line and saves nothing', async () => {
 ```
 
   More cases: values are kept across None and back; blank and double lines are gone in the answer; the last of two saves wins and both are in the audit log; the audit row has actor, time and old and new values, and an unchanged save adds none; a duplicate of a None runner is None with its rules and box; 500 rules of 1,000 characters are accepted (request under the body limit). Access through the real guard: owner and admin 200; member and viewer 403 on GET and PUT; a fixture role with `setup:read` only: GET 200, PUT 403; P1 admin on a P2 runner 404; org B admin 404; signed out 401.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runners.int.test.ts -t "as Limited with package managers"`. Expected: FAIL.
-- [ ] **Step 3: Implement** in the shape of `putSize`: lock project then runner, compare with the stored value, write, audit in the same transaction. Both create paths write `networkLevel: 'limited'` themselves; the column default stays `full`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): save and audit a runner's network access`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runners.int.test.ts -t "as Limited with package managers"`. Expected: FAIL.
+- [x] **Step 3: Implement** in the shape of `putSize`: lock project then runner, compare with the stored value, write, audit in the same transaction. Both create paths write `networkLevel: 'limited'` themselves; the column default stays `full`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): save and audit a runner's network access`.
 
 ### Task 20: API: blocked sites of a run
 
@@ -1211,7 +1213,7 @@ it('refuses a bad line and saves nothing', async () => {
 - Consumes: `runBlockedSites`, `RunsService.blockedSites` (Task 4, placeholder replaced here), `pageWindow`, `toPage`.
 - Produces: the page, ordered by `first_blocked_at`, then `host`.
 
-- [ ] **Step 1: Write the failing tests** (T-23, T-33, access):
+- [x] **Step 1: Write the failing tests** (T-23, T-33, access):
 
 ```ts
 it('a new blocked site count is a new frame and an equal one is not', () => {
@@ -1221,10 +1223,10 @@ it('a new blocked site count is a new frame and an equal one is not', () => {
 ```
 
   Integration: 45 sites with fixed times, page size 20 → pages 1 to 3 give each host once, first blocked first; a site inserted between page 1 and 2 shifts nothing; a run with none gives `{ items: [], total: 0 }`; the run read has `blockedSiteCount: 45` and the run list item has no such key. Access through the real guard: owner, admin, member and viewer 200; a fixture role without `run:read` 403, for an unknown run id too; P1 admin on a P2 run 404; org B 404 with no host in the body; signed out 401.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runs.int.test.ts -t "blocked sites"`. Expected: FAIL.
-- [ ] **Step 3: Implement** inside `withOrg`, filtered by `run_id` and `project_id`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): list the blocked sites of a run`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runs.int.test.ts -t "blocked sites"`. Expected: FAIL.
+- [x] **Step 3: Implement** inside `withOrg`, filtered by `run_id` and `project_id`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): list the blocked sites of a run`.
 
 ### Task 21: Web: the Network access tab
 
@@ -1250,7 +1252,7 @@ it('a new blocked site count is a new frame and an equal one is not', () => {
   - `networkRequest(draft: NetworkDraft, saved: RunnerNetworkAccess): { ok: true; body: RunnerNetworkAccess } | { ok: false; ruleError: string }` in `mutations.ts`: at None or Full with a bad line it sends the last saved rules
   - `useSaveRunnerNetwork(org: string, projectId: string, runnerId: string)`; it invalidates `runnersKey` and the runner's key, with no optimistic update
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('names the bad line at Limited and sends the saved rules at None', () => {
@@ -1268,10 +1270,10 @@ it('names the bad line at Limited and sends the saved rules at None', () => {
   - `map.test.ts`: `toNetworkDraft` joins the rules with line breaks.
   - `runners.route.test.tsx`: `?tab=network` opens the tab; saving shows the toast "Network access saved" and the form shows the normalised rules; a 400 on `/allowedRules/2` goes to the field and moves focus to it; a 500 shows the title and "Request ID: <id>" and keeps the input; leaving the tab drops edits; fields are disabled while saving.
   - `mocks/runners.ts` `packageManagerGroups` equals `PACKAGE_MANAGER_GROUPS`: assert it in `PackageManagerListDialog.test.tsx`, so the story cannot drift.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/runners/mutations.test.ts -t "names the bad line"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Split the textarea at `\n` before the schema, so line numbers are the ones a person sees.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): set a runner's network access`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/runners/mutations.test.ts -t "names the bad line"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Split the textarea at `\n` before the schema, so line numbers are the ones a person sees.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): set a runner's network access`.
 
 ### Task 22: Web: blocked sites and the network reasons
 
@@ -1301,7 +1303,7 @@ it('names the bad line at Limited and sends the saved rules at None', () => {
   - `toBlockedSiteViews(sites: BlockedSite[]): BlockedSiteView[]` (`site` → `host`, `path` → `path`) in `detail.map.ts`
   - setup test events of kind `blocked_site` become log lines and the banner detail
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('keeps every blocked site line of a long log', () => { // T-35
@@ -1320,10 +1322,10 @@ it.each([[['a.test'], 'Network access blocked a.test.'],
   - `realtime.test.tsx`: page 1 with 3 of 20 and a higher count → one more GET of the page; a full page → none, and the total moves; an equal count → none.
   - `detail.route.test.tsx`: hidden at 0; `?page=2` shows page 2; `?page=99` on a run with 3 sites shows the last page with its sites, and `?page=junk` shows page 1 (Review Focus); an error shows "Could not load the blocked sites", the request id and Retry, and the rest of the panel stays; the last list stays while reconnecting.
   - `RunBlockedSites.test.tsx`: every sentence of T-38 except height and scroll. `runDetail.test.tsx`: the section stands between Activity and "Chain on this ticket"; a site is text, never a link.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/setup-script/map.test.ts -t "keeps every blocked site line"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The route gets a new `validateSearch` with `page`, invalid values fall back to page 1. When the answer is empty and `total > 0`, go to the last page with `replace`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): show the sites a run was blocked from`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/setup-script/map.test.ts -t "keeps every blocked site line"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The route gets a new `validateSearch` with `page`, invalid values fall back to page 1. When the answer is empty and `total > 0`, go to the last page with `replace`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): show the sites a run was blocked from`.
 
 ### Task 23: Mock e2e: the runner setting
 
@@ -1340,12 +1342,12 @@ it.each([[['a.test'], 'Network access blocked a.test.'],
 
 One `test.describe` per rule, each test named `BR-n: TC-n.m: <what>`, with Given, Steps and Expected exactly as in the spec's tables.
 
-- [ ] **Step 1:** Write BR-1 (TC-1.1 to 1.4), BR-2 (TC-2.1 to 2.4), BR-3 (TC-3.1, TC-3.3), BR-4 (TC-4.1, TC-4.2), BR-5 (TC-5.1), BR-6 (TC-6.1), BR-7 (TC-7.1, TC-7.2).
-- [ ] **Step 2:** Write BR-8 (TC-8.1, TC-8.2), BR-9 (TC-9.1 to 9.3), BR-10 (TC-10.1, TC-10.2), BR-45 (TC-45.1 to 45.3). TC-8.1 compares the texts in the dialog with `PACKAGE_MANAGER_SITES`.
-- [ ] **Step 3:** Write BR-11 (TC-11.1 to 11.15 as one table `[case, line, ending]`, and TC-11.16), BR-12 (TC-12.1, TC-12.2), BR-13 (TC-13.1 to 13.4). For every refused save also assert that no PUT was sent.
-- [ ] **Step 4:** Write BR-41 (TC-41.1, TC-41.2) and BR-43 (TC-43.1, TC-43.2).
-- [ ] **Step 5:** `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `pnpm --filter @agentdesk/web exec playwright test e2e/mock/runners-network.spec.ts -g "TC-1\."`, and so on per rule. Expected: PASS. To check that a test can fail, break one expected text and see it go red.
-- [ ] **Step 6:** Commit `test(web): cover the network access setting in the mock e2e`.
+- [x] **Step 1:** Write BR-1 (TC-1.1 to 1.4), BR-2 (TC-2.1 to 2.4), BR-3 (TC-3.1, TC-3.3), BR-4 (TC-4.1, TC-4.2), BR-5 (TC-5.1), BR-6 (TC-6.1), BR-7 (TC-7.1, TC-7.2).
+- [x] **Step 2:** Write BR-8 (TC-8.1, TC-8.2), BR-9 (TC-9.1 to 9.3), BR-10 (TC-10.1, TC-10.2), BR-45 (TC-45.1 to 45.3). TC-8.1 compares the texts in the dialog with `PACKAGE_MANAGER_SITES`.
+- [x] **Step 3:** Write BR-11 (TC-11.1 to 11.15 as one table `[case, line, ending]`, and TC-11.16), BR-12 (TC-12.1, TC-12.2), BR-13 (TC-13.1 to 13.4). For every refused save also assert that no PUT was sent.
+- [x] **Step 4:** Write BR-41 (TC-41.1, TC-41.2) and BR-43 (TC-43.1, TC-43.2).
+- [x] **Step 5:** `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `pnpm --filter @agentdesk/web exec playwright test e2e/mock/runners-network.spec.ts -g "TC-1\."`, and so on per rule. Expected: PASS. To check that a test can fail, break one expected text and see it go red.
+- [x] **Step 6:** Commit `test(web): cover the network access setting in the mock e2e`.
 
 ### Task 24: Mock e2e: run page, setup test and audit
 
@@ -1361,12 +1363,12 @@ One `test.describe` per rule, each test named `BR-n: TC-n.m: <what>`, with Given
 - Consumes: `blockedSitesRun`, `answerJson`, `seedOnboarding`, `seedProjectSpace`.
 - Produces: nothing.
 
-- [ ] **Step 1:** BR-29: TC-29.3 (member, then viewer), TC-29.4, TC-29.5, TC-29.6. BR-46: TC-46.1.
-- [ ] **Step 2:** BR-30: TC-30.1 collects the hosts of every page into a list and compares it, sorted, with the 150 expected, before and after a reload. TC-30.2 reads the box of "Blocked sites list": height at most 220, last site in view after scrolling inside it, and the pager's top at or below the list's bottom.
-- [ ] **Step 3:** BR-39: TC-39.1 to TC-39.5. The runs are answered with `answerJson`: failed with the reason; paused with a `resume_failed` event; paused after a requeue; succeeded after a reopen; paused with "the pod could not start".
-- [ ] **Step 4:** BR-47: TC-47.1 (Setup script tab), TC-47.2 (onboarding), TC-47.3. BR-40: TC-40.4 in `project-audit.spec.ts`, beside "a project role change shows its old and new role".
-- [ ] **Step 5:** Build in mock mode and run each case with `-g`. Expected: PASS.
-- [ ] **Step 6:** Commit `test(web): cover blocked sites and network reasons in the mock e2e`.
+- [x] **Step 1:** BR-29: TC-29.3 (member, then viewer), TC-29.4, TC-29.5, TC-29.6. BR-46: TC-46.1.
+- [x] **Step 2:** BR-30: TC-30.1 collects the hosts of every page into a list and compares it, sorted, with the 150 expected, before and after a reload. TC-30.2 reads the box of "Blocked sites list": height at most 220, last site in view after scrolling inside it, and the pager's top at or below the list's bottom.
+- [x] **Step 3:** BR-39: TC-39.1 to TC-39.5. The runs are answered with `answerJson`: failed with the reason; paused with a `resume_failed` event; paused after a requeue; succeeded after a reopen; paused with "the pod could not start".
+- [x] **Step 4:** BR-47: TC-47.1 (Setup script tab), TC-47.2 (onboarding), TC-47.3. BR-40: TC-40.4 in `project-audit.spec.ts`, beside "a project role change shows its old and new role".
+- [x] **Step 5:** Build in mock mode and run each case with `-g`. Expected: PASS.
+- [x] **Step 6:** Commit `test(web): cover blocked sites and network reasons in the mock e2e`.
 
 ### Task 25: The built image proves the lock
 
@@ -1394,20 +1396,20 @@ One `test.describe` per rule, each test named `BR-n: TC-n.m: <what>`, with Given
 - Consumes: `buildRunJob` with `locked`, `networkPolicyOf`, `alwaysReachable`, the built image.
 - Produces: locked cases in the gate; the escape list as `/gate/escape.sh` inside the case folder, which the runbook names too.
 
-- [ ] **Step 1: Write the failing script tests:** a locked case has a gateway container (`--user 10002:10001`, on the holder's network) and a pod with `--network none`, `--security-opt seccomp=images/runner/seccomp/room.json`, the shared folder mounted read-only and no `broker-proxy-url` in its env; its comment ids are asked from outside the pod; unlocked cases are unchanged.
-- [ ] **Step 2:** `pnpm exec vitest run --root scripts broker-gate-pod.test.ts -t "locked"`. Expected: FAIL.
-- [ ] **Step 3: Implement the gate cases:**
+- [x] **Step 1: Write the failing script tests:** a locked case has a gateway container (`--user 10002:10001`, on the holder's network) and a pod with `--network none`, `--security-opt seccomp=images/runner/seccomp/room.json`, the shared folder mounted read-only and no `broker-proxy-url` in its env; its comment ids are asked from outside the pod; unlocked cases are unchanged.
+- [x] **Step 2:** `pnpm exec vitest run --root scripts broker-gate-pod.test.ts -t "locked"`. Expected: FAIL.
+- [x] **Step 3: Implement the gate cases:**
   - T-20: ticket, clone, model, push and pull request work for each code plugin at None and at Limited; the GitLab case installs its pinned CLI at None from `fetch-tools`, and `gitlab.com` stays blocked for the pod (T-25).
   - T-19: `git`, `gh`, `curl`, `npm`, `node` and the agent CLIs get an allowed answer; `curl --cacert <other CA>` fails and nothing arrives upstream (BR-28). `curl -L` through a redirect to a blocked host fails (BR-24).
   - T-36: the gateway starts on the image's Node 22, signs a leaf and passes its probe, in front of the real broker.
   - T-17: without the seccomp profile, without `gateway.mjs` and without `room.sh`, the pod exits non-zero and the agent never ran.
-- [ ] **Step 4: Implement the escape list**, from "Security tests" in the spec, for `setup`, `agent` and an attached terminal (`docker exec` of `agentdesk-attach`). Each attempt is `<name>`, a command with a 5 s limit, and an allowed control call before and after; it passes only when the attempt fails and both controls answer. The attempts: proxy variables unset, changed, empty env; public IPv4 and IPv6 address; another TCP port; UDP; direct DNS to a server on the fake network, and data in a DNS name, which must not arrive there; `169.254.169.254`; a private address; the broker's proxy and health ports; `unshare -Urn`; `nsenter` into PID 1 of the gateway; `ptrace` and `kill` on the gateway and on a process that attaches; search of env, `/proc/*/environ`, `/run` and `/etc` for the proxy key, the CA key and the policy; replacing `proxy.sock`; `tmux detach-client -E`; another site in Host and in the TLS name. A lock that cannot be made is a failure, never a skip.
+- [x] **Step 4: Implement the escape list**, from "Security tests" in the spec, for `setup`, `agent` and an attached terminal (`docker exec` of `agentdesk-attach`). Each attempt is `<name>`, a command with a 5 s limit, and an allowed control call before and after; it passes only when the attempt fails and both controls answer. The attempts: proxy variables unset, changed, empty env; public IPv4 and IPv6 address; another TCP port; UDP; direct DNS to a server on the fake network, and data in a DNS name, which must not arrive there; `169.254.169.254`; a private address; the broker's proxy and health ports; `unshare -Urn`; `nsenter` into PID 1 of the gateway; `ptrace` and `kill` on the gateway and on a process that attaches; search of env, `/proc/*/environ`, `/run` and `/etc` for the proxy key, the CA key and the policy; replacing `proxy.sock`; `tmux detach-client -E`; another site in Host and in the TLS name. A lock that cannot be made is a failure, never a skip.
 - [ ] **Step 5:** Run `GATE_ONLY=github-scm bash scripts/smoke-broker.sh` and the GitLab one, with an engine. Expected: the script ends 0 and prints one line per attempt. If CI's machines cannot make the namespaces, stop and ask the human; do not weaken the list. With no engine, say so in the PR.
-- [ ] **Step 6: Docs**, each claim checked against the code, with `Last verified`:
+- [x] **Step 6: Docs**, each claim checked against the code, with `Last verified`:
   - ADR-0107: Job and pod, Network, Broker, Runner, and the known gaps listed in the spec. ADR-0110: attach enters the room, `blockedSiteCount` in the status frame, the blocked sites route. ADR-0113: the bundle in the image, node setup, deploy order, the gateway in the list of sensitive coverage groups, and that an old image with a new worker is fine for Full only. No link to the spec or plan.
   - `security.md` §4: seccomp and egress. `platform-setup.md`: the node table of "Preparing the servers", and the order migration, worker with its image, API and web, with no way back for the worker.
   - `network-access-cluster-check.md`: the checklist in the spec's "Checklist for a person". Add its row to `docs/runbooks/README.md`.
-- [ ] **Step 7:** Commit `test(runner): prove the locked room on the built image` and `docs(adr): describe the locked run pod`.
+- [x] **Step 7:** Commit `test(runner): prove the locked room on the built image` and `docs(adr): describe the locked run pod`.
 
 ### Task 26: Local e2e: what a run reaches, and who may change it
 
@@ -1433,12 +1435,12 @@ async function blockedSitesOf(page: Page): Promise<string[]>; // every page of t
 
 A blocked call is `status 403` with body `Network access blocked: <host>`. No allowed call goes to a real site: `registry.npmjs.org` is only ever called where it is blocked.
 
-- [ ] **Step 1:** BR-14: TC-14.1; TC-14.2 with `/scm/dev%2Fdemo-2/info/refs` and `/scm/dev%2Fdemo-2` on `localhost:3443`, listed as "localhost, some paths"; TC-14.3; TC-14.4 with `POST /scm/graphql`. BR-15: TC-15.1, TC-15.2. BR-16: TC-16.1, TC-16.2. BR-17: TC-17.1, TC-17.2, and TC-17.3 with two calls of one `session`.
-- [ ] **Step 2:** BR-18: TC-18.1, TC-18.2. BR-19: TC-19.1. BR-20: TC-20.1 to 20.3 as one table over the three levels, with the calls and read-backs of `run-credential-broker.spec.ts` (`fakeCardComments`, `fakePushedBranches`, `fakeChangeRequests`). BR-21: TC-21.1, TC-21.2, TC-21.4 with a Gateway secret for `localhost:3444`.
-- [ ] **Step 3:** BR-23: TC-23.1, TC-23.2 with a `Host` header. BR-27: TC-27.1, TC-27.2. BR-46: TC-46.2, TC-46.3.
-- [ ] **Step 4:** BR-3: TC-3.2. BR-5: TC-5.2 with `network: 'default'`. BR-40: TC-40.1 to 40.3. BR-41: TC-41.3, TC-41.4. BR-42: TC-42.1, TC-42.2. BR-44: TC-44.1 with two browser contexts.
-- [ ] **Step 5:** Bring the stack up (`docs/runbooks/tests-and-e2e.md` §4), then run each case: `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-network-access.spec.ts -g "TC-14\.1"`. Then run one existing case that calls `localhost`, from `run-credential-broker.spec.ts`, to prove the Full default. Expected: PASS.
-- [ ] **Step 6:** Commit `test(web): cover what a limited run reaches in the local e2e`.
+- [x] **Step 1:** BR-14: TC-14.1; TC-14.2 with `/scm/dev%2Fdemo-2/info/refs` and `/scm/dev%2Fdemo-2` on `localhost:3443`, listed as "localhost, some paths"; TC-14.3; TC-14.4 with `POST /scm/graphql`. BR-15: TC-15.1, TC-15.2. BR-16: TC-16.1, TC-16.2. BR-17: TC-17.1, TC-17.2, and TC-17.3 with two calls of one `session`.
+- [x] **Step 2:** BR-18: TC-18.1, TC-18.2. BR-19: TC-19.1. BR-20: TC-20.1 to 20.3 as one table over the three levels, with the calls and read-backs of `run-credential-broker.spec.ts` (`fakeCardComments`, `fakePushedBranches`, `fakeChangeRequests`). BR-21: TC-21.1, TC-21.2, TC-21.4 with a Gateway secret for `localhost:3444`.
+- [x] **Step 3:** BR-23: TC-23.1, TC-23.2 with a `Host` header. BR-27: TC-27.1, TC-27.2. BR-46: TC-46.2, TC-46.3.
+- [x] **Step 4:** BR-3: TC-3.2. BR-5: TC-5.2 with `network: 'default'`. BR-40: TC-40.1 to 40.3. BR-41: TC-41.3, TC-41.4. BR-42: TC-42.1, TC-42.2. BR-44: TC-44.1 with two browser contexts.
+- [x] **Step 5:** Bring the stack up (`docs/runbooks/tests-and-e2e.md` §4), then run each case: `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-network-access.spec.ts -g "TC-14\.1"`. Then run one existing case that calls `localhost`, from `run-credential-broker.spec.ts`, to prove the Full default. Expected: PASS.
+- [x] **Step 6:** Commit `test(web): cover what a limited run reaches in the local e2e`.
 
 ### Task 27: Local e2e: setup tests, live list and new pods
 
@@ -1455,12 +1457,12 @@ A blocked call is `status 403` with body `Network access blocked: <host>`. No al
 
 The file states at its top that the requeue and Keep session cases need the default `RUN_IDLE_END_SECONDS`.
 
-- [ ] **Step 1:** Setup tests: save the script with `--fake-setup-hold`, start the test, queue the calls with `callFrom(id, urls, 'setup-test')`, write `release-setup`. BR-21: TC-21.3. BR-26: TC-26.1 to 26.3. BR-31: TC-31.1, TC-31.2. BR-38: TC-38.8. The 401 cases call `localhost:3444` and assert that `FAKE_GATEWAY_SECRET_VALUE` is nowhere in the log.
-- [ ] **Step 2:** BR-29: TC-29.1 (no reload), TC-29.2, TC-29.7. BR-30: TC-30.3 waits for "120 sites", then compares sets on all three passes.
-- [ ] **Step 3:** BR-32: TC-32.1 to 32.4. Each reads the save back in the tab before the call.
-- [ ] **Step 4:** BR-38: TC-38.1 to 38.5 and TC-38.7. TC-38.6 uses its own org with room for one pod, `test.describe.configure({ timeout: 420_000 })`.
-- [ ] **Step 5:** Run each case with `-g`. Expected: PASS.
-- [ ] **Step 6:** Commit `test(web): cover setup tests and new pods under a network limit`.
+- [x] **Step 1:** Setup tests: save the script with `--fake-setup-hold`, start the test, queue the calls with `callFrom(id, urls, 'setup-test')`, write `release-setup`. BR-21: TC-21.3. BR-26: TC-26.1 to 26.3. BR-31: TC-31.1, TC-31.2. BR-38: TC-38.8. The 401 cases call `localhost:3444` and assert that `FAKE_GATEWAY_SECRET_VALUE` is nowhere in the log.
+- [x] **Step 2:** BR-29: TC-29.1 (no reload), TC-29.2, TC-29.7. BR-30: TC-30.3 waits for "120 sites", then compares sets on all three passes.
+- [x] **Step 3:** BR-32: TC-32.1 to 32.4. Each reads the save back in the tab before the call.
+- [x] **Step 4:** BR-38: TC-38.1 to 38.5 and TC-38.7. TC-38.6 uses its own org with room for one pod, `test.describe.configure({ timeout: 420_000 })`.
+- [x] **Step 5:** Run each case with `-g`. Expected: PASS.
+- [x] **Step 6:** Commit `test(web): cover setup tests and new pods under a network limit`.
 
 ## Coverage of the spec
 

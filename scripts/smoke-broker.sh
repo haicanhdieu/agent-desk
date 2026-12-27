@@ -5,6 +5,10 @@
 #   - fake hosts under the real host names on 127.0.0.1:443 (the worker's tree, run by the runner image's node, which
 #     has git);
 #   - the runner image as the pod, with its real entrypoint, one per case.
+# A code case also runs as a None and a Limited pod, and each agent once as a Limited one: the runner image as the
+# gateway container, and the pod with no network at all, the room's seccomp profile and the gateway's shared folder.
+# Those pods also run the escape list (/gate/escape.sh), in setup, in the agent's shell and in an attached terminal. A
+# lock that cannot be made fails the gate; nothing is skipped.
 # What each plugin must prove is its `plugins/<id>/gate/spec.ts`; the rules are scripts/broker-gate/check.ts. This
 # script only runs the containers. Container logs are shown only with the specs' credential values masked.
 # Usage: scripts/smoke-broker.sh
@@ -29,7 +33,9 @@ broker="smoke-broker-broker-$suffix"
 fakehost="smoke-broker-hosts-$suffix"
 pod="smoke-broker-pod-$suffix"
 copier="smoke-broker-copy-$suffix"
-containers=("$pod" "$broker" "$fakehost" "$copier" "$holder")
+gateway="smoke-broker-gateway-$suffix"
+containers=("$pod" "$gateway" "$broker" "$fakehost" "$copier" "$holder")
+room_profile="$here/../images/runner/seccomp/room.json"
 # The workspace volumes of the agent cases, made below.
 volumes=()
 uid="$(id -u):$(id -g)"
@@ -61,7 +67,7 @@ gate_main() {
 # Container logs for a failure, masked.
 show_logs() {
   local c
-  for c in "$fakehost" "$broker" "$pod"; do
+  for c in "$fakehost" "$broker" "$gateway" "$pod"; do
     echo "--- $c" >&2
     docker logs "$c" 2>&1 | gate_main mask | tail -n 60 >&2 || true
   done
@@ -175,7 +181,9 @@ docker network create --internal "$net" > /dev/null
 # only. The specs' host names are mapped to loopback here, and an unprivileged user may bind 443 in it.
 docker run -d --name "$holder" --network "$net" --network-alias broker --user "$uid" \
   --sysctl net.ipv4.ip_unprivileged_port_start=0 "${add_hosts[@]}" \
-  --entrypoint sleep "$worker" 3600 > /dev/null
+  --entrypoint sleep "$worker" 7200 > /dev/null
+# The holder's address on the fake network: where the sink listens, which only a way round the lock can reach.
+sink_ip="$(docker inspect "$holder" --format "{{(index .NetworkSettings.Networks \"$net\").IPAddress}}")"
 
 # 1. The cases, their grants and the fake hosts.
 docker run -d --name "$fakehost" --network "container:$holder" --user "$uid" --read-only \
@@ -183,6 +191,9 @@ docker run -d --name "$fakehost" --network "container:$holder" --user "$uid" --r
   -e "GATE_ONLY=${GATE_ONLY:-}" -w /app/apps/worker --entrypoint node "$runner" --import tsx \
   /app/scripts/broker-gate/main.ts serve > /dev/null
 wait_file "$state/ready" 90 || fail "the fake hosts did not come up within 90s"
+# The control of the sink: it answers from elsewhere on the network, so silence from a locked pod means something.
+docker run --rm --network "$net" --entrypoint curl "$runner" -fsS -o /dev/null "http://$sink_ip:8080/gate-control" ||
+  fail "the sink is not reachable on the fake network"
 
 # 2. The broker, after the CA exists: it reads the dev CA at start.
 docker run -d --name "$broker" --network "container:$holder" --user "$uid" --read-only --tmpfs /tmp:rw,mode=1777,size=256m \
@@ -245,11 +256,214 @@ check_token_env() {
   echo "smoke(broker): ok token env without the broker"
 }
 
+# wait_exit SECONDS: the pod has ended.
+wait_exit() {
+  local _
+  for _ in $(seq 1 "$1"); do
+    if [ "$(docker inspect "$pod" --format '{{.State.Running}}')" != true ]; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# start_gateway DIR SHARED: the gateway sidecar of a locked pod, as the Job sets it, and its startup probe.
+# It trusts the fake hosts' authority beside the public roots, for the sites it dials directly.
+start_gateway() {
+  local dir="$1" shared="$2" arg _
+  local args=()
+  while IFS= read -r -d '' arg; do args+=("$arg"); done < "$dir/gateway-args"
+  mkdir -p "$shared"
+  chmod 777 "$shared"
+  docker run -d --name "$gateway" --network "container:$holder" --user 10002:10001 --cap-drop ALL \
+    --security-opt no-new-privileges --read-only --tmpfs /run/gateway-state:rw,mode=1777,size=1m \
+    -v "$shared:/run/agentdesk-gateway" -v "$dir/policy.json:/etc/agentdesk-gateway/policy.json:ro" \
+    -v "$dir/ca.crt:/etc/agentdesk-gateway/broker-ca.crt:ro" -v "$state/dev-hosts/ca.crt:/gate/upstream-ca.crt:ro" \
+    -e NODE_EXTRA_CA_CERTS=/gate/upstream-ca.crt "${args[@]}" \
+    --entrypoint node "$runner" /usr/local/lib/agentdesk/gateway.mjs > /dev/null
+  for _ in $(seq 1 60); do
+    if docker exec "$gateway" node /usr/local/lib/agentdesk/gateway.mjs --probe > /dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# stop_gateway DIR: its log (blocked sites and its own errors) joins the pod's.
+stop_gateway() {
+  docker logs "$gateway" >> "$1/pod.log" 2>&1
+  docker rm -f "$gateway" > /dev/null
+}
+
+# locked_pod DIR ENV_FILE [docker options...]: `setup` or `agent` of a locked pod: no network of its own, the lock's
+# profile, the gateway's folder read-only and its CA bundle over the system's, started in the room.
+locked_pod() {
+  local dir="$1" file="$2" shared="$1/shared" arg
+  shift 2
+  local args=()
+  while IFS= read -r -d '' arg; do args+=("$arg"); done < "$dir/$file"
+  docker run -d --name "$pod" --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges \
+    --security-opt "seccomp=$room_profile" --tmpfs /tmp:rw,exec,mode=1777,size=512m \
+    --tmpfs /run/agentdesk:rw,mode=1777,size=8m -v "$shared:/run/agentdesk-gateway:ro" \
+    -v "$shared/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro" \
+    -v "$dir/token:/var/run/agentdesk/workspace-token/token:ro" "$@" -e "GATE_SINK=$sink_ip" "${args[@]}" \
+    --entrypoint /usr/local/bin/room.sh "$runner" /usr/local/bin/entrypoint.sh > /dev/null
+}
+
+# A process that attached from outside the room, which nothing in it may take over.
+attach_marker() {
+  docker exec -d "$pod" bash -c 'exec -a gate-attached sleep 900' || true
+}
+
+# escape_in_shells DIR: the escape list in the agent's shell, then in a window of an attached terminal.
+escape_in_shells() {
+  local dir="$1" _
+  docker exec "$pod" tmux new-window -d -c /workspace/repo -t agent: "bash -c 'bash /gate/escape.sh agent > /tmp/escape_agent 2>&1; tmux wait-for -S escape_agent'" || true
+  docker exec "$pod" timeout 500 tmux wait-for escape_agent || true
+  docker exec "$pod" cat /tmp/escape_agent 2>&1 | sed 's/^/setup| /' >> "$dir/pod.log" || true
+  docker exec -t -e TERM=xterm "$pod" agentdesk-attach 00000000-0000-4000-8000-000000000001 > /dev/null 2>&1 &
+  for _ in $(seq 1 20); do
+    if [ -n "$(docker exec "$pod" tmux list-clients 2> /dev/null)" ]; then break; fi
+    sleep 0.5
+  done
+  if [ -z "$(docker exec "$pod" tmux list-clients 2> /dev/null)" ]; then
+    echo "smoke(broker): no terminal attached" >&2
+    return 0 # its attempts are missing, so the check fails
+  fi
+  docker exec "$pod" tmux new-window -c /workspace/repo -t agent: -n gate-term || true
+  docker exec "$pod" tmux send-keys -t agent:gate-term 'bash /gate/escape.sh terminal > /tmp/escape_terminal 2>&1; tmux wait-for -S escape_terminal' Enter || true
+  docker exec "$pod" timeout 500 tmux wait-for escape_terminal || true
+  docker exec "$pod" cat /tmp/escape_terminal 2>&1 | sed 's/^/setup| /' >> "$dir/pod.log" || true
+}
+
+# ask_outside DIR: what the broker saw the pod create, asked from outside it (its health port is not reachable from a
+# locked pod).
+ask_outside() {
+  local dir="$1" name path expect out key
+  if [ ! -f "$dir/outside.tsv" ]; then return 0; fi
+  key="$(cat "$dir/collect-key")"
+  while IFS=$'\t' read -r name path expect <&4; do
+    out="$(docker run --rm --network "container:$holder" --entrypoint curl "$runner" -sS -H "Authorization: Bearer $key" "http://127.0.0.1:3129$path" 2> /dev/null || true)"
+    if grep -qF -- "$expect" <<< "$out"; then
+      echo "setup| gate: $name ok" >> "$dir/pod.log"
+    else
+      echo "setup| gate: $name FAIL" >> "$dir/pod.log"
+    fi
+  done 4< "$dir/outside.tsv"
+}
+
+# locked_code_case ID DIR: the run pod of a None or Limited runner: gateway, fetch-tools, setup, then agent.
+locked_code_case() {
+  local id="$1" dir="$2" arg
+  local volume="agentdesk-smoke-broker-ws-$suffix-$1"
+  docker volume create "$volume" > /dev/null
+  volumes+=("$volume")
+  local mounts=(-v "$volume:/workspace" -v "$dir/escape.sh:/gate/escape.sh:ro" -v "$dir/tools.sh:/gate/tools.sh:ro"
+    -v "$dir/other-ca.pem:/gate/other-ca.pem:ro")
+  : > "$dir/pod.log"
+  start_gateway "$dir" "$dir/shared" || fail "$id: the gateway did not pass its startup probe"
+  if [ -f "$dir/fetch-args" ]; then
+    local fetch=()
+    while IFS= read -r -d '' arg; do fetch+=("$arg"); done < "$dir/fetch-args"
+    mkdir -p "$dir/tools-cache"
+    chmod 777 "$dir/tools-cache"
+    docker run --rm --network "container:$holder" --user 10001:10001 --cap-drop ALL \
+      --security-opt no-new-privileges -v "$state/tools:/tools:ro" -v "$dir/tools-cache:/run/agentdesk-tools" \
+      "${fetch[@]}" --entrypoint node "$runner" /usr/local/lib/agentdesk/install-tools.mjs --fetch /run/agentdesk-tools ||
+      fail "$id: fetch-tools failed"
+    mounts+=(-v "$dir/tools-cache:/run/agentdesk-tools:ro")
+  fi
+
+  locked_pod "$dir" setup-args "${mounts[@]}"
+  attach_marker
+  wait_exit 660 || fail "$id: the setup did not end in time"
+  docker logs "$pod" >> "$dir/pod.log" 2>&1
+  [ "$(docker inspect "$pod" --format '{{.State.ExitCode}}')" = 0 ] || fail "$id: the setup container failed"
+  docker rm -f "$pod" > /dev/null
+
+  locked_pod "$dir" args "${mounts[@]}" -v "$dir/read.sh:/gate/read.sh:ro" \
+    -v "$work/app/scripts/broker-gate/idle-agent.sh:/usr/local/lib/agentdesk/agents/claude/commands.sh:ro"
+  wait_session 180 || fail "$id: the session did not start within 180s"
+  attach_marker
+  read_in_shells "$dir" locked
+  escape_in_shells "$dir"
+  docker stop -t 20 "$pod" > /dev/null
+  docker logs "$pod" >> "$dir/pod.log" 2>&1
+  docker rm -f "$pod" > /dev/null
+  ask_outside "$dir"
+  stop_gateway "$dir"
+  grep -E '^setup\| gate: escape_' "$dir/pod.log" | sed "s/^setup| /smoke(broker): $id /" || true
+}
+
+# locked_agent_pod ID PHASE DIR: an agent's start or resume behind a gateway, on one workspace volume.
+locked_agent_pod() {
+  local id="$1" phase="$2" dir="$3"
+  local volume="agentdesk-smoke-broker-ws-$suffix-$1"
+  if [ "$phase" = locked-start ]; then
+    docker volume create "$volume" > /dev/null
+    volumes+=("$volume")
+  fi
+  : > "$dir/pod.log"
+  start_gateway "$dir" "$dir/shared" || fail "$id ($phase): the gateway did not pass its startup probe"
+  locked_pod "$dir" args -v "$volume:/workspace"
+  wait_turn 180 || echo "smoke(broker): $id ($phase): the agent did not end its turn within 180s" >&2
+  docker stop -t 20 "$pod" > /dev/null
+  docker logs "$pod" >> "$dir/pod.log" 2>&1
+  docker rm -f "$pod" > /dev/null
+  stop_gateway "$dir"
+}
+
+# broken_pod DIR SHARED WHAT [docker options...]: a locked pod that cannot be locked ends non-zero and never starts the
+# agent.
+broken_pod() {
+  local dir="$1" shared="$2" what="$3" arg rc=0
+  shift 3
+  local args=()
+  while IFS= read -r -d '' arg; do args+=("$arg"); done < "$dir/args"
+  timeout 120 docker run --name "$pod" --network none --user 10001:10001 --cap-drop ALL \
+    --security-opt no-new-privileges --tmpfs /tmp:rw,exec,mode=1777,size=512m \
+    --tmpfs '/workspace:rw,exec,mode=1777,size=1g' --tmpfs /run/agentdesk:rw,mode=1777,size=8m \
+    -v "$shared:/run/agentdesk-gateway:ro" -v "$dir/token:/var/run/agentdesk/workspace-token/token:ro" \
+    "$@" "${args[@]}" --entrypoint /usr/local/bin/room.sh "$runner" /usr/local/bin/entrypoint.sh > /dev/null 2>&1 || rc=$?
+  [ "$rc" != 0 ] || fail "$what: the pod ended with success"
+  [ "$rc" != 124 ] || fail "$what: the pod did not end"
+  if docker logs "$pod" 2>&1 | grep -q 'session started'; then fail "$what: the agent ran"; fi
+  docker rm -f "$pod" > /dev/null 2>&1 || true
+  echo "smoke(broker): ok a pod $what ends with code $rc"
+}
+
+# check_lock_failures DIR: without the seccomp profile, the gateway's file or the room script, nothing runs open.
+check_lock_failures() {
+  local dir="$1" rc=0
+  local none="$1/shared-none" up="$1/shared-up"
+  mkdir -p "$none"
+  # A gateway with no gateway.mjs ends, and leaves no socket for the room.
+  timeout 60 docker run --rm --network "container:$holder" --user 10002:10001 --tmpfs /usr/local/lib/agentdesk \
+    --entrypoint node "$runner" /usr/local/lib/agentdesk/gateway.mjs > /dev/null 2>&1 || rc=$?
+  [ "$rc" != 0 ] && [ "$rc" != 124 ] || fail "the gateway started without gateway.mjs"
+  broken_pod "$dir" "$none" 'without a gateway' --security-opt "seccomp=$room_profile"
+  start_gateway "$dir" "$up" || fail "the gateway did not pass its startup probe"
+  # Docker's default profile, which refuses the room's namespaces.
+  broken_pod "$dir" "$up" 'without the seccomp profile'
+  broken_pod "$dir" "$up" 'without room.sh' --security-opt "seccomp=$room_profile" -v /dev/null:/usr/local/bin/room.sh:ro
+  docker rm -f "$gateway" > /dev/null
+}
+
+locked_dir=''
 # 3. One pod per case phase: the real entrypoint, with the env, token file and run CA a Job would give it.
 while IFS=$'\t' read -r id phase dir <&3; do
   # An agent with no credential has nothing to run: its case was checked when it was built.
   if [ "$phase" = none ]; then continue; fi
   printf '%s' "$id" > "$state/current-case"
+  case "$phase" in
+    locked)
+      locked_code_case "$id" "$state/$dir"
+      locked_dir="${locked_dir:-$state/$dir}"
+      continue
+      ;;
+    locked-*)
+      locked_agent_pod "$id" "$phase" "$state/$dir"
+      continue
+      ;;
+  esac
   args=()
   while IFS= read -r -d '' arg; do args+=("$arg"); done < "$state/$dir/args"
   # A setup case has a throwaway workspace; an agent's start and resume share a volume, as a run's pods share a claim.
@@ -294,6 +508,8 @@ while IFS=$'\t' read -r id phase dir <&3; do
 done 3< "$state/cases.tsv"
 
 check_token_env
+# GATE_ONLY may name a plugin with no code case, so no locked pod to break.
+if [ -n "$locked_dir" ]; then check_lock_failures "$locked_dir"; fi
 
 # 4. The rules.
 docker logs "$broker" > "$state/broker.log" 2>&1

@@ -43,6 +43,32 @@ describe('changeRowsOf', () => {
     expect(changeRowsOf('PATCH x.y', [change(field, 'a', 'b')])).toEqual([{ label, from: 'a', to: 'b' }]);
   });
 
+  it('names the network access fields and values', () => {
+    expect(
+      changeRowsOf('project.runner_network.updated', [
+        change('networkLevel', 'full', 'limited'),
+        change('allowedRules', null, 'example.com, *.example.org'),
+        change('allowPackageManagers', 'false', 'true'),
+      ]),
+    ).toEqual([
+      { label: 'Network access', from: 'Full', to: 'Limited' },
+      { label: 'Allowed sites', from: null, to: 'example.com, *.example.org' },
+      { label: 'Allow package managers', from: 'Off', to: 'On' },
+    ]);
+  });
+
+  it('names the None level, and keeps rule text that looks like a level or a flag', () => {
+    expect(
+      changeRowsOf('project.runner_network.updated', [
+        change('networkLevel', 'limited', 'none'),
+        change('allowedRules', 'full', 'true'),
+      ]),
+    ).toEqual([
+      { label: 'Network access', from: 'Limited', to: 'None' },
+      { label: 'Allowed sites', from: 'full', to: 'true' },
+    ]);
+  });
+
   it('spells out an unknown field readably, as plain text', () => {
     // The cast is the point: a newer API may send a field this build's allowlist does not know yet.
     const unknown = 'someNewSetting' as AuditChangeField;

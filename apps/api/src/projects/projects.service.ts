@@ -934,6 +934,8 @@ export class ProjectsService {
         name: 'Default',
         isDefault: true,
         size: null,
+        // As any new runner: limited. The column default stays 'full' for rows an older API inserts.
+        networkLevel: 'limited',
         createdBy: org.userId,
       });
       // The placeholder default agent (no credential): the project's setup starts at the agent step. It is the first

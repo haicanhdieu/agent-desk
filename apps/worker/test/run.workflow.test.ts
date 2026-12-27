@@ -537,6 +537,20 @@ describe('RunWorkflow', () => {
     await gateForgot(s);
   });
 
+  it('a new run that cannot be limited fails with the reason and frees its slot', async () => {
+    const s = newRun();
+    s.firstCreateFailure = { message: 'the network limit could not be set up', type: 'NetworkLimitRefused' };
+    const h = await start(s);
+    const out = await h.result();
+    expect(out).toEqual({ status: 'failed', failureReason: 'the network limit could not be set up' });
+    expect(s.statuses.at(-1)).toMatchObject({
+      status: 'failed',
+      failureReason: 'the network limit could not be set up',
+    });
+    expect(count(s, 'createRunSecretAndJob')).toBe(1);
+    await gateForgot(s);
+  });
+
   it('followPodLogs fails non-retryably (PodPendingTimeout) → failed with the reason, Job deleted', async () => {
     const s = newRun({}, { firstLine: false });
     const h = await start(s);

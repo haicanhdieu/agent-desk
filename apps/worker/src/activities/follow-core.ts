@@ -24,7 +24,7 @@ import {
   safeError,
   sleep,
 } from './activity-utils';
-import { POD_PENDING_TIMEOUT } from './run.activities';
+import { NETWORK_LIMIT_REASON, NETWORK_LIMIT_REFUSED, POD_PENDING_TIMEOUT } from './run.activities';
 
 /**
  * The pod-log follow machinery shared by run Jobs and setup-test Jobs: the Pending wait, the per-line event store
@@ -279,9 +279,14 @@ export function createReconnector(o: {
 
 // ---- Pending wait
 
+/** A step of the lock failed, so the containers behind it never ran and there is no log to ask them for. */
+const lockStepFailed = (pod: RunPod): boolean => pod.lock?.failed === 'gateway' || pod.lock?.failed === 'tools';
+
 /**
  * The pod once it has left Pending; throws a non-retryable `POD_PENDING_TIMEOUT` after `pendingLimitMs`. With
  * `agentStarted` the limit counts from the first look here, not from the pod's creation: setup may have run longer.
+ * A locked pod's limit counts from its last finished start step. A pod whose lock cannot hold is refused at once
+ * (`NETWORK_LIMIT_REFUSED`); one with a failed gateway or tool step is returned as it is, for the caller to report.
  */
 export async function waitForPod(
   env: FollowEnv,
@@ -302,7 +307,10 @@ export async function waitForPod(
           settled: (p) => !holdOutage?.() && (!seenStarted || started(p)),
         })
       : await env.kube.getRunPod(jobName);
-    if (pod && started(pod)) return pod;
+    if (pod?.lock?.failed === 'profile' || pod?.lock?.limitDropped) {
+      throw ApplicationFailure.nonRetryable(NETWORK_LIMIT_REASON, NETWORK_LIMIT_REFUSED);
+    }
+    if (pod && (lockStepFailed(pod) || started(pod))) return pod;
     if (cluster && seenStarted && pod) {
       // The pod ran before: Unknown or Pending now means the node lost contact, not a pod that cannot start.
       await cluster.lost('pod_unknown');
@@ -310,7 +318,7 @@ export async function waitForPod(
     }
     const at = env.clock.now();
     firstSeen ??= at;
-    const since = (agentStarted ? null : pod?.pendingSince) ?? firstSeen;
+    const since = (agentStarted ? null : (pod?.lock?.lastStepAt ?? pod?.pendingSince)) ?? firstSeen;
     if (at.getTime() - since.getTime() > env.pendingLimitMs) {
       const reason = pod?.reason ? oneLine(pod.reason).slice(0, ERROR_MESSAGE_MAX) : 'no pod was created';
       throw ApplicationFailure.create({
@@ -636,13 +644,19 @@ async function* podLines(
   signal: AbortSignal,
 ): AsyncGenerator<string, 'setup_running' | undefined> {
   let agentPod = pod;
+  if (lockStepFailed(pod)) return undefined;
   if (pod.setup !== undefined) {
     yield* env.kube.streamLogs(pod.name, signal, SETUP_CONTAINER);
     if (!signal.aborted && (await env.kube.getRunPod(jobName))?.setupRunning) return 'setup_running';
     // While the init container ran the pod was Pending; the agent log can only be read once the pod moved on.
     agentPod = await waitForPod(env, jobName, signal, { agentStarted: true });
     // A pod that failed in setup never ran the agent container: it has no log to ask for (k8s answers 400).
-    if (agentPod.agentNeverRan || (agentPod.phase === 'Failed' && agentPod.exitCode === null)) return undefined;
+    if (
+      lockStepFailed(agentPod) ||
+      agentPod.agentNeverRan ||
+      (agentPod.phase === 'Failed' && agentPod.exitCode === null)
+    )
+      return undefined;
   }
   yield* env.kube.streamLogs(agentPod.name, signal, RUN_CONTAINER);
   return undefined;

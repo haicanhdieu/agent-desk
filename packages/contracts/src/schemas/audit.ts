@@ -20,6 +20,7 @@ export const AuditAction = z.enum([
   'project_member.removed',
   'resource_allocation.updated',
   'project.runner_size.updated',
+  'project.runner_network.updated',
   'connection.user_mapping_created',
   'connection.user_mapping_deleted',
   'connection.connected',
@@ -69,6 +70,9 @@ export const AUDIT_CHANGE_FIELDS = [
   'cpuMaximum',
   'memoryGuaranteed',
   'memoryMaximum',
+  'networkLevel',
+  'allowedRules',
+  'allowPackageManagers',
 ] as const;
 export const AuditChangeField = z.enum(AUDIT_CHANGE_FIELDS);
 export type AuditChangeField = z.infer<typeof AuditChangeField>;

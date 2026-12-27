@@ -10,6 +10,18 @@ Platform admins live in the `platform_admins` table ([ADR-0103](../adr/0103-iden
 - A Kubernetes cluster for the run pods.
 - Images built for the four components: `apps/api/Dockerfile`, `apps/worker/Dockerfile`, `apps/web/Dockerfile` (build from the repository root, for example `docker build -f apps/api/Dockerfile .`) and the runner image (`images/runner/`, built from the context that `node scripts/runner-context.mjs <dir>` assembles with `plugins/*-agent/runner`). CI builds them in the `images / build` job and checks them with `scripts/smoke-app-images.sh <api|worker|web|runner>`.
 
+### Preparing the servers
+
+Runners start at Limited, and a None or Limited run needs Kubernetes 1.34+ with cgroup v2 and prepared nodes. On a node that is not prepared such a run is refused with "the network limit could not be set up"; Full works everywhere. Do this once on every node that takes run pods:
+
+| Part            | What to do                                                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Seccomp profile | Copy `images/runner/seccomp/room.json` (the runner image holds it as `/usr/local/share/agentdesk/seccomp/room.json`) to `agentdesk/room.json` in the kubelet's `seccomp` folder, by default `/var/lib/kubelet/seccomp/`. |
+| gVisor nodes    | Set `pod_annotations = ["dev.gvisor.*"]` for the runsc runtime in containerd.                                                                                                                                            |
+| `nft_tproxy`    | Nothing, unless the node blocks module loading; then load it.                                                                                                                                                            |
+
+Then check the cluster with [network-access-cluster-check.md](network-access-cluster-check.md).
+
 ## 2. Configure
 
 The api and worker read their config through `packages/core/src/config.ts`. These keys are required (the config refuses to start without them), except `KUBE_MODE`, which defaults to `fake` and which production refuses, so set it there:
@@ -52,7 +64,17 @@ An older broker refuses a grant made for collecting, and every request of that r
 
 ### Deploy the worker and the runner image together
 
-The worker writes the "Authorized by" line on change requests; older runner images wrote it from a `gh` wrapper. Roll out the new worker and set `RUNNER_IMAGE` to the matching runner image in the same deploy: an old worker with a new image writes no line. A new worker with an old image is fine.
+The worker writes the "Authorized by" line on change requests; older runner images wrote it from a `gh` wrapper. Roll out the new worker and set `RUNNER_IMAGE` to the matching runner image in the same deploy: an old worker with a new image writes no line. A new worker with an old image is fine for Full runners only.
+
+### Upgrading to the network limit
+
+Prepare the nodes (above), then deploy in this order:
+
+1. Run the migration.
+2. Roll out the new worker with `RUNNER_IMAGE` set to the matching runner image, on **all** replicas, and wait until the old workers are gone.
+3. Roll out the new API and web.
+
+Until the new API runs, every runner is Full. After that there is no way back for the worker: an older one would run None and Limited runners open. This holds for images of `main` commits too.
 
 ### Login methods
 

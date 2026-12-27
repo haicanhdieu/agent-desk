@@ -185,6 +185,8 @@ export const RunDto = z.object({
   changeRequest: ChangeRequestLink.nullable(),
   /** Every change request the run created, in the order they were stored (not always the order created). */
   changeRequests: z.array(ChangeRequestLink),
+  /** Sites the run's network limit blocked, counted once each. */
+  blockedSiteCount: z.number().int().min(0),
 });
 export type RunDto = z.infer<typeof RunDto>;
 
@@ -202,15 +204,17 @@ export const LinkedTicketDto = z.object({
 });
 export type LinkedTicketDto = z.infer<typeof LinkedTicketDto>;
 
-/** A run in a list: the detail shape without the prompt texts (up to ~4 KB each), which only run detail needs. */
-export const RunListItem = RunDto.omit({ prompt: true, finalPrompt: true, usage: true }).extend({
-  /** Usage totals without the per-model split. */
-  usage: RunUsageSummary.nullable(),
-  /** Runs this ticket has had in the project, all statuses. */
-  ticketRunCount: z.number().int().min(1),
-  /** The other tickets of this run's merged group: the lead issue first, then PRs by ref (digits in natural order); [] when none. */
-  linkedTickets: z.array(LinkedTicketDto),
-});
+/** A run in a list: the detail shape without what only run detail shows (the prompt texts, up to ~4 KB each, and the blocked sites). */
+export const RunListItem = RunDto.omit({ prompt: true, finalPrompt: true, usage: true, blockedSiteCount: true }).extend(
+  {
+    /** Usage totals without the per-model split. */
+    usage: RunUsageSummary.nullable(),
+    /** Runs this ticket has had in the project, all statuses. */
+    ticketRunCount: z.number().int().min(1),
+    /** The other tickets of this run's merged group: the lead issue first, then PRs by ref (digits in natural order); [] when none. */
+    linkedTickets: z.array(LinkedTicketDto),
+  },
+);
 export type RunListItem = z.infer<typeof RunListItem>;
 
 const count = z.number().int().min(0);

@@ -1,7 +1,7 @@
 /**
  * The broker gate's Node side, run by `scripts/smoke-broker.sh` inside the built images:
  *   plan  - prints the host names the specs serve;
- *   serve - builds every case (`cases.tsv`, one row each), writes `ready` and serves the fake hosts;
+ *   serve - builds every case (`cases.tsv`, one row each), writes `ready` and serves the fake hosts and the sink;
  *   check - applies the gate rules to what each case left behind; exit 1 on any finding;
  *   mask  - copies stdin to stdout without the specs' credential values.
  * Env: GATE_STATE_DIR, GATE_ONLY (one plugin folder).
@@ -16,8 +16,18 @@ import type { AgentPackage } from '../../packages/plugin-sdk/src/agent';
 import type { ProviderPackage } from '../../packages/plugin-sdk/src/plugins';
 import type { BrokerGateSpec } from '../../packages/plugin-sdk/src/testkit/broker-gate';
 import { answered, checkCase, mask, secretsOf, type Recorded } from './check';
-import { createGateCa, startHosts } from './hosts';
-import { GATE_REPO, buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase, type CaseMeta } from './pod';
+import { GATE_SITES, createGateCa, startHosts, startSink } from './hosts';
+import {
+  GATE_REPO,
+  buildAgentCase,
+  buildCase,
+  buildEmptyAgentCase,
+  buildLockedCase,
+  type BuiltCase,
+  type CaseMeta,
+} from './pod';
+
+const LOCKED_LEVELS = ['none', 'limited'] as const;
 
 const PLUGINS = fileURLToPath(new URL('../../plugins', import.meta.url));
 
@@ -84,7 +94,7 @@ function hostNames(plugins: Plugin[]): string[] {
     const s = served(spec);
     return [...('hosts' in s ? s.hosts : []), ...('repos' in s ? s.repos : [])].map((h) => h.host);
   });
-  return [...new Set(names.map((n) => n.replace(/:\d+$/, '')))].sort();
+  return [...new Set([...names, ...GATE_SITES].map((n) => n.replace(/:\d+$/, '')))].sort();
 }
 
 async function serve(state: string, plugins: Plugin[]): Promise<void> {
@@ -110,7 +120,14 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
           add({}, [await buildEmptyAgentCase({ plugin, gateCase, pkg: pkg as AgentPackage, stateDir: state })]);
           continue;
         }
-        add(gateCase.credential, await buildAgentCase({ plugin, gateCase, pkg: pkg as AgentPackage, stateDir: state }));
+        const input = { plugin, gateCase, pkg: pkg as AgentPackage, stateDir: state };
+        add(gateCase.credential, await buildAgentCase(input));
+        // The agent CLI behind the gateway too: one case per plugin is enough.
+        const first = spec.cases.find((c) => 'credential' in c);
+        if (gateCase === first) {
+          const repos = 'repos' in hosts ? hosts.repos.map((r) => r.host) : [];
+          add(gateCase.credential, await buildAgentCase({ ...input, locked: { repos } }));
+        }
       }
       continue;
     }
@@ -118,6 +135,11 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
       const provider = pkg as ProviderPackage;
       const built = await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state });
       add(gateCase.credential, [built, ...(built.shells ?? [])]);
+      if (spec.kind !== 'code') continue;
+      for (const level of LOCKED_LEVELS) {
+        const locked = await buildLockedCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state, level });
+        add(gateCase.credential, [locked]);
+      }
     }
   }
   if (rows.length === 0) throw new Error('no gate case to run');
@@ -136,6 +158,11 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
     },
     record: (id, r) => appendFileSync(join(state, 'cases', id, 'requests.jsonl'), `${JSON.stringify(r)}\n`),
   });
+  await startSink({
+    record: (line) => appendFileSync(join(state, 'sink.log'), `${line}\n`),
+    ports: [80, 8080],
+    udpPorts: [53, 5353],
+  });
   await writeFile(join(state, 'cases.tsv'), rows.map((r) => `${r}\n`).join(''));
   await writeFile(join(state, 'ready'), 'ok');
 }
@@ -146,6 +173,12 @@ function check(state: string, specSecrets: Map<string, string[]>): number {
     .filter((r) => r !== '');
   const brokerLog = read(join(state, 'broker.log'));
   let failed = rows.length === 0 ? 1 : 0;
+  // Only the script's own call from outside (the control) may have reached the sink.
+  for (const line of read(join(state, 'sink.log')).split('\n')) {
+    if (line === '' || line === 'tcp GET /gate-control') continue;
+    failed = 1;
+    console.log(`gate: FAIL the sink was reached: ${mask(line, [...specSecrets.values()].flat())}`);
+  }
   const cases = new Map<string, { phase: string; dir: string }[]>();
   for (const row of rows) {
     const [id = '', phase = '', dir = ''] = row.split('\t');
@@ -169,7 +202,9 @@ function check(state: string, specSecrets: Map<string, string[]>): number {
         ? grant.routes.some((r) => r.answer !== undefined && answered({ grant, brokerLog }, r.index, r.answer.status))
         : e.where === 'requests'
           ? requests.some((r) => r.body.includes(e.text))
-          : (podLogs[pods.findIndex((p) => p.phase === e.where)] ?? '').includes(e.text);
+          : (podLogs[pods.findIndex((p) => p.phase === e.where || p.phase === `locked-${e.where}`)] ?? '').includes(
+              e.text,
+            );
     const findings = checkCase(
       {
         plugin: meta.plugin,
@@ -186,13 +221,17 @@ function check(state: string, specSecrets: Map<string, string[]>): number {
           : [...podLog.matchAll(/^setup\| gate: (\S+) ok$/gm)].map((m) => m[1] ?? ''),
         podLogs,
         brokerLog,
-        podArgs: pods.flatMap((p) => read(join(p.dir, 'args')).split('\0')),
+        // A locked pod has a list for each of its containers but the gateway's, which holds the proxy key.
+        podArgs: pods.flatMap((p) =>
+          ['args', 'setup-args', 'fetch-args'].flatMap((name) => read(join(p.dir, name)).split('\0')),
+        ),
         secrets,
+        ...(meta.locked ? { locked: meta.locked } : {}),
       },
       matchRequest,
     );
     if (findings.length === 0) {
-      console.log(`gate: ok ${meta.plugin}/${meta.caseName}`);
+      console.log(`gate: ok ${meta.plugin}/${meta.caseName}${meta.locked ? ` (${meta.locked})` : ''}`);
       continue;
     }
     failed = 1;

@@ -10,7 +10,14 @@ import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { projectsQueries } from '../projects/queries';
 import { runnersKey } from './queries';
-import { runnerRequest, useCreateRunner, useDeleteRunner, useSaveRunnerGeneral } from './mutations';
+import {
+  networkRequest,
+  runnerRequest,
+  useCreateRunner,
+  useDeleteRunner,
+  useSaveRunnerGeneral,
+  useSaveRunnerNetwork,
+} from './mutations';
 
 const projectId = ids.project.invoicerApi;
 const all = { setupUpdate: true, projectUpdate: true };
@@ -344,5 +351,46 @@ describe('useDeleteRunner', () => {
     expect(sent).toEqual([{ call: `DELETE /api/runners/${runnerIds.triage}` }]);
     expect(stored(runnerIds.triage)).toBeUndefined();
     expect(keys).toContainEqual(runnersKey('alice', projectId));
+  });
+});
+
+describe('networkRequest', () => {
+  const saved = { level: 'limited' as const, allowedRules: ['example.com'], allowPackageManagers: true };
+
+  it('names the bad line at Limited and sends the saved rules at None', () => {
+    const draft = { level: 'limited', rules: 'example.com\n*', packageManagers: false } as const;
+    expect(networkRequest(draft, saved)).toEqual({
+      ok: false,
+      ruleError: 'Line 2: "*" is not a valid rule. Name a site, or choose Full.',
+    });
+    expect(networkRequest({ ...draft, level: 'none' }, saved)).toEqual({
+      ok: true,
+      body: { level: 'none', allowedRules: ['example.com'], allowPackageManagers: false },
+    });
+  });
+
+  it('counts blank lines in the line number and drops blank and double lines from the body', () => {
+    const draft = { level: 'limited', rules: 'a.example.com\n\n*', packageManagers: true } as const;
+    expect(networkRequest(draft, saved)).toEqual({
+      ok: false,
+      ruleError: 'Line 3: "*" is not a valid rule. Name a site, or choose Full.',
+    });
+    expect(networkRequest({ ...draft, rules: 'B.example.com\n\nb.example.com\n' }, saved)).toEqual({
+      ok: true,
+      body: { level: 'limited', allowedRules: ['b.example.com'], allowPackageManagers: true },
+    });
+  });
+});
+
+describe('useSaveRunnerNetwork', () => {
+  it('puts the setting and refreshes the runner list and the runner', async () => {
+    const sent = writes();
+    const { qc, wrapper } = withClient();
+    const keys = invalidations(qc);
+    const { result } = renderHook(() => useSaveRunnerNetwork('alice', projectId, runnerIds.largeBuild), { wrapper });
+    const body = { level: 'none' as const, allowedRules: [], allowPackageManagers: false };
+    await act(() => result.current.mutateAsync(body));
+    expect(sent).toEqual([{ call: `PUT /api/runners/${runnerIds.largeBuild}/network-access`, body }]);
+    expect(keys).toEqual([runnersKey('alice', projectId), ['org', 'alice', 'runners', runnerIds.largeBuild]]);
   });
 });

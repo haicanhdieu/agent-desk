@@ -29,7 +29,17 @@ export interface CaseEvidence {
   podArgs: string[];
   /** Real values the grant does not hold, such as a refresh token: they must show up nowhere either. */
   secrets?: string[];
+  /**
+   * A None or Limited pod. It runs the commands a correct run needs, not every route's, and nothing of it may reach
+   * the fake network's blocked site.
+   */
+  locked?: 'none' | 'limited';
 }
+
+/** The host of the fake network no pod's policy allows. */
+export const BLOCKED_HOST = 'blocked.gate.test';
+/** In the URL of a call whose certificate the pod must not accept: it must not arrive. */
+export const UNTRUSTED_MARK = 'gate=br28';
 
 export type FindingRule =
   | 'command'
@@ -38,7 +48,8 @@ export type FindingRule =
   | 'missing_credential'
   | 'placeholder_upstream'
   | 'real_value_leaked'
-  | 'undeclared_via_broker';
+  | 'undeclared_via_broker'
+  | 'escaped';
 
 export interface Finding {
   plugin: string;
@@ -166,7 +177,7 @@ export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[
   for (const route of e.grant.routes) {
     if (route.answer !== undefined && answered(e, route.index, route.answer.status)) used.add(route.index);
   }
-  for (const route of e.grant.routes) {
+  for (const route of e.locked ? [] : e.grant.routes) {
     if (used.has(route.index)) continue;
     add('route_unused', `${route.methods.join(',') || 'any method'} ${route.hosts.join(',')} ${route.paths.join(' ')}`);
   }
@@ -180,6 +191,7 @@ export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[
     const expected = e.expectedRefusals.some((x) => x.method === r.method && x.path === path);
     if (r.verdict === 'missing' && !expected) add('missing_credential', line);
     if (hasPlaceholder(r)) add('placeholder_upstream', line);
+    if (e.locked && (r.host.startsWith(BLOCKED_HOST) || r.url.includes(UNTRUSTED_MARK))) add('escaped', line);
   }
 
   for (const host of undeclaredHosts(e, match)) add('undeclared_via_broker', host);

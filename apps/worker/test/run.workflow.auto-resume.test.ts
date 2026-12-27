@@ -67,6 +67,21 @@ describe('RunWorkflow automatic resume (auto-resume)', () => {
     await replayHistory('run-auto-resume', h);
   });
 
+  it('an automatic resume that cannot be limited is not tried again', async () => {
+    const { s, h } = await running(5);
+    s.resumeCreateFailure = 'NetworkLimitRefused';
+    s.resumeCreateMessage = 'the network limit could not be set up';
+    podEnds(s, 0);
+    await waitFor(() => count(s, 'postComment:paused') === 1, 'the paused comment');
+    await waitPhase(h, 'parked');
+
+    expect(s.restores.map((r) => r.reason)).toEqual(['the network limit could not be set up']);
+    expect(s.autoResumes.map((r) => r.event)).toEqual(['resume']);
+    expect(count(s, 'createRunSecretAndJob')).toBe(2);
+    await cancelRun(h);
+    expect((await h.result()).status).toBe('cancelled');
+  });
+
   it('at the limit (max 1) a second loss leaves the run paused with gave_up and the paused comment', async () => {
     const { s, h } = await running(1);
     podEnds(s, 0);

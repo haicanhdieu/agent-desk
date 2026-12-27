@@ -1,7 +1,14 @@
-import type { CreateRunnerRequest, RunnerDto, RunnerSize } from '@agentdesk/contracts';
+import {
+  PutRunnerNetworkAccessRequest,
+  type CreateRunnerRequest,
+  type RunnerDto,
+  type RunnerNetworkAccess,
+  type RunnerSize,
+} from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import type { NetworkDraft } from '@/components';
 import type { RunnerGeneralDraft } from '@/screens';
 import { api } from '../api';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from '../desk/problem';
@@ -179,6 +186,35 @@ function failure(fields: Partial<Record<RunnerField, string>>, form?: string): R
     ...(Object.keys(fields).length > 0 && { fieldErrors: fields }),
     ...(form !== undefined && { error: form }),
   };
+}
+
+/**
+ * What Save on the Network access tab sends. A bad line is named at Limited. At None and Full, where the rules box is
+ * hidden, the last saved rules go instead.
+ */
+export function networkRequest(
+  draft: NetworkDraft,
+  saved: RunnerNetworkAccess,
+): { ok: true; body: RunnerNetworkAccess } | { ok: false; ruleError: string } {
+  const request = { level: draft.level, allowPackageManagers: draft.packageManagers };
+  // Split before the schema, so its line numbers are the ones the person sees.
+  const parsed = PutRunnerNetworkAccessRequest.safeParse({ ...request, allowedRules: draft.rules.split('\n') });
+  if (parsed.success) return { ok: true, body: parsed.data };
+  if (draft.level !== 'limited') return { ok: true, body: { ...request, allowedRules: saved.allowedRules } };
+  return { ok: false, ruleError: parsed.error.issues[0]?.message ?? GENERIC_FORM_ERROR };
+}
+
+/** Puts a runner's network access. No optimistic update: the list and the runner are read again. */
+export function useSaveRunnerNetwork(org: string, projectId: string, runnerId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RunnerNetworkAccess) => api.runners.networkAccess({ params: { runnerId }, body }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: runnersKey(org, projectId) }),
+        qc.invalidateQueries({ queryKey: ['org', org, 'runners', runnerId] }),
+      ]),
+  });
 }
 
 /** Creates a runner: blank, or a copy of `sourceRunnerId` with its environment and setup script. Rejects with the ApiError. */

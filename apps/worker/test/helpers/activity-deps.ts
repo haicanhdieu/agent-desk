@@ -28,6 +28,7 @@ export const kube: KubeGateway = {
   readSecret: async () => null,
   deleteSecret: unused,
   ensureJob: unused,
+  keepsPodResources: async () => true,
   getRunPod: async () => null,
   setJobDeadline: unused,
   streamLogs: () => ({ [Symbol.asyncIterator]: () => ({ next: unused }) }),

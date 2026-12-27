@@ -37,6 +37,7 @@ const APP_TABLES = [
   'runners',
   'run_comment_claims',
   'run_change_requests',
+  'run_blocked_sites',
   'pending_triggers',
   'org_secret_policies',
 ];
@@ -3772,7 +3773,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(61);
+    expect(expected).toHaveLength(63);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -5527,5 +5528,98 @@ describe('migration 0098: a comment claim records where it came from', () => {
     await expect(insertClaim('c-wait', 'broker', true)).rejects.toMatchObject({ code: '23514' });
     await insertClaim('c-broker', 'broker', false);
     await insertClaim('c-hook', 'hook', true);
+  });
+});
+
+describe('migrations 0102 and 0103: the runner network setting and blocked sites', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgA = randomUUID();
+  const orgB = randomUUID();
+  const projects = new Map<string, string>();
+  const runs = new Map<string, string>();
+  const full = { network_level: 'full', allowed_rules: [], allow_package_managers: true };
+  const SETTING = 'network_level, allowed_rules, allow_package_managers';
+  /** Runs one statement as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T extends pg.QueryResultRow>(org: string, sql: string, params: unknown[] = []): Promise<T[]> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [org]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  }
+  const addRunner = (org: string, name: string) =>
+    asOrg(org, 'insert into runners (org_id, project_id, name) values ($1, $2, $3)', [org, projects.get(org), name]);
+
+  beforeAll(async () => {
+    old = await startPgAt('0100_run_change_requests');
+    for (const org of [orgA, orgB]) {
+      await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+        org,
+      ]);
+      const [project] = await asOrg<{ id: string }>(
+        org,
+        `insert into projects (org_id, name, repo_path) values ($1, 'p', '') returning id`,
+        [org],
+      );
+      projects.set(org, project?.id ?? '');
+      await addRunner(org, 'existing');
+      const [run] = await asOrg<{ id: string }>(
+        org,
+        `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+         values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+        [org, projects.get(org)],
+      );
+      runs.set(org, run?.id ?? '');
+    }
+    await old.migrateRest();
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0102 makes every existing runner Full', async () => {
+    for (const org of [orgA, orgB]) {
+      expect(await asOrg(org, `select ${SETTING} from runners where name = 'existing'`)).toEqual([full]);
+    }
+    await addRunner(orgA, 'from an old API');
+    expect(await asOrg(orgA, `select ${SETTING} from runners where name = 'from an old API'`)).toEqual([full]);
+    await expect(asOrg(orgA, `update runners set network_level = 'open'`)).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'runners_network_level_check',
+    });
+  });
+
+  it('0103 starts every run at no blocked sites', async () => {
+    for (const org of [orgA, orgB]) {
+      expect(await asOrg(org, 'select blocked_site_count from runs')).toEqual([{ blocked_site_count: 0 }]);
+      expect(await asOrg(org, 'select * from run_blocked_sites')).toEqual([]);
+    }
+    const add = (host: string, kind: string) =>
+      asOrg(
+        orgA,
+        'insert into run_blocked_sites (org_id, project_id, run_id, host, kind) values ($1, $2, $3, $4, $5)',
+        [orgA, projects.get(orgA), runs.get(orgA), host, kind],
+      );
+    await add('a.example.com', 'site');
+    await add('h'.repeat(253), 'path');
+    const refused = [
+      ['', 'site', '23514', 'run_blocked_sites_host_check'],
+      ['h'.repeat(254), 'site', '23514', 'run_blocked_sites_host_check'],
+      ['b.example.com', 'other', '23514', 'run_blocked_sites_kind_check'],
+      ['a.example.com', 'path', '23505', 'run_blocked_sites_pkey'],
+    ] as const;
+    for (const [host, kind, code, constraint] of refused) {
+      await expect(add(host, kind)).rejects.toMatchObject({ code, constraint });
+    }
+    expect(await asOrg(orgA, 'select count(*)::int as n from run_blocked_sites')).toEqual([{ n: 2 }]);
+    await asOrg(orgA, 'delete from runs where id = $1', [runs.get(orgA)]);
+    expect(await asOrg(orgA, 'select * from run_blocked_sites')).toEqual([]);
   });
 });

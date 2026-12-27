@@ -36,6 +36,7 @@ export * from './schemas/env';
 export * from './schemas/secret-policy';
 export * from './schemas/setup';
 export * from './schemas/runners';
+export * from './schemas/network-access';
 export * from './schemas/tickets';
 export * from './schemas/transcript';
 export * from './route-access';
