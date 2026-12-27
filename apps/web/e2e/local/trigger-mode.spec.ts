@@ -51,6 +51,7 @@ import {
   waitForSideRegistration,
   type BoardSide,
 } from './helpers';
+import { closeSelect, expectMode, openSelect, pickOption } from '../select';
 
 /*
  * Local end-to-end for the trigger mode of each side (ADR-0106: BR-7, BR-15 to BR-18, BR-20, BR-21,
@@ -387,7 +388,7 @@ async function pickMode(
   side: BoardSide = 'Board',
 ): Promise<Awaited<ReturnType<Page['waitForResponse']>>> {
   await openSidePane(page, side);
-  await paneMode(page, side, mode).check();
+  await pickOption(sidePane(page, side), 'Trigger mode', mode);
   return saveSidePane(page, side);
 }
 
@@ -411,8 +412,14 @@ test.describe('BR-5: Webhook stays offered after a refusal', () => {
 
     await openDesk(projectId);
     await openSidePane(page, 'Repository');
-    await expect(paneMode(page, 'Repository', 'Webhook')).toBeVisible();
-    await expect(paneMode(page, 'Repository', 'Polling')).toBeChecked();
+    await expect(
+      (await openSelect(sidePane(page, 'Repository'), 'Trigger mode')).getByRole('radio', {
+        name: 'Webhook',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await closeSelect(sidePane(page, 'Repository'), 'Trigger mode');
+    await expect(paneMode(page, 'Repository')).toContainText('Polling');
     await expect(page.getByText('Last webhook setup failed', { exact: false })).toHaveCount(0);
   });
 });
@@ -450,8 +457,8 @@ test.describe('BR-7: 400 when Webhook cannot be carried', () => {
     // The connection is not ready for Webhook (ADR-0106): Polling stays checked and Webhook cannot be picked.
     const page = await openDesk(p.id);
     await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
+    await expect(paneMode(page, 'Board')).toContainText('Polling');
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'disabled');
     expect((await readProject(p.id)).triggerMode, 'nothing changed').toBe('polling');
     expect(await hooksOf(conn), 'no hook').toEqual([]);
   });
@@ -573,7 +580,7 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
       },
     );
     const pane = await openSidePane(page, 'Board');
-    await paneMode(page, 'Board', 'Webhook').check();
+    await pickOption(sidePane(page, 'Board'), 'Trigger mode', 'Webhook');
     const answered = page.waitForResponse(isProjectPatch);
     await pane.getByRole('button', { name: 'Save board', exact: true }).click();
     await expect(pane.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
@@ -766,9 +773,9 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     const page = await openDesk(p.id);
 
     const pane = await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'disabled');
     await expect(pane.getByText(`Not set up for ${await providerNameOf(page, 'fake')} yet.`)).toBeVisible();
-    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
+    await expect(paneMode(page, 'Board')).toContainText('Polling');
     expect((await saveMode(p.id, 'webhook')).status(), 'the API refuses it too').toBe(400);
     expect(await hooksOf(conn), 'no hook').toEqual([]);
   });
@@ -818,11 +825,11 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
     const page = await openDesk(p.id);
 
     await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'disabled');
     await page.reload();
     await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
-    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'disabled');
+    await expect(paneMode(page, 'Board')).toContainText('Polling');
     expect((await saveMode(p.id, 'webhook')).status(), 'the API refuses it again').toBe(400);
   });
 
@@ -832,8 +839,8 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
     await configureFakeWebhook(w().page.request, p.id, conn.dto);
     const page = await openDesk(p.id);
     await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeEnabled();
-    await paneMode(page, 'Board', 'Webhook').check();
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'enabled');
+    await pickOption(sidePane(page, 'Board'), 'Trigger mode', 'Webhook');
 
     const res = await saveSidePane(page, 'Board');
     expect(res.status(), await res.text()).toBe(200);
@@ -1006,8 +1013,8 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
 
     const page = await openDesk(projectId);
     await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
+    await expect(paneMode(page, 'Board')).toContainText('Polling');
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'disabled');
     expect((await readProject(projectId)).triggerMode).toBe('polling');
   });
 
@@ -1016,9 +1023,9 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
 
     const page = await openDesk(projectId);
     await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeDisabled();
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'disabled');
     expect((await saveMode(projectId, 'webhook')).status(), 'the API refuses it too').toBe(400);
-    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
+    await expect(paneMode(page, 'Board')).toContainText('Polling');
   });
 
   test('TC-11.2 and TC-11.3: saving the secret makes Webhook selectable, the mode stays Polling, and Webhook survives a reload', async () => {
@@ -1027,9 +1034,9 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
 
     const page = await openDesk(projectId);
     await openSidePane(page, 'Board');
-    await expect(paneMode(page, 'Board', 'Webhook')).toBeEnabled();
-    await expect(paneMode(page, 'Board', 'Polling')).toBeChecked();
-    await paneMode(page, 'Board', 'Webhook').check();
+    await expectMode(sidePane(page, 'Board'), 'Webhook', 'enabled');
+    await expect(paneMode(page, 'Board')).toContainText('Polling');
+    await pickOption(sidePane(page, 'Board'), 'Trigger mode', 'Webhook');
 
     const res = await saveSidePane(page, 'Board');
     expect(res.status(), await res.text()).toBe(200);

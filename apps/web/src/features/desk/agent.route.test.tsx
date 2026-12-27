@@ -710,6 +710,19 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     await user.click(await screen.findByRole('button', { name: `Edit ${side}` }));
     return within(pane(`Edit ${side}`));
   };
+  type Form = Awaited<ReturnType<typeof edit>>;
+  type Selector = 'Repository' | 'Board' | 'Trigger mode';
+  /** The closed dropdown of the pane: it names only what is picked. */
+  const dropdown = (form: Form, label: Selector) => form.getByRole('button', { name: new RegExp(`^${label}`) });
+  const choose = async (
+    user: Awaited<ReturnType<typeof open>>['user'],
+    form: Form,
+    label: Selector,
+    option: string | RegExp,
+  ) => {
+    await user.click(await form.findByRole('button', { name: new RegExp(`^${label}`) }));
+    await user.click(await form.findByRole('radio', { name: option }));
+  };
   const refusal = (runsInProgress: number) =>
     routeHandler('projects.update', async () =>
       Response.json(
@@ -726,8 +739,8 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     });
     const form = await edit(user, 'repository');
     expect(pane('Edit repository')).toHaveFocus();
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
-    await user.click(form.getByRole('radio', { name: /^Polling/ }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
+    await choose(user, form, 'Trigger mode', /^Polling/);
     await user.click(form.getByRole('button', { name: 'Save repository' }));
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     expect(sent).toHaveLength(1);
@@ -749,10 +762,10 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     const form = within(pane('Edit board'));
     expect(form.getByRole('button', { name: 'Save board' })).toBeDisabled();
     await user.selectOptions(form.getByLabelText('Connection'), jira.id);
-    expect(form.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+    expect(dropdown(form, 'Trigger mode')).toHaveTextContent('Polling');
     expect(form.getByText('Not set up for Jira yet.')).toBeInTheDocument();
     expect(form.getByRole('button', { name: 'Save board' })).toBeDisabled();
-    await user.click(await form.findByRole('radio', { name: 'Billing' }));
+    await choose(user, form, 'Board', 'Billing');
     expect(form.getByRole('button', { name: 'Save board' })).toBeEnabled();
   });
 
@@ -764,18 +777,18 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     await user.click(await screen.findByRole('button', { name: 'Choose board' }));
     const form = within(pane('Edit board'));
     await user.selectOptions(form.getByLabelText('Connection'), jira.id);
-    await user.click(await form.findByRole('radio', { name: 'Billing' }));
+    await choose(user, form, 'Board', 'Billing');
     await user.click(form.getByRole('button', { name: 'Set up webhook' }));
     const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
     await user.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
-    expect(form.getByRole('radio', { name: 'Billing' })).toBeChecked();
+    expect(dropdown(form, 'Board')).toHaveTextContent('Billing');
   });
 
   it('BR-19: a refused save shows the count and View runs in progress, and keeps the picks', async () => {
     const { user } = await open();
     server.use(refusal(2));
     const form = await edit(user, 'repository');
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.click(form.getByRole('button', { name: 'Save repository' }));
     expect(
       await form.findByText('2 runs are still in progress. Wait for them to finish or stop them, then try again.'),
@@ -784,17 +797,17 @@ describe('Repository and board: one block per side and one Edit pane', () => {
       'href',
       `/o/alice/p/${projectId}/runs`,
     );
-    expect(form.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+    expect(dropdown(form, 'Repository')).toHaveTextContent('harbor-labs/invoicer-web');
   });
 
   it('a failed save says so in the pane and keeps what was picked', async () => {
     const { user } = await open();
     scenarios.serverError('projects.update');
     const form = await edit(user, 'repository');
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.click(form.getByRole('button', { name: 'Save repository' }));
     expect(await form.findByText('Could not save. Your choice is kept; try again.')).toBeInTheDocument();
-    expect(form.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+    expect(dropdown(form, 'Repository')).toHaveTextContent('harbor-labs/invoicer-web');
   });
 
   it('BR-18: Remove from project asks to confirm, then only that side is removed', async () => {
@@ -835,7 +848,7 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('complementary')).toBeNull();
     const form = await edit(user, 'repository');
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.keyboard('{Escape}');
     const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
@@ -852,12 +865,12 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     const sent = captureWrites();
     const { user, router } = await open();
     const form = await edit(user, 'repository');
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.click(form.getByRole('link', { name: 'Open Connections' }));
     const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(router.state.location.pathname).toBe(agentPage);
-    expect(form.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+    expect(dropdown(form, 'Repository')).toHaveTextContent('harbor-labs/invoicer-web');
 
     await user.click(form.getByRole('link', { name: 'Open Connections' }));
     await user.click(
@@ -870,7 +883,7 @@ describe('Repository and board: one block per side and one Edit pane', () => {
   it('a session that ends with unsaved picks goes to sign-in without asking', async () => {
     const { user, router } = await open();
     const form = await edit(user, 'repository');
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     server.use(http.patch(`*${projectPath}`, () => new HttpResponse(null, { status: 401 })));
     await user.click(form.getByRole('button', { name: 'Save repository' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
@@ -880,7 +893,7 @@ describe('Repository and board: one block per side and one Edit pane', () => {
   it('unsaved picks held behind another destination are still asked about on leaving', async () => {
     const { user, router } = await open();
     const form = await edit(user, 'repository');
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.click(menuLink('Limits'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -898,7 +911,7 @@ describe('Repository and board: one block per side and one Edit pane', () => {
       noRunsInProgress();
     });
     const form = await edit(user, 'repository');
-    await user.click(await form.findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.click(menuLink('Delete project'));
     await user.click(await screen.findByRole('button', { name: 'Delete project' }));
     await user.click(

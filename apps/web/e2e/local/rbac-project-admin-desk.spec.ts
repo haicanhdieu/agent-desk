@@ -16,19 +16,20 @@ import {
   openAgent,
   openAgentPane,
   openSidePane,
-  paneMode,
   providerNameOf,
   readAgent,
   readWebhookConfiguration,
   saveSidePane,
   setProjectSides,
   sideBlock,
+  sidePane,
   waitForSideRegistration,
   editLimits,
   limitsCard,
   saveLimitsPane,
 } from './helpers';
 import { REPO_NEW, buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
+import { pickOption } from '../select';
 
 /*
  * Local end-to-end for the project admin's Desk (ADR-0104: BR-21, BR-22). A is the admin of P1 only
@@ -200,7 +201,7 @@ test('TC-22.4 A changes the trigger mode of P1 to Polling, and Polling shows aft
     await openAgent(a.page, slug, p1, 'github');
     await expect(shown('Webhook')).toBeVisible();
     await openSidePane(a.page, 'Board');
-    await paneMode(a.page, 'Board', 'Polling').check();
+    await pickOption(sidePane(a.page, 'Board'), 'Trigger mode', 'Polling');
     expect((await saveSidePane(a.page, 'Board')).status(), 'the trigger mode save is accepted').toBe(200);
 
     await openAgent(a.page, slug, p1, 'github');

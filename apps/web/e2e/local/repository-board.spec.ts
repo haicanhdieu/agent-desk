@@ -22,7 +22,6 @@ import {
   openAgent,
   openSidePane,
   paneInterval,
-  paneMode,
   providerNameOf,
   readWebhookConfiguration,
   repositoryBoard,
@@ -36,6 +35,7 @@ import {
   type BoardSide,
   type RoleKey,
 } from './helpers';
+import { expectMode, pickOption } from '../select';
 
 /*
  * One case per action of "Repository and board", by role (ADR-0104): an org admin does it on the page, and a viewer,
@@ -170,8 +170,8 @@ test('Choose: an admin chooses repository and board, each with one Save of the c
   await sideBlock(page, 'Repository').getByRole('button', { name: 'Choose repository', exact: true }).click();
   const repository = sidePane(page, 'Repository');
   await repository.getByRole('combobox', { name: 'Connection', exact: true }).selectOption(connection.id);
-  await repository.getByRole('radiogroup', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }).check();
-  await paneMode(page, 'Repository', 'Webhook').check();
+  await pickOption(repository, 'Repository', REPO_RADIO);
+  await pickOption(sidePane(page, 'Repository'), 'Trigger mode', 'Webhook');
   expect(patches, 'nothing is saved before Save').toEqual([]);
   expect((await saveSidePane(page, 'Repository')).status()).toBe(200);
   await expect(repository).toHaveCount(0);
@@ -181,7 +181,7 @@ test('Choose: an admin chooses repository and board, each with one Save of the c
   await sideBlock(page, 'Board').getByRole('button', { name: 'Choose board', exact: true }).click();
   const board = sidePane(page, 'Board');
   await board.getByRole('combobox', { name: 'Connection', exact: true }).selectOption(connection.id);
-  await board.getByRole('radiogroup', { name: 'Board' }).getByRole('radio', { name: REPO_RADIO }).check();
+  await pickOption(board, 'Board', REPO_RADIO);
   await paneInterval(page, 'Board').selectOption('30 min');
   expect((await saveSidePane(page, 'Board')).status()).toBe(200);
   await expect(sideBlock(page, 'Board')).toContainText('Polling every 30 min');
@@ -201,7 +201,7 @@ test('Edit: an admin changes the board trigger mode with one Save and the reposi
   const page = await open(p.id);
 
   await openSidePane(page, 'Board');
-  await paneMode(page, 'Board', 'Webhook').check();
+  await pickOption(sidePane(page, 'Board'), 'Trigger mode', 'Webhook');
   expect((await saveSidePane(page, 'Board')).status()).toBe(200);
   await page.reload();
   await expect(sideBlock(page, 'Board')).toContainText('Webhook');
@@ -266,14 +266,14 @@ test('Set up webhook: an admin saves a secret from the pane and then picks Webho
 
   const page = await open(p.id);
   const pane = await openSidePane(page, 'Repository');
-  await expect(paneMode(page, 'Repository', 'Webhook')).toBeDisabled();
+  await expectMode(sidePane(page, 'Repository'), 'Webhook', 'disabled');
   await pane.getByRole('button', { name: 'Set up webhook', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Configure webhook' });
   await dialog.getByRole('button', { name: 'Generate', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  await paneMode(page, 'Repository', 'Webhook').check();
+  await pickOption(sidePane(page, 'Repository'), 'Trigger mode', 'Webhook');
   expect((await saveSidePane(page, 'Repository')).status()).toBe(200);
   expect((await readProject(p.id)).codeTriggerMode).toBe('webhook');
 });
@@ -399,7 +399,7 @@ async function chooseSide(page: Page, side: BoardSide, path: string | RegExp, co
   if (connectionId !== undefined) {
     await pane.getByRole('combobox', { name: 'Connection', exact: true }).selectOption(connectionId);
   }
-  await pane.getByRole('radiogroup', { name: side }).getByRole('radio', { name: path }).check();
+  await pickOption(pane, side, path);
   expect((await saveSidePane(page, side)).status()).toBe(200);
   await expect(pane).toHaveCount(0);
 }
@@ -438,7 +438,7 @@ test('TC-9.1: an admin picks one fake connection for both the repository and the
   const picker = board.getByRole('combobox', { name: 'Connection', exact: true });
   await expect(picker).toHaveValue('');
   await picker.selectOption(connection.id);
-  await board.getByRole('radiogroup', { name: 'Board' }).getByRole('radio', { name: REPO_RADIO }).check();
+  await pickOption(board, 'Board', REPO_RADIO);
   expect((await saveSidePane(page, 'Board')).status()).toBe(200);
   await expect(board).toHaveCount(0);
 

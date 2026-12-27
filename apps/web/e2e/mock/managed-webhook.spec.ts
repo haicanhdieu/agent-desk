@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, OTHER_PROJECT, answerJson, answerRequest, seedLists } from './mock';
+import { closeSelect, expectMode, openSelect, paneSelect } from '../select';
 
 /*
  * The managed webhook flow of the Connections page, mocked (ADR-0106).
@@ -177,9 +178,10 @@ test.describe('BR-3: valid values connect and create no webhook', () => {
     await boardBlock(page).getByRole('button', { name: 'Choose board' }).click();
     const picker = page.getByRole('complementary', { name: 'Edit board' });
     await picker.getByLabel('Connection').selectOption({ index: 1 });
-    const boards = picker.getByRole('radiogroup', { name: 'Board', exact: true });
+    const boards = await openSelect(picker, 'Board');
     await expect(boards.getByRole('radio', { name: 'Roadmap' })).toBeVisible();
     await expect(boards.getByRole('radio', { name: 'Backlog' })).toBeVisible();
+    await closeSelect(picker, 'Board');
 
     await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
     // The picked connection is not saved, so leaving the page asks first.
@@ -372,8 +374,8 @@ test.describe('BR-10: Create keeps the mode', () => {
     await goToRepoBoard(page);
     await expect(boardMode(page, 'Polling')).toBeVisible();
     const pane = await editBoard(page);
-    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeEnabled();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Polling');
+    await expectMode(pane, 'Webhook', 'enabled');
   });
 
   test('TC-10.3: with no webhook created Webhook is not selectable', async ({ page }) => {
@@ -382,8 +384,8 @@ test.describe('BR-10: Create keeps the mode', () => {
     await goToRepoBoard(page);
     await expect(boardMode(page, 'Polling')).toBeVisible();
     const pane = await editBoard(page);
-    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeDisabled();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Polling');
+    await expectMode(pane, 'Webhook', 'disabled');
   });
 
   test('TC-10.4: a webhook another admin created first shows one Active webhook', async ({ page }) => {

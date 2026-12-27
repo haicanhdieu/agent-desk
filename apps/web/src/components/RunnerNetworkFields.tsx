@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Button, Checkbox, Field, Icon, Popover, RadioCard, TextArea } from '@/ds';
-import { useMenuNav } from './useMenuNav';
+import { useEffect, useRef } from 'react';
+import { Button, Checkbox, Field, TextArea } from '@/ds';
+import { CardSelect } from './CardSelect';
 import styles from './RunnerNetworkFields.module.css';
 
 export type NetworkLevel = 'none' | 'limited' | 'full';
@@ -17,97 +17,6 @@ const LEVELS: { value: NetworkLevel; title: string; description: string }[] = [
   { value: 'limited', title: 'Limited', description: 'Sessions reach only what you allow below.' },
   { value: 'full', title: 'Full', description: 'Sessions can reach any domain.' },
 ];
-
-/** The level as a dropdown: closed it shows the picked level only; open it lists the three levels as cards. */
-function NetworkLevelSelect({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: NetworkLevel;
-  disabled: boolean;
-  onChange(value: NetworkLevel): void;
-}) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  /** Arrow keys move between the cards and pick as they go: the list stays open for them. */
-  const arrowing = useRef(false);
-  const id = useId();
-  const labelId = `${id}-label`;
-  const valueId = `${id}-value`;
-  const listId = `${id}-list`;
-  const { onTriggerKeyDown } = useMenuNav(open, setOpen, wrapRef);
-  const selected = LEVELS.find((l) => l.value === value);
-  // Opening puts the focus on the picked level, not on the first card.
-  useEffect(() => {
-    if (open) wrapRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
-  }, [open]);
-  return (
-    <div className={styles.group}>
-      <span id={labelId} className={styles.legend}>
-        Network access
-      </span>
-      <div ref={wrapRef} className={styles.select}>
-        <button
-          type="button"
-          className={styles.trigger}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={open ? listId : undefined}
-          aria-labelledby={`${labelId} ${valueId}`}
-          disabled={disabled}
-          onClick={() => setOpen((o) => !o)}
-          onKeyDown={onTriggerKeyDown}
-        >
-          <span id={valueId} className={styles.picked}>
-            <span className={styles.pickedTitle}>{selected?.title}</span>
-            <span className={styles.pickedText}>{selected?.description}</span>
-          </span>
-          <Icon name="chevron-down" />
-        </button>
-        <Popover
-          id={listId}
-          open={open}
-          label="Network access"
-          onClose={() => setOpen(false)}
-          style={{ top: 'calc(100% + 4px)', left: 0, right: 0 }}
-          onKeyDown={(e) => {
-            arrowing.current = e.key.startsWith('Arrow');
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setOpen(false);
-            }
-          }}
-        >
-          <div
-            role="radiogroup"
-            aria-labelledby={labelId}
-            className={styles.options}
-            onPointerDown={() => {
-              arrowing.current = false;
-            }}
-            // A press on the level already picked changes nothing, so it only closes the list.
-            onClick={(e) => {
-              if (!arrowing.current && e.target instanceof HTMLInputElement) setOpen(false);
-            }}
-          >
-            {LEVELS.map((level) => (
-              <RadioCard
-                key={level.value}
-                type="radio"
-                name={`${id}-level`}
-                title={level.title}
-                description={level.description}
-                checked={value === level.value}
-                onChange={() => onChange(level.value)}
-              />
-            ))}
-          </div>
-        </Popover>
-      </div>
-    </div>
-  );
-}
 
 export interface RunnerNetworkFieldsProps {
   value: NetworkDraft;
@@ -142,7 +51,13 @@ export function RunnerNetworkFields({
         stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the
         change.
       </p>
-      <NetworkLevelSelect value={value.level} disabled={readOnly || disabled} onChange={(level) => set({ level })} />
+      <CardSelect
+        label="Network access"
+        value={value.level}
+        options={LEVELS}
+        disabled={readOnly || disabled}
+        onChange={(level) => set({ level })}
+      />
       {value.level === 'limited' && (
         <>
           <div ref={rulesBox}>

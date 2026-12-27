@@ -13,6 +13,7 @@ import {
   setProjectConnectionsScenario,
   setUninstalledProvider,
 } from './mock';
+import { expectMode, pickOption } from '../select';
 
 /*
  * The project's Connections page, mocked: the list and the Add and Reconnect pane (the "List and pane BR-n" groups:
@@ -1238,7 +1239,7 @@ test.describe('BR-32: webhook note on Disconnect', () => {
     await goToRepoBoard(page);
     await section(page, 'Repository').getByRole('button', { name: 'Edit repository' }).click();
     const pane = page.getByRole('complementary', { name: 'Edit repository' });
-    await pane.getByRole('radio', { name: 'Polling' }).check();
+    await pickOption(pane, 'Trigger mode', 'Polling');
     await pane.getByRole('button', { name: 'Save repository' }).click();
     await expect(pane).toHaveCount(0);
     await expect(section(page, 'Repository').getByText(/^Polling every /)).toBeVisible();
@@ -1810,9 +1811,7 @@ test.describe('BR-4: saving a secret', () => {
     await goToRepoBoard(page);
     await expect(page.getByText(/^Webhook is not set up for /)).toHaveCount(0);
     await section(page, 'Board').getByRole('button', { name: 'Edit board' }).click();
-    await expect(
-      page.getByRole('complementary', { name: 'Edit board' }).getByRole('radio', { name: 'Webhook' }),
-    ).toBeEnabled();
+    await expectMode(page.getByRole('complementary', { name: 'Edit board' }), 'Webhook', 'enabled');
   });
 
   test('BR-4: a generated secret saves the same way', async ({ page }) => {
