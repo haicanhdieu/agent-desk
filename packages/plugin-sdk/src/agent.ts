@@ -67,6 +67,31 @@ export const AgentCapabilitiesSchema = z.object({
 });
 export type AgentCapabilities = z.infer<typeof AgentCapabilitiesSchema>;
 
+/** A mark a CLI prints before a line; empty when it prints none. */
+const MarkSchema = z.string().max(2);
+
+/** How an agent's CLI draws a conversation, so the saved transcript can be drawn the same way. */
+export const AgentTranscriptStyleSchema = z.object({
+  /** Before what the person typed. */
+  userMark: MarkSchema,
+  /** Before the agent's text. */
+  agentMark: MarkSchema,
+  /** Before a tool call. */
+  toolMark: MarkSchema,
+  /** Before what a tool call gave back. */
+  resultMark: MarkSchema,
+  /** `call` prints a tool call as `Bash(ls)`, `words` as `Ran ls`. */
+  toolLabel: z.enum(['call', 'words']),
+  /** `lines` prints everything on the page's background; `panels` puts the prompt and each tool call with a result in a box. */
+  layout: z.enum(['lines', 'panels']),
+  /**
+   * Runs saved before the adapter drew them hold what the CLI wrote itself as tagged text in the person's messages
+   * (`<task-notification>`, `<command-name>`); the page then shows a notice and the command instead.
+   */
+  oldTaggedText: z.boolean().optional(),
+});
+export type AgentTranscriptStyle = z.infer<typeof AgentTranscriptStyleSchema>;
+
 export const AgentManifestSchema = z.object({
   id: ProviderIdSchema,
   contractVersion: z
@@ -86,6 +111,8 @@ export const AgentManifestSchema = z.object({
   reservedEnvPrefixes: z.array(z.string().min(1)),
   /** Hints for the run page terminal. */
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
+  /** How the saved transcript is drawn; a neutral style when absent. */
+  transcript: AgentTranscriptStyleSchema.optional(),
   /** Where the agent keeps its CLI plugins: the settings file. */
   agentPlugins: z.object({ settingsPath: z.string().min(1) }).optional(),
 });

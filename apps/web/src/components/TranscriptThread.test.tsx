@@ -1,0 +1,162 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { cliTranscriptFixtures } from '@/mocks';
+import { TranscriptThread, type TranscriptItem, type TranscriptResult } from './TranscriptThread';
+
+const tool = (over: Partial<TranscriptItem> = {}): TranscriptItem => ({
+  key: 't',
+  kind: 'tool',
+  tool: 'Bash',
+  time: '14:13',
+  text: 'dotnet test',
+  truncated: false,
+  ...over,
+});
+const withResult = (result: TranscriptResult) => tool({ result });
+const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
+const { claude, codex, opencode } = cliTranscriptFixtures;
+
+describe('TranscriptThread', () => {
+  it("draws a call the way the agent's CLI does", () => {
+    const { container, rerender } = render(
+      <TranscriptThread state="ready" items={[tool()]} {...(claude.look && { look: claude.look })} />,
+    );
+    expect(container).toHaveTextContent('●Bash(dotnet test)');
+    rerender(
+      <TranscriptThread state="ready" items={[tool({ text: '' })]} {...(claude.look && { look: claude.look })} />,
+    );
+    expect(container).toHaveTextContent('●Bash');
+    expect(container).not.toHaveTextContent('(');
+    const words = tool({ tool: '$', truncated: true });
+    for (const { look } of [codex, opencode]) {
+      rerender(<TranscriptThread state="ready" items={[words]} {...(look && { look })} />);
+      expect(container).toHaveTextContent('$ dotnet test…');
+    }
+    rerender(<TranscriptThread state="ready" items={[tool()]} />);
+    expect(container).toHaveTextContent('Bash dotnet test');
+  });
+
+  it('puts what a call gave back under it, with the closing line the CLI prints', () => {
+    render(
+      <TranscriptThread
+        state="ready"
+        items={[withResult({ text: 'no such file', failed: true, note: '✗ (2) • 0ms' })]}
+      />,
+    );
+    expect(screen.getByText('no such file')).toBeInTheDocument();
+    expect(screen.getByText('✗ (2) • 0ms')).toBeInTheDocument();
+    // Not by colour alone.
+    expect(screen.getByText('Failed:')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows the first 20 lines of a long output and the rest on demand', async () => {
+    render(
+      <TranscriptThread state="ready" items={[withResult({ text: numbered(30), moreLines: 7, truncated: true })]} />,
+    );
+    expect(screen.getByText('line 20')).toBeInTheDocument();
+    expect(screen.queryByText('line 21')).toBeNull();
+    expect(screen.queryByText(/not saved/)).toBeNull();
+    const more = screen.getByRole('button', { name: '… +10 lines' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(more);
+    expect(screen.getByText('line 30')).toBeInTheDocument();
+    expect(screen.getByText('… +7 lines not saved')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show less', expanded: true }));
+    expect(screen.queryByText('line 21')).toBeNull();
+  });
+
+  it('never hides a single line behind the button, and says when a line itself was cut', () => {
+    render(<TranscriptThread state="ready" items={[withResult({ text: numbered(21), truncated: true })]} />);
+    expect(screen.getByText('line 21')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('… (cut)')).toBeInTheDocument();
+  });
+
+  it('starts a folded result closed', async () => {
+    const notice: TranscriptItem = {
+      ...tool({ kind: 'notice', text: '● Agent finished' }),
+      result: { text: 'the answer', folded: true },
+    };
+    render(<TranscriptThread state="ready" items={[notice]} />);
+    expect(screen.queryByText('the answer')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '… +1 line' }));
+    expect(screen.getByText('the answer')).toBeInTheDocument();
+  });
+
+  it('shows a diff as numbered lines', () => {
+    render(
+      <TranscriptThread
+        state="ready"
+        items={[
+          withResult({
+            format: 'diff',
+            text: 'Added 1 line\n@@ -9,2 +9,2 @@\n same\n-old\n+new\n@@ -20 +20 @@\n-a\n+b',
+          }),
+        ]}
+      />,
+    );
+    const row = (text: string) => screen.getByText(text).parentElement;
+    expect(row('same')).toHaveTextContent('9 same');
+    expect(row('-old')).toHaveTextContent('10-old');
+    expect(row('+new')).toHaveTextContent('10+new');
+    expect(screen.getByText('⋮')).toBeInTheDocument();
+    expect(screen.queryByText(/@@/)).toBeNull();
+  });
+
+  it('shows output and names as plain text, never as HTML or Markdown', () => {
+    const { container } = render(
+      <TranscriptThread
+        state="ready"
+        items={[
+          tool({ tool: '<b>x</b>', text: '**y**', result: { text: '<img src=x onerror=alert(1)>\n# no heading' } }),
+        ]}
+      />,
+    );
+    expect(container.querySelector('img, h4')).toBeNull();
+    expect(container).toHaveTextContent('<b>x</b> **y**');
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+  });
+
+  it("opens a subagent's transcript under its call, and asks for it only then", async () => {
+    const renderSubagent = vi.fn((call: string) => <p>thread of {call}</p>);
+    const items = [tool({ tool: 'Agent', text: 'Find callers', subagent: { call: 'c1', entries: 5 } })];
+    const { rerender } = render(<TranscriptThread state="ready" items={items} renderSubagent={renderSubagent} />);
+    const toggle = screen.getByRole('button', { name: 'Subagent transcript, 5 steps', expanded: false });
+    expect(renderSubagent).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    expect(screen.getByText('thread of c1')).toBeVisible();
+    await userEvent.click(toggle);
+    expect(screen.queryByText('thread of c1')).toBeNull();
+    rerender(<TranscriptThread state="ready" items={items} />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows a result whose call is not on this page by itself', () => {
+    const alone: TranscriptItem = { ...tool({ kind: 'result', text: '' }), result: { text: 'left over' } };
+    const { container } = render(<TranscriptThread state="ready" items={[alone]} />);
+    expect(container).toHaveTextContent(/^left over$/);
+  });
+
+  it.each(Object.entries(cliTranscriptFixtures))('draws the whole %s job, each entry once', (_name, cli) => {
+    const { container } = render(
+      <TranscriptThread state="ready" items={cli.items} {...(cli.look && { look: cli.look })} />,
+    );
+    expect(container).not.toHaveTextContent('<task-notification>');
+    expect(container).not.toHaveTextContent('@@ -');
+    expect(within(container).getAllByText(/^(Prompt|Claude|Codex|OpenCode|You)$/).length).toBeGreaterThan(2);
+  });
+
+  it('has its own loading, error and empty states', async () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(<TranscriptThread state="loading" items={[]} />);
+    expect(screen.getByRole('status', { name: 'Loading the transcript' })).toHaveAttribute('aria-busy', 'true');
+    rerender(<TranscriptThread state="error" items={[]} requestId="r1" onRetry={onRetry} />);
+    expect(screen.getByText('Request ID r1')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    rerender(<TranscriptThread state="ready" items={[]} />);
+    expect(screen.getByText('Nothing was saved here.')).toBeInTheDocument();
+  });
+});

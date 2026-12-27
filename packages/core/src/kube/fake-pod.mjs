@@ -62,8 +62,10 @@
 //     workspace, HOME=$FAKE_VOLUME_DIR/home, AGENTDESK_STATE_DIR=$HOME/.agentdesk, AGENTDESK_STATUS_OUT=<state dir>/log)
 //     after `session started`, when a typed line arrives, at each turn end and at the start of finish() before the
 //     scrollback. Prompt flags: --fake-no-transcript (send nothing), --fake-thinking (first reply has a thinking block
-//     "THINKING-MARKER"), --fake-tools (first turn adds Bash/Edit/Write/Read/two Grep tool steps, 200 and 201 chars of
-//     input JSON, and a tool_result "OUTPUT-MARKER"), --fake-long-replies (first turn adds 8,000 and 8,001 byte
+//     "THINKING-MARKER"), --fake-tools (first turn adds Bash/Edit/Write/Read/two Grep tool steps, the last two with 200
+//     and 201 chars of arguments, a failed Bash step, and what each gave back: "OUTPUT-MARKER" and 1,000 lines for the
+//     first), --fake-subagent (first turn starts a subagent, which has its own log, and says that it finished),
+//     --fake-long-replies (first turn adds 8,000 and 8,001 byte
 //     replies), --fake-api-error (first turn writes "API Error: 401 invalid credential" and ends like --fake-fail),
 //     --fake-transcript-bulk=<n> (the first session file holds exactly n entries, sent by one flush at the first turn
 //     end), --fake-unflushed (the first typed line is sent, then one more reply "UNFLUSHED-MARKER" is appended unflushed; the next
@@ -114,7 +116,8 @@ const logLib =
   logLibPath !== '' && existsSync(logLibPath)
     ? await import(pathToFileURL(logLibPath).href)
     : { appendEntry: () => {}, replyEntry: noEntry, toolResultEntry: noEntry, usageEntry: noEntry, userEntry: noEntry };
-const { appendEntry, replyEntry, toolResultEntry, usageEntry, userEntry } = logLib;
+const { agentFinishedEntry, appendEntry, replyEntry, toolResultEntry, usageEntry, userEntry, writeSubagentLog } =
+  logLib;
 
 const dir = process.argv[2];
 if (!dir) process.exit(64);
@@ -495,6 +498,29 @@ function nextTurnNo() {
   writeFileSync(f, String(n));
   return n;
 }
+// --fake-tools: what each call gave back, in the shapes the CLI prints from.
+function recordResults() {
+  const lines = Array.from({ length: 1000 }, (_, i) => `output line ${i + 1}`).join('\n');
+  const patch = [{ oldStart: 7, oldLines: 2, newStart: 7, newLines: 2, lines: [' same', '-old', '+new'] }];
+  record(toolResultEntry('toolu_bash', 'ok', { result: { stdout: `OUTPUT-MARKER\n${lines}`, stderr: '' } }));
+  record(toolResultEntry('toolu_edit', 'ok', { result: { structuredPatch: patch } }));
+  record(toolResultEntry('toolu_write', 'ok', { result: { type: 'create', content: 'one\ntwo\n' } }));
+  record(toolResultEntry('toolu_read', 'READ-MARKER', { result: { type: 'text', file: { content: 'READ-MARKER' } } }));
+  record(toolResultEntry('toolu_failed', 'Exit code 2\nno such folder', { failed: true }));
+}
+// --fake-subagent: its own log beside the session's, and the notice that it finished.
+function recordSubagent() {
+  record(toolResultEntry('toolu_agent', 'started', { result: { status: 'async_launched' } }));
+  writeSubagentLog(sessionPath, 'toolu_agent', [
+    userEntry('SUBAGENT-TASK'),
+    replyEntry('Searching.', {
+      tools: [{ id: 'toolu_child', name: 'Bash', input: { command: 'grep -rn total src' } }],
+    }),
+    toolResultEntry('toolu_child', 'ok', { result: { stdout: 'src/a.cs:3', stderr: '' } }),
+    replyEntry('SUBAGENT-ANSWER'),
+  ]);
+  record(agentFinishedEntry('Find callers'));
+}
 // --fake-usage rows: the first turn of a fresh pod writes the fixed set, every later turn one call with fresh ids.
 function recordUsage(first) {
   const call = (id, model, input, output, extra = {}) =>
@@ -666,15 +692,18 @@ if (prompt.includes('--fake-pending')) {
       const tools = [];
       if (first && prompt.includes('--fake-tools')) {
         tools.push(
-          { name: 'Bash', input: { command: 'dotnet test' } },
-          { name: 'Edit', input: { file_path: 'src/Edit.cs' } },
-          { name: 'Write', input: { file_path: 'src/Write.cs' } },
-          { name: 'Read', input: { file_path: 'src/Read.cs' } },
-          // JSON.stringify adds 14 chars around the pattern: these inputs are exactly 200 and 201 chars.
-          { name: 'Grep', input: { pattern: 'x'.repeat(186) } },
-          { name: 'Grep', input: { pattern: 'y'.repeat(187) } },
+          { id: 'toolu_bash', name: 'Bash', input: { command: 'dotnet test' } },
+          { id: 'toolu_edit', name: 'Edit', input: { file_path: 'src/Edit.cs' } },
+          { id: 'toolu_write', name: 'Write', input: { file_path: 'src/Write.cs' } },
+          { id: 'toolu_read', name: 'Read', input: { file_path: 'src/Read.cs' } },
+          // The CLI prints `pattern: "…"`, 11 chars around the pattern: these are exactly 200 and 201 chars.
+          { name: 'Grep', input: { pattern: 'x'.repeat(189) } },
+          { name: 'Grep', input: { pattern: 'y'.repeat(190) } },
+          { id: 'toolu_failed', name: 'Bash', input: { command: 'ls missing' } },
         );
       }
+      const subagent = first && prompt.includes('--fake-subagent');
+      if (subagent) tools.push({ id: 'toolu_agent', name: 'Agent', input: { description: 'Find callers' } });
       if (first && apiError) record(replyEntry('API Error: 401 invalid credential', { apiError: true }));
       else {
         record(
@@ -684,7 +713,8 @@ if (prompt.includes('--fake-pending')) {
           }),
         );
       }
-      if (tools.length > 0) record(toolResultEntry('OUTPUT-MARKER'));
+      if (first && prompt.includes('--fake-tools')) recordResults();
+      if (subagent) recordSubagent();
       if (usageOn) recordUsage(first);
       if (first && prompt.includes('--fake-long-replies')) {
         record(replyEntry('a'.repeat(8000)));

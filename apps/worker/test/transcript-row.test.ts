@@ -81,6 +81,26 @@ describe('toTranscriptRow secret and NUL safety', () => {
     expect(row.text).toBe('a *** b');
   });
 
+  it('drops a private key that a cut output shows only the start of', () => {
+    const cut = `cat key.pem\n-----BEGIN RSA PRIVATE KEY-----\n${'MADEUPLINE\n'.repeat(5)}`.trimEnd();
+    const row = toTranscriptRow(wire(cut, { kind: 'result', truncated: true, moreLines: 20 }), [], NOW);
+    expect(row).toMatchObject({ text: 'cat key.pem', truncated: true, moreLines: 20 });
+  });
+
+  it('drops a cut tail that starts a value inside a pasted credentials file', () => {
+    const file = JSON.stringify({ tokens: { access: 'made-up-access-value' } });
+    const row = toTranscriptRow(wire('token: made-up-acc', { truncated: true }), [file], NOW);
+    expect(row.text).toBe('token:');
+    // Too short to be told from ordinary text.
+    expect(toTranscriptRow(wire('it was mad', { truncated: true }), [file], NOW).text).toBe('it was mad');
+  });
+
+  it("redacts a tool's name, which can hold what the agent wrote", () => {
+    const row = toTranscriptRow(wire('x', { kind: 'tool', tool: 'made-up-secret Subagent' }), ['made-up-secret'], NOW);
+    expect(row.tool).toBe('*** Subagent');
+    expect(toTranscriptRow(wire('x', { kind: 'tool', tool: 'a\u0000b' }), [], NOW).tool).toBe('a\uFFFDb');
+  });
+
   it('replaces a NUL character, which Postgres text rejects', () => {
     expect(toTranscriptRow(wire('a\u0000b'), [], NOW).text).toBe('a�b');
   });

@@ -40,5 +40,14 @@ export const claudeManifest: AgentManifest = {
   secretShapes: ['sk-ant-[A-Za-z0-9_-]{10,}'],
   skillFolder: '.claude/skills',
   reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
+  transcript: {
+    userMark: '❯',
+    agentMark: '●',
+    toolMark: '●',
+    resultMark: '⎿',
+    toolLabel: 'call',
+    layout: 'lines',
+    oldTaggedText: true,
+  },
   agentPlugins: { settingsPath: '.claude/settings.json' },
 };
