@@ -138,7 +138,7 @@ const ROUTE_SETTLE_MS = 30_000;
 async function notFoundTextOf(page: Page, path: string): Promise<string> {
   await page.goto(path);
   await expect(page.getByText('Page not found')).toBeVisible({ timeout: ROUTE_SETTLE_MS });
-  await expect(page.getByRole('status', { name: 'Loading' })).toBeHidden();
+  await expect(page.getByRole('status', { name: /^Loading/ })).toHaveCount(0);
   return page.locator('body').innerText();
 }
 
@@ -146,7 +146,7 @@ async function openDetail(page: Page, projectId: string, runId: string): Promise
   const run = await runOf(page, runId);
   await page.goto(`/o/${cast.slug}/p/${projectId}/runs/${run.number}`);
   await expect(panel(page)).toBeVisible({ timeout: ROUTE_SETTLE_MS });
-  await expect(page.getByRole('status', { name: 'Loading' })).toBeHidden();
+  await expect(page.getByRole('status', { name: /^Loading/ })).toHaveCount(0);
 }
 
 /** The value next to a label in the Usage section's list. */
