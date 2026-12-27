@@ -138,6 +138,7 @@ export const RunDto = z.object({
   /** Runs at once at the size of the runner the run used (its current size; the default runner's once it is deleted); null for a run from before runners. */
   runnerMaxConcurrentRuns: z.number().int().nullable(),
   costUsd: z.number().nullable(),
+  /** The run time limit: the value the run started with (the project's until then, and for older runs). */
   timeoutSeconds: z.number().int(),
   /** How long an idle run waits unattended before it pauses: the value the run started with (the project's until then). */
   idleEndSeconds: z.number().int(),

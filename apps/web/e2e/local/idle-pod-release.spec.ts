@@ -1107,6 +1107,27 @@ test.describe('the time limit', () => {
     await expect(w.page.getByRole('button', { name: 'Finish', exact: true })).toBeVisible();
   });
 
+  test('#718: a paused run keeps its 1 min limit after the project moves to 2 hours, also after Resume', async () => {
+    const run = await startWorking(w);
+    await w.page.goto(run.url);
+    await expect(limitHeadline(w.page)).toBeVisible({ timeout: 120_000 });
+    try {
+      await patchProject(w.page.request, w.projectId, { timeoutSeconds: 7200 });
+      await w.page.reload();
+      await expect(limitHeadline(w.page)).toBeVisible({ timeout: 30_000 });
+      expect((await runOf(w.page, run.runId)).timeoutSeconds).toBe(60);
+
+      await resumeButton(w.page).click();
+      await expect.poll(() => statusOf(w.page, run.runId), { timeout: 90_000 }).not.toBe('paused');
+      // The resumed pod still has the old limit, so the run pauses at 1 minute again.
+      await waitForStatus(w.page, run.runId, 'paused', 180_000);
+      expect(await runOf(w.page, run.runId)).toMatchObject({ pauseReason: 'time_limit', timeoutSeconds: 60 });
+      await expect(limitHeadline(w.page)).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await patchProject(w.page.request, w.projectId, { timeoutSeconds: LIMIT_MS / 1000 });
+    }
+  });
+
   test('TC-22.2: a waiting run shows Paused because of the time limit and offers Resume', async () => {
     const run = await startRun(w);
     await waitForStatus(w.page, run.runId, 'idle');

@@ -1098,10 +1098,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         })
         .from(platformOrgAllocations)
         .where(eq(platformOrgAllocations.targetOrgId, orgId));
-      // The run keeps the idle time it starts with, so its page must say that one after the project setting changes.
+      // The run keeps the idle time and time limit it starts with, so its page must say those after the project
+      // settings change.
       await tx
         .update(runs)
-        .set({ idleEndSeconds: idleSecondsFor(r.idleEndSeconds) })
+        .set({ idleEndSeconds: idleSecondsFor(r.idleEndSeconds), timeoutSeconds: r.timeoutSeconds })
         .where(and(eq(runs.id, runId), eq(runs.projectId, r.projectId)));
       return { ...r, runner, projectRows, orgRows };
     });

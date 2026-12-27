@@ -536,6 +536,8 @@ export const runs = pgTable(
     idleSince: ts('idle_since'),
     /** The idle time the run started with; a later change of the project setting does not move it. Null before it starts. */
     idleEndSeconds: integer('idle_end_seconds'),
+    /** The time limit the run started with; a later change of the project setting does not move it. Null before it starts. */
+    timeoutSeconds: integer('timeout_seconds'),
     /** When the idle time frees the pod; null while it is not counting. */
     idleEndsAt: ts('idle_ends_at'),
     /** "Keep session" uses in a row, at most 2. */

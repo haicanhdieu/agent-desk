@@ -551,6 +551,14 @@ describe('loadRun', () => {
       expect((await load(runId)).run?.idleEndSeconds).toBe(500);
     });
 
+    it('records the time limit the run started with on the run row (#718)', async () => {
+      await setLegacy('timeout_seconds', 123);
+      const runId = await seedRun('x', 'queued');
+      const ctx = await ctxFor(runId);
+      expect((await load(runId)).run?.timeoutSeconds).toBe(ctx.timeoutSeconds);
+      expect(ctx.timeoutSeconds).toBe(900);
+    });
+
     it('takes autoResumeMax and the timeout from the project, not the agent row', async () => {
       await setProject('auto_resume_max', 2);
       await setLegacy('auto_resume_max', 9);
