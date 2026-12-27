@@ -204,8 +204,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 177 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(177);
+  it('matches the approved permission map for all 179 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(179);
     expect(routeAccess).toEqual(expected);
   });
 

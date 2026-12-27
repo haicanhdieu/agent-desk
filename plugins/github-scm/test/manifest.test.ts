@@ -43,7 +43,7 @@ describe('GitHub connect guidance', () => {
 
   it('the GitHub App method explains the installation and the permissions to grant', () => {
     const m = method('app');
-    expect(m.description).toMatch(/GitHub will open the installation page/);
+    expect(m.description).toMatch(/GitHub opens in a new tab.*Agent Desk connects by itself/);
     expect(m.note).toMatch(
       /Contents \(Read and write\), Issues \(Read and write\), and Pull requests \(Read and write\)/,
     );
