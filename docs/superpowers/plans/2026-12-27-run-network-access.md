@@ -1433,12 +1433,12 @@ async function blockedSitesOf(page: Page): Promise<string[]>; // every page of t
 
 A blocked call is `status 403` with body `Network access blocked: <host>`. No allowed call goes to a real site: `registry.npmjs.org` is only ever called where it is blocked.
 
-- [ ] **Step 1:** BR-14: TC-14.1; TC-14.2 with `/scm/dev%2Fdemo-2/info/refs` and `/scm/dev%2Fdemo-2` on `localhost:3443`, listed as "localhost, some paths"; TC-14.3; TC-14.4 with `POST /scm/graphql`. BR-15: TC-15.1, TC-15.2. BR-16: TC-16.1, TC-16.2. BR-17: TC-17.1, TC-17.2, and TC-17.3 with two calls of one `session`.
-- [ ] **Step 2:** BR-18: TC-18.1, TC-18.2. BR-19: TC-19.1. BR-20: TC-20.1 to 20.3 as one table over the three levels, with the calls and read-backs of `run-credential-broker.spec.ts` (`fakeCardComments`, `fakePushedBranches`, `fakeChangeRequests`). BR-21: TC-21.1, TC-21.2, TC-21.4 with a Gateway secret for `localhost:3444`.
-- [ ] **Step 3:** BR-23: TC-23.1, TC-23.2 with a `Host` header. BR-27: TC-27.1, TC-27.2. BR-46: TC-46.2, TC-46.3.
-- [ ] **Step 4:** BR-3: TC-3.2. BR-5: TC-5.2 with `network: 'default'`. BR-40: TC-40.1 to 40.3. BR-41: TC-41.3, TC-41.4. BR-42: TC-42.1, TC-42.2. BR-44: TC-44.1 with two browser contexts.
-- [ ] **Step 5:** Bring the stack up (`docs/runbooks/tests-and-e2e.md` §4), then run each case: `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-network-access.spec.ts -g "TC-14\.1"`. Then run one existing case that calls `localhost`, from `run-credential-broker.spec.ts`, to prove the Full default. Expected: PASS.
-- [ ] **Step 6:** Commit `test(web): cover what a limited run reaches in the local e2e`.
+- [x] **Step 1:** BR-14: TC-14.1; TC-14.2 with `/scm/dev%2Fdemo-2/info/refs` and `/scm/dev%2Fdemo-2` on `localhost:3443`, listed as "localhost, some paths"; TC-14.3; TC-14.4 with `POST /scm/graphql`. BR-15: TC-15.1, TC-15.2. BR-16: TC-16.1, TC-16.2. BR-17: TC-17.1, TC-17.2, and TC-17.3 with two calls of one `session`.
+- [x] **Step 2:** BR-18: TC-18.1, TC-18.2. BR-19: TC-19.1. BR-20: TC-20.1 to 20.3 as one table over the three levels, with the calls and read-backs of `run-credential-broker.spec.ts` (`fakeCardComments`, `fakePushedBranches`, `fakeChangeRequests`). BR-21: TC-21.1, TC-21.2, TC-21.4 with a Gateway secret for `localhost:3444`.
+- [x] **Step 3:** BR-23: TC-23.1, TC-23.2 with a `Host` header. BR-27: TC-27.1, TC-27.2. BR-46: TC-46.2, TC-46.3.
+- [x] **Step 4:** BR-3: TC-3.2. BR-5: TC-5.2 with `network: 'default'`. BR-40: TC-40.1 to 40.3. BR-41: TC-41.3, TC-41.4. BR-42: TC-42.1, TC-42.2. BR-44: TC-44.1 with two browser contexts.
+- [x] **Step 5:** Bring the stack up (`docs/runbooks/tests-and-e2e.md` §4), then run each case: `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-network-access.spec.ts -g "TC-14\.1"`. Then run one existing case that calls `localhost`, from `run-credential-broker.spec.ts`, to prove the Full default. Expected: PASS.
+- [x] **Step 6:** Commit `test(web): cover what a limited run reaches in the local e2e`.
 
 ### Task 27: Local e2e: setup tests, live list and new pods
 

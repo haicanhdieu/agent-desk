@@ -2015,6 +2015,8 @@ export interface BrokerCallSpec {
   url: string;
   headers?: Record<string, string>;
   body?: string;
+  /** Calls of one list with the same `session` go in order over one TLS connection. */
+  session?: string;
 }
 
 const encodeBrokerCalls = (calls: BrokerCallSpec[]): string => Buffer.from(JSON.stringify(calls)).toString('base64');
