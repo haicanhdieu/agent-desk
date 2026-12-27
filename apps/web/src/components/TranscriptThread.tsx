@@ -128,7 +128,8 @@ interface MarkdownNode {
   title?: string | null;
   spread?: boolean;
   data?: { hName: string; hChildren: { type: 'text'; value: string }[] };
-  position?: { start: { offset?: number }; end: { offset?: number } };
+  url?: string;
+  position?: { start: { offset?: number; column?: number }; end: { offset?: number } };
   children?: MarkdownNode[];
 }
 
@@ -151,11 +152,34 @@ const asIs = (value: string): MarkdownNode => ({
   data: { hName: 'span', hChildren: [{ type: 'text', value }] },
 });
 
+// Streamdown blocks or drops any other address, such as a relative one, and `<ns:tag>` reads as one.
+const WEB_ADDRESS = /^(?:https?:\/\/|mailto:)/i;
+
 /** Markdown that would not show what was typed: it renders as nothing, or keeps an address or a title out of sight. */
 const hidesText = (node: MarkdownNode) =>
-  AS_TYPED.has(node.type) || (node.type === 'link' && (Boolean(node.title) || !node.children?.length));
+  AS_TYPED.has(node.type) ||
+  (node.type === 'link' &&
+    (Boolean(node.title) ||
+      !node.children?.length ||
+      !WEB_ADDRESS.test(node.url ?? '') ||
+      !URL.canParse(node.url ?? '')));
+
+/** A paragraph as typed, when a line continuing it is indented: the parser drops that indentation. */
+function indentedSource(node: MarkdownNode, source: string): string | undefined {
+  const { start, end } = node.position ?? { start: {}, end: {} };
+  const [first = '', ...rest] = source.slice(start.offset, end.offset).split('\n');
+  // What the quote or list around the paragraph put before each line is not part of it.
+  const prefix = new RegExp(`^(?: {0,3}>)+ ?|^ {0,${(start.column ?? 1) - 1}}`);
+  const lines = rest.map((line) => line.replace(prefix, ''));
+  return lines.some((line) => /^[ \t]/.test(line)) ? [first, ...lines].join('\n') : undefined;
+}
 
 function keepTyped(node: MarkdownNode, source: string) {
+  const indented = node.type === 'paragraph' ? indentedSource(node, source) : undefined;
+  if (indented !== undefined) {
+    node.children = [asIs(indented)];
+    return;
+  }
   // A spread list wraps each item's text in a paragraph, which keeps its line breaks.
   if (node.type === 'list' || node.type === 'listItem') node.spread = true;
   node.children = node.children?.map((child) => {
@@ -174,7 +198,7 @@ const literalText = () => (tree: MarkdownNode, file: { toString(): string }) => 
 // Module constant, like LINK_SAFETY.
 const LITERAL_PLUGINS = [...Object.values(defaultRemarkPlugins), literalText];
 
-/** A shell (`! ls`) or slash (`/name args`) command as the runner writes it: shown as it ran, never as Markdown. */
+/** A shell (`! ls`) or slash (`/name args`) command as the runner writes it. */
 const COMMAND = /^(?:! |\/[\w:.-]+(?:\s|$))/;
 
 /**
@@ -194,6 +218,19 @@ function Markdown({ text, literal = false }: { text: string; literal?: boolean }
     >
       {text}
     </Streamdown>
+  );
+}
+
+/** What a person typed. A command is shown as it ran: a shell command whole, a slash command in its first line. */
+function Typed({ text }: { text: string }) {
+  if (!COMMAND.test(text)) return <Markdown text={text} literal />;
+  const end = text.startsWith('/') ? text.indexOf('\n') : -1;
+  if (end < 0) return <span className={styles.command}>{text}</span>;
+  return (
+    <>
+      <span className={styles.command}>{text.slice(0, end)}</span>
+      <Markdown text={text.slice(end + 1)} literal />
+    </>
   );
 }
 
@@ -348,11 +385,7 @@ function Entry({
         <Mark mark={style.userMark} />
         <div className={`${styles.body} ${styles.text}`}>
           <span className="sr-only">{item.label} </span>
-          {COMMAND.test(item.text) ? (
-            <span className={styles.command}>{item.text}</span>
-          ) : (
-            <Markdown text={item.text} literal />
-          )}
+          <Typed text={item.text} />
           {cut}
         </div>
         <span className={styles.time}>{item.time}</span>

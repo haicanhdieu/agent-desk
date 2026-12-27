@@ -399,6 +399,17 @@ test.describe("a run reads as in its agent's own terminal", () => {
     await expect(entries(page, 'user', '! find')).toContainText('! find . -name "*.ts" -o -name "*.tsx"');
   });
 
+  test('Claude: a slash command keeps its first line as typed and formats the prompt after it', async ({ page }) => {
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const prompt = entries(page, 'user', '/dev-review 713');
+    await expect(prompt.getByRole('heading', { name: 'Rules' })).toBeVisible();
+    await expect(prompt.locator('strong')).toHaveText('never');
+    // A relative address is not a link here, so it stays in sight.
+    await expect(prompt).toContainText('[the conventions](docs/conventions/README.md)');
+    await expect(prompt).not.toContainText('[blocked]');
+    expect(await prompt.locator('p', { hasText: 'Traceback' }).innerText()).toBe('Traceback:\n  File "a.py"');
+  });
+
   test('Codex: a command shows its exit code and time, and an edit of two files names each', async ({ page }) => {
     await open(page, TRANSCRIPT_CODEX_RUN);
     await expect(entries(page, 'user').first()).toHaveText(/^›Prompt Review the invoice exporter/);

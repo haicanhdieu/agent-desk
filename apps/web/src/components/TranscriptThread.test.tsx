@@ -196,6 +196,46 @@ describe('TranscriptThread', () => {
     expect(screen.getByText('wrong').tagName).toBe('STRONG');
   });
 
+  it('keeps the first line of a slash command plain and formats the lines after it', () => {
+    const text = '/dev-review __713__\n## Rules\n\n- **never** skip';
+    render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(screen.getByText('/dev-review __713__')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Rules' })).toBeInTheDocument();
+    expect(screen.getByText('never').tagName).toBe('STRONG');
+  });
+
+  it('keeps every line of a shell command as it ran', () => {
+    const { container } = render(<TranscriptThread state="ready" items={[typed('! cat <<EOF\n**all**\nEOF')]} />);
+    expect(container).toHaveTextContent('**all**');
+    expect(container.querySelector('strong')).toBeNull();
+  });
+
+  it('shows a link as typed unless it goes to a web or mail address', () => {
+    const kept = [
+      '[conventions](docs/conventions/README.md)',
+      '[root](/o/acme)',
+      '[here](#rules)',
+      '<xsl:template>',
+      '[call](tel:123)',
+    ];
+    const text = [...kept, '[web](https://example.com/p)', '[mail](mailto:a@example.com)'].join('\n\n');
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    for (const link of kept) expect(container).toHaveTextContent(link);
+    expect(container).not.toHaveTextContent('[blocked]');
+    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['web', 'mail']);
+  });
+
+  it('keeps the indentation of the lines that continue a paragraph', () => {
+    const trace = 'Traceback:\n  File "a.py", line 1\n    __init__()';
+    const text = `${trace}\n\n- in a list:\n      deeper\n\n> quoted:\n>     indented`;
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([
+      trace,
+      'in a list:\n    deeper',
+      'quoted:\n    indented',
+    ]);
+  });
+
   it('shows output and names as plain text, never as HTML or Markdown', () => {
     const { container } = render(
       <TranscriptThread

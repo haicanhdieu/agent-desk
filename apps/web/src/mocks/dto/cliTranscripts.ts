@@ -68,6 +68,10 @@ export const claudeSpecs: CliSpec[] = [
   { kind: 'user', text: '! find . -name "*.ts" -o -name "*.tsx"' },
   {
     kind: 'user',
+    text: '/dev-review 713\n## Rules\n\n- **never** skip [the conventions](docs/conventions/README.md)\n\nTraceback:\n  File "a.py"',
+  },
+  {
+    kind: 'user',
     text: 'List every caller of `exportInvoices`:\n\n- name the **file** of each\n- say if any strips a BOM',
     parent: 'claude-4',
   },
