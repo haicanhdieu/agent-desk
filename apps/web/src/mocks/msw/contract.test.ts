@@ -41,6 +41,7 @@ import {
   RunListItem,
   WebhookNotReady,
   RunListResponse,
+  RunStatusEvent,
   RunnerDto,
   SetupScriptDto,
   SkillDto,
@@ -64,6 +65,9 @@ import {
   tenantAccessFixtures,
   tenantMemberFixtures,
 } from '../dto/access';
+import { networkRunners } from '../dto/runners';
+import { blockedSitesRun } from '../dto/runs';
+import { statusMessage } from './live';
 import {
   platformAuditFixtures,
   platformMemberFixtures,
@@ -3550,5 +3554,83 @@ describe('runners', () => {
     await expect(api.projects.get({ params: { projectId: P } })).resolves.toMatchObject({
       runnerSize: { cpuMillicores: 4000, memoryMiB: 16384 },
     });
+  });
+});
+
+describe('runner network access and blocked sites', () => {
+  const runNumber = (number: number) => api.runs.byNumber({ params: { projectId: P, number } });
+  const limitedByDefault = { level: 'limited', allowedRules: [], allowPackageManagers: true };
+
+  it('serves the network access setting', async () => {
+    const runnerId = networkRunners.limited;
+    const saved = await api.runners.networkAccess({
+      params: { runnerId },
+      body: { level: 'none', allowedRules: ['EXAMPLE.com', ''], allowPackageManagers: false },
+    });
+    const wanted = { level: 'none', allowedRules: ['example.com'], allowPackageManagers: false };
+    expect(saved.networkAccess).toEqual(wanted);
+    expect((await api.runners.get({ params: { runnerId } })).networkAccess).toEqual(wanted);
+
+    const refused = await rejection(
+      api.runners.networkAccess({
+        params: { runnerId },
+        body: { level: 'limited', allowedRules: ['example.com', '*'], allowPackageManagers: true },
+      }),
+    );
+    expect(refused.status).toBe(400);
+    expect(refused.errors?.[0]?.pointer).toBe('/allowedRules/1');
+    expect((await api.runners.get({ params: { runnerId } })).networkAccess).toEqual(wanted);
+  });
+
+  it('seeds one runner per network access case', async () => {
+    const access = async (runnerId: string) => (await api.runners.get({ params: { runnerId } })).networkAccess;
+    expect(await access(networkRunners.none)).toMatchObject({ level: 'none' });
+    expect(await access(networkRunners.limited)).toEqual(limitedByDefault);
+    expect(await access(networkRunners.full)).toMatchObject({ level: 'full' });
+    expect(await access(networkRunners.withPaths)).toEqual({
+      level: 'limited',
+      allowedRules: ['example.com', 'api.example.com/repos/*/issues'],
+      allowPackageManagers: false,
+    });
+  });
+
+  it('a new runner is Limited and a duplicate copies the setting', async () => {
+    const create = (name: string, sourceRunnerId?: string) =>
+      api.runners.create({ params: { projectId: P }, body: { name, sourceRunnerId } });
+    expect((await create('Fresh')).networkAccess).toEqual(limitedByDefault);
+    expect((await create('Copy of none', networkRunners.none)).networkAccess.level).toBe('none');
+    expect((await create('Copy with paths', networkRunners.withPaths)).networkAccess).toEqual(
+      (await api.runners.get({ params: { runnerId: networkRunners.withPaths } })).networkAccess,
+    );
+  });
+
+  it('pages blocked sites', async () => {
+    const page = async (number: number, query: { page?: number; pageSize?: number } = {}) =>
+      api.runs.blockedSites({ params: { runId: (await runNumber(number)).id }, query: { pageSize: 100, ...query } });
+    const first = await page(blockedSitesRun.many, { page: 1 });
+    const second = await page(blockedSitesRun.many, { page: 2 });
+    expect(first.total).toBe(150);
+    expect(new Set([...first.items, ...second.items].map((s) => s.host)).size).toBe(150);
+    expect(first.items[0]).toEqual({ host: 's1.example.com', kind: 'site' });
+    expect((await page(blockedSitesRun.few)).items).toEqual([
+      { host: 'example.com', kind: 'path' },
+      { host: 'other.example.com', kind: 'site' },
+    ]);
+    expect((await page(blockedSitesRun.none)).total).toBe(0);
+    const failed = await rejection(page(blockedSitesRun.error));
+    expect(failed.status).toBe(500);
+    expect(failed.requestId).toBeTruthy();
+  });
+
+  it('carries the blocked site count on a run and its stream, not on a list item', async () => {
+    const run = await runNumber(blockedSitesRun.few);
+    expect(run.blockedSiteCount).toBe(2);
+    expect((await runNumber(blockedSitesRun.many)).blockedSiteCount).toBe(150);
+    expect((await runNumber(blockedSitesRun.none)).blockedSiteCount).toBe(0);
+    expect(RunStatusEvent.parse(statusMessage(run, 1)).blockedSiteCount).toBe(2);
+    const res = await fetch(`http://localhost:3000/api/projects/${P}/runs?pageSize=100`);
+    const list = (await res.json()) as { items: object[] };
+    expect(list.items.length).toBeGreaterThan(0);
+    expect(list.items.filter((r) => 'blockedSiteCount' in r)).toEqual([]);
   });
 });

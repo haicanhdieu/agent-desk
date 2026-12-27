@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Id, Timestamp } from './common';
+import { RunnerNetworkAccess } from './network-access';
 import { RunnerSizeSchema } from './resources';
 import { SetupTestStatus } from './setup';
 
@@ -45,6 +46,8 @@ export const RunnerDto = z.strictObject({
   exposedSecrets: z.number().int().nonnegative(),
   setupState: RunnerSetupState,
   usage: z.strictObject({ rules: z.number().int(), blockingRuns: z.number().int() }),
+  /** What the runner's pods may reach. */
+  networkAccess: RunnerNetworkAccess,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

@@ -69,6 +69,7 @@ const run = {
   ticketProvider: 'github',
   changeRequest: null,
   changeRequests: [],
+  blockedSiteCount: 0,
 };
 
 const event = {
@@ -91,6 +92,14 @@ const event = {
   idleEndsAt: null,
   sessionExtensionsLeft: 0,
 };
+
+describe('RunDto blocked sites', () => {
+  it('carries the blocked site count on a run, not on a list item', () => {
+    expect(RunDto.shape.blockedSiteCount.safeParse(3).success).toBe(true);
+    expect(RunDto.shape.blockedSiteCount.safeParse(-1).success).toBe(false);
+    expect('blockedSiteCount' in RunListItem.shape).toBe(false);
+  });
+});
 
 describe('RunDto ticket ref, side and change request', () => {
   const changeRequest = { ref: '!7', url: 'https://git.example.com/a/b/-/merge_requests/7', provider: 'gitlab' };

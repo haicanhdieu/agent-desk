@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  NotImplementedException,
+} from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   auditLog,
@@ -17,6 +25,7 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import {
+  NetworkLevel,
   RUNNERS_MAX_PER_PROJECT,
   SetupTestStatus,
   pageWindow,
@@ -28,6 +37,7 @@ import {
   type PageQuery,
   type PutRunnerSizeRequest,
   type RunnerDto,
+  type RunnerNetworkAccess,
   type RunnerSize,
   type UpdateRunnerRequest,
 } from '@agentdesk/contracts';
@@ -113,6 +123,17 @@ export async function loadLimits(
 /** The runner's own size, or null when it follows the platform default. */
 function sizeOf(row: Pick<RunnerRow, 'size'>): RunnerSize | null {
   return row.size === null ? null : { cpuMillicores: row.size.cpuMillicores, memoryMiB: row.size.memoryMiB };
+}
+
+/** The network access setting of a runner row. */
+export function networkAccessOf(
+  row: Pick<RunnerRow, 'networkLevel' | 'allowedRules' | 'allowPackageManagers'>,
+): RunnerNetworkAccess {
+  return {
+    level: NetworkLevel.parse(row.networkLevel),
+    allowedRules: row.allowedRules,
+    allowPackageManagers: row.allowPackageManagers,
+  };
 }
 
 /** The project row, locked: serialises the writes that must keep the cap, the names and exactly one default. */
@@ -300,6 +321,7 @@ export class RunnersService {
           rules: (ruleBy.get(row.id) ?? 0) + (row.isDefault ? (followers?.n ?? 0) : 0),
           blockingRuns: runBy.get(row.id) ?? 0,
         },
+        networkAccess: networkAccessOf(row),
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       };
@@ -478,6 +500,10 @@ export class RunnersService {
     });
     recordAuditRunner({ id: dto.id, name: dto.name });
     return dto;
+  }
+
+  putNetworkAccess(_org: OrgContext, _runnerId: string, _body: RunnerNetworkAccess): Promise<RunnerDto> {
+    return Promise.reject(new NotImplementedException());
   }
 
   /** BR-11: a size above the project's Maximum is refused, never clamped. */

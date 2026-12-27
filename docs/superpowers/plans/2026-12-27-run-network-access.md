@@ -486,7 +486,7 @@ it('has the package list of issue #697 and every entry is a rule', () => {
   - `networkAccessOf(row: Pick<RunnerRow, 'networkLevel' | 'allowedRules' | 'allowPackageManagers'>): RunnerNetworkAccess`, exported from `runners.service.ts`.
   - MSW: `networkRunners = { none, limited, full, withPaths }` ids in `mocks/dto/runners.ts`; `blockedSitesRun = { none, few, many, error }` run numbers in `mocks/dto/runs.ts` (0, 2, 150 sites, and a route that answers 500 with a request id). `few` is `example.com` (`path`) and `other.example.com` (`site`); `many` is `s1.example.com` to `s150.example.com`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 // runs.test.ts
@@ -503,10 +503,10 @@ it('carries the blocked site count on a run, not on a list item', () => {
 // "pages blocked sites": blockedSitesRun.many, pageSize 100, pages 1 and 2 give 150 different hosts; .none gives total 0; .error gives 500.
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/runs.test.ts -t "carries the blocked site count"`. Expected: FAIL.
-- [ ] **Step 3: Implement** contracts, then the real one-line mappings in the API (`networkAccess: networkAccessOf(row)`; `blockedSiteCount: row.blockedSiteCount` in the run read and the status frame), the two controller handlers in the style of `size`, the two throwing methods, then MSW. Where another typed fixture fails to compile, add only the new field.
-- [ ] **Step 4:** Run the cases above, plus the existing `route-access.test.ts` and `routes.test.ts` cases that walk every route, by title. `pnpm typecheck` passes in contracts, api and web. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): add network access and blocked sites to runners, runs and routes`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/runs.test.ts -t "carries the blocked site count"`. Expected: FAIL.
+- [x] **Step 3: Implement** contracts, then the real one-line mappings in the API (`networkAccess: networkAccessOf(row)`; `blockedSiteCount: row.blockedSiteCount` in the run read and the status frame), the two controller handlers in the style of `size`, the two throwing methods, then MSW. Where another typed fixture fails to compile, add only the new field.
+- [x] **Step 4:** Run the cases above, plus the existing `route-access.test.ts` and `routes.test.ts` cases that walk every route, by title. `pnpm typecheck` passes in contracts, api and web. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): add network access and blocked sites to runners, runs and routes`.
 
 ### Task 5: Audit entry of a network change
 

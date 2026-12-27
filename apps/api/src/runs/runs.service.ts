@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, NotImplementedException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -57,6 +57,7 @@ import {
   type RunListItem,
   type RunActivitySummary,
   type RunUsageDetail,
+  type BlockedSite,
   type RunListQuery,
   type RunListFilter,
   type RunListResponse,
@@ -251,6 +252,7 @@ export class RunsService {
       prompt: row.prompt,
       finalPrompt: row.finalPrompt,
       usage,
+      blockedSiteCount: row.blockedSiteCount,
     };
   }
 
@@ -965,6 +967,10 @@ export class RunsService {
       const row = await this.loadRun(tx, runId);
       return this.dto(tx, row);
     });
+  }
+
+  blockedSites(_org: OrgContext, _runId: string, _q: PageQuery): Promise<Page<BlockedSite>> {
+    return Promise.reject(new NotImplementedException());
   }
 
   async log(org: OrgContext, runId: string): Promise<RunLogResponse> {

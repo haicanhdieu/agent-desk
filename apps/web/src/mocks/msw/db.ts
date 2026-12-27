@@ -347,6 +347,8 @@ function seedRunners(state: MockState): void {
         exposedSecrets: 0,
         setupState: { version: null, lastTest: null },
         usage: { rules: state.rules.filter((r) => r.projectId === project.id).length, blockingRuns: 0 },
+        // Seeded runners are from before the release.
+        networkAccess: { level: 'full', allowedRules: [], allowPackageManagers: true },
         createdAt: project.createdAt,
         updatedAt: project.createdAt,
       },

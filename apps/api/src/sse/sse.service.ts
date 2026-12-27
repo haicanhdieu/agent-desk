@@ -225,6 +225,7 @@ export class SseService implements OnModuleDestroy {
           sessionEndingAt: run.sessionEndingAt?.toISOString() ?? null,
           pauseReason: run.pauseReason === null ? null : PauseReason.parse(run.pauseReason),
           reopenedAt: run.reopenedAt?.toISOString() ?? null,
+          blockedSiteCount: run.blockedSiteCount,
           ...idleDeadlineOf(run),
         },
         events: rows.map((e) =>

@@ -1,5 +1,5 @@
 import { withPodTime } from './podTime';
-import type { RunDto, TicketDto, WaitReason } from '@agentdesk/contracts';
+import type { BlockedSite, RunDto, TicketDto, WaitReason } from '@agentdesk/contracts';
 import { TRIAGE_PROMPT, promptSystemLines } from '../rules';
 import { runsById } from '../runs';
 import type { RunSummary, Ticket } from '../types';
@@ -119,6 +119,7 @@ function fromSummary(r: RunSummary): MockRun {
     ticketProvider: 'github',
     changeRequest: null,
     changeRequests: [],
+    blockedSiteCount: 0,
   };
 }
 
@@ -188,6 +189,7 @@ const ended = (
   ticketProvider: 'github',
   changeRequest: null,
   changeRequests: [],
+  blockedSiteCount: 0,
 });
 
 /** Run 52 ran the custom prompt rule /triage: no skill, the prompt and the final prompt as recorded. */
@@ -397,7 +399,28 @@ const runFixturesRaw: MockRun[] = [
     issue(64, 'Nightly payout report'),
   ),
 ];
-export const runFixtures: MockRun[] = runFixturesRaw.map(withPodTime).map(withIdleDeadline);
+/** invoicer-api run numbers by blocked sites case: 0, 2 and 150 sites, and a list that fails to load. */
+export const blockedSitesRun = { none: 54, few: 55, many: 56, error: 57 } as const;
+
+/** The blocked sites of invoicer-api's runs, by run number, first blocked first. */
+export const blockedSiteFixtures: Record<number, BlockedSite[]> = {
+  [blockedSitesRun.few]: [
+    { host: 'example.com', kind: 'path' },
+    { host: 'other.example.com', kind: 'site' },
+  ],
+  [blockedSitesRun.many]: Array.from({ length: 150 }, (_, i) => ({ host: `s${i + 1}.example.com`, kind: 'site' })),
+};
+
+/** The count each run carries; the failing list still says there is something to load. */
+const blockedCountOf = (run: MockRun): number => {
+  if (run.projectId !== ids.project.invoicerApi) return 0;
+  return run.number === blockedSitesRun.error ? 1 : (blockedSiteFixtures[run.number]?.length ?? 0);
+};
+
+export const runFixtures: MockRun[] = runFixturesRaw
+  .map(withPodTime)
+  .map(withIdleDeadline)
+  .map((run) => ({ ...run, blockedSiteCount: blockedCountOf(run) }));
 
 /** The provider names a ref is drawn with (the provider's own words, never a hardcoded "PR"). */
 export const refProviders = {

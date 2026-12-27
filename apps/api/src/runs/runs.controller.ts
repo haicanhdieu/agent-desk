@@ -2,6 +2,7 @@ import { Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/c
 import {
   routes,
   type AgentActivity,
+  type BlockedSite,
   type IgnoredEventDto,
   type Page,
   type PageQuery,
@@ -26,6 +27,7 @@ const ListQuery = new ZodPipe(routes.runs.list.query);
 const TranscriptQuery = new ZodPipe(routes.runs.transcript.query);
 const IgnoredQuery = new ZodPipe(routes.projects.ignored.query);
 const StatsQuery = new ZodPipe(routes.runs.stats.query);
+const BlockedSitesQuery = new ZodPipe(routes.runs.blockedSites.query);
 
 @Controller()
 export class RunsController {
@@ -75,6 +77,15 @@ export class RunsController {
   @Get(routePath(routes.runs.log))
   log(@CurrentOrg() org: OrgContext, @Param(RunParam) p: { runId: string }): Promise<RunLogResponse> {
     return this.service.log(org, p.runId);
+  }
+
+  @Get(routePath(routes.runs.blockedSites))
+  blockedSites(
+    @CurrentOrg() org: OrgContext,
+    @Param(RunParam) p: { runId: string },
+    @Query(BlockedSitesQuery) q: PageQuery,
+  ): Promise<Page<BlockedSite>> {
+    return this.service.blockedSites(org, p.runId, q);
   }
 
   @Get(routePath(routes.runs.transcript))

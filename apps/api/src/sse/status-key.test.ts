@@ -18,6 +18,7 @@ const base: RunStatusEvent = {
   reopenedAt: null,
   idleEndsAt: null,
   sessionExtensionsLeft: 2,
+  blockedSiteCount: 0,
 };
 
 describe('statusFrameKey', () => {
