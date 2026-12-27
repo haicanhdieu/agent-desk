@@ -1,7 +1,5 @@
-import type { LimitsCardId, LimitsDraft, LimitsPaneProps } from '@/components/LimitsPane';
-import type { LimitsCapacityCardProps } from '@/components/LimitsCapacityCard';
-import type { DeskLimitsProps } from '@/screens/DeskLimits';
-import type { LimitValues } from '@/screens/limitsWords';
+import type { LimitsCapacityCardProps, LimitsCardId, LimitsDraft, LimitsPaneProps } from '@/components';
+import type { DeskLimitsProps, LimitValues } from '@/screens';
 
 const noop = () => undefined;
 

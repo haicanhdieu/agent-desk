@@ -58,8 +58,7 @@ import {
 import { projectsQueries } from '@/features/projects/queries';
 import { pollSeconds } from '@/features/setup/map';
 import { repositoryBoardCopy } from '@/mocks/connection';
-import { DeskAgent, type DeskAgentTab } from '@/screens';
-import type { DeskLimitsProps } from '@/screens/DeskLimits';
+import { DeskAgent, type DeskAgentTab, type DeskLimitsProps } from '@/screens';
 import type { RepositoryBoardProps } from '@/screens/RepositoryBoard';
 
 // The Agents destination is gone: an address without a known tab goes to Connections. `agent` is read only to carry an

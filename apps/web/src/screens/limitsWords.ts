@@ -1,6 +1,5 @@
 import { splitSeconds } from '@/ds';
-import type { LimitsCardRow } from '@/components/LimitsCard';
-import type { LimitsCardId } from '@/components/LimitsPane';
+import type { LimitsCardId, LimitsCardRow } from '@/components';
 
 /** The project's limits as saved, in the API's names and units. 0 means off, or no limit. */
 export interface LimitValues {

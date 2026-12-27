@@ -55,3 +55,5 @@ export {
   type PlatformOrgDetailView,
 } from './PlatformOrgDetail';
 export { OrgSuspended, type OrgSuspendedProps } from './OrgSuspended';
+export { DeskLimits, limitsShell, type DeskLimitsProps, type LimitsArrival } from './DeskLimits';
+export { limitRows, timeWords, type LimitValues } from './limitsWords';

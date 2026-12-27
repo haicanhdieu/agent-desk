@@ -15,7 +15,6 @@ import {
   TextArea,
   TextInput,
   Toggle,
-  UnitInput,
   DurationInput,
   type DurationUnit,
 } from '.';
@@ -68,7 +67,6 @@ export const TextInputs: Story = {
       </Field>
       <Field label="Branch">{({ id }) => <TextInput id={id} mono defaultValue="feat/forms" />}</Field>
       <Field label="Command">{({ id }) => <PrefixInput id={id} prefix="/" defaultValue="implement" />}</Field>
-      <Field label="Idle timeout">{({ id }) => <UnitInput id={id} unit="minutes" defaultValue="30" />}</Field>
       <Field label="Token">
         {({ id }) => <PasswordInput id={id} revealLabel="Show token" defaultValue="hunter2" />}
       </Field>

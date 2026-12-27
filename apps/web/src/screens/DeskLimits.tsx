@@ -1,9 +1,14 @@
 import type { ReactNode } from 'react';
 import { Banner, Button, Dialog, Icon } from '@/ds';
 import { DestinationShell, type DestinationShellProps } from './DeskFrame';
-import { LimitsCapacityCard, type LimitsCapacityCardProps } from '@/components/LimitsCapacityCard';
-import { LimitsCard } from '@/components/LimitsCard';
-import { LimitsPane, type LimitsCardId, type LimitsPaneProps } from '@/components/LimitsPane';
+import {
+  LimitsCapacityCard,
+  LimitsCard,
+  LimitsPane,
+  type LimitsCapacityCardProps,
+  type LimitsCardId,
+  type LimitsPaneProps,
+} from '@/components';
 import { limitRows, type LimitValues } from './limitsWords';
 import styles from './Screens.module.css';
 

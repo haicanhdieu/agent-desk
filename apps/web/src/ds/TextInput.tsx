@@ -42,15 +42,6 @@ export function PrefixInput({
   );
 }
 
-export function UnitInput({ unit, className, ...rest }: { unit: string } & InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <div className={cx(styles.unit, className)}>
-      <input type="text" inputMode="numeric" {...rest} className={cx(styles.input, styles.num)} />
-      <span>{unit}</span>
-    </div>
-  );
-}
-
 const DURATION_UNITS: readonly DurationUnit[] = ['minutes', 'hours', 'days'];
 
 /** A number with a unit control (minutes / hours / days unless `units` says otherwise), e.g. the run time limit. */
