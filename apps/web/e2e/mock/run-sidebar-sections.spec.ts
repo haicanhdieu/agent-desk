@@ -27,7 +27,7 @@ test('every section of the side panel collapses and expands', async ({ page }) =
     const section = sections.nth(i);
     // The section's own toggle is in its header; the Usage section has a second one for its Models table.
     const toggle = section.locator(':scope > div').first().getByRole('button');
-    const body = section.locator(':scope > [role="region"]');
+    const body = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
     const wasOpen = (await toggle.getAttribute('aria-expanded')) === 'true';
     if (!wasOpen) await toggle.click();
     await expect(body).toBeVisible();
@@ -41,8 +41,11 @@ test('every section of the side panel collapses and expands', async ({ page }) =
 
 test('content past the maximum height scrolls inside its section, by keyboard too', async ({ page }) => {
   await openRun(page);
-  const body = panel(page).getByRole('region', { name: 'Run', exact: true });
+  const toggle = panel(page).getByRole('button', { name: 'Hide Run', exact: true });
+  const body = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
+  const region = panel(page).getByRole('region', { name: 'Run', exact: true });
   await expect(body).not.toHaveAttribute('tabindex');
+  await expect(region).toHaveCount(0);
   // No fixture run has facts this long: grow the Run section's content.
   await body.evaluate((el) => {
     const filler = document.createElement('div');
@@ -51,6 +54,7 @@ test('content past the maximum height scrolls inside its section, by keyboard to
     el.firstElementChild?.append(filler);
   });
   await expect(body).toHaveAttribute('tabindex', '0');
+  await expect(region).toBeVisible();
   const box = await body.boundingBox();
   expect(box?.height).toBeLessThanOrEqual(MAX_HEIGHT);
   expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -62,7 +66,7 @@ test('content past the maximum height scrolls inside its section, by keyboard to
 test('a prompt that was not recorded has its own collapsible section', async ({ page }) => {
   await seedProjectSpace(page, { role: 'projectAdmin' });
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/${STOP_DONE_RUN}`);
-  const toggle = panel(page).getByRole('button', { name: /^(Show|Hide)$/, description: 'Prompt', exact: true });
+  const toggle = panel(page).getByRole('button', { name: /^(Show|Hide) Prompt$/ });
   const sentence = panel(page).getByText('No prompt was recorded for this run.');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(sentence).toBeHidden();
@@ -70,4 +74,20 @@ test('a prompt that was not recorded has its own collapsible section', async ({ 
   await expect(sentence).toBeVisible();
   await toggle.click();
   await expect(sentence).toBeHidden();
+});
+
+test('every section of a ticketless run collapses and expands, by a toggle named after it', async ({ page }) => {
+  await seedProjectSpace(page, { role: 'projectAdmin' });
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/175`);
+  await expect(panel(page).getByText('No ticket.', { exact: false })).toBeVisible();
+  for (const title of ['Spawned by', 'Run']) {
+    const hide = panel(page).getByRole('button', { name: `Hide ${title}`, exact: true });
+    const body = page.locator(`[id="${await hide.getAttribute('aria-controls')}"]`);
+    await hide.click();
+    await expect(body).toBeHidden();
+    await panel(page)
+      .getByRole('button', { name: `Show ${title}`, exact: true })
+      .click();
+    await expect(body).toBeVisible();
+  }
 });

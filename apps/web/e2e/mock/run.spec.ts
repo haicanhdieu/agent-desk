@@ -682,11 +682,11 @@ const usageSection = (page: Page) =>
   panel(page)
     .locator('section')
     .filter({ has: page.getByText('Usage', { exact: true }) });
-/** The Usage header's own toggle (first button in DOM order) and the Models sub-header's (last). */
+/** The Usage header's own toggle and the Models sub-header's. */
 const usageToggle = (page: Page, name: 'Hide' | 'Show') =>
-  usageSection(page).getByRole('button', { name, exact: true }).first();
+  usageSection(page).getByRole('button', { name: `${name} Usage`, exact: true });
 const modelsToggle = (page: Page, name: 'Hide' | 'Show') =>
-  usageSection(page).getByRole('button', { name, exact: true }).last();
+  usageSection(page).getByRole('button', { name: `${name} Models`, exact: true });
 const modelsTable = (page: Page) => usageSection(page).getByRole('table', { name: 'Usage by model' });
 
 /** The value shown next to a label in the split list. */

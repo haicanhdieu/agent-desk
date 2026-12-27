@@ -11,12 +11,12 @@ describe('RunBlockedSites', () => {
   it('starts expanded; Hide leaves the heading, the count and Show; Show brings the list back', async () => {
     const user = userEvent.setup();
     render(<RunBlockedSites {...blockedSites.few} />);
-    const hide = screen.getByRole('button', { name: 'Hide' });
+    const hide = screen.getByRole('button', { name: 'Hide Blocked sites' });
     expect(hide).toHaveAttribute('aria-expanded', 'true');
     expect(list()).toBeVisible();
 
     await user.click(hide);
-    const show = screen.getByRole('button', { name: 'Show' });
+    const show = screen.getByRole('button', { name: 'Show Blocked sites' });
     expect(show).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('Blocked sites')).toBeVisible();
     expect(screen.getByText('3 sites')).toBeVisible();
@@ -30,10 +30,10 @@ describe('RunBlockedSites', () => {
   it('a new count moves the number while collapsed and does not open it', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<RunBlockedSites {...blockedSites.few} />);
-    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    await user.click(screen.getByRole('button', { name: 'Hide Blocked sites' }));
     rerender(<RunBlockedSites {...blockedSites.few} count={4} />);
     expect(screen.getByText('4 sites')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show Blocked sites' })).toHaveAttribute('aria-expanded', 'false');
     expect(list()).toBeNull();
   });
 

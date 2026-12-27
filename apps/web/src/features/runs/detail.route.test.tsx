@@ -250,7 +250,7 @@ describe('run detail route', () => {
 
   it('shows the final prompt of a run behind Show, and Not recorded for an older run', async () => {
     const recorded = await renderRoute(`${base}/runs/60`);
-    const show = await screen.findByRole('button', { name: 'Show' });
+    const show = await screen.findByRole('button', { name: 'Show Prompt' });
     expect(show).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: 'Final prompt' })).not.toBeInTheDocument();
     await recorded.user.click(show);

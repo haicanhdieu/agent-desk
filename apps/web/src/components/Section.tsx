@@ -15,6 +15,7 @@ export interface SectionProps {
 export function Section({ title, aside, collapsible, defaultOpen = true, children }: SectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const titleId = useId();
+  const toggleId = useId();
   const bodyId = useId();
   return (
     <section className={styles.sec}>
@@ -24,12 +25,14 @@ export function Section({ title, aside, collapsible, defaultOpen = true, childre
           <span className={styles.secAside}>
             {aside}
             <Button
+              id={toggleId}
               variant="ghost"
               size="sm"
               iconRight={open ? 'chevron-down' : 'chevron-right'}
               aria-expanded={open}
               aria-controls={bodyId}
-              aria-describedby={titleId}
+              // Named after its section too ("Hide Run"), so the toggles differ in a list of buttons.
+              aria-labelledby={`${toggleId} ${titleId}`}
               onClick={() => setOpen((o) => !o)}
             >
               {open ? 'Hide' : 'Show'}
@@ -85,10 +88,9 @@ function SectionBody({
       ref={body}
       id={id}
       className={scrolls === false ? `${styles.secBody} ${styles.secFits}` : styles.secBody}
-      role="region"
-      aria-label={label}
       hidden={hidden}
-      {...(scrolls && { tabIndex: 0 })}
+      // A named landmark and a tab stop only while there is something to scroll to.
+      {...(scrolls && { role: 'region', 'aria-label': label, tabIndex: 0 })}
     >
       <div ref={content} className={styles.secContent}>
         {children}

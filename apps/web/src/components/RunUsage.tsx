@@ -19,9 +19,22 @@ const FIXED = 'Costs are fixed when recorded, so later price changes do not chan
 const BILL = 'Your provider bill may differ.';
 const PARTIAL = 'Some usage is missing or had no price when recorded, so tokens or cost may be low.';
 
-function Toggle({ open, controls, onToggle }: { open: boolean; controls: string; onToggle(): void }) {
+function Toggle({
+  open,
+  controls,
+  titleId,
+  onToggle,
+}: {
+  open: boolean;
+  controls: string;
+  titleId: string;
+  onToggle(): void;
+}) {
+  const id = useId();
   return (
     <Button
+      id={id}
+      aria-labelledby={`${id} ${titleId}`}
       variant="ghost"
       size="sm"
       iconRight={open ? 'chevron-down' : 'chevron-right'}
@@ -39,6 +52,7 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
   const [tipOpen, setTipOpen] = useState(false);
   const tableId = useId();
+  const modelsId = useId();
   const tipId = useId();
   const labelRef = useRef<HTMLElement>(null);
   // True between a touch pointerdown and its click or pointercancel (a scroll sends no click), so the emulated mouseenter/focus do not undo the tap's toggle.
@@ -150,8 +164,8 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
       </dl>
       {usage.partial && <Note>{PARTIAL}</Note>}
       <div className={`${sideStyles['sec-h']} ${styles['models-h']}`}>
-        <span>Models</span>
-        <Toggle open={modelsOpen} controls={tableId} onToggle={() => setModelsOpen((o) => !o)} />
+        <span id={modelsId}>Models</span>
+        <Toggle open={modelsOpen} controls={tableId} titleId={modelsId} onToggle={() => setModelsOpen((o) => !o)} />
       </div>
       <table id={tableId} className={styles.table} hidden={!modelsOpen}>
         <caption className="sr-only">Usage by model</caption>
