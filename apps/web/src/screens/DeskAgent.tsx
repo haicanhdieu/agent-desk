@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { PageHeader, agentDestinationTitle } from '@/components';
+import { agentDestinationTitle } from '@/components';
 import styles from './Screens.module.css';
-import { SetupWarningBanner, type DeskFrameData } from './DeskFrame';
+import { DestinationShell, SetupWarningBanner, type DeskFrameData, type DestinationShellProps } from './DeskFrame';
 import { DangerPanel } from './DeskAgentPanels';
-import { DeskLimits, type DeskLimitsProps } from './DeskLimits';
+import { limitsShell, type DeskLimitsProps } from './DeskLimits';
 import { RepositoryBoardDialogs, RepositoryBoardPanel, type RepositoryBoardProps } from '@/screens/RepositoryBoard';
 import { SideEditPane } from '@/components/SideEditPane';
 import { repositoryBoardCopy } from '@/mocks/connection';
@@ -39,43 +39,45 @@ export function DeskAgent({ frame, tab, repositoryBoard, limitsPage, onDeletePro
   const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'github' : (tab ?? 'github');
 
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
+  // Picks stay while another destination is shown, so leaving from there asks too.
+  const leaving = <RepositoryBoardDialogs discard={repositoryBoard?.discard} />;
+
+  let shell: DestinationShellProps;
   if (active === 'github' && repositoryBoard !== undefined) {
     const { pane } = repositoryBoard;
-    return (
-      <main id="main" className={styles.shellSplitMain} data-pane-open={pane !== undefined || undefined}>
-        <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
-          <PageHeader title={repositoryBoardCopy.pageTitle} meta={destinationMeta(repositoryBoardCopy.meta)} />
-          <div className={styles.agentPanel}>
-            <RepositoryBoardPanel {...repositoryBoard} lead={lead} />
-          </div>
-        </div>
-        {pane && <SideEditPane key={pane.side} {...pane} />}
-        <RepositoryBoardDialogs {...repositoryBoard} />
-      </main>
-    );
+    shell = {
+      title: repositoryBoardCopy.pageTitle,
+      meta: destinationMeta(repositoryBoardCopy.meta),
+      children: <RepositoryBoardPanel {...repositoryBoard} lead={lead} />,
+      paneOpen: pane !== undefined,
+      aside: (
+        <>
+          {pane && <SideEditPane key={pane.side} {...pane} />}
+          <RepositoryBoardDialogs {...repositoryBoard} />
+        </>
+      ),
+    };
+  } else if (active === 'limits' && limitsPage !== undefined) {
+    const limits = limitsShell({ ...limitsPage, lead });
+    shell = {
+      ...limits,
+      aside: (
+        <>
+          {limits.aside}
+          {leaving}
+        </>
+      ),
+    };
+  } else {
+    shell = {
+      title: agentDestinationTitle(active),
+      meta: DESTINATION_META[active],
+      children: active === 'danger' && onDeleteProject !== undefined && (
+        <DangerPanel onDeleteProject={onDeleteProject} lead={lead} />
+      ),
+      aside: leaving,
+    };
   }
-  if (active === 'limits' && limitsPage !== undefined) {
-    return (
-      <>
-        <DeskLimits {...limitsPage} lead={lead} />
-        {/* Picks stay while another destination is shown, so leaving from here asks too. */}
-        <RepositoryBoardDialogs discard={repositoryBoard?.discard} />
-      </>
-    );
-  }
-  // The shell draws the bar and the menu: one main holding the column (header and panel).
-  return (
-    <main id="main" className={styles.shellSplitMain}>
-      <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
-        <PageHeader title={agentDestinationTitle(active)} meta={DESTINATION_META[active]} />
-        <div className={styles.agentPanel}>
-          {active === 'danger' && onDeleteProject !== undefined && (
-            <DangerPanel onDeleteProject={onDeleteProject} lead={lead} />
-          )}
-        </div>
-      </div>
-      {/* Picks stay while another destination is shown, so leaving from here asks too. */}
-      <RepositoryBoardDialogs discard={repositoryBoard?.discard} />
-    </main>
-  );
+  // The shell draws the bar and the menu. One component for every destination: the header stays mounted between them.
+  return <DestinationShell {...shell} />;
 }
