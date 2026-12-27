@@ -18,6 +18,13 @@ const preview = (page: Page) => page.getByRole('region', { name: 'Skill preview'
 const diff = (page: Page) => page.getByRole('region', { name: 'Changes against main' });
 const commit = (page: Page) => page.getByRole('button', { name: 'Submit changes' });
 const unsaved = (page: Page) => page.getByText('Unsaved changes');
+// Streamdown draws a diagram only once its own block shows inside the Preview column; the heading above it can be in
+// view while the block is still below the column's edge. So scroll the block itself, the one after the heading.
+const scrollToDiagram = (page: Page, heading: string) =>
+  preview(page)
+    .getByRole('heading', { name: heading })
+    .locator('xpath=following-sibling::*[1]')
+    .evaluate((block) => block.scrollIntoView({ block: 'center' }));
 
 test('Preview shows the skill as formatted Markdown with its diagram', async ({ page }) => {
   await open(page);
@@ -28,11 +35,9 @@ test('Preview shows the skill as formatted Markdown with its diagram', async ({ 
   await expect(region.getByRole('heading', { level: 3, name: 'qa-e2e' })).toBeVisible();
   await expect(region.getByRole('table')).toBeVisible();
   await expect(region.getByRole('columnheader', { name: 'What to try' })).toBeVisible();
-  // Streamdown draws a diagram once it is scrolled near the view, so bring each fence into the column first (the shell's
-  // header and setup warning leave the column less room than the old frame did).
-  await region.getByRole('heading', { name: 'Flow' }).scrollIntoViewIfNeeded();
+  await scrollToDiagram(page, 'Flow');
   await expect(region.locator('svg').filter({ hasText: 'Explore' }).first()).toBeVisible();
-  await region.getByRole('heading', { name: 'Not drawn' }).scrollIntoViewIfNeeded();
+  await scrollToDiagram(page, 'Not drawn');
   await expect(region.getByText('This diagram could not be drawn')).toHaveCount(1);
   await expect(source(page)).toHaveCount(0);
 });
