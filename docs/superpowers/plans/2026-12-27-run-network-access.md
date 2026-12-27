@@ -1126,6 +1126,8 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 
 **Depends on:** Task 7, Task 12
 
+**Note:** the workflow steps (`ci.yml`, `publish-main.yml`, `release.yml`: one setup step each) moved to #726 for a human to review and apply; the runner image and its build context still ship in this branch.
+
 **Files:**
 
 - Modify: `scripts/runner-context.mjs`
