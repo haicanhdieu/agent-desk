@@ -258,21 +258,23 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     await expect(c.last(page).first()).toBeInViewport();
   }
 
-  const cases: Case[] = [
-    { destination: 'Limits', area: 'Limits', last: (page) => page.getByRole('button', { name: 'Save limits' }) },
-    {
+  // Literal titles, so the gate's case picker can select each one by name.
+  test('Limits', async ({ page }) => {
+    await reachesLastControl(page, {
+      destination: 'Limits',
+      area: 'Limits',
+      last: (p) => p.getByRole('button', { name: 'Save limits' }),
+    });
+  });
+
+  test('Delete project', async ({ page }) => {
+    await reachesLastControl(page, {
       destination: 'Delete project',
       area: 'Danger zone',
-      last: (page) => page.getByRole('button', { name: 'Delete project' }),
-    },
-  ];
-  for (const c of cases) {
-    test(c.destination, async ({ page }) => {
-      await reachesLastControl(page, c);
+      last: (p) => p.getByRole('button', { name: 'Delete project' }),
     });
-  }
+  });
 
-  // A literal title, so the gate's case picker can select it by name.
   test('Repository and board', async ({ page }) => {
     await reachesLastControl(page, {
       destination: 'Repository and board',
