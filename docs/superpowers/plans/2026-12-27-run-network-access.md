@@ -1211,7 +1211,7 @@ it('refuses a bad line and saves nothing', async () => {
 - Consumes: `runBlockedSites`, `RunsService.blockedSites` (Task 4, placeholder replaced here), `pageWindow`, `toPage`.
 - Produces: the page, ordered by `first_blocked_at`, then `host`.
 
-- [ ] **Step 1: Write the failing tests** (T-23, T-33, access):
+- [x] **Step 1: Write the failing tests** (T-23, T-33, access):
 
 ```ts
 it('a new blocked site count is a new frame and an equal one is not', () => {
@@ -1221,10 +1221,10 @@ it('a new blocked site count is a new frame and an equal one is not', () => {
 ```
 
   Integration: 45 sites with fixed times, page size 20 → pages 1 to 3 give each host once, first blocked first; a site inserted between page 1 and 2 shifts nothing; a run with none gives `{ items: [], total: 0 }`; the run read has `blockedSiteCount: 45` and the run list item has no such key. Access through the real guard: owner, admin, member and viewer 200; a fixture role without `run:read` 403, for an unknown run id too; P1 admin on a P2 run 404; org B 404 with no host in the body; signed out 401.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runs.int.test.ts -t "blocked sites"`. Expected: FAIL.
-- [ ] **Step 3: Implement** inside `withOrg`, filtered by `run_id` and `project_id`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): list the blocked sites of a run`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runs.int.test.ts -t "blocked sites"`. Expected: FAIL.
+- [x] **Step 3: Implement** inside `withOrg`, filtered by `run_id` and `project_id`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): list the blocked sites of a run`.
 
 ### Task 21: Web: the Network access tab
 

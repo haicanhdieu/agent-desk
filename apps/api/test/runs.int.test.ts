@@ -9,6 +9,7 @@ import {
   connections,
   inboundEvents,
   projects,
+  runBlockedSites,
   runEvents,
   runners,
   rules,
@@ -18,6 +19,7 @@ import {
   withOrg,
 } from '@agentdesk/db';
 import type {
+  BlockedSitePage,
   IgnoredEventDto,
   Page,
   RunDto,
@@ -32,6 +34,7 @@ import { GateTotalsClient } from '../src/resources/gate-totals.client';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
+import { customRole, loginWithRole } from './helpers/project-env';
 import { freshStateDir, installFake, makeProject, seedProjectWithConnections } from './helpers/fixtures';
 import { createRunner, defaultRunnerId, putRunnerSize } from './helpers/runners';
 import { insertManyUsage, insertUsage, makeUsageEntry, type UsageInsert } from './helpers/usage';
@@ -3318,6 +3321,134 @@ describe('run runner', () => {
         await get(`/api/projects/${pid}/runs/stats?since=2026-01-01T00:00:00Z`),
       ) as RunStatsDto;
       expect(res.idleRun?.runnerMaxConcurrentRuns).toBe(2);
+    });
+  });
+});
+
+describe('blocked sites', () => {
+  const START = Date.parse('2026-01-01T00:00:00.000Z');
+  const hostOf = (i: number) => `site-${String(i).padStart(3, '0')}.example.com`;
+  const sitesUrl = (runId: string, query = '') => `/api/runs/${runId}/blocked-sites${query}`;
+  const sitesOf = async (runId: string, query = '', cookie = alice) =>
+    expectContract('runs.blockedSites', await get(sitesUrl(runId, query), cookie)) as BlockedSitePage;
+
+  const addSites = (runId: string, sites: { host: string; at: number; kind?: 'site' | 'path'; project?: string }[]) =>
+    withOrg(t.db, orgId, (tx) =>
+      tx.insert(runBlockedSites).values(
+        sites.map((s) => ({
+          orgId,
+          projectId: s.project ?? projectId,
+          runId,
+          host: s.host,
+          kind: s.kind ?? 'site',
+          firstBlockedAt: new Date(START + s.at * 1000),
+        })),
+      ),
+    );
+
+  it('blocked sites are paged first blocked first, then by host, each once while new ones arrive', async () => {
+    const run = await insertRun({ blockedSiteCount: 45 });
+    // Inserted newest first, so the order of the answer is not the insertion order; sites 6 and 7 share one time.
+    const at = (i: number) => (i === 7 ? 6 : i);
+    await addSites(
+      run.id,
+      Array.from({ length: 45 }, (_, i) => 44 - i).map((i) => ({
+        host: hostOf(i),
+        at: at(i),
+        kind: i === 0 ? ('path' as const) : ('site' as const),
+      })),
+    );
+
+    const first = await sitesOf(run.id, '?pageSize=20');
+    expect(first).toMatchObject({ page: 1, pageSize: 20, total: 45 });
+    expect(first.items.slice(0, 2)).toEqual([
+      { host: hostOf(0), kind: 'path' },
+      { host: hostOf(1), kind: 'site' },
+    ]);
+    await addSites(run.id, [{ host: 'aaa-late.example.com', at: 100 }]);
+    const second = await sitesOf(run.id, '?pageSize=20&page=2');
+    const third = await sitesOf(run.id, '?pageSize=20&page=3');
+
+    expect([first, second, third].flatMap((p) => p.items.map((s) => s.host))).toEqual([
+      ...Array.from({ length: 45 }, (_, i) => hostOf(i)),
+      'aaa-late.example.com',
+    ]);
+    expect(third.total).toBe(46);
+  });
+
+  it('blocked sites of a run with none are an empty page', async () => {
+    const run = await insertRun();
+    await addSites((await insertRun()).id, [{ host: 'other-run.example.com', at: 0 }]);
+    expect(await sitesOf(run.id)).toEqual({ items: [], page: 1, pageSize: 20, total: 0 });
+  });
+
+  it('blocked sites leave out a row filed under another project than the run', async () => {
+    const p2 = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+    const run = await insertRun();
+    await addSites(run.id, [
+      { host: 'mine.example.com', at: 0 },
+      { host: 'other-project.example.com', at: 1, project: p2 },
+    ]);
+    expect(await sitesOf(run.id)).toMatchObject({ items: [{ host: 'mine.example.com', kind: 'site' }], total: 1 });
+  });
+
+  it('blocked sites are counted on the run read and not on the run list item', async () => {
+    const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+    const run = await insertRun({ blockedSiteCount: 45 }, pid);
+    expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ blockedSiteCount: 45 });
+    const list = await listRuns('', pid);
+    const items = list.json<{ items: Record<string, unknown>[] }>().items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).not.toHaveProperty('blockedSiteCount');
+  });
+
+  describe('blocked sites access', () => {
+    const host = 'secret-host.example.com';
+    let p2: string;
+    let runId: string;
+    let p2RunId: string;
+
+    beforeAll(async () => {
+      p2 = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+      runId = (await insertRun()).id;
+      p2RunId = (await insertRun({}, p2)).id;
+      await addSites(runId, [{ host, at: 0 }]);
+      await addSites(p2RunId, [{ host, at: 0, project: p2 }]);
+    });
+
+    it.each(['owner', 'admin', 'member', 'viewer'] as const)('blocked sites are answered for a %s', async (role) => {
+      const scope = role === 'owner' ? { type: 'org' as const } : { type: 'project' as const, projectIds: [projectId] };
+      const cookie = await inviteAndLogin(t, orgId, `blocked-${role}`, role, scope);
+      expect((await sitesOf(runId, '', cookie)).items).toEqual([{ host, kind: 'site' }]);
+    });
+
+    it('blocked sites are 403 without run:read, for an unknown run id too', async () => {
+      const role = await customRole(t, orgId, ['project:read']);
+      const cookie = await loginWithRole(t, orgId, 'blocked-norunread', role);
+      for (const id of [runId, randomUUID()]) {
+        const res = await get(sitesUrl(id), cookie);
+        expect(res.statusCode).toBe(403);
+        expect(res.body).not.toContain(host);
+      }
+    });
+
+    it('blocked sites of a P2 run are 404 for an admin of P1', async () => {
+      const cookie = await inviteAndLogin(t, orgId, 'blocked-p1-admin', 'admin', {
+        type: 'project',
+        projectIds: [projectId],
+      });
+      const res = await get(sitesUrl(p2RunId), cookie);
+      expect(res.statusCode).toBe(404);
+      expect(res.body).not.toContain(host);
+    });
+
+    it('blocked sites are 404 for another org and 401 signed out, naming no host', async () => {
+      const other = await get(sitesUrl(runId), bob);
+      expect(other.statusCode).toBe(404);
+      expect(other.body).not.toContain(host);
+      const anonymous = await get(sitesUrl(runId), '');
+      expect(anonymous.statusCode).toBe(401);
+      expect(anonymous.body).not.toContain(host);
     });
   });
 });

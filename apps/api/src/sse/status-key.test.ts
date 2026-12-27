@@ -36,6 +36,7 @@ describe('statusFrameKey', () => {
     ['seq', { seq: 6 }],
     ['exitCode', { exitCode: 1 }],
     ['failureReason', { failureReason: 'boom' }],
+    ['blockedSiteCount (a new blocked site)', { blockedSiteCount: 1 }],
   ] as const)('differs when only %s differs, so a new frame is sent', (_name, over) => {
     expect(statusFrameKey({ ...base, ...over })).not.toBe(statusFrameKey(base));
   });

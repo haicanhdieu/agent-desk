@@ -920,8 +920,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'runs.byNumber': tenant(200),
   'runs.get': tenant(200),
   'runs.log': tenant(200),
-  // a stub until the blocked sites read exists: the guard has admitted the viewer
-  'runs.blockedSites': tenant(501),
+  'runs.blockedSites': tenant(200),
   'runs.cancel': tenant(403),
   'runs.finish': tenant(403),
   'runs.resume': tenant(403),

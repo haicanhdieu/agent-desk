@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException, NotImplementedException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -11,6 +11,7 @@ import {
   projects,
   runActivity,
   runActivityState,
+  runBlockedSites,
   runEvents,
   rules,
   runners,
@@ -969,8 +970,25 @@ export class RunsService {
     });
   }
 
-  blockedSites(_org: OrgContext, _runId: string, _q: PageQuery): Promise<Page<BlockedSite>> {
-    return Promise.reject(new NotImplementedException());
+  /** The sites the run's gateway refused, first blocked first; new ones arrive at the end, so no page shifts. */
+  async blockedSites(org: OrgContext, runId: string, q: PageQuery): Promise<Page<BlockedSite>> {
+    return withOrg(this.db, org.orgId, async (tx) => {
+      const run = await this.loadRun(tx, runId);
+      const where = and(eq(runBlockedSites.runId, run.id), eq(runBlockedSites.projectId, run.projectId));
+      const { limit, offset } = pageWindow(q);
+      const [counted] = await tx
+        .select({ total: sql<number>`count(*)::int` })
+        .from(runBlockedSites)
+        .where(where);
+      const rows = await tx
+        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind })
+        .from(runBlockedSites)
+        .where(where)
+        .orderBy(asc(runBlockedSites.firstBlockedAt), asc(runBlockedSites.host))
+        .limit(limit)
+        .offset(offset);
+      return toPage(rows, counted?.total ?? 0, q);
+    });
   }
 
   async log(org: OrgContext, runId: string): Promise<RunLogResponse> {
