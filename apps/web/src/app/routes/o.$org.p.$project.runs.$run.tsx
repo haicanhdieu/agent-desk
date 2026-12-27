@@ -37,7 +37,8 @@ import {
 } from '@/features/runs/mutations';
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
-import { transcriptConnection, transcriptItems, useTranscriptReload } from '@/features/runs/transcript';
+import { SubagentTranscript } from '@/features/runs/SubagentTranscript';
+import { transcriptConnection, transcriptView, useTranscriptReload } from '@/features/runs/transcript';
 import { useFinalLogReload, useRunEventsView } from '@/features/runs/useRunEvents';
 import { useTerminal } from '@/features/runs/useTerminal';
 import { useVisualViewportHeight } from '@/features/runs/useVisualViewportHeight';
@@ -237,36 +238,32 @@ function RunDetailRoute() {
   const stored = final || dto.status === 'paused';
   const scrollbackStored = stored ? scrollbackText(events) : undefined;
   const firstPage = transcriptQuery.data?.pages[0];
-  // A failed refetch keeps the pages already loaded; only a load that never succeeded shows the error.
-  const transcriptFailed = firstPage === undefined && transcriptQuery.isError;
-  const transcriptLoading = firstPage === undefined && !transcriptFailed;
+  // The CLI's look comes from the run agent's manifest (`transcript`), never from its name.
+  const look = runAgent?.transcript;
+  const view = transcriptView(transcriptQuery, dto.agent.name, look);
   const hasEntries = (firstPage?.items.length ?? 0) > 0;
   // An empty saved Transcript on a paused or ended run falls back to the stored scrollback when there is one (the
   // session ending always shows the Transcript: the end flush lands with the park and the page refetches then).
   const showTranscript =
-    wantsTranscript &&
-    (pausing || hasEntries || transcriptLoading || transcriptFailed || scrollbackStored === undefined);
-  const transcript: TranscriptProps | undefined = !showTranscript
-    ? undefined
-    : transcriptFailed
-      ? {
-          state: 'error',
-          items: [],
-          ...(transcriptQuery.error instanceof ApiError &&
-            transcriptQuery.error.requestId !== undefined && { requestId: transcriptQuery.error.requestId }),
-          onRetry: () => void transcriptQuery.refetch(),
-        }
-      : transcriptLoading
-        ? { state: 'loading', items: [] }
-        : {
-            state: 'ready',
-            items: transcriptItems(transcriptQuery.data?.pages ?? [], dto.agent.name),
-            hasEarlier: transcriptQuery.hasNextPage,
-            loadingEarlier: transcriptQuery.isFetchingNextPage,
-            onShowEarlier: () => void transcriptQuery.fetchNextPage(),
-          };
+    wantsTranscript && (pausing || hasEntries || view.state !== 'ready' || scrollbackStored === undefined);
+  const transcript: TranscriptProps | undefined = showTranscript
+    ? {
+        ...view,
+        ...(look && { look }),
+        renderSubagent: (call) => (
+          <SubagentTranscript
+            org={org}
+            projectId={projectId}
+            number={number}
+            call={call}
+            agentName={dto.agent.name}
+            look={look}
+          />
+        ),
+      }
+    : undefined;
   const data = transcript
-    ? { ...mapped, connection: transcriptConnection(area, !transcriptFailed && !transcriptLoading && !hasEntries) }
+    ? { ...mapped, connection: transcriptConnection(area, view.state === 'ready' && !hasEntries) }
     : stored
       ? mapped
       : {

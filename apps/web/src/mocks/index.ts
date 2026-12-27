@@ -93,7 +93,7 @@ export {
   agentPaneAgents,
 } from './agent';
 export { agentsFixture, manyAgents } from './dto/agents';
-export { transcriptFixtures, transcriptStateFixtures } from './transcript';
+export { cliTranscriptFixtures, transcriptFixtures, transcriptStateFixtures, type CliTranscript } from './transcript';
 export { terminalByRun, autoResumedTerminal } from './terminal';
 export { usageCellPage2, usageCellPage3 } from './usage';
 export { runDetails, runDetailPrMerged, runnerRunDetails, runnerRunLinks, runUsageDetails } from './runDetail';

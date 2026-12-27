@@ -120,16 +120,26 @@ export const runsQueries = {
   /**
    * The saved transcript, newest page first (pages[0]); each page's `nextBefore` leads to the older one. It goes
    * through the (cached) detail for the run id. Saved text does not change while the run has no pod, so it is never
-   * stale and not refetched on focus; useTranscriptReload refetches it when the pod goes away.
+   * stale and not refetched on focus; useTranscriptReload refetches it when the pod goes away. With `parent`, the
+   * thread of the subagent that call started, under the same key so the reload covers it too.
    */
-  transcript: (org: string, projectId: string, number: number) =>
+  transcript: (org: string, projectId: string, number: number, parent?: string) =>
     infiniteQueryOptions({
-      queryKey: [...runsKey(org, projectId), number, 'transcript'] as const,
+      queryKey: [
+        ...runsKey(org, projectId),
+        number,
+        'transcript',
+        ...(parent === undefined ? [] : ['subagent', parent]),
+      ] as const,
       queryFn: async ({ client, pageParam }): Promise<RunTranscriptResponse> => {
         const run = await client.ensureQueryData(runsQueries.detail(org, projectId, number));
         return api.runs.transcript({
           params: { runId: run.id },
-          query: { limit: TRANSCRIPT_PAGE_SIZE, ...(pageParam !== undefined && { before: pageParam }) },
+          query: {
+            limit: TRANSCRIPT_PAGE_SIZE,
+            ...(pageParam !== undefined && { before: pageParam }),
+            ...(parent !== undefined && { parent }),
+          },
         });
       },
       initialPageParam: undefined as number | undefined,
