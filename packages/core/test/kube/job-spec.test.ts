@@ -1291,6 +1291,11 @@ describe('locked pod of a None or Limited run', () => {
     expect(job.spec?.template.metadata?.annotations).toBeUndefined();
   });
 
+  it('looks names up as written first in a locked pod, so the gateway is asked for the site itself', () => {
+    expect(specOf(lockedRun()).dnsConfig).toEqual({ options: [{ name: 'ndots', value: '1' }] });
+    expect(specOf(buildRunJob(input({ broker }))).dnsConfig).toBeUndefined();
+  });
+
   it('locks a run pod', () => {
     const job = lockedRun();
     expect(initNames(job)).toEqual(['gateway', 'fetch-tools', 'setup']);

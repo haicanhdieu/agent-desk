@@ -644,6 +644,9 @@ function podJob(o: {
           ...(p.runtimeClassName ? { runtimeClassName: p.runtimeClassName } : {}),
           ...(p.userNamespace ? { hostUsers: false } : {}),
           ...(locked ? { resources: { limits: sized.limits } } : {}),
+          // The room's DNS answers any name. With the cluster's `ndots:5`, `example.com` would be asked for under a
+          // search suffix first, and the gateway would refuse the connection as one for that other site.
+          ...(locked ? { dnsConfig: { options: [{ name: 'ndots', value: '1' }] } } : {}),
           ...(initContainers.length > 0 ? { initContainers } : {}),
           containers: [
             {
