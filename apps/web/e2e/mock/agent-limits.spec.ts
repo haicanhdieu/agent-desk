@@ -145,7 +145,12 @@ test('the cards are full width one under the other, and on a phone each value go
   expect((await box(value)).x).toBeGreaterThan((await box(label)).x + (await box(label)).width - 1);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(async () => (await box(value)).y).toBeGreaterThan((await box(label)).y);
+  // The page lays out in steps after a resize, so both positions are read from one layout on every attempt.
+  await expect
+    .poll(async () =>
+      value.evaluate((v, l) => v.getBoundingClientRect().y - l.getBoundingClientRect().y, await label.elementHandle()),
+    )
+    .toBeGreaterThan(0);
   expect((await box(card(page, 'New runs'))).width).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
