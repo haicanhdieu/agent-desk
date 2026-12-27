@@ -182,7 +182,7 @@ export const RunDto = z.object({
   ticketProvider: Provider,
   /** The first change request the run created; null when it created none. */
   changeRequest: ChangeRequestLink.nullable(),
-  /** Every change request the run created, oldest first. */
+  /** Every change request the run created, in the order they were stored (not always the order created). */
   changeRequests: z.array(ChangeRequestLink),
 });
 export type RunDto = z.infer<typeof RunDto>;

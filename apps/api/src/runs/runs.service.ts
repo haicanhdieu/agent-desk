@@ -222,9 +222,9 @@ function buildActivity(
   };
 }
 
-/** What the transaction reads for the capacity line; the gate's totals are joined in afterwards. */
 type CreatedChangeRequest = { ref: string; url: string };
 
+/** What the transaction reads for the capacity line; the gate's totals are joined in afterwards. */
 type CapacityInputs = Omit<RunCapacityInput, 'orgUsed' | 'poolUsed'> & { orgUsedFromRuns: RunCapacityInput['orgUsed'] };
 
 @Injectable()
@@ -543,7 +543,7 @@ export class RunsService {
     return out;
   }
 
-  /** The change requests each of these runs created, oldest first; filtered by the runs' projects beside `withOrg`. */
+  /** The change requests each of these runs created, in the order stored; filtered by the runs' projects beside `withOrg`. */
   private async changeRequestsFor(tx: Tx, rows: RunRow[]): Promise<Map<string, CreatedChangeRequest[]>> {
     const out = new Map<string, CreatedChangeRequest[]>();
     if (rows.length === 0) return out;
