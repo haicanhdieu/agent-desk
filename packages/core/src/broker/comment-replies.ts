@@ -1,15 +1,16 @@
-import type { CompiledCommentReply } from './grant';
+import type { CompiledChangeRequestReply, CompiledCommentReply } from './grant';
 import { hostPort, normalisedSegments } from './route-match';
 
 /** The most of the value at a rule's place that its pattern runs on. */
 const VALUE_MAX = 2048;
 const COMMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const LINK_MAX = 500;
 
 /** The rules that name this request's host, port and path; `*` in a rule's path is exactly one segment. */
-export function matchCommentReply(
-  rules: CompiledCommentReply[],
+export function matchCommentReply<R extends Pick<CompiledCommentReply, 'host' | 'path'>>(
+  rules: R[],
   req: { host: string; port: number; path: string },
-): CompiledCommentReply[] {
+): R[] {
   const segments = normalisedSegments(req.path);
   if (segments === null) return [];
   const host = req.host.toLowerCase();
@@ -48,6 +49,19 @@ export function readCommentId(rule: CompiledCommentReply, body: string): string 
   if (text.length > VALUE_MAX) return null;
   const id = new RegExp(rule.id).exec(text)?.[1];
   return id !== undefined && COMMENT_ID.test(id) ? id : null;
+}
+
+/** The change request link in a "created" reply: a whole https link, or null. */
+export function readChangeRequestLink(rule: CompiledChangeRequestReply, body: string): string | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const value = valueAt(json, rule.at);
+  if (typeof value !== 'string' || value.length > LINK_MAX || !URL.canParse(value)) return null;
+  return new URL(value).protocol === 'https:' ? value : null;
 }
 
 /** A string, a comment, a name, or one other character; commas and spaces are nothing in GraphQL. */

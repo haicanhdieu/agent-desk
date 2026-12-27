@@ -512,7 +512,7 @@ describe('opencode status plugin comment guard', () => {
     const lib = join(root, 'lib');
     await mkdir(join(lib, 'agents'), { recursive: true });
     if (installed) {
-      for (const name of ['comment-guard.mjs', 'shell-words.mjs']) {
+      for (const name of ['change-request-rules.mjs', 'comment-guard.mjs', 'shell-words.mjs']) {
         await symlink(join(agentsDir, name), join(lib, 'agents', name));
       }
     }
@@ -576,7 +576,12 @@ describe('opencode status plugin change request report', () => {
   beforeEach(async () => {
     const lib = join(root, 'lib');
     await mkdir(join(lib, 'agents'), { recursive: true });
-    for (const name of ['change-request-report.mjs', 'comment-claims.mjs', 'shell-words.mjs']) {
+    for (const name of [
+      'change-request-report.mjs',
+      'change-request-rules.mjs',
+      'comment-claims.mjs',
+      'shell-words.mjs',
+    ]) {
       await symlink(join(agentsDir, name), join(lib, 'agents', name));
     }
     env.AGENTDESK_LIB_DIR = lib;

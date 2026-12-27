@@ -27,17 +27,19 @@ export interface NewestLink {
 }
 
 /**
- * The change requests issue runs of the project opened, as `(pr_ref, issue_ref)` over the PRs that have runs. Matched
- * on the URL, not the ref: a ticket side may be another repository, where the same number is another change request.
+ * The change requests issue runs of the project created (`run_change_requests`, ADR 0106), as `(pr_ref, issue_ref)`
+ * over the PRs that have runs. Matched on the URL, not the ref: a ticket side may be another repository, where the same number is another change request.
  * The results are bare refs, so two repositories of one project with the same `#n` still merge, as they do for the
  * provider's links. The provider's closing links alone miss a PR that only mentions its issue (`Refs #n`).
  * A filter narrows the join by ref (the `(project_id, ticket_ref)` index); without one it covers the whole project.
  */
 export const openedEdges = (projectId: string, filter: { prRefs?: SQL; issueRefs?: SQL } = {}): SQL => sql`
   select distinct pr.ticket_ref as pr_ref, issue.ticket_ref as issue_ref
-  from runs issue
-  join runs pr on pr.ticket_url = issue.change_request_url
-  where issue.project_id = ${projectId} and issue.ticket_kind = 'issue'
+  from run_change_requests created
+  join runs issue on issue.id = created.run_id
+  join runs pr on pr.ticket_url = created.url
+  where created.project_id = ${projectId}
+    and issue.project_id = ${projectId} and issue.ticket_kind = 'issue'
     and pr.project_id = ${projectId} and pr.ticket_kind = 'pr'
     ${filter.prRefs ? sql`and pr.ticket_ref = any(${filter.prRefs})` : sql``}
     ${filter.issueRefs ? sql`and issue.ticket_ref = any(${filter.issueRefs})` : sql``}`;

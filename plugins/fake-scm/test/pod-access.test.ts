@@ -136,6 +136,12 @@ describe('fake comment reply rules (#703)', () => {
     ]);
   });
 
+  it('declares where the link of a created change request is', async () => {
+    expect((await codeAccess(5443))?.changeRequestReplies).toEqual([
+      { host: 'localhost:5443', path: '/scm/{repoPath}/pulls', at: ['url'] },
+    ]);
+  });
+
   it('comment reply: declares nothing without a repo path', async () => {
     expect((await codeAccess(undefined, { ...noTicket, repoPath: null }))?.commentReplies).toBeUndefined();
   });

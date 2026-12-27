@@ -506,9 +506,9 @@ export const runs = pgTable(
     ticketKind: text('ticket_kind'),
     /** Which of the project's connections the ticket came from: 'board' or 'code'. */
     ticketSide: text('ticket_side').notNull().default('board'),
-    /** The change request (PR or MR) the run opened or works on; https only. Null otherwise. */
+    /** No longer written or read (`runChangeRequests` replaces it); a later migration drops it. */
     changeRequestUrl: text('change_request_url'),
-    /** The change request's ref as its provider gives it (`#7`, `!7`); set with `change_request_url`, null otherwise. */
+    /** No longer written or read, as `changeRequestUrl`. */
     changeRequestRef: text('change_request_ref'),
     /** The ticket prompt template text snapshotted at intake; null means the built-in default. */
     promptTemplate: text('prompt_template'),
@@ -816,6 +816,39 @@ export const runCommentClaims = pgTable(
     ),
     check('run_comment_claims_source_check', sql`${t.source} in ('broker','hook')`),
     check('run_comment_claims_awaits_broker_check', sql`not (${t.source} = 'broker' and ${t.awaitsBroker})`),
+    orgPolicy(),
+  ],
+);
+
+/**
+ * The change requests runs created (ADR 0106), as the code host named them: told by the credential broker or by the
+ * run's hook, never guessed from a pushed branch. One run has many; a change request has one run. Org, project and run
+ * come from the followed run. Removed with the run or project.
+ */
+export const runChangeRequests = pgTable(
+  'run_change_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+    ref: text('ref').notNull(),
+    /** Who reported it: the broker saw the code host create it, the hook only saw its link in a command's output. */
+    source: text('source').$type<'broker' | 'hook'>().notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    unique('run_change_requests_project_url_key').on(t.projectId, t.url),
+    index('run_change_requests_run_idx').on(t.runId),
+    index('run_change_requests_org_idx').on(t.orgId),
+    check('run_change_requests_url_check', sql`${t.url} like 'https://%' and char_length(${t.url}) <= 500`),
+    check('run_change_requests_ref_check', sql`char_length(${t.ref}) between 1 and 64`),
+    check('run_change_requests_source_check', sql`${t.source} in ('broker','hook')`),
     orgPolicy(),
   ],
 );

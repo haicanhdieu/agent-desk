@@ -98,6 +98,26 @@ describe('github podAccess (#602)', () => {
   });
 });
 
+describe('github change request reply rules (#714)', () => {
+  it('declares where GraphQL and REST put the link of a created pull request', async () => {
+    expect((await access())?.changeRequestReplies).toEqual([
+      {
+        host: 'api.github.com',
+        path: '/graphql',
+        at: ['data', 'createPullRequest', 'pullRequest', 'url'],
+        mutation: 'createPullRequest',
+      },
+      {
+        host: 'api.github.com',
+        path: '/graphql',
+        at: ['data', 'revertPullRequest', 'revertPullRequest', 'url'],
+        mutation: 'revertPullRequest',
+      },
+      { host: 'api.github.com', path: '/repos/{repoPath}/pulls', at: ['html_url'] },
+    ]);
+  });
+});
+
 describe('github comment reply rules (#703)', () => {
   it('comment reply: declares where GraphQL and REST put the id of a created comment', async () => {
     expect((await access())?.commentReplies).toEqual([

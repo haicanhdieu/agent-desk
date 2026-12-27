@@ -57,5 +57,20 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
       },
       { host: API_HOST, path: '/repos/{repoPath}/issues/*/comments', at: ['id'], id: '^(\\d+)$' },
     ],
+    changeRequestReplies: [
+      {
+        host: API_HOST,
+        path: '/graphql',
+        at: ['data', 'createPullRequest', 'pullRequest', 'url'],
+        mutation: 'createPullRequest',
+      },
+      {
+        host: API_HOST,
+        path: '/graphql',
+        at: ['data', 'revertPullRequest', 'revertPullRequest', 'url'],
+        mutation: 'revertPullRequest',
+      },
+      { host: API_HOST, path: '/repos/{repoPath}/pulls', at: ['html_url'] },
+    ],
   };
 }

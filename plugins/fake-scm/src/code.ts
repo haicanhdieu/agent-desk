@@ -14,7 +14,7 @@ import {
 import { newComments, toEvents } from './board';
 import { linkedRefsOf } from './board';
 import { DEFAULT_FAKE_HOSTS_PORT, fakeCodePodAccess } from './pod-access';
-import { FAKE_REPOS, FakeStore, formatTicketRef, parseTicketNumber, sha1 } from './store';
+import { FAKE_REPOS, FAKE_BOT, FakeStore, formatTicketRef, parseTicketNumber, sha1 } from './store';
 
 const TOKEN_TTL_MS = 60 * 60 * 1000;
 /** Test-only: a fake pull request with this label reports its head as a fork (the e2e of the fork refusal). */
@@ -72,6 +72,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
       targetBranch,
       title: `${action[0]?.toUpperCase()}${action.slice(1)} skill: ${name}`,
       message,
+      author: FAKE_BOT,
     });
     return {
       kind: 'change_request',
@@ -107,7 +108,9 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
       words: ['fake-scm', 'pr', verb],
       notWith: ['--web'],
       link: CHANGE_REQUEST_LINK,
-      ...(verb === 'edit' ? { ref: `#?\\d+|${CHANGE_REQUEST_LINK}` } : {}),
+      ...(verb === 'edit'
+        ? { ref: `#?\\d+|${CHANGE_REQUEST_LINK}` }
+        : { creates: true, existing: 'a change request for this branch already exists' }),
       otherRepo: ['--repo'],
     })),
     async listRepos(ctx) {
@@ -329,6 +332,19 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
       if (!cr) throw new PluginError('not_found');
       const message = withClosingLine(cr.message, prefix, line, onlyIfMissing);
       if (message !== null) await store.setChangeRequestMessage(cr.id, message);
+    },
+
+    async changeRequestOrigin(ctx, { repoPath, ref }) {
+      await store.assertActive(ctx.externalId);
+      const n = parseTicketNumber(ref);
+      const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
+      if (!cr?.createdAt) return null;
+      return {
+        url: changeRequestUrl(repoPath, cr.id),
+        createdAt: cr.createdAt,
+        author: cr.author ?? '',
+        authorIsDesk: cr.author === FAKE_BOT,
+      };
     },
 
     changeRequestRefOf({ repoPath, text }) {

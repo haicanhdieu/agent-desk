@@ -12,7 +12,7 @@ import {
   transcriptFixtures,
   transcriptStateFixtures,
 } from '@/mocks';
-import { mixedRunRefs, pendingRunRefs } from '@/mocks/dto/runs';
+import { mixedRunRefs, pendingRunRefs, twoChangeRequestRefs } from '@/mocks/dto/runs';
 import { ProjectShellFrame, type ProjectShellFrameProps } from './projectShellFrame';
 import { RunDetail, type RunDetailProps } from './RunDetail';
 import { RunTerminalArea, type RunTerminalAreaProps } from './RunTerminalArea';
@@ -100,6 +100,16 @@ export const RunSucceededMixed: Story = {
     data: { ...runDetails.RunSucceeded, run: { ...runDetails.RunSucceeded.run, command: '/code-build' } },
     lines: terminalByRun[60],
     refs: mixedRunRefs,
+  },
+};
+/** A run that created two change requests: both refs, with an action for each. */
+export const RunTwoChangeRequests: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: { ...runDetails.RunSucceeded, run: { ...runDetails.RunSucceeded.run, command: '/code-build' } },
+    lines: terminalByRun[60],
+    refs: twoChangeRequestRefs,
   },
 };
 /** The same run before it opened its change request: one ref, the ticket action, and "No change request yet". */

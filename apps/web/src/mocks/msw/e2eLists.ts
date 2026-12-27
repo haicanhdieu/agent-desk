@@ -173,6 +173,7 @@ function runOf(spec: RunSpec): RunDto {
     ticketSide: 'board',
     ticketProvider: 'github',
     changeRequest: null,
+    changeRequests: [],
   };
 }
 
