@@ -751,3 +751,39 @@ describe('gateway: the room', () => {
     expect(blocked).toEqual([{ host: '93.184.216.34', kind: 'site' }]);
   });
 });
+
+describe('gateway: upstream connections', () => {
+  const get = requestText('allowed.test', { target: '/' });
+
+  it('reuses one upstream connection for the GETs and HEADs of a site, across tunnels', async () => {
+    const { port, up } = await start();
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    expect((await exchange(tls, get)).status).toBe(200);
+    expect((await exchange(tls, get)).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', { target: '/again' })).status).toBe(200);
+    expect(up.tls.counter.connections).toBe(1);
+  });
+
+  it('sends a request with a body on a connection of its own', async () => {
+    const { port, up } = await start();
+    const post: Req = { target: '/', method: 'POST', headers: ['Content-Length: 1'], body: 'x' };
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', post)).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', post)).status).toBe(200);
+    expect(up.tls.counter.connections).toBe(3);
+  });
+
+  it('sends a GET again when the site closed the connection it was kept for', async () => {
+    const seen = new WeakSet<Socket>();
+    // Like a site whose idle limit passed: the second request on a connection finds it closed.
+    const up = await upstreams((req, res) => {
+      if (seen.has(req.socket)) return void req.socket.destroy();
+      seen.add(req.socket);
+      echo(req, res);
+    });
+    const { port } = await start({ up });
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(200);
+    expect(up.tls.counter.connections).toBe(2);
+  });
+});

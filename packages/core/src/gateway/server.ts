@@ -1,4 +1,13 @@
-import { createServer, request as httpRequest, METHODS, type IncomingMessage, type RequestOptions } from 'node:http';
+import {
+  Agent,
+  createServer,
+  request as httpRequest,
+  METHODS,
+  type ClientRequest,
+  type ClientRequestArgs,
+  type IncomingMessage,
+  type RequestOptions,
+} from 'node:http';
 import { createServer as createH2Server, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { pipeline, Transform, type Duplex, type Readable, type TransformCallback } from 'node:stream';
@@ -52,6 +61,8 @@ interface Response extends NodeJS.WritableStream {
 }
 
 const LEAF_TTL_MS = 3_600_000;
+/** Kept upstream connections of one site; the gateway's idle limit closes them. */
+const MAX_IDLE_UPSTREAMS = 8;
 const DNS_PORT = 53;
 const MADE_UP = /^198\.1[89]\./;
 const AUTHORITY = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?$/i;
@@ -77,6 +88,36 @@ const DROPPED = new Set([
 ]);
 
 const noop = (): void => undefined;
+
+/** A request that can be sent a second time: a kept connection may turn out to be closed by the site. */
+const repeatable = (req: Request): boolean =>
+  (req.method === 'GET' || req.method === 'HEAD') &&
+  Number(req.headers['content-length'] ?? 0) === 0 &&
+  ('stream' in req ? req.stream.endAfterHeaders : req.headers['transfer-encoding'] === undefined);
+
+/** Where a pooled request goes: the pool keeps and hands out connections by these. */
+type PooledArgs = ClientRequestArgs & { site: Site; via: 'broker' | 'direct' };
+
+/** Upstream connections kept between requests, one set per site and route. */
+class UpstreamPool extends Agent {
+  constructor(private readonly open: (site: Site, via: 'broker' | 'direct') => Promise<Socket>) {
+    super({ keepAlive: true, maxFreeSockets: MAX_IDLE_UPSTREAMS });
+  }
+
+  override getName(args?: ClientRequestArgs): string {
+    const { site, via } = args as PooledArgs;
+    return `${via} ${site.secure ? 'tls' : 'tcp'} ${site.host} ${site.port}`;
+  }
+
+  override createConnection(args: ClientRequestArgs, done: (error: Error | null, socket: Duplex) => void): undefined {
+    const { site, via } = args as PooledArgs;
+    this.open(site, via).then(
+      (socket) => done(null, socket),
+      // Node takes no socket with an error; its types still ask for one.
+      (error: Error) => done(error, undefined as unknown as Duplex),
+    );
+  }
+}
 
 /** `host[:port]`, lower case and without brackets; null when it is no host name or address. */
 function parseAuthority(value: string): { host: string; port: number | null } | null {
@@ -299,41 +340,68 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     headers: upstreamHeaders(req, site),
   });
 
+  const pool = new UpstreamPool(openUpstream);
+
   const forward = async (req: Request, res: Response, site: Site, target: string): Promise<void> => {
     const verdict = judge(req, site, target);
     if (!verdict.ok) return answer(res, verdict.status, verdict.text);
-    let socket: Socket;
-    try {
-      socket = await openUpstream(site, verdict.via);
-    } catch (error) {
-      const { status, text } = unreachable(error, site);
-      return answer(res, status, text);
-    }
-    if (res.destroyed) return void socket.destroy();
-    const out = requestOptions(req, site, target, socket);
+    const headers = upstreamHeaders(req, site);
     // The framing header is dropped with the hop-by-hop ones; Node would send a body of unknown length unframed.
     const unframed =
       'stream' in req
         ? !req.stream.endAfterHeaders && req.headers['content-length'] === undefined
         : req.headers['transfer-encoding'] !== undefined;
-    if (unframed) Object.assign(out.headers ?? {}, { 'transfer-encoding': 'chunked' });
-    res.on('close', () => socket.destroy());
-    const up = httpRequest(out);
-    const body: Readable = req;
-    body.on('error', () => up.destroy());
-    up.on('error', () => {
-      if (res.headersSent) res.destroy();
-      else answer(res, 502, cannotReach(site.host));
-    });
-    up.on('response', (upRes) => {
-      res.writeHead(upRes.statusCode ?? 502, responseHeaders(upRes));
-      res.flushHeaders?.();
-      pipeline(upRes, res, (error) => {
-        if (error) res.destroy();
-        socket.destroy();
+    if (unframed) headers['transfer-encoding'] = 'chunked';
+    const failed = (error: unknown): void => {
+      if (res.headersSent) return void res.destroy();
+      const { status, text } = unreachable(error, site);
+      answer(res, status, text);
+    };
+    const relay = (up: ClientRequest): void => {
+      let response: IncomingMessage | undefined;
+      // A connection whose answer arrived whole is kept or closed by its owner, not here.
+      const abandon = () => {
+        if (!response?.complete) up.destroy();
+      };
+      res.on('close', abandon);
+      up.on('error', (error) => {
+        res.off('close', abandon);
+        if (res.destroyed) return;
+        // The site closed a kept connection as the request was sent: once more, on a new one.
+        if (up.reusedSocket && !res.headersSent) return void fresh().catch(failed);
+        failed(error);
       });
-    });
-    body.pipe(up);
+      up.on('response', (upRes) => {
+        response = upRes;
+        res.writeHead(upRes.statusCode ?? 502, responseHeaders(upRes));
+        res.flushHeaders?.();
+        pipeline(upRes, res, (error) => {
+          if (error) res.destroy();
+        });
+      });
+      const body: Readable = req;
+      body.on('error', () => up.destroy());
+      body.pipe(up);
+    };
+    const fresh = async (): Promise<void> => {
+      const socket = await openUpstream(site, verdict.via);
+      if (res.destroyed) return void socket.destroy();
+      const up = httpRequest({ ...requestOptions(req, site, target, socket), headers });
+      up.on('close', () => socket.destroy());
+      relay(up);
+    };
+    if (!repeatable(req)) return fresh().catch(failed);
+    const pooled: PooledArgs = {
+      agent: pool,
+      host: site.host,
+      port: site.port,
+      method: req.method,
+      path: target,
+      headers,
+      site,
+      via: verdict.via,
+    };
+    relay(httpRequest(pooled));
   };
 
   const forwardUpgrade = async (
@@ -593,6 +661,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     close: () =>
       new Promise((done) => {
         inner.close();
+        pool.destroy();
         front.close(() => done());
         for (const socket of sockets) socket.destroy();
       }),
