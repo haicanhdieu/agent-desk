@@ -1455,12 +1455,12 @@ A blocked call is `status 403` with body `Network access blocked: <host>`. No al
 
 The file states at its top that the requeue and Keep session cases need the default `RUN_IDLE_END_SECONDS`.
 
-- [ ] **Step 1:** Setup tests: save the script with `--fake-setup-hold`, start the test, queue the calls with `callFrom(id, urls, 'setup-test')`, write `release-setup`. BR-21: TC-21.3. BR-26: TC-26.1 to 26.3. BR-31: TC-31.1, TC-31.2. BR-38: TC-38.8. The 401 cases call `localhost:3444` and assert that `FAKE_GATEWAY_SECRET_VALUE` is nowhere in the log.
-- [ ] **Step 2:** BR-29: TC-29.1 (no reload), TC-29.2, TC-29.7. BR-30: TC-30.3 waits for "120 sites", then compares sets on all three passes.
-- [ ] **Step 3:** BR-32: TC-32.1 to 32.4. Each reads the save back in the tab before the call.
-- [ ] **Step 4:** BR-38: TC-38.1 to 38.5 and TC-38.7. TC-38.6 uses its own org with room for one pod, `test.describe.configure({ timeout: 420_000 })`.
-- [ ] **Step 5:** Run each case with `-g`. Expected: PASS.
-- [ ] **Step 6:** Commit `test(web): cover setup tests and new pods under a network limit`.
+- [x] **Step 1:** Setup tests: save the script with `--fake-setup-hold`, start the test, queue the calls with `callFrom(id, urls, 'setup-test')`, write `release-setup`. BR-21: TC-21.3. BR-26: TC-26.1 to 26.3. BR-31: TC-31.1, TC-31.2. BR-38: TC-38.8. The 401 cases call `localhost:3444` and assert that `FAKE_GATEWAY_SECRET_VALUE` is nowhere in the log.
+- [x] **Step 2:** BR-29: TC-29.1 (no reload), TC-29.2, TC-29.7. BR-30: TC-30.3 waits for "120 sites", then compares sets on all three passes.
+- [x] **Step 3:** BR-32: TC-32.1 to 32.4. Each reads the save back in the tab before the call.
+- [x] **Step 4:** BR-38: TC-38.1 to 38.5 and TC-38.7. TC-38.6 uses its own org with room for one pod, `test.describe.configure({ timeout: 420_000 })`.
+- [x] **Step 5:** Run each case with `-g`. Expected: PASS.
+- [x] **Step 6:** Commit `test(web): cover setup tests and new pods under a network limit`.
 
 ## Coverage of the spec
 

@@ -1081,6 +1081,8 @@ describe('FakeKubeGateway with a locked pod', () => {
   let locked: FakeKubeGateway;
   let hosts: HttpsServer;
   let hostsPort: number;
+  let gatewayHost: HttpsServer;
+  let gatewayHostPort: number;
   let caPem: string;
 
   beforeAll(async () => {
@@ -1095,20 +1097,27 @@ describe('FakeKubeGateway with a locked pod', () => {
     hosts = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, fakeHostHandler(store));
     await new Promise<void>((r) => hosts.listen(0, '127.0.0.1', r));
     hostsPort = (hosts.address() as AddressInfo).port;
-    locked = new FakeKubeGateway(state, { turnMs: 150, hostsPort });
+    gatewayHost = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, (_req, res) => {
+      res.writeHead(401).end();
+    });
+    await new Promise<void>((r) => gatewayHost.listen(0, '127.0.0.1', r));
+    gatewayHostPort = (gatewayHost.address() as AddressInfo).port;
+    locked = new FakeKubeGateway(state, { turnMs: 150, hostsPort, gatewayHostPort });
   });
 
   afterAll(async () => {
     await locked.killAll();
     hosts.closeAllConnections();
+    gatewayHost.closeAllConnections();
+    await new Promise<void>((r) => void gatewayHost.close(() => r()));
     await new Promise<void>((r) => void hosts.close(() => r()));
     await rm(base, { recursive: true, force: true });
   });
 
-  const lockedJob = (id: string, calls: Call[], isLocked: boolean) =>
+  const lockedJob = (id: string, calls: Call[], isLocked: boolean, allowCidrs = '') =>
     buildRunJob({
       broker: { placeholderEnv: [] },
-      ...(isLocked ? { locked: { allowCidrs: '' } } : {}),
+      ...(isLocked ? { locked: { allowCidrs } } : {}),
       runId: id,
       orgId: ORG,
       projectId: PROJECT,
@@ -1140,7 +1149,7 @@ describe('FakeKubeGateway with a locked pod', () => {
 
   async function start(
     calls: Call[],
-    o: { policy?: Partial<NetworkPolicy>; brokerUrl?: string; isLocked?: boolean } = {},
+    o: { policy?: Partial<NetworkPolicy>; brokerUrl?: string; isLocked?: boolean; allowCidrs?: string } = {},
   ) {
     const id = runId();
     const name = `run-${id}`;
@@ -1156,7 +1165,7 @@ describe('FakeKubeGateway with a locked pod', () => {
       },
       {},
     );
-    await locked.ensureJob(lockedJob(id, calls, o.isLocked ?? true));
+    await locked.ensureJob(lockedJob(id, calls, o.isLocked ?? true, o.allowCidrs));
     return { name };
   }
 
@@ -1194,6 +1203,16 @@ describe('FakeKubeGateway with a locked pod', () => {
     const got = await results(name, 2);
     expect(got.a).toMatchObject({ status: '200', body: JSON.stringify({ host: 'allowed.e2e.test' }) });
     expect(got.b).toMatchObject({ status: '403', body: 'Network access blocked: other.e2e.test\n' });
+    await locked.deleteJob(name);
+  });
+
+  it('a locked fake pod reaches the dev gateway host, trusting the dev CA', async () => {
+    const { name } = await start([get('gw', `https://localhost:${gatewayHostPort}/`)], {
+      // The local stack opens loopback, so only the TLS trust stands between the pod and the dev host.
+      allowCidrs: '127.0.0.0/8,::1/128',
+      policy: { always: [{ host: 'localhost', port: gatewayHostPort, paths: ['/**'], via: 'direct' }] },
+    });
+    expect((await results(name, 1)).gw?.status).toBe('401');
     await locked.deleteJob(name);
   });
 

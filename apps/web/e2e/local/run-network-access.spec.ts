@@ -1,7 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { AccessDto, AgentDto, RuleDto, RunnerDto, pageOf, type RunnerNetworkAccess } from '@agentdesk/contracts';
+import {
+  AccessDto,
+  AgentDto,
+  RuleDto,
+  RunnerDto,
+  SetupScriptDto,
+  SetupTestDto,
+  pageOf,
+  type RunnerNetworkAccess,
+  type RunnerSize,
+  type UpdateProjectRequest,
+} from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
@@ -14,6 +25,7 @@ import {
   asPlatformAdmin,
   brokerCalls,
   cancelRun,
+  commentOnNewTicket,
   createBareProject,
   createOrg,
   createProjectWith,
@@ -34,10 +46,14 @@ import {
   projectFor,
   runHeader,
   runOf,
+  seedOrgLimits,
   seedProjectLimits,
   setRunnerNetworkById,
   setRunnerSize,
   setRunnerSizeById,
+  setupTestLogLines,
+  signInAndCreateProject,
+  touchPodFile,
   waitForSideRegistration,
   waitForStatus,
   type BrokerCallResult,
@@ -55,6 +71,8 @@ import { auditUrl } from './project-admin';
  *
  * One project: code on `fake` (dev/demo), board on `fake-board` (dev/demo-2). A case saves the setting it needs on the
  * default runner before it starts its run (a run keeps the setting it started with) and cancels its run afterwards.
+ *
+ * The requeue case (TC-38.6) and the "Keep session" case (TC-32.3) need the default `RUN_IDLE_END_SECONDS` (unset).
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
@@ -208,7 +226,11 @@ test.afterAll(async () => {
 const setNetwork = (access: RunnerNetworkAccess, runnerId = world.runnerId) =>
   setRunnerNetworkById(world.page.request, runnerId, access);
 
-async function startOn(side: 'code' | 'board', flags: string): Promise<{ runId: string; ticketRef: string }> {
+async function startOn(
+  side: 'code' | 'board',
+  flags: string,
+  until: 'idle' | 'running' | 'done' = 'idle',
+): Promise<{ runId: string; ticketRef: string }> {
   const { page, projectId } = world;
   const ticketRef = side === 'code' ? String(await addFakeTicket(page, 'pr')) : await addFakeBoardTicket(page, BOARD);
   const author = side === 'code' ? world.codeAuthor : world.boardAuthor;
@@ -224,8 +246,8 @@ async function startOn(side: 'code' | 'board', flags: string): Promise<{ runId: 
   expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
   const runId = res.runId ?? '';
   started.push(runId);
-  // The first turn has ended, so the pod is up and reads queued calls.
-  await waitForStatus(page, runId, 'idle', 90_000);
+  // The pod is up and reads queued calls; at `idle` and `done` the first turn has ended.
+  await waitForStatus(page, runId, until, 90_000);
   return { runId, ticketRef };
 }
 
@@ -279,19 +301,24 @@ function expectBlockedCall(result: BrokerCallResult | undefined, host: string): 
 const blockedSection = (page: Page): Locator =>
   page.locator('section').filter({ has: page.getByText('Blocked sites', { exact: true }) });
 
-/** Every page of the Blocked sites section, texts as shown. */
+/** Every page of the Blocked sites section, texts as shown. A reload keeps the page shown, so it starts at the first. */
 async function blockedSitesOf(page: Page): Promise<string[]> {
   const items = page.getByRole('list', { name: 'Blocked sites', exact: true }).getByRole('listitem');
   const pages = page.getByRole('navigation', { name: 'Blocked sites pages' });
-  const out = await items.allTextContents();
-  if ((await pages.count()) === 0) return out;
-  const next = pages.getByRole('button', { name: 'Next' });
-  while (await next.isEnabled()) {
+  if ((await pages.count()) === 0) return items.allTextContents();
+  const step = async (name: 'Previous' | 'Next'): Promise<boolean> => {
+    // Its buttons are disabled while a page loads.
+    await expect(pages).toHaveAttribute('aria-busy', 'false');
+    const button = pages.getByRole('button', { name });
+    if (await button.isDisabled()) return false;
     const first = await items.first().textContent();
-    await next.click();
+    await button.click();
     await expect(items.first()).not.toHaveText(first ?? '');
-    out.push(...(await items.allTextContents()));
-  }
+    return true;
+  };
+  while (await step('Previous'));
+  const out = await items.allTextContents();
+  while (await step('Next')) out.push(...(await items.allTextContents()));
   return out;
 }
 
@@ -876,5 +903,469 @@ test.describe('BR-41 and BR-42: who may see and change the setting', () => {
       await pa.dispose();
     }
     await expectNotFound(await person(browser, orgB, 'na-bdm', 'admin', { type: 'org' }), runner);
+  });
+});
+
+// ---- Setup tests ----
+
+const scriptTabUrl = (runnerId: string): string => `${runnersUrl()}?runner=${runnerId}&tab=script`;
+const testLog = (page: Page): Locator => page.getByRole('log', { name: 'Test workspace terminal' });
+const failureBanner = (page: Page): Locator => page.getByRole('status').filter({ hasText: 'Setup script failed' });
+const blockedLine = (host: string): string => `Network access blocked ${host}.e2e.test.`;
+
+/** What a setup test's pod logged: its setup container's log, then the agent container's. */
+async function setupTestPodLog(id: string): Promise<string> {
+  const setup = await readFile(`${FAKE_STATE_DIR}/kube/setup-test-${id}/setup-log`, 'utf8').catch(() => '');
+  return setup + (await setupTestLogLines(id)).join('\n');
+}
+
+const latestTest = async (runnerId: string): Promise<SetupTestDto | null> =>
+  SetupTestDto.nullable().parse(
+    await ok(await world.page.request.get(`/api/runners/${runnerId}/setup-tests/latest`), 200, 'latest setup test'),
+  );
+
+async function saveScript(runnerId: string, body: string): Promise<void> {
+  const api = world.page.request;
+  const before = SetupScriptDto.nullable().parse(
+    await ok(await api.get(`/api/runners/${runnerId}/setup-script`), 200, 'setup script'),
+  );
+  await ok(
+    await api.put(`/api/runners/${runnerId}/setup-script`, { data: { body, baseVersion: before?.version ?? null } }),
+    200,
+    'save setup script',
+  );
+}
+
+/** A runner of its own at `access`, with the dev Gateway secret when `gateway`. */
+async function testRunner(access: RunnerNetworkAccess, gateway = false): Promise<RunnerDto> {
+  const runner = await ownRunner(access);
+  await setRunnerSizeById(world.page.request, runner.id, SMALL);
+  if (gateway) await addGatewaySecret(runner.id);
+  return runner;
+}
+
+/**
+ * Saves a script that calls `urls` (the fake pod runs no script: `--fake-setup-hold` keeps the pod up while the calls
+ * are queued in it; `--fake-setup-fail` makes setup fail), then presses "Test setup". Returns the test's id once its
+ * setup has begun.
+ */
+async function startSetupTest(runnerId: string, urls: string[], fails = false): Promise<string> {
+  const flags = fails ? '--fake-setup-hold --fake-setup-fail' : '--fake-setup-hold';
+  await saveScript(runnerId, [`# ${flags}`, 'set -e', ...urls.map((u) => `curl -fsS ${u}`), ''].join('\n'));
+  await world.page.goto(scriptTabUrl(runnerId));
+  await world.page.getByRole('button', { name: 'Test setup' }).click();
+  let id = '';
+  await expect.poll(async () => (id = (await latestTest(runnerId))?.id ?? ''), { timeout: 30_000 }).not.toBe('');
+  await expect
+    .poll(() => setupTestPodLog(id), { timeout: 90_000, intervals: [200, 500, 1000] })
+    .toContain('agentdesk: setup begin');
+  return id;
+}
+
+/** Releases the held setup, waits for the result and opens the test's log on the runner's Setup script tab. */
+async function openTestLog(runnerId: string, id: string, result: 'passed' | 'failed'): Promise<Locator> {
+  await writeFile(`${FAKE_STATE_DIR}/kube/setup-test-${id}/release-setup`, '');
+  await expect
+    .poll(async () => (await latestTest(runnerId))?.status, { timeout: 120_000, intervals: [500, 1000, 2000] })
+    .toBe(result);
+  const page = world.page;
+  await page.goto(scriptTabUrl(runnerId));
+  // A test whose workspace is already gone shows the last-test banner; "View log" opens it.
+  const viewLog = page.getByRole('button', { name: 'View log' });
+  await expect(viewLog.or(testLog(page))).toBeVisible();
+  if (await viewLog.isVisible()) await viewLog.click();
+  await expect(testLog(page)).toBeVisible();
+  return testLog(page);
+}
+
+/** The secret value is in neither the log on screen nor the pod's own log. */
+async function expectNoSecret(id: string, log: Locator): Promise<void> {
+  await expect(log).not.toContainText(FAKE_GATEWAY_SECRET_VALUE);
+  expect(await setupTestPodLog(id)).not.toContain(FAKE_GATEWAY_SECRET_VALUE);
+}
+
+/** A None runner's setup test calls the Gateway secret's site with no header: it answers 401 and is not blocked. */
+async function setupTestReachesGateway(): Promise<{ id: string; log: Locator }> {
+  const runner = await testRunner(NONE, true);
+  const id = await startSetupTest(runner.id, [fakeGatewayHostUrl('/')]);
+  const done = await callFrom(id, { gw: fakeGatewayHostUrl('/') }, 'setup-test');
+  expect(done['gw']?.status, done['gw']?.body).toBe(401);
+  return { id, log: await openTestLog(runner.id, id, 'passed') };
+}
+
+test.describe('BR-21 and BR-26: what a setup test and its script reach', () => {
+  test("TC-21.3: a setup test reaches the Gateway secret's site, gets 401 and logs no secret", async () => {
+    const { id, log } = await setupTestReachesGateway();
+    await expect(log).toContainText('-call gw 401');
+    await expectNoSecret(id, log);
+    await expect(log).not.toContainText('Network access blocked');
+  });
+
+  test('TC-26.1: a blocked call of the setup script is in the log and the test fails', async () => {
+    const runner = await testRunner(NONE, true);
+    const id = await startSetupTest(runner.id, [e2eUrl('other')], true);
+    expectBlockedCall((await callFrom(id, { other: e2eUrl('other') }, 'setup-test'))['other'], 'other.e2e.test');
+    const log = await openTestLog(runner.id, id, 'failed');
+    await expect(log.getByText(blockedLine('other'), { exact: true })).toBeVisible();
+    await expect(failureBanner(world.page)).toBeVisible();
+  });
+
+  test('TC-26.2: a setup test and a run block the same calls', async () => {
+    const api = world.page.request;
+    const runner = await testRunner(limited(['allowed.e2e.test']));
+    const urls = { allowed: e2eUrl('allowed'), other: e2eUrl('other') };
+    const id = await startSetupTest(runner.id, Object.values(urls));
+    const inTest = await callFrom(id, urls, 'setup-test');
+    expectAnswered(inTest['allowed']);
+    expectBlockedCall(inTest['other'], 'other.e2e.test');
+    const log = await openTestLog(runner.id, id, 'passed');
+    await expect(log.getByText(blockedLine('other'), { exact: true })).toBeVisible();
+    await expect(log.getByText(blockedLine('allowed'), { exact: true })).toHaveCount(0);
+
+    // The run is not held: the script loses its test seam first.
+    await saveScript(runner.id, '# no setup\n');
+    const makeDefault = async (runnerId: string): Promise<void> => {
+      await ok(await api.post(`/api/runners/${runnerId}/default`), 200, `default runner ${runnerId}`);
+    };
+    try {
+      await makeDefault(runner.id);
+      const { runId } = await startOn('code', '');
+      const inRun = await callFrom(runId, urls);
+      expectAnswered(inRun['allowed']);
+      expectBlockedCall(inRun['other'], 'other.e2e.test');
+    } finally {
+      await makeDefault(world.runnerId);
+    }
+  });
+
+  test("TC-26.3: the Gateway secret's site answers a setup test 401 and no secret is in the log", async () => {
+    const { id, log } = await setupTestReachesGateway();
+    await expect(log).toContainText('-call gw 401');
+    await expectNoSecret(id, log);
+  });
+});
+
+test.describe('BR-31: blocked sites in a setup test', () => {
+  test('TC-31.1: the log has one line per site and the banner names the first and how many more', async () => {
+    const runner = await testRunner(NONE);
+    const hosts = ['a', 'b', 'c', 'd'];
+    const id = await startSetupTest(
+      runner.id,
+      hosts.map((h) => e2eUrl(h)),
+      true,
+    );
+    // `a` first, alone: it is the site the banner names.
+    expectBlockedCall((await callFrom(id, { first: e2eUrl('a') }, 'setup-test'))['first'], 'a.e2e.test');
+    await callFrom(id, { again: e2eUrl('a'), b: e2eUrl('b'), c: e2eUrl('c'), d: e2eUrl('d') }, 'setup-test');
+    const log = await openTestLog(runner.id, id, 'failed');
+    for (const host of hosts) await expect(log.getByText(blockedLine(host), { exact: true })).toHaveCount(1);
+    await expect(failureBanner(world.page)).toContainText(
+      'Network access blocked a.e2e.test and 3 more. The log lists them all.',
+    );
+  });
+
+  test('TC-31.2: with one blocked site the banner and the log line name it', async () => {
+    const runner = await testRunner(NONE);
+    const id = await startSetupTest(runner.id, [e2eUrl('a')], true);
+    await callFrom(id, { a: e2eUrl('a') }, 'setup-test');
+    const log = await openTestLog(runner.id, id, 'failed');
+    await expect(log.getByText(blockedLine('a'), { exact: true })).toHaveCount(1);
+    await expect(failureBanner(world.page).getByText(blockedLine('a'), { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('BR-29 and BR-30: the Blocked sites list', () => {
+  const items = (page: Page): Locator =>
+    page.getByRole('list', { name: 'Blocked sites', exact: true }).getByRole('listitem');
+
+  /** A working None run that stays working. */
+  async function workingRun(): Promise<string> {
+    await setNetwork(NONE);
+    return (await startOn('code', '--fake-long-turn', 'running')).runId;
+  }
+
+  test('TC-29.1: the section appears on the open run page, the site once and not a link', async () => {
+    const runId = await workingRun();
+    const page = await openRunPage(runId);
+    await expect(blockedSection(page)).toHaveCount(0);
+    await callFrom(runId, { first: e2eUrl('other') });
+    await callFrom(runId, { second: e2eUrl('other') });
+    const section = blockedSection(page);
+    await expect(section).toContainText('1 site', { timeout: 60_000 });
+    await expect(section.getByText('This run was not allowed to reach these sites.')).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(items(page)).toHaveText(['other.e2e.test']);
+    await expect(section.getByRole('link')).toHaveCount(0);
+  });
+
+  test('TC-29.2: an ended run still lists the site once after a reload', async () => {
+    const runId = await workingRun();
+    await callFrom(runId, { other: e2eUrl('other') });
+    const page = await openRunPage(runId);
+    await runHeader(page).getByRole('button', { name: 'Stop session' }).click();
+    await page.getByRole('dialog', { name: 'Stop the session?' }).getByRole('button', { name: 'Stop session' }).click();
+    await waitForStatus(page, runId, 'paused', 90_000);
+    await page.reload();
+    await expect(items(page)).toHaveText(['other.e2e.test'], { timeout: 60_000 });
+  });
+
+  test('TC-29.7: an admin of another org gets 404 and no site name', async ({ browser }) => {
+    const runId = await runWith(NONE);
+    await callFrom(runId, { other: e2eUrl('other') });
+    await expectListed(runId, ['other.e2e.test']);
+    const pa = await asPlatformAdmin();
+    let orgB: string;
+    try {
+      const tag = randomBytes(4).toString('hex');
+      orgB = (await createOrg(pa, `na org ${tag}`, `na-org-${tag}`)).id;
+    } finally {
+      await pa.dispose();
+    }
+    const other = await person(browser, orgB, 'na-bsites', 'admin', { type: 'org' });
+    const res = await other.page.request.get(`/api/runs/${runId}/blocked-sites`);
+    expect(res.status()).toBe(404);
+    expect(await res.text()).not.toContain('other.e2e.test');
+  });
+
+  test('TC-30.3: 120 sites are each listed once, before and after a reload and after the run ended', async () => {
+    const runId = await runWith(NONE);
+    const hosts = Array.from({ length: 120 }, (_, i) => `h${i}.many.e2e.test`);
+    await callFrom(runId, Object.fromEntries(hosts.map((host, i) => [`h${i}`, `https://${host}/`])));
+    await expect.poll(async () => (await runOf(world.page, runId)).blockedSiteCount, { timeout: 60_000 }).toBe(120);
+
+    const expectAll = async (): Promise<void> => {
+      await expect(blockedSection(world.page)).toContainText('120 sites', { timeout: 60_000 });
+      await expect(items(world.page).first()).toBeVisible();
+      expect((await blockedSitesOf(world.page)).sort()).toEqual([...hosts].sort());
+    };
+    const page = await openRunPage(runId);
+    await expectAll();
+    await page.reload();
+    await expectAll();
+    await ok(await page.request.post(`/api/runs/${runId}/finish`), 202, 'finish');
+    await waitForStatus(page, runId, 'succeeded', 90_000);
+    await page.reload();
+    await expectAll();
+  });
+});
+
+// ---- A running pod keeps its setting; a new pod takes the saved one ----
+
+/** Saves `change` on the default runner's "Network access" tab, then reads it back there. */
+async function saveInTab(
+  level: 'None' | 'Limited' | 'Full',
+  change: { rules?: string; packages?: boolean } = {},
+): Promise<void> {
+  const page = world.adminA.page;
+  const { name } = await readRunner(world.runnerId);
+  await openTab(page, name);
+  await pickLevel(page, level);
+  if (change.rules !== undefined) await rulesBox(page).fill(change.rules);
+  if (change.packages !== undefined) await packagesBox(page).setChecked(change.packages);
+  await save(page);
+  await openTab(page, name);
+  await expectLevel(page, level);
+  if (change.rules !== undefined) await expect(rulesBox(page)).toHaveValue(change.rules);
+  if (change.packages !== undefined) await expect(packagesBox(page)).toBeChecked({ checked: change.packages });
+}
+
+const ALLOWED = e2eUrl('allowed');
+
+test.describe('BR-32: a running pod keeps the setting it started with', () => {
+  test('TC-32.1: saved at None, the running Limited run reaches and is refused the same sites', async () => {
+    const runId = await runWith(limited(['allowed.e2e.test']));
+    const first = await callFrom(runId, { allowed: ALLOWED, other: e2eUrl('other') });
+    expectAnswered(first['allowed']);
+    expectBlockedCall(first['other'], 'other.e2e.test');
+    await saveInTab('None');
+    const again = await callFrom(runId, { allowedAgain: ALLOWED, otherAgain: e2eUrl('other') });
+    expectAnswered(again['allowedAgain']);
+    expectBlockedCall(again['otherAgain'], 'other.e2e.test');
+  });
+
+  test('TC-32.2: saved at Full, the running None run is still refused', async () => {
+    const runId = await runWith(NONE);
+    expectBlockedCall((await callFrom(runId, { other: e2eUrl('other') }))['other'], 'other.e2e.test');
+    await saveInTab('Full');
+    expectBlockedCall((await callFrom(runId, { again: e2eUrl('other') }))['again'], 'other.e2e.test');
+  });
+
+  test('TC-32.3: after a save at None, "Keep session" keeps the pod and its setting', async () => {
+    // "Keep session" shows only near the end of the default idle time (300 s).
+    test.setTimeout(420_000);
+    const runId = await runWith(limited(['allowed.e2e.test']));
+    await saveInTab('None');
+    const page = await openRunPage(runId);
+    const kept = page.waitForResponse((r) => r.url().endsWith(`/api/runs/${runId}/session-extensions`));
+    await page.getByRole('button', { name: 'Keep session' }).click();
+    expect((await kept).status()).toBe(202);
+    expectAnswered((await callFrom(runId, { allowed: ALLOWED }))['allowed']);
+  });
+
+  test('TC-32.4: new rules and package managers do not apply to the running run', async () => {
+    const runId = await runWith(limited(['allowed.e2e.test']));
+    await saveInTab('Limited', { rules: 'second.e2e.test', packages: true });
+    const done = await callFrom(runId, { allowed: ALLOWED, second: e2eUrl('second'), registry: REGISTRY });
+    expectAnswered(done['allowed']);
+    expectBlockedCall(done['second'], 'second.e2e.test');
+    expectBlockedCall(done['registry'], 'registry.npmjs.org');
+  });
+});
+
+const resumeButton = (page: Page): Locator => page.getByRole('button', { name: 'Resume', exact: true });
+
+/** "Stop session" on a waiting run (no confirm), then Paused with Resume on its page. */
+async function stopWaitingRun(runId: string): Promise<Page> {
+  const page = await openRunPage(runId);
+  await runHeader(page).getByRole('button', { name: 'Stop session' }).click();
+  await waitForStatus(page, runId, 'paused', 90_000);
+  await expect(resumeButton(page)).toBeVisible({ timeout: 30_000 });
+  return page;
+}
+
+async function resumeRun(page: Page, runId: string): Promise<void> {
+  await resumeButton(page).click();
+  await waitForStatus(page, runId, 'idle', 90_000);
+}
+
+/** Queues one call to the allowed site from the run's new pod and expects it refused. */
+async function expectNowBlocked(runId: string): Promise<void> {
+  expectBlockedCall((await callFrom(runId, { after: ALLOWED }))['after'], 'allowed.e2e.test');
+}
+
+async function patchProject(page: Page, projectId: string, data: UpdateProjectRequest): Promise<void> {
+  await ok(await page.request.patch(`/api/projects/${projectId}`, { data }), 200, 'update project');
+}
+
+test.describe('BR-38: a new pod takes the saved setting', () => {
+  test('TC-38.1: a new run after a save at None is refused the site the old rules allowed', async () => {
+    await setNetwork(limited(['allowed.e2e.test']));
+    await saveInTab('None');
+    const { runId } = await startOn('code', '');
+    await expectNowBlocked(runId);
+  });
+
+  test('TC-38.2: a run stopped, saved at None and resumed is refused', async () => {
+    const runId = await runWith(limited(['allowed.e2e.test']));
+    expectAnswered((await callFrom(runId, { before: ALLOWED }))['before']);
+    const page = await stopWaitingRun(runId);
+    await saveInTab('None');
+    await resumeRun(page, runId);
+    await expectNowBlocked(runId);
+  });
+
+  test('TC-38.3: a run paused at None and resumed after a save at Full is answered', async () => {
+    const runId = await runWith(NONE);
+    expectBlockedCall((await callFrom(runId, { before: ALLOWED }))['before'], 'allowed.e2e.test');
+    const page = await stopWaitingRun(runId);
+    await saveInTab('Full');
+    await resumeRun(page, runId);
+    // Full reaches the dev fake host directly; `*.e2e.test` names exist only behind the gateway.
+    expectAnswered((await callFrom(runId, { after: fakeHostsUrl('/scm/public/file') }))['after']);
+  });
+
+  test('TC-38.4: a run freed while it waits for a reply, saved at None, is refused after the reply', async () => {
+    const { page, projectId } = world;
+    await setNetwork(limited(['allowed.e2e.test']));
+    let started38: { runId: string; ticketRef: string };
+    await patchProject(page, projectId, { idleEndSeconds: 30 });
+    try {
+      started38 = await startOn('code', '');
+      // Nobody types and no terminal is open: the pod is freed and the run is paused.
+      await waitForStatus(page, started38.runId, 'paused', 120_000);
+    } finally {
+      await patchProject(page, projectId, { idleEndSeconds: 300 });
+    }
+    const { runId, ticketRef } = started38;
+    await saveInTab('None');
+    const reply = await postFakeComment(page.request, {
+      side: 'code',
+      repoPath: REPO,
+      ticketRef,
+      body: '/reply continue',
+      authorHandle: world.codeAuthor.providerLogin,
+      authorId: world.codeAuthor.providerUserId,
+      projectId,
+    });
+    expect(reply.outcome).toBe('reply_delivered');
+    await waitForStatus(page, runId, 'idle', 90_000);
+    await expectNowBlocked(runId);
+  });
+
+  test('TC-38.5: a run that lost its pod and resumed by itself is refused', async () => {
+    const { page, projectId } = world;
+    await patchProject(page, projectId, { autoResumeMax: 1 });
+    await setNetwork(limited(['allowed.e2e.test']));
+    const { runId } = await startOn('code', '--fake-long-turn', 'running');
+    await saveInTab('None');
+    await touchPodFile(runId, 'hardkill');
+    // The resumed pod runs no turn, so `idle` means it is up.
+    await waitForStatus(page, runId, 'idle', 120_000);
+    await expectNowBlocked(runId);
+  });
+
+  test('TC-38.7: a finished run reopened after a save at None is refused', async () => {
+    await setNetwork(limited(['allowed.e2e.test']));
+    const { runId } = await startOn('code', '--fake-done', 'done');
+    await ok(await world.page.request.post(`/api/runs/${runId}/finish`), 202, 'finish');
+    await waitForStatus(world.page, runId, 'succeeded', 90_000);
+    await saveInTab('None');
+    const page = await openRunPage(runId);
+    await page.getByRole('button', { name: 'Reopen session', disabled: false }).click();
+    await waitForStatus(page, runId, 'done', 90_000);
+    await expectNowBlocked(runId);
+  });
+
+  test('TC-38.8: a setup test after a save at None is refused the site and logs it', async () => {
+    const runner = await testRunner(limited(['allowed.e2e.test']));
+    await setNetwork(NONE, runner.id);
+    const id = await startSetupTest(runner.id, [ALLOWED]);
+    expectBlockedCall((await callFrom(id, { allowed: ALLOWED }, 'setup-test'))['allowed'], 'allowed.e2e.test');
+    const log = await openTestLog(runner.id, id, 'passed');
+    await expect(log.getByText(blockedLine('allowed'), { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('BR-38: a requeued run takes the saved setting', () => {
+  test.describe.configure({ timeout: 420_000 });
+
+  /** One run's reservation: the org has room for one. */
+  const UNIT: RunnerSize = { cpuMillicores: 500, memoryMiB: 512 };
+
+  test('TC-38.6: a run requeued at its time limit after a save at None is refused', async ({ browser }) => {
+    const ctx = await browser.newContext();
+    contexts.push(ctx);
+    const page = await ctx.newPage();
+    const { handle, projectId } = await signInAndCreateProject(page);
+    const runnerId = await defaultRunnerId(page.request, projectId);
+    await setRunnerSizeById(page.request, runnerId, UNIT);
+    await setRunnerNetworkById(page.request, runnerId, limited(['allowed.e2e.test']));
+    await patchProject(page, projectId, { timeoutSeconds: 60, autoRequeue: true });
+    const pa = await asPlatformAdmin();
+    try {
+      await seedOrgLimits(pa, await platformOrgIdBySlug(pa, handle), {
+        cpu: { guaranteed: 0, maximum: UNIT.cpuMillicores },
+        memory: { guaranteed: 0, maximum: UNIT.memoryMiB },
+      });
+    } finally {
+      await pa.dispose();
+    }
+    const runs: string[] = [];
+    try {
+      const a = await commentOnNewTicket(page, handle, projectId, '/code-review --fake-long-turn');
+      runs.push(a);
+      await waitForStatus(page, a, 'running', 90_000);
+      await setRunnerNetworkById(page.request, runnerId, NONE);
+      const b = await commentOnNewTicket(page, handle, projectId, '/code-review');
+      runs.push(b);
+      // At its time limit the working run gives its pod to the waiting one.
+      await waitForStatus(page, a, 'queued', 150_000);
+      await waitForStatus(page, b, 'idle', 90_000);
+      await ok(await page.request.post(`/api/runs/${b}/finish`), 202, 'finish');
+      await waitForStatus(page, a, 'idle', 120_000);
+      await expectNowBlocked(a);
+    } finally {
+      for (const runId of runs) await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    }
   });
 });

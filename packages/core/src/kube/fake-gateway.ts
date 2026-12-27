@@ -86,6 +86,8 @@ export interface FakeKubeOptions {
   capacity?: ResourceVector;
   /** Where the dev fake hosts listen, for `*.e2e.test` names (default FAKE_HOSTS_PORT, else 3443). */
   hostsPort?: number;
+  /** Port of the dev Gateway host on localhost; default `FAKE_GATEWAY_HOST_PORT`, else 3444. */
+  gatewayHostPort?: number;
 }
 
 type PodGateway = Awaited<ReturnType<typeof startGateway>>;
@@ -526,7 +528,10 @@ export class FakeKubeGateway implements KubeGateway {
     return { HTTPS_PROXY: proxy, https_proxy: proxy, BROKER_CA_PATH: caFile };
   }
 
-  /** The real gateway, in this process. Only here do `*.e2e.test` names reach the dev fake hosts. */
+  /**
+   * The real gateway, in this process. Only here do `*.e2e.test` names reach the dev fake hosts, and only here does the
+   * dev Gateway host on localhost get the dev CA.
+   */
   private async startPodGateway(dir: string, config: z.infer<typeof GatewayFile>): Promise<PodGateway> {
     const secret = await this.readSecret(config.secretName);
     const policy = secret?.[NETWORK_POLICY_KEY];
@@ -536,7 +541,15 @@ export class FakeKubeGateway implements KubeGateway {
       throw new Error('fake kube: the gateway Secret is incomplete');
     }
     const hostsPort = this.opts.hostsPort ?? (Number(process.env.FAKE_HOSTS_PORT) || 3443);
+    const gatewayHostPort = this.opts.gatewayHostPort ?? (Number(process.env.FAKE_GATEWAY_HOST_PORT) || 3444);
     const devCa = join(dirname(this.dir), 'dev-hosts', 'ca.crt');
+    /** A dev host is served on loopback with a `localhost` leaf of the dev CA. */
+    const devHost = (port: number) => ({
+      address: '127.0.0.1',
+      port,
+      servername: 'localhost',
+      ...(existsSync(devCa) ? { ca: readFileSync(devCa, 'utf8') } : {}),
+    });
     return startGateway({
       policy: NetworkPolicySchema.parse(JSON.parse(policy)),
       listen: { host: '127.0.0.1', port: config.port },
@@ -544,15 +557,10 @@ export class FakeKubeGateway implements KubeGateway {
       broker: { url, ca: brokerCa },
       allowCidrs: config.allowCidrs,
       onBlocked: createBlockedLog((line) => appendFileSync(join(dir, GATEWAY_LOG), `${line}\n`)),
-      dial: (host) =>
-        host.endsWith('.e2e.test')
-          ? {
-              address: '127.0.0.1',
-              port: hostsPort,
-              servername: 'localhost',
-              ...(existsSync(devCa) ? { ca: readFileSync(devCa, 'utf8') } : {}),
-            }
-          : undefined,
+      dial: (host, port) => {
+        if (host.endsWith('.e2e.test')) return devHost(hostsPort);
+        return host === 'localhost' && port === gatewayHostPort ? devHost(port) : undefined;
+      },
     });
   }
 
