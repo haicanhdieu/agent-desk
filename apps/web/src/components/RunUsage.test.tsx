@@ -26,6 +26,12 @@ const noteText = async () => {
   return screen.getByRole('tooltip').textContent ?? '';
 };
 
+/** The Usage section's body: the element its toggle controls. */
+const usageBody = (): HTMLElement =>
+  document.getElementById(
+    screen.getByRole('button', { name: /^(Hide|Show) Usage$/ }).getAttribute('aria-controls') ?? '',
+  ) as HTMLElement;
+
 describe('RunUsage', () => {
   it('SingleModel: split rows, total and one model row', () => {
     renderUsage(runUsageViews.SingleModel);
@@ -300,11 +306,16 @@ describe('RunUsage', () => {
     expect(screen.getByText('of which reasoning').parentElement).toHaveTextContent('640');
   });
 
-  it('NoUsage: no toggle and a plain sentence', () => {
+  it('NoUsage: one toggle hides and shows the plain sentence', async () => {
+    const user = userEvent.setup();
     renderUsage(runUsageViews.NoUsage);
     expect(screen.getByText('Usage')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('No usage data for this run.')).toBeInTheDocument();
+    const sentence = screen.getByText('No usage data for this run.');
+    expect(sentence).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Hide Usage' }));
+    expect(sentence).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Show Usage' }));
+    expect(sentence).toBeVisible();
   });
 
   it('Zero: shows 0 rows and ~$0.00 with the dated note', async () => {
@@ -360,43 +371,101 @@ describe('RunUsage', () => {
   it('Collapsed: Hide leaves the header, Show brings the body back, a remount starts open', async () => {
     const user = userEvent.setup();
     const { unmount } = renderUsage(runUsageViews.Collapsed);
-    const button = screen.getAllByRole('button', { name: 'Hide' })[0] as HTMLElement;
+    const button = screen.getByRole('button', { name: 'Hide Usage' });
     expect(button).toHaveAttribute('aria-expanded', 'true');
     const regionId = button.getAttribute('aria-controls') ?? '';
     await user.click(button);
-    const show = screen.getByRole('button', { name: 'Show' });
+    const show = screen.getByRole('button', { name: 'Show Usage' });
     expect(show).toHaveAttribute('aria-expanded', 'false');
     expect(show).toHaveAttribute('aria-controls', regionId);
     expect(document.getElementById(regionId)).not.toBeVisible();
-    expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull();
     expect(screen.getByText('Usage')).toBeVisible();
     await user.click(show);
-    expect(screen.getByRole('region', { name: 'Usage' })).toHaveAttribute('id', regionId);
+    expect(document.getElementById(regionId)).toBeVisible();
     expect(screen.getByText('Total tokens', { selector: 'dt' })).toBeVisible();
-    await user.click(screen.getAllByRole('button', { name: 'Hide' })[0] as HTMLElement);
+    await user.click(screen.getByRole('button', { name: 'Hide Usage' }));
     unmount();
     renderUsage(runUsageViews.Collapsed);
-    expect(screen.getByRole('region', { name: 'Usage' })).toBeVisible();
+    expect(usageBody()).toBeVisible();
   });
 
   it('initialOpen false starts collapsed', () => {
     renderUsage(runUsageViews.Collapsed, { initialOpen: false });
-    expect(screen.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show Usage' })).toHaveAttribute('aria-expanded', 'false');
+    expect(usageBody()).not.toBeVisible();
   });
 
   it('ModelsCollapsed: Hide on Models hides only the table', async () => {
     const user = userEvent.setup();
     renderUsage(runUsageViews.ModelsCollapsed);
-    const [, models] = screen.getAllByRole('button', { name: 'Hide' }) as HTMLElement[];
+    const models = screen.getByRole('button', { name: 'Hide Models' });
     const table = screen.getByRole('table', { name: 'Usage by model' });
     expect(models).toHaveAttribute('aria-controls', table.id);
-    await user.click(models as HTMLElement);
+    await user.click(models);
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show Models' })).toHaveAttribute('aria-expanded', 'false');
     expect(row('Total tokens')).toBeVisible();
     expect(row('Est. cost')).toBeVisible();
     expect(await noteText()).toContain(BILL);
+  });
+
+  it('in the section body the cost tooltip follows the pointer and keyboard focus', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    const body = usageBody();
+    const label = within(body).getByText('Est. cost', { selector: 'dt' });
+
+    fireEvent.mouseEnter(label);
+    expect(within(body).getByRole('tooltip')).toHaveTextContent(BILL);
+    fireEvent.mouseLeave(label);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.tab();
+    await user.tab();
+    expect(within(body).getByRole('button', { name: 'About estimated cost' })).toHaveFocus();
+    expect(within(body).getByRole('tooltip')).toBeInTheDocument();
+    await user.tab();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it.each(['click', 'pointerCancel'] as const)(
+    'in the section body a touch that ends in %s leaves the tooltip working for the pointer',
+    (end) => {
+      renderUsage(runUsageViews.SinglePriceDate);
+      const label = screen.getByText('Est. cost', { selector: 'dt' });
+      const trigger = screen.getByRole('button', { name: 'About estimated cost' });
+      // jsdom has no PointerEvent, so fireEvent would drop pointerType.
+      const touch = new MouseEvent('pointerdown', { bubbles: true });
+      Object.defineProperty(touch, 'pointerType', { value: 'touch' });
+
+      fireEvent(trigger, touch);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      // While the touch is under way, the mouse events a browser emulates for it must not move the tooltip.
+      fireEvent.mouseLeave(label);
+      fireEvent.mouseEnter(label);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      fireEvent[end](trigger);
+      fireEvent.mouseEnter(label);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    },
+  );
+
+  it('the Models choice is kept while the Usage section is collapsed and expanded again', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.MultiModel);
+    const section = screen.getByRole('button', { name: 'Hide Usage' });
+    const models = screen.getByRole('button', { name: 'Hide Models' });
+
+    await user.click(models);
+    expect(screen.queryByRole('table')).toBeNull();
+    await user.click(section);
+    await user.click(section);
+
+    expect(models).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('table')).toBeNull();
+    await user.click(models);
+    expect(screen.getByRole('table', { name: 'Usage by model' })).toBeVisible();
   });
 
   it('initialModelsOpen false starts with the table hidden', () => {
@@ -410,14 +479,14 @@ describe('RunSidePanel placement', () => {
   const data = { ...runDetails.RunSucceeded, usage: runUsageViews.SingleModel };
   it('renders the Usage section directly before the chain', () => {
     render(<RunSidePanel data={data} />);
-    const usage = screen.getByRole('region', { name: 'Usage' }).closest('section') as HTMLElement;
+    const usage = usageBody().closest('section') as HTMLElement;
     expect(usage.nextElementSibling).toHaveTextContent('Chain on this ticket');
   });
   it('passes the collapsed flags through', () => {
     render(<RunSidePanel data={{ ...data, usageCollapsed: true }} />);
     const usage = screen.getByText('Usage').closest('section') as HTMLElement;
-    expect(within(usage).getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull();
+    expect(within(usage).getByRole('button', { name: 'Show Usage' })).toHaveAttribute('aria-expanded', 'false');
+    expect(usageBody()).not.toBeVisible();
   });
   it('renders no Usage section when the run has none', () => {
     render(<RunSidePanel data={{ ...runDetails.RunSucceeded, usage: undefined }} />);

@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { Button } from '@/ds';
+import { Note } from './RunFacts';
+import { Section } from './Section';
 import styles from './SidePanel.module.css';
 
 export interface RunPromptSectionProps {
@@ -11,33 +11,23 @@ export interface RunPromptSectionProps {
 
 /** Side panel section with the final prompt of a run, collapsed by default. */
 export function RunPromptSection({ finalPrompt, defaultOpen = false }: RunPromptSectionProps) {
-  const [open, setOpen] = useState(defaultOpen);
-  const bodyId = useId();
-  const recorded = finalPrompt !== null;
+  // One Section for both cases, so a prompt that arrives later keeps the section's open state.
   return (
-    <section className={styles.sec}>
-      <div className={styles['sec-h']}>
-        <span>Prompt</span>
-        {recorded ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            iconRight={open ? 'chevron-down' : 'chevron-right'}
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => setOpen((o) => !o)}
-          >
-            {open ? 'Hide' : 'Show'}
-          </Button>
-        ) : (
-          <span className="faint">Not recorded</span>
-        )}
-      </div>
-      {recorded && (
-        <pre id={bodyId} className={styles.prompt} hidden={!open} tabIndex={0} role="region" aria-label="Final prompt">
+    <Section
+      title="Prompt"
+      collapsible
+      defaultOpen={defaultOpen}
+      aside={finalPrompt === null && <span className="faint">Not recorded</span>}
+    >
+      {finalPrompt === null ? (
+        <Note tone="faint" size={13}>
+          No prompt was recorded for this run.
+        </Note>
+      ) : (
+        <pre className={styles.prompt} tabIndex={0} role="region" aria-label="Final prompt">
           {finalPrompt}
         </pre>
       )}
-    </section>
+    </Section>
   );
 }

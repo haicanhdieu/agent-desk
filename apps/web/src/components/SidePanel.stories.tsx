@@ -128,6 +128,26 @@ export const Running: Story = {
   ),
 };
 
+/** Collapsible sections: one open, one collapsed, one with content past the height limit, which scrolls. */
+export const CollapsibleSections: Story = {
+  args: { children: null },
+  render: () => (
+    <div style={{ height: 760, display: 'flex', justifyContent: 'flex-end' }}>
+      <SidePanel>
+        <Section title="Run" collapsible>
+          <KeyValue items={[{ term: 'Skill', value: 'code-build' }]} />
+        </Section>
+        <Section title="Time" collapsible defaultOpen={false}>
+          <Meter value={460} max={1800} aria-label="26% of run time limit used" />
+        </Section>
+        <Section title="Lifecycle" collapsible>
+          <EventLog events={Array.from({ length: 40 }, (_, i) => ({ at: '14:05:10', text: `Event ${i + 1}` }))} />
+        </Section>
+      </SidePanel>
+    </div>
+  ),
+};
+
 export const LongText: Story = {
   args: { children: null },
   render: () => (
