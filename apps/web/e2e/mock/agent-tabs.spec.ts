@@ -19,6 +19,7 @@ import {
   seedProjectSpace,
   setProjectConnectionsScenario,
 } from './mock';
+import { closeSelect, expectMode, openSelect } from '../select';
 
 /*
  * Agent & settings destinations (ADR-0111, BR-55 to BR-60). The three destinations that stay after the Agents destination
@@ -461,8 +462,10 @@ test.describe('BR-4: Polling only when no hook is possible', () => {
     // One shared connection: each pane says it.
     for (const side of ['Repository', 'Board'] as const) {
       const pane = await editSide(page, side);
-      await expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeDisabled();
-      await expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
+      await expectMode(pane, 'Webhook', 'disabled');
+      const modes = await openSelect(pane, 'Trigger mode');
+      await expect(modes.getByRole('radio', { name: 'Polling', exact: true })).toBeChecked();
+      await closeSelect(pane, 'Trigger mode');
       await expect(pane.getByText('Not set up for GitHub yet.')).toBeVisible();
       await expect(pane.getByRole('button', { name: 'Set up webhook' })).toBeVisible();
       await pane.getByRole('button', { name: 'Cancel' }).click();
@@ -475,7 +478,7 @@ test.describe('BR-4: Polling only when no hook is possible', () => {
     await openPolling(page, pollingOnlyBecause('deployment_not_ready'));
 
     const pane = await editSide(page, 'Board');
-    await expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeDisabled();
+    await expectMode(pane, 'Webhook', 'disabled');
     await expect(
       pane.getByText('Webhooks are not set up on this deployment. Ask your operator, or use Polling.'),
     ).toBeVisible();
@@ -489,8 +492,8 @@ test.describe('BR-4: Polling only when no hook is possible', () => {
     await page.goto(connectionTab);
 
     const pane = await editSide(page, 'Board');
-    await expect(pane.getByRole('radio', { name: /^Webhook/ })).toBeEnabled();
-    await expect(pane.getByRole('radio', { name: /^Polling/ })).toBeEnabled();
+    await expectMode(pane, 'Webhook', 'enabled');
+    await expectMode(pane, 'Polling', 'enabled');
     await expect(pane.getByText(/Webhook is not available for this connection/)).toHaveCount(0);
   });
 
@@ -501,8 +504,10 @@ test.describe('BR-4: Polling only when no hook is possible', () => {
     await openPolling(page, sideFixture('pollingOnly'));
 
     const pane = await editSide(page, 'Board');
-    await expect(pane.getByRole('radio', { name: /^Polling/ })).toBeChecked();
-    await expect(pane.getByRole('radio', { name: /^Webhook/ })).toHaveCount(0);
+    const modes = await openSelect(pane, 'Trigger mode');
+    await expect(modes.getByRole('radio', { name: 'Polling', exact: true })).toBeChecked();
+    await expect(modes.getByRole('radio', { name: 'Webhook', exact: true })).toHaveCount(0);
+    await closeSelect(pane, 'Trigger mode');
     await expect(
       pane.getByText('Webhook is not available for this connection: GitHub does not send webhooks.'),
     ).toBeVisible();
