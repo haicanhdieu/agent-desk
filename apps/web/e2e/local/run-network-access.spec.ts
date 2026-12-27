@@ -34,7 +34,6 @@ import {
   echoEnv,
   fakeCardComments,
   fakeChangeRequests,
-  fakeGatewayHostUrl,
   fakeHostsUrl,
   fakePushedBranches,
   inviteAndSignIn,
@@ -80,7 +79,8 @@ const TRIGGER = '/na-run';
 const BOARD = 'dev/demo-2';
 const SMALL = { cpuMillicores: 500, memoryMiB: 1024 };
 const GW_NAME = 'E2E_GW_TOKEN';
-const GW_HOST = `localhost:${process.env['FAKE_GATEWAY_HOST_PORT'] ?? '3444'}`;
+const GW_HOST = 'gw.e2e.test'; // the fake stack dials it to the dev Gateway host
+const GW_URL = `https://${GW_HOST}/`;
 
 const NONE: RunnerNetworkAccess = { level: 'none', allowedRules: [], allowPackageManagers: false };
 const FULL: RunnerNetworkAccess = { level: 'full', allowedRules: [], allowPackageManagers: true };
@@ -588,9 +588,7 @@ test.describe('BR-21: the sites of a Gateway secret', () => {
       try {
         const runId = await runWith(c.access, `--fake-echo-env=${GW_NAME}`);
         const placeholder = await placeholderOf(runId, GW_NAME);
-        const done = await sendCalls(runId, [
-          { name: 'gw', method: 'GET', url: fakeGatewayHostUrl('/'), headers: bearer(placeholder) },
-        ]);
+        const done = await sendCalls(runId, [{ name: 'gw', method: 'GET', url: GW_URL, headers: bearer(placeholder) }]);
         expectAnswered(done['gw']);
         await expectNothingBlocked(runId);
       } finally {
@@ -616,8 +614,8 @@ test.describe('BR-21: the sites of a Gateway secret', () => {
     try {
       await makeDefault(runnerB.id);
       const { runId } = await startOn('code', '');
-      const done = await callFrom(runId, { gw: fakeGatewayHostUrl('/') });
-      expectBlockedCall(done['gw'], 'localhost');
+      const done = await callFrom(runId, { gw: GW_URL });
+      expectBlockedCall(done['gw'], GW_HOST);
     } finally {
       await makeDefault(world.runnerId);
       await drop();
@@ -993,8 +991,8 @@ async function expectNoSecret(id: string, log: Locator): Promise<void> {
 /** A None runner's setup test calls the Gateway secret's site with no header: it answers 401 and is not blocked. */
 async function setupTestReachesGateway(): Promise<{ id: string; log: Locator }> {
   const runner = await testRunner(NONE, true);
-  const id = await startSetupTest(runner.id, [fakeGatewayHostUrl('/')]);
-  const done = await callFrom(id, { gw: fakeGatewayHostUrl('/') }, 'setup-test');
+  const id = await startSetupTest(runner.id, [GW_URL]);
+  const done = await callFrom(id, { gw: GW_URL }, 'setup-test');
   expect(done['gw']?.status, done['gw']?.body).toBe(401);
   return { id, log: await openTestLog(runner.id, id, 'passed') };
 }

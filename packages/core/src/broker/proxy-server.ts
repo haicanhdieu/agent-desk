@@ -96,6 +96,8 @@ export interface BrokerProxyOptions {
   allowCidrs: readonly string[];
   upstreamCa?: readonly string[];
   resolve?: (host: string) => Promise<string[]>;
+  /** Dev fake hosts only: where to connect for a declared host and port, and the name to verify there. */
+  dial?: (host: string, port: number) => { address: string; port: number; servername: string } | undefined;
   log: (line: BrokerLogLine) => void;
   clock: Clock;
   limits?: Partial<BrokerLimits>;
@@ -556,9 +558,10 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     // The framing header is hop-by-hop and dropped above; Node would send a body of unknown length unframed.
     if (matched === null && req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
 
+    const dialled = o.dial?.(ctx.hostname, ctx.port);
     let address: string | null;
     try {
-      address = await pin(ctx.hostname);
+      address = await pin(dialled?.address ?? ctx.hostname);
     } catch {
       refuse(res, 502, TEXT.upstream);
       done({ ...mark, status: 502, reason: 'upstream' });
@@ -586,8 +589,9 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
 
     const up = httpsRequest({
       host: address,
-      port: ctx.port,
-      ...(isIP(ctx.hostname) === 0 ? { servername: ctx.hostname } : {}),
+      port: dialled?.port ?? ctx.port,
+      // `servername` is the name the certificate is checked against.
+      ...(isIP(ctx.hostname) === 0 ? { servername: dialled?.servername ?? ctx.hostname } : {}),
       method,
       path: outPath,
       headers,

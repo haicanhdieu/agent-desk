@@ -54,6 +54,14 @@ async function devUpstreamCa(config: Config): Promise<string[] | undefined> {
   }
 }
 
+/** Fake mode only: `gw.e2e.test` has no DNS record; it is the dev Gateway host the api serves on loopback. */
+function devGatewayDial(config: Config): NonNullable<Parameters<typeof createBrokerProxy>[0]['dial']> {
+  return (host, port) =>
+    host === 'gw.e2e.test' && port === 443
+      ? { address: '127.0.0.1', port: config.FAKE_GATEWAY_HOST_PORT, servername: 'localhost' }
+      : undefined;
+}
+
 function listen(server: Server, port: number, host?: string): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -119,6 +127,7 @@ export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}
     skipPodCheck: fake,
     allowCidrs: config.RUN_EGRESS_ALLOW_CIDRS,
     ...(upstreamCa ? { upstreamCa } : {}),
+    ...(fake ? { dial: devGatewayDial(config) } : {}),
     log: (line) => console.log(JSON.stringify({ broker: line })),
     clock: systemClock,
     commentBook,

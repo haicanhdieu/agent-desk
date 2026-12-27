@@ -25,6 +25,7 @@ import {
   skipPodDirectory,
   type BrokerLimits,
   type BrokerLogLine,
+  type BrokerProxyOptions,
   type CommentBook,
   type PodDirectory,
   type CompiledRoute,
@@ -112,6 +113,7 @@ async function startProxy(
     pods?: PodDirectory;
     breakValues?: boolean;
     resolve?: () => Promise<string[]>;
+    dial?: BrokerProxyOptions['dial'];
     limits?: Partial<BrokerLimits>;
     commentBook?: CommentBook;
     changeRequestBook?: CommentBook;
@@ -129,6 +131,7 @@ async function startProxy(
     resolve: o.resolve ?? (() => Promise.resolve(['127.0.0.1'])),
     log: (line) => logs.push(line),
     clock,
+    ...(o.dial ? { dial: o.dial } : {}),
     ...(o.limits ? { limits: o.limits } : {}),
     ...(o.commentBook ? { commentBook: o.commentBook } : {}),
     ...(o.changeRequestBook ? { changeRequestBook: o.changeRequestBook } : {}),
@@ -1566,6 +1569,42 @@ describe('createBrokerProxy: refusals and caches', () => {
     const run = await addRun(h, { routes: [headerRoute('mixed.test:443')] });
     const reply = await viaProxy(h, run, {
       target: 'mixed.test:443',
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(502);
+    expect(h.logs.at(-1)?.reason).toBe('blocked');
+  });
+
+  it('dials the override address and verifies its name, keeping the declared host', async () => {
+    const d = await apiEcho();
+    const h = await startProxy({
+      resolve: () => Promise.reject(new Error('the declared name must not be looked up')),
+      dial: (host, port) =>
+        host === 'gw.test' && port === 443
+          ? { address: '127.0.0.1', port: d.port, servername: 'localhost' }
+          : undefined,
+    });
+    const run = await addRun(h, { routes: [headerRoute('gw.test:443')] });
+    const reply = await viaProxy(h, run, {
+      target: 'gw.test:443',
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(200);
+    expect(d.requests[0]?.headers).toMatchObject({ host: 'gw.test', authorization: `Bearer ${REAL}` });
+  });
+
+  it('refuses an override address in a blocked range', async () => {
+    const h = await startProxy({
+      allowCidrs: [],
+      dial: () => ({ address: '127.0.0.1', port: 1, servername: 'localhost' }),
+    });
+    const run = await addRun(h, { routes: [headerRoute('gw.test:443')] });
+    const reply = await viaProxy(h, run, {
+      target: 'gw.test:443',
       trust: run.ca.certPem,
       path: '/v1/things',
       headers: { authorization: `Bearer ${run.placeholder}` },

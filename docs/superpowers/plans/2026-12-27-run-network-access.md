@@ -85,7 +85,7 @@ Several tasks are built in parallel against these. They are fixed.
 - Agent call: of two rules that differ only in host case the first place is kept, in lower case (spec Q4). Reason: host case has no meaning.
 - Agent call: a trailing `/` is part of the path, so `/status` does not allow `/status/`. Reason: the spec says "that exact path".
 - Agent call: a blocked site is `path` when some policy entry covers its host and port for some paths, else `site`. Reason: this is what "some paths" says.
-- Agent call: TC-14.2, TC-21.x and TC-26.x use the dev fake hosts `localhost:3443` and `localhost:3444` in place of `gw.e2e.test`. Reason: a Gateway host goes through the unchanged broker, which looks names up in real DNS.
+- Agent call: TC-14.2 uses the dev fake host `localhost:3443`. TC-21.x and TC-26.x use `gw.e2e.test`, which the broker (and, for a setup test, the fake pod's gateway) dials to the dev Gateway host on `localhost:3444`, in `KUBE_MODE=fake` only. Reason: the cases name `gw.e2e.test`, and it has no DNS record.
 - Agent call: local e2e project helpers save the project's runner at Full unless a spec opts out. Reason: it covers every existing spec in one file.
 - Agent call: a locked fake pod gets no `AGENTDESK_BROKER_HOSTS`, so every call goes to the fake gateway. Reason: this answers spec Q1 and Q2 with the existing `broker-calls` seam.
 - Agent call: a reopened run and a used-up requeue show the same "Resume failed: ..." words (spec Q3). Reason: the existing banner covers both.

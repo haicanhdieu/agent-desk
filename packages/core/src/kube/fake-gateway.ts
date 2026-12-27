@@ -558,6 +558,8 @@ export class FakeKubeGateway implements KubeGateway {
       allowCidrs: config.allowCidrs,
       onBlocked: createBlockedLog((line) => appendFileSync(join(dir, GATEWAY_LOG), `${line}\n`)),
       dial: (host, port) => {
+        // A setup test has no Gateway secret in its grant, so it calls the dev Gateway host from here.
+        if (host === 'gw.e2e.test' && port === 443) return devHost(gatewayHostPort);
         if (host.endsWith('.e2e.test')) return devHost(hostsPort);
         return host === 'localhost' && port === gatewayHostPort ? devHost(port) : undefined;
       },

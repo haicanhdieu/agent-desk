@@ -1216,6 +1216,15 @@ describe('FakeKubeGateway with a locked pod', () => {
     await locked.deleteJob(name);
   });
 
+  it('a locked fake pod reaches gw.e2e.test, called directly, on the dev gateway host', async () => {
+    const { name } = await start([get('gw', 'https://gw.e2e.test/')], {
+      allowCidrs: '127.0.0.0/8,::1/128',
+      policy: { always: [{ host: 'gw.e2e.test', port: 443, paths: ['/**'], via: 'direct' }] },
+    });
+    expect((await results(name, 1)).gw?.status).toBe('401');
+    await locked.deleteJob(name);
+  });
+
   it('logs one line for a blocked site on the gateway container', async () => {
     const { name } = await start([get('a', 'https://other.e2e.test/'), get('b', 'https://other.e2e.test/two')]);
     await results(name, 2);
