@@ -325,6 +325,30 @@ describe('broker gate pod', () => {
     expect(args.find((a) => a.startsWith('HTTPS_PROXY='))).not.toContain('-grant-setup-');
   });
 
+  it('gives a code case with only change request reply rules a collect key and a run grant, as the worker does', async () => {
+    const gateCase = github.cases[0];
+    if (gateCase === undefined) throw new Error('the spec has no case');
+    const provider: typeof githubProvider = {
+      ...githubProvider,
+      create: (d) => {
+        const parts = githubProvider.create(d);
+        const podAccess = parts.code?.podAccess;
+        if (!parts.code || !podAccess) throw new Error('the plugin has no pod access');
+        const only: typeof podAccess = async (ctx, i) => {
+          const access = await podAccess(ctx, i);
+          return access && { ...access, commentReplies: [] };
+        };
+        return { ...parts, code: { ...parts.code, podAccess: only } };
+      },
+    };
+    const code = await buildCase({ plugin: 'github-scm', kind: 'code', gateCase, provider, stateDir: state });
+    const grant = JSON.parse(await readFile(join(state, code.dir, 'grant.json'), 'utf8')) as Grant;
+    expect(grant.subject).toBe('run');
+    expect(grant.collectKey).toBeDefined();
+    expect(grant.changeRequestReplies?.map((r) => r.path)).toContain('/graphql');
+    expect(grant).not.toHaveProperty('commentReplies');
+  });
+
   it.each(['github-scm', 'gitlab-scm'] as const)(
     "%s: the comment commands hide the CLI output and expect the id from the gate's broker",
     async (plugin) => {

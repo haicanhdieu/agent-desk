@@ -127,6 +127,9 @@ const POD = {
   workspaceSizeLimit: '1Gi',
 };
 
+/** The worker writes a collect key when the access declares either kind of reply. */
+const collects = (c: CompiledGrant): boolean => c.commentReplies.length + c.changeRequestReplies.length > 0;
+
 /** Compiled access as the worker stores it for one pod: a grant the broker reads, and the pod's proxy and CA. */
 async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; stateDir: string }) {
   const orgId = randomUUID();
@@ -146,12 +149,9 @@ async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; s
     proxyKeySha256: hashProxyKey(proxyKey),
     // As the worker writes it when collecting is on: the broker keeps the ids of the comments the pod creates, and the
     // links of the change requests it opens.
-    ...(o.compiled.commentReplies.length > 0
-      ? { collectKey: newCollectKey(), commentReplies: o.compiled.commentReplies }
-      : {}),
-    ...(o.compiled.commentReplies.length > 0 && o.compiled.changeRequestReplies.length > 0
-      ? { changeRequestReplies: o.compiled.changeRequestReplies }
-      : {}),
+    ...(collects(o.compiled) ? { collectKey: newCollectKey() } : {}),
+    ...(o.compiled.commentReplies.length > 0 ? { commentReplies: o.compiled.commentReplies } : {}),
+    ...(o.compiled.changeRequestReplies.length > 0 ? { changeRequestReplies: o.compiled.changeRequestReplies } : {}),
     ca,
     createdAt: new Date().toISOString(),
   };
@@ -219,7 +219,7 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   const compiled = compileGrant({ parts: [{ partKey, access }], run });
 
   // The broker reads "created" replies for run grants only, so a case that declares them gets one.
-  const subject: GrantSubject = compiled.commentReplies.length > 0 ? 'run' : 'setup-test';
+  const subject: GrantSubject = collects(compiled) ? 'run' : 'setup-test';
   const stored = await writeGrant({ compiled, subject, stateDir: o.stateDir });
 
   const code = o.kind === 'code' ? parts.code : undefined;
