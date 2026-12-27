@@ -986,11 +986,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       store: (found) => storeChangeRequests(ctx, found, 'hook'),
       warn: () => log.warn('reported change request not checked', { runId: ctx.runId }),
     });
-    const pass = async (last = false): Promise<void> => {
+    const collect = async (): Promise<void> => {
       const found = await collection();
       if (found?.comments) await collectClaims(ctx, found.key, storedIds);
       if (found?.links) await collectLinks(ctx, found.key, storedLinks);
-      await reported.retry({ last });
+    };
+    const pass = async (): Promise<void> => {
+      await collect();
+      await reported.retry();
     };
     let stopped = false;
     let timer: NodeJS.Timeout | undefined;
@@ -1011,8 +1014,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       stop: async () => {
         stopped = true;
         clearTimeout(timer);
+        // Asked first: its time limit then covers a check already under way too.
+        const lastCheck = reported.retry({ last: true });
         await running;
-        await pass(true);
+        await collect();
+        await lastCheck;
       },
     };
   }

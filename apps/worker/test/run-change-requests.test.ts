@@ -1,5 +1,5 @@
 import type { BoundCode } from '@agentdesk/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createReportedLinks, type ChangeRequestRow } from '../src/activities/run-change-requests';
 
 type Origin = NonNullable<Awaited<ReturnType<NonNullable<BoundCode['changeRequestOrigin']>>>>;
@@ -37,6 +37,8 @@ function reportedLinks(origin: (ref: string) => Promise<Origin>) {
 const down = () => Promise.reject(new Error('down'));
 
 describe('reported change request links (#714)', () => {
+  afterEach(() => void vi.useRealTimers());
+
   it('a link whose check fails does not block the next one', async () => {
     const t = reportedLinks(async (ref) => (ref === '1' ? down() : originOf(ref)));
     await t.reported.report([linkOf(1), linkOf(2)]);
@@ -62,5 +64,24 @@ describe('reported change request links (#714)', () => {
     up = true;
     await t.reported.retry({ last: true });
     expect(t.refs()).toEqual(['1', '2']);
+  });
+
+  it('the last try stops in time with a slow host and leaves the unchecked links pending', async () => {
+    vi.useFakeTimers();
+    let up = false;
+    const slow = () => new Promise<Origin>((_, reject) => setTimeout(() => reject(new Error('down')), 15_000));
+    const t = reportedLinks(async (ref) => (up ? originOf(ref) : slow()));
+    // A check is already under way when the follow ends.
+    void t.reported.report(Array.from({ length: 8 }, (_, i) => linkOf(i + 1)));
+    await vi.advanceTimersByTimeAsync(0);
+    let ended = false;
+    void t.reported.retry({ last: true }).then(() => (ended = true));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(ended).toBe(true);
+    expect(t.asked).toEqual(['1', '2']);
+
+    up = true;
+    await t.reported.retry({ last: true });
+    expect(t.refs()).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
   });
 });

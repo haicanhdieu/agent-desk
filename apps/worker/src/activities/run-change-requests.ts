@@ -12,6 +12,11 @@ export const MAX_CHANGE_REQUESTS_PER_RUN = 20;
 const MAX_PENDING = 20;
 const MAX_LOOKUPS = 60;
 const LINK_MAX = 500;
+/**
+ * The time the last try may wait for the code host. It runs after the follow stopped heartbeating, so it must end well
+ * inside the activity's 60 s heartbeat timeout.
+ */
+const LAST_TRY_MS = 20_000;
 
 export interface ChangeRequestRow {
   url: string;
@@ -90,7 +95,10 @@ export interface ReportedLinkTarget {
  */
 export interface ReportedLinks {
   report(links: string[]): Promise<void>;
-  /** Tries the kept links again. `last`: the follow ends, so each is tried even when the lookups are used up. */
+  /**
+   * Tries the kept links again. `last`: the follow ends, so each is tried even when the lookups are used up, and the
+   * waiting on the code host (by a check already under way too) stops after `LAST_TRY_MS`.
+   */
   retry(o?: { last?: boolean }): Promise<void>;
 }
 
@@ -107,6 +115,15 @@ export function createReportedLinks(o: {
   const done = new Set<string>();
   let lookups = 0;
   let warned = false;
+  let outOfTime = false;
+  let cut: (() => void) | undefined;
+
+  // Checks run one at a time, so there is one lookup to cut off.
+  const ask = <T>(lookup: Promise<T>): Promise<T> =>
+    new Promise((resolve, reject) => {
+      cut = () => reject(new Error('out of time'));
+      lookup.then(resolve, reject);
+    });
 
   const settle = (link: string): void => {
     pending.delete(link);
@@ -136,11 +153,11 @@ export function createReportedLinks(o: {
         continue;
       }
       // Not asked is not checked: it stays for the last try.
-      if (!last && lookups >= MAX_LOOKUPS) continue;
+      if (outOfTime || (!last && lookups >= MAX_LOOKUPS)) continue;
       lookups += 1;
       // One link's failure must not keep the others from being checked; it stays pending.
       try {
-        const origin = await code.changeRequestOrigin({ repoPath, ref });
+        const origin = await ask(code.changeRequestOrigin({ repoPath, ref }));
         if (
           origin !== null &&
           Date.parse(origin.createdAt) >= since &&
@@ -159,6 +176,14 @@ export function createReportedLinks(o: {
   // One check at a time: a report and the timer's retry must not ask the code host about the same link twice.
   let running = Promise.resolve();
   const retry = (opts?: { last?: boolean }): Promise<void> => {
+    // The time starts when the last try is asked for, not when its turn comes.
+    if (opts?.last) {
+      outOfTime = false;
+      setTimeout(() => {
+        outOfTime = true;
+        cut?.();
+      }, LAST_TRY_MS).unref();
+    }
     running = running.then(() => check(opts?.last ?? false)).catch(warn);
     return running;
   };
