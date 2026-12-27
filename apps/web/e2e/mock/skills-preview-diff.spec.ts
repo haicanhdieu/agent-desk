@@ -30,9 +30,9 @@ const scrollUntil = (block: Locator, check: () => Promise<void>) =>
   }).toPass({ timeout: 15_000 });
 
 test('Preview shows the skill as formatted Markdown with its diagram', async ({ page }) => {
-  // A height at which the Flow heading fits in the Preview column and its diagram block starts below the column's edge,
-  // so a scroll that stops at the heading never draws the diagram (#710).
-  await page.setViewportSize({ width: 1280, height: 760 });
+  // Short enough that the Flow heading starts below the Preview column's edge, so it can always be scrolled to that
+  // edge, which leaves its diagram block out of view.
+  await page.setViewportSize({ width: 1280, height: 560 });
   await open(page);
   await view(page, 'Preview');
   const region = preview(page);
@@ -42,8 +42,14 @@ test('Preview shows the skill as formatted Markdown with its diagram', async ({ 
   await expect(region.getByRole('table')).toBeVisible();
   await expect(region.getByRole('columnheader', { name: 'What to try' })).toBeVisible();
   const flow = blockAfter(page, 'Flow');
-  await expect(region.getByRole('heading', { name: 'Flow' })).toBeInViewport();
-  await expect(flow).not.toBeInViewport();
+  // A scroll that stops at the heading leaves the diagram block out of view, so it is never drawn (#710). Retried
+  // because a late font or layout change above the heading moves it.
+  const flowHeading = region.getByRole('heading', { name: 'Flow' });
+  await expect(async () => {
+    await flowHeading.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    await expect(flowHeading).toBeInViewport({ timeout: 2000 });
+    await expect(flow).not.toBeInViewport({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await scrollUntil(flow, () =>
     expect(flow.locator('svg').filter({ hasText: 'Explore' }).first()).toBeVisible({ timeout: 2000 }),
   );
