@@ -1974,6 +1974,22 @@ describe("a setup test takes its runner's network access", () => {
     expect(await blockedHosts(ref)).toEqual(hosts);
   }, 120_000);
 
+  it('names a blocked host that the network policy also names', async () => {
+    await setNetwork('limited');
+    const ref = await seedTest('make setup');
+    const policy = JSON.stringify({ version: 1, rules: ['allowed.test'], always: [] });
+    const gw = lockedKube(
+      GOOD_LINES,
+      {},
+      async function* () {
+        yield blockedLine('allowed.test');
+      },
+      { readSecret: async () => ({ [NETWORK_POLICY_KEY]: policy }) },
+    );
+    await follow(on({ kube: gw }), ref).promise;
+    expect(await blockedHosts(ref)).toEqual(['allowed.test']);
+  });
+
   it('stores the blocked sites of a pod that still runs before the result', async () => {
     await setNetwork('limited');
     const ref = await seedTest('make setup');

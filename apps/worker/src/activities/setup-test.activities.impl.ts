@@ -549,8 +549,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
   /** Values to redact from output; fails closed like the run path (a read error propagates, retryable). */
   async function redactionList(ref: SetupTestRef): Promise<string[]> {
     const secret = await kube.readSecret(setupTestJobName(ref.setupTestId));
-    // The CA certificate is public. The real token of a broker test lives in its grant, not in the Secret.
-    const masked = Object.fromEntries(Object.entries(secret ?? {}).filter(([k]) => k !== BROKER_CA_KEY));
+    // The CA certificate is public, and the network policy (host names and paths) holds no credential. The real token of
+    // a broker test lives in its grant, not in the Secret.
+    const masked = Object.fromEntries(
+      Object.entries(secret ?? {}).filter(([k]) => k !== BROKER_CA_KEY && k !== NETWORK_POLICY_KEY),
+    );
     const grant = deps.grantReader
       ? await deps.grantReader.read(grantSecretName(ref.orgId, 'setup-test', ref.setupTestId))
       : null;

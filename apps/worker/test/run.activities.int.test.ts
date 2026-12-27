@@ -8266,6 +8266,16 @@ describe('credential broker grants', () => {
       expect(await hostsOfRun(runId)).toEqual(['early.test', 'late.test']);
     });
 
+    it('names a blocked host that the network policy also names', async () => {
+      await setNetwork('limited');
+      const runId = await seedBrokerRun('board', 'FB-35');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      await follow(ctx, deps({ kube: endedPod([blockedLine('allowed.test')]) })).promise;
+      expect(await hostsOfRun(runId)).toEqual(['allowed.test', 'late.test']);
+      await cleanUp(ctx);
+    });
+
     it('reads the gateway log again after a failed read, without failing the run', async () => {
       await setNetwork('limited');
       const runId = await seedBrokerRun('board', 'FB-28');

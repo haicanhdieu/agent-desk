@@ -1014,9 +1014,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function redactionList(ctx: RunContext): Promise<string[]> {
     const runSecret = await kube.readSecret(runJobName(ctx.runId));
     // The credential version is a timestamp, not a secret: masking it would corrupt any output that prints it.
-    // The run CA's certificate is public and not a secret either.
+    // The run CA's certificate is public and not a secret either. The network policy holds host names and paths, no
+    // credential: masking it would hide the blocked host from the person watching the run.
     const masked = Object.fromEntries(
-      Object.entries(runSecret ?? {}).filter(([k]) => k !== CREDENTIAL_VERSION_KEY && k !== BROKER_CA_KEY),
+      Object.entries(runSecret ?? {}).filter(
+        ([k]) => k !== CREDENTIAL_VERSION_KEY && k !== BROKER_CA_KEY && k !== NETWORK_POLICY_KEY,
+      ),
     );
     // The real values of a broker run live in its grant, not in the run Secret (which holds placeholders).
     const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
