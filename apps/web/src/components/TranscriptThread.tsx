@@ -1,6 +1,6 @@
 import type { AgentTranscriptStyle } from '@agentdesk/contracts';
 import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import { Streamdown, type ExtraProps } from 'streamdown';
+import { defaultRemarkPlugins, Streamdown, type ExtraProps } from 'streamdown';
 import { Banner, Button, Skeleton } from '@/ds';
 import { parseDiff, type DiffLine } from './transcriptDiff';
 import styles from './Transcript.module.css';
@@ -17,8 +17,8 @@ export interface TranscriptResult {
   truncated?: boolean;
   /** The line the CLI prints after the output, such as the exit code. */
   note?: string;
-  /** Starts closed whatever its length. */
-  folded?: boolean;
+  /** What a subagent wrote, not a tool's output: starts closed whatever its length and opens as Markdown. */
+  report?: boolean;
 }
 
 export interface TranscriptItem {
@@ -30,7 +30,7 @@ export interface TranscriptItem {
   time: string;
   /** Tool name; kind 'tool' only. */
   tool?: string;
-  /** Text (already stripped of control and bidi characters by the caller); agent text is rendered as Markdown. */
+  /** Text (already stripped of control and bidi characters by the caller); what a person or the agent wrote is rendered as Markdown. */
   text: string;
   truncated: boolean;
   /** Shown under the entry; the whole entry for kind 'result' (its call is not on this page). */
@@ -115,6 +115,162 @@ const markdownComponents = {
   strong: Strong,
 };
 
+// Streamdown's own item drops the paragraph around a lone line, and the line breaks in it with it.
+function TypedItem({ children, className }: ComponentProps<'li'> & ExtraProps) {
+  return <li className={className}>{children}</li>;
+}
+
+const typedComponents = { ...markdownComponents, li: TypedItem };
+
+interface MarkdownNode {
+  type: string;
+  value?: string;
+  title?: string | null;
+  spread?: boolean;
+  data?: { hName: string; hChildren: { type: 'text'; value: string }[] };
+  url?: string;
+  meta?: string | null;
+  position?: { start: { offset?: number; column?: number }; end: { offset?: number } };
+  children?: MarkdownNode[];
+}
+
+const INLINE_PARENTS = new Set([
+  'paragraph',
+  'heading',
+  'emphasis',
+  'strong',
+  'delete',
+  'link',
+  'linkReference',
+  'tableCell',
+]);
+// With the definitions shown as text, what refers to them stays as typed too. An image shows its address and title.
+const AS_TYPED = new Set(['html', 'definition', 'footnoteDefinition', 'footnoteReference', 'image']);
+
+// Not a text node: turning those into HTML trims the spaces around each line break, and with them the indentation.
+const asIs = (value: string): MarkdownNode => ({
+  type: 'asTyped',
+  data: { hName: 'span', hChildren: [{ type: 'text', value }] },
+});
+
+// Streamdown blocks or drops any other address, such as a relative one or one starting `Https:`, and `<ns:tag>`
+// reads as one.
+const WEB_ADDRESS = /^(?:https?:\/\/|mailto:)/;
+
+/** Cells past the header's last column are left out of the page. */
+const hasLongRow = ({ children: [head, ...rows] = [] }: MarkdownNode) =>
+  rows.some((row) => (row.children?.length ?? 0) > (head?.children?.length ?? 0));
+
+/** Markdown that would not show what was typed: it renders as nothing, or keeps an address or a title out of sight. */
+const hidesText = (node: MarkdownNode) =>
+  AS_TYPED.has(node.type) ||
+  (node.type === 'code' && Boolean(node.meta)) ||
+  (node.type === 'table' && hasLongRow(node)) ||
+  (node.type === 'link' &&
+    (Boolean(node.title) ||
+      !node.children?.length ||
+      !WEB_ADDRESS.test(node.url ?? '') ||
+      node.url?.includes('\\') ||
+      !URL.canParse(node.url ?? '')));
+
+/** A paragraph as typed, when a line continuing it is indented: the parser drops that indentation. */
+function indentedSource(node: MarkdownNode, source: string): string | undefined {
+  const { start, end } = node.position ?? { start: {}, end: {} };
+  const [first = '', ...rest] = source.slice(start.offset, end.offset).split('\n');
+  // Neither the quote marks before a line nor what stands up to the paragraph's own column is indentation.
+  const column = (start.column ?? 1) - 1;
+  const lines = rest.map((line) => {
+    const quoted = line.replace(/^(?: {0,3}>)+ ?/, '');
+    const margin = Math.max(0, column - (line.length - quoted.length));
+    // One tab typed to line up under a list or quote mark is the whole margin, however far its stop reaches.
+    return quoted.replace(new RegExp(margin ? `^(?:\t| {0,${margin}})` : '^'), '');
+  });
+  return lines.some((line) => /^[ \t]/.test(line)) ? [first, ...lines].join('\n') : undefined;
+}
+
+function keepTyped(node: MarkdownNode, source: string) {
+  const indented = node.type === 'paragraph' ? indentedSource(node, source) : undefined;
+  if (indented !== undefined) {
+    node.children = [asIs(indented)];
+    return;
+  }
+  // A spread list wraps each item's text in a paragraph, which keeps its line breaks.
+  if (node.type === 'list' || node.type === 'listItem') node.spread = true;
+  node.children = node.children?.map((child) => {
+    if (!hidesText(child)) {
+      keepTyped(child, source);
+      return child;
+    }
+    const { start, end } = child.position ?? { start: {}, end: {} };
+    // An address found inside brackets has no position: its own text is what was typed.
+    const typed = start.offset === undefined ? child.children?.map((c) => c.value).join('') : undefined;
+    const value = child.type === 'html' ? child.value : typed;
+    const text = asIs(value ?? source.slice(start.offset, end.offset));
+    return INLINE_PARENTS.has(node.type) ? text : { type: 'paragraph', children: [text] };
+  });
+}
+
+/** The parser opened the text node the escaped character goes to. */
+function keepBackslash(this: { stack: MarkdownNode[] }) {
+  const text = this.stack.at(-1);
+  if (text) text.value = `${text.value ?? ''}\\`;
+}
+
+/** Typed text stays readable: a prompt says `<your answer>` or `[ERROR]: timeout`, and the page would drop it. */
+function literalText(this: { data(): object }) {
+  const data = this.data();
+  // Reflect: the fields are remark-parse's, whose types this app does not depend on.
+  const extend = (field: string, extension: object) => {
+    const known: unknown = Reflect.get(data, field);
+    Reflect.set(data, field, [...(Array.isArray(known) ? (known as unknown[]) : []), extension]);
+  };
+  // `&#x202E;` and `&lt;` stay as typed: decoded, one could reorder or change what was written. So does a `\` ending a line.
+  extend('micromarkExtensions', { disable: { null: ['characterReference', 'hardBreakEscape'] } });
+  // A `\*` still is no Markdown, but its backslash shows: it may be part of a path or a command.
+  extend('fromMarkdownExtensions', { enter: { escapeMarker: keepBackslash } });
+  // The parser counts positions from after a leading byte-order mark.
+  return (tree: MarkdownNode, file: { toString(): string }) => keepTyped(tree, String(file).replace(/^\uFEFF/, ''));
+}
+// Module constant, like LINK_SAFETY.
+const LITERAL_PLUGINS = [...Object.values(defaultRemarkPlugins), literalText];
+
+/** A shell (`! ls`) or slash (`/name args`) command as the runner writes it. */
+const COMMAND = /^(?:! |\/[\w:.-]+(?:\s|$))/;
+
+/**
+ * Untrusted text as Markdown. Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered);
+ * images are never fetched, links open in a new tab. `literal` keeps what was typed in sight: tags, link definitions,
+ * footnotes, titles, image addresses, character references, backslashes, long table rows and what follows a code
+ * block's language.
+ */
+function Markdown({ text, literal = false }: { text: string; literal?: boolean }) {
+  return (
+    <Streamdown
+      mode="static"
+      parseIncompleteMarkdown={false}
+      controls={false}
+      linkSafety={LINK_SAFETY}
+      components={literal ? typedComponents : markdownComponents}
+      {...(literal && { remarkPlugins: LITERAL_PLUGINS, className: styles.typed })}
+    >
+      {text}
+    </Streamdown>
+  );
+}
+
+/** What a person typed. A command is shown as it ran: a shell command whole, a slash command in its first line. */
+function Typed({ text }: { text: string }) {
+  if (!COMMAND.test(text)) return <Markdown text={text} literal />;
+  const end = text.startsWith('/') ? text.indexOf('\n') : -1;
+  if (end < 0) return <span className={styles.command}>{text}</span>;
+  return (
+    <>
+      <span className={styles.command}>{text.slice(0, end)}</span>
+      <Markdown text={text.slice(end + 1)} literal />
+    </>
+  );
+}
+
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** A mark the CLI prints before a line; decoration, so it is not read out. */
@@ -160,15 +316,21 @@ function Result({ result }: { result: TranscriptResult }) {
   );
   const width = useMemo(() => String(Math.max(0, ...lines.map((l) => ('number' in l ? l.number : 0)))).length, [lines]);
   // One line more than the limit is shown: the button would take its place.
-  const fits = result.folded ? lines.length === 0 : lines.length <= RESULT_LINES + 1;
-  const shown = fits || open ? lines : lines.slice(0, result.folded ? 0 : RESULT_LINES);
+  const fits = result.report ? lines.length === 0 : lines.length <= RESULT_LINES + 1;
+  const shown = fits || open ? lines : lines.slice(0, result.report ? 0 : RESULT_LINES);
   const hidden = lines.length - shown.length;
   return (
     <div className={result.failed ? `${styles.output} ${styles.failed}` : styles.output}>
       {result.failed && <span className="sr-only">Failed: </span>}
-      <div id={id} className={styles.outputText}>
-        <DiffRows lines={shown} width={width} />
-      </div>
+      {result.report ? (
+        <div id={id} className={`${styles.report} ${styles.text}`}>
+          {open && <Markdown text={text} literal />}
+        </div>
+      ) : (
+        <div id={id} className={styles.outputText}>
+          <DiffRows lines={shown} width={width} />
+        </div>
+      )}
       {!fits && (
         <button
           type="button"
@@ -258,9 +420,9 @@ function Entry({
     return (
       <div data-entry="user" className={`${styles.entry} ${styles.user} ${panel ?? ''}`}>
         <Mark mark={style.userMark} />
-        <div className={styles.body}>
+        <div className={`${styles.body} ${styles.text}`}>
           <span className="sr-only">{item.label} </span>
-          <span className={styles.plain}>{item.text}</span>
+          <Typed text={item.text} />
           {cut}
         </div>
         <span className={styles.time}>{item.time}</span>
@@ -273,16 +435,7 @@ function Entry({
         <Mark mark={style.agentMark} />
         <div className={`${styles.body} ${styles.text}`}>
           <span className="sr-only">{item.label} </span>
-          {/* Untrusted text: Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered); images show as text, links open in a new tab. */}
-          <Streamdown
-            mode="static"
-            parseIncompleteMarkdown={false}
-            controls={false}
-            linkSafety={LINK_SAFETY}
-            components={markdownComponents}
-          >
-            {item.text}
-          </Streamdown>
+          <Markdown text={item.text} />
           {cut}
         </div>
         <span className={styles.time}>{item.time}</span>

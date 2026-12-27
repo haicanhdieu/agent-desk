@@ -1,7 +1,7 @@
 # 0101. Web app
 
 - Status: Accepted
-- Last verified: 2026-12-27 against 2b8ba93d; only the Untrusted text rules on the two Markdown renderers re-checked (earlier: 2026-12-14 against e03d69ee)
+- Last verified: 2026-12-27 against 22a7e67a plus the Markdown in typed messages change; only the Untrusted text rules on the two Markdown renderers re-checked (earlier: 2026-12-14 against e03d69ee)
 - Replaces: ADR-0003, ADR-0028 (UI side), ADR-0054 (web stays provider-agnostic)
 
 ## Scope
@@ -54,7 +54,7 @@ The SPA in `apps/web`: routing, org pinning, serving, the shell, layers, lists a
 
 - Repo, ticket and agent text is untrusted. Markdown is rendered only with Streamdown's sanitizing pipeline; MUST NOT use `dangerouslySetInnerHTML`. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
 - In both renderers, images are never fetched (alt text or URL is shown), unsafe link schemes are dropped, and links open in a new tab with `noopener noreferrer`. New renderers MUST do the same. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
-- The skill preview also skips raw HTML (`skipHtml`). The transcript sanitizes raw HTML instead of skipping it. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
+- The skill preview also skips raw HTML (`skipHtml`). The transcript sanitizes raw HTML in the agent's text instead of skipping it, and in a person's messages and in subagents' tasks and reports shows as typed what Markdown would hide: tags, link definitions, footnotes, link titles, image addresses, link addresses other than lower-case `http(s):` and `mailto:`, character references, backslashes, a table with a row longer than its header, a code block with words after its language, and the indentation of a paragraph’s later lines. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
 - Mermaid is drawn only in the skill preview, with `securityLevel: 'strict'` and `img`, `style`, `src` and `srcset` forbidden. `apps/web/src/components/SkillPreview.tsx`
 
 ### Provider names
