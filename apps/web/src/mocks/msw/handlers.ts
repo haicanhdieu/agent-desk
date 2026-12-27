@@ -834,12 +834,12 @@ function runOf(runId: string): MockRun {
   return run;
 }
 
-/** As the API: a run carries its project's idle end and paused keep time, so a Limits edit shows on the run screens. */
+/** As the API: paused keep time is the project's; idle time is the run's own, or the project's until it starts. */
 const withAgentIdleEnd = (run: MockRun): MockRun => {
   const project = db().projects.find((p) => p.id === run.projectId);
-  return project
-    ? { ...run, idleEndSeconds: project.idleEndSeconds, pausedKeepSeconds: project.pausedKeepSeconds }
-    : run;
+  if (!project) return run;
+  const idleEndSeconds = run.startedAt === null ? project.idleEndSeconds : run.idleEndSeconds;
+  return { ...run, idleEndSeconds, pausedKeepSeconds: project.pausedKeepSeconds };
 };
 
 /** How long the mock keeps a succeeded run's session after a close: the agent's default done keep time (1 day). */
