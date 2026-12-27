@@ -411,7 +411,6 @@ interface RunDetails {
   boardPath: string;
   /** Which connection the ticket came from: results and status comments go there. */
   ticketSide: 'board' | 'code';
-  /** The change request already recorded for the run (https only); null until a pushed branch finds one. */
   maxTurns: number | null;
   /** The model the run was queued with, else the agent's default; empty when neither exists (agent gone, old run). */
   model: string;

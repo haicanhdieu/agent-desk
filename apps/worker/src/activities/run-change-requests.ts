@@ -11,6 +11,8 @@ export const MAX_CHANGE_REQUESTS_PER_RUN = 20;
  */
 const MAX_PENDING = 20;
 const MAX_LOOKUPS = 60;
+/** Distinct links one follow takes; each is remembered, so a pod cannot grow the worker's memory by reporting more. */
+const MAX_LINKS = 100;
 const LINK_MAX = 500;
 /**
  * The time the last try may wait for the code host. It runs after the follow stopped heartbeating, so it must end well
@@ -55,7 +57,7 @@ export async function storeRunChangeRequests(
       }
       const insert = tx
         .insert(runChangeRequests)
-        // The list is oldest first, and `now()` is one value for the whole transaction.
+        // The list is in the order stored, and `now()` is one value for the whole transaction.
         .values({
           orgId: ctx.orgId,
           projectId: ctx.projectId,
@@ -191,7 +193,9 @@ export function createReportedLinks(o: {
   return {
     report(links) {
       for (const link of links) {
-        if (!done.has(link) && pending.size < MAX_PENDING) pending.add(link);
+        if (done.has(link) || pending.has(link)) continue;
+        if (done.size + pending.size >= MAX_LINKS) warn();
+        else if (pending.size < MAX_PENDING) pending.add(link);
       }
       return retry();
     },

@@ -3624,29 +3624,40 @@ describe('run activities on the plugin host', () => {
   });
 
   describe('a run whose links the broker collects', () => {
-    const collected = async (links: string[], lines: string[] = []) => {
+    const collectingGrant = (runId: string) => ({
+      version: 1 as const,
+      orgId: ORG,
+      projectId: splitProject,
+      subject: 'run' as const,
+      subjectId: runId,
+      routes: [],
+      values: {},
+      placeholders: {},
+      proxyKeySha256: 'a'.repeat(64),
+      ca: { certPem: 'cert', keyPem: 'key' },
+      createdAt: new Date().toISOString(),
+      collectKey: 'k'.repeat(43),
+      changeRequestReplies: [{ host: 'code.example', path: '/pulls', at: ['url'] }],
+    });
+
+    const collected = async (
+      links: string[] | (() => string[]),
+      lines: string[] = [],
+      before: (runId: string) => Promise<unknown> = async () => undefined,
+    ) => {
       const runId = await issueRun();
+      await before(runId);
       const broker = memoryGrants();
-      await broker.grants.write({
-        version: 1,
-        orgId: ORG,
-        projectId: splitProject,
-        subject: 'run',
-        subjectId: runId,
-        routes: [],
-        values: {},
-        placeholders: {},
-        proxyKeySha256: 'a'.repeat(64),
-        ca: { certPem: 'cert', keyPem: 'key' },
-        createdAt: new Date().toISOString(),
-        collectKey: 'k'.repeat(43),
-        changeRequestReplies: [{ host: 'code.example', path: '/pulls', at: ['url'] }],
-      });
+      await broker.grants.write(collectingGrant(runId));
       const d = deps({
         host: originHost({}),
         kube: logging(['agentdesk: session started', ...lines]),
+        grants: broker.grants,
         grantReader: broker.grantReader,
-        commentCollector: { collect: async () => [], collectLinks: async () => links },
+        commentCollector: {
+          collect: async () => [],
+          collectLinks: async () => (typeof links === 'function' ? links() : links),
+        },
       });
       await follow(await ctxFor(runId), d).promise;
       return runId;
@@ -3667,6 +3678,68 @@ describe('run activities on the plugin host', () => {
       const runId = await collected(Array.from({ length: 25 }, (_, i) => linkOf(100 + i)));
       expect(await storedOf(runId)).toHaveLength(20);
     });
+
+    it('stores a link the broker saw just before the end, after the pod is deleted (#714)', async () => {
+      let created: string[] = [];
+      const broker = memoryGrants();
+      const runId = await issueRun();
+      await broker.grants.write(collectingGrant(runId));
+      const d = deps({
+        host: originHost({}),
+        kube: logging(['agentdesk: session started']),
+        grants: broker.grants,
+        grantReader: broker.grantReader,
+        commentCollector: { collect: async () => [], collectLinks: async () => created },
+      });
+      const ctx = await ctxFor(runId);
+      await follow(ctx, d).promise;
+      expect(await storedOf(runId)).toEqual([]);
+      created = [linkOf(41)];
+      await createRunActivities(d).deleteJob(ctx);
+      expect(await storedOf(runId)).toEqual([{ url: linkOf(41), ref: '41', source: 'broker' }]);
+    });
+
+    it('stores no link for a project moved to another repository since the run started', async () => {
+      const runId = await collected([linkOf(42)], [], (id) =>
+        asOwner((c) =>
+          c.query(`update runs set code_connection_id = $2, repo_path = 'dev/old' where id = $1`, [id, codeConnection]),
+        ),
+      );
+      expect(await storedOf(runId)).toEqual([]);
+    });
+  });
+
+  it('a suspended organization stores no reported link', async () => {
+    const runId = await issueRun();
+    const status = (to: 'active' | 'suspended') =>
+      asOwner((c) =>
+        c.query(
+          `update organization set status = $2, suspended_at = case when $2 = 'suspended' then now() end where id = $1`,
+          [ORG, to],
+        ),
+      );
+    await status('suspended');
+    try {
+      const log = logging(['agentdesk: session started', createdLine([linkOf(43)])]);
+      await follow(await ctxFor(runId), deps({ host: originHost({}), kube: log })).promise;
+      expect(await storedOf(runId)).toEqual([]);
+    } finally {
+      await status('active');
+    }
+  });
+
+  it('a code plugin that cannot say who created a change request stores no reported link', async () => {
+    const runId = await issueRun();
+    const host = runPluginHost({
+      db,
+      secrets,
+      clock: { now: () => new Date() },
+      store,
+      changeRequests: { refOf: (text) => text.slice(HOST.length), ensureLine: () => undefined },
+    });
+    const log = logging(['agentdesk: session started', createdLine([linkOf(44)])]);
+    await follow(await ctxFor(runId), deps({ host, kube: log })).promise;
+    expect(await storedOf(runId)).toEqual([]);
   });
 
   it('a broker record beats a hook record of another run, in either order, and the first hook record stays', async () => {
