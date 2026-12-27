@@ -32,6 +32,10 @@ Source: <issue #<n> | file | text>
 
 <from the testing area>
 
+## Today and what to build
+
+<from the developer area>
+
 ## Needs approval
 
 - <dependency>: <what for>. <approved by the human | refused | undecided>
@@ -235,3 +239,45 @@ Rule is the `BR-<n>` the row proves, or `—` for a behaviour no user sees. Ever
 
 <where the coverage gate could drop and which tests cover it; or "None.">
 ```
+
+## Today and what to build section
+
+```markdown
+## Today and what to build
+
+Confirmed by the human at planning time. Checked against the code at `<short sha of the worktree's HEAD>`.
+
+### Today
+
+| Part of the requirement | Today                      | What the code does now | Where         |
+| ----------------------- | -------------------------- | ---------------------- | ------------- |
+| <part>                  | exists, partial or missing | <one line>             | `<path:line>` |
+
+### Work items
+
+| Id   | Build or change | Today          | Where               | For                       |
+| ---- | --------------- | -------------- | ------------------- | ------------------------- |
+| WI-1 | <what>          | <what's there> | `<package or path>` | <BR-<n>, design decision> |
+
+### Reuse
+
+<each existing piece, its path and the work item that uses it; or "None.">
+
+### Could break
+
+<each caller or feature, why, and what protects it; or "None.">
+
+### Rollout and setup
+
+<old data, running workflows, old pods, deploy order, env and setup; or "Nothing special.">
+
+### Order and size
+
+<what comes first and why; one PR, or where to split>
+
+### Checked
+
+<each technical doubt, what was run or read, and the result; or "None.">
+```
+
+The plan covers every `WI-<n>` with a task. Ids are the developer area's, unchanged.
