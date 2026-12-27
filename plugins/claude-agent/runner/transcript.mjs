@@ -256,7 +256,7 @@ function toolResult(block, result, fileTool) {
       const summary = said === '' ? 'No changes' : said.charAt(0).toUpperCase() + said.slice(1);
       return { ...preview(hunks === '' ? summary : `${summary}\n${hunks}`), format: 'diff' };
     }
-    if (typeof result.stdout === 'string') {
+    if (!fileTool && typeof result.stdout === 'string') {
       const text = plainOutput([result.stdout.trimEnd(), str(result.stderr)].filter((t) => t !== '').join('\n'));
       return text.trim() === '' ? { text: '(No output)' } : preview(text);
     }

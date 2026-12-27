@@ -363,6 +363,7 @@ describe('claude transcript adapter', () => {
       };
       expect(after('Read')).toEqual(['Read file']);
       expect(after('Read', { display: '1→SECRET' })).toEqual(['Read file']);
+      expect(after('Read', { stdout: '1→SECRET' })).toEqual(['Read file']);
       expect(after('Edit')).toEqual(['Updated file']);
       expect(after('Write')).toEqual(['Wrote file']);
       expect(after('NotebookEdit', { new_source: 'SECRET' })).toEqual(['Updated cell']);
