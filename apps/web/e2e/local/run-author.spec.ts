@@ -15,6 +15,7 @@ import {
   PLACEHOLDER_RE,
   addBrokerCalls,
   addFakeBoardTicket,
+  addOthersChangeRequest,
   brokerCalls,
   asPlatformAdmin,
   createOrg,
@@ -70,6 +71,8 @@ interface World {
   owner: Page;
   /** A: an org-wide member with run:create. */
   a: { page: Page; handle: string; userId: string };
+  /** The org's handle. */
+  handle: string;
   projectId: string;
   boardPath: string;
   /** A's account on the board connection (what the board comment is written as). */
@@ -168,7 +171,7 @@ async function buildWorld(browser: Browser, opts: { mapCode: boolean }): Promise
         userId: a.userId,
       });
     }
-    return { pa, owner: owner.page, a, projectId, boardPath, boardAccount, codeAccount };
+    return { pa, owner: owner.page, a, handle: `author-${tag}`, projectId, boardPath, boardAccount, codeAccount };
   } catch (error) {
     await Promise.all(contexts.splice(0).map((c) => c.close().catch(() => null)));
     await pa.dispose().catch(() => null);
@@ -421,6 +424,49 @@ async function branchesTheRunnerReports(fetched: string, pushed: string): Promis
     await rm(root, { recursive: true, force: true });
   }
 }
+
+/*
+ * TC-714.5 runs only on a stack that collects no links (`RUN_CREDENTIAL_BROKER=off scripts/runner-stack.sh up`, then
+ * `E2E_BROKER_OFF=1`): with the broker on, the fake stack always collects them and ignores what the pod reports.
+ */
+test.describe('change requests of a run whose links are not collected', () => {
+  test.skip(process.env['E2E_BROKER_OFF'] !== '1', 'needs a stack with RUN_CREDENTIAL_BROKER=off');
+
+  test('TC-714.5: a reported link shows on the run only when the desk account created the change request', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const { runId } = await postFakeComment(w.owner.request, {
+      side: 'board',
+      repoPath: w.boardPath,
+      ticketRef: await addFakeBoardTicket(w.owner, w.boardPath),
+      body: TRIGGER,
+      authorHandle: w.boardAccount.providerLogin,
+      authorId: w.boardAccount.providerUserId,
+      projectId: w.projectId,
+      deliver: 'webhook',
+    }).then((r) => ({ runId: r.runId ?? '' }));
+    expect(runId).not.toBe('');
+    started.push(runId);
+    await waitForStatus(w.a.page, runId, 'idle', 90_000);
+
+    const tag = randomBytes(4).toString('hex');
+    const theirs = await addOthersChangeRequest(REPO_P1, `e2e/theirs-${tag}`);
+    const own = await addOthersChangeRequest(REPO_P1, `e2e/own-${tag}`, BOT);
+    const linkOf = (id: string): string => fakeHostsUrl(`/fake/${REPO_P1}/pulls/${id}`);
+    // The fake pod runs no runner hook: the spec appends the line it would print.
+    const created = Buffer.from(JSON.stringify([linkOf(theirs), linkOf(own)])).toString('base64');
+    await appendFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, `agentdesk: change-request-created ${created}\n`);
+
+    await expect
+      .poll(async () => (await runOf(w.owner, runId)).changeRequests.map((c) => c.url), { timeout: 60_000 })
+      .toEqual([linkOf(own)]);
+    const run = await runOf(w.owner, runId);
+    await w.owner.goto(`/o/${w.handle}/p/${w.projectId}/runs/${run.number}`);
+    await expect(w.owner.locator(`a[href="${linkOf(own)}"]`).first()).toBeVisible();
+  });
+});
 
 test.describe('the Authorized by line', () => {
   test('TC-703.6: a change request the run opens ends with one Authorized by line naming the run owner, also after an edit that removed it', async ({

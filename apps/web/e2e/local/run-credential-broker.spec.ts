@@ -431,7 +431,22 @@ test.describe('BR-2: clone, push and change request through the broker', () => {
   test('TC-714.3: a member with no access to the project sees neither the run nor its change requests', async ({
     browser,
   }) => {
-    const { runId } = await startCodeRun('');
+    const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    await callThroughBroker(runId, [
+      scmCall('pull', 'POST', `${REPO}/pulls`, placeholder, {
+        sourceBranch: `e2e/hidden-${randomBytes(4).toString('hex')}`,
+        targetBranch: 'main',
+        title: 'e2e not for outsiders',
+        message: '',
+      }),
+    ]);
+    await expect
+      .poll(async () => (await runOf(world.page, runId)).changeRequests.length, {
+        timeout: 60_000,
+        intervals: [500, 1000],
+      })
+      .toBe(1);
     const other = await createBareProject(world.page);
     const pa = await asPlatformAdmin();
     const ctx = await browser.newContext();
