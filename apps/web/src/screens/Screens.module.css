@@ -896,6 +896,10 @@
   overflow-y: auto;
   padding: 0 40px 24px;
 }
+/* Blocks with pinned headers: paging and focus stop below the header (its measured height, set by SideBlock). */
+.agentScroll[data-pinned-heads] {
+  scroll-padding-top: var(--head-height, 0px);
+}
 /* One destination's content under the page header: one column at the width the settings body had, with no intro
    column beside it — the supporting line is the header's meta row now (#365). */
 .agentPanelBody {
