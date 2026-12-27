@@ -41,6 +41,31 @@ describe('runner Dockerfile', () => {
     expect(text).toContain('COPY shell/token-env.sh /usr/local/lib/agentdesk/shell/token-env.sh');
   });
 
+  it('ships the gateway and the locked room, room.sh executable (ADR 0107)', async () => {
+    const joined = (await readFile(dockerfile, 'utf8')).replace(/\\\n/g, ' ');
+    for (const [from, to] of [
+      ['gateway.mjs', '/usr/local/lib/agentdesk/gateway.mjs'],
+      ['room.sh', '/usr/local/bin/room.sh'],
+      ['room-relay.pl', '/usr/local/lib/agentdesk/room-relay.pl'],
+      ['seccomp/room.json', '/usr/local/share/agentdesk/seccomp/room.json'],
+    ]) {
+      expect(joined).toContain(`COPY ${from} ${to}\n`);
+    }
+    const executable = /chmod 0755 [^&\n]*/.exec(joined)?.[0] ?? '';
+    expect(executable).toContain('/usr/local/bin/room.sh');
+    const readable = /chmod 0644 [^&\n]*/.exec(joined)?.[0] ?? '';
+    for (const file of ['gateway.mjs', 'room-relay.pl', 'seccomp/room.json']) expect(readable).toContain(file);
+  });
+
+  it('installs nothing new with apt-get: Perl and util-linux come with the base image', async () => {
+    const joined = (await readFile(dockerfile, 'utf8')).replace(/\\\n/g, ' ');
+    const installed = [...joined.matchAll(/apt-get install -y --no-install-recommends ([^&\n]+)/g)].flatMap((m) =>
+      (m[1] ?? '').trim().split(/\s+/),
+    );
+    expect(installed).toEqual(['git', 'tmux', 'ca-certificates', 'curl', 'openssh-client', '"gh=${GH_VERSION}"']);
+    expect(joined.match(/apt-get install/g)).toHaveLength(2);
+  });
+
   it('token env: the image sources token-env.sh from login and interactive shells', async () => {
     const joined = (await readFile(dockerfile, 'utf8')).replace(/\\\n/g, ' ');
     const installed = '/usr/local/lib/agentdesk/shell/token-env.sh';

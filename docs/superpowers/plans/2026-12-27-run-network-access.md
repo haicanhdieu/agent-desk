@@ -1141,15 +1141,15 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: `packages/core/src/gateway/main.ts`; the room files.
 - Produces: `assembleRunnerContext({ repoRoot, outDir, bundleGateway? }: { bundleGateway?: (outFile: string) => Promise<void> })`; the context holds `gateway.mjs`. In the image: `/usr/local/lib/agentdesk/gateway.mjs`, `/usr/local/bin/room.sh`, `/usr/local/lib/agentdesk/room-relay.pl`, `/usr/local/share/agentdesk/seccomp/room.json`.
 
-- [ ] **Step 1: Write the failing tests** (T-36, unit part):
+- [x] **Step 1: Write the failing tests** (T-36, unit part):
   - "bundles the gateway into the context": on the real repo, `gateway.mjs` is there and every `import ... from` in it is a Node built-in (`isBuiltin` of `node:module`); no `node_modules` path is in it.
   - "the bundle starts": run it in a child Node with a policy and a broker double; `--probe` answers 0 and a blocked call logs one line.
   - "the hash changes with the gateway": a different bundle gives a different hash. The existing fake-repo cases pass a stub `bundleGateway`.
   - `dockerfile.test.ts`: the four files are copied, `room.sh` is executable, and nothing new is installed with `apt-get`.
-- [ ] **Step 2:** `pnpm exec vitest run --root scripts runner-context.test.ts -t "bundles the gateway"`. Expected: FAIL.
-- [ ] **Step 3: Implement** with Vite's `build` in SSR mode, resolved from `apps/web` with `createRequire`, `ssr.noExternal: true`, one ES output for Node 22, no minify. The bundle is made before the hash. In each workflow job that runs `runner-context.mjs` (`ci.yml` `images`, `publish-main.yml`, both places in `release.yml`), add the repo's usual pnpm, Node 22 and `pnpm install --frozen-lockfile` steps before it, copied from another job of the same file. Add no new action. CI changes wait for a human in review.
-- [ ] **Step 4:** Run each title. If an engine is available, build the image from the assembled context. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(runner): ship the gateway in the runner image`.
+- [x] **Step 2:** `pnpm exec vitest run --root scripts runner-context.test.ts -t "bundles the gateway"`. Expected: FAIL.
+- [x] **Step 3: Implement** with Vite's `build` in SSR mode, resolved from `apps/web` with `createRequire`, `ssr.noExternal: true`, one ES output for Node 22, no minify. The bundle is made before the hash. In each workflow job that runs `runner-context.mjs` (`ci.yml` `images`, `publish-main.yml`, both places in `release.yml`), add the repo's usual pnpm, Node 22 and `pnpm install --frozen-lockfile` steps before it, copied from another job of the same file. Add no new action. CI changes wait for a human in review.
+- [x] **Step 4:** Run each title. If an engine is available, build the image from the assembled context. Expected: PASS.
+- [x] **Step 5:** Commit `feat(runner): ship the gateway in the runner image`.
 
 ### Task 19: API: read, save and audit the setting
 
