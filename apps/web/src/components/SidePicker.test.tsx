@@ -246,4 +246,41 @@ describe('SidePicker', () => {
     expect(onPathChange).toHaveBeenCalledWith('harbor-labs/invoicer-web');
     expect(screen.queryByRole('radio')).toBeNull();
   });
+
+  for (const [keyName, keys] of [
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ] as const) {
+    it(`#729: ${keyName} on the focused card picks it when nothing is picked yet`, async () => {
+      const onPathChange = vi.fn();
+      render(<SidePicker {...props({ onPathChange })} />);
+      await open();
+      screen.getByRole('radio', { name: 'harbor-labs/invoicer-api' }).focus();
+      await userEvent.keyboard(keys);
+      expect(onPathChange).toHaveBeenCalledExactlyOnceWith('harbor-labs/invoicer-api');
+      expect(screen.queryByRole('radio')).toBeNull();
+    });
+
+    it(`#729: ${keyName} on a card picks it when a search hides the current pick`, async () => {
+      const onPathChange = vi.fn();
+      const value = { connectionId: githubBoth.id, path: 'org/repo-1' };
+      render(<SidePicker {...props({ items: many(9), value, onPathChange })} />);
+      await open();
+      await userEvent.type(search(), 'repo-9');
+      screen.getByRole('radio', { name: 'org/repo-9' }).focus();
+      await userEvent.keyboard(keys);
+      expect(onPathChange).toHaveBeenCalledExactlyOnceWith('org/repo-9');
+      expect(screen.queryByRole('radio')).toBeNull();
+    });
+  }
+
+  it('#729: closing the list empties the search', async () => {
+    render(<SidePicker {...props({ items: many(9) })} />);
+    await open();
+    await userEvent.type(search(), 'repo-9');
+    await userEvent.keyboard('{Escape}');
+    await open();
+    expect(search()).toHaveValue('');
+    expect(screen.getAllByRole('radio')).toHaveLength(9);
+  });
 });

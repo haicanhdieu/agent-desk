@@ -104,7 +104,8 @@ export function CardSelect<T extends string>({
             arrowing.current = e.key.startsWith('Arrow');
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setOpen(false);
+              // The focused card may not be the picked one: the click picks it and closes the list.
+              e.target.click();
             }
           }}
         >

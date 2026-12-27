@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, userEvent, within } from 'storybook/test';
+import { SearchInput } from '@/ds';
 import { CardSelect } from './CardSelect';
 
 const meta = {
@@ -40,5 +41,13 @@ export const Open: Story = {
 };
 export const NoMatch: Story = {
   args: { value: null, options: [], emptyText: 'Nothing matches your search.' },
+  play: Open.play,
+};
+/** A long list: the search box sits above the cards, and the label is already on screen elsewhere. */
+export const WithSearch: Story = {
+  args: {
+    hideLabel: true,
+    header: <SearchInput aria-label="Search repositories" placeholder="Search repositories" />,
+  },
   play: Open.play,
 };

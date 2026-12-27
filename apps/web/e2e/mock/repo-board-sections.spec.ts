@@ -1069,3 +1069,88 @@ test.describe('BR-17: per-repository webhooks of two repositories', () => {
     await expect(repository.getByText(/Keep the webhook/)).toHaveCount(0);
   });
 });
+
+/** One working GitHub connection with 9 repositories, enough for the search box; none is picked yet. */
+async function nineRepositories(page: Page): Promise<void> {
+  const only = { ...GITHUB, id: items.githubBoth.id, accountName: 'first-org' };
+  const api = `/api/projects/${INVOICER_API}/connections`;
+  await setProjectConnectionsScenario(page, 'no-plugin');
+  await answerJson(page, [
+    { path: `${api}$`, body: [only] },
+    { path: `${api}/${only.id}/repos$`, body: Array.from({ length: 9 }, (_, i) => repo(`first-org/repo-${i + 1}`)) },
+  ]);
+  await seedLists(page, NO_RUNS_IN_PROGRESS);
+  await page.goto(REPO_BOARD);
+  await expect(block(page, 'Repository').getByText(REPOSITORY_REQUIRED)).toBeVisible();
+}
+
+test.describe('#729: searching and keyboard picks in the dropdown', () => {
+  test('#729: search filters a long list, and is empty again after a pick', async ({ page }) => {
+    await nineRepositories(page);
+    const opened = await choose(page, 'Repository');
+    await connectionSelect(opened).selectOption(items.githubBoth.id);
+    const list = await openSelect(opened, 'Repository');
+    const search = opened.getByRole('searchbox', { name: 'Search repositories' });
+    await expect(list.getByRole('radio')).toHaveCount(9);
+
+    await search.fill('repo-9');
+    await expect(list.getByRole('radio')).toHaveCount(1);
+    await pickOption(opened, 'Repository', 'first-org/repo-9');
+    await expect(paneSelect(opened, 'Repository')).toContainText('first-org/repo-9');
+
+    await openSelect(opened, 'Repository');
+    await expect(search).toHaveValue('');
+    await expect(list.getByRole('radio')).toHaveCount(9);
+  });
+
+  for (const key of ['Enter', 'Space']) {
+    test(`#729: ${key} picks the focused card when nothing is picked yet`, async ({ page }) => {
+      await twoPlugins(page);
+      const opened = await choose(page, 'Repository');
+      await connectionSelect(opened).selectOption(items.githubBoth.id);
+      await paneSelect(opened, 'Repository').focus();
+      await page.keyboard.press('Enter');
+      await expect(opened.getByRole('radio', { name: 'first-org/api' })).toBeFocused();
+
+      await page.keyboard.press(key);
+
+      await expect(opened.getByRole('radio')).toHaveCount(0);
+      await expect(paneSelect(opened, 'Repository')).toContainText('first-org/api');
+      await expect(saveButton(opened, 'Repository')).toBeEnabled();
+    });
+
+    test(`#729: ${key} picks a card when a search hides the current pick`, async ({ page }) => {
+      await nineRepositories(page);
+      const opened = await choose(page, 'Repository');
+      await connectionSelect(opened).selectOption(items.githubBoth.id);
+      await pickOption(opened, 'Repository', 'first-org/repo-1');
+      await openSelect(opened, 'Repository');
+      await opened.getByRole('searchbox', { name: 'Search repositories' }).fill('repo-9');
+      // Past the clear button of the search box to the only card left.
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(opened.getByRole('radio', { name: 'first-org/repo-9' })).toBeFocused();
+
+      await page.keyboard.press(key);
+
+      await expect(opened.getByRole('radio')).toHaveCount(0);
+      await expect(paneSelect(opened, 'Repository')).toContainText('first-org/repo-9');
+    });
+  }
+});
+
+test.describe('#729: the dropdowns on a phone screen', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  for (const side of ['Repository', 'Board'] as const) {
+    test(`#729: the Trigger mode list of Edit ${side.toLowerCase()} opens fully on screen`, async ({ page }) => {
+      await open(page, 'webhook-ready');
+      const opened = await edit(page, side);
+
+      await openSelect(opened, 'Trigger mode');
+
+      const list = opened.getByRole('dialog', { name: 'Trigger mode', exact: true });
+      await expect(list).toBeInViewport({ ratio: 1 });
+    });
+  }
+});
