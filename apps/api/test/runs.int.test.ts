@@ -782,6 +782,41 @@ describe('run reads', () => {
     expect(list.items.find((i) => i.id === r.id)).toMatchObject({ idleEndSeconds: 600 });
   });
 
+  it('#718: a paused run keeps its 1 minute time limit after the project moves to 2 hours', async () => {
+    const r = await insertRun({ status: 'paused', pauseReason: 'time_limit', timeoutSeconds: 60 });
+    const patch = (timeoutSeconds: number) =>
+      t.app.inject({
+        method: 'PATCH',
+        url: `/api/projects/${projectId}`,
+        headers: { cookie: alice },
+        payload: { timeoutSeconds },
+      });
+    expect((await patch(7200)).statusCode).toBe(200);
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({ timeoutSeconds: 60 });
+    const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
+    expect(list.items.find((i) => i.id === r.id)).toMatchObject({ timeoutSeconds: 60 });
+    expect((await patch(86400)).statusCode).toBe(200);
+  });
+
+  it('#718: a run with no stored time limit (from before the column, or not started) shows the project one', async () => {
+    const r = await insertRun({ status: 'paused', timeoutSeconds: null });
+    const patched = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}`,
+      headers: { cookie: alice },
+      payload: { timeoutSeconds: 7200 },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({ timeoutSeconds: 7200 });
+    const restored = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}`,
+      headers: { cookie: alice },
+      payload: { timeoutSeconds: 86400 },
+    });
+    expect(restored.statusCode).toBe(200);
+  });
+
   it('BR-31: agent.name is the live name after a rename and the queue-time name once the agent row is gone', async () => {
     const agentId = (
       await withOrg(t.db, orgId, async (tx) => {

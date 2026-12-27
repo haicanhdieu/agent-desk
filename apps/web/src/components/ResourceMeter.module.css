@@ -26,6 +26,10 @@
 .over .within {
   background: var(--fail);
 }
+/* The Limits page: above the maximum the borrowed part is red too, or a guarantee of 0 would show no red. */
+.over.detailed .borrowed {
+  background: repeating-linear-gradient(135deg, var(--fail) 0 3px, var(--panel) 3px 6px);
+}
 .tick {
   position: absolute;
   top: -2px;
@@ -50,4 +54,8 @@
 .unavailable {
   font-size: var(--fs-12);
   color: var(--faint);
+}
+.above {
+  font-size: var(--fs-12);
+  color: var(--fail);
 }

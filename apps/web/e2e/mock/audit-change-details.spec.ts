@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { AUDIT_MOCK_NOW } from '../../src/mocks/dto/audit';
-import { ORG, seedTenantAdmin } from './mock';
+import { ORG, answerJson, seedTenantAdmin } from './mock';
 
 /*
  * Issue 397: an audit entry with recorded changes shows a "Show changes" toggle that opens a Field / Old value / New
@@ -42,4 +42,34 @@ test('issue 397: an entry without recorded changes has no toggle', async ({ page
   const row = page.getByRole('row').filter({ hasText: 'sam.reyes@contractor.io' }).first();
   await expect(row).toBeVisible();
   await expect(row.getByRole('button')).toHaveCount(0);
+});
+
+test('the changed limits of a project are named as on the Limits page', async ({ page }) => {
+  const fields = [
+    ['maxRunsPerTicket', 'Runs per ticket'],
+    ['timeoutSeconds', 'Run time limit (seconds)'],
+    ['autoRequeue', 'Auto requeue'],
+    ['idleEndSeconds', 'Pause after no activity (seconds)'],
+    ['autoResumeMax', 'Automatic resumes'],
+    ['pausedKeepSeconds', 'Keep paused runs for (seconds)'],
+    ['doneKeepSeconds', 'Keep succeeded sessions for (seconds)'],
+    ['keptDoneSessionsMax', 'Sessions to keep at most'],
+  ] as const;
+  const entry = {
+    id: 'b5000000-0000-4000-8000-000000000718',
+    at: AUDIT_MOCK_NOW,
+    actor: null,
+    actorKind: null,
+    action: 'PATCH projects.update',
+    target: { type: null, id: null, label: null },
+    changes: fields.map(([field]) => ({ field, from: '1', to: '2' })),
+    projects: [],
+  };
+  await answerJson(page, [
+    { path: '^/api/orgs/[^/]+/audit$', body: { items: [entry], page: 1, pageSize: 20, total: 1 } },
+  ]);
+  await open(page);
+  await page.getByRole('button', { name: 'Show changes' }).click();
+  const table = page.getByRole('table', { name: 'Changes' });
+  await expect(table.locator('tbody tr td:first-child')).toHaveText(fields.map(([, label]) => label));
 });

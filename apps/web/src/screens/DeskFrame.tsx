@@ -43,6 +43,33 @@ export function SetupWarningBanner({ warning }: { warning: FrameWarning }) {
   );
 }
 
+export interface DestinationShellProps {
+  title: string;
+  meta?: ReactNode;
+  /** The panel under the header. */
+  children?: ReactNode;
+  /** An Edit pane is open beside the column. */
+  paneOpen?: boolean;
+  /** The Edit pane and the dialogs, beside the column. */
+  aside?: ReactNode;
+}
+
+/**
+ * The page of an "Agent & settings" destination: its one `main`, holding the column (header and panel). Every
+ * destination is drawn by this one component, so moving between them keeps the page and its header mounted.
+ */
+export function DestinationShell({ title, meta, children, paneOpen, aside }: DestinationShellProps) {
+  return (
+    <main id="main" className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
+      <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
+        <PageHeader title={title} meta={meta} />
+        <div className={styles.agentPanel}>{children}</div>
+      </div>
+      {aside}
+    </main>
+  );
+}
+
 /** The page of a Desk board: its one `main`, with the header when it has a title. Children render in the content column. */
 export function DeskFrame({
   active,

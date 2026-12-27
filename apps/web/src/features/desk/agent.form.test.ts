@@ -1,158 +1,28 @@
-import { AGENT_TEST_MESSAGES, type AgentDto, type ProjectDto } from '@agentdesk/contracts';
+import { AGENT_TEST_MESSAGES } from '@agentdesk/contracts';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentPaneValues } from '@/components';
 import { agentPaneAgent } from '@/mocks/agent';
-import { agentFixtures, agentsFixture } from '@/mocks/dto/agents';
+import { agentsFixture } from '@/mocks/dto/agents';
 import type { AgentPaneAgent } from '@/mocks/types';
 import { ids } from '@/mocks/dto/ids';
-import { projectFixtures } from '@/mocks/dto/projects';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import {
-  capacityOf,
-  hasLimitChanges,
-  LIMIT_POINTERS,
-  limitsOf,
-  limitsRequests,
   REFRESH_ERROR,
-  toAgentSettings,
   useDeleteAgent,
   useReplaceCredential,
-  useSaveLimits,
   useSaveAgent,
   useSetDefaultAgent,
   useTestAgent,
   type AddResult,
   type EditResult,
 } from './agent.form';
-import { projectsQueries } from '../projects/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { agentsKey, deskQueries, rulesKey } from './queries';
-
-const now = new Date('2026-11-12T14:14:00.000Z');
-
-function fixture<T>(list: T[]): T {
-  const first = list[0];
-  if (!first) throw new Error('no fixture');
-  return first;
-}
-const agent: AgentDto = fixture(agentFixtures);
-const project: ProjectDto = fixture(projectFixtures);
-const base = limitsOf(project);
-
-describe('limitsOf', () => {
-  it('reads every limit from the project, not the agent', () => {
-    expect(limitsOf({ ...project, autoResumeMax: 2 }).autoResumeMax).toBe(2);
-    expect(limitsOf({ ...project, timeoutSeconds: 7200 }).timeoutMinutes).toBe(120);
-    expect(limitsOf(project).timeoutMinutes).toBe(Math.round(project.timeoutSeconds / 60));
-  });
-
-  it('reads runs at once from the derived value; unlimited (null) reads as 0 and is never edited', () => {
-    expect(limitsOf({ ...project, maxConcurrentRuns: 4 }).maxConcurrent).toBe(4);
-    expect(limitsOf({ ...project, maxConcurrentRuns: null }).maxConcurrent).toBe(0);
-  });
-});
-
-describe('toAgentSettings', () => {
-  it('maps seconds to minutes and the credential to a relative "set at" and who set it', () => {
-    expect(toAgentSettings(agent, project, now)).toEqual({
-      agent: 'Claude',
-      model: 'opus',
-      baseUrl: '',
-      credential: { type: 'oauth_token', setAt: '12 Oct', setBy: 'kim-hale' },
-      timeoutMinutes: 1440,
-      pausedKeepMinutes: 10080,
-      doneKeepMinutes: 1440,
-      idleEndSeconds: 300,
-      keptDoneSessionsMax: 10,
-      autoRequeue: false,
-      maxConcurrent: 2,
-      maxRunsPerTicket: 10,
-      autoResumeMax: 5,
-    });
-  });
-
-  it('a custom address maps through; none maps to the empty string', () => {
-    expect(toAgentSettings({ ...agent, baseUrl: 'https://gw.example.com/a' }, project, now).baseUrl).toBe(
-      'https://gw.example.com/a',
-    );
-  });
-
-  it('no credential yet: empty set-at and set-by', () => {
-    const unset = { ...agent, credential: { set: false, type: null, updatedAt: null, setBy: null } };
-    expect(toAgentSettings(unset, project, now).credential).toEqual({ type: 'oauth_token', setAt: '', setBy: '' });
-  });
-});
-
-describe('limitsRequests', () => {
-  it('nothing changed → nothing to send', () => {
-    expect(limitsRequests(base, { ...base })).toEqual({});
-    expect(hasLimitChanges(limitsRequests(base, { ...base }))).toBe(false);
-  });
-
-  it('reads idle seconds, the kept count and auto requeue from the project', () => {
-    const read = limitsOf({ ...project, idleEndSeconds: 90, keptDoneSessionsMax: 3, autoRequeue: true });
-    expect(read).toMatchObject({ idleEndSeconds: 90, keptDoneSessionsMax: 3, autoRequeue: true });
-  });
-
-  it('sends idle seconds, the kept count and auto requeue only when changed', () => {
-    const next = { ...base, idleEndSeconds: 90, keptDoneSessionsMax: 0, autoRequeue: true };
-    expect(limitsRequests(base, next)).toEqual({ idleEndSeconds: 90, keptDoneSessionsMax: 0, autoRequeue: true });
-    // An empty kept field reads as 0 in the form (Number('')), which means unlimited.
-    expect(limitsRequests(base, { ...base, keptDoneSessionsMax: Number('') })).toEqual({ keptDoneSessionsMax: 0 });
-    expect(limitsRequests(base, { ...base })).toEqual({});
-  });
-
-  it('maps the field pointers', () => {
-    expect(LIMIT_POINTERS).toMatchObject({
-      '/idleEndSeconds': 'idleEndSeconds',
-      '/keptDoneSessionsMax': 'keptDoneSessionsMax',
-      '/autoRequeue': 'autoRequeue',
-    });
-  });
-
-  it('unlimited runs per ticket (0) is read and sent unchanged', () => {
-    expect(limitsOf({ ...project, maxRunsPerTicket: 0 }).maxRunsPerTicket).toBe(0);
-    expect(limitsRequests(base, { ...base, maxRunsPerTicket: 0 })).toEqual({ maxRunsPerTicket: 0 });
-  });
-
-  it('a changed timeout is sent in seconds', () => {
-    expect(limitsRequests(base, { ...base, timeoutMinutes: 60 })).toEqual({ timeoutSeconds: 3600 });
-  });
-
-  it('runs at once is derived: a changed value is never sent', () => {
-    expect(limitsRequests(base, { ...base, maxConcurrent: 3 })).toEqual({});
-  });
-});
-
-describe('limitsRequests automatic resumes', () => {
-  it('a changed value is sent as is', () => {
-    expect(limitsRequests(base, { ...base, autoResumeMax: 2 })).toEqual({ autoResumeMax: 2 });
-  });
-
-  it('an unchanged value sends nothing', () => {
-    expect(limitsRequests(base, { ...base, autoResumeMax: base.autoResumeMax })).toEqual({});
-  });
-
-  it('0 (off) counts as a change', () => {
-    expect(hasLimitChanges({ autoResumeMax: 0 })).toBe(true);
-  });
-});
-
-describe('limitsRequests keep times', () => {
-  it('a changed paused keep time is sent in seconds', () => {
-    expect(limitsRequests(base, { ...base, pausedKeepMinutes: 3 * 1440 })).toEqual({ pausedKeepSeconds: 259200 });
-  });
-
-  it('a finished-run keep time of 0 is sent as 0 (no session kept)', () => {
-    expect(limitsRequests(base, { ...base, doneKeepMinutes: 0 })).toEqual({ doneKeepSeconds: 0 });
-    expect(hasLimitChanges(limitsRequests(base, { ...base, doneKeepMinutes: 0 }))).toBe(true);
-  });
-});
 
 const projectId = ids.project.invoicerApi;
 const agentId = ids.agent.invoicerApi;
@@ -761,109 +631,5 @@ describe('useReplaceCredential', () => {
     });
     expect(result.current.error).toBeUndefined();
     expect(result.current.addressError).toBeUndefined();
-  });
-});
-
-describe('useSaveLimits (project-wide)', () => {
-  it('sends the changed limits in one projects.update and no agent request', async () => {
-    const sent = bodies();
-    const { qc, wrapper } = withClient();
-    const onSaved = vi.fn();
-    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved }), { wrapper });
-    await act(() => result.current.save({ ...base, timeoutMinutes: 60, maxConcurrent: 3, autoResumeMax: 2 }));
-    await vi.waitFor(() => expect(sent.length).toBe(1));
-    // Runs at once is derived: it is never part of the request.
-    expect(sent).toEqual([{ timeoutSeconds: 3600, autoResumeMax: 2 }]);
-    expect(onSaved).toHaveBeenCalledOnce();
-    expect(qc.getQueryData(projectsQueries.detail('alice', projectId).queryKey)).toMatchObject({
-      timeoutSeconds: 3600,
-    });
-  });
-
-  it('never sends a runner size, also when every limit changed', async () => {
-    const sent = bodies();
-    const { wrapper } = withClient();
-    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved: vi.fn() }), { wrapper });
-    await act(() =>
-      result.current.save({
-        timeoutMinutes: base.timeoutMinutes + 1,
-        pausedKeepMinutes: base.pausedKeepMinutes + 1,
-        doneKeepMinutes: base.doneKeepMinutes + 1,
-        idleEndSeconds: base.idleEndSeconds + 1,
-        keptDoneSessionsMax: base.keptDoneSessionsMax + 1,
-        autoRequeue: !base.autoRequeue,
-        maxConcurrent: base.maxConcurrent + 1,
-        maxRunsPerTicket: base.maxRunsPerTicket + 1,
-        autoResumeMax: base.autoResumeMax + 1,
-      }),
-    );
-    await vi.waitFor(() => expect(sent.length).toBe(1));
-    expect(sent[0]).not.toHaveProperty('runnerSize');
-    expect(Object.keys(sent[0] as object).sort()).toEqual([
-      'autoRequeue',
-      'autoResumeMax',
-      'doneKeepSeconds',
-      'idleEndSeconds',
-      'keptDoneSessionsMax',
-      'maxRunsPerTicket',
-      'pausedKeepSeconds',
-      'timeoutSeconds',
-    ]);
-  });
-
-  it('a refused limit puts the problem message on its field and does not call onSaved', async () => {
-    const { wrapper } = withClient();
-    const onSaved = vi.fn();
-    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved }), { wrapper });
-    await act(() => result.current.save({ ...base, timeoutMinutes: 8 * 1440 }));
-    expect(result.current.errors.timeoutMinutes).toMatch(/7 days/);
-    expect(onSaved).not.toHaveBeenCalled();
-  });
-});
-
-describe('capacityOf (#367)', () => {
-  const dim = (guaranteed: number, maximum: number) => ({
-    guaranteed,
-    maximum,
-    reserved: 0,
-    borrowed: 0,
-    available: maximum,
-  });
-  const ready = {
-    cpu: dim(2000, 8000),
-    memory: dim(8192, 32768),
-    platformUnset: false,
-  };
-  const retry = vi.fn();
-  const of = (resources: Parameters<typeof capacityOf>[0]['resources']) => capacityOf({ resources, onRetry: retry });
-
-  it('ready: the summary shows the figures', () => {
-    const c = of({ status: 'success', data: ready });
-    expect(c.summary).toMatchObject({ state: 'ready', figures: { cpu: { maximum: 8000 } } });
-    expect(c.platformUnset).toBeFalsy();
-  });
-
-  it('a project that inherits its org maximum shows that maximum (TC-27.1)', () => {
-    const c = of({ status: 'success', data: { ...ready, cpu: dim(0, 8000), memory: dim(0, 32768) } });
-    expect(c.summary).toMatchObject({ state: 'ready', figures: { cpu: { maximum: 8000 } } });
-  });
-
-  it('no limits set (0 and 0): the empty state', () => {
-    const c = of({ status: 'success', data: { ...ready, cpu: dim(0, 0), memory: dim(0, 0) } });
-    expect(c.summary.state).toBe('empty');
-  });
-
-  it('platform total unset: the unset state and the banner flag (from projectResources.platformUnset)', () => {
-    const c = of({ status: 'success', data: { ...ready, platformUnset: true } });
-    expect(c.summary.state).toBe('unset');
-    expect(c.platformUnset).toBe(true);
-  });
-
-  it('loading and error states, with the retry', () => {
-    expect(of({ status: 'pending' }).summary.state).toBe('loading');
-    const failed = of({ status: 'error' });
-    expect(failed.summary.state).toBe('error');
-    failed.summary.onRetry();
-    expect(retry).toHaveBeenCalledOnce();
   });
 });

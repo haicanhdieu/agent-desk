@@ -57,6 +57,8 @@ const serveBothModes = () =>
     ),
   );
 const panel = (name: string) => screen.getByRole('region', { name });
+/** The card of the Limits page that says the run time limit. */
+const liveRuns = () => within(panel('Live runs'));
 
 async function open(path = `${agentPage}?tab=limits`, scenario?: () => void, title = 'Limits') {
   const rendered = await renderRoute(path, scenario ? { scenario } : {});
@@ -79,7 +81,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     }
     expect(within(menu()).queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
     expect(currentItems()).toEqual(['Limits']);
-    expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
+    expect(liveRuns().getByText('Run time limit')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Board settings' })).not.toBeInTheDocument();
   });
 
@@ -100,7 +102,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     expect(modes.getByRole('radio', { name: /^Polling/ })).not.toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await pick(user, 'Limits');
-    expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
+    expect(liveRuns().getByText('Run time limit')).toBeInTheDocument();
     expect(search(router).tab).toBe('limits');
     await pick(user, 'Delete project');
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
@@ -362,12 +364,17 @@ describe('Agent & settings destinations, fallbacks (BR-57, BR-18)', () => {
 describe('Agent & settings destinations, state (BR-58)', () => {
   it('TC-58.4: an unsaved Limits edit is dropped on the way back', async () => {
     const { user } = await open(`${agentPage}?tab=limits`, undefined, 'Limits');
-    const saved = (screen.getByLabelText('Runs per ticket') as HTMLInputElement).value;
-    fireEvent.change(screen.getByLabelText('Runs per ticket'), { target: { value: '7' } });
-    expect(screen.getByLabelText('Runs per ticket')).toHaveValue('7');
-    await pick(user, 'Repository and board');
+    const number = () => screen.getByLabelText('Runs per ticket, number') as HTMLInputElement;
+    await user.click(screen.getByRole('button', { name: 'Edit new runs' }));
+    const saved = number().value;
+    fireEvent.change(number(), { target: { value: '7' } });
+    // The unsaved value is asked about, and dropped.
+    await user.click(link('Repository and board'));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(currentItems()).toEqual(['Repository and board']));
     await pick(user, 'Limits');
-    expect(screen.getByLabelText('Runs per ticket')).toHaveValue(saved);
+    await user.click(screen.getByRole('button', { name: 'Edit new runs' }));
+    expect(number()).toHaveValue(saved);
   });
 });
 

@@ -38,6 +38,7 @@ import {
   signInAndCreateProject,
   signInAndStartProject,
   waitForStatus,
+  limitsCard,
 } from './helpers';
 
 /*
@@ -747,8 +748,7 @@ test.describe('BR-50: the old agent route acts on the default agent', () => {
     await openList(page, handle, projectId);
     await expect(rowOf(page, b.name)).toContainText('haiku');
     await openAgent(page, handle, projectId, 'limits');
-    await expect(page.getByLabel('Run time limit', { exact: true })).toHaveValue('10');
-    await expect(page.getByLabel('Run time limit unit', { exact: true })).toHaveValue('hours');
+    await expect(limitsCard(page, 'Live runs')).toContainText('10 hours');
   });
 });
 

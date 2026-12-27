@@ -1377,7 +1377,7 @@ describe('run detail route, in the app shell', () => {
     await renderRoute(`${base}/runs/87`);
     expect(await screen.findByRole('link', { name: 'Change time limit' })).toHaveAttribute(
       'href',
-      `${base}/desk/agent?tab=limits`,
+      `${base}/desk/agent?tab=limits&run=87&from=timed_out`,
     );
     cleanup();
     await renderRoute(`${base}/runs/121`);

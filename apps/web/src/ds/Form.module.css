@@ -153,10 +153,6 @@
 .unit > input {
   width: 90px;
 }
-.unit > span {
-  color: var(--muted);
-  font-size: var(--fs-13);
-}
 .unit > select {
   width: auto;
   flex: 0 0 auto;
