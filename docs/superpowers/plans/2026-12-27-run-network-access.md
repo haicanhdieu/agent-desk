@@ -1173,7 +1173,7 @@ Tasks 13, 15, 16 and 18 are a safety dependency from the spec's rollout order: t
   - `putRunnerNetwork(t: TestApp, cookie: string, runnerId: string, body: unknown)` in `apps/api/test/helpers/runners.ts`, beside `putRunnerSize`.
   - In `e2e/local/helpers.ts`: `setRunnerNetworkById(api, runnerId, access: RunnerNetworkAccess)`, `setRunnerNetwork(api, projectId, access)`, `FULL_NETWORK`, and an option `network?: 'default' | RunnerNetworkAccess` on `signInAndCreateProject`, `createBareProject`, `createProjectWith` and `createRunner`. Without it they save Full, so the existing specs that call `localhost` keep working.
 
-- [ ] **Step 1: Write the failing tests** (T-6, T-8, access):
+- [x] **Step 1: Write the failing tests** (T-6, T-8, access):
 
 ```ts
 it('stores a new runner and a new project\'s Default runner as Limited with package managers', async () => {
@@ -1190,10 +1190,10 @@ it('refuses a bad line and saves nothing', async () => {
 ```
 
   More cases: values are kept across None and back; blank and double lines are gone in the answer; the last of two saves wins and both are in the audit log; the audit row has actor, time and old and new values, and an unchanged save adds none; a duplicate of a None runner is None with its rules and box; 500 rules of 1,000 characters are accepted (request under the body limit). Access through the real guard: owner and admin 200; member and viewer 403 on GET and PUT; a fixture role with `setup:read` only: GET 200, PUT 403; P1 admin on a P2 runner 404; org B admin 404; signed out 401.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runners.int.test.ts -t "as Limited with package managers"`. Expected: FAIL.
-- [ ] **Step 3: Implement** in the shape of `putSize`: lock project then runner, compare with the stored value, write, audit in the same transaction. Both create paths write `networkLevel: 'limited'` themselves; the column default stays `full`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): save and audit a runner's network access`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/runners.int.test.ts -t "as Limited with package managers"`. Expected: FAIL.
+- [x] **Step 3: Implement** in the shape of `putSize`: lock project then runner, compare with the stored value, write, audit in the same transaction. Both create paths write `networkLevel: 'limited'` themselves; the column default stays `full`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): save and audit a runner's network access`.
 
 ### Task 20: API: blocked sites of a run
 

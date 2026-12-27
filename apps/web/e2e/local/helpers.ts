@@ -26,6 +26,7 @@ import {
   type CreateRunnerRequest,
   RunnerDto,
   type RunnerSize,
+  type RunnerNetworkAccess,
   type ProviderId,
   AssignmentDto,
   type CreateAgentRequest,
@@ -412,15 +413,49 @@ export async function defaultRunnerId(api: APIRequestContext, projectId: string)
   return found.id;
 }
 
-/** Makes a runner in a project; the size is not set, so the runner follows the platform default until `setRunnerSizeById`. */
+/** A setting that reaches everything: what the helpers save, so a run's pod can call the stack on `localhost`. */
+export const FULL_NETWORK: RunnerNetworkAccess = { level: 'full', allowedRules: [], allowPackageManagers: true };
+
+/** `'default'` keeps what the API stored for the new runner; left out, the helpers save `FULL_NETWORK`. */
+export type NetworkOption = { network?: 'default' | RunnerNetworkAccess };
+
+/** Sets one runner's network access (`PUT /api/runners/:runnerId/network-access`). */
+export async function setRunnerNetworkById(
+  api: APIRequestContext,
+  runnerId: string,
+  access: RunnerNetworkAccess,
+): Promise<RunnerDto> {
+  return RunnerDto.parse(
+    await ok(
+      await api.put(`/api/runners/${runnerId}/network-access`, { data: access }),
+      200,
+      `set runner network access ${runnerId}`,
+    ),
+  );
+}
+
+/** Sets the network access of a project's default runner. */
+export async function setRunnerNetwork(
+  api: APIRequestContext,
+  projectId: string,
+  access: RunnerNetworkAccess,
+): Promise<RunnerDto> {
+  return setRunnerNetworkById(api, await defaultRunnerId(api, projectId), access);
+}
+
+/**
+ * Makes a runner in a project; the size is not set, so the runner follows the platform default until `setRunnerSizeById`.
+ */
 export async function createRunner(
   api: APIRequestContext,
   projectId: string,
   body: CreateRunnerRequest,
+  { network = FULL_NETWORK }: NetworkOption = {},
 ): Promise<RunnerDto> {
-  return RunnerDto.parse(
+  const runner = RunnerDto.parse(
     await ok(await api.post(`/api/projects/${projectId}/runners`, { data: body }), 201, `create runner ${body.name}`),
   );
+  return network === 'default' ? runner : setRunnerNetworkById(api, runner.id, network);
 }
 
 /** Sets one runner's size (`PUT /api/runners/:runnerId/size`). */
@@ -721,13 +756,13 @@ async function newOwner(page: Page): Promise<string> {
 }
 
 /** A new owner with a project whose one fake connection serves repository and board dev/demo, opened on the wizard's Agent step. */
-async function startWizard(page: Page): Promise<string> {
+async function startWizard(page: Page, opts: NetworkOption = {}): Promise<string> {
   const handle = await newOwner(page);
   // Step 1 only names the project now, so the project is made bare, then it gets the fake connection (through the
   // consent page) and its repository and board dev/demo, and the wizard is opened on its Agent step.
   // Each wizard gets its own provider account, so the project's connection (external id `fake-<n>`) is not shared with
   // the projects other specs left on the stack: a delivery for it reaches this org's project only.
-  const { projectId } = await createBareProject(page);
+  const { projectId } = await createBareProject(page, opts);
   const connection = await connectFake(page, projectId, 'app', randomInt(1000, 1_000_000));
   await setProjectSides(page, projectId, {
     repository: { connection, path: REPO },
@@ -881,8 +916,9 @@ export async function continueAgentStep(page: Page): Promise<void> {
 export async function signInAndCreateProject(
   page: Page,
   provider?: ProviderId,
+  opts: NetworkOption = {},
 ): Promise<{ handle: string; projectId: string }> {
-  const handle = await startWizard(page);
+  const handle = await startWizard(page, opts);
 
   // Step 2: any string as the credential.
   if (provider === undefined || provider === 'claude') {
@@ -1687,13 +1723,14 @@ export async function restoreConnection(page: Page, externalId: string): Promise
  */
 export async function createProjectWith(
   page: Page,
-  opts: ProjectModes & {
-    /** How the project connects `fake` (code, and the board too unless `board` is given); defaults to `app`, account 1. */
-    connect?: { method?: 'app' | 'token' | 'person'; account?: number };
-    repo: string;
-    /** A `fake-board` connection for the board at `path` (one of the `dev/demo*` paths); its form fields default to made-up values. */
-    board?: { path: string; fields?: Partial<Record<'site' | 'email' | 'apiKey', string>> };
-  },
+  opts: ProjectModes &
+    NetworkOption & {
+      /** How the project connects `fake` (code, and the board too unless `board` is given); defaults to `app`, account 1. */
+      connect?: { method?: 'app' | 'token' | 'person'; account?: number };
+      repo: string;
+      /** A `fake-board` connection for the board at `path` (one of the `dev/demo*` paths); its form fields default to made-up values. */
+      board?: { path: string; fields?: Partial<Record<'site' | 'email' | 'apiKey', string>> };
+    },
 ): Promise<{ projectId: string; code: ConnectionDto; board: ConnectionDto; boardHookId: string | null }> {
   // A side left out is Polling (the API default); a webhook delivery needs its side saved Webhook here. Without a `board`
   // the one `fake` connection serves both sides, and `triggerMode` alone is then the mode of both.
@@ -1797,7 +1834,11 @@ export type ProjectModes = Pick<
 >;
 
 /** A project with no connections, repository or board, as the wizard's first step makes it (`POST /api/projects`). */
-export async function createBareProject(page: Page, opts: ProjectModes = {}): Promise<{ projectId: string }> {
+export async function createBareProject(
+  page: Page,
+  opts: ProjectModes & NetworkOption = {},
+): Promise<{ projectId: string }> {
+  const { network = FULL_NETWORK } = opts;
   const project = ProjectDto.parse(
     await ok(
       await page.request.post('/api/projects', {
@@ -1813,6 +1854,7 @@ export async function createBareProject(page: Page, opts: ProjectModes = {}): Pr
       'create project',
     ),
   );
+  if (network !== 'default') await setRunnerNetwork(page.request, project.id, network);
   return { projectId: project.id };
 }
 

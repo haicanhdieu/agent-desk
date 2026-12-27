@@ -1,13 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-  ConflictException,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  NotImplementedException,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   auditLog,
@@ -50,7 +42,7 @@ import {
   type SecretStore,
 } from '@agentdesk/core';
 import type { RequestAuthz } from '../access/current-access';
-import { recordAuditRunner, runnerSizeAuditEntry } from '../audit/audit-changes';
+import { recordAuditRunner, runnerNetworkAuditEntry, runnerSizeAuditEntry } from '../audit/audit-changes';
 import { buildAuditRow } from '../audit/audit-entry';
 import type { OrgContext } from '../auth/org-context';
 import { ConflictProblemException, UnprocessableProblemException } from '../common/zod-validation';
@@ -135,6 +127,12 @@ export function networkAccessOf(
     allowPackageManagers: row.allowPackageManagers,
   };
 }
+
+const sameNetworkAccess = (a: RunnerNetworkAccess, b: RunnerNetworkAccess): boolean =>
+  a.level === b.level &&
+  a.allowPackageManagers === b.allowPackageManagers &&
+  a.allowedRules.length === b.allowedRules.length &&
+  a.allowedRules.every((rule, i) => rule === b.allowedRules[i]);
 
 /** The project row, locked: serialises the writes that must keep the cap, the names and exactly one default. */
 export async function lockProject(tx: Tx, projectId: string): Promise<void> {
@@ -427,6 +425,8 @@ export class RunnersService {
             name: body.name,
             description: body.description ?? null,
             isDefault: first,
+            // A new runner starts limited; the column default stays 'full' for rows an older API inserts.
+            networkLevel: 'limited',
             size:
               first && project?.cpu != null && project.memory != null
                 ? { cpuMillicores: project.cpu, memoryMiB: project.memory }
@@ -502,8 +502,47 @@ export class RunnersService {
     return dto;
   }
 
-  putNetworkAccess(_org: OrgContext, _runnerId: string, _body: RunnerNetworkAccess): Promise<RunnerDto> {
-    return Promise.reject(new NotImplementedException());
+  /**
+   * Saves the runner's network access; the body is already validated and normalised by the route. The project row is
+   * locked first, so the audited old value of two saves at once is the one each really replaced.
+   */
+  async putNetworkAccess(org: OrgContext, runnerId: string, body: RunnerNetworkAccess): Promise<RunnerDto> {
+    const dto = await withOrg(this.db, org.orgId, async (tx) => {
+      const found = await this.runnerById(tx, runnerId);
+      await lockProject(tx, found.projectId);
+      const row = await this.runnerById(tx, runnerId, true);
+      const before = networkAccessOf(row);
+      const [saved] = await tx
+        .update(runners)
+        .set({
+          networkLevel: body.level,
+          allowedRules: body.allowedRules,
+          allowPackageManagers: body.allowPackageManagers,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(runners.id, runnerId))
+        .returning();
+      if (!saved) throw new NotFoundException('Runner not found');
+      if (!sameNetworkAccess(before, body)) {
+        await tx.insert(auditLog).values(
+          buildAuditRow({
+            ...runnerNetworkAuditEntry({
+              projectId: row.projectId,
+              runner: { id: row.id, name: row.name },
+              before,
+              after: body,
+            }),
+            orgId: org.orgId,
+            actorUserId: org.userId,
+            actorKind: 'member',
+            projectIds: [row.projectId],
+          }),
+        );
+      }
+      return this.dtoOf(tx, org.orgId, saved);
+    });
+    recordAuditRunner({ id: dto.id, name: dto.name });
+    return dto;
   }
 
   /** BR-11: a size above the project's Maximum is refused, never clamped. */
