@@ -250,7 +250,7 @@ export interface RunProviderRefs {
   ticketProvider: TicketRefProviderInfo;
   /** The change request the run opened; null while none is open, or when the ticket is itself that pull request. */
   changeRequest: { ref: string; url: string; provider: TicketRefProviderInfo } | null;
-  /** The other change requests the run created, oldest first; absent when it created at most one. */
+  /** The other change requests the run created, in the order stored; absent when it created at most one. */
   moreChangeRequests?: { ref: string; url: string; provider: TicketRefProviderInfo }[];
 }
 
