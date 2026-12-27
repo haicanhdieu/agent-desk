@@ -301,10 +301,10 @@ describe('idle pod release settings', () => {
   });
 
   it('takes keptDoneSessionsMax and autoRequeue', () => {
-    for (const keptDoneSessionsMax of [0, 25]) {
+    for (const keptDoneSessionsMax of [0, 25, 2_147_483_647]) {
       expect(UpdateProjectRequest.safeParse({ keptDoneSessionsMax, autoRequeue: true }).success).toBe(true);
     }
-    for (const keptDoneSessionsMax of [-1, 2.5]) {
+    for (const keptDoneSessionsMax of [-1, 2.5, 2_147_483_648]) {
       expect(UpdateProjectRequest.safeParse({ keptDoneSessionsMax }).success).toBe(false);
     }
     expect(UpdateProjectRequest.safeParse({ autoRequeue: 'yes' }).success).toBe(false);
