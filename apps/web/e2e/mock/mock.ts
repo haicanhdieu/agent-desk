@@ -163,7 +163,10 @@ export interface RequestAnswer {
   path: string;
   /** Matching requests answered this way (the rest pass through to the mock API). */
   times: number;
-  /** `hold`: the request waits until `window.__releaseHeldRequest()` is called, then goes on to the mock API. */
+  /**
+   * `hold`: the request waits until `window.__releaseHeldRequest()` is called, then goes on to the mock API, or is
+   * answered with `problem` when one is given.
+   */
   hold?: boolean;
   /** Otherwise: the problem the request is answered with, as the API sends it. */
   problem?: {
@@ -199,7 +202,7 @@ export async function answerRequest(page: Page, answer: RequestAnswer): Promise<
       used += 1;
       if (a.hold) {
         await gate;
-        return original(input, init);
+        if (!a.problem) return original(input, init);
       }
       const p = a.problem ?? { status: 500, title: 'Internal server error' };
       return new Response(

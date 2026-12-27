@@ -1,9 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  answerJson,
   answerRequest,
   INVOICER_API,
   ORG,
   openAgentDestination,
+  resourcesOf,
   seedOnboarding,
   seedProjectSpace,
   TRANSCRIPT_TIMED_OUT_RUN,
@@ -295,6 +297,8 @@ test('every field says what is wrong with it, and takes both ends of its range',
   const kept = page.getByRole('textbox', { name: 'Sessions to keep at most, number' });
   await check(kept, undefined, ['0'], 'Enter a whole number, 1 or more.');
   await ends(kept, undefined, [['1'], ['100000']]);
+  await check(kept, undefined, ['2147483648'], 'Enter a whole number, at most 2147483647.');
+  await ends(kept, undefined, [['2147483647']]);
 });
 
 test('while saving the button says Saving, the fields are off, and a double click saves once', async ({ page }) => {
@@ -327,6 +331,92 @@ test('a save that fails says Not saved above the buttons and keeps what was type
   expect((await box(banner)).y).toBeLessThan((await box(save(page))).y);
   await expect(perTicket(page)).toHaveValue('4');
   await expect(card(page, 'New runs')).toContainText('At most 10');
+  // Save was off while saving: the focus comes back to it.
+  await expect(save(page)).toBeFocused();
+});
+
+/** Saves "4 runs per ticket" with the request held, then asks for Spawners while it is still saving. */
+async function leaveWhileSaving(page: Page): Promise<void> {
+  await page.goto(`${PROJECT}/desk/connections`);
+  await openAgentDestination(page, 'Limits');
+  await edit(page, 'new runs');
+  await perTicket(page).fill('4');
+  await save(page).click();
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await page.getByRole('link', { name: 'Spawners', exact: true }).click();
+}
+
+const release = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+
+test('leaving while a save is in flight asks nothing and goes on once it is saved', async ({ page }) => {
+  await answerRequest(page, { method: 'PATCH', path: '/api/projects/', times: 1, hold: true });
+  await leaveWhileSaving(page);
+  await expect(discardDialog(page)).toHaveCount(0);
+  await expect(paneOf(page, 'new runs')).toBeVisible();
+  await release(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Spawners', exact: true })).toBeVisible();
+  await expect(page.getByText('Limits saved')).toHaveCount(1);
+  await expect(discardDialog(page)).toHaveCount(0);
+});
+
+test('leaving while a save is in flight asks once it fails', async ({ page }) => {
+  await answerRequest(page, {
+    method: 'PATCH',
+    path: '/api/projects/',
+    times: 1,
+    hold: true,
+    problem: { status: 500, title: 'Internal server error' },
+  });
+  await leaveWhileSaving(page);
+  await expect(discardDialog(page)).toHaveCount(0);
+  await release(page);
+  await expect(discardDialog(page)).toContainText('What you changed is not saved.');
+  await expect(discardDialog(page).locator(':focus')).toHaveCount(1);
+  await discardDialog(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(perTicket(page)).toHaveValue('4');
+  await expect(page.getByRole('alert').filter({ hasText: 'Not saved.' })).toBeVisible();
+});
+
+const projectResources = '^/api/projects/[^/]+/resources$';
+
+test('Capacity says what of the running is borrowed and what is guaranteed', async ({ page }) => {
+  await answerJson(page, [{ path: projectResources, body: resourcesOf([2, 8, 3], [4, 32, 6]) }]);
+  await openLimits(page);
+  const capacity = card(page, 'Capacity');
+  await expect(capacity).toContainText('Running now 3, 1 of it borrowed');
+  await expect(capacity).toContainText('Running now 6, 2 of it borrowed');
+  await expect(capacity).toContainText('Guaranteed 2');
+  await expect(capacity).toContainText('Guaranteed 4');
+  await expect(capacity).not.toContainText('above the maximum');
+});
+
+test('Capacity above the maximum says that runs wait, and the whole bar is red', async ({ page }) => {
+  // No guarantee for CPU: all that runs is borrowed.
+  await answerJson(page, [{ path: projectResources, body: resourcesOf([0, 4, 6], [4, 8, 10]) }]);
+  await openLimits(page);
+  const capacity = card(page, 'Capacity');
+  const above = capacity.getByText('2 CPU above the maximum. New and resumed runs wait.', { exact: true });
+  await expect(above).toBeVisible();
+  await expect(capacity).toContainText('2 GB above the maximum. New and resumed runs wait.');
+  const red = await above.evaluate((el) => getComputedStyle(el).color);
+  for (const name of [/^CPU:/, /^Memory:/]) {
+    const borrowed = page.getByRole('meter', { name }).first().locator('[data-segment="borrowed"]');
+    expect(await borrowed.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(red);
+  }
+});
+
+test('when Capacity cannot be read the settings still open and save', async ({ page }) => {
+  await answerJson(page, [
+    { path: projectResources, status: 500, body: { type: 'about:blank', title: 'Internal server error', status: 500 } },
+  ]);
+  await openLimits(page);
+  await expect(card(page, 'Capacity').getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(card(page, 'New runs')).toContainText('At most 10');
+  await edit(page, 'new runs');
+  await perTicket(page).fill('4');
+  await saved(page, 'new runs');
+  await expect(card(page, 'New runs')).toContainText('At most 4');
 });
 
 /** Opens Limits from the menu (so there is a page to go Back to) with an unsaved time limit. */
@@ -591,6 +681,8 @@ test('a refused save shows the server message at that field and keeps what was t
   await expect(field(page, 'Run time limit')).toHaveAttribute('aria-invalid', 'true');
   await expect(field(page, 'Run time limit')).toHaveAccessibleDescription(new RegExp(message.replace('.', '\\.')));
   await expect(field(page, 'Run time limit')).toHaveValue('36');
+  // The focus goes to the wrong field, which reads out its message.
+  await expect(field(page, 'Run time limit')).toBeFocused();
   await expect(page.getByText('Not saved. Something went wrong. Try again.')).toHaveCount(0);
   await expect(card(page, 'Live runs')).toContainText('24 hours, then the run is paused');
 });

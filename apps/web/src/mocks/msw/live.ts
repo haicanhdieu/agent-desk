@@ -95,12 +95,7 @@ export function appendRunEvent(run: RunDto, type: RunEventDto['type'], payload: 
 export function setRunStatus(run: RunDto, status: RunStatus): void {
   const at = now();
   run.status = status;
-  // As the API (ADR 0108): a run records its project's idle time when it first starts and keeps it.
-  if (status !== 'queued' && run.startedAt === null) {
-    run.startedAt = at;
-    run.idleEndSeconds =
-      mockDb.state.projects.find((p) => p.id === run.projectId)?.idleEndSeconds ?? run.idleEndSeconds;
-  }
+  if (status !== 'queued') run.startedAt ??= at;
   const counting = status === 'idle' || status === 'done';
   run.idleSince = counting ? at : null;
   run.idleEndsAt = counting ? new Date(Date.parse(at) + run.idleEndSeconds * 1000).toISOString() : null;

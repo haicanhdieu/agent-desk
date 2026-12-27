@@ -9,6 +9,7 @@ import {
   AGENT_PAUSED_KEEP_SECONDS_MIN,
   AGENT_TIMEOUT_SECONDS_MAX,
   AGENT_TIMEOUT_SECONDS_MIN,
+  PROJECT_KEPT_DONE_SESSIONS_MAX,
   UpdateProjectRequest,
   type ProjectDto,
   type ProjectResources,
@@ -16,10 +17,9 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LimitsDraft, LimitsField, LimitsPaneProps, LimitsCardId } from '@/components/LimitsPane';
-import type { ResourceSummaryProps } from '@/components';
+import type { LimitsCardId, LimitsDraft, LimitsField, LimitsPaneProps, ResourceSummaryProps } from '@/components';
 import { splitSeconds, type TimeUnit } from '@/ds';
-import { timeWords, type LimitValues } from '@/screens/limitsWords';
+import { timeWords, type LimitValues } from '@/screens';
 import { api } from '../api';
 import { isOrgMismatch, ORG_SWITCHED_MESSAGE } from '../auth/orgResync';
 import { projectsListKey, projectsQueries } from '../projects/queries';
@@ -86,7 +86,7 @@ const BOUNDS: Record<LimitsField, { min: number; max: number }> = {
   autoResumeMax: { min: 1, max: AGENT_AUTO_RESUME_MAX_MAX },
   pausedKeepSeconds: { min: AGENT_PAUSED_KEEP_SECONDS_MIN, max: AGENT_PAUSED_KEEP_SECONDS_MAX },
   doneKeepSeconds: { min: DONE_KEEP_SECONDS_LEAST, max: AGENT_DONE_KEEP_SECONDS_MAX },
-  keptDoneSessionsMax: { min: 1, max: Number.MAX_SAFE_INTEGER },
+  keptDoneSessionsMax: { min: 1, max: PROJECT_KEPT_DONE_SESSIONS_MAX },
 };
 
 const timeRange = (field: LimitsField) => `${timeWords(BOUNDS[field].min)} to ${timeWords(BOUNDS[field].max)}`;
@@ -114,6 +114,9 @@ export const LIMITS_MESSAGES: Record<LimitsField, string> = {
   doneKeepSeconds: timeMessage('doneKeepSeconds'),
   keptDoneSessionsMax: `Enter a whole number, ${LIMITS_RANGES.keptDoneSessionsMax}.`,
 };
+
+// "1 or more" reads wrong for a number that is too big, so that one says the maximum.
+const TOO_MANY_KEPT = `Enter a whole number, at most ${BOUNDS.keptDoneSessionsMax.max}.`;
 
 /** A typed time in seconds; NaN when it is not a number of whole seconds. */
 function secondsOf({ value, unit }: { value: string; unit: TimeUnit }): number {
@@ -173,7 +176,9 @@ export function limitsCheck(card: LimitsCardId, draft: LimitsDraft, saved: Limit
     const value = typedValue(draft, field);
     if (value === undefined) continue;
     const { min, max } = BOUNDS[field];
-    if (!isOff(draft, field) && !(value >= min && value <= max)) errors[field] = LIMITS_MESSAGES[field];
+    if (!isOff(draft, field) && !(value >= min && value <= max)) {
+      errors[field] = field === 'keptDoneSessionsMax' && value > max ? TOO_MANY_KEPT : LIMITS_MESSAGES[field];
+    }
     if (!Object.is(value, saved[field])) body[field] = value;
   }
   if (card === 'live' && draft.autoRequeue !== saved.autoRequeue) body.autoRequeue = draft.autoRequeue;
@@ -364,8 +369,13 @@ export function useLimitsPanes(
     disabled: !dirty,
     withResolver: true,
   });
+  // While a save is in flight nothing is asked: the way out waits. Once saved it goes on by itself; a save that
+  // failed leaves the change unsaved, and then the question is asked.
+  useEffect(() => {
+    if (leaving.status === 'blocked' && !saving && !dirty) leaving.proceed();
+  }, [leaving, saving, dirty]);
   const discard =
-    leaving.status === 'blocked'
+    leaving.status === 'blocked' && !saving && dirty
       ? {
           // Back can arrive while the pane's own question is open: one answer closes both.
           onKeep: () => {

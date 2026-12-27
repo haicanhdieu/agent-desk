@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Banner, Button, DurationInput, Field, Icon, RadioCard, TextInput, Toggle, type TimeUnit } from '@/ds';
 import { SidePane } from '@/components/SidePane';
 import { useEditPane } from './useEditPane';
@@ -446,6 +446,19 @@ export function LimitsPane({
   const mark = useEditPane(card, onClose);
   const Form = FORM[card];
   const reachId = useId();
+  // Save and the fields are off while saving, which drops the keyboard focus. A save that did not go through leaves the
+  // pane open: the focus then goes to the wrong field, which reads out its message, or back to Save.
+  const root = useRef<HTMLElement | null>(null);
+  const wasSaving = useRef(saving);
+  useEffect(() => {
+    const failed = wasSaving.current && !saving;
+    wasSaving.current = saving;
+    if (!failed) return;
+    const target =
+      root.current?.querySelector<HTMLElement>('[aria-invalid="true"]:enabled') ??
+      document.querySelector<HTMLElement>(`[aria-describedby="${reachId}"]`);
+    target?.focus();
+  }, [saving, reachId]);
   return (
     <SidePane
       title={PANE[card].title}
@@ -479,7 +492,13 @@ export function LimitsPane({
       }
     >
       <span ref={mark} hidden />
-      <fieldset disabled={saving} className={styles.fields}>
+      <fieldset
+        ref={(el) => {
+          root.current = el;
+        }}
+        disabled={saving}
+        className={styles.fields}
+      >
         <Form
           draft={draft}
           ranges={ranges}

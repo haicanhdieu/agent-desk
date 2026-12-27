@@ -834,12 +834,11 @@ function runOf(runId: string): MockRun {
   return run;
 }
 
-/** As the API: paused keep time is the project's; idle time is the run's own, or the project's until it starts. */
+/** As the API: paused keep time is the project's; the idle time is the one the run was created with. */
 const withAgentIdleEnd = (run: MockRun): MockRun => {
   const project = db().projects.find((p) => p.id === run.projectId);
   if (!project) return run;
-  const idleEndSeconds = run.startedAt === null ? project.idleEndSeconds : run.idleEndSeconds;
-  return { ...run, idleEndSeconds, pausedKeepSeconds: project.pausedKeepSeconds };
+  return { ...run, pausedKeepSeconds: project.pausedKeepSeconds };
 };
 
 /** How long the mock keeps a succeeded run's session after a close: the agent's default done keep time (1 day). */
@@ -2191,6 +2190,8 @@ const impl: Impl = {
         ? { agent: { id: agent.id, name: agent.name, model: rule.model ?? agent.model, provider: agent.provider } }
         : {}),
       status: 'queued',
+      // As the worker: recorded before the run queues.
+      idleEndSeconds: projectRow(rule.projectId).idleEndSeconds,
       startedAt: null,
       finishedAt: null,
       exitCode: null,

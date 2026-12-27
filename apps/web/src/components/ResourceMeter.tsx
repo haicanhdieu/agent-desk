@@ -31,7 +31,7 @@ export function ResourceMeter({ figures, label, unavailable, detailed }: Resourc
   return (
     <div className={styles.wrap}>
       <div
-        className={[styles.bar, used > maximum && styles.over].filter(Boolean).join(' ')}
+        className={[styles.bar, used > maximum && styles.over, detailed && styles.detailed].filter(Boolean).join(' ')}
         role="meter"
         aria-label={name}
         aria-valuemin={0}

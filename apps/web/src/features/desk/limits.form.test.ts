@@ -2,7 +2,7 @@ import type { ProjectDto } from '@agentdesk/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { limitsEveryday, limitsRanges } from '@/mocks/limits';
-import type { LimitsDraft } from '@/components/LimitsPane';
+import type { LimitsDraft } from '@/components';
 import { capacityOf, LIMITS_MESSAGES, LIMITS_RANGES, limitsCheck, limitsDraftOf, limitValuesOf } from './limits.form';
 
 function fixture<T>(list: T[]): T {

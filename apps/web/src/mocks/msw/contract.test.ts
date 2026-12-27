@@ -1620,20 +1620,16 @@ describe('MSW handler semantics', () => {
       expect(deadline).toBeLessThan(before + 600_000);
     });
 
-    it("a run not yet started shows the project's idle time and stores the one it first starts with", async () => {
-      const idleTime = (idleEndSeconds: number) =>
-        api.projects.update({ params: { projectId: P }, body: { idleEndSeconds } });
-      await idleTime(120);
-      await expect(runOf(63)).resolves.toMatchObject({ startedAt: null, idleEndSeconds: 120 });
-      await idleTime(90);
+    it('a queued run keeps the idle time it was created with, also once it starts', async () => {
+      await api.projects.update({ params: { projectId: P }, body: { idleEndSeconds: 120 } });
+      await expect(runOf(63)).resolves.toMatchObject({ startedAt: null, idleEndSeconds: 300 });
       const row = mockDb.state.runs.find((r) => r.projectId === P && r.number === 63);
       if (!row) throw new Error('run 63 missing');
       setRunStatus(row, 'starting');
-      await idleTime(600);
       setRunStatus(row, 'idle');
       const idle = await runOf(63);
-      expect(idle.idleEndSeconds).toBe(90);
-      expect(Date.parse(idle.idleEndsAt ?? '')).toBe(Date.parse(idle.idleSince ?? '') + 90_000);
+      expect(idle.idleEndSeconds).toBe(300);
+      expect(Date.parse(idle.idleEndsAt ?? '')).toBe(Date.parse(idle.idleSince ?? '') + 300_000);
     });
 
     it('Keep session is a 409 on a run that is neither waiting nor done', async () => {
