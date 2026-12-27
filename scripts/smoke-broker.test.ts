@@ -167,6 +167,27 @@ describe('the broker check in CI and release', () => {
     expect(gate).toContain('bash scripts/smoke-broker.sh');
     expect(job(release, 'images')).toContain('needs: [release-please, gate]');
   });
+
+  it('installs the workspace in every job before it builds the runner context', () => {
+    const builders: string[] = [];
+    for (const file of ['ci.yml', 'publish-main.yml', 'release.yml']) {
+      const text = workflow(file);
+      const jobs = text.slice(text.indexOf('\njobs:\n'));
+      for (const [, name = ''] of jobs.matchAll(/^ {2}([\w-]+):$/gm)) {
+        const steps = job(jobs, name).split(/^(?= {6}- )/m);
+        const build = steps.findIndex((s) => s.includes('node scripts/runner-context.mjs'));
+        if (build === -1) continue;
+        builders.push(`${file} ${name}`);
+        const setup = steps.findIndex((s) => s.includes('uses: ./.github/actions/setup'));
+        expect(setup, `${file} ${name}: setup step`).toBeGreaterThan(-1);
+        expect(setup, `${file} ${name}: setup before the build`).toBeLessThan(build);
+        // A condition on the setup step must still hold for the leg that builds the runner.
+        const condition = /\bif: (.+)/.exec(steps[setup] ?? '')?.[1];
+        expect([undefined, "matrix.image == 'runner'"], `${file} ${name}: setup condition`).toContain(condition);
+      }
+    }
+    expect(builders).toEqual(['ci.yml images', 'publish-main.yml publish', 'release.yml gate', 'release.yml images']);
+  });
 });
 
 describe('scripts/smoke-broker.sh locked pods', () => {
