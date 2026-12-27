@@ -30,7 +30,6 @@ import {
 } from '@agentdesk/contracts';
 import {
   ConnectionUnavailableError,
-  connectReturnAddress,
   connectionHealth,
   connectionSecretName,
   loadAccess,
@@ -241,7 +240,7 @@ export class ConnectionsService {
 
   /** Where the provider sends the browser back after an install: our callback route. */
   private redirectUri(provider: InstalledProvider): string {
-    return connectReturnAddress(this.config.PUBLIC_ORIGIN, provider.manifest.id);
+    return `${this.config.PUBLIC_ORIGIN}/api/connections/${encodeURIComponent(provider.manifest.id)}/callback`;
   }
 
   /** A method of the provider by id, or its first one when none is named. */
