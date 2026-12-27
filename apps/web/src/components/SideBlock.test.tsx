@@ -22,7 +22,7 @@ describe('SideBlock', () => {
     expect(header?.parentElement).toBe(region);
   });
 
-  it('gives the block the measured height of its pinned header, and follows it when it wraps', () => {
+  it('gives its scroll area the measured height of the pinned header, and follows it when it grows', () => {
     let resized = () => {};
     vi.stubGlobal(
       'ResizeObserver',
@@ -34,7 +34,11 @@ describe('SideBlock', () => {
         disconnect() {}
       },
     );
-    render(<SideBlock title="Repository" description="Where agents work" />);
+    render(
+      <div data-pinned-heads data-testid="area">
+        <SideBlock title="Repository" description="Where agents work" />
+      </div>,
+    );
     const region = screen.getByRole('region', { name: 'Repository settings' });
     const header = within(region).getByRole('heading', { name: 'Repository' }).closest('section > div');
 
@@ -42,7 +46,7 @@ describe('SideBlock', () => {
       // jsdom has no layout: the header's height is what the browser would report.
       Object.defineProperty(header, 'offsetHeight', { configurable: true, value: height });
       resized();
-      expect(region.style.getPropertyValue('--head-height')).toBe(`${height}px`);
+      expect(screen.getByTestId('area').style.getPropertyValue('--head-height')).toBe(`${height}px`);
     }
   });
 });

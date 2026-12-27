@@ -279,10 +279,72 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     await reachesLastControl(page, {
       destination: 'Repository and board',
       area: 'Repository and board',
-      // The last block's buttons sit at the bottom of the page: the last button is the last control.
+      // Only that the last block's last button can be on screen at the end of the scroll. It can be the header's Edit (in
+      // view because the header is pinned), so this says nothing about the body controls.
       last: (p) => p.getByRole('region', { name: 'Repository and board' }).getByRole('button').last(),
     });
   });
+});
+
+/** A polling project's Repository block (it ends with "Check now") in a 240 px high window of the given width. */
+async function openPinnedBlock(page: Page, width: number) {
+  await page.setViewportSize({ width: 1280, height: 240 });
+  await page.goto(`/o/${ORG}/p/${ids.project.invoicerWeb}/desk/connections`);
+  await openAgentDestination(page, 'Repository and board');
+  const area = panel(page, 'Repository and board');
+  const repository = area.getByRole('region', { name: 'Repository settings' });
+  const header = repository.locator('> div').first();
+  const check = repository.getByRole('button', { name: 'Check now' });
+  await expect(check).toBeVisible();
+  await page.setViewportSize({ width, height: 240 });
+  // The column first, so the whole area is in the window.
+  const h = await box(heading(page));
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
+  // Under half a pixel of the area may stay below the window (subpixel layout).
+  await expect.poll(async () => (await box(area)).y + (await box(area)).height).toBeLessThan(241);
+  return { area, repository, header, check };
+}
+
+// 320x240 is what a 1280x960 window shows at 400% zoom: the header's description wraps to several lines there.
+test('at 320x240 a body control scrolls fully clear of its pinned block header', async ({ page }) => {
+  const { area, header, check } = await openPinnedBlock(page, 320);
+  // Put the control and its 4 px focus outline right under the header.
+  const a = await box(area);
+  const by = (await box(check)).y - 4 - (a.y + (await box(header)).height);
+  await area.evaluate((el, top) => el.scrollBy(0, top), by);
+
+  const head = await box(header);
+  const button = await box(check);
+  // The header is pinned (at the area's top), and the whole control is between it and the area's bottom.
+  expect(Math.abs(head.y - a.y)).toBeLessThan(1);
+  expect(button.y).toBeGreaterThan(head.y + head.height - 0.5);
+  expect(button.y + button.height).toBeLessThan(a.y + a.height + 0.5);
+  await expect(check).toBeInViewport({ ratio: 1 });
+  // The header has a bottom edge, so content does not end mid-line with no border.
+  expect(await header.evaluate((el) => getComputedStyle(el, '::after').borderBottomWidth)).toBe('1px');
+});
+
+test('PageDown in a short window skips no line under the pinned block header', async ({ page }) => {
+  const { area, header } = await openPinnedBlock(page, 1280);
+  await area.focus();
+  const visible = (await box(area)).height - (await box(header)).height;
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => area.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  // The scroll is animated: wait until it stops.
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = await area.evaluate((el) => el.scrollTop);
+        const still = now === last;
+        last = now;
+        return still;
+      },
+      { intervals: [200] },
+    )
+    .toBe(true);
+  expect(last).toBeLessThanOrEqual(visible);
 });
 
 // WCAG 2.4.11: the pinned block header must not cover a control the keyboard moves to. 390 px wraps the header to two
@@ -320,6 +382,12 @@ test('a control focused by keyboard is not covered by its pinned block header', 
     const head = await box(header);
     // The control and its 4 px focus outline are below the header (half a pixel of subpixel layout allowed).
     expect((await box(check)).y - 4).toBeGreaterThan(head.y + head.height - 0.5);
+
+    // Edit is in the pinned header, so it is already in view: moving focus to it scrolls nothing.
+    const top = await area.evaluate((el) => el.scrollTop);
+    await page.keyboard.press('Shift+Tab');
+    await expect(repository.getByRole('button', { name: 'Edit repository' })).toBeFocused();
+    expect(await area.evaluate((el) => el.scrollTop)).toBe(top);
   }
 });
 

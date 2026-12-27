@@ -69,12 +69,12 @@ export function SideBlock({
   onEdit,
 }: SideBlockProps) {
   const head = useRef<HTMLDivElement>(null);
-  // The pinned header wraps on narrow screens: its measured height is the room a focused control must keep above it.
+  // The measured height of the pinned header is the room its scroll area keeps clear for focus and paging.
   useLayoutEffect(() => {
     const el = head.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(() => {
-      el.parentElement?.style.setProperty('--head-height', `${el.offsetHeight}px`);
+      el.closest<HTMLElement>('[data-pinned-heads]')?.style.setProperty('--head-height', `${el.offsetHeight}px`);
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -83,11 +83,9 @@ export function SideBlock({
   return (
     <section className={styles.block} aria-label={`${title} settings`}>
       {/* A child of the block, not of its first part, so it can stay pinned over the whole block. */}
+      {/* Only the title and Edit are pinned: more would fill a short, narrow window. */}
       <div ref={head} className={styles.head}>
-        <div className={styles.row}>
-          <h2>{title}</h2>
-          <span className={`muted ${styles.meta}`}>{description}</span>
-        </div>
+        <h2>{title}</h2>
         {state === 'ready' && choice && onEdit && (
           <Button size="sm" onClick={onEdit} aria-label={`${copy.edit} ${title.toLowerCase()}`}>
             {copy.edit}
@@ -95,6 +93,7 @@ export function SideBlock({
         )}
       </div>
       <div className={styles.part}>
+        <span className={`muted ${styles.meta}`}>{description}</span>
         {state === 'loading' && (
           <div role="status" aria-busy="true" aria-label={`Loading ${title.toLowerCase()}`}>
             <Skeleton variant="text" lines={3} width="70%" />
