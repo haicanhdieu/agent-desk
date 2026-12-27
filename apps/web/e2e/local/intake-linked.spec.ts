@@ -18,6 +18,7 @@ import {
   acceptViaApi,
   addFakeBoardTicket,
   asPlatformAdmin,
+  createManagedWebhook,
   createOrg,
   createProjectWith,
   fakeBoardExternalId,
@@ -576,6 +577,9 @@ test.describe('BR-21: the mapping is judged when the comment is processed', () =
         intervals: [500, 1000],
       })
       .toEqual([UNMAPPED]);
+    // The poll above passes on the first row it sees: give the intake time to write a second one (#706).
+    await a.owner.page.waitForTimeout(5_000);
+    expect((await ignoredFor(a, pl, c.ticketRef)).map((e) => e.outcome)).toEqual([UNMAPPED]);
     expect((await runsOf(a, pl)).filter((r) => r.ticket?.ref === c.ticketRef)).toEqual([]);
   });
 });
@@ -718,7 +722,7 @@ test.describe('Regression: the same comment twice starts one run', () => {
     await expectOneRunOn(a, p1, ticketRef);
   });
 
-  test('a comment delivered by webhook and then picked up by polling leaves exactly one run', async ({ request }) => {
+  test('a comment picked up by polling and then delivered by webhook leaves exactly one run', async ({ request }) => {
     const { a, pl, mem } = world;
     const account = accountOf(mem);
     const ticketRef = await addFakeBoardTicket(a.owner.page, pl.boardPath ?? '');
@@ -732,9 +736,29 @@ test.describe('Regression: the same comment twice starts one run', () => {
       projectId: pl.id,
       deliver: 'poll',
     });
-    await deliverBoardComment(request, a, pl, { ticketRef, commentId: staged.commentId }, account);
     await pollNow(a, pl);
     await expectOneRunOn(a, pl, ticketRef);
+    // A Polling side ignores webhook deliveries, so the board takes Webhook for the second delivery. It goes this way
+    // round because a switch to Polling starts the cursor at the switch time, past an older comment.
+    const setBoardMode = async (triggerMode: 'polling' | 'webhook'): Promise<void> => {
+      await ok(
+        await a.owner.page.request.patch(`/api/projects/${pl.id}`, { data: { triggerMode } }),
+        200,
+        `set the board to ${triggerMode}`,
+      );
+    };
+    await createManagedWebhook(a.owner.page, pl.id, { id: pl.boardConnectionId });
+    await setBoardMode('webhook');
+    try {
+      await deliverBoardComment(request, a, pl, { ticketRef, commentId: staged.commentId }, account);
+      await expectOneRunOn(a, pl, ticketRef);
+      expect(
+        (await ignoredFor(a, pl, ticketRef)).map((e) => e.outcome),
+        'the delivery was not ignored for the side',
+      ).not.toContain('ignored_side_polling');
+    } finally {
+      await setBoardMode('polling');
+    }
   });
 });
 
