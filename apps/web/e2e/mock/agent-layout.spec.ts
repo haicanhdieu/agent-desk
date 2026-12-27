@@ -234,14 +234,31 @@ for (const [name, height] of [
 }
 
 test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px and reaches the last control', () => {
-  const cases: { destination: string; area: string; last: (page: Page) => Locator }[] = [
+  interface Case {
+    destination: string;
+    area: string;
+    last: (page: Page) => Locator;
+  }
+
+  async function reachesLastControl(page: Page, c: Case): Promise<void> {
+    await open(page, 240);
+    await openAgentDestination(page, c.destination);
+    const area = panel(page, c.area);
+    await expect(area).toBeVisible();
+    expect((await box(area)).height).toBeGreaterThanOrEqual(120);
+    // Scroll the way a person does: the wheel over a part of the page that is in the window. At 240 px the area's
+    // centre is below the window, so first the column (over the heading), then the area (now in view).
+    const head = await box(heading(page));
+    await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
+    for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
+    const a = await box(area);
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
+    await expect(c.last(page).first()).toBeInViewport();
+  }
+
+  const cases: Case[] = [
     { destination: 'Limits', area: 'Limits', last: (page) => page.getByRole('button', { name: 'Save limits' }) },
-    {
-      destination: 'Repository and board',
-      area: 'Repository and board',
-      // The last block's buttons sit at the bottom of the page: the last button is the last control.
-      last: (page) => page.getByRole('region', { name: 'Repository and board' }).getByRole('button').last(),
-    },
     {
       destination: 'Delete project',
       area: 'Danger zone',
@@ -250,22 +267,19 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
   ];
   for (const c of cases) {
     test(c.destination, async ({ page }) => {
-      await open(page, 240);
-      await openAgentDestination(page, c.destination);
-      const area = panel(page, c.area);
-      await expect(area).toBeVisible();
-      expect((await box(area)).height).toBeGreaterThanOrEqual(120);
-      // Scroll the way a person does: the wheel over a part of the page that is in the window. At 240 px the area's
-      // centre is below the window, so first the column (over the heading), then the area (now in view).
-      const head = await box(heading(page));
-      await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
-      for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
-      const a = await box(area);
-      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-      for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
-      await expect(c.last(page).first()).toBeInViewport();
+      await reachesLastControl(page, c);
     });
   }
+
+  // A literal title, so the gate's case picker can select it by name.
+  test('Repository and board', async ({ page }) => {
+    await reachesLastControl(page, {
+      destination: 'Repository and board',
+      area: 'Repository and board',
+      // The last block's buttons sit at the bottom of the page: the last button is the last control.
+      last: (p) => p.getByRole('region', { name: 'Repository and board' }).getByRole('button').last(),
+    });
+  });
 });
 
 /** The Project menu's own scroll area: the menu or the first descendant that scrolls vertically. */
