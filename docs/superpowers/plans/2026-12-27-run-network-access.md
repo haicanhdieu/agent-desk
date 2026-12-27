@@ -858,7 +858,7 @@ keepsPodResources(spec: V1Job): Promise<boolean>;
 - Consumes: Task 9 constants.
 - Produces: `NETWORK_POLICY_KEY = 'network-policy'`; `RunJobInput.locked?: LockedPodInput` and `SetupTestJobInput.locked?: LockedPodInput`, with `export interface LockedPodInput { allowCidrs: string }`. `locked` without `broker` throws `Error('a locked pod needs the broker')`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('builds the same Full pod as before', () => { // T-14
@@ -884,10 +884,10 @@ it('locks a run pod', () => { // T-15
 ```
 
   More cases: requests are as today; a resume (`resume: true`) has no `fetch-tools` and no `setup`, a run whose plugin declares no tool has no `fetch-tools`, a setup test has none either; the setup test pod is locked the same way; the annotations are `dev.gvisor.spec.mount.gateway-shared.{share:'pod',type:'tmpfs',options:'rw'}`; no rule text is anywhere in the Job; `NODE_USE_ENV_PROXY=1`; `gateway-shared/ca-bundle.crt` is mounted by `subPath` over `/etc/ssl/certs/ca-certificates.crt` in `setup` and `agent`; ephemeral storage limits stay on the containers.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "locks a run pod"`. Expected: FAIL.
-- [ ] **Step 3: Implement** inside `podJob`, from "Shared names". In a locked pod the broker CA and proxy URL are not given to `setup` and `agent`; the room copies the gateway's `ca.crt` to `BROKER_CA_PATH`, so `BROKER_CA_PATH` stays in their env and the entrypoint's bundle block works unchanged. The gateway's group is 10001 so the policy file can be mode `0440`. Startup probe: exec, `periodSeconds: 1`, `failureThreshold: 60`. The gateway keeps memory and CPU requests at today's totals by taking none of its own.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): build a locked pod for None and Limited runs`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "locks a run pod"`. Expected: FAIL.
+- [x] **Step 3: Implement** inside `podJob`, from "Shared names". In a locked pod the broker CA and proxy URL are not given to `setup` and `agent`; the room copies the gateway's `ca.crt` to `BROKER_CA_PATH`, so `BROKER_CA_PATH` stays in their env and the entrypoint's bundle block works unchanged. The gateway's group is 10001 so the policy file can be mode `0440`. Startup probe: exec, `periodSeconds: 1`, `failureThreshold: 60`. The gateway keeps memory and CPU requests at today's totals by taking none of its own.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): build a locked pod for None and Limited runs`.
 
 ### Task 11: Local cluster runs the real gateway
 

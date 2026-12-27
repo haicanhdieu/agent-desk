@@ -1,4 +1,4 @@
-import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
+import type { V1Container, V1EnvVar, V1Job, V1Toleration, V1Volume } from '@kubernetes/client-node';
 import {
   ChangeRequestCommands,
   CommentCommands,
@@ -14,6 +14,9 @@ import type { Config } from '../config';
 import { runnerSizeOrDefault } from '../resources/reservation';
 import type { ResourceVector } from '../resources/types';
 import {
+  FETCH_TOOLS_CONTAINER,
+  GATEWAY_CONTAINER,
+  ROOM_SECCOMP_PROFILE,
   RUN_CONTAINER,
   RUN_LABELS,
   SETUP_TEST_KIND,
@@ -153,6 +156,15 @@ export interface BrokerInput {
   allowCidrs?: readonly string[];
 }
 
+/** Key in the run Secret that holds the network policy of a locked pod (JSON); only the gateway mounts it. */
+export const NETWORK_POLICY_KEY = 'network-policy';
+
+/** A None or Limited pod: `setup` and `agent` run in a locked room whose only way out is the `gateway` sidecar. */
+export interface LockedPodInput {
+  /** Private ranges the operator opened, as the gateway reads them (comma separated; empty for none). */
+  allowCidrs: string;
+}
+
 export interface RunJobInput {
   runId: string;
   orgId: string;
@@ -219,6 +231,8 @@ export interface RunJobInput {
   reportCreatedChangeRequests?: boolean;
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
+  /** Lock the pod's network (needs `broker`); absent is the Full pod. */
+  locked?: LockedPodInput;
 }
 
 // Re-validated here, not trusted from the plugin: a name or version reaches the pod as a path component and a
@@ -348,9 +362,9 @@ function projectEnvVars(
 
 /**
  * Proxy variables (from the run Secret, never literal), the placeholders, and what the pod needs to send only the
- * credential hosts to the broker.
+ * credential hosts to the broker. A locked pod gets the placeholders only: its gateway holds the route to the broker.
  */
-function brokerEnvVars(secretName: string, broker: BrokerInput): V1EnvVar[] {
+function brokerEnvVars(secretName: string, broker: BrokerInput, locked: boolean): V1EnvVar[] {
   for (const p of broker.placeholderEnv) {
     if (!BROKER_PLACEHOLDER_NAME.test(p.name)) throw new Error(`invalid broker placeholder env name: ${p.name}`);
   }
@@ -360,17 +374,102 @@ function brokerEnvVars(secretName: string, broker: BrokerInput): V1EnvVar[] {
     name,
     valueFrom: { secretKeyRef: { name: secretName, key: BROKER_PROXY_URL_KEY } },
   });
+  const placeholders = broker.placeholderEnv.map((p) => ({ name: p.name, value: p.value }));
+  if (locked) return placeholders;
   return [
     proxyRef('HTTPS_PROXY'),
     proxyRef('https_proxy'),
     { name: 'NO_PROXY', value: BROKER_NO_PROXY },
     { name: 'no_proxy', value: BROKER_NO_PROXY },
-    ...broker.placeholderEnv.map((p) => ({ name: p.name, value: p.value })),
+    ...placeholders,
     // Set but empty means everything goes direct; absent means everything goes to the broker.
     ...(hosts !== undefined ? [{ name: 'AGENTDESK_BROKER_HOSTS', value: hosts.join(',') }] : []),
     ...(broker.allowCidrs?.length
       ? [{ name: 'AGENTDESK_EGRESS_ALLOW_CIDRS', value: broker.allowCidrs.join(',') }]
       : []),
+  ];
+}
+
+const ROOM_COMMAND = ['/usr/local/bin/room.sh', '/usr/local/bin/entrypoint.sh'];
+const LIB_DIR = '/usr/local/lib/agentdesk';
+const GATEWAY_UID = 10002;
+const GATEWAY_COMMAND = ['node', `${LIB_DIR}/gateway.mjs`];
+const GATEWAY_SHARED_VOLUME = 'gateway-shared';
+const GATEWAY_SHARED_DIR = '/run/agentdesk-gateway';
+const GATEWAY_STATE_VOLUME = 'gateway-state';
+const GATEWAY_STATE_DIR = '/run/gateway-state';
+const GATEWAY_CONFIG_VOLUME = 'gateway-config';
+const GATEWAY_CONFIG_DIR = '/etc/agentdesk-gateway';
+const GATEWAY_POLICY_FILE = 'policy.json';
+/** Group-readable only: the gateway shares the pod's group, and no other container mounts it. */
+const GATEWAY_CONFIG_FILE_MODE = 0o440;
+/** The system roots plus the gateway CA, written by the gateway; mounted over the image's CA file. */
+const GATEWAY_CA_BUNDLE_FILE = 'ca-bundle.crt';
+const SYSTEM_CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt';
+const TOOLS_VOLUME = 'tools-cache';
+const TOOLS_DIR = '/run/agentdesk-tools';
+/** Names the room sets itself: a project env must not use them, as with the broker's proxy variables. */
+const ROOM_PROXY_ENV_NAMES = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'];
+/** gVisor shares the socket between the containers only with these; other runtimes ignore them. */
+const GVISOR_SHARED_MOUNT_ANNOTATIONS: Record<string, string> = {
+  [`dev.gvisor.spec.mount.${GATEWAY_SHARED_VOLUME}.share`]: 'pod',
+  [`dev.gvisor.spec.mount.${GATEWAY_SHARED_VOLUME}.type`]: 'tmpfs',
+  [`dev.gvisor.spec.mount.${GATEWAY_SHARED_VOLUME}.options`]: 'rw',
+};
+
+/**
+ * The native sidecar that is a locked pod's only way out. It alone gets the broker proxy key, the broker's CA and the
+ * policy. It takes no cpu or memory of its own: the pod-level limit covers it.
+ */
+function gatewayContainer(o: { image: string; secretName: string; allowCidrs: string }): V1Container {
+  return {
+    name: GATEWAY_CONTAINER,
+    image: o.image,
+    restartPolicy: 'Always',
+    command: GATEWAY_COMMAND,
+    startupProbe: { exec: { command: [...GATEWAY_COMMAND, '--probe'] }, periodSeconds: 1, failureThreshold: 60 },
+    env: [
+      { name: 'GATEWAY_POLICY_FILE', value: `${GATEWAY_CONFIG_DIR}/${GATEWAY_POLICY_FILE}` },
+      { name: 'GATEWAY_SHARED_DIR', value: GATEWAY_SHARED_DIR },
+      { name: 'GATEWAY_STATE_DIR', value: GATEWAY_STATE_DIR },
+      {
+        name: 'GATEWAY_BROKER_URL',
+        valueFrom: { secretKeyRef: { name: o.secretName, key: BROKER_PROXY_URL_KEY } },
+      },
+      { name: 'GATEWAY_BROKER_CA_FILE', value: `${GATEWAY_CONFIG_DIR}/${BROKER_CA_FILE}` },
+      { name: 'GATEWAY_ALLOW_CIDRS', value: o.allowCidrs },
+    ].map(literalEnv),
+    securityContext: {
+      allowPrivilegeEscalation: false,
+      runAsNonRoot: true,
+      runAsUser: GATEWAY_UID,
+      runAsGroup: RUNNER_UID,
+      capabilities: { drop: ['ALL'] },
+      seccompProfile: { type: 'RuntimeDefault' },
+    },
+    volumeMounts: [
+      { name: GATEWAY_SHARED_VOLUME, mountPath: GATEWAY_SHARED_DIR },
+      { name: GATEWAY_STATE_VOLUME, mountPath: GATEWAY_STATE_DIR },
+      { name: GATEWAY_CONFIG_VOLUME, mountPath: GATEWAY_CONFIG_DIR, readOnly: true },
+    ],
+  };
+}
+
+function gatewayVolumes(secretName: string): V1Volume[] {
+  return [
+    { name: GATEWAY_SHARED_VOLUME, emptyDir: {} },
+    { name: GATEWAY_STATE_VOLUME, emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } },
+    {
+      name: GATEWAY_CONFIG_VOLUME,
+      secret: {
+        secretName,
+        items: [
+          { key: NETWORK_POLICY_KEY, path: GATEWAY_POLICY_FILE },
+          { key: BROKER_CA_KEY, path: BROKER_CA_FILE },
+        ],
+        defaultMode: GATEWAY_CONFIG_FILE_MODE,
+      },
+    },
   ];
 }
 
@@ -399,17 +498,32 @@ function podJob(o: {
   broker?: BrokerInput;
   /** Run the setup script in a `setup` init container (same image and resources) with these Setup only secrets. */
   setup?: { secrets: readonly SetupOnlySecret[] };
+  locked?: LockedPodInput;
+  /** A locked pod only: the tools the `fetch-tools` init container downloads before the room closes. */
+  fetchTools?: readonly RunnerTool[];
 }): V1Job {
-  const { name, labels, pod: p } = o;
+  const { name, labels, pod: p, locked } = o;
+  if (locked && !o.broker) throw new Error('a locked pod needs the broker');
+  const fetchTools = locked && o.fetchTools?.length ? o.fetchTools : undefined;
   const sized = podCpuMemory(o);
   const secretEnv: V1EnvVar[] = [REPO_URL_KEY, ...o.secretEnvKeys].map((key) => ({
     name: key,
     valueFrom: { secretKeyRef: { name, key } },
   }));
-  const brokerEnv: V1EnvVar[] = o.broker ? brokerEnvVars(name, o.broker) : [];
+  const brokerEnv: V1EnvVar[] = o.broker ? brokerEnvVars(name, o.broker, locked !== undefined) : [];
+  const roomEnv: V1EnvVar[] = locked
+    ? [
+        { name: 'AGENTDESK_LOCKED', value: '1' },
+        { name: 'NODE_USE_ENV_PROXY', value: '1' },
+        // The room copies the gateway CA here, so the entrypoint builds its bundle as for the broker's CA.
+        { name: 'BROKER_CA_PATH', value: BROKER_CA_PATH },
+        ...(fetchTools ? [{ name: 'AGENTDESK_TOOLS_LOCAL_DIR', value: TOOLS_DIR }] : []),
+      ]
+    : [];
   const platformEnv: V1EnvVar[] = [
     ...secretEnv,
     ...brokerEnv,
+    ...roomEnv,
     { name: 'AGENTDESK_TOKEN_FILE', value: `${TOKEN_DIR}/${TOKEN_FILE}` },
     { name: 'AGENTDESK_GIT_USERNAME', value: o.gitUsername },
     { name: 'AGENTDESK_GIT_HOST', value: o.gitHost },
@@ -417,7 +531,12 @@ function podJob(o: {
     { name: 'AGENTDESK_CLI_TOKEN_ENV', value: o.cliTokenEnvNames.join(',') },
     ...o.env,
   ];
-  const platformNames = [...platformEnv.map((e) => e.name), ...o.cliTokenEnvNames, WORKSPACE_TOKEN_KEY];
+  const platformNames = [
+    ...platformEnv.map((e) => e.name),
+    ...(locked ? ROOM_PROXY_ENV_NAMES : []),
+    ...o.cliTokenEnvNames,
+    WORKSPACE_TOKEN_KEY,
+  ];
   const setupOnlyNames = (o.setup?.secrets ?? []).map((s) => s.name);
   const clash = setupOnlyNames.find((n, i) => platformNames.includes(n) || setupOnlyNames.indexOf(n) !== i);
   if (clash !== undefined) throw new ProjectEnvClashError(clash);
@@ -426,9 +545,10 @@ function podJob(o: {
     name: s.name,
     valueFrom: { secretKeyRef: { name, key: s.key } },
   }));
+  // A locked pod has one cpu and memory limit, on the pod: the gateway and the agent share it (ADR-0109).
   const resources = {
     requests: sized.requests,
-    limits: { ...sized.limits, 'ephemeral-storage': p.ephemeralStorageLimit },
+    limits: { ...(locked ? {} : sized.limits), 'ephemeral-storage': p.ephemeralStorageLimit },
   };
   const securityContext = {
     allowPrivilegeEscalation: false,
@@ -437,15 +557,67 @@ function podJob(o: {
     capabilities: { drop: ['ALL'] },
     seccompProfile: { type: 'RuntimeDefault' as const },
   };
+  const containerEnv = [...projectEnv, ...platformEnv];
+  const brokerCaMount = o.broker !== undefined && !locked;
   const volumeMounts = [
     { name: 'workspace', mountPath: '/workspace' },
     { name: TOKEN_VOLUME, mountPath: TOKEN_DIR, readOnly: true },
     { name: RUN_VOLUME, mountPath: RUN_DIR },
-    ...(o.broker
+    ...(brokerCaMount
       ? [{ name: BROKER_CA_VOLUME, mountPath: BROKER_CA_PATH, subPath: BROKER_CA_FILE, readOnly: true }]
       : []),
+    ...(locked
+      ? [
+          { name: GATEWAY_SHARED_VOLUME, mountPath: GATEWAY_SHARED_DIR, readOnly: true },
+          {
+            name: GATEWAY_SHARED_VOLUME,
+            mountPath: SYSTEM_CA_BUNDLE,
+            subPath: GATEWAY_CA_BUNDLE_FILE,
+            readOnly: true,
+          },
+        ]
+      : []),
+    ...(fetchTools ? [{ name: TOOLS_VOLUME, mountPath: TOOLS_DIR, readOnly: true }] : []),
   ];
-  const containerEnv = [...projectEnv, ...platformEnv];
+  // `setup` and `agent`: in a locked pod they start in the room, under the profile that lets it be made.
+  const sandbox = {
+    resources,
+    securityContext: locked
+      ? {
+          ...securityContext,
+          seccompProfile: { type: 'Localhost' as const, localhostProfile: ROOM_SECCOMP_PROFILE },
+        }
+      : securityContext,
+    volumeMounts,
+    ...(locked ? { command: ROOM_COMMAND } : {}),
+  };
+  const initContainers: V1Container[] = [
+    ...(locked ? [gatewayContainer({ image: o.image, secretName: name, allowCidrs: locked.allowCidrs })] : []),
+    // Outside the room, before any repository code exists: the room would refuse the download host.
+    ...(fetchTools
+      ? [
+          {
+            name: FETCH_TOOLS_CONTAINER,
+            image: o.image,
+            command: ['node', `${LIB_DIR}/install-tools.mjs`, '--fetch', TOOLS_DIR],
+            env: [{ name: 'AGENTDESK_RUNNER_TOOLS', value: JSON.stringify(fetchTools) }].map(literalEnv),
+            resources,
+            securityContext,
+            volumeMounts: [{ name: TOOLS_VOLUME, mountPath: TOOLS_DIR }],
+          },
+        ]
+      : []),
+    ...(o.setup
+      ? [
+          {
+            name: SETUP_CONTAINER,
+            image: o.image,
+            env: [...containerEnv, ...setupEnv, { name: 'RUN_PHASE', value: 'prepare' }].map(literalEnv),
+            ...sandbox,
+          },
+        ]
+      : []),
+  ];
   return {
     apiVersion: 'batch/v1',
     kind: 'Job',
@@ -455,7 +627,7 @@ function podJob(o: {
       activeDeadlineSeconds: o.activeDeadlineSeconds,
       ttlSecondsAfterFinished: TTL_AFTER_FINISHED_SECONDS,
       template: {
-        metadata: { labels },
+        metadata: { labels, ...(locked ? { annotations: { ...GVISOR_SHARED_MOUNT_ANNOTATIONS } } : {}) },
         spec: {
           restartPolicy: 'Never',
           automountServiceAccountToken: false,
@@ -471,28 +643,14 @@ function podJob(o: {
           ...(p.tolerations ? { tolerations: p.tolerations } : {}),
           ...(p.runtimeClassName ? { runtimeClassName: p.runtimeClassName } : {}),
           ...(p.userNamespace ? { hostUsers: false } : {}),
-          ...(o.setup
-            ? {
-                initContainers: [
-                  {
-                    name: SETUP_CONTAINER,
-                    image: o.image,
-                    env: [...containerEnv, ...setupEnv, { name: 'RUN_PHASE', value: 'prepare' }].map(literalEnv),
-                    resources,
-                    securityContext,
-                    volumeMounts,
-                  },
-                ],
-              }
-            : {}),
+          ...(locked ? { resources: { limits: sized.limits } } : {}),
+          ...(initContainers.length > 0 ? { initContainers } : {}),
           containers: [
             {
               name: RUN_CONTAINER,
               image: o.image,
               env: (o.setup ? [...containerEnv, { name: 'RUN_PHASE', value: 'agent' }] : containerEnv).map(literalEnv),
-              resources,
-              securityContext,
-              volumeMounts,
+              ...sandbox,
             },
           ],
           volumes: [
@@ -511,7 +669,7 @@ function podJob(o: {
               },
             },
             { name: RUN_VOLUME, emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } },
-            ...(o.broker
+            ...(brokerCaMount
               ? [
                   {
                     name: BROKER_CA_VOLUME,
@@ -523,6 +681,8 @@ function podJob(o: {
                   },
                 ]
               : []),
+            ...(locked ? gatewayVolumes(name) : []),
+            ...(fetchTools ? [{ name: TOOLS_VOLUME, emptyDir: {} }] : []),
           ],
         },
       },
@@ -599,6 +759,9 @@ export function buildRunJob(input: RunJobInput): V1Job {
     runnerSize: input.runnerSize ?? null,
     projectEnv: input.projectEnv,
     ...(input.broker ? { broker: input.broker } : {}),
+    ...(input.locked ? { locked: input.locked } : {}),
+    // A resumed pod has the tools on its volume and only relinks them.
+    ...(input.resume ? {} : { fetchTools: runnerTools }),
     ...(!input.resume && input.setupScript ? { setup: { secrets: input.setupOnlySecrets ?? [] } } : {}),
   });
 }
@@ -631,6 +794,8 @@ export interface SetupTestJobInput {
   setupOnlySecrets?: SetupOnlySecret[];
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
+  /** Lock the pod's network (needs `broker`); absent is the Full pod. */
+  locked?: LockedPodInput;
 }
 
 export function setupTestLabels(input: {
@@ -677,6 +842,7 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     runnerSize: setupTestReservation(input.pod, input.runnerSize),
     projectEnv: input.projectEnv,
     ...(input.broker ? { broker: input.broker } : {}),
+    ...(input.locked ? { locked: input.locked } : {}),
     ...(input.script ? { setup: { secrets: input.setupOnlySecrets ?? [] } } : {}),
   });
 }
