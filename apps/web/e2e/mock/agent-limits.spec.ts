@@ -53,6 +53,29 @@ async function leaveAndComeBack(page: Page): Promise<void> {
   await openAgentDestination(page, 'Limits');
 }
 
+/**
+ * Whether the focused control shows its focus: an outline or box shadow that goes away with the focus, on the control,
+ * the mark beside it (radios) or the box around it (inputs).
+ */
+const showsFocus = (target: Locator) =>
+  target.evaluate((el: HTMLElement) => {
+    const rings = () =>
+      [el, el.nextElementSibling, el.parentElement].map((node) => {
+        if (!node) return '';
+        const { outlineStyle, outlineWidth, outlineColor, boxShadow } = getComputedStyle(node);
+        const outline =
+          outlineStyle !== 'none' && parseFloat(outlineWidth) > 0
+            ? `${outlineStyle} ${outlineWidth} ${outlineColor}`
+            : '';
+        return outline || boxShadow !== 'none' ? `${outline} ${boxShadow}` : '';
+      });
+    const focused = rings();
+    el.blur();
+    const blurred = rings();
+    el.focus();
+    return focused.some((ring, i) => ring !== '' && ring !== blurred[i]);
+  });
+
 const box = async (loc: Locator) => {
   const b = await loc.boundingBox();
   if (!b) throw new Error('the element has no box');
@@ -346,6 +369,9 @@ for (const [from, title] of [
       await page.setViewportSize({ width, height });
       await page.goto(`${LIMITS}&run=424&from=${from}`);
       await expect(card(page, 'Live runs').getByText(title)).toBeInViewport();
+      // The card arrived at has the selected border; the others keep the plain one.
+      const plain = await card(page, 'New runs').evaluate((el) => getComputedStyle(el).borderTopColor);
+      await expect(card(page, 'Live runs')).not.toHaveCSS('border-top-color', plain);
       await expect(page.getByRole('link', { name: 'Back to the run' })).toHaveAttribute('href', `${PROJECT}/runs/424`);
       await expect(page.getByRole('complementary')).toHaveCount(0);
     });
@@ -407,10 +433,11 @@ test('keyboard only: change every field in every pane, save each and end on the 
   await openLimits(page);
   const tabTo = async (target: Locator) => {
     for (let i = 0; i < 80; i += 1) {
-      if (await target.evaluate((el) => el === document.activeElement)) return;
+      if (await target.evaluate((el) => el === document.activeElement)) break;
       await page.keyboard.press('Tab');
     }
     await expect(target).toBeFocused();
+    expect(await showsFocus(target), `visible focus on ${target.toString()}`).toBe(true);
   };
   const retype = async (target: Locator, value: string) => {
     await tabTo(target);
