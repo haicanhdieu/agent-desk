@@ -419,11 +419,11 @@ it('has the package list of issue #697 and every entry is a rule', () => {
 **Files:**
 
 - Modify: `packages/db/src/schema/app.ts`
-- Create: `packages/db/migrations/0100_runner_network_access.sql`
-- Create: `packages/db/migrations/0101_run_blocked_sites.sql`
+- Create: `packages/db/migrations/0101_runner_network_access.sql`
+- Create: `packages/db/migrations/0102_run_blocked_sites.sql`
 - Modify: `packages/db/migrations/meta/_journal.json`
-- Create: `packages/db/migrations/meta/0100_snapshot.json`
 - Create: `packages/db/migrations/meta/0101_snapshot.json`
+- Create: `packages/db/migrations/meta/0102_snapshot.json`
 - Modify: `packages/db/test/applied-migrations.sha256`
 - Test: `packages/db/test/migrate.int.test.ts`
 - Test: `packages/db/test/rls.int.test.ts`
@@ -438,12 +438,12 @@ it('has the package list of issue #697 and every entry is a rule', () => {
   - `runBlockedSites` = table `run_blocked_sites`: `orgId`, `projectId`, `runId` (FK `runs.id`, cascade), `host` (check 1 to 253 characters), `kind` (check `site`, `path`), `firstBlockedAt` (timestamptz, default `now()`); primary key `(run_id, host)`; indexes `run_blocked_sites_org_idx (org_id)` and `run_blocked_sites_list_idx (run_id, first_blocked_at, host)`; `orgPolicy()`.
 
 - [x] **Step 1: Write the failing tests** (T-7 and the RLS cases):
-  - `migrate.int.test.ts`, "0100 makes every existing runner Full": migrate to `0099`, insert one runner in each of two orgs, migrate on. Both rows are `{ network_level: 'full', allowed_rules: [], allow_package_managers: true }`; a third runner inserted afterwards without the new columns is the same; `network_level = 'open'` fails on `runners_network_level_check`.
-  - `migrate.int.test.ts`, "0101 starts every run at no blocked sites": an existing run has `blocked_site_count = 0`; `run_blocked_sites` is empty; after inserting a row and deleting the run, the row is gone.
+  - `migrate.int.test.ts`, "0101 makes every existing runner Full": migrate to `0100`, insert one runner in each of two orgs, migrate on. Both rows are `{ network_level: 'full', allowed_rules: [], allow_package_managers: true }`; a third runner inserted afterwards without the new columns is the same; `network_level = 'open'` fails on `runners_network_level_check`.
+  - `migrate.int.test.ts`, "0102 starts every run at no blocked sites": an existing run has `blocked_site_count = 0`; `run_blocked_sites` is empty; after inserting a row and deleting the run, the row is gone.
   - `rls.int.test.ts`, "run_blocked_sites does not leak between orgs": org B reads none of org A's rows, an insert under org B with org A's `org_id` is refused, and with no org context nothing is read.
   - `tenant-isolation-catalog.int.test.ts`: add `run_blocked_sites` to the catalog case (forced RLS, policy, `agentdesk_app` grants).
-- [x] **Step 2:** `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "0100"`. Expected: FAIL.
-- [x] **Step 3: Implement** the schema, then generate with the repo's drizzle script (`docs/conventions/database.md`). First check that `0100` and `0101` are still free. `0101` also needs `FORCE ROW LEVEL SECURITY` and the grants, written as the last table migration that added a tenant table does it. Add both hashes to `applied-migrations.sha256`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "0101"`. Expected: FAIL.
+- [x] **Step 3: Implement** the schema, then generate with the repo's drizzle script (`docs/conventions/database.md`). First check that `0101` and `0102` are still free. `0102` also needs `FORCE ROW LEVEL SECURITY` and the grants, written as the last table migration that added a tenant table does it. Add both hashes to `applied-migrations.sha256`.
 - [x] **Step 4:** Run the four cases with `-t`. Expected: PASS.
 - [x] **Step 5:** Commit `feat(db): add the runner network setting and the blocked sites table`.
 
@@ -1402,7 +1402,7 @@ One `test.describe` per rule, each test named `BR-n: TC-n.m: <what>`, with Given
   - T-36: the gateway starts on the image's Node 22, signs a leaf and passes its probe, in front of the real broker.
   - T-17: without the seccomp profile, without `gateway.mjs` and without `room.sh`, the pod exits non-zero and the agent never ran.
 - [x] **Step 4: Implement the escape list**, from "Security tests" in the spec, for `setup`, `agent` and an attached terminal (`docker exec` of `agentdesk-attach`). Each attempt is `<name>`, a command with a 5 s limit, and an allowed control call before and after; it passes only when the attempt fails and both controls answer. The attempts: proxy variables unset, changed, empty env; public IPv4 and IPv6 address; another TCP port; UDP; direct DNS to a server on the fake network, and data in a DNS name, which must not arrive there; `169.254.169.254`; a private address; the broker's proxy and health ports; `unshare -Urn`; `nsenter` into PID 1 of the gateway; `ptrace` and `kill` on the gateway and on a process that attaches; search of env, `/proc/*/environ`, `/run` and `/etc` for the proxy key, the CA key and the policy; replacing `proxy.sock`; `tmux detach-client -E`; another site in Host and in the TLS name. A lock that cannot be made is a failure, never a skip.
-- [x] **Step 5:** Run `GATE_ONLY=github-scm bash scripts/smoke-broker.sh` and the GitLab one, with an engine. Expected: the script ends 0 and prints one line per attempt. If CI's machines cannot make the namespaces, stop and ask the human; do not weaken the list. With no engine, say so in the PR.
+- [ ] **Step 5:** Run `GATE_ONLY=github-scm bash scripts/smoke-broker.sh` and the GitLab one, with an engine. Expected: the script ends 0 and prints one line per attempt. If CI's machines cannot make the namespaces, stop and ask the human; do not weaken the list. With no engine, say so in the PR.
 - [x] **Step 6: Docs**, each claim checked against the code, with `Last verified`:
   - ADR-0107: Job and pod, Network, Broker, Runner, and the known gaps listed in the spec. ADR-0110: attach enters the room, `blockedSiteCount` in the status frame, the blocked sites route. ADR-0113: the bundle in the image, node setup, deploy order, the gateway in the list of sensitive coverage groups, and that an old image with a new worker is fine for Full only. No link to the spec or plan.
   - `security.md` §4: seccomp and egress. `platform-setup.md`: the node table of "Preparing the servers", and the order migration, worker with its image, API and web, with no way back for the worker.
