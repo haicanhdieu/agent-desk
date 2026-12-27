@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
+import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure } from '@temporalio/common';
@@ -12,6 +13,9 @@ import {
   BROKER_PROXY_URL_KEY,
   FakeKubeGateway,
   MemorySecretStore,
+  NETWORK_POLICY_KEY,
+  credentialSecretData,
+  credentialSecretName,
   cpuQuantityToMillicores,
   createPluginHost,
   createProviderRegistry,
@@ -172,6 +176,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     readSecret: (n) => kube.readSecret(n),
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
+    keepsPodResources: (j) => kube.keepsPodResources(j),
     getRunPod: (n) => kube.getRunPod(n),
     setJobDeadline: (n, s) => kube.setJobDeadline(n, s),
     streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
@@ -1687,5 +1692,303 @@ describe('createSetupTestJob personal tokens', () => {
     expect(secret['workspace-token']).not.toBe(CLONE_TOKEN);
     expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
     await acts.finalizeSetupTest(ref);
+  });
+});
+
+describe("a setup test takes its runner's network access", () => {
+  const NOT_STARTED = 'The setup test did not start: the network limit could not be set up.';
+  const AGENT_KEY = 'sk-ant-agent-key-123456';
+  const GATEWAY_VALUE = 'gateway-value-network-1';
+  const ids: string[] = [];
+  let g = memoryGrants();
+
+  const on = (over: Partial<SetupTestActivityDeps> = {}) =>
+    deps({
+      config: { ...config, RUN_CREDENTIAL_BROKER: 'on', BROKER_PROXY_URL: 'http://broker.test:3128' },
+      grants: g.grants,
+      grantReader: g.grantReader,
+      ...over,
+    });
+
+  beforeEach(() => {
+    g = memoryGrants();
+    podAccessOf = (i) => ({
+      credentials: [{ id: 'workspace', value: i.workspaceToken }],
+      routes: [
+        {
+          credentialId: 'workspace',
+          hosts: ['code.test'],
+          methods: ['GET'],
+          paths: ['/api/{repoPath}/**'],
+          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+        },
+      ],
+      env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+    });
+  });
+  afterEach(async () => {
+    podAccessOf = null;
+    await asOwner(async (c) => {
+      await c.query(
+        `update runners set network_level = 'full', allowed_rules = '{}', allow_package_managers = true where id = $1`,
+        [defaultRunnerId],
+      );
+      await c.query('delete from agents where project_id = $1', [projectId]);
+      await c.query('delete from project_env_vars where project_id = $1', [projectId]);
+    });
+    for (const name of ids.splice(0)) await secrets.delete(name);
+  });
+
+  const setNetwork = (level: 'full' | 'limited' | 'none') =>
+    asOwner((c) =>
+      c.query(
+        `update runners set network_level = $2, allowed_rules = '{allowed.test}', allow_package_managers = false
+         where id = $1`,
+        [defaultRunnerId, level],
+      ),
+    );
+
+  async function addAgent(credential: boolean): Promise<void> {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into agents (org_id, project_id, name, provider, model, max_turns, is_default)
+         values ($1, $2, 'Main', 'claude', '', 30, true) returning id`,
+        [ORG, projectId],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    if (!credential) return;
+    const name = credentialSecretName(ORG, id);
+    await secrets.put(name, credentialSecretData('api_key', AGENT_KEY, null));
+    ids.push(name);
+  }
+
+  async function addGatewaySecret(): Promise<void> {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by, mode, gateway)
+         values ($1, $2, $3, 'E2E_GW', 'secret', 10, 'tester', 'gateway', $4) returning id`,
+        [
+          ORG,
+          projectId,
+          defaultRunnerId,
+          JSON.stringify({ hosts: ['gw.example.com'], attach: { kind: 'header', name: 'Authorization' } }),
+        ],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    const name = projectEnvSecretName(ORG, id);
+    await secrets.put(name, { value: GATEWAY_VALUE });
+    ids.push(name);
+  }
+
+  const Policy = z.object({
+    rules: z.array(z.string()),
+    always: z.array(z.object({ host: z.string(), port: z.number(), paths: z.array(z.string()), via: z.string() })),
+  });
+  const policyOf = async (ref: SetupTestRef): Promise<z.infer<typeof Policy> | null> => {
+    const raw = (await kube.readSecret(setupTestJobName(ref.setupTestId)))?.[NETWORK_POLICY_KEY];
+    return raw === undefined ? null : Policy.parse(JSON.parse(raw));
+  };
+
+  const recording = (jobs: V1Job[], over: Partial<KubeGateway> = {}): KubeGateway =>
+    wrapKube({
+      ensureJob: async (j) => {
+        jobs.push(j);
+        await kube.ensureJob(j);
+      },
+      ...over,
+    });
+
+  const hasGateway = (job: V1Job | undefined): boolean =>
+    job?.spec?.template.spec?.initContainers?.some((c) => c.name === 'gateway') ?? false;
+
+  it("a setup test reaches the runner's Gateway sites without the secret", async () => {
+    await setNetwork('limited');
+    await addAgent(true);
+    await addGatewaySecret();
+    const ref = await seedTest('make setup');
+    const jobs: V1Job[] = [];
+    const acts = createSetupTestActivities(on({ kube: recording(jobs) }));
+    await acts.createSetupTestJob(ref);
+    const policy = await policyOf(ref);
+    expect(policy?.rules).toEqual(['allowed.test']);
+    expect(policy?.always.map(({ host, via }) => ({ host, via }))).toEqual([
+      { host: 'code.test', via: 'broker' },
+      { host: 'api.anthropic.com', via: 'direct' },
+      { host: 'gw.example.com', via: 'direct' },
+    ]);
+    expect(policy?.always.at(-1)).toMatchObject({ port: 443, paths: ['/', '/**'] });
+    expect(hasGateway(jobs[0])).toBe(true);
+    const data = await g.backend.get(grantSecretName(ORG, 'setup-test', ref.setupTestId));
+    const grant = data === null ? null : decodeGrantSecret(data);
+    expect(grant?.routes.flatMap((r) => r.hosts)).toEqual(['code.test']);
+    const everything = JSON.stringify([grant, await kube.readSecret(setupTestJobName(ref.setupTestId)), jobs]);
+    expect(everything).not.toContain(GATEWAY_VALUE);
+    expect(everything).not.toContain('E2E_GW');
+    expect(everything).not.toContain(AGENT_KEY);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it.each(['missing', 'without a credential'])('no usable default agent: the agent is %s', async (why) => {
+    await setNetwork('limited');
+    if (why === 'without a credential') await addAgent(false);
+    const ref = await seedTest('make setup');
+    const acts = createSetupTestActivities(on());
+    await acts.createSetupTestJob(ref);
+    expect((await policyOf(ref))?.always.map((a) => a.host)).toEqual(['code.test']);
+    expect((await load(ref)).test?.status).toBe('running');
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a setup test takes the saved setting', async () => {
+    const start = async (level: 'full' | 'limited' | 'none') => {
+      await setNetwork(level);
+      const ref = await seedTest('make setup');
+      const jobs: V1Job[] = [];
+      const acts = createSetupTestActivities(on({ kube: recording(jobs) }));
+      await acts.createSetupTestJob(ref);
+      const out = { policy: await policyOf(ref), gateway: hasGateway(jobs[0]) };
+      await acts.finalizeSetupTest(ref);
+      return out;
+    };
+    expect((await start('limited')).policy?.rules).toEqual(['allowed.test']);
+    expect((await start('none')).policy?.rules).toEqual([]);
+    expect(await start('full')).toEqual({ policy: null, gateway: false });
+  });
+
+  it('a locked test whose code plugin declares no pod access still gets its gateway', async () => {
+    await setNetwork('none');
+    podAccessOf = null;
+    const ref = await seedTest('make setup');
+    const jobs: V1Job[] = [];
+    const acts = createSetupTestActivities(on({ kube: recording(jobs) }));
+    await acts.createSetupTestJob(ref);
+    expect(await policyOf(ref)).toEqual({ rules: [], always: [] });
+    expect(hasGateway(jobs[0])).toBe(true);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  const outputOf = async (ref: SetupTestRef): Promise<unknown[]> =>
+    (await load(ref)).events.filter((e) => e.payload.kind === 'setup_output').map((e) => e.payload.text);
+
+  it.each(['the cluster drops the shared limit', 'the broker is off'])(
+    'a setup test that cannot be limited fails with the reason: %s',
+    async (why) => {
+      await setNetwork('limited');
+      const ref = await seedTest('make setup');
+      const jobs: V1Job[] = [];
+      const acts = createSetupTestActivities(
+        why === 'the broker is off'
+          ? deps({ kube: recording(jobs) })
+          : on({ kube: recording(jobs, { keepsPodResources: async () => false }) }),
+      );
+      await expect(acts.createSetupTestJob(ref)).rejects.toMatchObject({
+        type: 'NetworkLimitRefused',
+        nonRetryable: true,
+      });
+      await acts.finalizeSetupTest(ref);
+      expect((await load(ref)).test?.status).toBe('failed');
+      expect(await outputOf(ref)).toEqual([NOT_STARTED]);
+      expect(jobs).toEqual([]);
+      expect(await g.backend.list()).toEqual([]);
+    },
+  );
+
+  /** A locked pod (its Secret holds a policy) whose gateway log is `gatewayLog`. */
+  const lockedKube = (
+    lines: string[],
+    pod: Partial<RunPod>,
+    gatewayLog: (signal: AbortSignal) => AsyncIterable<string> = async function* () {},
+    over: Partial<KubeGateway> = {},
+  ): KubeGateway =>
+    wrapKube({
+      getRunPod: async (name) => ({
+        name,
+        phase: 'Running',
+        pendingSince: null,
+        reason: null,
+        exitCode: null,
+        ...pod,
+      }),
+      readSecret: async () => ({ [NETWORK_POLICY_KEY]: '{"version":1,"rules":[],"always":[]}' }),
+      streamLogs: (_name, signal, container) =>
+        container === 'gateway'
+          ? gatewayLog(signal)
+          : (async function* () {
+              yield* lines;
+            })(),
+      ...over,
+    });
+
+  it.each([
+    { what: 'room', pod: { phase: 'Failed', exitCode: 84, lock: { lastStepAt: null } } },
+    { what: 'gateway', pod: { phase: 'Pending', lock: { lastStepAt: null, failed: 'gateway' } } },
+  ] as const)('a failed $what fails the setup test with the reason', async ({ pod }) => {
+    await setNetwork('limited');
+    const ref = await seedTest('make setup');
+    expect(await follow(on({ kube: lockedKube([], pod) }), ref).promise).toEqual({ status: 'failed' });
+    expect((await load(ref)).test?.status).toBe('failed');
+    expect(await outputOf(ref)).toEqual([NOT_STARTED]);
+  });
+
+  it('a pod that lost its limit is deleted and its test fails with the reason', async () => {
+    await setNetwork('limited');
+    const ref = await seedTest('make setup');
+    const deleted: string[] = [];
+    const kubeDropped = lockedKube([], { lock: { lastStepAt: null, limitDropped: true } }, undefined, {
+      deleteJob: async (name) => void deleted.push(name),
+    });
+    await expect(follow(on({ kube: kubeDropped }), ref).promise).rejects.toMatchObject({
+      type: 'NetworkLimitRefused',
+    });
+    expect((await load(ref)).test?.status).toBe('failed');
+    expect(await outputOf(ref)).toEqual([NOT_STARTED]);
+    expect(deleted).toEqual([setupTestJobName(ref.setupTestId)]);
+  });
+
+  const blockedLine = (host: string): string => JSON.stringify({ blocked: { host, kind: 'site' } });
+  const blockedHosts = async (ref: SetupTestRef): Promise<unknown[]> =>
+    (await load(ref)).events.filter((e) => e.payload.kind === 'blocked_site').map((e) => e.payload.host);
+
+  it('the log names every blocked site', async () => {
+    await setNetwork('limited');
+    const ref = await seedTest('make setup');
+    const hosts = Array.from({ length: 1000 }, (_, i) => `site-${i}.test`);
+    const noisy = [
+      'agentdesk: setup begin',
+      ...Array.from({ length: 2000 }, (_, i) => `setup| ${i} ${'x'.repeat(1000)}`),
+      'agentdesk: setup passed',
+      'agentdesk: session started',
+    ];
+    const gw = lockedKube(noisy, {}, async function* () {
+      yield* hosts.map(blockedLine);
+    });
+    await follow(on({ kube: gw }), ref).promise;
+    await asOwner((c) =>
+      c.query(`update setup_tests set status = 'running', finished_at = null where id = $1`, [ref.setupTestId]),
+    );
+    await follow(on({ kube: gw }), ref).promise;
+    const { events } = await load(ref);
+    expect(events.some((e) => e.payload.truncated === true)).toBe(true);
+    expect(await blockedHosts(ref)).toEqual(hosts);
+  }, 120_000);
+
+  it('stores the blocked sites of a pod that still runs before the result', async () => {
+    await setNetwork('limited');
+    const ref = await seedTest('make setup');
+    let open = false;
+    const gw = lockedKube(GOOD_LINES, {}, async function* (signal) {
+      open = true;
+      yield blockedLine('held.test');
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      open = false;
+    });
+    expect(await follow(on({ kube: gw }), ref).promise).toEqual({ status: 'passed' });
+    expect(open).toBe(false);
+    const { events } = await load(ref);
+    const at = (match: (p: Record<string, unknown>) => boolean) => events.findIndex((e) => match(e.payload));
+    expect(at((p) => p.kind === 'blocked_site')).toBeGreaterThanOrEqual(0);
+    expect(at((p) => p.kind === 'blocked_site')).toBeLessThan(at((p) => p.status === 'passed'));
   });
 });

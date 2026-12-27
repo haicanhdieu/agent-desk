@@ -1076,16 +1076,16 @@ export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 - Consumes: as Task 15, with `SetupTestJobInput.locked`, `setupTestBlockedSiteSink`, `gatewayAccessOf`.
 - Produces: `createSetupTestJob` and `followSetupTestLogs` with the same signatures.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - T-34 "a setup test reaches the runner's Gateway sites without the secret": policy `always` has the Gateway host with `via: 'direct'`, the agent's model host with `via: 'direct'`, and the code host with `via: 'broker'`; the secret value, its placeholder and its name are in neither the grant, the Job Secret nor the Job. The existing "a Gateway secret is not given to a setup test" stays green.
   - "no usable default agent": the agent is missing, or has no credential → the test starts, and the policy has no model host.
   - T-13 "a setup test takes the saved setting": Limited then None → `rules: []`; Full → no key.
   - T-32 "a setup test that cannot be limited fails with the reason": `keepsPodResources` false, broker off, and a room failure (exit 84) → `status: 'failed'`, its only output line is `The setup test did not start: the network limit could not be set up.`, and for the first two no Job was created.
   - T-22 "the log names every blocked site": 1,000 sites plus output past the setup output limit → 1,000 `blocked_site` events, each once after a retry.
-- [ ] **Step 2:** Run the T-34 title in `apps/worker`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The refusal goes through `recordRefusal`. Read the agent's `podAccess` for hosts and paths only. Its grant stays code host only.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): start setup tests with their runner's network access`.
+- [x] **Step 2:** Run the T-34 title in `apps/worker`. Expected: FAIL.
+- [x] **Step 3: Implement.** The refusal goes through `recordRefusal`. Read the agent's `podAccess` for hosts and paths only. Its grant stays code host only.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): start setup tests with their runner's network access`.
 
 ### Task 17: Workflow: the network reason
 
