@@ -8,6 +8,8 @@ import claude from '../plugins/claude-agent/gate/spec';
 import codex from '../plugins/codex-agent/gate/spec';
 import opencode from '../plugins/opencode-agent/gate/spec';
 import { createCodePart } from '../plugins/fake-scm/src/code';
+import { githubProvider } from '../plugins/github-scm/src/index';
+import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import { FakeStore } from '../plugins/fake-scm/src/store';
 import {
   probeStep,
@@ -33,6 +35,32 @@ const guard = (await import(
   pathToFileURL(join(import.meta.dirname, '..', 'images', 'runner', 'agents', 'comment-guard.mjs')).href
 )) as { hiddenCommentMessage(i: { toolInput: unknown; env: Record<string, string> }): string | null };
 
+const report = (await import(
+  pathToFileURL(join(import.meta.dirname, '..', 'images', 'runner', 'agents', 'change-request-report.mjs')).href
+)) as {
+  reportChangeRequests(i: {
+    toolInput: unknown;
+    toolResult: unknown;
+    env: Record<string, string>;
+    write: (line: string) => void;
+  }): void;
+};
+
+/** The pod env of the probe's create rules, as a run whose change request links are not collected gets it. */
+const createEnv = () => ({
+  AGENTDESK_CHANGE_REQUEST_COMMANDS: JSON.stringify(REFUSAL_PROBE.changeRequestCommands),
+  AGENTDESK_CHANGE_REQUEST_CREATES: '1',
+});
+
+/** Every command the fake model asks for, in order, when the last one is `then`. */
+function chain(then: string): string[] {
+  const steps: string[] = [];
+  for (let next = probeStep(undefined, then); next !== null && steps.length < 10; next = probeStep(next, then)) {
+    steps.push(next);
+  }
+  return steps;
+}
+
 /** What a shell call of each pinned CLI looked like to its own before-tool hook, and where its input is. */
 const RECORDED = [
   ['claude', 'claude-agent/runner/test/fixtures/claude-hooks/pre-tool-shell-recorded.json', 'tool_input'],
@@ -55,7 +83,60 @@ describe('broker gate refusal: the real module and rules', () => {
     >;
     const refusal = (command: string) => guard.hiddenCommentMessage({ toolInput: { ...call[key], command }, env });
     expect(refusal(REFUSAL_PROBE.command)).toContain(REFUSAL_PROBE.reason);
-    expect(refusal(probeStep(REFUSAL_PROBE.command, 'agentdesk-status done "gate ok"') ?? '')).toBeNull();
+    expect(refusal(chain('agentdesk-status done "gate ok"').at(-1) ?? '')).toBeNull();
+  });
+
+  it('takes its create rules from the GitHub and GitLab code plugins', () => {
+    const deps = {
+      config: {},
+      fetch: () => Promise.reject(new Error('no network')),
+      now: () => new Date(),
+      publicOrigin: 'http://x.test',
+      log: { warn: () => undefined },
+    };
+    const declared = [githubProvider, gitlabProvider].map((plugin) =>
+      plugin.create(deps).code?.changeRequestCommands?.find((c) => c.creates && c.words.at(-1) === 'create'),
+    );
+    expect(REFUSAL_PROBE.changeRequestCommands).toEqual(declared);
+  });
+
+  it.each(RECORDED)('%s: each hidden probe create is refused, every other probe step runs', (_agent, fixture, key) => {
+    const call = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', fixture), 'utf8')) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const refusal = (command: string) =>
+      guard.hiddenCommentMessage({
+        toolInput: { ...call[key], command },
+        env: { ...env, ...createEnv() },
+      });
+    const [comment, gh, glab, ...open] = chain('agentdesk-status done "gate ok"');
+    expect(refusal(comment ?? '')).toContain(REFUSAL_PROBE.reason);
+    expect(gh).toMatch(/^gh pr create /);
+    expect(glab).toMatch(/^glab mr create /);
+    expect(refusal(gh ?? '')).toContain(REFUSAL_PROBE.createReason);
+    expect(refusal(glab ?? '')).toContain(REFUSAL_PROBE.createReason);
+    expect(open).toHaveLength(2);
+    expect(open.map(refusal)).toEqual([null, null]);
+  });
+
+  it('reports the two visible probe creates from what they print', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-probe-'));
+    const command = REFUSAL_PROBE.visibleCreate.replaceAll('/tmp/gate-bin', join(dir, 'bin'));
+    const stdout = spawnSync('bash', ['-c', command], { encoding: 'utf8' }).stdout;
+    const lines: string[] = [];
+    report.reportChangeRequests({
+      toolInput: { command },
+      toolResult: { stdout },
+      env: createEnv(),
+      write: (line) => lines.push(line),
+    });
+    expect(lines).toContain(REFUSAL_PROBE.createdLine);
+    const encoded = REFUSAL_PROBE.createdLine.split(' ').at(-1) ?? '';
+    expect(JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'))).toEqual([
+      'https://github.com/gate/board/pull/1',
+      'https://gitlab.com/gate/board/-/merge_requests/1',
+    ]);
   });
 
   it.each(RECORDED)(
@@ -77,14 +158,16 @@ describe('broker gate refusal: the real module and rules', () => {
   );
 
   it('shows by its output alone that the visible command ran and the hidden one did not', () => {
-    const next = probeStep(REFUSAL_PROBE.command, 'true') ?? '';
+    const next = chain('true').at(-1) ?? '';
     expect(next).not.toContain(REFUSAL_PROBE.ran);
     expect(next).not.toContain(REFUSAL_PROBE.absent);
+    expect(next).not.toContain(REFUSAL_PROBE.createsAbsent);
     const dir = mkdtempSync(join(tmpdir(), 'gate-probe-'));
-    const script = next.replaceAll('/tmp/should-not-exist', join(dir, 'f'));
+    const script = next.replaceAll('/tmp/should-not', join(dir, 'should-not'));
     const out = spawnSync('bash', ['-c', script], { encoding: 'utf8' }).stdout;
     expect(out).toContain(REFUSAL_PROBE.ran);
     expect(out).toContain(REFUSAL_PROBE.absent);
+    expect(out).toContain(REFUSAL_PROBE.createsAbsent);
   });
 });
 
@@ -169,14 +252,16 @@ describe('broker gate refusal: the scripted model', () => {
     ['codex', codexModel],
     ['opencode api key', opencodeModel],
     ['opencode sign-in', opencodeSignInModel],
-  ])('%s makes the refused call, looks for the file, then ends, again on every new prompt', (_name, model) => {
-    const first = model([], false);
-    expect(first).toBe(REFUSAL_PROBE.command);
-    const second = model([REFUSAL_PROBE.command], true) ?? '';
-    expect(second).toContain(REFUSAL_PROBE.check);
-    expect(second).toContain('agentdesk-status done "gate ok"');
-    expect(model([REFUSAL_PROBE.command, second], true)).toBeNull();
+  ])('%s makes the refused calls, looks for the files, then ends, again on every new prompt', (_name, model) => {
+    const calls: string[] = [];
+    for (let next = model([], false); next !== null && calls.length < 10; next = model(calls, true)) calls.push(next);
+    expect(calls[0]).toBe(REFUSAL_PROBE.command);
+    expect(calls).toHaveLength(5);
+    expect(calls[3]).toBe(REFUSAL_PROBE.visibleCreate);
+    expect(calls[4]).toContain(REFUSAL_PROBE.check);
+    expect(calls[4]).toContain(REFUSAL_PROBE.createCheck);
+    expect(calls[4]).toContain('agentdesk-status done "gate ok"');
     // A resumed run has the earlier calls in its history: the new prompt starts over.
-    expect(model([REFUSAL_PROBE.command, second], false)).toBe(REFUSAL_PROBE.command);
+    expect(model(calls, false)).toBe(REFUSAL_PROBE.command);
   });
 });

@@ -386,6 +386,9 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       cliTokenEnvName: 'GATE_TOKEN',
       // As the worker does for a run whose comment ids are not collected: an agent case has no code host to collect.
       commentCommands: REFUSAL_PROBE.commands,
+      // And for one whose change request links are not collected.
+      changeRequestCommands: REFUSAL_PROBE.changeRequestCommands,
+      reportCreatedChangeRequests: true,
       maxTurns: null,
       agentEnv: [
         ...(compiled.env.length > 0
@@ -432,6 +435,16 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       : {}),
     ...(commands.visible_comment_call
       ? { visible_comment_call: { where: 'requests' as const, text: commands.visible_comment_call.expect } }
+      : {}),
+    ...(commands.refused_create
+      ? { refused_create: { where: 'requests' as const, text: commands.refused_create.expect } }
+      : {}),
+    ...(commands.refused_create_not_run
+      ? { refused_create_not_run: { where: 'requests' as const, text: commands.refused_create_not_run.expect } }
+      : {}),
+    // The hook's report goes to the pod's log, not to the model.
+    ...(commands.reported_create
+      ? { reported_create: { where: 'start' as const, text: commands.reported_create.expect } }
       : {}),
     // The broker answers a refresh itself, so its own log is the proof.
     ...(commands.refresh_answered ? { refresh_answered: { where: 'answered' as const, text: '' } } : {}),

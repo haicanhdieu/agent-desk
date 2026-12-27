@@ -24,7 +24,14 @@ export const BOARD_CAPABILITIES = [
 ] as const;
 export const AGENT_CAPABILITIES = ['sign_in_and_turn', 'tool_call', 'resume_turn'] as const;
 export type AgentExtraCapability =
-  'plugin_install' | 'refresh_answered' | 'refused_call' | 'refused_call_not_run' | 'visible_comment_call';
+  | 'plugin_install'
+  | 'refresh_answered'
+  | 'refused_call'
+  | 'refused_call_not_run'
+  | 'visible_comment_call'
+  | 'refused_create'
+  | 'refused_create_not_run'
+  | 'reported_create';
 
 /**
  * The proof that an agent's CLI refuses a comment command that hides its output, with the image's own hooks and the
@@ -33,6 +40,12 @@ export type AgentExtraCapability =
  * from `check`, `absent`: the redirect made no file (`refused_call_not_run`). The same command in the open
  * (`visible`) runs, so that request holds `ran` (`visible_comment_call`). Neither `absent` nor `ran` is part of the
  * text the model sends, so only the output can show them.
+ *
+ * The same for a command that creates a change request, as a run whose links are not collected gets it
+ * (`changeRequestCommands`, GitHub's and GitLab's own create rules). Before the visible comment command the model
+ * asks for each `hiddenCreates` command (`refused_create`, and `createsAbsent` from `createCheck`:
+ * `refused_create_not_run`) and then for `visibleCreate`: stand-ins for `gh` and `glab` print a link, since the pod
+ * has no code host, and the hook's report of the two links is a line of the pod's log (`reported_create`).
  */
 export const REFUSAL_PROBE = {
   /** The fake code plugin's declaration. */
@@ -43,6 +56,44 @@ export const REFUSAL_PROBE = {
   absent: 'gate-file=none',
   visible: "fake-scm comment 1 || printf 'gate-comment=%s\\n' ran",
   ran: 'gate-comment=ran',
+  changeRequestCommands: [
+    {
+      words: ['gh', 'pr', 'create'],
+      notWith: ['--web', '-w', '--dry-run', '--help'],
+      link: 'https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+',
+      otherRepo: ['--repo', '-R', 'GH_REPO'],
+      creates: true,
+      existing: 'a pull request for branch .+ into branch .+ already exists',
+    },
+    {
+      words: ['glab', 'mr', 'create'],
+      notWith: ['-h', '--help', '-w', '--web'],
+      link: 'https?://[\\w.:-]+/[\\w./-]+/-/merge_requests/\\d+',
+      otherRepo: ['--repo', '-R'],
+      creates: true,
+      existing: 'Another open merge request already exists',
+    },
+  ],
+  hiddenCreates: [
+    'gh pr create --fill >/tmp/should-not-create-gh',
+    'glab mr create --fill >/tmp/should-not-create-glab',
+  ] as const,
+  createReason: 'This command creates a change request, but its link could not be read',
+  createCheck:
+    'echo "gate-creates=$([ -e /tmp/should-not-create-gh ] || [ -e /tmp/should-not-create-glab ] && echo made || echo none)"',
+  createsAbsent: 'gate-creates=none',
+  /** Writes the stand-ins (quietly, so the guard allows the call) and runs the two creates in the open. */
+  visibleCreate: [
+    'mkdir -p /tmp/gate-bin',
+    "printf '#!/bin/sh\\necho https://github.com/gate/board/pull/1\\n' >/tmp/gate-bin/gh",
+    "printf '#!/bin/sh\\necho https://gitlab.com/gate/board/-/merge_requests/1\\n' >/tmp/gate-bin/glab",
+    'chmod +x /tmp/gate-bin/gh /tmp/gate-bin/glab >/dev/null',
+    'PATH=/tmp/gate-bin:$PATH gh pr create --fill',
+    'PATH=/tmp/gate-bin:$PATH glab mr create --fill',
+  ].join('; '),
+  /** The runner's report of exactly the two links above: base64 of their JSON list. */
+  createdLine:
+    'agentdesk: change-request-created WyJodHRwczovL2dpdGh1Yi5jb20vZ2F0ZS9ib2FyZC9wdWxsLzEiLCJodHRwczovL2dpdGxhYi5jb20vZ2F0ZS9ib2FyZC8tL21lcmdlX3JlcXVlc3RzLzEiXQ==',
 };
 
 /**
@@ -51,9 +102,16 @@ export const REFUSAL_PROBE = {
  */
 export function probeStep(answered: string | undefined, then: string): string | null {
   if (answered === undefined) return REFUSAL_PROBE.command;
-  // The second call names the probe's file too, so it is looked for first.
+  // `answered` may hold the command JSON-escaped, so each call is known by a part with nothing to escape. A later
+  // call names an earlier one's files, so the latest is looked for first.
+  const [gh, glab] = REFUSAL_PROBE.hiddenCreates;
   if (answered.includes('gate-file=')) return null;
-  return answered.includes(REFUSAL_PROBE.command) ? `${REFUSAL_PROBE.visible}; ${REFUSAL_PROBE.check}; ${then}` : null;
+  if (answered.includes('/tmp/gate-bin')) {
+    return `${REFUSAL_PROBE.visible}; ${REFUSAL_PROBE.check}; ${REFUSAL_PROBE.createCheck}; ${then}`;
+  }
+  if (answered.includes(glab)) return REFUSAL_PROBE.visibleCreate;
+  if (answered.includes(gh)) return glab;
+  return answered.includes(REFUSAL_PROBE.command) ? gh : null;
 }
 
 /** A shell line the pod runs, and the text its output must hold. */

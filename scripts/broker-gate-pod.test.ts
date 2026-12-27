@@ -185,6 +185,9 @@ describe('broker gate pod', () => {
           refused_call: { run: 'touch /tmp/x', expect: 'not allowed here' },
           refused_call_not_run: { run: 'ls /tmp/x', expect: 'gate-file=none' },
           visible_comment_call: { run: 'ls /tmp/y', expect: 'comment-ran' },
+          refused_create: { run: 'gh pr create', expect: 'create not allowed here' },
+          refused_create_not_run: { run: 'ls /tmp/z', expect: 'gate-creates=none' },
+          reported_create: { run: 'gh pr create', expect: 'change-request-created abc' },
         },
       },
       pkg: claudeAgent,
@@ -196,11 +199,19 @@ describe('broker gate pod', () => {
     expect(meta.evidence?.refused_call).toEqual({ where: 'requests', text: 'not allowed here' });
     expect(meta.evidence?.refused_call_not_run).toEqual({ where: 'requests', text: 'gate-file=none' });
     expect(meta.evidence?.visible_comment_call).toEqual({ where: 'requests', text: 'comment-ran' });
+    expect(meta.evidence?.refused_create).toEqual({ where: 'requests', text: 'create not allowed here' });
+    expect(meta.evidence?.refused_create_not_run).toEqual({ where: 'requests', text: 'gate-creates=none' });
+    // The report is a line of the pod's own log, not something the model is sent.
+    expect(meta.evidence?.reported_create).toEqual({ where: 'start', text: 'change-request-created abc' });
     expect(meta.commands).toEqual(expect.arrayContaining(['refused_call', 'refused_call_not_run']));
     // The pod refuses by the rules the Job sets, on a resume too.
     for (const phase of ['start', 'resume']) {
       const args = await readFile(join(state, 'cases', 'claude-agent--refusal', phase, 'args'), 'utf8');
       expect(args).toContain(`AGENTDESK_COMMENT_COMMANDS=${JSON.stringify(REFUSAL_PROBE.commands)}`);
+      expect(args).toContain(
+        `AGENTDESK_CHANGE_REQUEST_COMMANDS=${JSON.stringify(REFUSAL_PROBE.changeRequestCommands)}`,
+      );
+      expect(args).toContain('AGENTDESK_CHANGE_REQUEST_CREATES=1');
     }
   });
 
