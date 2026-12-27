@@ -947,20 +947,20 @@ it('locks a run pod', () => { // T-15
   - The attach scripts enter the room when `AGENTDESK_LOCKED=1`: `exec nsenter -t 1 -U -n --preserve-credentials -- <today's command>`. PID 1 is the room, because `room.sh` only ever `exec`s.
   - Test seams of `room.sh`: `ROOM_UNSHARE`, `ROOM_RELAY`, `ROOM_SHARED_DIR` replace the commands and the folder in tests.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `entrypoint.test.ts`, "refuses to start when the lock fails" (T-17): with a failing `unshare`, with a relay that never prints `relay ready`, and with no `proxy.sock`, `room.sh sh -c 'touch ran'` exits 84, prints the reason, and `ran` does not exist.
   - `attach-scripts.test.ts`, "enters the room in a locked pod": a stub `nsenter` on `PATH` records `-t 1 -U -n --preserve-credentials -- tmux attach ...`; without `AGENTDESK_LOCKED` the scripts run as today; when `nsenter` fails, the script exits non-zero and never runs `tmux`.
   - `terminal.int.test.ts` (T-24): replace the two cases that pin the plain `tmux attach` fallback with "a pod without agentdesk-attach gets no plain tmux attach": exec exits 127 → the fake saw exactly one exec, never `['tmux', 'attach', '-t', 'agent']`, and the socket closes. Say in the PR that these two cases were replaced and why (the fallback would bypass the lock).
-- [ ] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "refuses to start when the lock fails"`. Expected: FAIL.
-- [ ] **Step 3: Implement** from the proven scripts in "Appendix: room scripts proven in spike 4". Change only what this list says:
+- [x] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/entrypoint.test.ts -t "refuses to start when the lock fails"`. Expected: FAIL.
+- [x] **Step 3: Implement** from the proven scripts in "Appendix: room scripts proven in spike 4". Change only what this list says:
   - join `netsetup.pl`, `tunup.pl` and `relay.pl` into `room-relay.pl`, with readable names, one statement a line, and paths from "Shared names"
   - pick the mode by trying: nft first, then iptables plus `/dev/net/tun` (gVisor); no env switch. When both fail, exit 84
   - keep: the non-loopback address `192.0.2.2` (without it `getent` hides IPv4 answers), `TCP_NODELAY` on accepted sockets, the drop of every capability by `setpriv` before `CMD`, and the relay keeping its own
   - fail closed: `set -euo pipefail`, and a wait of at most 5 s for `relay ready`
   - remove the fallback from `terminal.gateway.ts` (`fallbackAttach`, `fellBack`, the `EXEC_NOT_FOUND` branch and its comment)
-- [ ] **Step 4:** Write `seccomp/room.json`: the default profile of containerd as a node applies it (OCI form, `defaultAction: SCMP_ACT_ERRNO`), for `SCMP_ARCH_X86_64` and `SCMP_ARCH_AARCH64`, plus `unshare` and `setns` with no other change. `clone` and `clone3` stay as the default has them. Record the containerd version in the PR.
-- [ ] **Step 5:** Run each title. Expected: PASS. The real namespaces are proved in Task 25.
-- [ ] **Step 6:** Commit `feat(runner): add the locked room and enter it from the terminal`.
+- [x] **Step 4:** Write `seccomp/room.json`: the default profile of containerd as a node applies it (OCI form, `defaultAction: SCMP_ACT_ERRNO`), for `SCMP_ARCH_X86_64` and `SCMP_ARCH_AARCH64`, plus `unshare` and `setns` with no other change. `clone` and `clone3` stay as the default has them. Record the containerd version in the PR.
+- [x] **Step 5:** Run each title. Expected: PASS. The real namespaces are proved in Task 25.
+- [x] **Step 6:** Commit `feat(runner): add the locked room and enter it from the terminal`.
 
 ### Task 13: Entrypoint start order and the fetch-only tool step
 

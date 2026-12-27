@@ -3,7 +3,8 @@
 # ${AGENTDESK_RUN_DIR:-/run/agentdesk}/attach/<uuid>.pid lets `agentdesk-detach <uuid>` end exactly this client, so a
 # dropped terminal cannot leave a client behind. The id is untrusted: it is used only after the strict uuid check.
 # A detach that ran first left a `-` tombstone in the pid file; then this exits 3 without attaching (no orphan client).
-# Exit codes: 2 bad id, 3 no agent session or already detached.
+# In a locked pod (AGENTDESK_LOCKED=1) tmux runs in the room of PID 1; a room that cannot be entered ends the attach.
+# Exit codes: 1 the room cannot be entered, 2 bad id, 3 no agent session or already detached.
 set -euo pipefail
 LC_ALL=C
 export LC_ALL
@@ -14,7 +15,17 @@ if [[ ! "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ 
   exit 2
 fi
 
-if ! tmux has-session -t '=agent' 2>/dev/null; then
+enter=()
+if [ "${AGENTDESK_LOCKED:-}" = 1 ]; then
+  enter=(nsenter -t 1 -U -n --preserve-credentials --)
+  # Tried on its own, so a room that cannot be entered is not read as a missing session.
+  if ! "${enter[@]}" true; then
+    echo "agentdesk-attach: cannot enter the room" >&2
+    exit 1
+  fi
+fi
+
+if ! ${enter[@]+"${enter[@]}"} tmux has-session -t '=agent' 2>/dev/null; then
   echo "agentdesk-attach: no agent session" >&2
   exit 3
 fi
@@ -30,4 +41,4 @@ fi
 # exec keeps this pid: the file names the tmux client process itself. -u: tmux takes a client for UTF-8 only when
 # LC_ALL/LC_CTYPE/LANG say so (the C locale pinned above does not), and a client that is not UTF-8 gets every non-ASCII
 # glyph as underscores.
-exec tmux -u attach -t '=agent'
+exec ${enter[@]+"${enter[@]}"} tmux -u attach -t '=agent'

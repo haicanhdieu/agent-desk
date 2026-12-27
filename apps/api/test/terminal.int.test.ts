@@ -31,8 +31,6 @@ const execLog: string[][] = [];
 let execOverride: ((cmd: string[]) => ExecSession | undefined) | undefined;
 /** Makes `getRunPod` report Running even after the fake pod exited (the attach-on-exited-pod race). */
 let stalePodRunning = false;
-/** When set, a plain `tmux` exec (the old-pod fallback) waits for it before it starts. */
-let fallbackGate: Promise<void> | undefined;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const closingSession = (code: number): ExecSession => ({
   write: () => undefined,
@@ -86,7 +84,6 @@ function spy(inner: KubeGateway): KubeGateway {
     exec: async (pod, cmd, opts): Promise<ExecSession> => {
       execCalls += 1;
       execLog.push([...cmd]);
-      if (cmd[0] === 'tmux') await fallbackGate;
       const overridden = execOverride?.(cmd);
       if (overridden) return overridden;
       const s = await inner.exec(pod, cmd, opts);
@@ -227,7 +224,6 @@ describe('terminal relay', () => {
     execLog.length = 0;
     execOverride = undefined;
     stalePodRunning = false;
-    fallbackGate = undefined;
     resizes.length = 0;
     t.temporal.reset();
     t.app.get(TerminalGateway).leaseIntervalMs = 120_000;
@@ -875,32 +871,15 @@ describe('terminal relay', () => {
     await until(() => detachIds().length === 1);
   });
 
-  it('retries once with plain tmux attach when agentdesk-attach is not found (old pod)', async () => {
+  // A plain attach would run outside the room of a locked pod, so there is no fallback (ADR-0110).
+  it('a pod without agentdesk-attach gets no plain tmux attach', async () => {
     const runId = await makeRun('running');
     execOverride = (cmd) => (cmd[0] === 'agentdesk-attach' ? closingSession(127) : undefined);
     const c = connect(runId, { cookie: alice });
-    await c.opened;
-    await until(() => c.bytes().length > 0); // the pane banner came through the fallback session
-    expect(execLog.filter((x) => x[0] === 'tmux')).toEqual([['tmux', 'attach', '-t', 'agent']]);
-    expect(attachIds()).toHaveLength(1);
-    c.ws.close();
-    await c.closed;
-  });
-
-  it('keeps input typed while the old-pod fallback attach starts and delivers it to the fallback session', async () => {
-    const runId = await makeRun('running');
-    let release!: () => void;
-    fallbackGate = new Promise<void>((r) => (release = r));
-    execOverride = (cmd) => (cmd[0] === 'agentdesk-attach' ? closingSession(127) : undefined);
-    const c = connect(runId, { cookie: alice });
-    await c.opened;
-    await until(() => execLog.some((x) => x[0] === 'tmux')); // the named attach exited 127, the fallback exec is pending
-    c.ws.send(Buffer.from('typed-early\r'), { binary: true });
+    expect(await c.closed).toBe(1000);
+    await until(() => detachIds().length === 1);
     await sleep(150);
-    release();
-    await until(() => c.bytes().includes('typed-early')); // the fake pane echoes what the fallback session received
-    c.ws.close();
-    await c.closed;
+    expect(execLog.map((x) => x[0])).toEqual(['agentdesk-attach', 'agentdesk-detach']);
   });
 
   it('runs agentdesk-detach once, with the attach id, after a server-side socket error (oversized frame)', async () => {
@@ -1051,7 +1030,6 @@ describe('terminal relay: setup tests', () => {
     execLog.length = 0;
     execOverride = undefined;
     stalePodRunning = false;
-    fallbackGate = undefined;
     resizes.length = 0;
     t.temporal.reset();
     t.app.get(TerminalGateway).leaseIntervalMs = 120_000;
@@ -1200,7 +1178,6 @@ describe('terminal attach by permission and ownership', () => {
     execLog.length = 0;
     execOverride = undefined;
     stalePodRunning = false;
-    fallbackGate = undefined;
     resizes.length = 0;
     t.temporal.reset();
     t.app.get(TerminalGateway).leaseIntervalMs = 120_000;
