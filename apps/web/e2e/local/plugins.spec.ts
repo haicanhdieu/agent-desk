@@ -345,7 +345,11 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
         { timeout: 30_000 },
       );
       // The usage view (the run context panel) shows the recorded usage, not the empty note.
-      const usage = page.getByRole('complementary', { name: 'Run context' }).getByRole('region', { name: 'Usage' });
+      // Found by its title: the section body is a region only while it scrolls.
+      const usage = page
+        .getByRole('complementary', { name: 'Run context' })
+        .locator('section')
+        .filter({ has: page.getByText('Usage', { exact: true }) });
       await expect(usage.getByText('Total tokens')).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('No usage data for this run.')).toHaveCount(0);
 
