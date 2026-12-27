@@ -404,6 +404,64 @@ describe('RunUsage', () => {
     expect(await noteText()).toContain(BILL);
   });
 
+  it('in the section body the cost tooltip follows the pointer and keyboard focus', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    const body = screen.getByRole('region', { name: 'Usage' });
+    const label = within(body).getByText('Est. cost', { selector: 'dt' });
+
+    fireEvent.mouseEnter(label);
+    expect(within(body).getByRole('tooltip')).toHaveTextContent(BILL);
+    fireEvent.mouseLeave(label);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.tab();
+    await user.tab();
+    expect(within(body).getByRole('button', { name: 'About estimated cost' })).toHaveFocus();
+    expect(within(body).getByRole('tooltip')).toBeInTheDocument();
+    await user.tab();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it.each(['click', 'pointerCancel'] as const)(
+    'in the section body a touch that ends in %s leaves the tooltip working for the pointer',
+    (end) => {
+      renderUsage(runUsageViews.SinglePriceDate);
+      const label = screen.getByText('Est. cost', { selector: 'dt' });
+      const trigger = screen.getByRole('button', { name: 'About estimated cost' });
+      // jsdom has no PointerEvent, so fireEvent would drop pointerType.
+      const touch = new MouseEvent('pointerdown', { bubbles: true });
+      Object.defineProperty(touch, 'pointerType', { value: 'touch' });
+
+      fireEvent(trigger, touch);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      // While the touch is under way, the mouse events a browser emulates for it must not move the tooltip.
+      fireEvent.mouseLeave(label);
+      fireEvent.mouseEnter(label);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      fireEvent[end](trigger);
+      fireEvent.mouseEnter(label);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    },
+  );
+
+  it('the Models choice is kept while the Usage section is collapsed and expanded again', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.MultiModel);
+    const [section, models] = screen.getAllByRole('button', { name: 'Hide' }) as [HTMLElement, HTMLElement];
+
+    await user.click(models);
+    expect(screen.queryByRole('table')).toBeNull();
+    await user.click(section);
+    await user.click(section);
+
+    expect(models).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('table')).toBeNull();
+    await user.click(models);
+    expect(screen.getByRole('table', { name: 'Usage by model' })).toBeVisible();
+  });
+
   it('initialModelsOpen false starts with the table hidden', () => {
     renderUsage(runUsageViews.ModelsCollapsed, { initialModelsOpen: false });
     expect(screen.queryByRole('table')).toBeNull();
