@@ -29,7 +29,6 @@ import {
   ok,
   openSidePane,
   paneInterval,
-  paneMode,
   saveSidePane,
   sideBlock,
   openAgent,
@@ -44,10 +43,12 @@ import {
   seedProjectLimits,
   setProjectSides,
   setRunnerSize,
+  sidePane,
   waitForSideRegistration,
   type BoardSide,
 } from './helpers';
 import { REPO_P1, REPO_P2 } from './rbac-cast';
+import { closeSelect, openSelect, pickOption } from '../select';
 
 /*
  * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (ADR-0106:
@@ -538,7 +539,10 @@ test.describe('BR-2: a row per side for a mixed project', () => {
 
     for (const side of ['Repository', 'Board'] as const) {
       const pane = await openSidePane(page, side);
-      await expect(paneMode(page, side, 'Polling')).toBeVisible();
+      await expect(
+        (await openSelect(sidePane(page, side), 'Trigger mode')).getByRole('radio', { name: 'Polling', exact: true }),
+      ).toBeVisible();
+      await closeSelect(sidePane(page, side), 'Trigger mode');
       await expect(paneInterval(page, side)).toHaveCount(1);
       await pane.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(pane).toHaveCount(0);
@@ -816,7 +820,7 @@ test.describe('BR-6, BR-14: one connection for both sides', () => {
     await expect(sideBlock(page, 'Repository')).not.toContainText(noComment);
 
     const pane = await openSidePane(page, 'Board');
-    await paneMode(page, 'Board', 'Polling').check();
+    await pickOption(sidePane(page, 'Board'), 'Trigger mode', 'Polling');
     await expect(pane).toContainText("Delete the old webhook in Fake's settings.");
     await expect(pane).not.toContainText('Keep the webhook');
   });
@@ -840,7 +844,7 @@ test.describe('BR-6, BR-14: one connection for both sides', () => {
     await expect(pane).toContainText(note);
     await expect(pane).not.toContainText('set up once for both');
 
-    await paneMode(page, 'Board', 'Polling').check();
+    await pickOption(sidePane(page, 'Board'), 'Trigger mode', 'Polling');
     await expect(pane).toContainText("Delete the old webhook in Fake's settings.");
     await expect(pane).toContainText(note);
   });

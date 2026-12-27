@@ -14,6 +14,7 @@ import {
   setLegacyReconnect,
   setProjectConnectionsScenario,
 } from './mock';
+import { expectMode, pickOption } from '../select';
 
 /*
  * BR-28 (mocked), on the project's Connections page: the connect form of every provider offers only token-based
@@ -1034,12 +1035,10 @@ test.describe('GitLab webhook dialog', () => {
 
 test.describe('GitLab webhook mode', () => {
   const REPO_BOARD = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
-  /** Opens one side's Edit pane and returns its Webhook choice. */
-  async function webhookChoice(page: Page, side: 'Repository' | 'Board'): Promise<Locator> {
+  /** Opens one side's Edit pane. */
+  async function editPane(page: Page, side: 'Repository' | 'Board'): Promise<Locator> {
     await page.getByRole('button', { name: `Edit ${side.toLowerCase()}` }).click();
-    return page
-      .getByRole('complementary', { name: `Edit ${side.toLowerCase()}` })
-      .getByRole('radio', { name: 'Webhook' });
+    return page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` });
   }
   const closePane = (page: Page) => page.getByRole('complementary').getByRole('button', { name: 'Cancel' }).click();
   const savedMode = (page: Page, side: 'Repository' | 'Board'): Locator =>
@@ -1060,7 +1059,7 @@ test.describe('GitLab webhook mode', () => {
     await page.goto(REPO_BOARD);
     await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toBeVisible();
     for (const side of SIDES) {
-      await expect(await webhookChoice(page, side)).toBeDisabled();
+      await expectMode(await editPane(page, side), 'Webhook', 'disabled');
       await closePane(page);
     }
   });
@@ -1074,9 +1073,9 @@ test.describe('GitLab webhook mode', () => {
     await goToRepoBoard(page);
     // Each side's trigger mode is its own: both are chosen and saved, one at a time.
     for (const side of SIDES) {
-      const webhook = await webhookChoice(page, side);
-      await expect(webhook).toBeEnabled();
-      await webhook.check();
+      const pane = await editPane(page, side);
+      await expectMode(pane, 'Webhook', 'enabled');
+      await pickOption(pane, 'Trigger mode', 'Webhook');
       await page.getByRole('button', { name: `Save ${side.toLowerCase()}` }).click();
       await expect(page.getByRole('complementary')).toHaveCount(0);
       await expect(savedMode(page, side)).toBeVisible();
@@ -1097,7 +1096,7 @@ test.describe('GitLab webhook mode', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
     for (const side of SIDES) {
-      await expect(await webhookChoice(page, side)).toBeDisabled();
+      await expectMode(await editPane(page, side), 'Webhook', 'disabled');
       await closePane(page);
     }
   });

@@ -36,6 +36,7 @@ import {
   seedTenantAdmin,
   startSignedOut,
 } from './mock';
+import { paneSelect, pickOption } from '../select';
 
 /*
  * BR-44: the Repository and board tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
@@ -1640,8 +1641,8 @@ test.describe('The project switcher', () => {
       await seedShell(page, 'distinctProjects');
       await page.goto(`${deskUrl('agent')}?tab=github`);
       let pane = await editSide(page, 'Board');
-      await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeChecked();
-      await pane.getByRole('radio', { name: 'Polling' }).check();
+      await expect(paneSelect(pane, 'Trigger mode')).toContainText('Webhook');
+      await pickOption(pane, 'Trigger mode', 'Polling');
       await expect(pane.getByLabel('Check every')).toHaveValue('5 min');
       await pane.getByRole('button', { name: 'Save board' }).click();
 
@@ -1655,7 +1656,7 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('complementary', { name: 'Edit board' })).toHaveCount(0);
       await expect(sideBlock(page, 'Board').getByText('Polling every 30 min')).toBeVisible();
       pane = await editSide(page, 'Board');
-      await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
+      await expect(paneSelect(pane, 'Trigger mode')).toContainText('Polling');
       await expect(pane.getByLabel('Check every')).toHaveValue('30 min');
     });
 

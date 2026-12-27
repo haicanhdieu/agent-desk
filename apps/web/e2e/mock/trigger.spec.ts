@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, answerJson, seedShell } from './mock';
+import { expectMode, paneSelect, pickOption } from '../select';
 
 /** One side's block; a shared connection puts the same plugin in both, so queries name one side. */
 const block = (page: Page, side: 'Repository' | 'Board') => page.getByRole('region', { name: `${side} settings` });
@@ -17,9 +18,9 @@ test('switch the trigger from webhook to polling every 5 min', async ({ page }) 
   await expect(block(page, 'Board').getByText('Webhook', { exact: true })).toBeVisible();
 
   const pane = await edit(page, 'Board');
-  await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeChecked();
-  await pane.getByRole('radio', { name: 'Polling' }).check();
-  await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
+  await expect(paneSelect(pane, 'Trigger mode')).toContainText('Webhook');
+  await pickOption(pane, 'Trigger mode', 'Polling');
+  await expect(paneSelect(pane, 'Trigger mode')).toContainText('Polling');
   // Polling starts at the default interval, 5 min.
   await expect(pane.getByLabel('Check every')).toHaveValue('5 min');
   await pane.getByRole('button', { name: 'Save board' }).click();
@@ -28,7 +29,7 @@ test('switch the trigger from webhook to polling every 5 min', async ({ page }) 
   // The repository keeps its own mode (BR-9); switch it too, so both compact surfaces read Polling.
   await expect(block(page, 'Repository').getByText('Webhook', { exact: true })).toBeVisible();
   const repositoryPane = await edit(page, 'Repository');
-  await repositoryPane.getByRole('radio', { name: 'Polling' }).check();
+  await pickOption(repositoryPane, 'Trigger mode', 'Polling');
   await repositoryPane.getByRole('button', { name: 'Save repository' }).click();
   await expect(repositoryPane).toHaveCount(0);
   await expect(block(page, 'Repository').getByText('Polling every 5 min')).toBeVisible();
@@ -58,22 +59,22 @@ test.describe('BR-5: a side on a ready connection offers both modes and keeps wh
     await page.goto(AGENT_TAB);
 
     let pane = await edit(page, 'Board');
-    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeChecked();
-    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeEnabled();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Webhook');
+    await expectMode(pane, 'Webhook', 'enabled');
     // No registration state any more: nothing says a hook is being set up, checked or failed.
     await expect(page.getByText(/Setting up the webhook|Checking the webhook|Last webhook setup failed/)).toHaveCount(
       0,
     );
 
-    await pane.getByRole('radio', { name: 'Polling' }).check();
+    await pickOption(pane, 'Trigger mode', 'Polling');
     await pane.getByRole('button', { name: 'Save board' }).click();
     await expect(pane).toHaveCount(0);
     await expect(block(page, 'Board').getByText('Polling every 5 min')).toBeVisible();
 
     pane = await edit(page, 'Board');
-    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await pane.getByRole('radio', { name: 'Webhook' }).check();
-    await expect(pane.getByRole('radio', { name: 'Polling' })).not.toBeChecked();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Polling');
+    await pickOption(pane, 'Trigger mode', 'Webhook');
+    await expect(paneSelect(pane, 'Trigger mode')).not.toContainText('Polling');
     await pane.getByRole('button', { name: 'Save board' }).click();
     await expect(pane).toHaveCount(0);
     await expect(block(page, 'Board').getByText('Webhook', { exact: true })).toBeVisible();
@@ -103,15 +104,15 @@ test.describe('BR-12: a refused Webhook save keeps the saved mode', () => {
     await expect(block(page, 'Repository').getByText('Polling every 10 min')).toBeVisible();
 
     const pane = await edit(page, 'Repository');
-    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await pane.getByRole('radio', { name: 'Webhook' }).check();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Polling');
+    await pickOption(pane, 'Trigger mode', 'Webhook');
     await pane.getByRole('button', { name: 'Save repository' }).click();
 
     await expect(
       pane.getByText('Webhook is not configured for this connection yet. Configure it first, or use Polling.'),
     ).toBeVisible();
     // The pick is kept in the pane; the page keeps the saved mode.
-    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Webhook');
     await expect(block(page, 'Repository').getByText('Polling every 10 min')).toBeVisible();
   });
 });
@@ -135,12 +136,12 @@ test.describe('BR-27: a save that fails for any other reason', () => {
     await page.goto(AGENT_TAB);
 
     const pane = await edit(page, 'Repository');
-    await expect(pane.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await pane.getByRole('radio', { name: 'Webhook' }).check();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Polling');
+    await pickOption(pane, 'Trigger mode', 'Webhook');
     await pane.getByRole('button', { name: 'Save repository' }).click();
 
     await expect(pane.getByText('Could not save. Your choice is kept; try again.')).toBeVisible();
-    await expect(pane.getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    await expect(paneSelect(pane, 'Trigger mode')).toContainText('Webhook');
     await expect(block(page, 'Repository').getByText('Polling every 10 min')).toBeVisible();
   });
 });

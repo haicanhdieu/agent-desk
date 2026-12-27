@@ -1,8 +1,9 @@
 import { useId, type ReactNode } from 'react';
 import type { WebhookReadyDto } from '@agentdesk/contracts';
-import { AppLink, Button, Field, RadioCard, Select } from '@/ds';
+import { AppLink, Button, Field, Select } from '@/ds';
 import { connectionCopy as c, pollIntervals, repositoryBoardCopy, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
+import { CardSelect } from './CardSelect';
 import styles from './Composites.module.css';
 
 /** A reason with what to do about it, the provider's tip and the Setup guide link (the tip is plain text). */
@@ -76,7 +77,7 @@ export function TriggerModeSetting({
   onSetUpWebhook,
   webhookNote,
 }: TriggerModeSettingProps) {
-  const ids = { error: useId(), reason: useId(), name: useId() };
+  const ids = { error: useId(), reason: useId() };
   const notReady = webhookReady !== undefined && !webhookReady.ready;
   const tipText = t.webhookTip[webhookReady?.reason ?? 'not_configured'];
   const described = [unavailable && ids.reason, error && ids.error].filter(Boolean).join(' ');
@@ -103,18 +104,19 @@ export function TriggerModeSetting({
     <fieldset disabled={busy} style={noBorder} className={styles.triggerMode} {...aria}>
       <legend>{pane.triggerTitle}</legend>
       <span className={`muted ${styles.triggerHelp}`}>{pane.triggerHint}</span>
-      {shownModes.map((m) => (
-        <RadioCard
-          key={m}
-          type="radio"
-          name={ids.name}
-          checked={mode === m}
-          disabled={m === 'webhook' && notReady && mode !== 'webhook'}
-          onChange={() => onChange?.({ mode: m, interval })}
-          title={modeText(m)}
-          description={m === 'webhook' ? pane.webhookHelp(provider) : pane.pollingHelp(provider)}
-        />
-      ))}
+      <CardSelect
+        label={pane.triggerTitle}
+        hideLabel
+        value={mode}
+        disabled={busy}
+        options={shownModes.map((m) => ({
+          value: m,
+          title: modeText(m),
+          description: m === 'webhook' ? pane.webhookHelp(provider) : pane.pollingHelp(provider),
+          disabled: m === 'webhook' && notReady && mode !== 'webhook',
+        }))}
+        onChange={(m) => onChange?.({ mode: m, interval })}
+      />
       {webhookNote && <span className={styles.triggerHelp}>{webhookNote}</span>}
       {notReady &&
         (webhookReady.reason === 'deployment_not_ready' ? (

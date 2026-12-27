@@ -1,0 +1,57 @@
+.group {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.legend {
+  font-size: var(--fs-13);
+  font-weight: 500;
+  color: var(--text);
+}
+.select {
+  position: relative;
+}
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-6);
+  background: var(--input-bg);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.trigger:hover:not(:disabled) {
+  border-color: var(--hover-line);
+}
+.trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.picked {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.pickedTitle {
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.pickedText {
+  font-size: var(--fs-12_5);
+  color: var(--muted);
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
