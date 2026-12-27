@@ -40,6 +40,6 @@ export function splitSeconds(
 ): { value: string; unit: TimeUnit } {
   const holds = (unit: TimeUnit) =>
     seconds % UNIT_SECONDS[unit] === 0 && seconds >= (unit === 'days' ? 2 : 1) * UNIT_SECONDS[unit];
-  const unit = units.findLast(holds) ?? units[0] ?? 'seconds';
+  const unit = [...units].reverse().find(holds) ?? units[0] ?? 'seconds';
   return { value: String(seconds / UNIT_SECONDS[unit]), unit };
 }
