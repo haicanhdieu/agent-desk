@@ -284,6 +284,38 @@ describe('TranscriptThread', () => {
     expect(container.querySelector('p')?.textContent).toBe('a \u202E b < c & d');
   });
 
+  it('keeps every backslash of a typed text', () => {
+    const lines = [
+      '%USERPROFILE%\\.claude and \\\\server\\share',
+      'call foo\\(\\) with \\*stars\\* and **bold**',
+      'docker run \\',
+      'node:26',
+    ];
+    const { container } = render(<TranscriptThread state="ready" items={[typed(lines.join('\n'))]} />);
+    expect(container.querySelector('p')?.textContent).toBe(lines.join('\n').replaceAll('**', ''));
+    expect(container.querySelector('em, br')).toBeNull();
+  });
+
+  it('shows a link whose address has a backslash as typed', () => {
+    const text = '[a](https://example.com/a\\_b)';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(text);
+  });
+
+  it('shows as typed a table with a row longer than its header, and a code block with words after its language', () => {
+    const table = '| a | b |\n| --- | --- |\n| run | ps aux | grep node |';
+    const code = '```bash do not run this\nls\n```';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(`${table}\n\n${code}`)]} />);
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([table, code]);
+  });
+
+  it('still formats a table and a code block that hide nothing', () => {
+    const text = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```bash\nls\n```';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelectorAll('td')).toHaveLength(2);
+    expect(container.querySelector('pre')?.textContent).toContain('ls');
+  });
+
   it('shows output and names as plain text, never as HTML or Markdown', () => {
     const { container } = render(
       <TranscriptThread

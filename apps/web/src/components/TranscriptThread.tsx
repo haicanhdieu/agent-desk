@@ -129,6 +129,7 @@ interface MarkdownNode {
   spread?: boolean;
   data?: { hName: string; hChildren: { type: 'text'; value: string }[] };
   url?: string;
+  meta?: string | null;
   position?: { start: { offset?: number; column?: number }; end: { offset?: number } };
   children?: MarkdownNode[];
 }
@@ -156,13 +157,20 @@ const asIs = (value: string): MarkdownNode => ({
 // reads as one.
 const WEB_ADDRESS = /^(?:https?:\/\/|mailto:)/;
 
+/** Cells past the header's last column are left out of the page. */
+const hasLongRow = ({ children: [head, ...rows] = [] }: MarkdownNode) =>
+  rows.some((row) => (row.children?.length ?? 0) > (head?.children?.length ?? 0));
+
 /** Markdown that would not show what was typed: it renders as nothing, or keeps an address or a title out of sight. */
 const hidesText = (node: MarkdownNode) =>
   AS_TYPED.has(node.type) ||
+  (node.type === 'code' && Boolean(node.meta)) ||
+  (node.type === 'table' && hasLongRow(node)) ||
   (node.type === 'link' &&
     (Boolean(node.title) ||
       !node.children?.length ||
       !WEB_ADDRESS.test(node.url ?? '') ||
+      node.url?.includes('\\') ||
       !URL.canParse(node.url ?? '')));
 
 /** A paragraph as typed, when a line continuing it is indented: the parser drops that indentation. */
@@ -196,19 +204,30 @@ function keepTyped(node: MarkdownNode, source: string) {
     const { start, end } = child.position ?? { start: {}, end: {} };
     // An address found inside brackets has no position: its own text is what was typed.
     const typed = start.offset === undefined ? child.children?.map((c) => c.value).join('') : undefined;
-    const text = asIs(child.value ?? typed ?? source.slice(start.offset, end.offset));
+    const value = child.type === 'html' ? child.value : typed;
+    const text = asIs(value ?? source.slice(start.offset, end.offset));
     return INLINE_PARENTS.has(node.type) ? text : { type: 'paragraph', children: [text] };
   });
 }
 
+/** The parser opened the text node the escaped character goes to. */
+function keepBackslash(this: { stack: MarkdownNode[] }) {
+  const text = this.stack.at(-1);
+  if (text) text.value = `${text.value ?? ''}\\`;
+}
+
 /** Typed text stays readable: a prompt says `<your answer>` or `[ERROR]: timeout`, and the page would drop it. */
 function literalText(this: { data(): object }) {
-  // `&#x202E;` and `&lt;` stay as typed: decoded, one could reorder or change what was written.
   const data = this.data();
-  // Reflect: the field is remark-parse's, whose types this app does not depend on.
-  const known: unknown = Reflect.get(data, 'micromarkExtensions');
-  const extensions: unknown[] = Array.isArray(known) ? known : [];
-  Reflect.set(data, 'micromarkExtensions', [...extensions, { disable: { null: ['characterReference'] } }]);
+  // Reflect: the fields are remark-parse's, whose types this app does not depend on.
+  const extend = (field: string, extension: object) => {
+    const known: unknown = Reflect.get(data, field);
+    Reflect.set(data, field, [...(Array.isArray(known) ? (known as unknown[]) : []), extension]);
+  };
+  // `&#x202E;` and `&lt;` stay as typed: decoded, one could reorder or change what was written. So does a `\` ending a line.
+  extend('micromarkExtensions', { disable: { null: ['characterReference', 'hardBreakEscape'] } });
+  // A `\*` still is no Markdown, but its backslash shows: it may be part of a path or a command.
+  extend('fromMarkdownExtensions', { enter: { escapeMarker: keepBackslash } });
   // The parser counts positions from after a leading byte-order mark.
   return (tree: MarkdownNode, file: { toString(): string }) => keepTyped(tree, String(file).replace(/^\uFEFF/, ''));
 }
@@ -221,7 +240,8 @@ const COMMAND = /^(?:! |\/[\w:.-]+(?:\s|$))/;
 /**
  * Untrusted text as Markdown. Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered);
  * images are never fetched, links open in a new tab. `literal` keeps what was typed in sight: tags, link definitions,
- * footnotes, titles, image addresses and character references.
+ * footnotes, titles, image addresses, character references, backslashes, long table rows and what follows a code
+ * block's language.
  */
 function Markdown({ text, literal = false }: { text: string; literal?: boolean }) {
   return (

@@ -395,7 +395,7 @@ test.describe("a run reads as in its agent's own terminal", () => {
     expect(await message.locator('li', { hasText: 'quote' }).innerText()).toBe('quote the log\non its own line');
     // A capital in the scheme and character references show as typed; the leading byte-order mark costs no letter.
     expect(await message.locator('p', { hasText: 'See' }).innerText()).toBe(
-      'See Https://example.com/a for &#x202E; and &lt;',
+      'See Https://example.com/a for &#x202E; and &lt; in %USERPROFILE%\\.claude',
     );
     expect(await message.locator('p', { hasText: '<config>' }).innerText()).toBe(
       '<config>\n    <retries>3</retries>\n</config>',
