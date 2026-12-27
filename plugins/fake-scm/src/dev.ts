@@ -284,6 +284,16 @@ function guarded(
   };
 }
 
+const MODEL_HOST = 'model.e2e.test';
+
+/** The fake model API: one fixed answer, only to a key that is not a placeholder (the broker put the real one in). */
+function model(req: IncomingMessage, res: ServerResponse): void {
+  const key = req.headers['x-api-key'];
+  if (typeof key !== 'string' || key === '' || key.includes(PLACEHOLDER_MARK)) throw new HttpAnswer(401);
+  req.resume();
+  send(res, 200, { type: 'message', role: 'assistant', content: [{ type: 'text', text: 'fake model answer' }] });
+}
+
 /** The names a fake pod's gateway sends here as other sites (only `FakeKubeGateway` maps them). */
 const isOtherSite = (host: string): boolean => host.replace(/:\d+$/, '').endsWith('.e2e.test');
 
@@ -300,6 +310,7 @@ export function fakeHostHandler(store: FakeStore): (req: IncomingMessage, res: S
     if (url.pathname === BOARD_PREFIX || url.pathname.startsWith(`${BOARD_PREFIX}/`))
       return board(store, req, res, url);
     const host = req.headers.host ?? '';
+    if (host === MODEL_HOST && req.method === 'POST' && url.pathname === '/v1/messages') return model(req, res);
     if (req.method === 'GET' && isOtherSite(host)) return send(res, 200, { host });
     throw new HttpAnswer(404);
   });

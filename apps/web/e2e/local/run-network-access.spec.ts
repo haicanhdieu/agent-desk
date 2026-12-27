@@ -499,9 +499,26 @@ const LEVELS = [
   { id: 'TC-20.3', name: 'Full', access: FULL },
 ];
 
-// No case here calls the model API: the local stack has no fake model host, so a call to it would leave the machine.
-// Its path is proven by unit and integration tests only, and "nothing is listed" here does not cover it.
+/** The dev fake model API, which the fake stack dials on loopback; the agent's address points at it for BR-20. */
+const MODEL_URL = 'https://model.e2e.test';
+
+/** Saves a new API key for the project's agent, at `baseUrl` (null: the provider's own). */
+async function setModelAddress(baseUrl: string | null): Promise<void> {
+  const api = world.page.request;
+  const agent = AgentDto.parse(await ok(await api.get(`/api/projects/${world.projectId}/agent`), 200, 'agent'));
+  await ok(
+    await api.put(`/api/agents/${agent.id}/credential`, {
+      data: { type: 'api_key', value: `sk-ant-e2e-${randomBytes(8).toString('hex')}`, baseUrl },
+    }),
+    200,
+    'set model address',
+  );
+}
+
 test.describe('BR-20: a correctly set up run does its job at every level', () => {
+  test.beforeAll(() => setModelAddress(MODEL_URL));
+  test.afterAll(() => setModelAddress(null));
+
   for (const level of LEVELS) {
     test(`${level.id}: at ${level.name} the run reads its ticket, clones, gets answers, pushes and opens a pull request`, async () => {
       await setNetwork(level.access);
@@ -555,6 +572,22 @@ test.describe('BR-20: a correctly set up run does its job at every level', () =>
       if (cr === null) throw new Error('the run has no change request');
       await expectNothingBlocked(runId);
       await expect(world.page.locator(`a[href="${cr.url}"]`).first()).toBeVisible();
+
+      // The model API. Its own run: a fake pod echoes one placeholder.
+      const model = await startOn('code', '--fake-echo-env=ANTHROPIC_API_KEY');
+      const modelKey = await placeholderOf(model.runId, 'ANTHROPIC_API_KEY');
+      const answered = await sendCalls(model.runId, [
+        {
+          name: 'model',
+          method: 'POST',
+          url: `${MODEL_URL}/v1/messages`,
+          headers: { 'content-type': 'application/json', 'x-api-key': modelKey },
+          body: '{}',
+        },
+      ]);
+      expect(answered['model']?.status, answered['model']?.body).toBe(200);
+      expect(answered['model']?.body).toContain('fake model answer');
+      await expectNothingBlocked(model.runId);
     });
   }
 });
@@ -742,13 +775,12 @@ const readRunner = async (runnerId: string): Promise<RunnerDto> =>
 
 const networkOf = ({ networkAccess }: RunnerDto) => networkAccess;
 
-/** The audit rows of `runner`'s network access on the loaded page; with `typed`, only those with old and new values. */
-async function auditRows(page: Page, runner: string, typed = true): Promise<Locator> {
+/** All audit rows of `runner`'s network access on the loaded page. */
+async function auditRows(page: Page, runner: string): Promise<Locator> {
   await page.goto(auditUrl({ slug: world.handle }, world.projectId));
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
   await expect(page.locator('tbody tr').first()).toBeVisible();
-  const rows = page.locator('tbody tr').filter({ hasText: `updated the network access on runner ${runner}` });
-  return typed ? rows.filter({ has: page.getByRole('button', { name: /^Show changes/ }) }) : rows;
+  return page.locator('tbody tr').filter({ hasText: `updated the network access on runner ${runner}` });
 }
 
 /** The newest audit entry of `runner` made by `who`, its changes opened; returns the changes table. */
@@ -822,11 +854,13 @@ test.describe('BR-40 and BR-44: the audit log', () => {
   test('TC-40.3: a save with nothing changed adds no entry', async () => {
     const runner = await ownRunner(limited(['allowed.e2e.test']));
     const page = world.adminA.page;
-    const before = await (await auditRows(page, runner.name, false)).count();
+    const before = await (await auditRows(page, runner.name)).count();
     await openTab(page, runner.name);
     // Nothing changed: the control is not available.
     await expect(saveChanges(page)).toBeDisabled();
-    await expect(await auditRows(page, runner.name, false)).toHaveCount(before);
+    // A save of the same setting through the API adds nothing either.
+    await setNetwork(limited(['allowed.e2e.test']), runner.id);
+    await expect(await auditRows(page, runner.name)).toHaveCount(before);
   });
 
   test('TC-44.1: of two admins saving, the last save is shown and both are in the audit log', async () => {

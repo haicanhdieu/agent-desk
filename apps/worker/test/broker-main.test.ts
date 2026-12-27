@@ -207,6 +207,12 @@ describe('broker entrypoint: the dev Gateway host gw.e2e.test', () => {
     expect(dial?.('other.e2e.test', 443)).toBeUndefined();
   });
 
+  it('maps model.e2e.test:443 to the dev fake hosts port in fake mode', async () => {
+    const dial = await dialOf(cfg({ FAKE_HOSTS_PORT: '4444' }));
+    expect(dial?.('model.e2e.test', 443)).toEqual({ address: '127.0.0.1', port: 4444, servername: 'localhost' });
+    expect(dial?.('model.e2e.test', 8443)).toBeUndefined();
+  });
+
   it('gives a non-fake broker no override', async () => {
     const dial = await dialOf(
       cfg({

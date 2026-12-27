@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -87,6 +87,29 @@ describe('the fake scm host', () => {
   it('answers 413 for a body over the cap', async () => {
     const big = await post('/scm/dev/demo/push', { branch: 'a'.repeat(70_000) });
     expect(big.status).toBe(413);
+  });
+});
+
+describe('the fake model host', () => {
+  const ask = (headers: Record<string, string>) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = httpRequest(`${base}/v1/messages`, { method: 'POST', headers }, (res) => {
+        let body = '';
+        res.on('data', (c: Buffer) => (body += c.toString()));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      });
+      req.on('error', reject);
+      req.end('{}');
+    });
+
+  it('answers a model call that carries a real key, and refuses a placeholder or no key', async () => {
+    const answered = await ask({ host: 'model.e2e.test', 'x-api-key': 'sk-ant-e2e-real' });
+    expect(answered.status).toBe(200);
+    expect(JSON.parse(answered.body)).toMatchObject({ content: [{ type: 'text', text: 'fake model answer' }] });
+    expect((await ask({ host: 'model.e2e.test' })).status).toBe(401);
+    const placeholder = `sk-ant-api03-agentdesk-placeholder-${'a'.repeat(32)}`;
+    expect((await ask({ host: 'model.e2e.test', 'x-api-key': placeholder })).status).toBe(401);
+    expect((await ask({ host: 'other.e2e.test', 'x-api-key': 'sk-ant-e2e-real' })).status).toBe(404);
   });
 });
 
