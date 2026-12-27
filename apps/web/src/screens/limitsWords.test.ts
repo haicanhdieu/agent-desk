@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { limitsEveryday } from '../mocks/limits';
+import { limitsEveryday } from '@/mocks/limits';
 import { limitRows, timeWords } from './limitsWords';
 
 const values = (card: 'fresh' | 'live' | 'saved', over: Partial<typeof limitsEveryday> = {}) =>

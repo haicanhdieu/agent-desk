@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { LimitsPane } from './LimitsPane';
-import { limitsDraft, limitsPane } from '../mocks/limits';
+import { LimitsPane } from '@/components/LimitsPane';
+import { limitsDraft, limitsPane } from '@/mocks/limits';
 
 const meta = {
-  title: 'Next/limits-page-layout/Components/LimitsPane',
+  title: 'Components/LimitsPane',
   component: LimitsPane,
   parameters: { layout: 'fullscreen' },
   args: limitsPane('live'),

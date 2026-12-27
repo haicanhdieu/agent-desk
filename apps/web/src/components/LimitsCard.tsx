@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { Button } from '../ds';
+import { Button } from '@/ds';
 import styles from './LimitsCard.module.css';
 
 export interface LimitsCardRow {

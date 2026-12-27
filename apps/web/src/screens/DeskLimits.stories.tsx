@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
 import { EmptyState, RouteLoadError, RouteSkeleton } from '@/components';
-import { SetupWarningBanner } from '@/screens/DeskFrame';
+import { SetupWarningBanner } from './DeskFrame';
 import { DeskLimits, type DeskLimitsProps } from './DeskLimits';
-import { ProjectShellFrame } from '@/screens/projectShellFrame';
-import { viewport } from '@/screens/viewports';
+import { ProjectShellFrame } from './projectShellFrame';
+import { viewport } from './viewports';
 import {
   deskLimits,
   limitsAllOff,
@@ -13,11 +13,11 @@ import {
   limitsEveryday,
   limitsOddValues,
   limitsPane,
-} from '../mocks/limits';
+} from '@/mocks/limits';
 import { runnerSetupWarnings } from '@/mocks';
 
 const meta = {
-  title: 'Next/limits-page-layout/Screens/Limits',
+  title: 'Screens/Limits',
   parameters: { layout: 'fullscreen' },
 } satisfies Meta;
 export default meta;

@@ -27,18 +27,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const noop = () => undefined;
-const limits = {
-  timeoutMinutes: 60,
-  pausedKeepMinutes: 1440,
-  doneKeepMinutes: 1440,
-  idleEndSeconds: 300,
-  autoRequeue: false,
-  keptDoneSessionsMax: 10,
-  maxConcurrent: 2,
-  maxRunsPerTicket: 5,
-  autoResumeMax: 3,
-};
-
 const wide = (
   name: string,
   repositoryBoard: RepositoryBoardProps,
@@ -48,12 +36,7 @@ const wide = (
   globals: viewport(1440, 900),
   render: () => (
     <ProjectShellFrame page="connections" fill crumbs={[{ label: 'Repository and board' }]}>
-      <DeskAgent
-        frame={{ ...deskFrame, ...(warning && { warning }) }}
-        limits={limits}
-        tab="github"
-        repositoryBoard={repositoryBoard}
-      />
+      <DeskAgent frame={{ ...deskFrame, ...(warning && { warning }) }} tab="github" repositoryBoard={repositoryBoard} />
     </ProjectShellFrame>
   ),
 });

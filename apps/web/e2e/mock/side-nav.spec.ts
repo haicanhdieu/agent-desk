@@ -1700,12 +1700,15 @@ test.describe('The project switcher', () => {
       await seedShell(page, 'distinctProjects');
       await page.goto(`${deskUrl('agent')}?tab=limits`);
       const timeout = page.getByRole('textbox', { name: 'Run time limit' });
+      await page.getByRole('button', { name: 'Edit live runs' }).click();
       await expect(timeout).toHaveValue('24');
       await timeout.fill('5');
       await switchTo(page, 'invoicer-web');
+      await page.getByRole('button', { name: 'Discard' }).click();
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await openAgentDestination(page, 'Limits');
+      await page.getByRole('button', { name: 'Edit live runs' }).click();
       await expect(timeout).toHaveValue('2');
     });
 

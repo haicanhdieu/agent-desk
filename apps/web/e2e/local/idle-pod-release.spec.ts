@@ -42,6 +42,10 @@ import {
   transcriptOf,
   waitForStatus,
   type PluginOrg,
+  editLimits,
+  fillIdleSeconds,
+  limitsCard,
+  saveLimitsPane,
 } from './helpers';
 import {
   REPO_P1,
@@ -80,14 +84,21 @@ test.beforeAll(async ({ request }) => {
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
 });
 
-const IDLE_ERROR = 'Idle runs must pause after 30 to 600 whole seconds';
+const IDLE_ERROR = 'Enter a time from 30 seconds to 10 minutes.';
+const KEPT_ERROR = 'Enter a whole number, 1 or more.';
 const CONTINUE_PROMPT =
   'Agent Desk: this run was stopped at its time limit to free a pod for another run, and a pod is free again. Resume your tasks from where you stopped. Background processes and /tmp are gone.';
 const USED_UP = 'Kept twice in a row. Type in the terminal to keep the session.';
 
-const idleField = (page: Page) => page.getByLabel('Pause idle runs after');
-const keptField = (page: Page) => page.getByLabel('Finished runs to keep');
-const requeueBox = (page: Page) => page.getByRole('checkbox', { name: /^Auto requeue/ });
+const idleField = (page: Page) => page.getByLabel('Pause after no activity', { exact: true });
+const keptField = (page: Page) => page.getByRole('textbox', { name: 'Sessions to keep at most, number' });
+const keptNoLimit = (page: Page) =>
+  page.getByRole('radiogroup', { name: 'Sessions to keep at most' }).getByRole('radio', { name: 'No limit' });
+const keepGoing = (page: Page) => page.getByRole('radio', { name: /^Keep going/ });
+const pauseTheRun = (page: Page) => page.getByRole('radio', { name: /^Pause the run/ });
+const liveCard = (page: Page) => limitsCard(page, 'Live runs');
+const savedCard = (page: Page) => limitsCard(page, 'Saved sessions');
+const saveButton = (page: Page) => page.getByRole('button', { name: 'Save limits' });
 const timer = (page: Page) => page.getByRole('main').getByRole('timer');
 const keep = (page: Page) => page.getByRole('button', { name: 'Keep session' });
 const pausesAt = (page: Page) => page.getByText(/^Pauses at \d\d:\d\d:\d\d$/);
@@ -101,18 +112,13 @@ const limitsUrl = (handle: string, projectId: string) => `${deskAgentUrl(handle,
 async function openLimits(page: Page, handle: string, projectId: string): Promise<void> {
   await page.goto(limitsUrl(handle, projectId));
   await expect(page.getByRole('heading', { name: 'Limits', level: 1 })).toBeVisible({ timeout: 30_000 });
-  await expect(idleField(page)).toBeVisible();
-}
-
-async function saveLimits(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Save limits' }).click();
+  await expect(liveCard(page)).toBeVisible();
 }
 
 async function saveAndReload(page: Page): Promise<void> {
-  await saveLimits(page);
-  await expect(page.getByText('Limits saved')).toBeVisible();
+  await saveLimitsPane(page);
   await page.reload();
-  await expect(idleField(page)).toBeVisible({ timeout: 30_000 });
+  await expect(liveCard(page)).toBeVisible({ timeout: 30_000 });
 }
 
 async function projectOf(api: Page['request'], projectId: string): Promise<ProjectDto> {
@@ -269,15 +275,17 @@ test.describe('project limits', () => {
     await org.close();
   });
 
-  for (const [id, value] of [
-    ['TC-1.1', '120'],
-    ['TC-1.2', '30'],
-    ['TC-1.3', '600'],
+  for (const [id, value, words] of [
+    ['TC-1.1', '120', '2 minutes'],
+    ['TC-1.2', '30', '30 seconds'],
+    ['TC-1.3', '600', '10 minutes'],
   ] as const) {
     test(`${id}: an idle time of ${value} seconds is saved and shown after a reload`, async () => {
-      await idleField(org.page).fill(value);
+      await editLimits(org.page, 'live runs');
+      await fillIdleSeconds(org.page, value);
       await saveAndReload(org.page);
-      await expect(idleField(org.page)).toHaveValue(value);
+      await expect(liveCard(org.page)).toContainText(words);
+      expect((await projectOf(org.page.request, org.projectId)).idleEndSeconds).toBe(Number(value));
     });
   }
 
@@ -287,74 +295,81 @@ test.describe('project limits', () => {
     ['TC-2.3', '45.5'],
   ] as const) {
     test(`${id}: an idle time of ${value} is refused with a field error and nothing is saved`, async () => {
-      await expect(idleField(org.page)).toHaveValue('300');
-      await idleField(org.page).fill(value);
-      await saveLimits(org.page);
+      await editLimits(org.page, 'live runs');
+      await expect(idleField(org.page)).toHaveValue('5');
+      await fillIdleSeconds(org.page, value);
+      await idleField(org.page).blur();
       await expect(org.page.getByText(IDLE_ERROR)).toBeVisible();
       await expect(idleField(org.page)).toHaveValue(value);
-      await org.page.reload();
-      await expect(idleField(org.page)).toHaveValue('300', { timeout: 30_000 });
+      await expect(saveButton(org.page)).toBeDisabled();
+      expect((await projectOf(org.page.request, org.projectId)).idleEndSeconds).toBe(300);
     });
   }
 
-  test('TC-3.1: a project that never set the idle time shows 300 seconds', async () => {
-    await expect(idleField(org.page)).toHaveValue('300');
-    await expect(org.page.getByRole('region', { name: 'Limits' }).getByText('seconds', { exact: true })).toBeVisible();
+  test('TC-3.1: a project that never set the idle time shows 5 minutes', async () => {
+    await expect(liveCard(org.page)).toContainText('5 minutes');
+    await editLimits(org.page, 'live runs');
+    await expect(idleField(org.page)).toHaveValue('5');
+    await expect(org.page.getByLabel('Pause after no activity unit', { exact: true })).toHaveValue('minutes');
   });
 
-  test('TC-32.1: "Finished runs to keep" is saved for its own project only', async () => {
+  test('TC-32.1: "Sessions to keep at most" is saved for its own project only', async () => {
     const { projectId: second } = await createBareProject(org.page);
+    await editLimits(org.page, 'saved sessions');
     await expect(keptField(org.page)).toHaveValue('10');
     await keptField(org.page).fill('25');
     await saveAndReload(org.page);
-    await expect(keptField(org.page)).toHaveValue('25');
+    await expect(savedCard(org.page)).toContainText('at most 25 sessions');
     await openLimits(org.page, org.handle, second);
-    await expect(keptField(org.page)).toHaveValue('10');
+    await expect(savedCard(org.page)).toContainText('at most 10 sessions');
   });
 
-  test('TC-32.2: 0 finished runs to keep is saved as unlimited', async () => {
-    await keptField(org.page).fill('0');
+  test('TC-32.2: "No limit" on the sessions to keep is saved as unlimited', async () => {
+    await editLimits(org.page, 'saved sessions');
+    await keptNoLimit(org.page).check();
     await saveAndReload(org.page);
-    await expect(keptField(org.page)).toHaveValue(/^0?$/);
-  });
-
-  test('TC-32.3: a cleared "Finished runs to keep" is saved as unlimited', async () => {
-    await keptField(org.page).fill('');
-    await saveAndReload(org.page);
-    await expect(keptField(org.page)).toHaveValue(/^0?$/);
+    await expect(savedCard(org.page)).toContainText('no limit on the number');
+    expect((await projectOf(org.page.request, org.projectId)).keptDoneSessionsMax).toBe(0);
   });
 
   for (const [id, value] of [
+    ['TC-32.3', ''],
     ['TC-32.4', '-1'],
     ['TC-32.5', '2.5'],
   ] as const) {
-    test(`${id}: ${value} finished runs to keep is refused with a field error and nothing is saved`, async () => {
+    test(`${id}: "${value}" sessions to keep is refused with a field error and nothing is saved`, async () => {
+      await editLimits(org.page, 'saved sessions');
       await expect(keptField(org.page)).toHaveValue('10');
       await keptField(org.page).fill(value);
-      await saveLimits(org.page);
+      await keptField(org.page).blur();
+      await expect(org.page.getByText(KEPT_ERROR)).toBeVisible();
       await expect(keptField(org.page)).toHaveAttribute('aria-invalid', 'true');
-      await expect(keptField(org.page)).toHaveValue(value);
-      await org.page.reload();
-      await expect(keptField(org.page)).toHaveValue('10', { timeout: 30_000 });
+      await expect(saveButton(org.page)).toBeDisabled();
+      expect((await projectOf(org.page.request, org.projectId)).keptDoneSessionsMax).toBe(10);
     });
   }
 
-  test('TC-36.1: "Auto requeue" is unchecked on a project that never changed it', async () => {
-    await expect(requeueBox(org.page)).not.toBeChecked();
+  test('TC-36.1: a project that never changed it pauses the run at the time limit', async () => {
+    await expect(liveCard(org.page)).toContainText('then the run is paused');
+    await editLimits(org.page, 'live runs');
+    await expect(pauseTheRun(org.page)).toBeChecked();
   });
 
-  test('TC-36.2: checking "Auto requeue" persists', async () => {
-    await requeueBox(org.page).check();
+  test('TC-36.2: choosing "Keep going" persists', async () => {
+    await editLimits(org.page, 'live runs');
+    await keepGoing(org.page).check();
     await saveAndReload(org.page);
-    await expect(requeueBox(org.page)).toBeChecked();
+    await expect(liveCard(org.page)).toContainText('then a working run keeps going');
   });
 
-  test('TC-36.3: unchecking a saved "Auto requeue" persists', async () => {
-    await requeueBox(org.page).check();
+  test('TC-36.3: going back from a saved "Keep going" persists', async () => {
+    await editLimits(org.page, 'live runs');
+    await keepGoing(org.page).check();
     await saveAndReload(org.page);
-    await requeueBox(org.page).uncheck();
+    await editLimits(org.page, 'live runs');
+    await pauseTheRun(org.page).check();
     await saveAndReload(org.page);
-    await expect(requeueBox(org.page)).not.toBeChecked();
+    await expect(liveCard(org.page)).toContainText('then the run is paused');
   });
 });
 
@@ -859,10 +874,9 @@ test.describe('who can keep a session or change the settings', () => {
       // They hold no `agent:read` (ADR-0104), so the Limits address is the not-allowed page with none of the controls.
       await page.goto(limitsUrl(cast.slug, cast.p1));
       await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible({ timeout: 30_000 });
-      await expect(idleField(page)).toHaveCount(0);
-      await expect(requeueBox(page)).toHaveCount(0);
-      await expect(keptField(page)).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Save limits' })).toHaveCount(0);
+      await expect(liveCard(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Edit / })).toHaveCount(0);
+      await expect(saveButton(page)).toHaveCount(0);
 
       const res = await api.patch(`/api/projects/${cast.p1}`, {
         data: { idleEndSeconds: 60, autoRequeue: true, keptDoneSessionsMax: 1 },
@@ -1093,7 +1107,8 @@ test.describe('the time limit', () => {
 
   async function saveAutoRequeue(on: boolean): Promise<void> {
     await openLimits(w.page, w.handle, w.projectId);
-    await requeueBox(w.page).setChecked(on);
+    await editLimits(w.page, 'live runs');
+    await (on ? keepGoing(w.page) : pauseTheRun(w.page)).check();
     await saveAndReload(w.page);
   }
 
@@ -1600,7 +1615,8 @@ test.describe('requeue with limited capacity', () => {
     const a = await track(startWorking(w));
     const b = await startWaitingForPod();
     await openLimits(w.page, w.handle, w.projectId);
-    await requeueBox(w.page).check();
+    await editLimits(w.page, 'live runs');
+    await keepGoing(w.page).check();
     await saveAndReload(w.page);
     await w.page.waitForTimeout(30_000);
     expect(await statusOf(w.page, a.runId)).toBe('running');

@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
 import { AppLink, Banner, Button, Icon } from '@/ds';
 import { disconnectCopy, repositoryBoardCopy as copy } from '@/mocks/connection';
 import { SidePane } from '@/components/SidePane';
 import { SidePicker, type SidePickerProps } from '@/components/SidePicker';
 import { TriggerModeSetting, type TriggerModeSettingProps } from '@/components/TriggerModeSetting';
+import { useEditPane } from './useEditPane';
 import styles from './SideBlock.module.css';
 
 export interface SideEditPaneProps {
@@ -40,26 +40,7 @@ export function SideEditPane({
   onClose,
   onRemove,
 }: SideEditPaneProps) {
-  const mark = useRef<HTMLSpanElement>(null);
-  // Focus goes to the pane when it opens; the screen gives it back to the block that opened it.
-  useEffect(() => {
-    const pane = mark.current?.closest('aside');
-    if (!pane) return;
-    pane.tabIndex = -1;
-    pane.focus();
-  }, [side]);
-  useEffect(() => {
-    // Capture phase: a dialog above the pane is still open here, and Escape is then its own.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
-      // The key is used up here: the "Discard changes?" dialog this opens mounts in time to hear it and close again.
-      e.stopPropagation();
-      onClose();
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  const mark = useEditPane(side, onClose);
   return (
     <SidePane
       title={copy[side].edit}

@@ -38,11 +38,12 @@ const DESTINATIONS = ['Repository and board', 'Limits', 'Delete project'] as con
 const connectionsPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 /** The page heading of Connections, where the old Agents destination now lives. */
 const connectionsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Connections', exact: true });
-const limitsField = (page: Page) => page.getByLabel('Run time limit', { exact: true });
+const limitsField = (page: Page) => page.getByRole('region', { name: 'Live runs', exact: true });
 const boardBlock = (page: Page) => page.getByRole('region', { name: 'Board settings', exact: true });
 const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 const addConnector = (page: Page) => page.getByRole('button', { name: 'Add connector' });
-const idleField = (page: Page) => page.getByLabel('Pause idle runs after');
+const editLive = (page: Page) => page.getByRole('button', { name: 'Edit live runs', exact: true });
+const idleField = (page: Page) => page.getByLabel('Pause after no activity', { exact: true });
 
 async function openAgentPage(page: Page, search = '?tab=github', title = 'Repository and board'): Promise<void> {
   await page.goto(`${agentPage}${search}`);
@@ -242,14 +243,18 @@ test.describe('BR-58: changing destination drops the pane', () => {
 
   test('TC-58.4: an unsaved Limits edit is dropped on the way back; saved values stay', async ({ page }) => {
     await openAgentPage(page, '?tab=limits', 'Limits');
-    await expect(idleField(page)).toHaveValue('300');
-    await idleField(page).fill('90');
+    await editLive(page).click();
+    await expect(idleField(page)).toHaveValue('5');
+    await idleField(page).fill('9');
     await page.getByRole('button', { name: 'Save limits' }).click();
     await expect(page.getByText('Limits saved')).toBeVisible();
-    await idleField(page).fill('45');
-    await openAgentDestination(page, 'Repository and board');
+    await editLive(page).click();
+    await idleField(page).fill('7');
+    await (await agentLink(page, 'Repository and board')).click();
+    await page.getByRole('button', { name: 'Discard' }).click();
     await openAgentDestination(page, 'Limits');
-    await expect(idleField(page)).toHaveValue('90');
+    await editLive(page).click();
+    await expect(idleField(page)).toHaveValue('9');
   });
 });
 
@@ -268,16 +273,19 @@ test.describe('BR-59: per-destination errors', () => {
     await expect(limitsField(page)).toBeVisible();
   });
 
-  test('TC-59.3: a refused Limits save shows field errors and leaves Connections loading and saving agents', async ({
+  test('TC-59.3: a refused Limits value shows its message and leaves Connections loading and saving agents', async ({
     page,
   }) => {
     await openAgentPage(page, '?tab=limits', 'Limits');
-    await idleField(page).fill('2');
-    await page.getByRole('button', { name: 'Save limits' }).click();
-    await expect(page.getByText('Idle runs must pause after 30 to 600 whole seconds')).toBeVisible();
+    await editLive(page).click();
+    await idleField(page).fill('20');
+    await idleField(page).blur();
+    await expect(page.getByText('Enter a time from 30 seconds to 10 minutes.')).toBeVisible();
     await expect(idleField(page)).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByRole('button', { name: 'Save limits' })).toBeDisabled();
 
-    await projectNav(page).getByRole('link', { name: 'Connections', exact: true }).click();
+    await (await agentLink(page, 'Connections')).click();
+    await page.getByRole('button', { name: 'Discard' }).click();
     await expect(connectionsHeading(page)).toBeVisible();
     await expect(page.getByRole('listitem').filter({ hasText: 'Claude' }).first()).toBeVisible();
     await addConnector(page).click();

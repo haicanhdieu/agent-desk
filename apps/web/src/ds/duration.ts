@@ -24,3 +24,22 @@ export function splitMinutes(minutes: number): { value: string; unit: DurationUn
 export function minutesIn(value: string, unit: DurationUnit): number {
   return Number(value) * UNIT_MINUTES[unit];
 }
+
+/** A unit a time field can offer. */
+export type TimeUnit = DurationUnit | 'seconds';
+
+const UNIT_SECONDS: Record<TimeUnit, number> = { seconds: 1, minutes: 60, hours: 3600, days: 86400 };
+
+/**
+ * The largest of `units` (smallest first) that holds `seconds` exactly, days only from two days. When none does, the
+ * value is a decimal in the smallest unit offered.
+ */
+export function splitSeconds(
+  seconds: number,
+  units: readonly TimeUnit[] = ['minutes', 'hours', 'days'],
+): { value: string; unit: TimeUnit } {
+  const holds = (unit: TimeUnit) =>
+    seconds % UNIT_SECONDS[unit] === 0 && seconds >= (unit === 'days' ? 2 : 1) * UNIT_SECONDS[unit];
+  const unit = units.findLast(holds) ?? units[0] ?? 'seconds';
+  return { value: String(seconds / UNIT_SECONDS[unit]), unit };
+}

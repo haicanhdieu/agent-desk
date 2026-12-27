@@ -1171,14 +1171,12 @@ async function openDestination(page: Page, name: string): Promise<void> {
   await expectFillPageFits(page, [destinationArea(page, name)]);
 }
 
-/** "Save limits" stays pinned under the scrolling panel and inside the window; the save works. */
+/** The Edit pane takes the page's place, "Save limits" stays inside the window, and the save works. */
 async function saveLimits(page: Page): Promise<void> {
-  const idle = page.getByLabel('Pause idle runs after');
-  await idle.scrollIntoViewIfNeeded();
-  await idle.fill('90');
+  await page.getByRole('button', { name: 'Edit live runs' }).click();
+  await page.getByLabel('Pause after no activity', { exact: true }).fill('9');
   const save = page.getByRole('button', { name: 'Save limits' });
-  const [panel, button] = [await boxOf(page.getByRole('region', { name: 'Limits', exact: true })), await boxOf(save)];
-  expect(button.y).toBeGreaterThanOrEqual(panel.y + panel.height - 1);
+  const button = await boxOf(save);
   expect(button.y + button.height).toBeLessThanOrEqual(844 + 1);
   expect(button.x + button.width).toBeLessThanOrEqual(390 + 1);
   await save.click();
@@ -1258,7 +1256,7 @@ async function expectAgentPaneInPlaceOfList(page: Page, pane: Locator, width: nu
 test.describe('BR-65: Agent & settings at 390', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('TC-65.13: the four destinations open from the drawer, Save limits is pinned and Delete project is reachable', async ({
+  test('TC-65.13: the four destinations open from the drawer, Save limits is in the pane and Delete project is reachable', async ({
     page,
   }) => {
     await openAgentPage(page);
@@ -1278,8 +1276,8 @@ test.describe('BR-65: Agent & settings at 390', () => {
     }
 
     await openDestination(page, 'Limits');
-    const field = await boxOf(page.getByLabel('Run time limit', { exact: true }));
-    const other = await boxOf(page.getByLabel('Pause idle runs after'));
+    const field = await boxOf(page.getByRole('region', { name: 'New runs', exact: true }));
+    const other = await boxOf(page.getByRole('region', { name: 'Live runs', exact: true }));
     expect(other.y).toBeGreaterThan(field.y);
     expect(Math.abs(other.x - field.x)).toBeLessThanOrEqual(1);
     await saveLimits(page);

@@ -53,32 +53,37 @@ export function UnitInput({ unit, className, ...rest }: { unit: string } & Input
 
 const DURATION_UNITS: readonly DurationUnit[] = ['minutes', 'hours', 'days'];
 
-/** A number with a minutes / hours / days unit control, e.g. the agent's run time limit. */
-export function DurationInput({
+/** A number with a unit control (minutes / hours / days unless `units` says otherwise), e.g. the run time limit. */
+export function DurationInput<U extends string = DurationUnit>({
   unit,
   onUnitChange,
   unitLabel,
+  units,
   className,
   ...rest
 }: {
-  unit: DurationUnit;
-  onUnitChange: (unit: DurationUnit) => void;
+  unit: U;
+  onUnitChange: (unit: U) => void;
   /** Accessible name of the unit control. */
   unitLabel: string;
+  units?: readonly U[];
 } & InputHTMLAttributes<HTMLInputElement>) {
+  // Without `units`, `U` is its default, `DurationUnit`: the compiler cannot tie the two together.
+  const options = units ?? (DURATION_UNITS as readonly string[] as readonly U[]);
   return (
     <div className={cx(styles.unit, className)}>
       <input type="text" inputMode="numeric" {...rest} className={cx(styles.input, styles.num)} />
       <Select
         aria-label={unitLabel}
         aria-invalid={rest['aria-invalid']}
+        disabled={rest.disabled}
         value={unit}
         onChange={(e) => {
-          const next = DURATION_UNITS.find((u) => u === e.target.value);
+          const next = options.find((u) => u === e.target.value);
           if (next) onUnitChange(next);
         }}
       >
-        {DURATION_UNITS.map((u) => (
+        {options.map((u) => (
           <option key={u} value={u}>
             {u}
           </option>

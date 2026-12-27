@@ -2147,3 +2147,25 @@ export async function fakeChangeRequests(
       return row.success && row.data.repoPath === repo ? [row.data] : [];
     });
 }
+
+/** A card of the Limits page: the saved values as text. */
+export const limitsCard = (page: Page, name: 'New runs' | 'Live runs' | 'Saved sessions') =>
+  page.getByRole('region', { name, exact: true });
+
+/** Opens one card's Edit pane on the Limits page. */
+export async function editLimits(page: Page, card: 'new runs' | 'live runs' | 'saved sessions'): Promise<void> {
+  await page.getByRole('button', { name: `Edit ${card}`, exact: true }).click();
+  await expect(page.getByRole('complementary', { name: `Edit ${card}`, exact: true })).toBeVisible();
+}
+
+/** Types the idle time, in seconds, into the open Live runs pane. */
+export async function fillIdleSeconds(page: Page, value: string): Promise<void> {
+  await page.getByLabel('Pause after no activity unit', { exact: true }).selectOption('seconds');
+  await page.getByLabel('Pause after no activity', { exact: true }).fill(value);
+}
+
+/** Saves the open Limits pane and waits for the toast. */
+export async function saveLimitsPane(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Save limits' }).click();
+  await expect(page.getByText('Limits saved').first()).toBeVisible();
+}

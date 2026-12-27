@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { Banner, Button, Dialog, Icon } from '../ds';
+import { Banner, Button, Dialog, Icon } from '@/ds';
 import { PageHeader } from '@/components';
-import { LimitsCapacityCard, type LimitsCapacityCardProps } from '../components/LimitsCapacityCard';
-import { LimitsCard } from '../components/LimitsCard';
-import { LimitsPane, type LimitsCardId, type LimitsPaneProps } from '../components/LimitsPane';
+import { LimitsCapacityCard, type LimitsCapacityCardProps } from '@/components/LimitsCapacityCard';
+import { LimitsCard } from '@/components/LimitsCard';
+import { LimitsPane, type LimitsCardId, type LimitsPaneProps } from '@/components/LimitsPane';
 import { limitRows, type LimitValues } from './limitsWords';
-import styles from '@/screens/Screens.module.css';
+import styles from './Screens.module.css';
 
 export interface LimitsArrival {
   /** The state of the run whose "Change time limit" led here. */
@@ -73,8 +73,8 @@ export function DeskLimits({ limits, capacity, lead, onEdit, arrival, pane, disc
           title="Limits"
           meta={
             <span className={`muted ${styles.helpLine13}`}>
-              How runs start, how long they stay live and how long their sessions are kept. Applies to every agent in this
-              project.
+              How runs start, how long they stay live and how long their sessions are kept. Applies to every agent in
+              this project.
             </span>
           }
         />
@@ -99,9 +99,7 @@ export function DeskLimits({ limits, capacity, lead, onEdit, arrival, pane, disc
                   note={card.id === 'live' ? note : undefined}
                 />
               ))}
-              {capacity && (
-                <LimitsCapacityCard summary={capacity.summary} resourcesHref={capacity.resourcesHref} />
-              )}
+              {capacity && <LimitsCapacityCard summary={capacity.summary} resourcesHref={capacity.resourcesHref} />}
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { limitsCapacity } from '../mocks/limits';
+import { limitsCapacity } from '@/mocks/limits';
 import { LimitsCapacityCard } from './LimitsCapacityCard';
 
 const ASK = 'Ask an organization admin to change it.';

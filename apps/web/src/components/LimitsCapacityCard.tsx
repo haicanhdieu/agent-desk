@@ -1,6 +1,6 @@
-import { AppLink, LabelChip } from '../ds';
-import { LimitsCard } from './LimitsCard';
-import { ResourceSummary, type ResourceSummaryProps } from './ResourceSummary';
+import { AppLink, LabelChip } from '@/ds';
+import { LimitsCard } from '@/components/LimitsCard';
+import { ResourceSummary, type ResourceSummaryProps } from '@/components/ResourceSummary';
 import styles from './LimitsCapacityCard.module.css';
 
 export interface LimitsCapacityCardProps {

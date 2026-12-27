@@ -362,12 +362,17 @@ describe('Agent & settings destinations, fallbacks (BR-57, BR-18)', () => {
 describe('Agent & settings destinations, state (BR-58)', () => {
   it('TC-58.4: an unsaved Limits edit is dropped on the way back', async () => {
     const { user } = await open(`${agentPage}?tab=limits`, undefined, 'Limits');
-    const saved = (screen.getByLabelText('Runs per ticket') as HTMLInputElement).value;
-    fireEvent.change(screen.getByLabelText('Runs per ticket'), { target: { value: '7' } });
-    expect(screen.getByLabelText('Runs per ticket')).toHaveValue('7');
-    await pick(user, 'Repository and board');
+    const number = () => screen.getByLabelText('Runs per ticket, number') as HTMLInputElement;
+    await user.click(screen.getByRole('button', { name: 'Edit new runs' }));
+    const saved = number().value;
+    fireEvent.change(number(), { target: { value: '7' } });
+    // The unsaved value is asked about, and dropped.
+    await user.click(link('Repository and board'));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(currentItems()).toEqual(['Repository and board']));
     await pick(user, 'Limits');
-    expect(screen.getByLabelText('Runs per ticket')).toHaveValue(saved);
+    await user.click(screen.getByRole('button', { name: 'Edit new runs' }));
+    expect(number()).toHaveValue(saved);
   });
 });
 

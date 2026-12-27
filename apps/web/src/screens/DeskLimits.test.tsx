@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { deskLimits, limitsPane } from '../mocks/limits';
+import { deskLimits, limitsPane } from '@/mocks/limits';
 import { DeskLimits } from './DeskLimits';
 
 describe('DeskLimits', () => {
@@ -33,7 +33,9 @@ describe('DeskLimits', () => {
   });
 
   it('asks before dropping changes', () => {
-    render(<DeskLimits {...deskLimits({ pane: limitsPane('live'), discard: { onKeep: vi.fn(), onDiscard: vi.fn() } })} />);
+    render(
+      <DeskLimits {...deskLimits({ pane: limitsPane('live'), discard: { onKeep: vi.fn(), onDiscard: vi.fn() } })} />,
+    );
     expect(screen.getByText('What you changed is not saved.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();

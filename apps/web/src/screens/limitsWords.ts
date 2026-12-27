@@ -1,6 +1,6 @@
-import { splitSeconds } from '../ds';
-import type { LimitsCardRow } from '../components/LimitsCard';
-import type { LimitsCardId } from '../components/LimitsPane';
+import { splitSeconds } from '@/ds';
+import type { LimitsCardRow } from '@/components/LimitsCard';
+import type { LimitsCardId } from '@/components/LimitsPane';
 
 /** The project's limits as saved, in the API's names and units. 0 means off, or no limit. */
 export interface LimitValues {
@@ -66,7 +66,10 @@ export function limitRows(card: LimitsCardId, v: LimitValues): LimitsCardRow[] {
     detail: 'Then the run expires and its session is deleted for good.',
   };
   if (!v.doneKeepSeconds) {
-    return [paused, { label: 'Keep succeeded sessions', value: 'Off', detail: "New succeeded runs can't be reopened." }];
+    return [
+      paused,
+      { label: 'Keep succeeded sessions', value: 'Off', detail: "New succeeded runs can't be reopened." },
+    ];
   }
   const kept = v.keptDoneSessionsMax;
   return [
@@ -74,9 +77,7 @@ export function limitRows(card: LimitsCardId, v: LimitValues): LimitsCardRow[] {
     {
       label: 'Keep succeeded sessions for',
       value: `${timeWords(v.doneKeepSeconds)}, ${kept ? `at most ${kept} ${kept === 1 ? 'session' : 'sessions'}` : 'no limit on the number'}`,
-      detail: kept
-        ? 'Whichever comes first. Until then you can reopen the run.'
-        : 'Until then you can reopen the run.',
+      detail: kept ? 'Whichever comes first. Until then you can reopen the run.' : 'Until then you can reopen the run.',
     },
   ];
 }

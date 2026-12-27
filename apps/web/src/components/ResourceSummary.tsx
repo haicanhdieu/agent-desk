@@ -8,9 +8,11 @@ export interface ResourceSummaryProps {
   figures: ResourceFigures | null;
   state: 'loading' | 'ready' | 'empty' | 'error' | 'unset';
   onRetry: () => void;
+  /** The Limits page's wording and frame (its own card holds it). The organization's Resources page leaves it off. */
+  detailed?: boolean;
 }
 
-function Legend() {
+function Legend({ detailed }: { detailed: boolean }) {
   return (
     <ul className={styles.legend} aria-label="Legend">
       <li>
@@ -19,7 +21,7 @@ function Legend() {
       </li>
       <li>
         <span className={`${styles.key} ${styles.keyBorrowed}`} aria-hidden="true" />
-        Borrowed
+        {detailed ? 'Borrowed, spare room above the guarantee' : 'Borrowed'}
       </li>
       <li>
         <span className={styles.key} aria-hidden="true" />
@@ -32,10 +34,11 @@ function Legend() {
 /** Shown instead of a figure the gate could not give: never a confident number. */
 const DASH = '–';
 
-export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProps) {
+export function ResourceSummary({ figures, state, onRetry, detailed = false }: ResourceSummaryProps) {
+  const card = detailed ? styles.plain : styles.card;
   if (state === 'loading') {
     return (
-      <div className={styles.card} aria-busy="true" aria-label="Loading resources" role="group">
+      <div className={card} aria-busy="true" aria-label="Loading resources" role="group">
         <div className={styles.skeletons}>
           <Skeleton variant="text" width={120} />
           <Skeleton variant="block" height={8} />
@@ -58,7 +61,7 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
   }
   if (state === 'unset' || state === 'empty' || !figures) {
     return (
-      <div className={styles.card}>
+      <div className={card}>
         <div className={styles.rows}>
           {(['CPU', 'Memory'] as const).map((label) => (
             <div key={label} className={styles.row}>
@@ -71,13 +74,19 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
             </div>
           ))}
         </div>
-        {state !== 'unset' && <span className={styles.muted}>No limits set yet</span>}
+        {state !== 'unset' && (
+          <span className={styles.muted}>
+            {detailed
+              ? 'No limits set yet. Runs wait until an organization admin sets a maximum.'
+              : 'No limits set yet'}
+          </span>
+        )}
       </div>
     );
   }
   const { cpu, memory } = figures;
   return (
-    <div className={styles.card}>
+    <div className={card}>
       <div className={styles.rows}>
         <div className={styles.row}>
           <div className={styles.head}>
@@ -86,7 +95,7 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
               {`${cpu.reserved === null ? DASH : formatCores(cpu.reserved)} of ${formatCores(cpu.maximum)} CPU`}
             </span>
           </div>
-          <ResourceMeter label="CPU" figures={cpu} />
+          <ResourceMeter label="CPU" figures={cpu} detailed={detailed} />
         </div>
         <div className={styles.row}>
           <div className={styles.head}>
@@ -95,11 +104,11 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
               {`${memory.reserved === null ? DASH : formatGb(memory.reserved)} of ${formatGb(memory.maximum)} GB`}
             </span>
           </div>
-          <ResourceMeter label="Memory" figures={memory} />
+          <ResourceMeter label="Memory" figures={memory} detailed={detailed} />
         </div>
       </div>
-      <Legend />
-      <span className={styles.muted}>Based on reserved size, not live usage.</span>
+      <Legend detailed={detailed} />
+      {!detailed && <span className={styles.muted}>Based on reserved size, not live usage.</span>}
     </div>
   );
 }

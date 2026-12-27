@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { LimitsCapacityCard } from './LimitsCapacityCard';
-import { limitsCapacity } from '../mocks/limits';
+import { LimitsCapacityCard } from '@/components/LimitsCapacityCard';
+import { limitsCapacity } from '@/mocks/limits';
 
 const meta = {
-  title: 'Next/limits-page-layout/Components/LimitsCapacityCard',
+  title: 'Components/LimitsCapacityCard',
   component: LimitsCapacityCard,
   args: limitsCapacity('ready'),
 } satisfies Meta<typeof LimitsCapacityCard>;

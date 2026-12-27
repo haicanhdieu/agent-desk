@@ -35,7 +35,9 @@ export {
   MINUTES_PER_HOUR,
   minutesIn,
   splitMinutes,
+  splitSeconds,
   type DurationUnit,
+  type TimeUnit,
 } from './duration';
 export { SegmentedControl, type SegmentedControlProps } from './SegmentedControl';
 export { Toggle, type ToggleProps } from './Toggle';

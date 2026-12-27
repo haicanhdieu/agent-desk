@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
-import { LimitsCard } from './LimitsCard';
+import { LimitsCard } from '@/components/LimitsCard';
 
 const meta = {
-  title: 'Next/limits-page-layout/Components/LimitsCard',
+  title: 'Components/LimitsCard',
   component: LimitsCard,
   args: {
     title: 'New runs',

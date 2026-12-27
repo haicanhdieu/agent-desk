@@ -27,9 +27,9 @@ import {
   providersQuery,
   useWebhookConfiguration,
 } from '@/features/connections/queries';
-import { capacityOf, limitsOf, useSaveLimits } from '@/features/desk/agent.form';
 import { checkNowMessage, failedPollMessage } from '@/features/desk/checkNow';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
+import { capacityOf, limitValuesOf, useLimitsPanes } from '@/features/desk/limits.form';
 import {
   forgetProject,
   triggerBodyOf,
@@ -59,16 +59,24 @@ import { projectsQueries } from '@/features/projects/queries';
 import { pollSeconds } from '@/features/setup/map';
 import { repositoryBoardCopy } from '@/mocks/connection';
 import { DeskAgent, type DeskAgentTab } from '@/screens';
+import type { DeskLimitsProps } from '@/screens/DeskLimits';
 import type { RepositoryBoardProps } from '@/screens/RepositoryBoard';
 
 // The Agents destination is gone: an address without a known tab goes to Connections. `agent` is read only to carry an
 // old `?agent=<uuid>` link to `?edit=` and `?agent=new` to `?add=new`; any bad value falls back to none.
+// `run` (the run's number) and `from` say which run's "Change time limit" led to Limits.
 const AgentSearch = z.object({
   tab: z.enum(['github', 'limits', 'danger']).optional().catch(undefined),
   agent: z
     .union([z.literal('new'), z.uuid()])
     .optional()
     .catch(undefined),
+  run: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .optional()
+    .catch(undefined),
+  from: z.enum(['paused', 'timed_out']).optional().catch(undefined),
 });
 
 export const Route = createFileRoute('/o/$org/p/$project/desk/agent')({
@@ -575,14 +583,27 @@ function DeskAgentPage() {
 
   // Limits are saved with the project-level update permission; everyone who reads the project sees the usage.
   const mayUpdateProject = useCan(org, 'project:update', { projectId });
-  const limits = useSaveLimits(org, projectId, limitsOf(project), {
+  const limitsPanes = useLimitsPanes(org, project, {
+    active: tab === 'limits',
+    mayEdit: mayUpdateProject,
     onSaved: () => toast.show({ tone: 'ok', title: 'Limits saved' }),
   });
+  // The capacity is the organization's to change: only who may do that there gets the link.
+  const mayAllocate = useCan(org, 'resource-allocation:update');
   const resources = useQuery(projectResourcesQuery(org, projectId));
   const capacity = capacityOf({
     resources: { status: resources.status, data: resources.data },
     onRetry: () => void resources.refetch(),
   });
+  const limitsPage: DeskLimitsProps = {
+    limits: limitValuesOf(project),
+    capacity: { ...capacity, ...(mayAllocate && { resourcesHref: `/o/${org}/settings/resources` }) },
+    ...limitsPanes,
+    ...(search.from !== undefined &&
+      search.run !== undefined && {
+        arrival: { from: search.from, runHref: `${projectPaths(org, projectId).runs}/${search.run}` },
+      }),
+  };
 
   const repositoryBoard = useRepositoryBoard(org, projectId, tab === 'github');
 
@@ -613,14 +634,8 @@ function DeskAgentPage() {
       <DeskAgent
         frame={frame}
         tab={tab}
-        limits={limitsOf(project)}
-        capacity={capacity}
-        limitsReadOnly={!mayUpdateProject}
+        limitsPage={limitsPage}
         repositoryBoard={repositoryBoard.board}
-        onSaveLimits={(next) => void limits.save(next)}
-        limitsErrors={limits.errors}
-        limitsError={limits.formError}
-        savingLimits={limits.saving}
         onDeleteProject={mayDelete ? onDeleteProject : undefined}
       />
       {tab === 'github' && repositoryBoard.dialog}

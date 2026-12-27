@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Banner, Button, DurationInput, Field, Icon, RadioCard, TextInput, Toggle, type TimeUnit } from '../ds';
+import { Banner, Button, DurationInput, Field, Icon, RadioCard, TextInput, Toggle, type TimeUnit } from '@/ds';
 import { SidePane } from '@/components/SidePane';
 import { useEditPane } from './useEditPane';
 import styles from './LimitsPane.module.css';
@@ -268,8 +268,8 @@ function LiveRuns({ draft, ranges, errors, disabled, onChange, onLeave }: FormPr
           onLeave={() => onLeave?.('timeoutSeconds')}
         />
         <More label="What counts?">
-          All time on the runner, also while the run waits for you. Waiting in the queue and paused time don&apos;t count.
-          Every Resume gets the whole limit again. The repository access token is renewed while the run lasts.
+          All time on the runner, also while the run waits for you. Waiting in the queue and paused time don&apos;t
+          count. Every Resume gets the whole limit again. The repository access token is renewed while the run lasts.
         </More>
         <span id={whenId} className={styles.label}>
           When time is up <small className="muted">Auto requeue</small>
@@ -311,8 +311,8 @@ function LiveRuns({ draft, ranges, errors, disabled, onChange, onLeave }: FormPr
           onLeave={() => onLeave?.('idleEndSeconds')}
         />
         <More label="What is activity?">
-          Typing in the terminal, a /reply on the ticket, the agent working, or Keep session (at most twice in a row). An
-          open terminal alone doesn&apos;t count.
+          Typing in the terminal, a /reply on the ticket, the agent working, or Keep session (at most twice in a row).
+          An open terminal alone doesn&apos;t count.
         </More>
       </div>
       <div className={styles.setting}>
@@ -415,7 +415,9 @@ function SavedSessions({ draft, ranges, errors, disabled, onChange, onLeave }: F
             </More>
           </>
         ) : (
-          <p className={styles.help}>New succeeded runs can&apos;t be reopened. Sessions already saved keep their date.</p>
+          <p className={styles.help}>
+            New succeeded runs can&apos;t be reopened. Sessions already saved keep their date.
+          </p>
         )}
       </div>
     </>
