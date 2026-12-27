@@ -81,7 +81,8 @@ function isHost(host: string): boolean {
     host.length <= HOST_MAX_CHARS &&
     labels.length >= 2 &&
     labels.every((label) => LABEL.test(label)) &&
-    !/^\d+$/.test(labels.at(-1) ?? '')
+    // URL parsers and resolvers read a last label that is a number, decimal or hex, as an IP address.
+    !/^(\d+|0x[0-9a-f]*)$/.test(labels.at(-1) ?? '')
   );
 }
 

@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import { HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tenantAccessFixtures } from '@/mocks/dto/access';
 import { ids } from '@/mocks/dto/ids';
@@ -471,5 +472,31 @@ describe('runners route: Network access', () => {
     expect(save()).toBeDisabled();
     answer?.();
     await waitFor(() => expect(rulesBox()).toBeEnabled());
+  });
+
+  it('a save of one runner that resolves on another keeps the edits there', async () => {
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      routeHandler('runners.networkAccess', async () => {
+        await held;
+        return HttpResponse.json(runnerRow(runnerIds.largeBuild));
+      }),
+    );
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'a.example.com');
+    await user.click(save());
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Runners list' })).getByTitle('Nightly dependency check'),
+    );
+    await user.click(await screen.findByRole('tab', { name: 'Network access' }));
+    const other = await screen.findByRole('textbox', { name: 'Allowed sites' });
+    await user.clear(other);
+    await user.type(other, 'b.example.com');
+    answer?.();
+    expect(await screen.findByText('Network access saved')).toBeInTheDocument();
+    // The reload of the saved runner takes one timer tick: wait it out before looking.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(rulesBox()).toHaveValue('b.example.com');
   });
 });

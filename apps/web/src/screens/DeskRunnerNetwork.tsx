@@ -63,7 +63,14 @@ export function DeskRunnerNetwork({
       </div>
       {!readOnly && (
         <div className={styles.footer}>
-          <Button variant="ghost" disabled={!dirty || saving} onClick={() => setValue(saved)}>
+          <Button
+            variant="ghost"
+            disabled={!dirty || saving}
+            onClick={() => {
+              setEdited(true);
+              setValue(saved);
+            }}
+          >
             Cancel
           </Button>
           <Button

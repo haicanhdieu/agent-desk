@@ -641,6 +641,15 @@ describe('DeskRunners: Network access tab', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
+  it('Cancel drops the refused line together with its error', async () => {
+    const ruleError = 'Line 1: "*" is not a valid rule.';
+    open(undefined, { tab: 'network', network: { ...network, draft: { rules: '*' }, ruleError } });
+    expect(screen.getByText(ruleError)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'Allowed sites' })).toHaveValue('example.com');
+    expect(screen.queryByText(ruleError)).toBeNull();
+  });
+
   it('a read-only Network access tab has no footer', () => {
     open(undefined, { tab: 'network', network: { ...network, readOnly: true } });
     expect(screen.getByText('You can see these but not change them.')).toBeInTheDocument();

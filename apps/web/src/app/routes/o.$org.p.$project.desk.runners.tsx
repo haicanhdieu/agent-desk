@@ -382,11 +382,12 @@ function useRunnerNetwork({
   const { mutateAsync } = useSaveRunnerNetwork(org, projectId, runner.id);
   const [saves, setSaves] = useState<Partial<Record<string, NetworkSave>>>({});
   const set = (runnerId: string, save: NetworkSave | undefined) => setSaves((all) => ({ ...all, [runnerId]: save }));
-  const [reload, setReload] = useState(false);
+  /** The saved runner whose form is to mount again. */
+  const [reload, setReload] = useState<string>();
   // A timer, so the refetched list has reached this component before the form mounts.
   useEffect(() => {
     if (!reload) return undefined;
-    const t = setTimeout(() => setReload(false), 0);
+    const t = setTimeout(() => setReload(undefined), 0);
     return () => clearTimeout(t);
   }, [reload]);
   // Leaving the tab or the runner drops a refusal with the edits it was about.
@@ -425,10 +426,10 @@ function useRunnerNetwork({
     set(runnerId, undefined);
     toast.show({ tone: 'ok', title: 'Network access saved' });
     // A save that sent the saved rules in place of a bad line keeps the typed text.
-    if (request.body.allowedRules !== runner.networkAccess.allowedRules) setReload(true);
+    if (request.body.allowedRules !== runner.networkAccess.allowedRules) setReload(runnerId);
   };
 
-  if (reload) return undefined;
+  if (reload === runner.id) return undefined;
   return {
     value: toNetworkDraft(runner.networkAccess),
     readOnly: !mayUpdate,
