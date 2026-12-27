@@ -1,0 +1,598 @@
+import { createServer, request as httpRequest, METHODS, type IncomingMessage, type RequestOptions } from 'node:http';
+import { createServer as createH2Server, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2';
+import { connect as netConnect, isIP, type Socket } from 'node:net';
+import { pipeline, Transform, type Duplex, type Readable, type TransformCallback } from 'node:stream';
+import { connect as tlsConnect, createSecureContext, TLSSocket, type SecureContext } from 'node:tls';
+import type { BlockedSite } from '@agentdesk/contracts';
+import { issueLeaf, type PemPair } from '../broker/ca';
+import { DEFAULT_BROKER_LIMITS, type BrokerLimits } from '../broker/proxy-server';
+import { systemClock, type Clock } from '../clock';
+import { answerDns, createNameBook, isHostName, resolveChecked } from './dns';
+import { compilePolicy, type NetworkPolicy } from './policy';
+
+export interface DialTarget {
+  address: string;
+  port: number;
+  servername?: string;
+  ca?: string;
+}
+
+export interface GatewayOptions {
+  policy: NetworkPolicy;
+  listen: { socketPath: string } | { host: '127.0.0.1'; port: number };
+  ca: PemPair;
+  /** URL with the grant name and proxy key, and the broker's run CA. */
+  broker: { url: string; ca: string };
+  allowCidrs: string;
+  onBlocked(site: BlockedSite): void;
+  limits?: BrokerLimits;
+  resolve?: (host: string) => Promise<string[]>;
+  /** Only the fake cluster passes one: answers before the lookup and the private-address check. */
+  dial?: (host: string, port: number) => DialTarget | undefined;
+  clock?: Clock;
+}
+
+/** Where a request is going, as its connection says. */
+interface Site {
+  host: string;
+  port: number;
+  /** The client reached the gateway over TLS, so the upstream is TLS too. */
+  secure: boolean;
+  tlsName?: string;
+}
+
+type Request = IncomingMessage | Http2ServerRequest;
+/** What HTTP/1.1 and HTTP/2 responses share. */
+interface Response extends NodeJS.WritableStream {
+  readonly headersSent: boolean;
+  readonly destroyed?: boolean;
+  writeHead(status: number, headers: Record<string, string | string[] | number>): unknown;
+  destroy(): unknown;
+  flushHeaders?(): void;
+}
+
+const LEAF_TTL_MS = 3_600_000;
+const DNS_PORT = 53;
+const MADE_UP = /^198\.1[89]\./;
+const AUTHORITY = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?$/i;
+/** Headers that concern one connection only, and those that would rewrite the request the policy judged. */
+const DROPPED = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'http2-settings',
+  'expect',
+  'host',
+  'x-original-url',
+  'x-rewrite-url',
+  'x-http-method-override',
+  'x-http-method',
+  'x-method-override',
+]);
+
+const noop = (): void => undefined;
+
+/** `host[:port]`, lower case and without brackets; null when it is no host name or address. */
+function parseAuthority(value: string): { host: string; port: number | null } | null {
+  const match = AUTHORITY.exec(value);
+  if (!match) return null;
+  const host = (match[1] ?? '').toLowerCase().replace(/^\[|\]$/g, '');
+  const port = match[2] === undefined ? null : Number(match[2]);
+  if (!(isIP(host) || isHostName(host)) || (port !== null && (port < 1 || port > 65535))) return null;
+  return { host, port };
+}
+
+const bracketed = (host: string) => (isIP(host) === 6 ? `[${host}]` : host);
+
+/** The one Host (or `:authority`) of a request; null when it is missing, repeated with another value or malformed. */
+function askedHost(req: Request): string | null {
+  const values: string[] = [];
+  for (let i = 0; i < req.rawHeaders.length; i += 2) {
+    if (req.rawHeaders[i]?.toLowerCase() === 'host') values.push(req.rawHeaders[i + 1] ?? '');
+  }
+  const authority = req.headers[':authority'];
+  if (typeof authority === 'string') {
+    if (values.some((v) => v !== authority)) return null;
+    values.splice(0, values.length, authority);
+  }
+  const [value] = values;
+  return value !== undefined && values.length === 1 ? (parseAuthority(value)?.host ?? null) : null;
+}
+
+function upstreamHeaders(req: Request, site: Site): Record<string, string | string[]> {
+  const named = new Set((req.headers.connection ?? '').split(',').map((h) => h.trim().toLowerCase()));
+  const out: Record<string, string | string[]> = {};
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value === undefined || name.startsWith(':') || name.startsWith('x-forwarded-')) continue;
+    if (!DROPPED.has(name) && !named.has(name)) out[name] = value;
+  }
+  const usual = site.port === (site.secure ? 443 : 80);
+  out.host = usual ? bracketed(site.host) : `${bracketed(site.host)}:${site.port}`;
+  return out;
+}
+
+function responseHeaders(res: IncomingMessage): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const [name, value] of Object.entries(res.headers)) {
+    if (value !== undefined && name !== 'host' && !DROPPED.has(name)) out[name] = value;
+  }
+  return out;
+}
+
+function answer(res: Response, status: number, text: string): void {
+  const body = `${text}\n`;
+  res.writeHead(status, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
+  res.end(body);
+}
+
+/** An answer on a socket that has no response object (a CONNECT or an upgrade), which it closes. */
+function answerRaw(socket: Duplex, status: number, text: string): void {
+  const body = `${text}\n`;
+  socket.end(
+    `HTTP/1.1 ${status} Refused\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+  );
+}
+
+const ESTABLISHED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
+const CANNOT_FORWARD = 'Agent Desk cannot forward this request';
+const cannotReach = (host: string) => `Agent Desk could not reach ${host}`;
+
+export async function startGateway(options: GatewayOptions): Promise<{ port: number | null; close(): Promise<void> }> {
+  const limits = options.limits ?? DEFAULT_BROKER_LIMITS;
+  const clock = options.clock ?? systemClock;
+  const policy = compilePolicy(options.policy);
+  const book = createNameBook();
+  // Built once: reading the roots for every connection would cost far more than the connection itself.
+  const publicRoots = createSecureContext();
+  const brokerContext = createSecureContext({ ca: options.broker.ca });
+  const brokerUrl = new URL(options.broker.url);
+  if (brokerUrl.protocol !== 'http:') throw new Error('the broker URL is not http');
+  const brokerAuth = `Basic ${Buffer.from(
+    `${decodeURIComponent(brokerUrl.username)}:${decodeURIComponent(brokerUrl.password)}`,
+  ).toString('base64')}`;
+  const sockets = new Set<Duplex>();
+  const leaves = new Map<string, { at: number; context: Promise<SecureContext> }>();
+  /** The site of each tunnel, by its socket or HTTP/2 session. */
+  const tunnels = new WeakMap<object, Site>();
+
+  const track = <S extends Duplex>(socket: S): S => {
+    sockets.add(socket);
+    socket.on('error', () => socket.destroy());
+    socket.once('close', () => sockets.delete(socket));
+    return socket;
+  };
+
+  const leafContext = (host: string): Promise<SecureContext> => {
+    const now = clock.now().getTime();
+    const hit = leaves.get(host);
+    if (hit && now - hit.at < LEAF_TTL_MS) return hit.context;
+    leaves.delete(host);
+    const context = issueLeaf(options.ca, host, { clock }).then((leaf) =>
+      createSecureContext({ key: leaf.keyPem, cert: leaf.certPem }),
+    );
+    if (leaves.size >= limits.leafCacheMax) leaves.delete(leaves.keys().next().value ?? '');
+    leaves.set(host, { at: now, context });
+    context.catch(() => leaves.delete(host));
+    return context;
+  };
+
+  /** A tunnel through the broker to a host of the grant. */
+  const brokerTunnel = (host: string, port: number): Promise<Socket> =>
+    new Promise((done, fail) => {
+      const target = `${bracketed(host)}:${port}`;
+      const req = httpRequest({
+        host: brokerUrl.hostname.replace(/^\[|\]$/g, ''),
+        port: Number(brokerUrl.port || 80),
+        method: 'CONNECT',
+        path: target,
+        headers: { host: target, 'proxy-authorization': brokerAuth },
+        timeout: limits.connectMs,
+      });
+      req.on('connect', (res, socket) => {
+        track(socket);
+        socket.setTimeout(0);
+        if (res.statusCode === 200) return done(socket);
+        socket.destroy();
+        fail(new Error('the broker refused the tunnel'));
+      });
+      req.on('timeout', () => req.destroy(new Error('connect timeout')));
+      req.on('error', fail);
+      req.end();
+    });
+
+  /** Resolves once `socket` has emitted `ready`, within the connect time; its idle limit starts then. */
+  const opened = (socket: Socket, ready: 'connect' | 'secureConnect'): Promise<Socket> =>
+    new Promise((done, fail) => {
+      const late = setTimeout(() => socket.destroy(new Error('connect timeout')), limits.connectMs);
+      socket.once(ready, () => {
+        clearTimeout(late);
+        socket.setTimeout(limits.idleMs, () => socket.destroy());
+        done(socket);
+      });
+      socket.once('error', (error) => {
+        clearTimeout(late);
+        fail(error);
+      });
+      socket.once('close', () => fail(new Error('closed')));
+    });
+
+  const secureTunnel = (socket: Socket, name: string): Promise<Socket> =>
+    opened(
+      track(
+        tlsConnect({
+          socket,
+          secureContext: brokerContext,
+          ...(isIP(name) ? { host: name } : { servername: name }),
+          ALPNProtocols: ['http/1.1'],
+        }),
+      ),
+      'secureConnect',
+    );
+
+  /** A connected socket to the upstream of an allowed request. Throws `refused address` for a private one. */
+  const openUpstream = async (site: Site, via: 'broker' | 'direct'): Promise<Socket> => {
+    if (via === 'broker') {
+      return secureTunnel(await brokerTunnel(site.host, site.port), site.host);
+    }
+    const dialled = options.dial?.(site.host, site.port);
+    const address =
+      dialled?.address ??
+      (await resolveChecked(site.host, { allowCidrs: options.allowCidrs, resolve: options.resolve }));
+    const to = { host: address, port: dialled?.port ?? site.port };
+    if (!site.secure) return opened(track(netConnect(to)), 'connect');
+    const context = dialled?.ca ? createSecureContext({ ca: dialled.ca }) : publicRoots;
+    // `servername` is the name the certificate is checked against; the connection goes to the checked address.
+    const name = dialled?.servername ?? site.host;
+    return opened(
+      track(
+        tlsConnect({
+          ...to,
+          secureContext: context,
+          ...(isIP(name) ? {} : { servername: name }),
+          ALPNProtocols: ['http/1.1'],
+        }),
+      ),
+      'secureConnect',
+    );
+  };
+
+  /**
+   * The decision order of one request. Returns how to reach the upstream, or the refusal to answer with.
+   */
+  const judge = (req: Request, site: Site, target: string) => {
+    const refuse = (status: number, text: string) => ({ ok: false as const, status, text });
+    if (!target.startsWith('/')) return refuse(400, CANNOT_FORWARD);
+    const host = askedHost(req);
+    if (host === null) return refuse(400, `Network access blocked: ${site.host} needs one valid Host header`);
+    const asked = site.tlsName !== undefined && site.tlsName !== site.host ? site.tlsName : host;
+    const verdict = policy.decide({ host: asked, port: site.port, target });
+    if (!verdict.allowed) options.onBlocked({ host: asked, kind: verdict.kind });
+    if (asked !== site.host) {
+      return refuse(421, `Network access blocked: ${asked} (this connection is for ${site.host})`);
+    }
+    if (!verdict.allowed) return refuse(403, `Network access blocked: ${site.host}`);
+    const upgrade = req.headers.upgrade;
+    if (upgrade !== undefined && upgrade.toLowerCase() !== 'websocket') return refuse(400, CANNOT_FORWARD);
+    return { ok: true as const, via: verdict.via };
+  };
+
+  const unreachable = (error: unknown, site: Site): { status: number; text: string } => {
+    if (error instanceof Error && error.message === 'refused address') {
+      options.onBlocked({ host: site.host, kind: 'site' });
+      return { status: 403, text: `Network access blocked: ${site.host}` };
+    }
+    return { status: 502, text: cannotReach(site.host) };
+  };
+
+  const requestOptions = (req: Request, site: Site, target: string, socket: Socket): RequestOptions => ({
+    createConnection: () => socket,
+    method: req.method,
+    path: target,
+    headers: upstreamHeaders(req, site),
+  });
+
+  const forward = async (req: Request, res: Response, site: Site, target: string): Promise<void> => {
+    const verdict = judge(req, site, target);
+    if (!verdict.ok) return answer(res, verdict.status, verdict.text);
+    let socket: Socket;
+    try {
+      socket = await openUpstream(site, verdict.via);
+    } catch (error) {
+      const { status, text } = unreachable(error, site);
+      return answer(res, status, text);
+    }
+    if (res.destroyed) return void socket.destroy();
+    const out = requestOptions(req, site, target, socket);
+    // The framing header is dropped with the hop-by-hop ones; Node would send a body of unknown length unframed.
+    const unframed =
+      'stream' in req
+        ? !req.stream.endAfterHeaders && req.headers['content-length'] === undefined
+        : req.headers['transfer-encoding'] !== undefined;
+    if (unframed) Object.assign(out.headers ?? {}, { 'transfer-encoding': 'chunked' });
+    res.on('close', () => socket.destroy());
+    const up = httpRequest(out);
+    const body: Readable = req;
+    body.on('error', () => up.destroy());
+    up.on('error', () => {
+      if (res.headersSent) res.destroy();
+      else answer(res, 502, cannotReach(site.host));
+    });
+    up.on('response', (upRes) => {
+      res.writeHead(upRes.statusCode ?? 502, responseHeaders(upRes));
+      res.flushHeaders?.();
+      pipeline(upRes, res, (error) => {
+        if (error) res.destroy();
+        socket.destroy();
+      });
+    });
+    body.pipe(up);
+  };
+
+  const forwardUpgrade = async (
+    req: IncomingMessage,
+    client: Duplex,
+    head: Buffer,
+    site: Site,
+    target: string,
+  ): Promise<void> => {
+    client.on('error', () => client.destroy());
+    const verdict = judge(req, site, target);
+    if (!verdict.ok) return answerRaw(client, verdict.status, verdict.text);
+    let socket: Socket;
+    try {
+      socket = await openUpstream(site, verdict.via);
+    } catch (error) {
+      const { status, text } = unreachable(error, site);
+      return answerRaw(client, status, text);
+    }
+    const out = requestOptions(req, site, target, socket);
+    Object.assign(out.headers ?? {}, { connection: 'Upgrade', upgrade: 'websocket' });
+    const up = httpRequest(out);
+    client.on('close', () => socket.destroy());
+    up.on('error', () => client.destroy());
+    const head101 = (res: IncomingMessage) => {
+      const lines = [`HTTP/1.1 ${res.statusCode} ${res.statusMessage}`];
+      for (let i = 0; i < res.rawHeaders.length; i += 2) lines.push(`${res.rawHeaders[i]}: ${res.rawHeaders[i + 1]}`);
+      return `${lines.join('\r\n')}\r\n\r\n`;
+    };
+    up.on('upgrade', (res, upstream, first) => {
+      client.write(head101(res));
+      client.write(first);
+      upstream.write(head);
+      upstream.on('close', () => client.destroy());
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    // Not switched: the answer is passed on and the connection ends with it.
+    up.on('response', (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => {
+        const body = Buffer.concat(chunks);
+        const headers = { ...responseHeaders(res), 'content-length': String(body.length), connection: 'close' };
+        const lines = Object.entries(headers).flatMap(([name, v]) => [v].flat().map((one) => `${name}: ${one}`));
+        client.write(`HTTP/1.1 ${res.statusCode} ${res.statusMessage}\r\n${lines.join('\r\n')}\r\n\r\n`);
+        client.end(body);
+        socket.destroy();
+      });
+    });
+    up.end();
+  };
+
+  const httpOptions = {
+    headersTimeout: limits.headersMs,
+    requestTimeout: limits.requestMs,
+    // Node checks these timeouts on an interval; its default (30 s) would hide a short limit.
+    connectionsCheckingInterval: Math.max(1, Math.min(limits.headersMs, limits.requestMs, 30_000)),
+    // A request without Host gets a text too (`askedHost`).
+    requireHostHeader: false,
+  };
+
+  // Inside a tunnel: the site is the tunnel's, and only the origin form is a request.
+  const inner = createServer(httpOptions, (req, res) => {
+    const site = tunnels.get(req.socket);
+    if (!site) return void req.socket.destroy();
+    void forward(req, res, site, req.url ?? '').catch(() => res.destroy());
+  });
+  inner.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const site = tunnels.get(socket);
+    if (!site) return void socket.destroy();
+    void forwardUpgrade(req, socket, head, site, req.url ?? '').catch(() => socket.destroy());
+  });
+  inner.on('connect', (_req, socket: Duplex) => answerRaw(socket, 400, CANNOT_FORWARD));
+  // The inner server never listens (sockets are handed in), and Node starts the header and request timeout
+  // checks on 'listening'. Emit it so those limits run on the requests inside a tunnel.
+  inner.emit('listening');
+
+  let opening: Site | undefined;
+  const h2 = createH2Server((req, res) => {
+    const site = req.stream.session && tunnels.get(req.stream.session);
+    if (!site) return void res.stream.destroy();
+    void forward(req, res, site, req.url).catch(() => res.stream.destroy());
+  });
+  h2.on('session', (session) => {
+    session.on('error', noop);
+    if (opening) tunnels.set(session, opening);
+  });
+  h2.on('connect', (_req, res: Http2ServerResponse) => answer(res, 400, CANNOT_FORWARD));
+
+  const serveHttp = (socket: Duplex, site: Site): void => {
+    tunnels.set(socket, site);
+    inner.emit('connection', socket);
+  };
+
+  const serveTls = async (socket: Socket, host: string, port: number): Promise<void> => {
+    // A blocked site gets TLS too, so the tool reads why; with another name in the hello, a leaf for that name.
+    const tls = new TLSSocket(socket, {
+      isServer: true,
+      secureContext: await leafContext(host),
+      ALPNProtocols: ['h2', 'http/1.1'],
+      SNICallback: (name, done) => {
+        leafContext(name.toLowerCase()).then(
+          (context) => done(null, context),
+          (error: Error) => done(error),
+        );
+      },
+    });
+    tls.on('error', () => tls.destroy());
+    const late = setTimeout(() => tls.destroy(), limits.handshakeMs);
+    tls.once('close', () => clearTimeout(late));
+    tls.once('secure', () => {
+      clearTimeout(late);
+      // `servername` is what the client's hello asked for; false or absent without SNI.
+      const { servername } = tls;
+      const site: Site = { host, port, secure: true, ...(servername ? { tlsName: servername.toLowerCase() } : {}) };
+      if (tls.alpnProtocol !== 'h2') return serveHttp(tls, site);
+      // Node's own TLS server clears this; on a bare TLSSocket it stays set, and HTTP/2 would wait for it forever.
+      Object.assign(tls, { secureConnecting: false });
+      opening = site;
+      h2.emit('connection', tls);
+      opening = undefined;
+    });
+    socket.resume();
+  };
+
+  /** Reads the first bytes of a tunnel: TLS, plain HTTP, or something the gateway closes. */
+  const openTunnel = (socket: Socket, head: Buffer, host: string, port: number): void => {
+    const late = setTimeout(() => socket.destroy(), limits.handshakeMs);
+    socket.once('close', () => clearTimeout(late));
+    const start = (first: Buffer): void => {
+      clearTimeout(late);
+      socket.pause();
+      if (first[0] === 0x16) {
+        socket.unshift(first);
+        void serveTls(socket, host, port).catch(() => socket.destroy());
+        return;
+      }
+      const text = first.toString('latin1', 0, 16);
+      if (!METHODS.some((m) => `${m} `.startsWith(text) || text.startsWith(`${m} `))) return void socket.destroy();
+      serveHttp(socket, { host, port, secure: false });
+      socket.unshift(first);
+      socket.resume();
+    };
+    if (head.length > 0) return start(head);
+    socket.once('data', start);
+    socket.resume();
+  };
+
+  /** The room's UDP: frames of a 2 byte length and a DNS message, both ways. */
+  const serveDns = (socket: Socket, head: Buffer): void => {
+    let buffer = Buffer.alloc(0);
+    const answers = new Transform({
+      transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
+        buffer = Buffer.concat([buffer, chunk]);
+        while (buffer.length >= 2 && buffer.length >= 2 + buffer.readUInt16BE(0)) {
+          const end = 2 + buffer.readUInt16BE(0);
+          const reply = answerDns(buffer.subarray(2, end), book);
+          buffer = buffer.subarray(end);
+          const length = Buffer.alloc(2);
+          length.writeUInt16BE(reply.length);
+          this.push(Buffer.concat([length, reply]));
+        }
+        done();
+      },
+    });
+    socket.write(ESTABLISHED);
+    answers.write(head);
+    // Piped, so a room that does not read its answers is not read from either.
+    socket.pipe(answers).pipe(socket);
+  };
+
+  /** Checks that the broker answers: for a host of the policy, a tunnel with TLS against the broker's CA. */
+  const brokerAnswers = async (): Promise<boolean> => {
+    const entry = options.policy.always.find((e) => e.via === 'broker');
+    try {
+      const socket = entry
+        ? await secureTunnel(await brokerTunnel(entry.host, entry.port), entry.host)
+        : await opened(
+            track(
+              netConnect({
+                host: brokerUrl.hostname.replace(/^\[|\]$/g, ''),
+                port: Number(brokerUrl.port || 80),
+              }),
+            ),
+            'connect',
+          );
+      socket.destroy();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** A request of a tool that uses the proxy variables: absolute form, `http://` only. */
+  const proxied = (url: string): { site: Site; target: string } | null => {
+    const match = /^http:\/\/([^/?#]+)(.*)$/i.exec(url);
+    const authority = match && parseAuthority(match[1] ?? '');
+    if (!match || !authority) return null;
+    const rest = match[2] ?? '';
+    return {
+      site: { host: authority.host, port: authority.port ?? 80, secure: false },
+      target: rest.startsWith('/') ? rest : `/${rest}`,
+    };
+  };
+
+  const front = createServer(httpOptions, (req, res) => {
+    void (async () => {
+      if (req.url === '/healthz' && req.headers.host === 'gateway') {
+        const healthy = await brokerAnswers();
+        return answer(res, healthy ? 200 : 503, healthy ? 'ok' : 'the broker does not answer');
+      }
+      const to = proxied(req.url ?? '');
+      if (!to) return answer(res, 400, CANNOT_FORWARD);
+      await forward(req, res, to.site, to.target);
+    })().catch(() => res.destroy());
+  });
+  front.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const to = proxied(req.url ?? '');
+    if (!to) return answerRaw(socket, 400, CANNOT_FORWARD);
+    void forwardUpgrade(req, socket, head, to.site, to.target).catch(() => socket.destroy());
+  });
+  front.on('connect', (req: IncomingMessage, socket: Socket, head: Buffer) => {
+    socket.on('error', () => socket.destroy());
+    const authority = parseAuthority(req.url ?? '');
+    if (!authority || authority.port === null) return answerRaw(socket, 400, CANNOT_FORWARD);
+    const { port } = authority;
+    let { host } = authority;
+    const room = req.headers['x-room'];
+    if (room === 'udp') {
+      return port === DNS_PORT ? serveDns(socket, head) : void socket.destroy();
+    }
+    if (room === 'tcp') {
+      // A made-up address this process never gave out is closed at once: the next lookup gets a known one.
+      const name = book.nameOf(host);
+      if (name === null && MADE_UP.test(host)) return void socket.destroy();
+      host = name ?? host;
+    }
+    socket.write(ESTABLISHED);
+    openTunnel(socket, head, host, port);
+  });
+  front.maxConnections = limits.maxConnections;
+  front.on('connection', (socket: Socket) => {
+    track(socket);
+    socket.setTimeout(limits.idleMs, () => socket.destroy());
+  });
+
+  await new Promise<void>((done, fail) => {
+    front.once('error', fail);
+    if ('socketPath' in options.listen) front.listen(options.listen.socketPath, done);
+    else front.listen(options.listen.port, options.listen.host, done);
+  });
+  const address = front.address();
+
+  return {
+    port: typeof address === 'object' && address !== null ? address.port : null,
+    close: () =>
+      new Promise((done) => {
+        inner.close();
+        front.close(() => done());
+        for (const socket of sockets) socket.destroy();
+      }),
+  };
+}

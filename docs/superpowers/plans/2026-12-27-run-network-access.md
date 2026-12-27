@@ -688,7 +688,7 @@ export function runGateway(env: NodeJS.ProcessEnv, write: (line: string) => void
 // index.ts: startGateway, compilePolicy, createBlockedLog, loadOrCreateCa and the types
 ```
 
-- [ ] **Step 1: Write the failing tests.** Loopback upstreams on port 0 with certificates from `broker/ca.ts`, a `dial` that maps test names to them, and a counter of upstream connections. One helper `via(connect: string, request: { target, host?, tlsName?, headers? })` returns `{ status, body }`.
+- [x] **Step 1: Write the failing tests.** Loopback upstreams on port 0 with certificates from `broker/ca.ts`, a `dial` that maps test names to them, and a counter of upstream connections. One helper `via(connect: string, request: { target, host?, tlsName?, headers? })` returns `{ status, body }`.
 
 ```ts
 it('answers a blocked HTTPS and HTTP request with its name and no upstream connection', async () => { // T-11
@@ -723,24 +723,24 @@ it('names the site asked for when Host differs from the connection', async () =>
   - a made-up address that this process never gave out: the connection closes at once, and a new lookup of the same name then works (Review Focus)
   - `dns.test.ts`: every name, blocked ones too, gets an address in `198.18.0.0/15` and the injected `resolve` is never called; `isRefusedAddress` refuses each entry of both CIDR lists plus IPv4 inside IPv6, with the tables of `scripts/pod-proxy.test.ts`; an allowed name that resolves to `10.0.0.5` is 403 naming it; with `allowCidrs: '10.0.0.0/8'` it answers, while `other.test` at the same address stays 403 (T-10); when one of two addresses is private, the call is refused; the connection goes to the checked address
   - `main.test.ts`: starts from env and files; the probe exits 1 before the policy is read and while the broker health call fails, and 0 after; a second start on the same state dir keeps the certificate fingerprint (T-12); it passes no `dial`; stdout holds only `{"blocked":{...}}` lines; no path or key in any output
-- [ ] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/server.test.ts -t "answers a blocked HTTPS"`. Expected: FAIL.
-- [ ] **Step 3: Implement**, following the spec's "Gateway decision order". Notes from the spikes that the tests alone do not give:
+- [x] **Step 2:** `pnpm --filter @agentdesk/core exec vitest run test/gateway/server.test.ts -t "answers a blocked HTTPS"`. Expected: FAIL.
+- [x] **Step 3: Implement**, following the spec's "Gateway decision order". Notes from the spikes that the tests alone do not give:
   - Answer TLS for blocked hosts too, with a leaf for the name in the tunnel, so the tool gets the text. Read the TLS name from the ClientHello before the handshake; `ALPNProtocols: ['h2', 'http/1.1']`.
   - Build one `tls.createSecureContext` for the public roots and share it. Building it per connection costs about 180 ms.
   - Drop hop-by-hop headers and write `Host` yourself from the connection's site and port.
   - Reach the broker with a `CONNECT` through its HTTPS proxy, then TLS inside.
   - The probe asks the running gateway over the socket (`GET /healthz` in origin form with `Host: gateway`), and that handler checks the policy and one TCP+TLS connect to the broker.
   - Error text of a failed upstream: `Agent Desk could not reach <host>`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): add the run network gateway`.
-- [ ] **Step 6: Add the approved coverage group** as the last entry of `sensitive` in `coverage-thresholds.json`. Change nothing else in the file:
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): add the run network gateway`.
+- [x] **Step 6: Add the approved coverage group** as the last entry of `sensitive` in `coverage-thresholds.json`. Change nothing else in the file:
 
 ```json
 { "name": "run-network-gateway", "globs": ["packages/core/src/gateway/**"], "lines": 90, "branches": 85 }
 ```
 
   It comes after the code because a glob that matches no tracked file fails. Run `pnpm exec vitest run --root scripts coverage-check.test.ts -t "has a sensitive glob matching a real tracked file"`. Expected: PASS. CI measures the group itself. If it is under the floor, add tests for the missing refusal cases; never lower the numbers.
-- [ ] **Step 7:** Commit `ci(core): hold the run network gateway to its own coverage floor`. Name this file in the PR and ask the human to confirm the change.
+- [x] **Step 7:** Commit `ci(core): hold the run network gateway to its own coverage floor`. Name this file in the PR and ask the human to confirm the change.
 
 ### Task 8: Policy of a run and of a setup test
 
