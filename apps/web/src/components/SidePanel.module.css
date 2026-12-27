@@ -192,3 +192,28 @@ a.cbox:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.secAside {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.secBody {
+  max-height: 360px;
+  overflow-y: auto;
+  min-width: 0;
+  /* Room for the focus outline of a control at the edge of the scroll box. */
+  padding: 4px;
+  margin: -4px;
+}
+.secBody[hidden] {
+  display: none;
+}
+/* Shorter than the limit: nothing to clip, so a tooltip may hang over the edge. */
+.secFits {
+  overflow: visible;
+}
+.secContent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

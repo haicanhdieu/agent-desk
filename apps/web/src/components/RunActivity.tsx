@@ -1,4 +1,3 @@
-import { useId, useState } from 'react';
 import { Banner, Button, Icon, Skeleton, type IconName } from '@/ds';
 import type { ActivityGroupView, ActivityItemStatus, ActivityItemView, RunActivityView } from '@/mocks';
 import { SOURCE_LABEL } from './CurrentTaskChip';
@@ -82,11 +81,9 @@ export interface RunActivityProps {
 
 /** The side panel's Activity section: what the agent works on, its subagents, tasks and background jobs. */
 export function RunActivity({ activity, live, onRetry, defaultOpen = true }: RunActivityProps) {
-  const [open, setOpen] = useState(defaultOpen);
-  const bodyId = useId();
   if (activity.state === 'loading') {
     return (
-      <Section title="Activity">
+      <Section title="Activity" collapsible defaultOpen={defaultOpen}>
         <div aria-busy="true" role="status" aria-label="Loading activity">
           <Skeleton variant="text" lines={4} />
         </div>
@@ -95,7 +92,7 @@ export function RunActivity({ activity, live, onRetry, defaultOpen = true }: Run
   }
   if (activity.state === 'error') {
     return (
-      <Section title="Activity">
+      <Section title="Activity" collapsible defaultOpen={defaultOpen}>
         <Banner
           tone="err"
           title="Could not load activity"
@@ -116,22 +113,8 @@ export function RunActivity({ activity, live, onRetry, defaultOpen = true }: Run
   const subagents = activity.subagents.supported ? activity.subagents.items : [];
   const active = subagents.filter((i) => i.status === 'running').length;
   return (
-    <Section
-      title="Activity"
-      aside={
-        <Button
-          variant="ghost"
-          size="sm"
-          iconRight={open ? 'chevron-down' : 'chevron-right'}
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? 'Hide' : 'Show'}
-        </Button>
-      }
-    >
-      <div id={bodyId} className={styles.body} hidden={!open}>
+    <Section title="Activity" collapsible defaultOpen={defaultOpen}>
+      <div className={styles.body}>
         {activity.stale && <Note>May be out of date while reconnecting</Note>}
         {activity.currentTask && live && (
           <div className={styles.current}>

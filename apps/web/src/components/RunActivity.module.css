@@ -85,6 +85,3 @@
   gap: 8px;
   min-width: 0;
 }
-.body[hidden] {
-  display: none;
-}

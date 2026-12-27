@@ -1,0 +1,60 @@
+import { expect, test, type Page } from '@playwright/test';
+import { INVOICER_API, ORG, seedProjectSpace } from './mock';
+
+/*
+ * The run page's side panel (#730): every section collapses and expands, and a section's content has one maximum
+ * height past which it scrolls inside the section. Mock env; run 60 of invoicer-api succeeded and has a prompt.
+ */
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const MAX_HEIGHT = 360;
+
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Run context' });
+
+async function openRun(page: Page): Promise<void> {
+  await seedProjectSpace(page, { role: 'projectAdmin' });
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/60`);
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page).getByText('Chain on this ticket')).toBeVisible();
+}
+
+test('every section of the side panel collapses and expands', async ({ page }) => {
+  await openRun(page);
+  const sections = panel(page).locator(':scope > section');
+  const total = await sections.count();
+  expect(total).toBeGreaterThanOrEqual(5);
+  for (let i = 0; i < total; i++) {
+    const section = sections.nth(i);
+    // The section's own toggle is in its header; the Usage section has a second one for its Models table.
+    const toggle = section.locator(':scope > div').first().getByRole('button');
+    const body = section.locator(':scope > [role="region"]');
+    const wasOpen = (await toggle.getAttribute('aria-expanded')) === 'true';
+    if (!wasOpen) await toggle.click();
+    await expect(body).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(body).toBeHidden();
+    await toggle.click();
+    await expect(body).toBeVisible();
+  }
+});
+
+test('content past the maximum height scrolls inside its section, by keyboard too', async ({ page }) => {
+  await openRun(page);
+  const body = panel(page).getByRole('region', { name: 'Run', exact: true });
+  await expect(body).not.toHaveAttribute('tabindex');
+  // No fixture run has facts this long: grow the Run section's content.
+  await body.evaluate((el) => {
+    const filler = document.createElement('div');
+    filler.style.height = '900px';
+    filler.style.flex = '0 0 auto';
+    el.firstElementChild?.append(filler);
+  });
+  await expect(body).toHaveAttribute('tabindex', '0');
+  const box = await body.boundingBox();
+  expect(box?.height).toBeLessThanOrEqual(MAX_HEIGHT);
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await body.focus();
+  await page.keyboard.press('End');
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});

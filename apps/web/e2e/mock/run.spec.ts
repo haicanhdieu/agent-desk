@@ -806,10 +806,15 @@ test.describe('run detail Usage section', () => {
     }
   });
 
-  test('TC-2.4: a run with no usage shows no Hide or Show control on the Usage header', async ({ page }) => {
+  // #730: every side panel section collapses, the Usage section of a run with no usage included.
+  test('TC-2.4: the Usage section of a run with no usage collapses and expands like the others', async ({ page }) => {
     await openDetail(page, USAGE_RUNS.noUsage);
-    await expect(usageSection(page).getByText('Usage', { exact: true })).toBeVisible();
-    await expect(usageSection(page).getByRole('button', { name: /^(Hide|Show)$/ })).toHaveCount(0);
+    const note = usageSection(page).getByText('No usage data for this run.');
+    await expect(note).toBeVisible();
+    await usageToggle(page, 'Hide').click();
+    await expect(note).toBeHidden();
+    await usageToggle(page, 'Show').click();
+    await expect(note).toBeVisible();
   });
 
   test('TC-3.1: a one-model run has a Models table with one row of name, tokens and cost', async ({ page }) => {

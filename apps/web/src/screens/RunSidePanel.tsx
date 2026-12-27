@@ -75,7 +75,7 @@ export function RunSidePanel({
   const active = run.status === 'starting' || run.status === 'queued' || run.status === 'running';
   const pr = data.pullRequest;
   const prSection = pr ? (
-    <Section title="Pull request">
+    <Section collapsible title="Pull request">
       <TicketSummary ticket={pr.ticket} diffstat={pr.diffstat} />
     </Section>
   ) : null;
@@ -159,11 +159,11 @@ export function RunSidePanel({
   return (
     <SidePanel>
       {t ? (
-        <Section title="Ticket">
+        <Section collapsible title="Ticket">
           <TicketSummary ticket={t} />
         </Section>
       ) : (
-        <Section title="Spawned by">
+        <Section collapsible title="Spawned by">
           <Stat
             left={
               <>
@@ -175,7 +175,7 @@ export function RunSidePanel({
         </Section>
       )}
       {data.idle && (
-        <Section title="Waiting for you">
+        <Section collapsible title="Waiting for you">
           <Stat
             left={
               <>
@@ -195,14 +195,14 @@ export function RunSidePanel({
         </Section>
       )}
       {!active && prSection}
-      <Section title="Run">
+      <Section collapsible title="Run">
         <KeyValue items={kv} />
       </Section>
       {data.finalPrompt !== undefined && (
         <RunPromptSection finalPrompt={data.finalPrompt} defaultOpen={data.promptOpen} />
       )}
       {data.time && (
-        <Section title="Time">
+        <Section collapsible title="Time">
           <Stat
             left={
               <>
@@ -242,6 +242,7 @@ export function RunSidePanel({
       {blockedSites && <RunBlockedSites {...blockedSites} />}
       {t && (
         <Section
+          collapsible
           title="Chain on this ticket"
           aside={maxRunsPerTicket > 0 ? <span className="faint num">max {maxRunsPerTicket} runs</span> : undefined}
         >
@@ -250,7 +251,7 @@ export function RunSidePanel({
       )}
       {/* A queued run shows it too: an automatic requeue is read here while the run waits. */}
       {(run.status === 'running' || run.status === 'queued') && data.lifecycle && (
-        <Section title="Lifecycle">
+        <Section collapsible title="Lifecycle">
           <EventLog events={data.lifecycle} />
         </Section>
       )}
