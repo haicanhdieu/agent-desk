@@ -18,7 +18,7 @@ export interface DeskRunnerNetworkProps {
   saving?: boolean;
   /** The refused rule line (`/allowedRules`); cleared by an edit. */
   ruleError?: string;
-  /** A refused save that belongs to no field. */
+  /** A refused save that belongs to no field; hidden by Cancel. */
   saveError?: { title: string; requestId?: string };
   packageManagers: PackageManagerGroup[];
   onSave?(value: NetworkDraft): void;
@@ -37,6 +37,7 @@ export function DeskRunnerNetwork({
 }: DeskRunnerNetworkProps) {
   const [value, setValue] = useState<NetworkDraft>({ ...saved, ...startDraft });
   const [edited, setEdited] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const dirty =
     value.level !== saved.level || value.rules !== saved.rules || value.packageManagers !== saved.packageManagers;
@@ -44,7 +45,7 @@ export function DeskRunnerNetwork({
     <>
       <div className={styles.general}>
         {readOnly && <p className={styles.usage}>You can see these but not change them.</p>}
-        {saveError && (
+        {saveError && !cancelled && (
           <Banner tone="err" icon={<Icon name="warning" size={16} />} title={saveError.title} live="assertive">
             {saveError.requestId && <span>Request ID: {saveError.requestId}</span>}
           </Banner>
@@ -68,6 +69,7 @@ export function DeskRunnerNetwork({
             disabled={!dirty || saving}
             onClick={() => {
               setEdited(true);
+              setCancelled(true);
               setValue(saved);
             }}
           >
@@ -79,6 +81,7 @@ export function DeskRunnerNetwork({
             aria-busy={saving || undefined}
             onClick={() => {
               setEdited(false);
+              setCancelled(false);
               onSave?.(value);
             }}
           >

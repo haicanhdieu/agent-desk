@@ -650,6 +650,17 @@ describe('DeskRunners: Network access tab', () => {
     expect(screen.queryByText(ruleError)).toBeNull();
   });
 
+  it('Cancel drops the failed save banner until the next save', async () => {
+    const title = 'Couldn’t save the network access';
+    open(undefined, { tab: 'network', network: { ...network, draft: { rules: 'other.com' }, saveError: { title } } });
+    expect(screen.getByText(title)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(title)).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Allowed sites' }), '.au');
+    await userEvent.click(screen.getByRole('button', { name: SAVE }));
+    expect(screen.getByText(title)).toBeInTheDocument();
+  });
+
   it('a read-only Network access tab has no footer', () => {
     open(undefined, { tab: 'network', network: { ...network, readOnly: true } });
     expect(screen.getByText('You can see these but not change them.')).toBeInTheDocument();
