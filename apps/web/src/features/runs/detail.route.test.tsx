@@ -3,6 +3,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { scrollbackText } from '@/mocks/dto/events';
 import { agentListId, ids } from '@/mocks/dto/ids';
+import { blockedSitesRun } from '@/mocks/dto/runs';
 import { runnerIds } from '@/mocks/dto/runners';
 import {
   FINISHED_AFTER_PAUSE_RUN,
@@ -1402,5 +1403,77 @@ describe('run detail route, in the app shell', () => {
       'href',
       `${docs}/desk/agent?tab=github`,
     );
+  });
+});
+
+describe('run detail route, blocked sites', () => {
+  const panel = () => screen.findByRole('complementary', { name: 'Run context' });
+  const listed = () =>
+    within(screen.getByRole('list', { name: 'Blocked sites' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+
+  it('shows no section and asks for nothing while there are none', async () => {
+    await renderRoute(`${base}/runs/${blockedSitesRun.none}`);
+    await panel();
+    expect(screen.queryByText('Blocked sites')).not.toBeInTheDocument();
+    expect(mockDb.requests('GET', `/api/runs/${runId(blockedSitesRun.none)}/blocked-sites`)).toBe(0);
+  });
+
+  it('?page=2 shows the second page, and the pages write the URL', async () => {
+    const { user, router } = await renderRoute(`${base}/runs/${blockedSitesRun.many}?page=2`);
+    expect(await screen.findByText('s21.example.com')).toBeInTheDocument();
+    expect(listed()).toHaveLength(20);
+    expect(screen.getByText('150 sites')).toBeInTheDocument();
+    const pages = screen.getByRole('navigation', { name: 'Blocked sites pages' });
+    const [third] = within(pages).getAllByRole('button', { name: 'Page 3' });
+    if (!third) throw new Error('no page 3');
+    await user.click(third);
+    expect(await screen.findByText('s41.example.com')).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ page: '3' });
+  });
+
+  it('?page=99 ends on the last page, with its sites', async () => {
+    const { router } = await renderRoute(`${base}/runs/${blockedSitesRun.few}?page=99`);
+    expect(await screen.findByText('other.example.com')).toBeInTheDocument();
+    expect(listed()).toEqual(['example.com, some paths', 'other.example.com']);
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it('?page=junk shows the first page', async () => {
+    await renderRoute(`${base}/runs/${blockedSitesRun.many}?page=junk`);
+    expect(await screen.findByText('s1.example.com')).toBeInTheDocument();
+    expect(listed()[0]).toBe('s1.example.com');
+  });
+
+  it('a list that fails to load says so with the request id and Retry; the rest of the panel stays', async () => {
+    const { user } = await renderRoute(`${base}/runs/${blockedSitesRun.error}`);
+    expect(await screen.findByText('Could not load the blocked sites')).toBeInTheDocument();
+    expect(screen.getByText('Request ID: req-123')).toBeInTheDocument();
+    expect(within(await panel()).getByText('Activity')).toBeInTheDocument();
+    server.use(
+      routeHandler('runs.blockedSites', () =>
+        jsonResponse({ items: [{ host: 'back.example.com', kind: 'site' }], page: 1, pageSize: 20, total: 1 }),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('back.example.com')).toBeInTheDocument();
+  });
+
+  it('keeps the last list while the stream reconnects', async () => {
+    dbRun(62).blockedSiteCount = 1;
+    server.use(
+      routeHandler('runs.blockedSites', () =>
+        jsonResponse({ items: [{ host: 'kept.example.com', kind: 'site' }], page: 1, pageSize: 20, total: 1 }),
+      ),
+    );
+    await renderRoute(`${base}/runs/62`);
+    expect(await screen.findByText('kept.example.com')).toBeInTheDocument();
+    act(() =>
+      FakeEventSource.matching(`/api/runs/${runId(62)}/events`)
+        .at(-1)
+        ?.fail(),
+    );
+    expect(screen.getByText('kept.example.com')).toBeInTheDocument();
   });
 });

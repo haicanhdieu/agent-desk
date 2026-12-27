@@ -1301,7 +1301,7 @@ it('names the bad line at Limited and sends the saved rules at None', () => {
   - `toBlockedSiteViews(sites: BlockedSite[]): BlockedSiteView[]` (`site` → `host`, `path` → `path`) in `detail.map.ts`
   - setup test events of kind `blocked_site` become log lines and the banner detail
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('keeps every blocked site line of a long log', () => { // T-35
@@ -1320,10 +1320,10 @@ it.each([[['a.test'], 'Network access blocked a.test.'],
   - `realtime.test.tsx`: page 1 with 3 of 20 and a higher count → one more GET of the page; a full page → none, and the total moves; an equal count → none.
   - `detail.route.test.tsx`: hidden at 0; `?page=2` shows page 2; `?page=99` on a run with 3 sites shows the last page with its sites, and `?page=junk` shows page 1 (Review Focus); an error shows "Could not load the blocked sites", the request id and Retry, and the rest of the panel stays; the last list stays while reconnecting.
   - `RunBlockedSites.test.tsx`: every sentence of T-38 except height and scroll. `runDetail.test.tsx`: the section stands between Activity and "Chain on this ticket"; a site is text, never a link.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/setup-script/map.test.ts -t "keeps every blocked site line"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The route gets a new `validateSearch` with `page`, invalid values fall back to page 1. When the answer is empty and `total > 0`, go to the last page with `replace`.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): show the sites a run was blocked from`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/setup-script/map.test.ts -t "keeps every blocked site line"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The route gets a new `validateSearch` with `page`, invalid values fall back to page 1. When the answer is empty and `total > 0`, go to the last page with `replace`.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): show the sites a run was blocked from`.
 
 ### Task 23: Mock e2e: the runner setting
 

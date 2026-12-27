@@ -229,7 +229,11 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
     changed && (before === undefined || matches('active', before.status) !== matches('active', e.status));
 
   const detailKey = runsQueries.detail(org, projectId, e.number).queryKey;
-  qc.setQueryData(detailKey, (r) => r && patched(r, e));
+  // The blocked sites count is on the detail only, never on a list row.
+  qc.setQueryData(
+    detailKey,
+    (r) => r && { ...patched(r, e), ...('blockedSiteCount' in e && { blockedSiteCount: e.blockedSiteCount }) },
+  );
   // The pod times (podStartedAt, podSeconds, lastPodSeconds) are the server's and no event carries them: a status
   // change starts or stops a pod, so the run is read again (the patch above shows the status meanwhile).
   if (podTimeMoves) void qc.invalidateQueries({ queryKey: detailKey, exact: true });

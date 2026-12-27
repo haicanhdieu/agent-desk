@@ -1,6 +1,7 @@
 import {
   PR_STATES_MAX_REFS,
   type AgentActivity,
+  type BlockedSitePage,
   type Page,
   type PageQuery,
   type PrState,
@@ -173,6 +174,19 @@ export const runsQueries = {
       refetchOnWindowFocus: true,
     });
   },
+
+  /**
+   * One page of the sites the run was blocked from, first blocked first. While another page of the same run loads, the
+   * last one stays. The route reloads it when the run's count grows.
+   */
+  blockedSites: (org: string, runId: string, q: PageQuery) =>
+    queryOptions({
+      queryKey: ['org', org, 'runs', runId, 'blockedSites', q.page, q.pageSize] as const,
+      queryFn: (): Promise<BlockedSitePage> => api.runs.blockedSites({ params: { runId }, query: q }),
+      placeholderData: (last: BlockedSitePage | undefined, lastQuery) =>
+        lastQuery?.queryKey[3] === runId ? last : undefined,
+      refetchOnWindowFocus: true,
+    }),
 
   ignored: (org: string, projectId: string, q: PageQuery) =>
     queryOptions({

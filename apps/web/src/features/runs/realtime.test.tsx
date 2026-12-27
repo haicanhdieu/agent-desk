@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { runFixtures } from '@/mocks/dto/runs';
 import { mockDb } from '@/mocks/msw/db';
+import { jsonResponse, routeHandler } from '@/mocks/msw/http';
+import { server } from '@/mocks/msw/node';
 import { FakeEventSource } from '@/test/fakeEventSource';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
 import { renderRoute } from '@/test/renderRoute';
@@ -635,5 +637,58 @@ describe('project events', () => {
     act(() => vi.advanceTimersByTime(PROJECT_STREAM_HIDDEN_MS));
     expect(first.closed).toBe(false);
     expect(FakeEventSource.instances).toHaveLength(1);
+  });
+});
+
+describe('blocked sites, live', () => {
+  const PAGE = 20;
+  const sites = (n: number) => Array.from({ length: n }, (_, i) => ({ host: `s${i + 1}.test`, kind: 'site' as const }));
+
+  /** Run 62 with `count` blocked sites, its page open; `grow` changes what the server holds and sends the frame. */
+  async function openWith(count: number) {
+    let held = count;
+    let gets = 0;
+    dbRun(62).blockedSiteCount = count;
+    server.use(
+      routeHandler('runs.blockedSites', () => {
+        gets += 1;
+        return jsonResponse({ items: sites(Math.min(held, PAGE)), page: 1, pageSize: PAGE, total: held });
+      }),
+    );
+    await renderRoute(`${base}/runs/62`);
+    await screen.findByText('s1.test');
+    const before = gets;
+    return {
+      more: () => gets - before,
+      grow: async (to: number) => {
+        held = to;
+        await act(async () => {
+          runSource(62).open();
+          runSource(62).emit('status', { ...statusMsg(62, 'idle', 999), blockedSiteCount: to }, 999);
+        });
+      },
+    };
+  }
+
+  it('a higher count reloads a page that has room, once', async () => {
+    const { grow, more } = await openWith(3);
+    await grow(4);
+    expect(await screen.findByText('s4.test')).toBeInTheDocument();
+    expect(screen.getByText('4 sites')).toBeInTheDocument();
+    expect(more()).toBe(1);
+  });
+
+  it('a higher count moves the total of a full page without reloading it', async () => {
+    const { grow, more } = await openWith(PAGE);
+    await grow(PAGE + 1);
+    expect(await screen.findByText('21 sites')).toBeInTheDocument();
+    expect(more()).toBe(0);
+  });
+
+  it('an equal count loads nothing', async () => {
+    const { grow, more } = await openWith(3);
+    await grow(3);
+    expect(screen.getByText('3 sites')).toBeInTheDocument();
+    expect(more()).toBe(0);
   });
 });

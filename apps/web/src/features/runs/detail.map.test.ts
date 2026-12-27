@@ -19,6 +19,7 @@ import {
   type RunDetailLinks,
   withDetailPrStates,
   type TerminalArea,
+  toBlockedSiteViews,
 } from './detail.map';
 
 const base = runFixtures.find((r) => r.number === 61);
@@ -1546,5 +1547,61 @@ describe('toRunDetail, idle release', () => {
     const d = toRunDetail(r, events, project, [r], now, links);
     expect(d.session?.state).toBe('kept');
     expect(d.endNote?.body).not.toContain('deleted');
+  });
+});
+
+describe('toRunDetail, network limit not set up', () => {
+  const reason = 'the network limit could not be set up';
+  const refused = () =>
+    run({
+      status: 'failed',
+      failureReason: reason,
+      failureStage: null,
+      exitCode: null,
+      startedAt: null,
+      podStartedAt: null,
+      queuedAt: local(14, 0, 0),
+      finishedAt: local(14, 0, 3),
+      ticket: null,
+    });
+
+  it('a run that could not be limited says so, and that the agent did not start', () => {
+    const d = detail(refused());
+    expect(d.endNote).toMatchObject({
+      title: `Failed after 3s: ${reason}`,
+      body: 'The agent did not start.',
+    });
+    expect(d.elapsed).toBe('0:03');
+  });
+
+  it('counts the time from the slot claim, not from the queue', () => {
+    const events = [ev(local(14, 0, 1), 'status', { status: 'starting' })];
+    expect(detail(refused(), events).endNote?.title).toBe(`Failed after 2s: ${reason}`);
+  });
+});
+
+describe('toBlockedSiteViews', () => {
+  it('names a whole site `host` and keeps `path`, in the order given', () => {
+    expect(
+      toBlockedSiteViews([
+        { host: 'a.test', kind: 'site' },
+        { host: 'b.test', kind: 'path' },
+      ]),
+    ).toEqual([
+      { host: 'a.test', kind: 'host' },
+      { host: 'b.test', kind: 'path' },
+    ]);
+  });
+});
+
+describe('toRunDetail, a resume that could not be limited', () => {
+  const reason = 'the network limit could not be set up';
+
+  it.each([
+    ['paused', { status: 'paused', pausedAt: local(14, 10) }],
+    ['succeeded', { status: 'succeeded', finishedAt: local(14, 10) }],
+  ] as const)('a %s run says the resume failed for it', (_name, over) => {
+    const events = [ev(local(14, 11), 'lifecycle', { kind: 'resume_failed', reason })];
+    expect(detail(run(over), events).session?.resumeFailure).toBe(`Resume failed: ${reason}`);
   });
 });

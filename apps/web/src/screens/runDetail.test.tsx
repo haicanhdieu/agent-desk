@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   activityFixtures,
+  blockedSites,
   runDetailPrMerged,
   runDetails,
   runnerRunDetails,
@@ -1353,5 +1354,22 @@ describe('RunDetail countdown on a phone', () => {
     expect(screen.getAllByRole('button', { name: 'Keep session', hidden: true })).toHaveLength(2);
     // Only the terminal pane's banner has the reply line.
     expect(screen.getAllByText('Or comment /reply <your answer> on the issue or pull request.')).toHaveLength(1);
+  });
+});
+
+describe('RunDetail blocked sites', () => {
+  it('stands between Activity and the chain, and a site is text, never a link', () => {
+    show('RunRunning', {
+      data: { ...runDetails.RunRunning, activity: activityFixtures.running },
+      blockedSites: blockedSites.few,
+    });
+    const panel = screen.getByRole('complementary', { name: 'Run context' });
+    const at = (text: string) => within(panel).getByText(text);
+    const follows = (a: HTMLElement, b: HTMLElement) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(at('Activity'), at('Blocked sites'))).toBe(true);
+    expect(follows(at('Blocked sites'), at('Chain on this ticket'))).toBe(true);
+    expect(at('telemetry.example.net').closest('a')).toBeNull();
+    expect(within(panel).queryByRole('link', { name: /example/ })).toBeNull();
   });
 });
