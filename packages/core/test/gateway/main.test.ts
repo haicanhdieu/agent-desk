@@ -143,6 +143,13 @@ describe('runGateway', () => {
     expect((await stat(join(state, 'ca.json'))).mode & 0o777).toBe(0o600);
   });
 
+  it('names no path when the broker CA file is missing', async () => {
+    const { env } = await environment();
+    await expect(
+      runGateway({ ...env, GATEWAY_BROKER_CA_FILE: `${env.GATEWAY_BROKER_CA_FILE}.gone` }, () => {}),
+    ).rejects.toThrow(/^the broker CA cannot be read$/);
+  });
+
   it.each(['GATEWAY_POLICY_FILE', 'GATEWAY_BROKER_URL', 'GATEWAY_STATE_DIR'])(
     'refuses to start without %s',
     async (name) => {
@@ -186,6 +193,12 @@ describe('loadOrCreateCa', () => {
     const dir = await folder();
     await writeFile(join(dir, 'ca.json'), '{}');
     await expect(loadOrCreateCa(dir, clock)).rejects.toThrow();
+  });
+
+  it('says nothing of a corrupt state file, which holds the CA key', async () => {
+    const dir = await folder();
+    await writeFile(join(dir, 'ca.json'), '{"keyPem": MIGsecretkey}');
+    await expect(loadOrCreateCa(dir, clock)).rejects.toThrow(/^the gateway CA cannot be read or made$/);
   });
 });
 

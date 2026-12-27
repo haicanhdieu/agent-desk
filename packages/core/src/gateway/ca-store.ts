@@ -10,6 +10,15 @@ const Stored = z.object({ certPem: z.string().min(1), keyPem: z.string().min(1) 
 
 /** The pod's gateway CA, kept in `stateDir` so that a restarted gateway is trusted as before. */
 export async function loadOrCreateCa(stateDir: string, clock: Clock): Promise<PemPair> {
+  try {
+    return await readOrCreate(stateDir, clock);
+  } catch {
+    // The parser's own message can quote the CA key, and a file error names a path.
+    throw new Error('the gateway CA cannot be read or made');
+  }
+}
+
+async function readOrCreate(stateDir: string, clock: Clock): Promise<PemPair> {
   const file = join(stateDir, 'ca.json');
   const stored = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null;

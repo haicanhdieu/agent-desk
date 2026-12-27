@@ -66,5 +66,22 @@ describe('broker per-run CA', () => {
   it.each(['api.example.com:443', '*.example.com', '', 'a b.com'])('refuses host %j', async (host) => {
     const ca = await createRunCa({ clock, validForMs: HOUR });
     await expect(issueLeaf(ca, host, { clock })).rejects.toThrow(/host/i);
+    await expect(issueLeaf(ca, host, { clock, anySite: true })).rejects.toThrow(/host/i);
+  });
+
+  it.each([
+    ['93.184.216.34', 'IP Address:93.184.216.34'],
+    ['2001:db8::1', 'IP Address:2001:DB8:0:0:0:0:0:1'],
+    ['my_host.example.com', 'DNS:my_host.example.com'],
+  ])('issues a leaf for %s only for any site', async (host, san) => {
+    const ca = await createRunCa({ clock, validForMs: HOUR });
+    const leaf = new X509Certificate((await issueLeaf(ca, host, { clock, anySite: true })).certPem);
+    expect(leaf.subjectAltName).toBe(san);
+  });
+
+  // What the broker accepts: a plain DNS name; an address stays a DNS name for it.
+  it.each(['2001:db8::1', 'my_host.example.com'])('refuses %s by default', async (host) => {
+    const ca = await createRunCa({ clock, validForMs: HOUR });
+    await expect(issueLeaf(ca, host, { clock })).rejects.toThrow(/host/i);
   });
 });

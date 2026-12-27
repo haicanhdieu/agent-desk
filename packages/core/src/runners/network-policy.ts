@@ -1,6 +1,6 @@
 import { PACKAGE_MANAGER_SITES, type RunnerNetworkAccess } from '@agentdesk/contracts';
 import type { PodAccess, PodAccessRun } from '@agentdesk/plugin-sdk';
-import { fillPathTemplate, grantHosts } from '../broker/grant';
+import { fillRoutePath, grantHosts } from '../broker/grant';
 import type { AlwaysReachable, NetworkPolicy } from '../gateway/policy';
 import type { ResolvedRunner } from './resolve';
 
@@ -17,19 +17,12 @@ export interface ReachPart {
   via: 'broker' | 'direct';
 }
 
-/** A route path as `compileGrant` fills it; null when the run cannot fill it. */
-function filledPath(template: string, run: PodAccessRun): string | null {
-  const wild = template.endsWith('/**');
-  const filled = fillPathTemplate(wild ? template.slice(0, -3) : template, run);
-  return filled === null || !wild ? filled : `${filled}/**`;
-}
-
 /** Hosts, ports and filled paths of the parts' routes. Drops every credential, value and env name. */
 export function alwaysReachable(parts: readonly ReachPart[], run: PodAccessRun): AlwaysReachable[] {
   const entries = new Map<string, { host: string; port: number; via: ReachPart['via']; paths: Set<string> }>();
   for (const { access, via } of parts) {
     for (const route of access.routes) {
-      const paths = route.paths.flatMap((template) => filledPath(template, run) ?? []);
+      const paths = route.paths.flatMap((template) => fillRoutePath(template, run) ?? []);
       if (paths.length === 0) continue;
       for (const hostPort of grantHosts([route])) {
         const at = hostPort.lastIndexOf(':');

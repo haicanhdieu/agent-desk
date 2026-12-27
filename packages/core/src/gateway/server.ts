@@ -107,6 +107,8 @@ function askedHost(req: Request): string | null {
 
 function upstreamHeaders(req: Request, site: Site): Record<string, string | string[]> {
   const named = new Set((req.headers.connection ?? '').split(',').map((h) => h.trim().toLowerCase()));
+  // The body's framing is never the client's to drop: Node would send it unframed, as requests of its own.
+  named.delete('content-length');
   const out: Record<string, string | string[]> = {};
   for (const [name, value] of Object.entries(req.headers)) {
     if (value === undefined || name.startsWith(':') || name.startsWith('x-forwarded-')) continue;
@@ -173,7 +175,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     const hit = leaves.get(host);
     if (hit && now - hit.at < LEAF_TTL_MS) return hit.context;
     leaves.delete(host);
-    const context = issueLeaf(options.ca, host, { clock }).then((leaf) =>
+    const context = issueLeaf(options.ca, host, { clock, anySite: true }).then((leaf) =>
       createSecureContext({ key: leaf.keyPem, cert: leaf.certPem }),
     );
     if (leaves.size >= limits.leafCacheMax) leaves.delete(leaves.keys().next().value ?? '');
@@ -351,9 +353,11 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       const { status, text } = unreachable(error, site);
       return answerRaw(client, status, text);
     }
-    const out = requestOptions(req, site, target, socket);
-    Object.assign(out.headers ?? {}, { connection: 'Upgrade', upgrade: 'websocket' });
-    const up = httpRequest(out);
+    const headers = upstreamHeaders(req, site);
+    // No body goes with it (what the client sent follows a 101), so none is declared.
+    delete headers['content-length'];
+    Object.assign(headers, { connection: 'Upgrade', upgrade: 'websocket' });
+    const up = httpRequest({ ...requestOptions(req, site, target, socket), headers });
     client.on('close', () => socket.destroy());
     up.on('error', () => client.destroy());
     const head101 = (res: IncomingMessage) => {
@@ -369,16 +373,14 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       upstream.pipe(client);
       client.pipe(upstream);
     });
-    // Not switched: the answer is passed on and the connection ends with it.
+    // Not switched: the answer is passed on as it arrives, and the connection ends with it (and so delimits a body of
+    // unknown length).
     up.on('response', (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (c: Buffer) => chunks.push(c));
-      res.on('end', () => {
-        const body = Buffer.concat(chunks);
-        const headers = { ...responseHeaders(res), 'content-length': String(body.length), connection: 'close' };
-        const lines = Object.entries(headers).flatMap(([name, v]) => [v].flat().map((one) => `${name}: ${one}`));
-        client.write(`HTTP/1.1 ${res.statusCode} ${res.statusMessage}\r\n${lines.join('\r\n')}\r\n\r\n`);
-        client.end(body);
+      const headers = { ...responseHeaders(res), connection: 'close' };
+      const lines = Object.entries(headers).flatMap(([name, v]) => [v].flat().map((one) => `${name}: ${one}`));
+      client.write(`HTTP/1.1 ${res.statusCode} ${res.statusMessage}\r\n${lines.join('\r\n')}\r\n\r\n`);
+      pipeline(res, client, (error) => {
+        if (error) client.destroy();
         socket.destroy();
       });
     });

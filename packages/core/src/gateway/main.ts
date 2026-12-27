@@ -45,7 +45,9 @@ export async function runGateway(
 ): Promise<{ close(): Promise<void> }> {
   const config = Env.parse(env);
   const policy = await readPolicy(config.GATEWAY_POLICY_FILE);
-  const brokerCa = await readFile(config.GATEWAY_BROKER_CA_FILE, 'utf8');
+  const brokerCa = await readFile(config.GATEWAY_BROKER_CA_FILE, 'utf8').catch(() => {
+    throw new Error('the broker CA cannot be read');
+  });
   const ca = await loadOrCreateCa(config.GATEWAY_STATE_DIR, systemClock);
   // Written before the socket, so they are there when the startup probe passes and the other containers start.
   await share(join(config.GATEWAY_SHARED_DIR, 'ca.crt'), ca.certPem);
