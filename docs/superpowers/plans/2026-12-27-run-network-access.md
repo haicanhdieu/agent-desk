@@ -419,11 +419,11 @@ it('has the package list of issue #697 and every entry is a rule', () => {
 **Files:**
 
 - Modify: `packages/db/src/schema/app.ts`
-- Create: `packages/db/migrations/0101_runner_network_access.sql`
-- Create: `packages/db/migrations/0102_run_blocked_sites.sql`
+- Create: `packages/db/migrations/0102_runner_network_access.sql`
+- Create: `packages/db/migrations/0103_run_blocked_sites.sql`
 - Modify: `packages/db/migrations/meta/_journal.json`
-- Create: `packages/db/migrations/meta/0101_snapshot.json`
 - Create: `packages/db/migrations/meta/0102_snapshot.json`
+- Create: `packages/db/migrations/meta/0103_snapshot.json`
 - Modify: `packages/db/test/applied-migrations.sha256`
 - Test: `packages/db/test/migrate.int.test.ts`
 - Test: `packages/db/test/rls.int.test.ts`
@@ -438,12 +438,12 @@ it('has the package list of issue #697 and every entry is a rule', () => {
   - `runBlockedSites` = table `run_blocked_sites`: `orgId`, `projectId`, `runId` (FK `runs.id`, cascade), `host` (check 1 to 253 characters), `kind` (check `site`, `path`), `firstBlockedAt` (timestamptz, default `now()`); primary key `(run_id, host)`; indexes `run_blocked_sites_org_idx (org_id)` and `run_blocked_sites_list_idx (run_id, first_blocked_at, host)`; `orgPolicy()`.
 
 - [x] **Step 1: Write the failing tests** (T-7 and the RLS cases):
-  - `migrate.int.test.ts`, "0101 makes every existing runner Full": migrate to `0100`, insert one runner in each of two orgs, migrate on. Both rows are `{ network_level: 'full', allowed_rules: [], allow_package_managers: true }`; a third runner inserted afterwards without the new columns is the same; `network_level = 'open'` fails on `runners_network_level_check`.
-  - `migrate.int.test.ts`, "0102 starts every run at no blocked sites": an existing run has `blocked_site_count = 0`; `run_blocked_sites` is empty; after inserting a row and deleting the run, the row is gone.
+  - `migrate.int.test.ts`, "0102 makes every existing runner Full": migrate to `0100`, insert one runner in each of two orgs, migrate on. Both rows are `{ network_level: 'full', allowed_rules: [], allow_package_managers: true }`; a third runner inserted afterwards without the new columns is the same; `network_level = 'open'` fails on `runners_network_level_check`.
+  - `migrate.int.test.ts`, "0103 starts every run at no blocked sites": an existing run has `blocked_site_count = 0`; `run_blocked_sites` is empty; after inserting a row and deleting the run, the row is gone.
   - `rls.int.test.ts`, "run_blocked_sites does not leak between orgs": org B reads none of org A's rows, an insert under org B with org A's `org_id` is refused, and with no org context nothing is read.
   - `tenant-isolation-catalog.int.test.ts`: add `run_blocked_sites` to the catalog case (forced RLS, policy, `agentdesk_app` grants).
-- [x] **Step 2:** `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "0101"`. Expected: FAIL.
-- [x] **Step 3: Implement** the schema, then generate with the repo's drizzle script (`docs/conventions/database.md`). First check that `0101` and `0102` are still free. `0102` also needs `FORCE ROW LEVEL SECURITY` and the grants, written as the last table migration that added a tenant table does it. Add both hashes to `applied-migrations.sha256`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "0102"`. Expected: FAIL.
+- [x] **Step 3: Implement** the schema, then generate with the repo's drizzle script (`docs/conventions/database.md`). First check that `0102` and `0103` are still free. `0103` also needs `FORCE ROW LEVEL SECURITY` and the grants, written as the last table migration that added a tenant table does it. Add both hashes to `applied-migrations.sha256`.
 - [x] **Step 4:** Run the four cases with `-t`. Expected: PASS.
 - [x] **Step 5:** Commit `feat(db): add the runner network setting and the blocked sites table`.
 

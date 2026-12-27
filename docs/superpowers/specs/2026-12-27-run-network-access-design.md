@@ -366,7 +366,7 @@ The worker writes the pod annotations itself. A helper pod on every node that co
 
 ### Data model
 
-Migration: `0101_runner_network_access.sql` (runners) and `0102_run_blocked_sites.sql` (the new table and the count on `runs`). `0094` to `0100` are taken; the numbers are checked again when building.
+Migration: `0102_runner_network_access.sql` (runners) and `0103_run_blocked_sites.sql` (the new table and the count on `runs`). `0094` to `0101` are taken; the numbers are checked again when building.
 
 ```mermaid
 erDiagram
@@ -449,8 +449,8 @@ packages/contracts/
 packages/db/
 ├── src/schema/app.ts                        # M  runner columns, run_blocked_sites, count on runs
 ├── migrations/
-│   ├── 0101_runner_network_access.sql       # A  runner columns
-│   ├── 0102_run_blocked_sites.sql           # A  table with forced RLS and grants; count on runs
+│   ├── 0102_runner_network_access.sql       # A  runner columns
+│   ├── 0103_run_blocked_sites.sql           # A  table with forced RLS and grants; count on runs
 │   └── meta/                                # M  Drizzle journal and snapshots
 └── test/
     ├── applied-migrations.sha256            # M  new hashes
@@ -854,7 +854,7 @@ BR-41 and BR-42 are the role-based e2e cases AGENTS.md asks for. Local e2e never
 | T-4 | The package list equals the issue's snapshot and every entry is a valid rule | contract | `packages/contracts/src/schemas/network-access.test.ts` |
 | T-5 | Rules in force per level, with the always reachable set | unit | `packages/core/test/runners/network-policy.test.ts` |
 | T-6 | Setting read, change, refused save; a runner made by the API is stored as Limited with the box on, in both create paths (new runner, new project's Default runner); values kept across levels, duplicate copies, last save wins | integration | `apps/api/test/runners.int.test.ts` |
-| T-7 | 0101: existing runners become Full; a runner inserted without the new columns (an old API) is Full too. Limited is written by the new API only (T-6). 0102: existing runs have count 0 and no blocked sites | integration | `packages/db/test/migrate.int.test.ts` |
+| T-7 | 0102: existing runners become Full; a runner inserted without the new columns (an old API) is Full too. Limited is written by the new API only (T-6). 0103: existing runs have count 0 and no blocked sites | integration | `packages/db/test/migrate.int.test.ts` |
 | T-8 | Audit row with who, when, old and new; none for an unchanged save | integration; unit for the text | `apps/api/test/runners.int.test.ts`; `apps/web/src/features/audit/*.test.ts` |
 | T-9 | Every request is checked: second request on one connection, HTTP/2 authority, conflicting lengths, WebSocket on another path, redirect to a blocked site | unit, loopback servers | `packages/core/test/gateway/server.test.ts` |
 | T-10 | Private and internal addresses refused at None and Limited, also when an allowed name resolves to one; an opened operator range does not widen a level | unit | `packages/core/test/gateway/`, with the lists `scripts/pod-proxy.test.ts` uses |
