@@ -291,6 +291,7 @@ export function useLimitsPanes(
 
   const drop = () => {
     stopTimers();
+    setDiscarding(undefined);
     setState(undefined);
   };
   /** Closes the pane and gives the focus back to its card's Edit button. */
@@ -301,7 +302,10 @@ export function useLimitsPanes(
   const open = (card: LimitsCardId) => {
     stopTimers();
     const saved = limitValuesOf(project);
-    setState({ projectId: project.id, card, saved, draft: limitsDraftOf(saved), checked: new Set(), refused: {} });
+    const draft = limitsDraftOf(saved);
+    // A saved value can be outside what the field allows (the API takes it): say so at once, or Save stays off unexplained.
+    const checked = new Set(Object.values(POINTERS).filter((field) => field in limitsCheck(card, draft, saved).errors));
+    setState({ projectId: project.id, card, saved, draft, checked, refused: {} });
   };
   /** Runs `go` now, or after the person agrees to drop what they changed. */
   const unlessDirty = (go: () => void) => (dirty ? setDiscarding({ go }) : go());
@@ -334,7 +338,6 @@ export function useLimitsPanes(
       const saved = await api.projects.update({ params: { projectId: editing.projectId }, body: check.body });
       qc.setQueryData(projectsQueries.detail(org, editing.projectId).queryKey, saved);
       void qc.invalidateQueries({ queryKey: projectsListKey(org) });
-      setDiscarding(undefined);
       setFocusRequest({ card: editing.card });
       drop();
       onSaved();

@@ -24,8 +24,14 @@ describe('LimitsCapacityCard', () => {
     expect(screen.queryByText(ASK)).not.toBeInTheDocument();
   });
 
-  it('says nothing under the meters when the platform capacity is not set', () => {
+  it('still tells whom to ask when the platform capacity is not set, without the sentence on reserving', () => {
     render(<LimitsCapacityCard {...limitsCapacity('unset')} />);
-    expect(screen.queryByText(ASK)).not.toBeInTheDocument();
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    expect(screen.queryByText(/Counts what runs reserve/)).not.toBeInTheDocument();
+  });
+
+  it('still links to the organization Resources page when the platform capacity is not set', () => {
+    render(<LimitsCapacityCard {...limitsCapacity('unset')} resourcesHref="/o/harbor/settings/resources" />);
+    expect(screen.getByRole('link', { name: 'Change in organization Resources' })).toBeInTheDocument();
   });
 });

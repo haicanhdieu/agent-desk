@@ -20,19 +20,17 @@ export function LimitsCapacityCard({ summary, resourcesHref }: LimitsCapacityCar
       mark={<LabelChip name="Set by your organization" />}
     >
       <ResourceSummary {...summary} detailed />
-      {summary.state !== 'unset' && (
-        <div className={styles.foot}>
-          <span>
-            {summary.state === 'ready' &&
-              'Counts what runs reserve, not what they use. Runs wait for room and start by themselves.'}
-          </span>
-          {resourcesHref ? (
-            <AppLink href={resourcesHref}>Change in organization Resources</AppLink>
-          ) : (
-            <span>Ask an organization admin to change it.</span>
-          )}
-        </div>
-      )}
+      <div className={styles.foot}>
+        <span>
+          {summary.state === 'ready' &&
+            'Counts what runs reserve, not what they use. Runs wait for room and start by themselves.'}
+        </span>
+        {resourcesHref ? (
+          <AppLink href={resourcesHref}>Change in organization Resources</AppLink>
+        ) : (
+          <span>Ask an organization admin to change it.</span>
+        )}
+      </div>
     </LimitsCard>
   );
 }

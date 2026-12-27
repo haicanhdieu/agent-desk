@@ -36,6 +36,13 @@ describe('LimitsPane', () => {
     );
   });
 
+  it('describes the automatic resumes number with its range, help and message', () => {
+    render(<LimitsPane {...limitsPane('live', { errors: { autoResumeMax: 'Wrong value.' } })} />);
+    expect(screen.getByLabelText('Automatic resumes after a crash, times in a row')).toHaveAccessibleDescription(
+      '1 to 10 When the agent crashes or its runner is lost. After the last try the run stays Paused. Wrong value.',
+    );
+  });
+
   it('offers seconds for the idle time and keeps the number when the unit changes', async () => {
     const onChange = vi.fn();
     render(<LimitsPane {...limitsPane('live', { onChange })} />);

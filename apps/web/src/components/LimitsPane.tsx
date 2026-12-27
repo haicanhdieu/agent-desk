@@ -254,6 +254,7 @@ function LiveRuns({ draft, ranges, errors, disabled, onChange, onLeave }: FormPr
   const whenId = useId();
   const resumes = draft.autoResumeMax;
   const rangeId = useId();
+  const helpId = useId();
   return (
     <>
       <div className={styles.setting}>
@@ -331,7 +332,9 @@ function LiveRuns({ draft, ranges, errors, disabled, onChange, onLeave }: FormPr
                 inputMode="numeric"
                 className={styles.number}
                 aria-label="Automatic resumes after a crash, times in a row"
-                aria-describedby={errors.autoResumeMax ? `${rangeId} ${rangeId}-error` : rangeId}
+                aria-describedby={[rangeId, helpId, errors.autoResumeMax && `${rangeId}-error`]
+                  .filter(Boolean)
+                  .join(' ')}
                 aria-invalid={errors.autoResumeMax ? true : undefined}
                 value={resumes.value}
                 onChange={(e) => onChange({ autoResumeMax: { on: true, value: e.target.value } })}
@@ -349,7 +352,7 @@ function LiveRuns({ draft, ranges, errors, disabled, onChange, onLeave }: FormPr
             )}
           </>
         )}
-        <p className={styles.help}>
+        <p id={helpId} className={styles.help}>
           {resumes.on
             ? 'When the agent crashes or its runner is lost. After the last try the run stays Paused.'
             : 'A crashed run stays Paused until someone resumes it.'}

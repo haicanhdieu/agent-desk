@@ -312,6 +312,39 @@ describe('desk agent route', () => {
     expect(projectRow().timeoutSeconds).toBe(86400);
   });
 
+  it('a question answered through browser Back does not come back at the next change', async () => {
+    const { user, router } = await openPage('Repository and board');
+    await user.click(menuLink('Limits'));
+    await dirtyLiveRuns(user);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await screen.findByRole('dialog', { name: 'Discard changes?' });
+    // Browser Back arrives while the question is open. The memory history of tests never blocks Back, so the same
+    // navigation is pushed: it goes through the same blocker.
+    await act(async () => router.history.push(`${agentPage}?tab=github`));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
+
+    await user.click(menuLink('Limits'));
+    await dirtyLiveRuns(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Run time limit')).toHaveValue('36');
+  });
+
+  it('a saved value below the field range shows its message when the pane opens, until it is right', async () => {
+    projectRow().doneKeepSeconds = 30;
+    const { user } = await openPage();
+    const pane = await editCard(user, 'saved sessions');
+    expect(pane.getByText('Enter a time from 1 minute to 7 days.')).toBeInTheDocument();
+    expect(pane.getByLabelText('Keep for')).toHaveAttribute('aria-invalid', 'true');
+    expect(save()).toBeDisabled();
+    await user.clear(pane.getByLabelText('Keep for'));
+    await user.type(pane.getByLabelText('Keep for'), '2');
+    expect(pane.queryByText('Enter a time from 1 minute to 7 days.')).toBeNull();
+    expect(save()).toBeEnabled();
+  });
+
   it('closes without asking when nothing changed, and the pane does not follow to another destination', async () => {
     const { user } = await openPage();
     await editCard(user, 'live runs');

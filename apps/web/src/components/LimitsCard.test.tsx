@@ -27,6 +27,13 @@ describe('LimitsCard', () => {
     expect(onEdit).toHaveBeenCalledOnce();
   });
 
+  it('has the selected border only when it is highlighted', () => {
+    const { rerender } = render(<LimitsCard {...card} />);
+    expect(screen.getByRole('region', { name: 'New runs' })).not.toHaveClass('highlighted');
+    rerender(<LimitsCard {...card} highlighted />);
+    expect(screen.getByRole('region', { name: 'New runs' })).toHaveClass('highlighted');
+  });
+
   it('is scrolled into view when it is highlighted', () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
