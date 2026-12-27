@@ -131,7 +131,7 @@ describe('runsQueries.blockedSites', () => {
     const last = { items: [{ host: 'a.test', kind: 'site' as const }], page: 1, pageSize: 20, total: 21 };
     // Only the key of the previous query is read.
     const from = (runId: string) =>
-      ({ queryKey: runsQueries.blockedSites(org, runId, { ...q, page: 1 }).queryKey }) as Parameters<
+      ({ queryKey: runsQueries.blockedSites(org, runId, { ...q, page: 1 }).queryKey }) as unknown as Parameters<
         typeof placeholderData
       >[1];
     expect(placeholderData(last, from('r1'))).toBe(last);

@@ -650,7 +650,7 @@ describe('blocked sites, live', () => {
     let gets = 0;
     dbRun(62).blockedSiteCount = count;
     server.use(
-      routeHandler('runs.blockedSites', () => {
+      routeHandler('runs.blockedSites', async () => {
         gets += 1;
         return jsonResponse({ items: sites(Math.min(held, PAGE)), page: 1, pageSize: PAGE, total: held });
       }),

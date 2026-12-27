@@ -1452,7 +1452,7 @@ describe('run detail route, blocked sites', () => {
     expect(screen.getByText('Request ID: req-123')).toBeInTheDocument();
     expect(within(await panel()).getByText('Activity')).toBeInTheDocument();
     server.use(
-      routeHandler('runs.blockedSites', () =>
+      routeHandler('runs.blockedSites', async () =>
         jsonResponse({ items: [{ host: 'back.example.com', kind: 'site' }], page: 1, pageSize: 20, total: 1 }),
       ),
     );
@@ -1463,7 +1463,7 @@ describe('run detail route, blocked sites', () => {
   it('keeps the last list while the stream reconnects', async () => {
     dbRun(62).blockedSiteCount = 1;
     server.use(
-      routeHandler('runs.blockedSites', () =>
+      routeHandler('runs.blockedSites', async () =>
         jsonResponse({ items: [{ host: 'kept.example.com', kind: 'site' }], page: 1, pageSize: 20, total: 1 }),
       ),
     );
