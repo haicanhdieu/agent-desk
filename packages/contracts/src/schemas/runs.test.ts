@@ -91,6 +91,7 @@ const event = {
   reopenedAt: null,
   idleEndsAt: null,
   sessionExtensionsLeft: 0,
+  blockedSiteCount: 0,
 };
 
 describe('RunDto blocked sites', () => {
