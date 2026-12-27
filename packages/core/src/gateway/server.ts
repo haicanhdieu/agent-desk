@@ -486,7 +486,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
   // checks on 'listening'. Emit it so those limits run on the requests inside a tunnel.
   inner.emit('listening');
 
-  let opening: Site | undefined;
+  let opening: { site: Site; raw: Socket } | undefined;
   const h2 = createH2Server((req, res) => {
     const site = req.stream.session && tunnels.get(req.stream.session);
     if (!site) return void res.stream.destroy();
@@ -494,7 +494,12 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
   });
   h2.on('session', (session) => {
     session.on('error', noop);
-    if (opening) tunnels.set(session, opening);
+    if (!opening) return;
+    const { site, raw } = opening;
+    tunnels.set(session, site);
+    // HTTP/2 reads the connection natively, which leaves the socket's idle timer running: the session keeps its own.
+    raw.setTimeout(0);
+    session.setTimeout(limits.idleMs, () => raw.destroy());
   });
   h2.on('connect', (_req, res: Http2ServerResponse) => answer(res, 400, CANNOT_FORWARD));
 
@@ -527,7 +532,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       if (tls.alpnProtocol !== 'h2') return serveHttp(tls, site);
       // Node's own TLS server clears this; on a bare TLSSocket it stays set, and HTTP/2 would wait for it forever.
       Object.assign(tls, { secureConnecting: false });
-      opening = site;
+      opening = { site, raw: socket };
       h2.emit('connection', tls);
       opening = undefined;
     });

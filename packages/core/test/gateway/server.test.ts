@@ -653,6 +653,44 @@ describe('gateway: long and large streams', () => {
     expect(await last).toContain('second-piece');
   });
 
+  /** An HTTP/2 client on a tunnel of its own. */
+  async function h2Client(port: number) {
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test', ['h2']);
+    const live = h2Connect('https://allowed.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    return live;
+  }
+
+  it('keeps an HTTP/2 answer that is still arriving past the idle limit', async () => {
+    const up = await upstreams((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      let sent = 0;
+      const timer = setInterval(() => {
+        res.write('more.');
+        if (++sent < 10) return;
+        clearInterval(timer);
+        res.end('done');
+      }, 100);
+      res.on('close', () => clearInterval(timer));
+    });
+    const { port } = await start({ up, limits: { idleMs: 400 } });
+    const stream = (await h2Client(port)).request({ ':path': '/' });
+    let body = '';
+    stream.on('data', (c: Buffer) => (body += c.toString()));
+    stream.on('error', () => {});
+    await new Promise((done) => stream.on('close', done));
+    expect(body).toBe(`${'more.'.repeat(10)}done`);
+  });
+
+  it('closes a silent HTTP/2 connection after the idle limit', async () => {
+    const { port } = await start({ limits: { idleMs: 200 } });
+    const live = await h2Client(port);
+    const closed = new Promise<string>((done) => live.once('close', () => done('closed')));
+    const late = new Promise<string>((done) => setTimeout(() => done('still open'), 2000));
+    expect(await Promise.race([closed, late])).toBe('closed');
+  });
+
   it('streams 300 MB with backpressure', { timeout: 120_000 }, async () => {
     const MB = 1024 * 1024;
     const total = 300 * MB;
