@@ -6,6 +6,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   readlink,
   realpath,
@@ -13,6 +14,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -166,5 +168,79 @@ describe('install-tools', () => {
     const home = await mkdtemp(join(tmpdir(), 'relink-'));
     expect(await relink(home)).toEqual({ stdout: '', code: 0 });
     await expect(access(join(home, '.agentdesk'))).rejects.toThrow();
+  });
+
+  it('fetches the pinned files and installs nothing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'fetch-tools-'));
+    const names = ['fixtool', 'othertool'];
+    const tools: { name: string; version: string; tokenEnv: string; artifacts: Record<string, string>[] }[] = [];
+    for (const name of names) {
+      await writeFile(join(root, name), `#!/bin/sh\necho "ran ${name}"\n`, { mode: 0o755 });
+      const archive = join(root, `${name}.tar.gz`);
+      await exec('tar', ['-czf', archive, '-C', root, name], { PATH: '/usr/bin:/bin' });
+      const url = `https://downloads.example.invalid/secret-path/${name}.tar.gz`;
+      const digest = await sha256(archive);
+      tools.push({
+        name,
+        version: '1.2.3',
+        tokenEnv: 'FIX_TOKEN',
+        artifacts: [
+          { arch: 'amd64', url, sha256: digest },
+          // The other machine's file is not there: fetching it would fail.
+          { arch: 'arm64', url: `${url}.arm64`, sha256: digest },
+        ],
+      });
+    }
+    const server = createServer((req, res) => {
+      readFile(join(root, (req.url ?? '').replace('/secret-path/', ''))).then(
+        (bytes) => res.end(bytes),
+        () => res.writeHead(404).end(),
+      );
+    });
+    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    // The list takes https addresses only: the child's fetch is pointed at the loopback server instead.
+    const preload = join(root, 'loopback.mjs');
+    await writeFile(
+      preload,
+      `const real = globalThis.fetch;
+globalThis.fetch = (url, init) =>
+  real(String(url).replace('https://downloads.example.invalid', 'http://127.0.0.1:${port}'), init);
+`,
+    );
+    const dir = join(root, 'cache');
+    const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', AGENTDESK_TOOLS_ARCH: 'x86_64' };
+    // No HOME: the fetch needs no workspace.
+    const fetchFiles = (list: unknown, into: string) =>
+      exec(process.execPath, ['--import', preload, installer, '--fetch', into], {
+        ...env,
+        AGENTDESK_RUNNER_TOOLS: JSON.stringify(list),
+      });
+    try {
+      expect(await fetchFiles(tools, dir)).toEqual({ stdout: '', code: 0 });
+      expect((await readdir(dir)).sort()).toEqual(['fixtool.tar.gz', 'othertool.tar.gz']);
+      for (const name of names) {
+        expect(await sha256(join(dir, `${name}.tar.gz`))).toBe(await sha256(join(root, `${name}.tar.gz`)));
+      }
+
+      const wrong = tools.map((t) => ({ ...t, artifacts: t.artifacts.map((a) => ({ ...a, sha256: 'b'.repeat(64) })) }));
+      const refused = join(root, 'refused');
+      expect((await fetchFiles(wrong, refused)).code).toBe(86);
+      expect(await readdir(refused)).toEqual([]);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((closed) => server.close(closed));
+    }
+
+    const home = join(root, 'home');
+    const installed = await exec(process.execPath, [installer], {
+      ...env,
+      HOME: home,
+      AGENTDESK_RUNNER_TOOLS: JSON.stringify(tools),
+      AGENTDESK_TOOLS_LOCAL_DIR: dir,
+    });
+    expect(installed.code).toBe(0);
+    for (const name of names) expect(await onPath(home, name)).toEqual({ stdout: `ran ${name}\n`, code: 0 });
   });
 });

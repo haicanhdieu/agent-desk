@@ -8,7 +8,9 @@
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
 # address, only its origin is printed; resolved again at pod start and refused when non-public, exit 80), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_BROKER_HOSTS (optional, with a
 # broker proxy: comma list of host:port that go through the broker, empty means none) and AGENTDESK_EGRESS_ALLOW_CIDRS
-# (optional, ranges the pod proxy may dial) switch on the pod proxy; exit 83 when it cannot start. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
+# (optional, ranges the pod proxy may dial) switch on the pod proxy; exit 83 when it cannot start. AGENTDESK_LOCKED=1 (set
+# by the job for a None or Limited pod, where room.sh has already set the proxy variables) starts no pod proxy, exports
+# NODE_USE_ENV_PROXY=1 and takes the CA certificate from BROKER_CA_PATH. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
 # AGENTDESK_HOME_SKEL and AGENTDESK_RUN_DIR (default /run/agentdesk, the in-memory volume that holds the `stop` and
 # `agent-exit` files) are test seams. RUN_PHASE (optional; fresh start only): `prepare` clones, installs tools, runs the
 # setup script, marks the workspace prepared and exits (the job's setup init container); `agent` skips those steps when the
@@ -75,10 +77,16 @@ unset cg_dir cg_a cg_b cg_cpus cg_mib cg_heap cg_workers cg_uv
 # there, the system roots plus that CA become one bundle ($RUN_DIR/ca-bundle.crt), and the tools that read their own CA
 # setting are pointed at it, so TLS through the broker verifies. Nothing changes without the file. The paths are fixed
 # (AGENTDESK_SYSTEM_CA_BUNDLE is a test seam); no value from outside is used. A bundle that cannot be built ends the pod.
-if [ -s "$RUN_DIR/broker-ca.crt" ]; then
+# A locked pod has the gateway's CA instead, where room.sh copied it: BROKER_CA_PATH, which only the job sets there.
+ca_cert="$RUN_DIR/broker-ca.crt"
+if [ "${AGENTDESK_LOCKED:-}" = 1 ]; then
+  ca_cert="${BROKER_CA_PATH:-$ca_cert}"
+  export NODE_USE_ENV_PROXY=1
+fi
+if [ -s "$ca_cert" ]; then
   ca_bundle="$RUN_DIR/ca-bundle.crt"
   if ! { cat -- "${AGENTDESK_SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}" &&
-    printf '\n' && cat -- "$RUN_DIR/broker-ca.crt" && printf '\n'; } > "$ca_bundle.tmp" 2> /dev/null ||
+    printf '\n' && cat -- "$ca_cert" && printf '\n'; } > "$ca_bundle.tmp" 2> /dev/null ||
     ! mv -f -- "$ca_bundle.tmp" "$ca_bundle" 2> /dev/null; then
     rm -f -- "$ca_bundle.tmp" 2> /dev/null || true
     echo 'agentdesk: run CA bundle failed'
@@ -88,6 +96,7 @@ if [ -s "$RUN_DIR/broker-ca.crt" ]; then
     NODE_EXTRA_CA_CERTS="$ca_bundle" REQUESTS_CA_BUNDLE="$ca_bundle"
   unset ca_bundle
 fi
+unset ca_cert
 
 # Direct egress (ADR 0107): with a broker proxy and AGENTDESK_BROKER_HOSTS set (even empty), tools talk to a loopback
 # proxy (pod-proxy.mjs) that sends the listed hosts to the broker and dials the rest itself. It runs in a restart loop
@@ -96,7 +105,8 @@ fi
 # above gave the pod: each DNS lookup holds one, and a slow name must not stall the other calls.
 # (AGENTDESK_POD_PROXY_PORT is a test seam.)
 broker_url="${HTTPS_PROXY:-${https_proxy:-}}"
-if [ -n "$broker_url" ] && [ -n "${AGENTDESK_BROKER_HOSTS+set}" ]; then
+# Never in a locked pod: the room's relay already is the proxy on that port.
+if [ "${AGENTDESK_LOCKED:-}" != 1 ] && [ -n "$broker_url" ] && [ -n "${AGENTDESK_BROKER_HOSTS+set}" ]; then
   proxy_port="${AGENTDESK_POD_PROXY_PORT:-3130}"
   (
     proxy_pid=''

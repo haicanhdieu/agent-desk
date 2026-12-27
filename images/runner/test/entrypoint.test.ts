@@ -1968,6 +1968,89 @@ exec '${process.execPath}' "$@"
   }, 15_000);
 });
 
+describe('entrypoint in a locked pod', () => {
+  const VARS = ['SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS', 'REQUESTS_CA_BUNDLE'];
+  const SHOWN = ['HTTPS_PROXY', 'https_proxy', 'NODE_USE_ENV_PROXY', ...VARS];
+
+  // Runs the entrypoint with stubs that note what `node` was started with and the environment the session gets. The
+  // listener stands for the room's relay: the broker wait connects to the proxy address it is given.
+  async function podRun(env: Record<string, string>) {
+    const dir = mkdtempSync(join(tmpdir(), 'locked-'));
+    const runDir = join(dir, 'run');
+    mkdirSync(runDir);
+    const system = join(dir, 'system.crt');
+    writeFileSync(system, 'SYSTEM\n');
+    const stubs = join(import.meta.dirname, 'stubs');
+    const nodeLog = join(dir, 'node-args');
+    const sessionEnv = join(dir, 'session-env');
+    writeFileSync(join(dir, 'node'), `#!/bin/sh\necho "$1" >> '${nodeLog}'\nexec '${process.execPath}' "$@"\n`);
+    writeFileSync(
+      join(dir, 'tmux'),
+      `#!/bin/sh\nfor a in "$@"; do [ "$a" = new-session ] && env > '${sessionEnv}'; done\nexec '${stubs}/tmux' "$@"\n`,
+    );
+    chmodSync(join(dir, 'node'), 0o755);
+    chmodSync(join(dir, 'tmux'), 0o755);
+    const relay = createServer((socket) => socket.end());
+    await new Promise<void>((ready) => relay.listen(0, '127.0.0.1', ready));
+    const address = relay.address();
+    const proxy = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+    try {
+      const r = await runEntrypoint(
+        {
+          PATH: [dir, stubs, dirname(process.execPath), '/usr/bin', '/bin'].join(':'),
+          AGENTDESK_RUN_DIR: runDir,
+          AGENTDESK_SYSTEM_CA_BUNDLE: system,
+          HTTPS_PROXY: proxy,
+          https_proxy: proxy,
+          ...env,
+        },
+        {},
+      );
+      const seen: Record<string, string> = {};
+      for (const line of readFileSync(sessionEnv, 'utf8').split('\n')) {
+        const name = line.slice(0, line.indexOf('='));
+        if (SHOWN.includes(name)) seen[name] = line.slice(name.length + 1);
+      }
+      return { ...r, runDir, proxy, seen, node: readFileSync(nodeLog, 'utf8') };
+    } finally {
+      relay.close();
+    }
+  }
+
+  const roomCa = () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'room-ca-')), 'broker-ca.crt');
+    writeFileSync(file, 'ROOMCA\n');
+    return file;
+  };
+
+  it("a locked pod uses the room's proxy", async () => {
+    const r = await podRun({
+      AGENTDESK_LOCKED: '1',
+      BROKER_CA_PATH: roomCa(),
+      // Even with a host list, which a locked pod does not get, no pod proxy takes the room's place.
+      AGENTDESK_BROKER_HOSTS: 'cred.example.test:443',
+      AGENTDESK_POD_PROXY_PORT: '1',
+    });
+    expect(r.exitCode).toBe(0);
+    expect(r.node).not.toContain('pod-proxy.mjs');
+    const bundle = join(r.runDir, 'ca-bundle.crt');
+    expect(r.seen).toEqual({
+      HTTPS_PROXY: r.proxy,
+      https_proxy: r.proxy,
+      NODE_USE_ENV_PROXY: '1',
+      ...Object.fromEntries(VARS.map((v) => [v, bundle])),
+    });
+    expect(readFileSync(bundle, 'utf8')).toContain('ROOMCA');
+  }, 45_000);
+
+  it('without it nothing changes', async () => {
+    const r = await podRun({ BROKER_CA_PATH: roomCa() });
+    expect(r.exitCode).toBe(0);
+    expect(r.seen).toEqual({ HTTPS_PROXY: r.proxy, https_proxy: r.proxy });
+    expect(existsSync(join(r.runDir, 'ca-bundle.crt'))).toBe(false);
+  }, 20_000);
+});
+
 describe('room.sh', () => {
   const room = join(runnerRoot, 'room.sh');
   const REASON = 'agentdesk: the network limit could not be set up';

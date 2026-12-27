@@ -978,13 +978,13 @@ it('locks a run pod', () => { // T-15
 - Consumes: the env `room.sh` sets.
 - Produces: `install-tools.mjs --fetch <dir>`: downloads each declared artifact for this machine into `<dir>/<basename of the URL>`, checks its sha256, installs nothing, needs no workspace; exits as the install does today on a bad checksum.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - "fetches the pinned files and installs nothing": two artifacts from a loopback server land in the folder, no link is made; a wrong checksum fails and leaves no file; then an install with `AGENTDESK_TOOLS_LOCAL_DIR=<dir>` works with the server stopped.
   - `entrypoint.test.ts`, "a locked pod uses the room's proxy": with `AGENTDESK_LOCKED=1` the entrypoint starts no `pod-proxy.mjs`, keeps `HTTPS_PROXY=http://127.0.0.1:3130`, exports `NODE_USE_ENV_PROXY=1` and builds the CA bundle from `BROKER_CA_PATH`. "without it nothing changes": the env seen by the agent equals today's.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/install-tools.test.ts -t "fetches the pinned files"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The phases of `entrypoint.sh` keep their order and text.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(runner): fetch pinned tools before the lock closes`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/runner exec vitest run test/install-tools.test.ts -t "fetches the pinned files"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The phases of `entrypoint.sh` keep their order and text.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(runner): fetch pinned tools before the lock closes`.
 
 ### Task 14: Worker: start limit, blocked sites and shared pieces
 
