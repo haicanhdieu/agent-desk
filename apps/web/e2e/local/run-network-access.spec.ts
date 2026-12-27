@@ -257,17 +257,18 @@ async function runWith(access: RunnerNetworkAccess, flags = ''): Promise<string>
   return (await startOn('code', flags)).runId;
 }
 
-/** Queues `calls` in the pod, waits for each answer and returns them by call name. */
+/** Queues `calls` in the pod, waits up to `within` ms for each answer and returns them by call name. */
 async function sendCalls(
   id: string,
   calls: BrokerCallSpec[],
   kind: PodKind = 'run',
+  within = 90_000,
 ): Promise<Record<string, BrokerCallResult>> {
   await addBrokerCalls(id, calls, kind);
   const names = calls.map((c) => c.name);
   await expect
     .poll(async () => (await brokerCalls(id, kind)).filter((r) => names.includes(r.name)).length, {
-      timeout: 90_000,
+      timeout: within,
       intervals: [200, 500, 1000],
     })
     .toBe(names.length);
@@ -280,11 +281,13 @@ async function callFrom(
   id: string,
   urls: Record<string, string>,
   kind: PodKind = 'run',
+  within?: number,
 ): Promise<Record<string, BrokerCallResult>> {
   return sendCalls(
     id,
     Object.entries(urls).map(([name, url]) => ({ name, method: 'GET', url })),
     kind,
+    within,
   );
 }
 
@@ -496,6 +499,8 @@ const LEVELS = [
   { id: 'TC-20.3', name: 'Full', access: FULL },
 ];
 
+// No case here calls the model API: the local stack has no fake model host, so a call to it would leave the machine.
+// Its path is proven by unit and integration tests only, and "nothing is listed" here does not cover it.
 test.describe('BR-20: a correctly set up run does its job at every level', () => {
   for (const level of LEVELS) {
     test(`${level.id}: at ${level.name} the run reads its ticket, clones, gets answers, pushes and opens a pull request`, async () => {
@@ -648,7 +653,8 @@ test.describe('BR-23, BR-27 and BR-46: what a blocked call says', () => {
 
   test('TC-27.1: a blocked call ends with an error answer, not a timeout, naming the site', async () => {
     const runId = await runWith(limited([]));
-    const done = await callFrom(runId, { other: e2eUrl('other') });
+    // "At once": the answer, not only an error in the end, is due 15 s after the call is queued in an idle pod.
+    const done = await callFrom(runId, { other: e2eUrl('other') }, 'run', 15_000);
     expectBlockedCall(done['other'], 'other.e2e.test');
   });
 
@@ -1254,14 +1260,14 @@ test.describe('BR-38: a new pod takes the saved setting', () => {
     await expectNowBlocked(runId);
   });
 
-  test('TC-38.3: a run paused at None and resumed after a save at Full is answered', async () => {
+  test('TC-38.3: a run paused at None and resumed after a save of a rule for the site is answered', async () => {
     const runId = await runWith(NONE);
     expectBlockedCall((await callFrom(runId, { before: ALLOWED }))['before'], 'allowed.e2e.test');
     const page = await stopWaitingRun(runId);
-    await saveInTab('Full');
+    // The case allows "Full or Limited with that rule"; only the second keeps the gateway, where the URL resolves.
+    await saveInTab('Limited', { rules: 'allowed.e2e.test' });
     await resumeRun(page, runId);
-    // Full reaches the dev fake host directly; `*.e2e.test` names exist only behind the gateway.
-    expectAnswered((await callFrom(runId, { after: fakeHostsUrl('/scm/public/file') }))['after']);
+    expectAnswered((await callFrom(runId, { after: ALLOWED }))['after']);
   });
 
   test('TC-38.4: a run freed while it waits for a reply, saved at None, is refused after the reply', async () => {
