@@ -1250,7 +1250,7 @@ it('a new blocked site count is a new frame and an equal one is not', () => {
   - `networkRequest(draft: NetworkDraft, saved: RunnerNetworkAccess): { ok: true; body: RunnerNetworkAccess } | { ok: false; ruleError: string }` in `mutations.ts`: at None or Full with a bad line it sends the last saved rules
   - `useSaveRunnerNetwork(org: string, projectId: string, runnerId: string)`; it invalidates `runnersKey` and the runner's key, with no optimistic update
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('names the bad line at Limited and sends the saved rules at None', () => {
@@ -1268,10 +1268,10 @@ it('names the bad line at Limited and sends the saved rules at None', () => {
   - `map.test.ts`: `toNetworkDraft` joins the rules with line breaks.
   - `runners.route.test.tsx`: `?tab=network` opens the tab; saving shows the toast "Network access saved" and the form shows the normalised rules; a 400 on `/allowedRules/2` goes to the field and moves focus to it; a 500 shows the title and "Request ID: <id>" and keeps the input; leaving the tab drops edits; fields are disabled while saving.
   - `mocks/runners.ts` `packageManagerGroups` equals `PACKAGE_MANAGER_GROUPS`: assert it in `PackageManagerListDialog.test.tsx`, so the story cannot drift.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/runners/mutations.test.ts -t "names the bad line"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Split the textarea at `\n` before the schema, so line numbers are the ones a person sees.
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): set a runner's network access`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/web exec vitest run src/features/runners/mutations.test.ts -t "names the bad line"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Split the textarea at `\n` before the schema, so line numbers are the ones a person sees.
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): set a runner's network access`.
 
 ### Task 22: Web: blocked sites and the network reasons
 

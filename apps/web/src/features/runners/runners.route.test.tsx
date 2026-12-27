@@ -360,3 +360,116 @@ describe('runners route: secret modes and the exposed-secrets policy', () => {
     expect(within(form).getByLabelText('Value')).toHaveValue('');
   });
 });
+
+describe('runners route: Network access', () => {
+  const networkPage = () => runnersPage(`?runner=${runnerIds.largeBuild}&tab=network`);
+  const rulesBox = () => screen.getByRole('textbox', { name: 'Allowed sites' });
+  const save = () => screen.getByRole('button', { name: 'Save changes' });
+  const openNetwork = async () => {
+    const rendered = await renderRoute(networkPage());
+    await screen.findByRole('textbox', { name: 'Allowed sites' });
+    return rendered;
+  };
+
+  it('?tab=network opens the Network access tab', async () => {
+    await openNetwork();
+    expect(screen.getByRole('tab', { name: 'Network access' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('checkbox', { name: 'Allow package managers' })).toBeChecked();
+  });
+
+  it('saving shows the toast and the form shows the normalised rules', async () => {
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'Example.com{Enter}{Enter}example.com{Enter}');
+    await user.click(save());
+    expect(await screen.findByText('Network access saved')).toBeInTheDocument();
+    await waitFor(() => expect(rulesBox()).toHaveValue('example.com'));
+    expect(save()).toBeDisabled();
+    expect(runnerRow(runnerIds.largeBuild).networkAccess.allowedRules).toEqual(['example.com']);
+  });
+
+  it('a bad line is named at the field and nothing is sent', async () => {
+    const sent = captureWrites();
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'example.com{Enter}*');
+    await user.click(save());
+    expect(screen.getByText('Line 2: "*" is not a valid rule. Name a site, or choose Full.')).toBeInTheDocument();
+    expect(rulesBox()).toHaveFocus();
+    expect(sent).toEqual([]);
+  });
+
+  it('a bad line then None saves the saved rules and keeps the typed text', async () => {
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), '*');
+    await user.click(screen.getByRole('button', { name: /^Network access/ }));
+    await user.click(screen.getByRole('radio', { name: /^None/ }));
+    await user.click(save());
+    expect(await screen.findByText('Network access saved')).toBeInTheDocument();
+    expect(runnerRow(runnerIds.largeBuild).networkAccess).toMatchObject({ level: 'none', allowedRules: [] });
+    await user.click(screen.getByRole('button', { name: /^Network access/ }));
+    await user.click(screen.getByRole('radio', { name: /^Limited/ }));
+    expect(rulesBox()).toHaveValue('*');
+  });
+
+  it('a 400 on /allowedRules/2 goes to the field and moves focus to it', async () => {
+    const detail = 'Line 3: "x.example.com" is not a valid rule.';
+    server.use(
+      routeHandler('runners.networkAccess', async () =>
+        problemResponse({
+          status: 400,
+          title: 'Validation failed',
+          type: 'validation',
+          errors: [{ pointer: '/allowedRules/2', detail }],
+        }),
+      ),
+    );
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'x.example.com');
+    await user.click(save());
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    await waitFor(() => expect(rulesBox()).toHaveFocus());
+    expect(rulesBox()).toHaveValue('x.example.com');
+  });
+
+  it('a 500 shows the title and the request id and keeps the input', async () => {
+    server.use(
+      routeHandler('runners.networkAccess', async () =>
+        problemResponse({ status: 500, title: 'Could not save', requestId: 'req-9' }),
+      ),
+    );
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'x.example.com');
+    await user.click(save());
+    expect(await screen.findByText('Could not save')).toBeInTheDocument();
+    expect(screen.getByText('Request ID: req-9')).toBeInTheDocument();
+    expect(rulesBox()).toHaveValue('x.example.com');
+  });
+
+  it('leaving the tab drops edits and errors', async () => {
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), '*');
+    await user.click(save());
+    await user.click(screen.getByRole('tab', { name: 'General' }));
+    await user.click(screen.getByRole('tab', { name: 'Network access' }));
+    expect(await screen.findByRole('textbox', { name: 'Allowed sites' })).toHaveValue('');
+    expect(screen.queryByText(/is not a valid rule/)).toBeNull();
+  });
+
+  it('the fields are disabled while saving', async () => {
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      routeHandler('runners.networkAccess', async () => {
+        await held;
+        return problemResponse({ status: 500, title: 'Could not save' });
+      }),
+    );
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'x.example.com');
+    await user.click(save());
+    await waitFor(() => expect(rulesBox()).toBeDisabled());
+    expect(screen.getByRole('checkbox', { name: 'Allow package managers' })).toBeDisabled();
+    expect(save()).toBeDisabled();
+    answer?.();
+    await waitFor(() => expect(rulesBox()).toBeEnabled());
+  });
+});

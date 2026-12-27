@@ -627,3 +627,24 @@ describe('DeskRunners page', () => {
     });
   });
 });
+
+describe('DeskRunners: Network access tab', () => {
+  const network = {
+    value: { level: 'limited' as const, rules: 'example.com', packageManagers: true },
+    packageManagers: [],
+  };
+
+  it('the Network access tab shows the form with its footer', () => {
+    open(undefined, { tab: 'network', network });
+    expect(screen.getByRole('textbox', { name: 'Allowed sites' })).toHaveValue('example.com');
+    expect(screen.getByRole('button', { name: SAVE })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('a read-only Network access tab has no footer', () => {
+    open(undefined, { tab: 'network', network: { ...network, readOnly: true } });
+    expect(screen.getByText('You can see these but not change them.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SAVE })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+});
