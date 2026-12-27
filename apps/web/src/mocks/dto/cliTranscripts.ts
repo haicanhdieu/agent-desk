@@ -63,7 +63,7 @@ export const claudeSpecs: CliSpec[] = [
   { kind: 'notice', text: '✻ Worked for 4s' },
   {
     kind: 'user',
-    text: 'Reply as <your answer>, for the **last** run:\n\n- quote the log\n  on its own line\n\n[ERROR]: timeout\n\n<config>\n    <retries>3</retries>\n</config>',
+    text: '\uFEFFReply as <your answer>, for the **last** run:\n\n- quote the log\n  on its own line\n\n[ERROR]: timeout\n\n<config>\n    <retries>3</retries>\n</config>\n\nSee Https://example.com/a for &#x202E; and &lt;\n\n- **tabbed**\n\tnext line',
   },
   { kind: 'user', text: '! find . -name "*.ts" -o -name "*.tsx"' },
   {

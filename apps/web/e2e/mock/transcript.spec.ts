@@ -388,11 +388,15 @@ test.describe("a run reads as in its agent's own terminal", () => {
   test('Claude: what a person typed is formatted and hides nothing; a command reads as it ran', async ({ page }) => {
     await open(page, TRANSCRIPT_CLAUDE_RUN);
     const message = entries(page, 'user', 'Reply as');
-    await expect(message.locator('strong')).toHaveText('last');
+    await expect(message.locator('strong')).toHaveText(['last', 'tabbed']);
     await expect(message).toContainText('Reply as <your answer>, for the last run:');
     await expect(message).toContainText('[ERROR]: timeout');
     // What is on the screen keeps the line breaks and indentation as typed.
-    expect(await message.locator('li').innerText()).toBe('quote the log\non its own line');
+    expect(await message.locator('li', { hasText: 'quote' }).innerText()).toBe('quote the log\non its own line');
+    // A capital in the scheme and character references show as typed; the leading byte-order mark costs no letter.
+    expect(await message.locator('p', { hasText: 'See' }).innerText()).toBe(
+      'See Https://example.com/a for &#x202E; and &lt;',
+    );
     expect(await message.locator('p', { hasText: '<config>' }).innerText()).toBe(
       '<config>\n    <retries>3</retries>\n</config>',
     );

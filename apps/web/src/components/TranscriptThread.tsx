@@ -152,8 +152,9 @@ const asIs = (value: string): MarkdownNode => ({
   data: { hName: 'span', hChildren: [{ type: 'text', value }] },
 });
 
-// Streamdown blocks or drops any other address, such as a relative one, and `<ns:tag>` reads as one.
-const WEB_ADDRESS = /^(?:https?:\/\/|mailto:)/i;
+// Streamdown blocks or drops any other address, such as a relative one or one starting `Https:`, and `<ns:tag>`
+// reads as one.
+const WEB_ADDRESS = /^(?:https?:\/\/|mailto:)/;
 
 /** Markdown that would not show what was typed: it renders as nothing, or keeps an address or a title out of sight. */
 const hidesText = (node: MarkdownNode) =>
@@ -173,7 +174,8 @@ function indentedSource(node: MarkdownNode, source: string): string | undefined 
   const lines = rest.map((line) => {
     const quoted = line.replace(/^(?: {0,3}>)+ ?/, '');
     const margin = Math.max(0, column - (line.length - quoted.length));
-    return quoted.replace(new RegExp(`^ {0,${margin}}`), '');
+    // One tab typed to line up under a list or quote mark is the whole margin, however far its stop reaches.
+    return quoted.replace(new RegExp(margin ? `^(?:\t| {0,${margin}})` : '^'), '');
   });
   return lines.some((line) => /^[ \t]/.test(line)) ? [first, ...lines].join('\n') : undefined;
 }
@@ -200,7 +202,13 @@ function keepTyped(node: MarkdownNode, source: string) {
 }
 
 /** Typed text stays readable: a prompt says `<your answer>` or `[ERROR]: timeout`, and the page would drop it. */
-const literalText = () => (tree: MarkdownNode, file: { toString(): string }) => keepTyped(tree, String(file));
+function literalText(this: { data(): { micromarkExtensions?: unknown[] } }) {
+  // `&#x202E;` and `&lt;` stay as typed: decoded, one could reorder or change what was written.
+  const data = this.data();
+  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), { disable: { null: ['characterReference'] } }];
+  // The parser counts positions from after a leading byte-order mark.
+  return (tree: MarkdownNode, file: { toString(): string }) => keepTyped(tree, String(file).replace(/^\uFEFF/, ''));
+}
 // Module constant, like LINK_SAFETY.
 const LITERAL_PLUGINS = [...Object.values(defaultRemarkPlugins), literalText];
 
@@ -210,7 +218,7 @@ const COMMAND = /^(?:! |\/[\w:.-]+(?:\s|$))/;
 /**
  * Untrusted text as Markdown. Streamdown sanitizes raw HTML (script, handlers and javascript: links are never rendered);
  * images are never fetched, links open in a new tab. `literal` keeps what was typed in sight: tags, link definitions,
- * footnotes, titles and image addresses.
+ * footnotes, titles, image addresses and character references.
  */
 function Markdown({ text, literal = false }: { text: string; literal?: boolean }) {
   return (

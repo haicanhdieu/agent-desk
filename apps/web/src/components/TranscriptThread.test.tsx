@@ -249,6 +249,41 @@ describe('TranscriptThread', () => {
     expect(container.querySelector('li > p')?.textContent).toBe('Rule: x\ny');
   });
 
+  it('shows a link whose scheme has a capital as typed', () => {
+    const text = 'see Https://example.com/a or [runbook](Https://example.com/x)';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    expect(container.querySelector('p')?.textContent).toBe(text);
+    expect(container).not.toHaveTextContent('[blocked]');
+  });
+
+  it('loses no character of a message that starts with a byte-order mark', () => {
+    const { container } = render(
+      <TranscriptThread state="ready" items={[typed('\uFEFFTrace:\n  a\n\n\uFEFFsee <tag>')]} />,
+    );
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent.replace('\uFEFF', ''))).toEqual([
+      'Trace:\n  a',
+      'see <tag>',
+    ]);
+  });
+
+  it('formats a list or quote whose next line is aligned with a tab', () => {
+    const text = '- **a**\n\tb\n\n> **c**\n>\td\n\n- **e**\n\t\tf';
+    const { container } = render(<TranscriptThread state="ready" items={[typed(text)]} />);
+    // Two tabs are indentation, so that item stays as typed.
+    expect(Array.from(container.querySelectorAll('strong'), (s) => s.textContent)).toEqual(['a', 'c']);
+    expect(container).toHaveTextContent('**e**');
+  });
+
+  it('shows character references as typed in what a person or subagent wrote, not in a reply', async () => {
+    const text = 'a &#x202E; b &lt; c &amp; d';
+    const report = tool({ key: 'r', tool: 'Agent', result: { text, report: true } });
+    const { container, rerender } = render(<TranscriptThread state="ready" items={[typed(text), report]} />);
+    await userEvent.click(screen.getByRole('button'));
+    expect(Array.from(container.querySelectorAll('p'), (p) => p.textContent)).toEqual([text, text]);
+    rerender(<TranscriptThread state="ready" items={[{ ...typed(text), kind: 'agent' }]} />);
+    expect(container.querySelector('p')?.textContent).toBe('a \u202E b < c & d');
+  });
+
   it('shows output and names as plain text, never as HTML or Markdown', () => {
     const { container } = render(
       <TranscriptThread
