@@ -119,6 +119,17 @@ describe('codex transcript adapter', () => {
       expect(r).toMatchObject({ truncated: true, moreLines: 1000 - kept.length });
     });
 
+    it('cuts a first line that is too long on its own at 4,000 bytes, between characters', () => {
+      const cut = (output: string) => {
+        const { kind: _kind, note: _note, call: _call, ...rest } = command({ aggregated_output: output })[1]!;
+        return rest;
+      };
+      const long = `a${'é'.repeat(3000)}\nb\nc`;
+      expect(cut(long)).toEqual({ text: `a${'é'.repeat(1999)}`, truncated: true, moreLines: 2 });
+      expect(cut('x'.repeat(4001))).toEqual({ text: 'x'.repeat(4000), truncated: true });
+      expect(cut('x'.repeat(4000))).toEqual({ text: 'x'.repeat(4000) });
+    });
+
     it('draws changed files with line counts and a diff', () => {
       const update = { type: 'update', unified_diff: '@@ -1,2 +1,2 @@\n a\n-b\n+c\n', move_path: null };
       const change = (changes: Record<string, unknown>, rest = {}) =>
