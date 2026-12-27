@@ -1,0 +1,863 @@
+import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { connect as h2Connect, constants as h2 } from 'node:http2';
+import { createServer as createHttpsServer } from 'node:https';
+import { connect as netConnect, isIP, type AddressInfo, type Server, type Socket } from 'node:net';
+import { createSecureContext, connect as tlsConnect, TLSSocket } from 'node:tls';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { BlockedSite } from '@agentdesk/contracts';
+import { createRunCa, issueLeaf, type PemPair } from '../../src/broker/ca';
+import { DEFAULT_BROKER_LIMITS, type BrokerLimits } from '../../src/broker/proxy-server';
+import { createBlockedLog } from '../../src/gateway/blocked-log';
+import type { AlwaysReachable } from '../../src/gateway/policy';
+import { startGateway, type GatewayOptions } from '../../src/gateway/server';
+
+const clock = { now: () => new Date() };
+const HOUR = 3_600_000;
+let gatewayCa: PemPair;
+let upstreamCa: PemPair;
+let brokerCa: PemPair;
+let upstreamLeaf: PemPair;
+
+beforeAll(async () => {
+  [gatewayCa, upstreamCa, brokerCa] = (await Promise.all(
+    [1, 2, 3].map(() => createRunCa({ clock, validForMs: HOUR })),
+  )) as [PemPair, PemPair, PemPair];
+  upstreamLeaf = await issueLeaf(upstreamCa, 'localhost', { clock });
+});
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** Listens on a loopback port 0 and closes every socket at the end of the case. */
+async function listen(server: Server) {
+  const sockets = new Set<Socket>();
+  const counter = { connections: 0 };
+  server.on('connection', (s: Socket) => {
+    counter.connections += 1;
+    sockets.add(s);
+    s.on('error', () => {});
+    s.on('close', () => sockets.delete(s));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  cleanups.push(() => {
+    server.close();
+    for (const s of sockets) s.destroy();
+  });
+  return { port: (server.address() as AddressInfo).port, counter };
+}
+
+type Handler = (req: IncomingMessage, res: ServerResponse) => void;
+
+const echo: Handler = (req, res) => {
+  const body = JSON.stringify({ url: req.url, method: req.method, headers: req.headers });
+  res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+  res.end(body);
+};
+
+interface Upstreams {
+  tls: Awaited<ReturnType<typeof listen>>;
+  plain: Awaited<ReturnType<typeof listen>>;
+}
+
+async function upstreams(handler: Handler = echo, onUpgrade?: (socket: Socket) => void): Promise<Upstreams> {
+  const secure = createHttpsServer({ key: upstreamLeaf.keyPem, cert: upstreamLeaf.certPem }, handler);
+  const plain = createHttpServer(handler);
+  for (const server of [secure, plain]) {
+    server.on('upgrade', (_req, socket: Socket) => {
+      socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+      cleanups.push(() => socket.destroy());
+      onUpgrade?.(socket);
+    });
+  }
+  return { tls: await listen(secure), plain: await listen(plain) };
+}
+
+/** A broker: records each CONNECT, then ends TLS with a leaf of its own CA and answers like `echo`. */
+async function brokerDouble(o: { ca?: PemPair; answer?: string } = {}) {
+  const connects: { target: string; auth: string | undefined }[] = [];
+  const inner = createHttpServer(echo);
+  const front = createHttpServer();
+  front.on('connect', (req, socket: Socket) => {
+    connects.push({ target: req.url ?? '', auth: req.headers['proxy-authorization'] });
+    cleanups.push(() => socket.destroy());
+    socket.on('error', () => {});
+    if (o.answer) return void socket.end(o.answer);
+    void issueLeaf(o.ca ?? brokerCa, (req.url ?? '').split(':')[0] ?? '', { clock }).then((leaf) => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      const secureContext = createSecureContext({ key: leaf.keyPem, cert: leaf.certPem });
+      const tls = new TLSSocket(socket, { isServer: true, secureContext });
+      tls.on('error', () => {});
+      inner.emit('connection', tls);
+    });
+  });
+  const { port, counter } = await listen(front);
+  return { url: `http://grant-name:proxy%40key@127.0.0.1:${port}`, connects, counter };
+}
+
+interface Start {
+  rules?: string[];
+  always?: AlwaysReachable[];
+  up?: Upstreams;
+  broker?: { url: string };
+  dial?: GatewayOptions['dial'] | null;
+  resolve?: GatewayOptions['resolve'];
+  allowCidrs?: string;
+  limits?: Partial<BrokerLimits>;
+}
+
+async function start(o: Start = {}) {
+  const up = o.up ?? (await upstreams());
+  const blocked: BlockedSite[] = [];
+  const dial: GatewayOptions['dial'] = (_host, port) => ({
+    address: '127.0.0.1',
+    port: port === 80 ? up.plain.port : up.tls.port,
+    servername: 'localhost',
+    ca: upstreamCa.certPem,
+  });
+  const gateway = await startGateway({
+    policy: { version: 1, rules: o.rules ?? ['allowed.test', 'paths.test/status'], always: o.always ?? [] },
+    listen: { host: '127.0.0.1', port: 0 },
+    ca: gatewayCa,
+    broker: { url: o.broker?.url ?? 'http://g:k@127.0.0.1:1', ca: brokerCa.certPem },
+    allowCidrs: o.allowCidrs ?? '',
+    onBlocked: createBlockedLog((line) => blocked.push((JSON.parse(line) as { blocked: BlockedSite }).blocked)),
+    ...(o.dial === null ? {} : { dial: o.dial ?? dial }),
+    ...(o.resolve ? { resolve: o.resolve } : {}),
+    limits: { ...DEFAULT_BROKER_LIMITS, ...o.limits },
+    clock,
+  });
+  cleanups.push(() => gateway.close());
+  return { port: gateway.port ?? 0, blocked, up };
+}
+
+/** Everything read until `done` says so or the other side ends. */
+function readUntil(socket: Socket, done: (text: string) => boolean = () => false): Promise<string> {
+  return new Promise((resolve) => {
+    let text = '';
+    const finish = () => {
+      socket.off('data', read);
+      socket.off('end', finish);
+      socket.off('close', finish);
+      resolve(text);
+    };
+    const read = (chunk: Buffer) => {
+      text += chunk.toString('latin1');
+      if (done(text)) finish();
+    };
+    if (socket.destroyed) return void resolve('');
+    socket.on('data', read);
+    socket.on('end', finish);
+    socket.on('close', finish);
+    socket.resume();
+  });
+}
+
+function client(port: number): Socket {
+  const socket = netConnect(port, '127.0.0.1');
+  socket.on('error', () => {});
+  cleanups.push(() => socket.destroy());
+  return socket;
+}
+
+const complete = (text: string) => {
+  const at = text.indexOf('\r\n\r\n');
+  if (at === -1) return false;
+  const length = /\r\ncontent-length: (\d+)/i.exec(text.slice(0, at))?.[1];
+  return length !== undefined && Buffer.byteLength(text.slice(at + 4), 'latin1') >= Number(length);
+};
+
+function parse(raw: string) {
+  const at = raw.indexOf('\r\n\r\n');
+  return { status: Number(raw.split(' ')[1]), head: raw.slice(0, at), body: raw.slice(at + 4) };
+}
+
+/** Sends one request and reads its answer. */
+async function exchange(socket: Socket, request: string) {
+  const answer = readUntil(socket, complete);
+  socket.write(request);
+  return parse(await answer);
+}
+
+interface Req {
+  target: string;
+  method?: string;
+  /** Default: the site of the connection. Null: no Host header. */
+  host?: string | null;
+  tlsName?: string;
+  headers?: string[];
+  body?: string;
+}
+
+function requestText(site: string, r: Req): string {
+  const host = r.host === undefined ? site : r.host;
+  const lines = [`${r.method ?? 'GET'} ${r.target} HTTP/1.1`, ...(host === null ? [] : [`Host: ${host}`])];
+  return `${[...lines, ...(r.headers ?? [])].join('\r\n')}\r\n\r\n${r.body ?? ''}`;
+}
+
+/** CONNECT through the gateway; `extra` are header lines of the CONNECT. */
+async function tunnel(port: number, target: string, extra: string[] = []): Promise<Socket> {
+  const socket = client(port);
+  const head = readUntil(socket, (t) => t.includes('\r\n\r\n'));
+  socket.write(`${[`CONNECT ${target} HTTP/1.1`, `Host: ${target}`, ...extra].join('\r\n')}\r\n\r\n`);
+  expect((await head).split(' ')[1]).toBe('200');
+  return socket;
+}
+
+async function secured(socket: Socket, name: string, alpn = ['http/1.1']): Promise<TLSSocket> {
+  const tls = tlsConnect({ socket, servername: name, ca: gatewayCa.certPem, ALPNProtocols: alpn });
+  tls.on('error', () => {});
+  await new Promise<void>((done, fail) => {
+    tls.once('secureConnect', done);
+    tls.once('error', fail);
+  });
+  return tls;
+}
+
+async function via(port: number, connect: string, r: Req) {
+  const site = connect.slice(0, connect.lastIndexOf(':'));
+  const tls = await secured(await tunnel(port, connect), r.tlsName ?? site);
+  const { status, body } = await exchange(tls, requestText(site, r));
+  return { status, body };
+}
+
+async function plain(port: number, url: string, r: Partial<Req> = {}) {
+  const { status, body } = await exchange(client(port), requestText(new URL(url).host, { ...r, target: url }));
+  return { status, body };
+}
+
+const refused = (status: number, text: string) => ({ status, body: `${text}\n` });
+const blockedAnswer = (host: string) => refused(403, `Network access blocked: ${host}`);
+const upstreamRequest = (body: string) =>
+  JSON.parse(body) as { url: string; method: string; headers: Record<string, string> };
+
+describe('gateway: blocked sites', () => {
+  it('answers a blocked HTTPS and HTTP request with its name and no upstream connection', async () => {
+    const { port, blocked, up } = await start();
+    expect(await via(port, 'other.test:443', { target: '/x' })).toEqual(blockedAnswer('other.test'));
+    expect(await plain(port, 'http://other.test/x')).toEqual(blockedAnswer('other.test'));
+    expect(up.tls.counter.connections + up.plain.counter.connections).toBe(0);
+    expect(blocked).toEqual([{ host: 'other.test', kind: 'site' }]);
+  });
+
+  it('checks the second request of a connection', async () => {
+    const { port, blocked } = await start();
+    const tls = await secured(await tunnel(port, 'paths.test:443'), 'paths.test');
+    expect((await exchange(tls, requestText('paths.test', { target: '/status?a=1' }))).status).toBe(200);
+    const second = await exchange(tls, requestText('paths.test', { target: '/secret' }));
+    expect(second.status).toBe(403);
+    expect(blocked).toEqual([{ host: 'paths.test', kind: 'path' }]);
+  });
+
+  it.each([
+    ['93.184.216.34', '93.184.216.34'],
+    ['2001:db8::1', '[2001:db8::1]'],
+    ['my_host.example.com', 'my_host.example.com'],
+  ])('tells a tool over HTTPS that %s is blocked', async (host, authority) => {
+    const { port, blocked, up } = await start();
+    const socket = await tunnel(port, `${authority}:443`);
+    // A tool checks the certificate against the name or address it asked for.
+    const tls = tlsConnect({ socket, ca: gatewayCa.certPem, ...(isIP(host) ? { host } : { servername: host }) });
+    await new Promise<void>((done, fail) => {
+      tls.once('secureConnect', done);
+      tls.once('error', fail);
+      socket.once('close', () => fail(new Error('the gateway closed the tunnel')));
+    });
+    const { status, body } = await exchange(tls, requestText(authority, { target: '/' }));
+    expect({ status, body }).toEqual(blockedAnswer(host));
+    expect(blocked).toEqual([{ host, kind: 'site' }]);
+    expect(up.tls.counter.connections).toBe(0);
+  });
+
+  it('answers an allowed request over HTTPS and HTTP', async () => {
+    const { port, blocked } = await start();
+    expect((await via(port, 'allowed.test:443', { target: '/a' })).status).toBe(200);
+    expect((await plain(port, 'http://ALLOWED.test/b?c=d')).status).toBe(200);
+    expect((await plain(port, 'http://allowed.test?q=1')).status).toBe(200);
+    expect(blocked).toEqual([]);
+  });
+
+  it('passes a redirect on and checks the call that follows it', async () => {
+    const up = await upstreams((_req, res) =>
+      res.writeHead(302, { location: 'https://other.test/', 'content-length': 0 }).end(),
+    );
+    const { port } = await start({ up });
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(302);
+    expect(await via(port, 'other.test:443', { target: '/' })).toEqual(blockedAnswer('other.test'));
+  });
+});
+
+describe('gateway: one site per connection', () => {
+  it('names the site asked for when Host differs from the connection', async () => {
+    const { port, blocked, up } = await start();
+    expect(await via(port, 'allowed.test:443', { target: '/', host: 'other.test' })).toEqual(
+      refused(421, 'Network access blocked: other.test (this connection is for allowed.test)'),
+    );
+    expect(blocked).toEqual([{ host: 'other.test', kind: 'site' }]);
+    expect(up.tls.counter.connections).toBe(0);
+  });
+
+  it('lists nothing when the other site is allowed on its own', async () => {
+    const { port, blocked, up } = await start({ rules: ['allowed.test', 'second.test'] });
+    expect(await via(port, 'allowed.test:443', { target: '/', host: 'second.test' })).toEqual(
+      refused(421, 'Network access blocked: second.test (this connection is for allowed.test)'),
+    );
+    expect(await plain(port, 'http://allowed.test/', { host: 'second.test' })).toMatchObject({ status: 421 });
+    expect(blocked).toEqual([]);
+    expect(up.tls.counter.connections + up.plain.counter.connections).toBe(0);
+  });
+
+  it('refuses a TLS name that differs from the tunnel', async () => {
+    const { port, blocked } = await start();
+    expect(await via(port, 'allowed.test:443', { target: '/', tlsName: 'other.test' })).toEqual(
+      refused(421, 'Network access blocked: other.test (this connection is for allowed.test)'),
+    );
+    expect(blocked).toEqual([{ host: 'other.test', kind: 'site' }]);
+  });
+
+  it('checks the HTTP/2 authority', async () => {
+    const { port, up } = await start();
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test', ['h2']);
+    expect(tls.alpnProtocol).toBe('h2');
+    const live = h2Connect('https://allowed.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const ask = (headers: Record<string, string>, body?: string) =>
+      new Promise<{ status: number; body: string }>((done, fail) => {
+        const stream = live.request(headers, { endStream: body === undefined });
+        let status = 0;
+        let text = '';
+        stream.on('response', (h) => (status = Number(h[h2.HTTP2_HEADER_STATUS])));
+        stream.on('data', (c: Buffer) => (text += c.toString()));
+        stream.on('end', () => done({ status, body: text }));
+        stream.on('error', fail);
+        if (body !== undefined) stream.end(body);
+      });
+    const good = await ask({ ':path': '/x?y=1' });
+    expect(good.status).toBe(200);
+    expect(upstreamRequest(good.body)).toMatchObject({ url: '/x?y=1', headers: { host: 'allowed.test' } });
+    const posted = await ask({ ':path': '/p', ':method': 'POST' }, 'hello');
+    expect(upstreamRequest(posted.body).headers['transfer-encoding']).toBe('chunked');
+    const before = up.tls.counter.connections;
+    expect(await ask({ ':path': '/', ':authority': 'other.test' })).toEqual(
+      refused(421, 'Network access blocked: other.test (this connection is for allowed.test)'),
+    );
+    expect(await ask({ ':path': '/', ':authority': 'allowed.test', host: 'other.test' })).toMatchObject({
+      status: 400,
+    });
+    expect(await ask({ ':method': 'CONNECT', ':authority': 'other.test:443' })).toMatchObject({ status: 400 });
+    expect(up.tls.counter.connections).toBe(before);
+  });
+
+  it.each([
+    ['no Host', { host: null }],
+    ['two Hosts', { headers: ['Host: allowed.test'] }],
+    ['a space', { host: 'a b' }],
+    ['a user name', { host: 'allowed.test@evil' }],
+    ['a port of letters', { host: 'allowed.test:x' }],
+  ])('needs one valid Host header: %s', async (_name, r) => {
+    const { port, blocked, up } = await start();
+    expect(await via(port, 'allowed.test:443', { target: '/', ...r })).toEqual(
+      refused(400, 'Network access blocked: allowed.test needs one valid Host header'),
+    );
+    expect(blocked).toEqual([]);
+    expect(up.tls.counter.connections).toBe(0);
+  });
+});
+
+describe('gateway: hostile requests', () => {
+  it.each([
+    ['a length and chunked', ['Content-Length: 1', 'Transfer-Encoding: chunked']],
+    ['two different lengths', ['Content-Length: 1', 'Content-Length: 2']],
+  ])('refuses %s', async (_name, headers) => {
+    const { port, up } = await start();
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    const answer = readUntil(tls, (t) => t.includes('\r\n\r\n'));
+    tls.write(requestText('allowed.test', { target: '/', method: 'POST', headers, body: '0\r\n\r\n' }));
+    expect(parse(await answer).status).toBe(400);
+    expect(up.tls.counter.connections).toBe(0);
+  });
+
+  it.each([
+    ['an absolute URL', { target: 'https://other.test/' }],
+    ['a CONNECT', { target: 'other.test:443', method: 'CONNECT' }],
+    ['the star form', { target: '*', method: 'OPTIONS' }],
+  ])('refuses %s inside a tunnel', async (_name, r) => {
+    const { port, up } = await start();
+    expect((await via(port, 'allowed.test:443', r)).status).toBe(400);
+    expect(up.tls.counter.connections).toBe(0);
+  });
+
+  it.each(['/x', 'https://allowed.test/', 'ftp://allowed.test/', 'http://a b/'])(
+    'refuses the proxy request %s',
+    async (target) => {
+      const { port, up } = await start();
+      expect((await exchange(client(port), requestText('allowed.test', { target }))).status).toBe(400);
+      expect(up.plain.counter.connections).toBe(0);
+    },
+  );
+
+  it.each(['allowed.test', 'allowed.test:0', 'allowed.test:99999', 'a@b:443'])(
+    'refuses the CONNECT target %s',
+    async (target) => {
+      const { port } = await start();
+      const socket = client(port);
+      const answer = readUntil(socket);
+      socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: x\r\n\r\n`);
+      expect((await answer).split(' ')[1]).toBe('400');
+    },
+  );
+
+  it('keeps override headers from upstream and passes path and query unchanged', async () => {
+    const { port } = await start();
+    const target = '/a%20b/%2e?x=%2F&y=1';
+    const { body } = await via(port, 'allowed.test:443', {
+      target,
+      headers: [
+        'X-Original-URL: /admin',
+        'X-Rewrite-URL: /admin',
+        'X-Forwarded-Host: other.test',
+        'X-Forwarded-For: 1.2.3.4',
+        'X-HTTP-Method-Override: DELETE',
+        'Proxy-Authorization: Basic eDp5',
+        'Connection: keep-alive, X-Hop',
+        'X-Hop: 1',
+        'X-Kept: yes',
+      ],
+    });
+    const got = upstreamRequest(body);
+    expect(got.url).toBe(target);
+    expect(got.headers).toMatchObject({ host: 'allowed.test', 'x-kept': 'yes' });
+    expect(Object.keys(got.headers).filter((h) => /^x-(original|rewrite|forwarded|http|hop)|^proxy-/.test(h))).toEqual(
+      [],
+    );
+  });
+
+  it.each(['GET', 'DELETE', 'OPTIONS', 'POST'])(
+    'keeps the body of a %s framed when Connection names Content-Length',
+    async (method) => {
+      const received: { url: string; body: string }[] = [];
+      const up = await upstreams((req, res) => {
+        let body = '';
+        req.on('data', (c: Buffer) => (body += c.toString()));
+        req.on('end', () => {
+          received.push({ url: req.url ?? '', body });
+          res.writeHead(200, { 'content-length': 0 }).end();
+        });
+      });
+      const { port } = await start({ up });
+      const hidden = 'GET /secret HTTP/1.1\r\nHost: paths.test\r\n\r\n';
+      const headers = ['Connection: content-length', `Content-Length: ${hidden.length}`];
+      const answer = await via(port, 'paths.test:443', { target: '/status', method, headers, body: hidden });
+      expect(received).toEqual([{ url: '/status', body: hidden }]);
+      expect(answer.status).toBe(200);
+    },
+  );
+
+  it('closes what is neither TLS nor HTTP, and sends nothing upstream', async () => {
+    const { port, up } = await start();
+    const socket = await tunnel(port, 'allowed.test:22');
+    const rest = readUntil(socket);
+    socket.write('SSH-2.0-OpenSSH_9.6\r\n');
+    expect(await rest).toBe('');
+    expect(up.tls.counter.connections + up.plain.counter.connections).toBe(0);
+  });
+
+  it('closes a tunnel on which nothing is sent', async () => {
+    const { port } = await start({ limits: { handshakeMs: 100 } });
+    const socket = await tunnel(port, 'allowed.test:443');
+    expect(await readUntil(socket)).toBe('');
+  });
+
+  it('answers plain HTTP inside a tunnel', async () => {
+    const { port } = await start();
+    const socket = await tunnel(port, 'allowed.test:80');
+    expect((await exchange(socket, requestText('allowed.test', { target: '/' }))).status).toBe(200);
+  });
+
+  it('takes a request sent together with the CONNECT', async () => {
+    const { port } = await start();
+    const socket = client(port);
+    const answer = readUntil(socket, (t) => complete(t.slice(t.indexOf('\r\n\r\n') + 4)));
+    socket.write(
+      `CONNECT other.test:80 HTTP/1.1\r\nHost: other.test:80\r\n\r\nGET / HTTP/1.1\r\nHost: other.test\r\n\r\n`,
+    );
+    expect(await answer).toContain('Network access blocked: other.test\n');
+  });
+});
+
+describe('gateway: upgrades', () => {
+  const upgrade = ['Connection: Upgrade', 'Upgrade: websocket', 'Sec-WebSocket-Key: a2V5'];
+
+  it('passes a WebSocket on an allowed path both ways', async () => {
+    const up = await upstreams(echo, (socket) => {
+      socket.write('hello');
+      socket.pipe(socket);
+    });
+    const { port } = await start({ up });
+    const tls = await secured(await tunnel(port, 'paths.test:443'), 'paths.test');
+    const hello = readUntil(tls, (t) => t.endsWith('hello'));
+    tls.write(requestText('paths.test', { target: '/status', headers: upgrade }));
+    expect(await hello).toMatch(/^HTTP\/1\.1 101 /);
+    const back = readUntil(tls, (t) => t === 'ping');
+    tls.write('ping');
+    expect(await back).toBe('ping');
+  });
+
+  it('refuses a WebSocket on another path, and any other upgrade', async () => {
+    const { port, up } = await start();
+    expect(await via(port, 'paths.test:443', { target: '/secret', headers: upgrade })).toMatchObject({ status: 403 });
+    const other = ['Connection: Upgrade', 'Upgrade: h2c'];
+    expect(await via(port, 'allowed.test:443', { target: '/', headers: other })).toMatchObject({ status: 400 });
+    expect(await via(port, 'allowed.test:443', { target: '/', headers: ['Upgrade: h2c'] })).toMatchObject({
+      status: 400,
+    });
+    expect(await plain(port, 'http://allowed.test/', { headers: other })).toMatchObject({ status: 400 });
+    expect(up.tls.counter.connections + up.plain.counter.connections).toBe(0);
+  });
+
+  it('sends no Content-Length upstream with an upgrade, which carries no body', async () => {
+    const up = await upstreams();
+    const lengths: (string | undefined)[] = [];
+    const secure = createHttpsServer({ key: upstreamLeaf.keyPem, cert: upstreamLeaf.certPem });
+    secure.on('upgrade', (req, socket: Socket) => {
+      lengths.push(req.headers['content-length']);
+      socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\nno');
+    });
+    const { port } = await start({ up: { plain: up.plain, tls: await listen(secure) } });
+    const headers = [...upgrade, 'Content-Length: 5'];
+    expect((await via(port, 'allowed.test:443', { target: '/', headers })).status).toBe(401);
+    expect(lengths).toEqual([undefined]);
+  });
+
+  it('passes on an answer that does not switch as it arrives', async () => {
+    const up = await upstreams();
+    const secure = createHttpsServer({ key: upstreamLeaf.keyPem, cert: upstreamLeaf.certPem });
+    secure.on('upgrade', (_req, socket: Socket) => {
+      cleanups.push(() => socket.destroy());
+      // No length and no end: a gateway that collects the whole body sends nothing.
+      socket.write('HTTP/1.1 200 OK\r\n\r\nfirst-piece');
+    });
+    const { port } = await start({ up: { plain: up.plain, tls: await listen(secure) } });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    const first = readUntil(tls, (t) => t.includes('first-piece'));
+    tls.write(requestText('allowed.test', { target: '/', headers: upgrade }));
+    expect(await first).toMatch(/^HTTP\/1\.1 200 [\s\S]*connection: close[\s\S]*first-piece$/i);
+  });
+
+  it('passes on an upstream answer that does not switch', async () => {
+    const up = await upstreams();
+    const secure = createHttpsServer({ key: upstreamLeaf.keyPem, cert: upstreamLeaf.certPem });
+    secure.on('upgrade', (_req, socket: Socket) =>
+      socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\nno'),
+    );
+    const { port } = await start({ up: { plain: up.plain, tls: await listen(secure) } });
+    expect(await via(port, 'allowed.test:443', { target: '/', headers: upgrade })).toEqual({ status: 401, body: 'no' });
+  });
+});
+
+describe('gateway: broker hosts', () => {
+  const always: AlwaysReachable[] = [{ host: 'code.test', port: 443, paths: ['/repos/a/b/**'], via: 'broker' }];
+
+  it('reaches a broker host with the key of the URL and checks its TLS', async () => {
+    const broker = await brokerDouble();
+    const { port, up } = await start({ always, broker });
+    const { status, body } = await via(port, 'code.test:443', { target: '/repos/a/b/x' });
+    expect(status).toBe(200);
+    expect(upstreamRequest(body)).toMatchObject({ url: '/repos/a/b/x', headers: { host: 'code.test' } });
+    expect(broker.connects).toEqual([
+      { target: 'code.test:443', auth: `Basic ${Buffer.from('grant-name:proxy@key').toString('base64')}` },
+    ]);
+    expect(up.tls.counter.connections).toBe(0);
+  });
+
+  it('refuses a broker that shows another CA, or refuses the tunnel', async () => {
+    for (const broker of [
+      await brokerDouble({ ca: upstreamCa }),
+      await brokerDouble({ answer: 'HTTP/1.1 407 No\r\nContent-Length: 0\r\n\r\n' }),
+    ]) {
+      const { port, up } = await start({ always, broker });
+      expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+        refused(502, 'Agent Desk could not reach code.test'),
+      );
+      expect(up.tls.counter.connections).toBe(0);
+    }
+  });
+
+  it('is healthy once the broker answers for a host of the policy', async () => {
+    const health = (port: number) => exchange(client(port), requestText('gateway', { target: '/healthz' }));
+    const broker = await brokerDouble();
+    expect((await health((await start({ always, broker })).port)).status).toBe(200);
+    expect(broker.connects.map((c) => c.target)).toEqual(['code.test:443']);
+    expect((await health((await start({ always })).port)).status).toBe(503);
+    expect((await health((await start()).port)).status).toBe(503);
+    expect((await health((await start({ broker: await brokerDouble() })).port)).status).toBe(200);
+  });
+});
+
+describe('gateway: direct upstreams', () => {
+  it('answers 502 for an upstream whose certificate is not trusted', async () => {
+    const up = await upstreams();
+    const { port } = await start({
+      up,
+      dial: () => ({ address: '127.0.0.1', port: up.tls.port, servername: 'localhost' }),
+    });
+    expect(await via(port, 'allowed.test:443', { target: '/' })).toEqual(
+      refused(502, 'Agent Desk could not reach allowed.test'),
+    );
+  });
+
+  it('refuses a private address, unless the operator opened the range, which widens no level', async () => {
+    const up = await upstreams();
+    const P = up.plain.port;
+    const always: AlwaysReachable[] = [{ host: 'allowed.test', port: P, paths: ['/**'], via: 'direct' }];
+    const resolve = vi.fn(async () => ['127.0.0.1']);
+    const closed = await start({ up, always, dial: null, resolve });
+    expect(await plain(closed.port, `http://allowed.test:${P}/`)).toEqual(blockedAnswer('allowed.test'));
+    expect(closed.blocked).toEqual([{ host: 'allowed.test', kind: 'site' }]);
+    expect(up.plain.counter.connections).toBe(0);
+    const open = await start({ up, always, dial: null, resolve, allowCidrs: '127.0.0.0/8' });
+    expect((await plain(open.port, `http://allowed.test:${P}/`)).status).toBe(200);
+    expect(await plain(open.port, `http://other.test:${P}/`)).toEqual(blockedAnswer('other.test'));
+  });
+
+  it('answers 502 for a name that does not resolve', async () => {
+    const { port } = await start({ dial: null, resolve: async () => [] });
+    expect(await plain(port, 'http://allowed.test/')).toEqual(refused(502, 'Agent Desk could not reach allowed.test'));
+  });
+});
+
+describe('gateway: long and large streams', () => {
+  it('passes each piece at once and keeps a stream open through its pauses', async () => {
+    let send: (text: string) => void = () => {};
+    const up = await upstreams((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      send = (text) => (text === '' ? res.end() : res.write(text));
+      res.write('first-piece');
+    });
+    const { port } = await start({ up, limits: { idleMs: 1000 } });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    const first = readUntil(tls, (t) => t.includes('first-piece'));
+    tls.write(requestText('allowed.test', { target: '/' }));
+    expect(await first).not.toContain('second-piece');
+    for (let i = 0; i < 3; i++) {
+      await new Promise((done) => setTimeout(done, 400));
+      const piece = readUntil(tls, (t) => t.includes('more'));
+      send('more');
+      await piece;
+    }
+    const last = readUntil(tls, (t) => t.endsWith('0\r\n\r\n'));
+    send('second-piece');
+    send('');
+    expect(await last).toContain('second-piece');
+  });
+
+  /** An HTTP/2 client on a tunnel of its own. */
+  async function h2Client(port: number) {
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test', ['h2']);
+    const live = h2Connect('https://allowed.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    return live;
+  }
+
+  it('keeps an HTTP/2 answer that is still arriving past the idle limit', async () => {
+    const up = await upstreams((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      let sent = 0;
+      const timer = setInterval(() => {
+        res.write('more.');
+        if (++sent < 10) return;
+        clearInterval(timer);
+        res.end('done');
+      }, 100);
+      res.on('close', () => clearInterval(timer));
+    });
+    const { port } = await start({ up, limits: { idleMs: 400 } });
+    const stream = (await h2Client(port)).request({ ':path': '/' });
+    let body = '';
+    stream.on('data', (c: Buffer) => (body += c.toString()));
+    stream.on('error', () => {});
+    await new Promise((done) => stream.on('close', done));
+    expect(body).toBe(`${'more.'.repeat(10)}done`);
+  });
+
+  it('closes a silent HTTP/2 connection after the idle limit', async () => {
+    const { port } = await start({ limits: { idleMs: 200 } });
+    const live = await h2Client(port);
+    const closed = new Promise<string>((done) => live.once('close', () => done('closed')));
+    const late = new Promise<string>((done) => setTimeout(() => done('still open'), 2000));
+    expect(await Promise.race([closed, late])).toBe('closed');
+  });
+
+  it('streams 300 MB with backpressure', { timeout: 120_000 }, async () => {
+    const MB = 1024 * 1024;
+    const total = 300 * MB;
+    const up = await upstreams((req, res) => {
+      let bytes = 0;
+      let pauseAt = 8 * MB;
+      req.on('data', (c: Buffer) => {
+        bytes += c.length;
+        if (bytes < pauseAt) return;
+        pauseAt += 8 * MB;
+        req.pause();
+        setTimeout(() => req.resume(), 5);
+      });
+      req.on('end', () => {
+        const body = String(bytes);
+        res.writeHead(200, { 'content-length': body.length }).end(body);
+      });
+    });
+    const { port } = await start({ up });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    const chunk = Buffer.alloc(MB, 1);
+    const before = process.memoryUsage().rss;
+    let peak = before;
+    const sample = setInterval(() => (peak = Math.max(peak, process.memoryUsage().rss)), 20);
+    cleanups.push(() => clearInterval(sample));
+    const answer = readUntil(tls, complete);
+    tls.write(requestText('allowed.test', { target: '/', method: 'POST', headers: [`Content-Length: ${total}`] }));
+    for (let sent = 0; sent < total; sent += MB) {
+      if (!tls.write(chunk)) await new Promise((done) => tls.once('drain', done));
+    }
+    expect(parse(await answer).body).toBe(String(total));
+    expect(peak - before).toBeLessThan(100 * MB);
+  });
+});
+
+describe('gateway: the room', () => {
+  const dnsQuery = (name: string) => {
+    const labels = name.split('.').flatMap((l) => [Buffer.from([l.length]), Buffer.from(l)]);
+    const message = Buffer.concat([
+      Buffer.from([0, 7, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]),
+      ...labels,
+      Buffer.from([0, 0, 1, 0, 1]),
+    ]);
+    const length = Buffer.alloc(2);
+    length.writeUInt16BE(message.length);
+    return Buffer.concat([length, message]);
+  };
+
+  async function lookup(port: number, name: string): Promise<string> {
+    const socket = await tunnel(port, '10.96.0.10:53', ['X-Room: udp']);
+    const answer = readUntil(socket, (t) => t.length >= 2 && t.length >= 2 + Buffer.from(t, 'latin1').readUInt16BE(0));
+    const frame = dnsQuery(name);
+    // Split over two writes: a frame may arrive in pieces.
+    socket.write(frame.subarray(0, 3));
+    setTimeout(() => socket.write(frame.subarray(3)), 10);
+    return [...Buffer.from(await answer, 'latin1').subarray(-4)].join('.');
+  }
+
+  it('answers DNS itself, then knows the site of a caught connection', async () => {
+    const resolve = vi.fn(async () => ['93.184.216.34']);
+    const { port, blocked } = await start({ resolve });
+    const address = await lookup(port, 'other.test');
+    expect(address).toMatch(/^198\.1[89]\./);
+    const tls = await secured(await tunnel(port, `${address}:443`, ['X-Room: tcp']), 'other.test');
+    expect((await exchange(tls, requestText('other.test', { target: '/' }))).body).toBe(
+      'Network access blocked: other.test\n',
+    );
+    expect(blocked).toEqual([{ host: 'other.test', kind: 'site' }]);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('closes at once on a made-up address it never gave out, and the next lookup works', async () => {
+    const { port, up } = await start();
+    const socket = client(port);
+    const all = readUntil(socket);
+    socket.write('CONNECT 198.19.255.200:443 HTTP/1.1\r\nX-Room: tcp\r\n\r\n');
+    expect(await all).toBe('');
+    const address = await lookup(port, 'allowed.test');
+    const tls = await secured(await tunnel(port, `${address}:443`, ['X-Room: tcp']), 'allowed.test');
+    expect((await exchange(tls, requestText('allowed.test', { target: '/' }))).status).toBe(200);
+    expect(up.tls.counter.connections).toBe(1);
+  });
+
+  it('closes every other UDP port', async () => {
+    const { port } = await start();
+    const socket = client(port);
+    const all = readUntil(socket);
+    socket.write('CONNECT 10.96.0.10:443 HTTP/1.1\r\nX-Room: udp\r\n\r\n');
+    expect(await all).toBe('');
+  });
+
+  it('judges a caught connection to a real address by the address', async () => {
+    const { port, blocked } = await start();
+    const socket = await tunnel(port, '93.184.216.34:80', ['X-Room: tcp']);
+    expect((await exchange(socket, requestText('93.184.216.34', { target: '/' }))).status).toBe(403);
+    expect(blocked).toEqual([{ host: '93.184.216.34', kind: 'site' }]);
+  });
+});
+
+describe('gateway: upstream connections', () => {
+  const get = requestText('allowed.test', { target: '/' });
+
+  it('reuses one upstream connection for the GETs and HEADs of a site, across tunnels', async () => {
+    const { port, up } = await start();
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    expect((await exchange(tls, get)).status).toBe(200);
+    expect((await exchange(tls, get)).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', { target: '/again' })).status).toBe(200);
+    expect(up.tls.counter.connections).toBe(1);
+  });
+
+  it('sends a request with a body on a connection of its own', async () => {
+    const { port, up } = await start();
+    const post: Req = { target: '/', method: 'POST', headers: ['Content-Length: 1'], body: 'x' };
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', post)).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', post)).status).toBe(200);
+    expect(up.tls.counter.connections).toBe(3);
+  });
+
+  it('sends a GET again when the site closed the connection it was kept for', async () => {
+    const seen = new WeakSet<Socket>();
+    // Like a site whose idle limit passed: the second request on a connection finds it closed.
+    const up = await upstreams((req, res) => {
+      if (seen.has(req.socket)) return void req.socket.destroy();
+      seen.add(req.socket);
+      echo(req, res);
+    });
+    const { port } = await start({ up });
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(200);
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(200);
+    expect(up.tls.counter.connections).toBe(2);
+  });
+
+  it('closes a kept connection after the idle limit', async () => {
+    let closed: Promise<string> | undefined;
+    const up = await upstreams((req, res) => {
+      closed = new Promise((done) => req.socket.once('close', () => done('closed')));
+      echo(req, res);
+    });
+    const { port } = await start({ up, limits: { idleMs: 200 } });
+    expect((await plain(port, 'http://allowed.test/')).status).toBe(200);
+    // Well under the site's own keep-alive limit (5 s), so only the gateway can have closed it.
+    const late = new Promise<string>((done) => setTimeout(() => done('still open'), 2000));
+    expect(await Promise.race([closed, late])).toBe('closed');
+  });
+
+  it('does not send a GET again when an HTTP/2 client cancelled it', async () => {
+    const hung: string[] = [];
+    const up = await upstreams((req, res) => {
+      if (req.url === '/hang') return void hung.push(req.url);
+      echo(req, res);
+    });
+    const { port } = await start({ up });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test', ['h2']);
+    const live = h2Connect('https://allowed.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const first = live.request({ ':path': '/' });
+    await new Promise((done) => first.on('end', done).resume());
+    const cancelled = live.request({ ':path': '/hang' });
+    cancelled.on('error', () => {});
+    await vi.waitFor(() => expect(hung).toHaveLength(1));
+    cancelled.close(h2.NGHTTP2_CANCEL);
+    // A second send would reach the site well within this time.
+    await new Promise((done) => setTimeout(done, 500));
+    expect(hung).toHaveLength(1);
+    expect(up.tls.counter.connections).toBe(1);
+  });
+});

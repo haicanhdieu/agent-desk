@@ -542,6 +542,11 @@ describe('toAuditEntry invitation redaction per viewer', () => {
     }
   });
 
+  it('names the project on a runner network access change', () => {
+    const out = toAuditEntry(row({ action: 'project.runner_network.updated', projectIds: [P1] }), lookups, owner);
+    expect(out.projects).toEqual([{ id: P1, name: 'Alpha' }]);
+  });
+
   it('emailFor and seesProject follow the viewer access', () => {
     expect(owner.emailFor([])).toBe(true);
     expect(p1Admin.emailFor([])).toBe(false);

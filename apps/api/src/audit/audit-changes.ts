@@ -40,8 +40,9 @@ export const AUDIT_CHANGE_ALLOWLIST: Readonly<Record<string, readonly AuditChang
     'effort',
   ],
   'PATCH agents.update': ['name', 'accountLabel', 'model', 'maxTurns'],
-  // typed entries whose writers already record before and after (numbers only)
+  // typed entries whose writers already record before and after (numbers, levels, flags and network rules only)
   'project.runner_size.updated': ['cpuMillicores', 'memoryMiB'],
+  'project.runner_network.updated': ['networkLevel', 'allowedRules', 'allowPackageManagers'],
   'resource_allocation.updated': ['cpuGuaranteed', 'cpuMaximum', 'memoryGuaranteed', 'memoryMaximum'],
 };
 
@@ -73,7 +74,7 @@ export function recordedChanges(action: string, payload: Record<string, unknown>
   let after: unknown = payload['to'];
   // from/to of a request row count only when the writer marked them; an older row kept the raw body
   if (before !== undefined && payload[CHANGE_RECORDED] !== true) return [];
-  if (action === 'project.runner_size.updated') {
+  if (action === 'project.runner_size.updated' || action === 'project.runner_network.updated') {
     before = payload['before'];
     after = payload['after'];
   } else if (action === 'resource_allocation.updated') {
@@ -192,6 +193,53 @@ export function runnerSizeAuditEntry(input: {
       runnerName: input.runner.name,
       before: input.before,
       after: input.after,
+    },
+  };
+}
+
+interface NetworkAccessInput {
+  level: string;
+  allowedRules: readonly string[];
+  allowPackageManagers: boolean;
+}
+
+/** The setting under its audit field names; the rules are one text, null when there are none. */
+function networkFields({ level, allowedRules, allowPackageManagers }: NetworkAccessInput): {
+  networkLevel: string;
+  allowedRules: string | null;
+  allowPackageManagers: boolean;
+} {
+  return { networkLevel: level, allowedRules: allowedRules.join(', ') || null, allowPackageManagers };
+}
+
+/** The audit entry of a runner network access change. */
+export function runnerNetworkAuditEntry(input: {
+  projectId: string;
+  runner: { id: string; name: string };
+  before: NetworkAccessInput;
+  after: NetworkAccessInput;
+}): {
+  action: 'project.runner_network.updated';
+  targetType: 'runners';
+  targetId: string;
+  payload: {
+    projectId: string;
+    runnerId: string;
+    runnerName: string;
+    before: ReturnType<typeof networkFields>;
+    after: ReturnType<typeof networkFields>;
+  };
+} {
+  return {
+    action: 'project.runner_network.updated',
+    targetType: 'runners',
+    targetId: input.runner.id,
+    payload: {
+      projectId: input.projectId,
+      runnerId: input.runner.id,
+      runnerName: input.runner.name,
+      before: networkFields(input.before),
+      after: networkFields(input.after),
     },
   };
 }

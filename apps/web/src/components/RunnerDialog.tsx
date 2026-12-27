@@ -77,8 +77,8 @@ export function RunnerDialog({
           <>
             {duplicate && (
               <p className={styles.text}>
-                Copies its size, variables, secrets and setup script (as version 1). Secret values are copied on the
-                server and never shown.
+                Copies its size, network access, variables, secrets and setup script (as version 1). Secret values are
+                copied on the server and never shown.
               </p>
             )}
             <Field

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -1966,4 +1966,205 @@ exec '${process.execPath}' "$@"
     expect(readFileSync(tmux.file, 'utf8')).toBe(`${podProxy()}\n${podProxy()}\n`);
     expect(r.stdout.join('\n')).not.toContain('key@');
   }, 15_000);
+});
+
+describe('entrypoint in a locked pod', () => {
+  const VARS = ['SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS', 'REQUESTS_CA_BUNDLE'];
+  const SHOWN = ['HTTPS_PROXY', 'https_proxy', 'NODE_USE_ENV_PROXY', ...VARS];
+
+  // Runs the entrypoint with stubs that note what `node` was started with and the environment the session gets. The
+  // listener stands for the room's relay: the broker wait connects to the proxy address it is given.
+  async function podRun(env: Record<string, string>) {
+    const dir = mkdtempSync(join(tmpdir(), 'locked-'));
+    const runDir = join(dir, 'run');
+    mkdirSync(runDir);
+    const system = join(dir, 'system.crt');
+    writeFileSync(system, 'SYSTEM\n');
+    const stubs = join(import.meta.dirname, 'stubs');
+    const nodeLog = join(dir, 'node-args');
+    const sessionEnv = join(dir, 'session-env');
+    writeFileSync(join(dir, 'node'), `#!/bin/sh\necho "$1" >> '${nodeLog}'\nexec '${process.execPath}' "$@"\n`);
+    writeFileSync(
+      join(dir, 'tmux'),
+      `#!/bin/sh\nfor a in "$@"; do [ "$a" = new-session ] && env > '${sessionEnv}'; done\nexec '${stubs}/tmux' "$@"\n`,
+    );
+    chmodSync(join(dir, 'node'), 0o755);
+    chmodSync(join(dir, 'tmux'), 0o755);
+    const relay = createServer((socket) => socket.end());
+    await new Promise<void>((ready) => relay.listen(0, '127.0.0.1', ready));
+    const address = relay.address();
+    const proxy = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+    try {
+      const r = await runEntrypoint(
+        {
+          PATH: [dir, stubs, dirname(process.execPath), '/usr/bin', '/bin'].join(':'),
+          AGENTDESK_RUN_DIR: runDir,
+          AGENTDESK_SYSTEM_CA_BUNDLE: system,
+          HTTPS_PROXY: proxy,
+          https_proxy: proxy,
+          ...env,
+        },
+        {},
+      );
+      const seen: Record<string, string> = {};
+      for (const line of readFileSync(sessionEnv, 'utf8').split('\n')) {
+        const name = line.slice(0, line.indexOf('='));
+        if (SHOWN.includes(name)) seen[name] = line.slice(name.length + 1);
+      }
+      return { ...r, runDir, proxy, seen, node: readFileSync(nodeLog, 'utf8') };
+    } finally {
+      relay.close();
+    }
+  }
+
+  const roomCa = () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'room-ca-')), 'broker-ca.crt');
+    writeFileSync(file, 'ROOMCA\n');
+    return file;
+  };
+
+  it("a locked pod uses the room's proxy", async () => {
+    const r = await podRun({
+      AGENTDESK_LOCKED: '1',
+      BROKER_CA_PATH: roomCa(),
+      // Even with a host list, which a locked pod does not get, no pod proxy takes the room's place.
+      AGENTDESK_BROKER_HOSTS: 'cred.example.test:443',
+      AGENTDESK_POD_PROXY_PORT: '1',
+    });
+    expect(r.exitCode).toBe(0);
+    expect(r.node).not.toContain('pod-proxy.mjs');
+    const bundle = join(r.runDir, 'ca-bundle.crt');
+    expect(r.seen).toEqual({
+      HTTPS_PROXY: r.proxy,
+      https_proxy: r.proxy,
+      NODE_USE_ENV_PROXY: '1',
+      ...Object.fromEntries(VARS.map((v) => [v, bundle])),
+    });
+    expect(readFileSync(bundle, 'utf8')).toContain('ROOMCA');
+  }, 45_000);
+
+  it('without it nothing changes', async () => {
+    const r = await podRun({ BROKER_CA_PATH: roomCa() });
+    expect(r.exitCode).toBe(0);
+    expect(r.seen).toEqual({ HTTPS_PROXY: r.proxy, https_proxy: r.proxy });
+    expect(existsSync(join(r.runDir, 'ca-bundle.crt'))).toBe(false);
+  }, 20_000);
+});
+
+describe('room.sh', () => {
+  const room = join(runnerRoot, 'room.sh');
+  const REASON = 'agentdesk: the network limit could not be set up';
+
+  async function roomSetup({ socket = true, relay = 'ready', unshare = 'works' } = {}) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'room-')));
+    const shared = join(dir, 'shared');
+    const stubBin = join(dir, 'bin');
+    mkdirSync(shared);
+    mkdirSync(stubBin);
+    writeFileSync(join(shared, 'ca.crt'), 'THE CA\n');
+    let server: Server | undefined;
+    if (socket) {
+      const listening = createServer();
+      await new Promise<void>((resolve) => listening.listen(join(shared, 'proxy.sock'), resolve));
+      server = listening;
+    }
+    const script = (name: string, body: string) => {
+      const path = join(stubBin, name);
+      writeFileSync(path, `#!/bin/bash\n${body}\n`);
+      chmodSync(path, 0o755);
+      return path;
+    };
+    const skip = 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"';
+    const serve = relay === 'ready' ? 'echo "relay ready $2"' : 'exec sleep 30';
+    const env = {
+      PATH: [stubBin, '/usr/bin', '/bin'].join(':'),
+      TMPDIR: dir,
+      BROKER_CA_PATH: join(dir, 'broker-ca.crt'),
+      ROOM_SHARED_DIR: shared,
+      ROOM_UNSHARE: script('room-unshare', unshare === 'works' ? skip : 'exit 1'),
+      ROOM_RELAY: script('room-relay', `[ "$1" = setup ] && { echo linux; exit 0; }\n${serve}`),
+    };
+    // setpriv needs capabilities that no test process has.
+    script('setpriv', `printf '%s\\n' "$*" > '${join(dir, 'setpriv.log')}'\n${skip}`);
+    const run = (cmd: string[], extra: Record<string, string> = {}) =>
+      spawnSync('bash', [room, ...cmd], { env: { ...env, ...extra }, encoding: 'utf8', timeout: 20_000 });
+    return { dir, env, run, close: () => server?.close() };
+  }
+
+  it.each([
+    ['unshare fails', { unshare: 'fails' }, 'namespace'],
+    ['the relay never says it is ready', { relay: 'silent' }, 'relay'],
+    ['the gateway has no socket', { socket: false }, 'gateway socket'],
+  ])(
+    'refuses to start when the lock fails: %s',
+    async (_name, opts, step) => {
+      const t = await roomSetup(opts);
+      try {
+        const r = t.run(['sh', '-c', `touch '${join(t.dir, 'ran')}'`]);
+        expect(r.status).toBe(84);
+        expect(r.stdout + r.stderr).toContain(`${REASON}: ${step}`);
+        expect(existsSync(join(t.dir, 'ran'))).toBe(false);
+      } finally {
+        t.close();
+      }
+    },
+    30_000,
+  );
+
+  it('runs the command with the room proxy, the gateway CA and no capability', async () => {
+    const t = await roomSetup();
+    try {
+      const r = t.run(['sh', '-c', 'env', 'x']);
+      expect(r.status).toBe(0);
+      const seen = r.stdout.split('\n');
+      for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
+        expect(seen).toContain(`${name}=http://127.0.0.1:3130`);
+      }
+      expect(seen).toContain('NO_PROXY=127.0.0.1,localhost,::1');
+      expect(seen).toContain('no_proxy=127.0.0.1,localhost,::1');
+      expect(readFileSync(t.env.BROKER_CA_PATH, 'utf8')).toBe('THE CA\n');
+      expect(readFileSync(join(t.dir, 'setpriv.log'), 'utf8')).toContain(
+        '--inh-caps=-all --ambient-caps=-all --bounding-set=-all -- sh -c env x',
+      );
+    } finally {
+      t.close();
+    }
+  });
+
+  // A project's env variables reach the container, and ROOM_ is not a reserved name.
+  it('ignores the test seams in a locked pod, so a project variable cannot open the lock', async () => {
+    const t = await roomSetup();
+    try {
+      const r = t.run(['sh', '-c', `touch '${join(t.dir, 'ran')}'`], { AGENTDESK_LOCKED: '1' });
+      expect(r.status).toBe(84);
+      expect(existsSync(join(t.dir, 'ran'))).toBe(false);
+    } finally {
+      t.close();
+    }
+  });
+
+  it('the relay parses and takes only the setup and relay modes', () => {
+    const relay = join(runnerRoot, 'room-relay.pl');
+    expect(spawnSync('perl', ['-c', relay], { encoding: 'utf8' }).status).toBe(0);
+    const r = spawnSync('perl', [relay, 'open'], { encoding: 'utf8' });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('usage: room-relay.pl setup|relay');
+  });
+
+  it('the seccomp profile is the node default plus unshare and setns', () => {
+    const profile = JSON.parse(readFileSync(join(runnerRoot, 'seccomp', 'room.json'), 'utf8')) as {
+      defaultAction: string;
+      architectures: string[];
+      syscalls: { names: string[]; action: string; args?: unknown[] }[];
+    };
+    expect(profile.defaultAction).toBe('SCMP_ACT_ERRNO');
+    expect(profile.architectures).toEqual(['SCMP_ARCH_X86_64', 'SCMP_ARCH_AARCH64']);
+    const rules = (name: string) => profile.syscalls.filter((s) => s.names.includes(name));
+    for (const name of ['unshare', 'setns']) {
+      expect(rules(name).map((s) => s.action)).toEqual(['SCMP_ACT_ALLOW']);
+    }
+    expect(rules('clone3').map((s) => s.action)).toEqual(['SCMP_ACT_ERRNO']);
+    expect(rules('clone').map((s) => s.args?.length)).toEqual([1]);
+    for (const name of ['mount', 'bpf', 'open_by_handle_at']) expect(rules(name)).toEqual([]);
+  });
 });

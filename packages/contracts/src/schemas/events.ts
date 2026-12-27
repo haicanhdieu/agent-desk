@@ -22,6 +22,7 @@ export const RunStatusEvent = z.object({
   reopenedAt: Timestamp.nullable(),
   idleEndsAt: Timestamp.nullable(),
   sessionExtensionsLeft: z.number().int().min(0).max(2),
+  blockedSiteCount: z.number().int().min(0),
 });
 export type RunStatusEvent = z.infer<typeof RunStatusEvent>;
 

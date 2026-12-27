@@ -71,6 +71,7 @@ const KINDS = [
   'setup_timed_out',
   'setup_output',
   'plugin_output',
+  'blocked_site',
 ] as const;
 const Payload = z.object({
   kind: z.enum(KINDS),
@@ -79,6 +80,8 @@ const Payload = z.object({
   sha: z.string().optional(),
   exitCode: z.number().int().optional(),
   truncated: z.boolean().optional(),
+  host: z.string().optional(),
+  scope: z.enum(['site', 'path']).optional(),
 });
 type Payload = z.infer<typeof Payload>;
 type Kind = (typeof KINDS)[number];
@@ -188,18 +191,38 @@ const EXIT_MEANING: Record<number, string> = {
 };
 const DETAIL_MAX = 200;
 
+/** The blocked sites in one sentence: the first by name, and how many more. Undefined when none was blocked. */
+function blockedDetail(parsed: Parsed[]): string | undefined {
+  const sites = new Map(
+    parsed.flatMap(({ p }) => (p.kind === 'blocked_site' && p.host !== undefined ? [[p.host, p.scope] as const] : [])),
+  );
+  const [first] = sites;
+  if (first === undefined) return undefined;
+  const [host, scope] = first;
+  return sites.size === 1
+    ? `Network access blocked ${host}${scope === 'path' ? ', some paths' : ''}.`
+    : `Network access blocked ${host} and ${sites.size - 1} more. The log lists them all.`;
+}
+
 /**
  * Why setup failed, in words: what the exit code means, the failing line of the script (only when the test ran the saved
  * script, so the line is the one shown) and the output that line printed. Undefined unless setup failed or timed out.
  */
 function failureOf(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto | null): SetupTestView['failure'] {
   const marker = resultMarker(parsed);
+  const blocked = blockedDetail(parsed);
   if (marker?.p.kind === 'setup_timed_out') {
-    return { title: 'Setup script timed out', detail: 'It did not finish within the time limit and was stopped.' };
+    return {
+      title: 'Setup script timed out',
+      detail: blocked ?? 'It did not finish within the time limit and was stopped.',
+    };
   }
   if (marker?.p.kind !== 'setup_failed') return undefined;
   const code = marker.p.exitCode ?? test.exitCode ?? 1;
   const meaning = EXIT_MEANING[code];
+  const title = `Setup script failed: exit ${code}${meaning ? ` (${meaning})` : ''}`;
+  // A refused site is the likelier cause than the line that tripped over it.
+  if (blocked !== undefined) return { title, detail: blocked };
   const output = parsed
     .flatMap(({ p }) => (p.kind === 'setup_output' ? scriptName(p.text ?? '').split(/\r?\n/) : []))
     .map((l) => l.trim())
@@ -221,7 +244,7 @@ function failureOf(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto 
     .filter((x): x is string => x !== undefined)
     .join(' ');
   return {
-    title: `Setup script failed: exit ${code}${meaning ? ` (${meaning})` : ''}`,
+    title,
     detail: detail === '' ? 'The script printed no output. Open the log below.' : detail,
   };
 }
@@ -240,9 +263,13 @@ const markerTone: Partial<Record<Kind, TermTone>> = {
   setup_passed: 'accent',
 };
 
-/** The test's log as terminal lines: the runner's markers toned, script and plugin output as plain text. */
+/**
+ * The test's log as terminal lines: the runner's markers toned, script and plugin output as plain text. The newest
+ * SCROLLBACK_MAX_LINES only; blocked-site lines are not counted there and never dropped.
+ */
 function logLines(parsed: Parsed[]): TermLine[] {
   const lines: TermLine[] = [];
+  const blocked = new Set<TermLine>();
   for (const { p } of parsed) {
     const text = p.text ?? p.kind;
     if (p.kind === 'setup_output' || p.kind === 'plugin_output') {
@@ -252,10 +279,13 @@ function logLines(parsed: Parsed[]): TermLine[] {
     }
     const tone = markerTone[p.kind];
     for (const line of plainLines(text)) {
-      lines.push(line.map((span) => (tone ? { ...span, tone } : span)));
+      const toned = line.map((span) => (tone ? { ...span, tone } : span));
+      if (p.kind === 'blocked_site') blocked.add(toned);
+      lines.push(toned);
     }
   }
-  return lines.slice(-SCROLLBACK_MAX_LINES);
+  let dropped = lines.length - blocked.size - SCROLLBACK_MAX_LINES;
+  return lines.filter((line) => blocked.has(line) || dropped-- <= 0);
 }
 
 const sameDay = (a: Date, b: Date) =>

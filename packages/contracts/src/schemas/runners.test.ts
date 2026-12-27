@@ -24,6 +24,7 @@ const dto = {
   exposedSecrets: 0,
   setupState: { version: null, lastTest: null },
   usage: { rules: 0, blockingRuns: 0 },
+  networkAccess: { level: 'limited', allowedRules: [], allowPackageManagers: true },
   createdAt: '2026-12-18T00:00:00.000Z',
   updatedAt: '2026-12-18T00:00:00.000Z',
 };
@@ -35,6 +36,13 @@ describe('runner contract', () => {
     expect(RunnerDto.safeParse({ ...dto, exposedSecrets: 1.5 }).success).toBe(false);
     const { exposedSecrets: _omit, ...without } = dto;
     expect(RunnerDto.safeParse(without).success).toBe(false);
+  });
+
+  it('requires the network access setting of a runner', () => {
+    expect(RunnerDto.safeParse(dto).success).toBe(true);
+    const { networkAccess: _omit, ...without } = dto;
+    expect(RunnerDto.safeParse(without).success).toBe(false);
+    expect(RunnerDto.safeParse({ ...dto, networkAccess: { ...dto.networkAccess, level: 'open' } }).success).toBe(false);
   });
 
   it('allows 20 runners per project', () => {

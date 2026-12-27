@@ -60,10 +60,10 @@ const DEFAULT_BOX = 'Use as the project default';
 const SAVE = 'Save changes';
 
 describe('DeskRunners page', () => {
-  it('BR-5: the open runner has General, Environment and Setup script tabs', () => {
+  it('BR-5: the open runner has General, Environment, Network access and Setup script tabs', () => {
     open();
     const tabs = within(screen.getByRole('tablist', { name: 'Runner sections' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['General', 'Environment', 'Setup script']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['General', 'Environment', 'Network access', 'Setup script']);
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -625,5 +625,46 @@ describe('DeskRunners page', () => {
       const main = expectShellOwnedPage('Runners', { menu: 'Project menu' });
       expect(within(headerActions(main)).getByRole('button', { name: 'New runner' })).toBeInTheDocument();
     });
+  });
+});
+
+describe('DeskRunners: Network access tab', () => {
+  const network = {
+    value: { level: 'limited' as const, rules: 'example.com', packageManagers: true },
+    packageManagers: [],
+  };
+
+  it('the Network access tab shows the form with its footer', () => {
+    open(undefined, { tab: 'network', network });
+    expect(screen.getByRole('textbox', { name: 'Allowed sites' })).toHaveValue('example.com');
+    expect(screen.getByRole('button', { name: SAVE })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('Cancel drops the refused line together with its error', async () => {
+    const ruleError = 'Line 1: "*" is not a valid rule.';
+    open(undefined, { tab: 'network', network: { ...network, draft: { rules: '*' }, ruleError } });
+    expect(screen.getByText(ruleError)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'Allowed sites' })).toHaveValue('example.com');
+    expect(screen.queryByText(ruleError)).toBeNull();
+  });
+
+  it('Cancel drops the failed save banner until the next save', async () => {
+    const title = 'Couldn’t save the network access';
+    open(undefined, { tab: 'network', network: { ...network, draft: { rules: 'other.com' }, saveError: { title } } });
+    expect(screen.getByText(title)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(title)).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Allowed sites' }), '.au');
+    await userEvent.click(screen.getByRole('button', { name: SAVE }));
+    expect(screen.getByText(title)).toBeInTheDocument();
+  });
+
+  it('a read-only Network access tab has no footer', () => {
+    open(undefined, { tab: 'network', network: { ...network, readOnly: true } });
+    expect(screen.getByText('You can see these but not change them.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SAVE })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 });

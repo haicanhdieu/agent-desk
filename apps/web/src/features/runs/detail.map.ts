@@ -1,6 +1,7 @@
 import {
   AGENT_IDLE_END_SECONDS_MAX,
   hasKeptSession,
+  type BlockedSite,
   type LinkedTicketDto,
   type PauseReason,
   type PrState,
@@ -10,7 +11,7 @@ import {
   type RunStatus,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
-import type { ChainStep, ConnectionState, TermLine } from '@/components';
+import type { BlockedSiteView, ChainStep, ConnectionState, TermLine } from '@/components';
 import { statusTokens } from '@/ds';
 import type { RunDetailData, RunDetailKey } from '@/mocks/types';
 import type { RunWaiting } from '@/screens/RunDetail';
@@ -323,13 +324,20 @@ type EndNote = NonNullable<RunDetailData['endNote']>;
 /** A run that failed before the agent started, in the setup script. */
 const failedInSetup = (run: RunCore): boolean => run.status === 'failed' && run.failureStage === 'setup';
 
+/** The worker's failure reason for a run whose network limit could not be set up (its NETWORK_LIMIT_REASON). */
+const NETWORK_LIMIT_REASON = 'the network limit could not be set up';
+
+const failedToLimit = (run: RunCore): boolean => run.status === 'failed' && run.failureReason === NETWORK_LIMIT_REASON;
+
+const failedBeforeAgent = (run: RunCore): boolean => failedInSetup(run) || failedToLimit(run);
+
 /**
- * When the run's work began. `started_at` is set once the session starts, so a run that failed in setup has none:
+ * When the run's work began. `started_at` is set once the session starts, so a run that failed before the agent has none:
  * the slot claim (the `starting` status) stands in, then the queue time.
  */
 function workStart(run: RunCore, events: RunEventDto[]): string {
   if (run.startedAt !== null) return run.startedAt;
-  return (run.failureStage === 'setup' ? startupMarks(run, events).slot : undefined) ?? run.queuedAt;
+  return (failedBeforeAgent(run) ? startupMarks(run, events).slot : undefined) ?? run.queuedAt;
 }
 
 function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNote {
@@ -384,7 +392,7 @@ function endNote(
   // An expired run says so in its session lines, not in an end note.
   if (!isFinal(run.status) || run.status === 'expired') return undefined;
   const took =
-    (failedInSetup(run) && run.finishedAt
+    (failedBeforeAgent(run) && run.finishedAt
       ? formatDuration(Date.parse(run.finishedAt) - Date.parse(workStart(run, events)))
       : // The whole run: every pod added up (the last pod alone when there was one).
         (totalDuration(run, now) ?? duration(run, now))) ?? formatDuration(0);
@@ -411,7 +419,11 @@ function endNote(
       const ticket = t === null ? '' : `${t.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(t.ref)}`;
       return {
         title: run.failureReason ? `Failed after ${took}: ${run.failureReason}` : `Failed after ${took}`,
-        body: run.exitCode === null ? '' : `Claude Code exited with code ${run.exitCode}.`,
+        body: failedToLimit(run)
+          ? 'The agent did not start.'
+          : run.exitCode === null
+            ? ''
+            : `Claude Code exited with code ${run.exitCode}.`,
         actions: [
           // The agent's form on the Connections page.
           ...(run.failureCode === 'no_credential' && run.agent.id !== null && links.connections
@@ -787,6 +799,11 @@ export function toRunDetail(
     connection: connection(run, lines),
     ...(note && { endNote: note }),
   };
+}
+
+/** The API's blocked sites as the section draws them: a whole site is a `host`. */
+export function toBlockedSiteViews(sites: BlockedSite[]): BlockedSiteView[] {
+  return sites.map(({ host, kind }) => ({ host, kind: kind === 'site' ? 'host' : 'path' }));
 }
 
 /** The run's ticket, every chain step's ticket and the Pull request section's ticket, through withPrState. */

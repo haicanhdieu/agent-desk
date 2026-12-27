@@ -77,6 +77,7 @@
       "globs": ["packages/core/src/broker/**", "apps/worker/src/broker-main.ts"],
       "lines": 90,
       "branches": 85
-    }
+    },
+    { "name": "run-network-gateway", "globs": ["packages/core/src/gateway/**"], "lines": 90, "branches": 85 }
   ]
 }

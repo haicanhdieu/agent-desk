@@ -17,9 +17,16 @@ const event = {
   reopenedAt: null,
   idleEndsAt: '2026-12-26T10:05:00.000Z',
   sessionExtensionsLeft: 2,
+  blockedSiteCount: 0,
 };
 
 describe('RunStatusEvent', () => {
+  it('carries the blocked site count', () => {
+    expect(RunStatusEvent.parse({ ...event, blockedSiteCount: 2 }).blockedSiteCount).toBe(2);
+    const { blockedSiteCount: _c, ...without } = event;
+    expect(RunStatusEvent.safeParse(without).success).toBe(false);
+  });
+
   it('carries the idle deadline and extensions left', () => {
     expect(RunStatusEvent.parse(event)).toMatchObject({
       idleEndsAt: '2026-12-26T10:05:00.000Z',

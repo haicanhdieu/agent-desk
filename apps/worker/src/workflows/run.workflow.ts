@@ -113,6 +113,10 @@ const CLUSTER_PERMANENT_ERROR = 'ClusterPermanentError';
 const NO_AGENT_CREDENTIAL = 'NoAgentCredential';
 /** Type of the refusal for Exposed secrets turned off for the org; its message names the variables, never a value. */
 const EXPOSED_SECRETS_FORBIDDEN = 'ExposedSecretsForbidden';
+/** Mirrors NETWORK_LIMIT_REFUSED in ../activities/run.activities: the cluster or node cannot lock this pod. */
+const NETWORK_LIMIT_REFUSED = 'NetworkLimitRefused';
+/** Mirrors NETWORK_LIMIT_REASON in ../activities/run.activities. */
+const NETWORK_LIMIT_REASON = 'the network limit could not be set up';
 /** Why a resume is given up when the hard timer ends it before the session came up. */
 const HARD_TIMER_REASON = 'the pod could not start';
 /** followPodLogs may run for the whole run; it gets this much beyond the hard timer before Temporal gives up. */
@@ -182,6 +186,11 @@ const REOPEN_KEEPS_RESULT_PATCH = 'reopen-keeps-result';
  * not. A run from before keeps the attach rule. Read once, right after `resourceGate`.
  */
 const IDLE_RELEASE_PATCH = 'idle-release';
+/**
+ * Guards the reason "the network limit could not be set up". Read only where that reason would be used, so a history
+ * without such a failure records no marker.
+ */
+const NETWORK_START_PATCH = 'network-start-refused';
 /** Plain-language reason shown on the run when its history grew too long. */
 export const HISTORY_TOO_LONG_REASON =
   'The run was stopped because its activity log grew too long for the scheduler to keep tracking. Start a new run to continue.';
@@ -298,11 +307,21 @@ function isNoCredential(err: unknown): boolean {
   );
 }
 
+/** The pod cannot be locked and would not be on a retry: the start or the log follower says so with a typed failure. */
+function isNetworkRefused(err: unknown): boolean {
+  return (
+    err instanceof ActivityFailure &&
+    err.cause instanceof ApplicationFailure &&
+    err.cause.type === NETWORK_LIMIT_REFUSED
+  );
+}
+
 function isExceedsAllocation(err: unknown): boolean {
   return err instanceof ApplicationFailure && err.type === EXCEEDS_ALLOCATION;
 }
 
 function failureReason(err: unknown): string {
+  if (isNetworkRefused(err) && patched(NETWORK_START_PATCH)) return NETWORK_LIMIT_REASON;
   let reason: string;
   if (err instanceof ActivityFailure) {
     const cause = err.cause;
@@ -1086,6 +1105,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         podLost,
         lostText,
         podReason,
+        networkFailed,
       } = current.result ?? {};
       // A reopened session never changes the result: whatever ended the pod (Close session, the idle timer, a crash, the
       // time limit), the run returns to succeeded and keeps its disk for a fresh keep time, with no ticket comment.
@@ -1100,6 +1120,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           continue;
         }
         return parked;
+      }
+      // The pod's lock failed before the agent started: nothing to park, and the Job may still be there.
+      if (networkFailed === true && agentStarted !== true && patched(NETWORK_START_PATCH)) {
+        return { status: 'failed', failureReason: NETWORK_LIMIT_REASON, podExited: false };
       }
       // The runner stopped the run before the agent started: report the setup failure. The run's exit code is the setup
       // script's (the runner's own 78 only when setup timed out or the script's code is unknown).
@@ -1629,7 +1653,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     turnsWhileResuming = [];
     let pod: Pod | undefined;
     let reason: string | undefined;
-    let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'forbidden' | 'aborted' = 'could_not_start';
+    let failure: 'could_not_start' | 'no_session' | 'no_credential' | 'forbidden' | 'network_refused' | 'aborted' =
+      'could_not_start';
     // A resume that is not the requeue is not held to the yield.
     if (!requeuing) await settleYield();
     try {
@@ -1679,6 +1704,13 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       if (!sessionStartedFlag) {
         failure = pod.result?.resumeFailed ? 'no_session' : 'could_not_start';
         reason = failure === 'no_session' ? 'no saved session was found' : 'the pod could not start';
+        if (isNetworkRefused(pod.error) && patched(NETWORK_START_PATCH)) {
+          failure = 'network_refused';
+          reason = NETWORK_LIMIT_REASON;
+        } else if (pod.result?.networkFailed === true && patched(NETWORK_START_PATCH)) {
+          // Tried again like any pod that could not start: the next pod may lock.
+          reason = NETWORK_LIMIT_REASON;
+        }
       }
     } catch (err) {
       // A cancellation that is not the resume's own (a run-level stop) belongs to finalize.
@@ -1693,6 +1725,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       ) {
         failure = 'no_credential';
         reason = 'the agent or its credential is missing';
+      } else if (resumeAbortReason === undefined && isNetworkRefused(err) && patched(NETWORK_START_PATCH)) {
+        failure = 'network_refused';
+        reason = NETWORK_LIMIT_REASON;
       } else if (
         resumeAbortReason === undefined &&
         err instanceof ActivityFailure &&

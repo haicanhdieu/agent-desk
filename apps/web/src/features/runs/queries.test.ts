@@ -117,3 +117,24 @@ describe('runsQueries.activity', () => {
     expect(result.current.data).toBeUndefined();
   });
 });
+
+describe('runsQueries.blockedSites', () => {
+  const q = { page: 2, pageSize: 20 as const };
+
+  it('is keyed under the org, the run and the page', () => {
+    expect(runsQueries.blockedSites(org, 'r1', q).queryKey).toEqual(['org', org, 'runs', 'r1', 'blockedSites', 2, 20]);
+  });
+
+  it('keeps the last page of the same run while another loads, never that of another run', () => {
+    const { placeholderData } = runsQueries.blockedSites(org, 'r1', q);
+    if (typeof placeholderData !== 'function') throw new Error('no placeholder function');
+    const last = { items: [{ host: 'a.test', kind: 'site' as const }], page: 1, pageSize: 20, total: 21 };
+    // Only the key of the previous query is read.
+    const from = (runId: string) =>
+      ({ queryKey: runsQueries.blockedSites(org, runId, { ...q, page: 1 }).queryKey }) as unknown as Parameters<
+        typeof placeholderData
+      >[1];
+    expect(placeholderData(last, from('r1'))).toBe(last);
+    expect(placeholderData(last, from('r2'))).toBeUndefined();
+  });
+});

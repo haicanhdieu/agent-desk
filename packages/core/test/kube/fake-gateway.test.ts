@@ -1,13 +1,31 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeProvider } from '@agentdesk/plugin-fake-scm';
+import { FAKE_WORKSPACE_TOKEN, FakeStore, fakeHostHandler } from '@agentdesk/plugin-fake-scm/dev';
+import { createRunCa, issueLeaf } from '../../src/broker/ca';
+import { systemClock } from '../../src/clock';
 import { findWorkspaceRoot } from '../../src/config';
+import type { NetworkPolicy } from '../../src/gateway/policy';
 import { FakeKubeGateway, commandLine } from '../../src/kube/fake-gateway';
-import { SETUP_CONTAINER, buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
-import type { ExecSession } from '../../src/kube/gateway';
+import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
+  NETWORK_POLICY_KEY,
+  SETUP_CONTAINER,
+  WORKSPACE_TOKEN_KEY,
+  buildRunJob,
+  buildSetupTestJob,
+  type ProjectEnvInput,
+} from '../../src/kube/job-spec';
+import { GATEWAY_CONTAINER, type ExecSession } from '../../src/kube/gateway';
 
 const ORG = '22222222-2222-4222-8222-222222222222';
 const PROJECT = '33333333-3333-4333-8333-333333333333';
@@ -1046,5 +1064,320 @@ describe('commandLine', () => {
   const hasPs = spawnSync('ps', ['-p', String(process.pid)]).status === 0;
   it.skipIf(!hasPs)('falls back to ps where there is no proc dir (macOS)', async () => {
     expect(await commandLine(process.pid, join(tmpdir(), 'no-such-proc-dir'))).toContain('node');
+  });
+});
+
+describe('FakeKubeGateway with a locked pod', () => {
+  interface Call {
+    name: string;
+    method: string;
+    url: string;
+    headers?: Record<string, string>;
+    body?: string;
+    session?: string;
+  }
+  let base: string;
+  let state: string;
+  let locked: FakeKubeGateway;
+  let hosts: HttpsServer;
+  let hostsPort: number;
+  let gatewayHost: HttpsServer;
+  let gatewayHostPort: number;
+  let caPem: string;
+
+  beforeAll(async () => {
+    base = await mkdtemp(join(tmpdir(), 'fake-locked-'));
+    state = join(base, 'kube');
+    const ca = await createRunCa({ clock: systemClock, validForMs: 3_600_000 });
+    caPem = ca.certPem;
+    await mkdir(join(base, 'dev-hosts'), { recursive: true });
+    await writeFile(join(base, 'dev-hosts', 'ca.crt'), ca.certPem);
+    const leaf = await issueLeaf(ca, 'localhost', { clock: systemClock });
+    const store = new FakeStore(join(base, 'store'), () => new Date());
+    hosts = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, fakeHostHandler(store));
+    await new Promise<void>((r) => hosts.listen(0, '127.0.0.1', r));
+    hostsPort = (hosts.address() as AddressInfo).port;
+    gatewayHost = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, (_req, res) => {
+      res.writeHead(401).end();
+    });
+    await new Promise<void>((r) => gatewayHost.listen(0, '127.0.0.1', r));
+    gatewayHostPort = (gatewayHost.address() as AddressInfo).port;
+    locked = new FakeKubeGateway(state, { turnMs: 150, hostsPort, gatewayHostPort });
+  });
+
+  afterAll(async () => {
+    await locked.killAll();
+    hosts.closeAllConnections();
+    gatewayHost.closeAllConnections();
+    await new Promise<void>((r) => void gatewayHost.close(() => r()));
+    await new Promise<void>((r) => void hosts.close(() => r()));
+    await rm(base, { recursive: true, force: true });
+  });
+
+  const lockedJob = (id: string, calls: Call[], isLocked: boolean, allowCidrs = '') =>
+    buildRunJob({
+      broker: { placeholderEnv: [] },
+      ...(isLocked ? { locked: { allowCidrs } } : {}),
+      runId: id,
+      orgId: ORG,
+      projectId: PROJECT,
+      image: 'fake',
+      prompt: `--fake-broker-calls=${b64(JSON.stringify(calls))}`,
+      checkoutRef: 'main',
+      credentialEnvKeys: [],
+      gitUsername: 'x-access-token',
+      gitHost: 'fake.invalid',
+      cliTokenEnvName: 'GH_TOKEN',
+      maxTurns: null,
+      agentEnv: [],
+      deadlineSeconds: 60,
+      resume: false,
+      botName: 'bot',
+      botEmail: 'bot@x.invalid',
+      author: { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
+      setupTimeoutSeconds: 600,
+      setupScript: null,
+      pod: {
+        cpuRequest: '250m',
+        cpuLimit: '2',
+        memoryRequest: '256Mi',
+        memoryLimit: '3Gi',
+        ephemeralStorageLimit: '1Gi',
+        workspaceSizeLimit: '1Gi',
+      },
+    });
+
+  async function start(
+    calls: Call[],
+    o: { policy?: Partial<NetworkPolicy>; brokerUrl?: string; isLocked?: boolean; allowCidrs?: string } = {},
+  ) {
+    const id = runId();
+    const name = `run-${id}`;
+    const policy: NetworkPolicy = { version: 1, rules: ['allowed.e2e.test'], always: [], ...o.policy };
+    await locked.ensureSecret(
+      name,
+      {
+        REPO_CLONE_URL: 'https://fake.invalid/a/b.git',
+        [WORKSPACE_TOKEN_KEY]: FAKE_WORKSPACE_TOKEN,
+        [BROKER_PROXY_URL_KEY]: o.brokerUrl ?? 'http://run:key@127.0.0.1:1',
+        [BROKER_CA_KEY]: caPem,
+        [NETWORK_POLICY_KEY]: JSON.stringify(policy),
+      },
+      {},
+    );
+    await locked.ensureJob(lockedJob(id, calls, o.isLocked ?? true, o.allowCidrs));
+    return { name };
+  }
+
+  /** The `broker-call <name> <status> <body>` lines of the pod, once `count` are there. */
+  async function results(name: string, count: number) {
+    return until(async () => {
+      const log = await readFile(join(state, name, 'log'), 'utf8').catch(() => '');
+      const found = [...log.matchAll(/^agentdesk: broker-call (\S+) (\S+) (\S*)$/gm)].map((m) => ({
+        name: m[1],
+        status: m[2],
+        body: Buffer.from(m[3] ?? '', 'base64').toString('utf8'),
+      }));
+      return found.length >= count ? Object.fromEntries(found.map((r) => [r.name, r])) : null;
+    });
+  }
+
+  const get = (name: string, url: string, extra: Partial<Call> = {}): Call => ({ name, method: 'GET', url, ...extra });
+
+  const proxyPort = async (name: string) => Number(new URL((await locked.podEnv(name))?.HTTPS_PROXY ?? '').port);
+  const accepts = (port: number) =>
+    new Promise<boolean>((done) => {
+      const socket = connect(port, '127.0.0.1');
+      socket.once('connect', () => {
+        socket.destroy();
+        done(true);
+      });
+      socket.once('error', () => done(false));
+    });
+
+  it('a locked fake pod calls through the real gateway', async () => {
+    const { name } = await start([
+      get('a', 'https://allowed.e2e.test/'),
+      get('b', 'https://other.e2e.test/private?token=x'),
+    ]);
+    const got = await results(name, 2);
+    expect(got.a).toMatchObject({ status: '200', body: JSON.stringify({ host: 'allowed.e2e.test' }) });
+    expect(got.b).toMatchObject({ status: '403', body: 'Network access blocked: other.e2e.test\n' });
+    await locked.deleteJob(name);
+  });
+
+  it('a locked fake pod reaches the dev gateway host, trusting the dev CA', async () => {
+    const { name } = await start([get('gw', `https://localhost:${gatewayHostPort}/`)], {
+      // The local stack opens loopback, so only the TLS trust stands between the pod and the dev host.
+      allowCidrs: '127.0.0.0/8,::1/128',
+      policy: { always: [{ host: 'localhost', port: gatewayHostPort, paths: ['/**'], via: 'direct' }] },
+    });
+    expect((await results(name, 1)).gw?.status).toBe('401');
+    await locked.deleteJob(name);
+  });
+
+  it('a locked fake pod reaches gw.e2e.test, called directly, on the dev gateway host', async () => {
+    const { name } = await start([get('gw', 'https://gw.e2e.test/')], {
+      allowCidrs: '127.0.0.0/8,::1/128',
+      policy: { always: [{ host: 'gw.e2e.test', port: 443, paths: ['/**'], via: 'direct' }] },
+    });
+    expect((await results(name, 1)).gw?.status).toBe('401');
+    await locked.deleteJob(name);
+  });
+
+  it('logs one line for a blocked site on the gateway container', async () => {
+    const { name } = await start([get('a', 'https://other.e2e.test/'), get('b', 'https://other.e2e.test/two')]);
+    await results(name, 2);
+    const kill = await locked.exec(name, ['tmux', 'kill-session', '-t', 'agent'], { tty: false });
+    await new Promise<number>((r) => kill.onClose(r));
+    const lines: string[] = [];
+    for await (const line of locked.streamLogs(name, new AbortController().signal, GATEWAY_CONTAINER)) lines.push(line);
+    expect(lines).toEqual([JSON.stringify({ blocked: { host: 'other.e2e.test', kind: 'site' } })]);
+    await locked.deleteJob(name);
+  });
+
+  it('two calls of one session share a connection', async () => {
+    const sockets = new Set<unknown>();
+    const urls: string[] = [];
+    const onRequest = (message: unknown) => {
+      const { request, socket, server } = message as {
+        request: { headers: { host?: string }; url?: string };
+        socket: unknown;
+        server: unknown;
+      };
+      // The requests the gateway receives, not those it sends on to the fake host.
+      if (server === hosts || request.headers.host !== 'allowed.e2e.test') return;
+      sockets.add(socket);
+      urls.push(request.url ?? '');
+    };
+    subscribe('http.server.request.start', onRequest);
+    try {
+      const { name } = await start(
+        [
+          get('first', 'https://allowed.e2e.test/status', { session: 's' }),
+          get('second', 'https://allowed.e2e.test/secret', { session: 's' }),
+        ],
+        { policy: { rules: ['allowed.e2e.test/status'] } },
+      );
+      const got = await results(name, 2);
+      expect(got.first?.status).toBe('200');
+      expect(got.second?.status).toBe('403');
+      expect(urls).toEqual(['/status', '/secret']);
+      expect(sockets.size).toBe(1);
+      await locked.deleteJob(name);
+    } finally {
+      unsubscribe('http.server.request.start', onRequest);
+    }
+  });
+
+  it('sends a Host header as given', async () => {
+    const headers = { Host: 'other.e2e.test' };
+    const { name } = await start([
+      get('a', 'https://allowed.e2e.test/', { headers }),
+      get('s', 'https://allowed.e2e.test/', { headers, session: 's' }),
+    ]);
+    const got = await results(name, 2);
+    const refused = 'Network access blocked: other.e2e.test (this connection is for allowed.e2e.test)\n';
+    expect(got.a).toMatchObject({ status: '421', body: refused });
+    expect(got.s).toMatchObject({ status: '421', body: refused });
+    await locked.deleteJob(name);
+  });
+
+  it('a host of the grant goes through the broker of the Secret', async () => {
+    const asked: string[] = [];
+    const broker = createHttpServer();
+    broker.on('connect', (req, socket) => {
+      asked.push(`${req.url} ${req.headers['proxy-authorization']}`);
+      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    });
+    await new Promise<void>((r) => broker.listen(0, '127.0.0.1', r));
+    const { name } = await start([get('a', 'https://code.e2e.test/x')], {
+      brokerUrl: `http://run:key@127.0.0.1:${(broker.address() as AddressInfo).port}`,
+      policy: { rules: [], always: [{ host: 'code.e2e.test', port: 443, paths: ['/**'], via: 'broker' }] },
+    });
+    expect((await results(name, 1)).a?.status).toBe('502');
+    expect(asked).toEqual([`code.e2e.test:443 Basic ${b64('run:key')}`]);
+    await locked.deleteJob(name);
+    await new Promise<void>((r) => void broker.close(() => r()));
+  });
+
+  it('the fake hosts answer the GraphQL call of the workspace token', async () => {
+    const { name } = await start([
+      {
+        name: 'q',
+        method: 'POST',
+        url: 'https://allowed.e2e.test/scm/graphql',
+        headers: { authorization: `Bearer ${FAKE_WORKSPACE_TOKEN}` },
+        body: '{"query":"{ viewer { login } }"}',
+      },
+      { name: 'none', method: 'POST', url: 'https://allowed.e2e.test/scm/graphql' },
+      { name: 'post', method: 'POST', url: 'https://allowed.e2e.test/other' },
+    ]);
+    const got = await results(name, 3);
+    expect(got.q).toMatchObject({ status: '200', body: '{"data":{}}' });
+    expect(got.none?.status).toBe('401');
+    expect(got.post?.status).toBe('404');
+    await locked.deleteJob(name);
+  });
+
+  it('the fake code host declares the GraphQL route', async () => {
+    const provider = fakeProvider.create({
+      config: { FAKE_STATE_DIR: join(base, 'store'), FAKE_HOSTS_PORT: '3443' },
+      fetch,
+      now: () => new Date(),
+      publicOrigin: 'http://localhost:3000',
+      log: { warn: () => undefined },
+    });
+    const access = await provider.code?.podAccess?.(
+      { connectionId: 'c1', externalId: 'fake:1', config: {}, credential: {} },
+      { run: { repoPath: 'a/b', boardPath: null, ticketRef: null }, workspaceToken: 'w' },
+    );
+    expect(access?.routes).toContainEqual({
+      credentialId: 'workspace',
+      hosts: ['localhost:3443'],
+      methods: ['POST'],
+      paths: ['/scm/graphql'],
+      attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer ' },
+    });
+  });
+
+  it('a Full fake pod is as before', async () => {
+    const brokerUrl = 'http://run:key@127.0.0.1:1';
+    const { name } = await start([], { isLocked: false, brokerUrl });
+    await until(async () => (await locked.getRunPod(name))?.phase === 'Running');
+    expect((await locked.podEnv(name))?.HTTPS_PROXY).toBe(brokerUrl);
+    await expect(stat(join(state, name, 'gateway-log'))).rejects.toThrow(/ENOENT/);
+    await expect(stat(join(state, name, 'gateway.json'))).rejects.toThrow(/ENOENT/);
+    await locked.deleteJob(name);
+  });
+
+  it('the pod limits come from spec.resources', async () => {
+    const { name } = await start([]);
+    const job: unknown = JSON.parse(await readFile(join(state, name, 'job.json'), 'utf8'));
+    expect(job).toMatchObject({ limits: { cpuMillicores: 2000, memoryMiB: 3072 } });
+    await locked.deleteJob(name);
+  });
+
+  it('the gateway ends with its pod', async () => {
+    const { name } = await start([]);
+    const port = await proxyPort(name);
+    expect(await accepts(port)).toBe(true);
+    await locked.deleteJob(name);
+    expect(await accepts(port)).toBe(false);
+  });
+
+  it('a pod that outlives the worker gets its gateway again on the first read', async () => {
+    const next = new FakeKubeGateway(state, { turnMs: 150, hostsPort });
+    const { name } = await start([]);
+    const port = await proxyPort(name);
+    await locked.closeGateways(); // the worker stops; its detached pod lives on
+    expect(await accepts(port)).toBe(false);
+    expect((await next.getRunPod(name))?.name).toBe(name);
+    expect(await accepts(port)).toBe(true);
+    // The same port and CA: the pod's proxy and trust still hold.
+    await writeFile(join(state, name, 'broker-calls'), b64(JSON.stringify([get('a', 'https://allowed.e2e.test/')])));
+    expect((await results(name, 1)).a?.status).toBe('200');
+    await next.deleteJob(name);
+    expect(await accepts(port)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -8,10 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { findWorkspaceRoot } from '../config';
+import { createBlockedLog, loadOrCreateCa, NetworkPolicySchema, startGateway } from '../gateway';
+import { systemClock } from '../clock';
 import type { ResourceVector } from '../resources/types';
 import { assertSecretName } from '../secrets/secret-store';
 import {
   CONNECTION_ID_RE,
+  GATEWAY_CONTAINER,
   TMUX_ATTACH,
   END_COMMAND,
   RUN_CONTAINER,
@@ -32,6 +35,8 @@ import {
 } from './gateway';
 import {
   BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
+  NETWORK_POLICY_KEY,
   SETUP_CONTAINER,
   WORKSPACE_TOKEN_KEY,
   cpuQuantityToMillicores,
@@ -55,6 +60,9 @@ const TICK_MS = 50;
 const SECRETS_DIR = '.secrets';
 const VOLUMES_DIR = '.volumes';
 const OUTAGE_FILE = '.outage';
+/** What a locked pod's gateway needs to start again, on the same port, after this process restarted. */
+const GATEWAY_FILE = 'gateway.json';
+const GATEWAY_LOG = 'gateway-log';
 /** What a pod saved on its volume (session marker, conversation), one directory per claim. */
 const VOLUME_DATA_DIR = '.volume-data';
 
@@ -66,6 +74,7 @@ const JobFile = z.object({
   /** The Job has a `setup` init container (its log is `setup-log`, ended once the pod has `started` or `exit`). */
   setup: z.boolean().optional(),
 });
+const GatewayFile = z.object({ secretName: z.string(), allowCidrs: z.string(), port: z.number().int() });
 const SecretFile = z.object({ labels: z.record(z.string(), z.string()), data: z.record(z.string(), z.string()) });
 const VolumeFile = z.object({ labels: z.record(z.string(), z.string()), size: z.string() });
 const execFileAsync = promisify(execFile);
@@ -75,7 +84,13 @@ export interface FakeKubeOptions {
   turnMs?: number;
   /** Total cpu and memory the fake cluster can hold; a Job whose limits do not fit fails to create. Absent: unlimited. */
   capacity?: ResourceVector;
+  /** Where the dev fake hosts listen, for `*.e2e.test` names (default FAKE_HOSTS_PORT, else 3443). */
+  hostsPort?: number;
+  /** Port of the dev Gateway host on localhost; default `FAKE_GATEWAY_HOST_PORT`, else 3444. */
+  gatewayHostPort?: number;
 }
+
+type PodGateway = Awaited<ReturnType<typeof startGateway>>;
 
 function assertJobName(name: string): void {
   if (!JOB_NAME.test(name)) throw new Error('fake kube: invalid job name');
@@ -180,7 +195,7 @@ function exitedPod(jobName: string, raw: string): RunPod {
  * `<dir>/<jobName>/`, so the whole run flow (logs, attach, kill-session, exit codes) works without a cluster.
  * Run Secrets are files under `<dir>/.secrets/` (mode 0600; local development only).
  */
-const limitsOf = (c: V1Container) => ({
+const limitsOf = (c: Pick<V1Container, 'resources'>) => ({
   cpuMillicores: cpuQuantityToMillicores(String(c.resources?.limits?.cpu ?? '0')),
   memoryMiB: memoryQuantityToMiB(String(c.resources?.limits?.memory ?? '0')),
 });
@@ -188,9 +203,11 @@ const limitsOf = (c: V1Container) => ({
 /**
  * What the cluster admits a pod at: every container and native sidecar (an init container with restartPolicy Always)
  * added up, but a plain init container only by the max rule (it runs alone, so it counts only if larger than the sum).
+ * Pod-level limits, when set, are the pod's size instead.
  */
 function podTotalLimits(spec: V1Job): { cpuMillicores: number; memoryMiB: number } {
   const pod = spec.spec?.template.spec;
+  if (pod?.resources?.limits) return limitsOf(pod);
   const init = pod?.initContainers ?? [];
   const running = [...(pod?.containers ?? []), ...init.filter((c) => c.restartPolicy === 'Always')].map(limitsOf);
   const plain = init.filter((c) => c.restartPolicy !== 'Always').map(limitsOf);
@@ -209,6 +226,8 @@ export class FakeKubeGateway implements KubeGateway {
   private readonly envs = new Map<string, Record<string, string>>();
   /** Every `setJobDeadline` call, in order (test observation; the fake enforces no Job deadline). */
   readonly jobDeadlines: { jobName: string; seconds: number }[] = [];
+  /** The gateways of locked pods that this process serves. */
+  private readonly gateways = new Map<string, Promise<PodGateway>>();
 
   constructor(
     private readonly dir: string,
@@ -336,6 +355,12 @@ export class FakeKubeGateway implements KubeGateway {
     return used;
   }
 
+  /** No cluster here to drop the field. */
+  async keepsPodResources(_spec: V1Job): Promise<boolean> {
+    this.assertReachable();
+    return true;
+  }
+
   async ensureJob(spec: V1Job): Promise<void> {
     this.assertReachable();
     const name = spec.metadata?.name ?? '';
@@ -348,6 +373,7 @@ export class FakeKubeGateway implements KubeGateway {
       throw err;
     }
     const container = spec.spec?.template.spec?.containers[0];
+    const sidecar = spec.spec?.template.spec?.initContainers?.find((c) => c.name === GATEWAY_CONTAINER);
     const limits = podTotalLimits(spec);
     if (this.opts.capacity) {
       const used = await this.usedLimits(name);
@@ -434,6 +460,17 @@ export class FakeKubeGateway implements KubeGateway {
     } else {
       delete env.AGENTDESK_TOKEN_FILE;
     }
+    if (sidecar) {
+      try {
+        Object.assign(env, await this.lockPod(name, dir, sidecar));
+      } catch (err) {
+        await rm(dir, { recursive: true, force: true }); // so a retry starts over
+        throw err;
+      }
+      // The room reaches nothing but the gateway, and the fake pod calls its proxy itself.
+      delete env.AGENTDESK_BROKER_HOSTS;
+      delete env.NODE_USE_ENV_PROXY;
+    }
     this.envs.set(name, env);
 
     // The Job's claim (if its claim exists) is where the pod keeps its session; set after the Job's own env so the
@@ -470,6 +507,90 @@ export class FakeKubeGateway implements KubeGateway {
     }
   }
 
+  /** Starts the gateway of a new locked pod; returns the env that points the pod at it. */
+  private async lockPod(jobName: string, dir: string, sidecar: V1Container): Promise<Record<string, string>> {
+    const envOf = (name: string) => sidecar.env?.find((e) => e.name === name);
+    const config = {
+      secretName: envOf('GATEWAY_BROKER_URL')?.valueFrom?.secretKeyRef?.name ?? '',
+      allowCidrs: envOf('GATEWAY_ALLOW_CIDRS')?.value ?? '',
+      port: 0,
+    };
+    const starting = this.startPodGateway(dir, config);
+    this.gateways.set(jobName, starting);
+    const { port } = await starting.catch((err: unknown) => {
+      this.gateways.delete(jobName);
+      throw err;
+    });
+    await writeFile(join(dir, GATEWAY_FILE), JSON.stringify({ ...config, port }));
+    const caFile = join(dir, 'gateway-ca.crt');
+    await writeFile(caFile, (await loadOrCreateCa(join(dir, 'gateway-state'), systemClock)).certPem);
+    const proxy = `http://127.0.0.1:${port}`;
+    return { HTTPS_PROXY: proxy, https_proxy: proxy, BROKER_CA_PATH: caFile };
+  }
+
+  /**
+   * The real gateway, in this process. Only here do `*.e2e.test` names reach the dev fake hosts, and only here does the
+   * dev Gateway host on localhost get the dev CA.
+   */
+  private async startPodGateway(dir: string, config: z.infer<typeof GatewayFile>): Promise<PodGateway> {
+    const secret = await this.readSecret(config.secretName);
+    const policy = secret?.[NETWORK_POLICY_KEY];
+    const url = secret?.[BROKER_PROXY_URL_KEY];
+    const brokerCa = secret?.[BROKER_CA_KEY];
+    if (policy === undefined || url === undefined || brokerCa === undefined) {
+      throw new Error('fake kube: the gateway Secret is incomplete');
+    }
+    const hostsPort = this.opts.hostsPort ?? (Number(process.env.FAKE_HOSTS_PORT) || 3443);
+    const gatewayHostPort = this.opts.gatewayHostPort ?? (Number(process.env.FAKE_GATEWAY_HOST_PORT) || 3444);
+    const devCa = join(dirname(this.dir), 'dev-hosts', 'ca.crt');
+    /** A dev host is served on loopback with a `localhost` leaf of the dev CA. */
+    const devHost = (port: number) => ({
+      address: '127.0.0.1',
+      port,
+      servername: 'localhost',
+      ...(existsSync(devCa) ? { ca: readFileSync(devCa, 'utf8') } : {}),
+    });
+    return startGateway({
+      policy: NetworkPolicySchema.parse(JSON.parse(policy)),
+      listen: { host: '127.0.0.1', port: config.port },
+      ca: await loadOrCreateCa(join(dir, 'gateway-state'), systemClock),
+      broker: { url, ca: brokerCa },
+      allowCidrs: config.allowCidrs,
+      onBlocked: createBlockedLog((line) => appendFileSync(join(dir, GATEWAY_LOG), `${line}\n`)),
+      dial: (host, port) => {
+        // A setup test has no Gateway secret in its grant, so it calls the dev Gateway host from here.
+        if (host === 'gw.e2e.test' && port === 443) return devHost(gatewayHostPort);
+        if (host.endsWith('.e2e.test')) return devHost(hostsPort);
+        return host === 'localhost' && port === gatewayHostPort ? devHost(port) : undefined;
+      },
+    });
+  }
+
+  /** A pod that outlived the process that served its gateway gets it again, on the same port and with the same CA. */
+  private async reviveGateway(jobName: string, dir: string): Promise<void> {
+    let starting = this.gateways.get(jobName);
+    if (!starting) {
+      const raw = await readOrNull(join(dir, GATEWAY_FILE));
+      if (raw === null || (await this.ownedPid(jobName, dir)) === null) return;
+      starting = this.gateways.get(jobName) ?? this.startPodGateway(dir, GatewayFile.parse(JSON.parse(raw)));
+      this.gateways.set(jobName, starting);
+    }
+    try {
+      await starting;
+    } catch (err) {
+      this.gateways.delete(jobName);
+      // The port is taken: another process (the api beside the worker) serves this pod. A later read tries again.
+      if (!(err instanceof Error && 'code' in err && err.code === 'EADDRINUSE')) throw err;
+    }
+  }
+
+  private async closeGateway(jobName: string): Promise<void> {
+    const starting = this.gateways.get(jobName);
+    this.gateways.delete(jobName);
+    // A gateway that failed to start has nothing to close; its caller got the error.
+    await (await starting?.catch(() => undefined))?.close();
+  }
+
   async setJobDeadline(jobName: string, seconds: number): Promise<void> {
     this.assertReachable();
     assertJobName(jobName);
@@ -492,6 +613,7 @@ export class FakeKubeGateway implements KubeGateway {
     if (jobRaw === null) return null;
     const exit = await readOrNull(join(dir, 'exit'));
     if (exit !== null) return exitedPod(jobName, exit);
+    await this.reviveGateway(jobName, dir);
     const pid = await readPid(dir);
     if (pid !== null && (await this.ownedPid(jobName, dir)) === null) {
       // The pod may have written `exit` and died after the read above; only a pod with no exit file was killed.
@@ -515,10 +637,11 @@ export class FakeKubeGateway implements KubeGateway {
   async *streamLogs(podName: string, signal: AbortSignal, container: string = RUN_CONTAINER): AsyncIterable<string> {
     const dir = this.jobDir(podName);
     const isSetup = container === SETUP_CONTAINER;
-    const logFile = join(dir, isSetup ? 'setup-log' : 'log');
+    const logFile = join(dir, isSetup ? 'setup-log' : container === GATEWAY_CONTAINER ? GATEWAY_LOG : 'log');
     let offset = 0;
     let partial = '';
     const decoder = new StringDecoder('utf8'); // a multi-byte character may straddle two reads
+    await this.reviveGateway(podName, dir);
     while (!signal.aborted) {
       this.assertReachable();
       // Check for the exit marker before reading: everything logged before it is then read in this pass.
@@ -574,6 +697,7 @@ export class FakeKubeGateway implements KubeGateway {
     if (pid !== null) killGroup(pid);
     this.children.delete(jobName);
     this.envs.delete(jobName);
+    await this.closeGateway(jobName);
     await rm(dir, { recursive: true, force: true });
   }
 
@@ -683,6 +807,11 @@ export class FakeKubeGateway implements KubeGateway {
     return this.envs.get(jobName);
   }
 
+  /** Stops the gateways this process serves, as its exit would. */
+  async closeGateways(): Promise<void> {
+    await Promise.all([...this.gateways.keys()].map((jobName) => this.closeGateway(jobName)));
+  }
+
   /** Kills every fake pod under the state dir (test teardown). */
   async killAll(): Promise<void> {
     let names: string[] = [];
@@ -699,6 +828,7 @@ export class FakeKubeGateway implements KubeGateway {
     // Live child handles are ours by construction (exited children leave the map).
     for (const c of this.children.values()) if (c.pid !== undefined && c.exitCode === null) killGroup(c.pid);
     this.children.clear();
+    await this.closeGateways();
   }
 }
 

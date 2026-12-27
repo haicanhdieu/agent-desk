@@ -610,6 +610,8 @@ describe('permission and project scope', () => {
         [call('PATCH', '/api/rules/:ruleId'), { ruleId: ruleP2 }],
         [call('GET', '/api/runners/:runnerId'), { runnerId: runnerP2 }],
         [call('PUT', '/api/runners/:runnerId/size'), { runnerId: runnerP2 }],
+        [call('PUT', '/api/runners/:runnerId/network-access'), { runnerId: runnerP2 }],
+        [call('GET', '/api/runs/:runId/blocked-sites'), { runId: runP2 }],
         [call('POST', '/api/runners/:runnerId/default'), { runnerId: runnerP2 }],
         [call('DELETE', '/api/runners/:runnerId'), { runnerId: runnerP2 }],
       ];
@@ -668,9 +670,11 @@ describe('permission and project scope', () => {
       }
     });
     it('a member gets 403 on every runner route of any org, whatever the id', async () => {
+      const network = { level: 'none', allowedRules: [], allowPackageManagers: false };
       for (const id of [runnerP1, runnerB, RANDOM]) {
         expect((await send('GET', `/api/runners/${id}`, mem)).statusCode, id).toBe(403);
         expect((await send('PUT', `/api/runners/${id}/size`, mem, { size: null })).statusCode, id).toBe(403);
+        expect((await send('PUT', `/api/runners/${id}/network-access`, mem, network)).statusCode, id).toBe(403);
         expect((await send('DELETE', `/api/runners/${id}`, mem)).statusCode, id).toBe(403);
       }
     });
@@ -717,10 +721,12 @@ describe('permission and project scope', () => {
       }
     });
     it('the owner of org A and the admin of P1 get 404 for another org’s runner on every runner route (never 403)', async () => {
+      const network = { level: 'none', allowedRules: [], allowPackageManagers: false };
       for (const cookie of [owner, adm]) {
         expect((await send('GET', `/api/runners/${runnerB}`, cookie)).statusCode).toBe(404);
         expect((await send('PATCH', `/api/runners/${runnerB}`, cookie, { name: 'x' })).statusCode).toBe(404);
         expect((await send('PUT', `/api/runners/${runnerB}/size`, cookie, { size: null })).statusCode).toBe(404);
+        expect((await send('PUT', `/api/runners/${runnerB}/network-access`, cookie, network)).statusCode).toBe(404);
         expect((await send('POST', `/api/runners/${runnerB}/default`, cookie)).statusCode).toBe(404);
         expect((await send('DELETE', `/api/runners/${runnerB}`, cookie)).statusCode).toBe(404);
         expect((await send('GET', `/api/projects/${pb}/runners`, cookie)).statusCode).toBe(404);
@@ -892,6 +898,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'runners.get': tenant(403),
   'runners.update': tenant(403),
   'runners.size': tenant(403),
+  'runners.networkAccess': tenant(403),
   'runners.setDefault': tenant(403),
   'runners.remove': tenant(403),
   'runnerEnv.list': tenant(403),
@@ -913,6 +920,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'runs.byNumber': tenant(200),
   'runs.get': tenant(200),
   'runs.log': tenant(200),
+  'runs.blockedSites': tenant(200),
   'runs.cancel': tenant(403),
   'runs.finish': tenant(403),
   'runs.resume': tenant(403),
@@ -1355,6 +1363,7 @@ describe('denial table over every route, stream and terminal', () => {
       'runners.create': { name: 'Denied runner' },
       'runners.update': { name: 'Denied rename' },
       'runners.size': { size: null },
+      'runners.networkAccess': { level: 'full', allowedRules: [], allowPackageManagers: true },
       'setupScript.put': { body: 'echo denied', baseVersion: null },
       'projectEnv.createVar': { name: 'DENIED_VAR', value: 'denied' },
       'projectEnv.updateVar': { value: 'denied' },

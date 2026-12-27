@@ -189,6 +189,37 @@ describe('RLS on webhook_targets', () => {
   });
 });
 
+describe('RLS on run_blocked_sites', () => {
+  const block = (asOrg: string, rowOrg: string, seeded: SeededOrg, host: string) =>
+    withOrg(db, asOrg, (tx) =>
+      tx.execute(sql`insert into run_blocked_sites (org_id, project_id, run_id, host, kind)
+        values (${rowOrg}, ${seeded.projectId}, ${seeded.runId}, ${host}, 'site')`),
+    );
+
+  it('run_blocked_sites does not leak between orgs', async () => {
+    await block(ORG_A, ORG_A, a, 'a.example.com');
+
+    const asB = await withOrg(db, ORG_B, async (tx) => ({
+      read: await tx.execute(sql`select host from run_blocked_sites`),
+      updated: await tx.execute(sql`update run_blocked_sites set kind = 'path'`),
+      deleted: await tx.execute(sql`delete from run_blocked_sites`),
+    }));
+    expect(asB.read.rows).toEqual([]);
+    expect(asB.updated.rowCount).toBe(0);
+    expect(asB.deleted.rowCount).toBe(0);
+    const crossed = await block(ORG_B, ORG_A, a, 'b.example.com').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(pgCode(crossed)).toBe('42501');
+    const raw = await db.pool.query('select 1 from run_blocked_sites');
+    expect(raw.rowCount).toBe(0);
+
+    const asA = await withOrg(db, ORG_A, (tx) => tx.execute(sql`select host, kind from run_blocked_sites`));
+    expect(asA.rows).toEqual([{ host: 'a.example.com', kind: 'site' }]);
+  });
+});
+
 describe('RLS on connections.webhook_configured_at', () => {
   it('org B cannot read or change the value org A set', async () => {
     await withOrg(db, ORG_A, (tx) =>

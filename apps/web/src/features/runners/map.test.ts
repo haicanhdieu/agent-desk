@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { runnerFixtures, runnerIds } from '@/mocks/dto/runners';
 import { runnerHref, runnerListItems, runnerWhereOptions } from '@/mocks/runners';
-import { runnerSizeText, runnerUseText, toRunnerGeneral, toRunnerListItem, toRunnerWhereOptions } from './map';
+import {
+  runnerSizeText,
+  runnerUseText,
+  toNetworkDraft,
+  toRunnerGeneral,
+  toRunnerListItem,
+  toRunnerWhereOptions,
+} from './map';
 
 const byId = (id: string) => {
   const found = runnerFixtures.find((r) => r.id === id);
@@ -70,5 +77,13 @@ describe('toRunnerWhereOptions', () => {
     const withoutHref = (o: { href?: string }) => ({ ...o, href: undefined });
     const options = toRunnerWhereOptions(runnerFixtures).map(withoutHref);
     expect(options).toEqual(runnerWhereOptions.map(withoutHref));
+  });
+});
+
+describe('toNetworkDraft', () => {
+  it('joins the rules with line breaks', () => {
+    expect(
+      toNetworkDraft({ level: 'limited', allowedRules: ['example.com', '*.example.org'], allowPackageManagers: false }),
+    ).toEqual({ level: 'limited', rules: 'example.com\n*.example.org', packageManagers: false });
   });
 });

@@ -1,4 +1,10 @@
-import { RUNNERS_MAX_PER_PROJECT, type EnvKind, type RunnerDto, type SetupScriptDto } from '@agentdesk/contracts';
+import {
+  PACKAGE_MANAGER_GROUPS,
+  RUNNERS_MAX_PER_PROJECT,
+  type EnvKind,
+  type RunnerDto,
+  type SetupScriptDto,
+} from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -19,12 +25,14 @@ import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { fieldErrorsFromProblem } from '@/features/desk/problem';
 import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
-import { toRunnerGeneral, toRunnerListItem } from '@/features/runners/map';
+import { toNetworkDraft, toRunnerGeneral, toRunnerListItem } from '@/features/runners/map';
 import {
   nameTakenMessage,
+  networkRequest,
   useCreateRunner,
   useDeleteRunner,
   useSaveRunnerGeneral,
+  useSaveRunnerNetwork,
   type RunnerField,
 } from '@/features/runners/mutations';
 import { runnerQueries } from '@/features/runners/queries';
@@ -49,12 +57,13 @@ import {
   type RunnerGeneralDraft,
   type RunnerPaneTab,
 } from '@/screens';
+import type { NetworkDraft } from '@/components';
 
 // `tab` is left out of the URL for General; `runner` is left out for the default runner. Bad input of any param falls
 // back to its default.
 const RunnersSearch = PageSearch.extend({
   runner: z.string().optional().catch(undefined),
-  tab: z.enum(['general', 'environment', 'script']).optional().catch(undefined),
+  tab: z.enum(['general', 'environment', 'network', 'script']).optional().catch(undefined),
   varsPage: PageSearch.shape.page,
   secretsPage: PageSearch.shape.page,
 });
@@ -73,6 +82,7 @@ const LOAD_RUNNERS_ERROR = 'Could not load the runners.';
 const GENERIC = 'Something went wrong. Try again.';
 const messageOf = (e: unknown): string => (e instanceof ApiError ? (e.detail ?? e.title) : GENERIC);
 const requestIdOf = (e: unknown): string | undefined => (e instanceof ApiError ? e.requestId : undefined);
+const packageManagers = PACKAGE_MANAGER_GROUPS.map((g) => ({ name: g.name, sites: [...g.sites] }));
 
 function DeskRunnersPage() {
   const { org, project: projectId } = Route.useParams();
@@ -314,6 +324,7 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
     now,
   });
   const script = useRunnerScript({ org, projectId, runner: active, tab, now });
+  const network = useRunnerNetwork({ org, projectId, runner: active, tab, mayUpdate: permissions.update });
 
   return (
     <DeskRunners
@@ -333,6 +344,7 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
       onSaveGeneral={(draft) => void onSaveGeneral(draft)}
       environment={environment}
       {...(script && { script })}
+      {...(network && { network })}
       onNew={() => setDialog({ kind: 'new' })}
       onDuplicate={() => setDialog({ kind: 'duplicate', runner: active })}
       onDelete={() => setDialog({ kind: 'delete', runner: active })}
@@ -340,6 +352,91 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
       {...(deleteDialog && { deleteDialog })}
     />
   );
+}
+
+/** A save of one runner's network access: in flight, or why it was refused. */
+interface NetworkSave {
+  saving?: boolean;
+  ruleError?: string;
+  saveError?: { title: string; requestId?: string };
+}
+
+/**
+ * The Network access tab of the open runner. The form takes the saved values once, so after a save the props are
+ * withheld for one render and it mounts again with the stored rules.
+ */
+function useRunnerNetwork({
+  org,
+  projectId,
+  runner,
+  tab,
+  mayUpdate,
+}: {
+  org: string;
+  projectId: string;
+  runner: RunnerDto;
+  tab: RunnerPaneTab;
+  mayUpdate: boolean;
+}): DeskRunnersProps['network'] {
+  const toast = useToast();
+  const { mutateAsync } = useSaveRunnerNetwork(org, projectId, runner.id);
+  const [saves, setSaves] = useState<Partial<Record<string, NetworkSave>>>({});
+  const set = (runnerId: string, save: NetworkSave | undefined) => setSaves((all) => ({ ...all, [runnerId]: save }));
+  /** The saved runner whose form is to mount again. */
+  const [reload, setReload] = useState<string>();
+  // A timer, so the refetched list has reached this component before the form mounts.
+  useEffect(() => {
+    if (!reload) return undefined;
+    const t = setTimeout(() => setReload(undefined), 0);
+    return () => clearTimeout(t);
+  }, [reload]);
+  // Leaving the tab or the runner drops a refusal with the edits it was about.
+  const open = tab === 'network' ? runner.id : undefined;
+  const [lastOpen, setLastOpen] = useState(open);
+  if (lastOpen !== open) {
+    setLastOpen(open);
+    setSaves((all) => Object.fromEntries(Object.entries(all).filter(([id, s]) => id === open || s?.saving)));
+  }
+
+  const onSave = async (draft: NetworkDraft) => {
+    const runnerId = runner.id;
+    const request = networkRequest(draft, runner.networkAccess);
+    if (!request.ok) {
+      set(runnerId, { ruleError: request.ruleError });
+      return;
+    }
+    set(runnerId, { saving: true });
+    try {
+      await mutateAsync(request.body);
+    } catch (e) {
+      const problem = fieldErrorsFromProblem(e, { '/allowedRules': 'rules' });
+      set(
+        runnerId,
+        problem.fields.rules !== undefined
+          ? { ruleError: problem.fields.rules }
+          : {
+              saveError: {
+                title: e instanceof ApiError ? e.title : (problem.form ?? GENERIC),
+                ...(requestIdOf(e) !== undefined && { requestId: requestIdOf(e) }),
+              },
+            },
+      );
+      return;
+    }
+    set(runnerId, undefined);
+    toast.show({ tone: 'ok', title: 'Network access saved' });
+    // A save that sent the saved rules in place of a bad line keeps the typed text.
+    if (request.body.allowedRules !== runner.networkAccess.allowedRules) setReload(runnerId);
+  };
+
+  if (reload === runner.id) return undefined;
+  return {
+    value: toNetworkDraft(runner.networkAccess),
+    readOnly: !mayUpdate,
+    packageManagers,
+    ...saves[runner.id],
+    onSave: (draft) => void onSave(draft),
+  };
 }
 
 interface EnvGroupArgs {

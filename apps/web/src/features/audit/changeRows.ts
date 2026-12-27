@@ -35,12 +35,24 @@ const LABELS: Record<string, string> = {
   cpuMaximum: 'CPU maximum (millicores)',
   memoryGuaranteed: 'Memory guaranteed (MiB)',
   memoryMaximum: 'Memory maximum (MiB)',
+  networkLevel: 'Network access',
+  allowedRules: 'Allowed sites',
+  allowPackageManagers: 'Allow package managers',
 };
 
 const CODE_LABELS: Record<string, string> = {
   codeTriggerMode: 'Repository trigger mode',
   codePollIntervalSeconds: 'Repository check interval',
 };
+
+/** Fields whose recorded value is a code, shown as the words of the runner's Network access tab. */
+const VALUE_LABELS: Record<string, Record<string, string>> = {
+  networkLevel: { none: 'None', limited: 'Limited', full: 'Full' },
+  allowPackageManagers: { false: 'Off', true: 'On' },
+};
+
+const shown = (field: string, value: string | null): string | null =>
+  value === null ? null : (VALUE_LABELS[field]?.[value] ?? value);
 
 const BOARD_LABELS: Record<string, string> = {
   triggerMode: 'Board trigger mode',
@@ -59,6 +71,7 @@ const VALUE_CHANGE_ACTIONS = new Set([
   'org.reactivated',
   'resource_allocation.updated',
   'project.runner_size.updated',
+  'project.runner_network.updated',
 ]);
 const isValueChange = (action: string): boolean => VALUE_CHANGE_ACTIONS.has(action) || /^(PATCH|PUT) /.test(action);
 
@@ -83,7 +96,7 @@ export function changeRowsOf(action: string, changes: AuditChange[]): AuditChang
   return changes.map((c) => ({
     label:
       (perSide ? (CODE_LABELS[c.field] ?? BOARD_LABELS[c.field]) : undefined) ?? LABELS[c.field] ?? spelled(c.field),
-    from: c.from,
-    to: c.to,
+    from: shown(c.field, c.from),
+    to: shown(c.field, c.to),
   }));
 }

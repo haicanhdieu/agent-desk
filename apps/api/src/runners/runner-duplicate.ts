@@ -43,7 +43,7 @@ async function forEachLimited<T>(items: readonly T[], limit: number, fn: (item: 
 }
 
 /**
- * Copies a runner (BR-13): its size, its variables, its secrets (each keeps its mode and gateway; the org's exposed-secrets policy never refuses a copy) and its latest script. Secret values move from Secret
+ * Copies a runner (BR-13): its size, its network access, its variables, its secrets (each keeps its mode and gateway; the org's exposed-secrets policy never refuses a copy) and its latest script. Secret values move from Secret
  * to Secret inside the API and are never returned or logged. The Secrets are written before the rows are, so a failure
  * at any point deletes the copies and creates nothing.
  */
@@ -55,7 +55,15 @@ export async function duplicateRunner(
   const { orgId } = input;
 
   const source = await withOrg(db, orgId, async (tx) => {
-    const [row] = await tx.select({ size: runners.size }).from(runners).where(eq(runners.id, input.source.id));
+    const [row] = await tx
+      .select({
+        size: runners.size,
+        networkLevel: runners.networkLevel,
+        allowedRules: runners.allowedRules,
+        allowPackageManagers: runners.allowPackageManagers,
+      })
+      .from(runners)
+      .where(eq(runners.id, input.source.id));
     if (!row) throw new NotFoundException('Runner not found');
     const entries = await tx
       .select({
@@ -75,7 +83,7 @@ export async function duplicateRunner(
       .where(eq(setupScriptVersions.runnerId, input.source.id))
       .orderBy(desc(setupScriptVersions.version))
       .limit(1);
-    return { size: row.size, entries, script };
+    return { runner: row, entries, script };
   });
 
   const planned = source.entries.map((entry) => ({ entry, newId: randomUUID() }));
@@ -155,7 +163,7 @@ export async function duplicateRunner(
           name: input.name,
           description: input.description,
           isDefault: false,
-          size: source.size,
+          ...source.runner,
           createdBy: input.createdBy,
         })
         .returning({ id: runners.id, name: runners.name });

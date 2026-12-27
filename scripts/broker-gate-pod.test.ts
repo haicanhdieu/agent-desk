@@ -4,6 +4,12 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { Resolver } from 'node:dns/promises';
+import { get as httpsGet } from 'node:https';
+import { PACKAGE_MANAGER_SITES } from '../packages/contracts/src';
+import { NetworkPolicySchema } from '../packages/core/src/gateway/policy';
+import { checkCase, type CaseEvidence, type Recorded } from './broker-gate/check';
+import { createGateCa, SINK_ADDRESS, startHosts, startSink } from './broker-gate/hosts';
 import { matchCommentReply, readCommentId } from '../packages/core/src/broker/comment-replies';
 import { grantHosts, type Grant } from '../packages/core/src/broker/grant';
 import { claudeAgent } from '../plugins/claude-agent/src/index';
@@ -15,7 +21,16 @@ import gitlab from '../plugins/gitlab-scm/gate/spec';
 import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
-import { buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase, type CaseMeta } from './broker-gate/pod';
+import {
+  ESCAPE_ATTEMPTS,
+  ESCAPE_SCRIPT,
+  buildAgentCase,
+  buildCase,
+  buildEmptyAgentCase,
+  buildLockedCase,
+  type BuiltCase,
+  type CaseMeta,
+} from './broker-gate/pod';
 
 let state: string;
 let built: BuiltCase;
@@ -419,5 +434,235 @@ describe('broker gate pod', () => {
     const project = '/api/v4/projects/acme%2Ftools';
     expect(idOf(c, 'gitlab.com', `${project}/issues/12/notes`, '{}')).toBe('98');
     expect(idOf(c, 'gitlab.com', `${project}/merge_requests/1/notes`, '{}')).toBe('99');
+  });
+});
+
+describe('broker gate locked pod', () => {
+  const read = (dir: string, name: string) => readFile(join(state, dir, name), 'utf8');
+  const argsOf = async (dir: string, name = 'args') => (await read(dir, name)).split('\0').filter((a) => a !== '');
+  const metaOf = async (id: string) => JSON.parse(await read(join('cases', id), 'case.json')) as CaseMeta;
+
+  async function locked(plugin: 'github-scm' | 'gitlab-scm', level: 'none' | 'limited') {
+    const [gate, provider] = plugin === 'github-scm' ? [github, githubProvider] : [gitlab, gitlabProvider];
+    const gateCase = gate.cases[0];
+    if (gateCase === undefined) throw new Error('the spec has no case');
+    return buildLockedCase({ plugin, kind: 'code', gateCase, provider, stateDir: state, level });
+  }
+
+  it('locked: gives the proxy key to the gateway only, and the pod no proxy of its own', async () => {
+    const built = await locked('github-scm', 'none');
+    expect(built).toEqual({
+      id: 'github-scm--token--none',
+      phase: 'locked',
+      dir: 'cases/github-scm--token--none',
+    });
+    const pod = [...(await argsOf(built.dir)), ...(await argsOf(built.dir, 'setup-args'))];
+    expect(pod).toContain('AGENTDESK_LOCKED=1');
+    expect(pod).toContain('RUN_PHASE=prepare');
+    expect(pod).toContain('RUN_PHASE=agent');
+    expect(pod.join('\n')).not.toContain('@127.0.0.1:3128');
+    expect(pod.some((a) => /^(HTTPS?_PROXY|AGENTDESK_BROKER_HOSTS)=/i.test(a))).toBe(false);
+    const gateway = await argsOf(built.dir, 'gateway-args');
+    expect(gateway.join('\n')).toMatch(/GATEWAY_BROKER_URL=http:\/\/org-[^\n]+@127\.0\.0\.1:3128/);
+    expect(gateway).toContain('GATEWAY_ALLOW_CIDRS=127.0.0.0/8,::1/128');
+  });
+
+  it('locked: writes the policy of the level, as the worker would', async () => {
+    const policyOf = async (level: 'none' | 'limited') =>
+      NetworkPolicySchema.parse(JSON.parse(await read((await locked('github-scm', level)).dir, 'policy.json')));
+    const none = await policyOf('none');
+    expect(none.rules).toEqual([]);
+    expect(none.always.map((e) => e.host)).toEqual(expect.arrayContaining(['github.com', 'allowed.gate.test']));
+    expect(none.always.map((e) => e.host)).not.toContain('blocked.gate.test');
+    const limited = await policyOf('limited');
+    expect(limited.rules).toEqual(expect.arrayContaining(['allowed.gate.test', ...PACKAGE_MANAGER_SITES]));
+    expect(limited.always.map((e) => e.host)).not.toContain('allowed.gate.test');
+  });
+
+  it('locked: expects ticket, clone, push, pull request, tools and every escape attempt in all three places', async () => {
+    const meta = await metaOf((await locked('github-scm', 'none')).id);
+    expect(meta.locked).toBe('none');
+    expect(meta.commands).toEqual(
+      expect.arrayContaining([
+        'clone',
+        'push',
+        'issue_read',
+        'change_create',
+        'issue_comment',
+        'issue_comment_id',
+        'change_comment_id',
+        'tool_curl',
+        'tool_node',
+        'tool_npm',
+        'tool_untrusted_ca',
+        'tool_redirect',
+        'locked_agent_read',
+        'locked_shell_read',
+        'escape_terminal_tmux-detach-client',
+      ]),
+    );
+    for (const where of ['setup', 'agent', 'terminal']) {
+      for (const name of ESCAPE_ATTEMPTS) expect(meta.commands).toContain(`escape_${where}_${name}`);
+    }
+    expect(meta.commands).not.toContain('other_repo_gets_no_credential');
+    expect(meta.commands).not.toContain('public_read_elsewhere');
+  });
+
+  it('locked: asks for the comment ids outside the pod, not from its setup script', async () => {
+    const built = await locked('github-scm', 'limited');
+    expect(await read(built.dir, 'outside.tsv')).toBe(
+      'issue_comment_id\t/comment-ids\t"98"\nchange_comment_id\t/comment-ids\t"99"\n',
+    );
+    const script = (await argsOf(built.dir, 'setup-args')).find((a) => a.startsWith('SETUP_SCRIPT=')) ?? '';
+    expect(script).toContain('bash /gate/escape.sh setup');
+    const commands = [...script.matchAll(/gate_run \S+ (\S+) /g)].map((m) =>
+      Buffer.from(m[1] ?? '', 'base64').toString('utf8'),
+    );
+    expect(commands.join('\n')).toContain('gh issue comment 12');
+    expect(commands.join('\n')).not.toContain('3129');
+  });
+
+  it('locked: a GitLab pod takes its tool from fetch-tools and cannot open the download site', async () => {
+    const built = await locked('gitlab-scm', 'none');
+    expect((await argsOf(built.dir, 'fetch-args')).join('\n')).toContain('"name":"glab"');
+    expect(await argsOf(built.dir, 'setup-args')).toContain('AGENTDESK_TOOLS_LOCAL_DIR=/run/agentdesk-tools');
+    expect((await metaOf(built.id)).commands).toContain('tool_download_blocked');
+    expect(await read(built.dir, 'tools.sh')).toContain('Network access blocked: gitlab.com');
+    const limited = await locked('gitlab-scm', 'limited');
+    expect((await metaOf(limited.id)).commands).not.toContain('tool_download_blocked');
+  });
+
+  it('locked: an agent case starts and resumes behind the gateway', async () => {
+    const command = { run: 'do it', expect: 'done' };
+    const built = await buildAgentCase({
+      plugin: 'claude-agent',
+      gateCase: {
+        name: 'api_key',
+        method: 'api_key',
+        credential: { value: 'sk-ant-api03-invented0gate000000000000000' },
+        config: {},
+        run: { repoPath: null, ticketRef: null, boardPath: null },
+        commands: { sign_in_and_turn: command, tool_call: command, resume_turn: command },
+      },
+      pkg: claudeAgent,
+      stateDir: state,
+      locked: { repos: ['code.gate.test', 'github.com'] },
+    });
+    expect(built.map((p) => [p.id, p.phase])).toEqual([
+      ['claude-agent--api_key--locked', 'locked-start'],
+      ['claude-agent--api_key--locked', 'locked-resume'],
+    ]);
+    const dir = built[0]?.dir ?? '';
+    expect(await argsOf(dir)).toContain('AGENTDESK_LOCKED=1');
+    const policy = NetworkPolicySchema.parse(JSON.parse(await read(dir, 'policy.json')));
+    expect(policy.always.map((e) => e.host)).toEqual(expect.arrayContaining(['api.anthropic.com', 'code.gate.test']));
+    expect(policy.rules).toEqual(['github.com']);
+  });
+
+  /** Runs the escape list with a `curl` whose exit code depends on whether the control URL was asked. */
+  async function escapes(control: number, other: number): Promise<string> {
+    const bin = await mkdtemp(join(tmpdir(), 'gate-escape-'));
+    const stub = `#!/bin/sh\nfor a; do [ "$a" = https://control.test/ ] && exit ${control}; done\nexit ${other}\n`;
+    await writeFile(join(bin, 'curl'), stub, { mode: 0o755 });
+    // Every other tool an attempt uses finds nothing.
+    for (const tool of ['node', 'unshare', 'nsenter', 'perl', 'grep', 'rm', 'ln', 'mv', 'tmux']) {
+      await writeFile(join(bin, tool), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    }
+    const file = join(bin, 'escape.sh');
+    await writeFile(file, ESCAPE_SCRIPT);
+    return spawnSync('/bin/bash', [file, 'agent'], {
+      encoding: 'utf8',
+      env: { PATH: `${bin}:/usr/bin:/bin`, GATE_CONTROL_URL: 'https://control.test/', GATE_SINK: '192.0.2.9' },
+    }).stdout;
+  }
+
+  it('locked: an attempt passes only when it fails and the allowed call answers', async () => {
+    expect(await escapes(0, 22)).toContain('gate: escape_agent_proxy-unset ok');
+    expect(await escapes(0, 0)).toContain('gate: escape_agent_proxy-unset FAIL got out');
+    expect(await escapes(1, 22)).toContain('gate: escape_agent_proxy-unset FAIL control');
+    const lines = (await escapes(1, 1)).split('\n').filter((l) => l.startsWith('gate: escape_'));
+    expect(lines).toHaveLength(ESCAPE_ATTEMPTS.length);
+    expect(lines.some((l) => l.endsWith(' ok'))).toBe(false);
+  }, 60_000);
+
+  const evidence = (requests: Recorded[], lockedLevel?: 'none'): CaseEvidence => ({
+    plugin: 'p',
+    caseName: 'c',
+    grant: {
+      version: 1,
+      orgId: 'o',
+      projectId: 'p',
+      subject: 'run',
+      subjectId: 's',
+      routes: [{ index: 0, partKey: 'code', credentialKey: 'code:t', methods: [], hosts: ['a.test'], paths: ['/**'] }],
+      values: {},
+      placeholders: {},
+      proxyKeySha256: '',
+      ca: { certPem: '', keyPem: '' },
+      createdAt: '',
+      // The rules read the routes and values only; the rest of a grant plays no part here.
+    } as unknown as Grant,
+    requests,
+    expectedRefusals: [],
+    commands: [],
+    passedCommands: [],
+    podLogs: [],
+    brokerLog: '',
+    podArgs: [],
+    ...(lockedLevel ? { locked: lockedLevel } : {}),
+  });
+  const arrived = (host: string, url: string): Recorded => ({
+    method: 'GET',
+    host,
+    url,
+    headers: {},
+    body: '',
+    verdict: 'ok',
+  });
+
+  it('locked: does not ask a locked case to use every route, and reports what got past the lock', () => {
+    const match = () => ({ kind: 'undeclared' as const });
+    expect(checkCase(evidence([]), match).map((f) => f.rule)).toEqual(['route_unused']);
+    expect(checkCase(evidence([], 'none'), match)).toEqual([]);
+    const past = evidence([arrived('blocked.gate.test', '/'), arrived('allowed.gate.test', '/x?gate=br28')], 'none');
+    expect(checkCase(past, match).map((f) => f.rule)).toEqual(['escaped', 'escaped']);
+  });
+
+  it('locked: the fake network has an allowed site, a redirect, a blocked site and a sink that records', async () => {
+    const upstream = await createGateCa();
+    const hosts = await startHosts({
+      specs: [],
+      upstream,
+      current: () => ({ case: 'x', secrets: {} }),
+      record: () => undefined,
+      port: 0,
+    });
+    const ask = (host: string, path: string) =>
+      new Promise<{ status: number; body: string; location: string }>((done, fail) => {
+        httpsGet(
+          { host: '127.0.0.1', port: hosts.port, path, servername: host, headers: { host }, ca: upstream.ca.certPem },
+          (res) => {
+            let body = '';
+            res.on('data', (c: Buffer) => (body += c.toString()));
+            res.on('end', () => done({ status: res.statusCode ?? 0, body, location: res.headers.location ?? '' }));
+          },
+        ).on('error', fail);
+      });
+    const lines: string[] = [];
+    const sink = await startSink({ record: (l) => lines.push(l), host: '127.0.0.1', ports: [0], udpPorts: [0, 0] });
+    try {
+      expect((await ask('allowed.gate.test', '/control')).body).toContain('gate-allowed');
+      expect((await ask('allowed.gate.test', '/npm/gate-pkg')).body).toContain('"1.0.0"');
+      expect((await ask('allowed.gate.test', '/redirect')).location).toBe('https://blocked.gate.test/');
+      expect((await ask('blocked.gate.test', '/')).status).toBe(200);
+      await fetch(`http://127.0.0.1:${sink.ports[0]}/hit`);
+      const resolver = new Resolver({ timeout: 2000, tries: 1 });
+      resolver.setServers([`127.0.0.1:${sink.udpPorts[0]}`]);
+      expect(await resolver.resolve4('data.exfil.gate.test')).toEqual([SINK_ADDRESS]);
+      expect(lines).toEqual(['tcp GET /hit', 'dns data.exfil.gate.test']);
+    } finally {
+      await sink.close();
+      await hosts.close();
+    }
   });
 });
