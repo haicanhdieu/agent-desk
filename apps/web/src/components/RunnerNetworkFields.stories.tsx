@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, userEvent, within } from 'storybook/test';
-import { networkDrafts } from '../mocks';
+import { networkDrafts } from '@/mocks';
 import { RunnerNetworkFields } from './RunnerNetworkFields';
 
 const meta = {
-  title: 'Next/run-network-access/Components/RunnerNetworkFields',
+  title: 'Components/RunnerNetworkFields',
   component: RunnerNetworkFields,
   parameters: { layout: 'padded' },
   args: { value: networkDrafts.limited, onChange: fn(), onViewList: fn() },
@@ -22,7 +22,10 @@ export const LimitedNoRules: Story = { args: { value: networkDrafts.empty } };
 export const None: Story = { args: { value: { ...networkDrafts.limited, level: 'none' } } };
 export const Full: Story = { args: { value: { ...networkDrafts.limited, level: 'full' } } };
 export const LineError: Story = {
-  args: { value: networkDrafts.badLine, ruleError: 'Line 3: "https://example.org" is not a valid rule. Leave out https://.' },
+  args: {
+    value: networkDrafts.badLine,
+    ruleError: 'Line 3: "https://example.org" is not a valid rule. Leave out https://.',
+  },
 };
 export const Saving: Story = { args: { disabled: true } };
 export const ReadOnly: Story = { args: { readOnly: true } };

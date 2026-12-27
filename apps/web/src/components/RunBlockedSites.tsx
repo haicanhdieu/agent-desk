@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import { Banner, Button, Skeleton } from '@/ds';
-import { Pagination, type PaginationProps } from '@/components/Pagination';
-import { Note } from '@/components/RunFacts';
-import { Section } from '@/components/Section';
+import { Pagination, type PaginationProps } from './Pagination';
+import { Note } from './RunFacts';
+import { Section } from './Section';
 import styles from './RunBlockedSites.module.css';
 
 export interface BlockedSiteView {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Checkbox, Field, Icon, Popover, RadioCard, TextArea } from '@/ds';
-import { useMenuNav } from '@/components/useMenuNav';
+import { useMenuNav } from './useMenuNav';
 import styles from './RunnerNetworkFields.module.css';
 
 export type NetworkLevel = 'none' | 'limited' | 'full';
@@ -142,11 +142,7 @@ export function RunnerNetworkFields({
         stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the
         change.
       </p>
-      <NetworkLevelSelect
-        value={value.level}
-        disabled={readOnly || disabled}
-        onChange={(level) => set({ level })}
-      />
+      <NetworkLevelSelect value={value.level} disabled={readOnly || disabled} onChange={(level) => set({ level })} />
       {value.level === 'limited' && (
         <>
           <div ref={rulesBox}>

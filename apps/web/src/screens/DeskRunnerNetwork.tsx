@@ -5,7 +5,7 @@ import {
   RunnerNetworkFields,
   type NetworkDraft,
   type PackageManagerGroup,
-} from '../components';
+} from '@/components';
 import styles from './DeskRunners.module.css';
 
 export interface DeskRunnerNetworkProps {

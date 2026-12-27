@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { blockedSites } from '../mocks';
+import { blockedSites } from '@/mocks';
 import { RunBlockedSites } from './RunBlockedSites';
 
 const meta = {
-  title: 'Next/run-network-access/Components/RunBlockedSites',
+  title: 'Components/RunBlockedSites',
   component: RunBlockedSites,
   parameters: { layout: 'padded' },
   args: blockedSites.few,

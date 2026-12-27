@@ -16,6 +16,8 @@ import {
   Stat,
   TicketSummary,
   RunActivity,
+  RunBlockedSites,
+  type RunBlockedSitesProps,
 } from '@/components';
 import { showsCurrentTask } from '@/features/runs/activity.map';
 import type { RunDetailData } from '@/mocks';
@@ -33,6 +35,8 @@ export interface RunSidePanelProps {
   maxRunsPerTicket?: number;
   /** Retry on the Activity section's error banner. */
   onRetryActivity?(): void;
+  /** The sites the run was refused; the section hides itself at a count of 0. */
+  blockedSites?: RunBlockedSitesProps;
 }
 
 export function RunSidePanel({
@@ -42,6 +46,7 @@ export function RunSidePanel({
   links,
   maxRunsPerTicket = 10,
   onRetryActivity,
+  blockedSites,
 }: RunSidePanelProps) {
   const { run } = data;
   const t = run.ticket;
@@ -234,6 +239,7 @@ export function RunSidePanel({
           onRetry={onRetryActivity}
         />
       )}
+      {blockedSites && <RunBlockedSites {...blockedSites} />}
       {t && (
         <Section
           title="Chain on this ticket"

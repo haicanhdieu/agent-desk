@@ -1,3 +1,4 @@
+import type { RunBlockedSitesProps } from '@/components/RunBlockedSites';
 import { agentListId } from './dto/ids';
 import { runsById, tickets } from './runs';
 import { runRunningUsage, runSucceededUsage, usageBoardDetails } from './usageBoards';
@@ -643,3 +644,35 @@ export const runnerRunDetails = {
 
 /** The side panel links of a run whose runner still exists. */
 export const runnerRunLinks = { runner: LARGE_BUILD_SCRIPT };
+
+const noop = () => undefined;
+const pages = { page: 1, pageSize: 20 as const, onPageChange: noop, onPageSizeChange: noop };
+const siteRows = (from: number, n: number) =>
+  Array.from({ length: n }, (_, i) => ({ host: `mirror-${from + i}.example.net`, kind: 'host' as const }));
+const fewSites = [
+  { host: 'telemetry.example.net', kind: 'host' as const },
+  { host: 'example.com', kind: 'path' as const },
+  { host: 'nuget.harbor.internal', kind: 'host' as const },
+];
+
+/** The Blocked sites section in each of its states. */
+export const blockedSites = {
+  few: { count: 3, state: { kind: 'ready', sites: fewSites }, pagination: pages },
+  one: { count: 1, state: { kind: 'ready', sites: fewSites.slice(0, 1) }, pagination: pages },
+  longName: {
+    count: 1,
+    state: {
+      kind: 'ready',
+      sites: [{ host: 'a-very-long-build-cache-host-name.eu-central-1.artifacts.example.net', kind: 'path' }],
+    },
+    pagination: pages,
+  },
+  paged: { count: 150, state: { kind: 'ready', sites: siteRows(21, 20) }, pagination: { ...pages, page: 2 } },
+  pageLoading: {
+    count: 150,
+    state: { kind: 'ready', sites: siteRows(21, 20) },
+    pagination: { ...pages, page: 2, busy: true },
+  },
+  loading: { count: 3, state: { kind: 'loading' }, pagination: pages },
+  error: { count: 3, state: { kind: 'error', requestId: 'req_01JF8R2N4Q' }, onRetry: noop, pagination: pages },
+} satisfies Record<string, RunBlockedSitesProps>;

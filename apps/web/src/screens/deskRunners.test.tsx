@@ -60,10 +60,10 @@ const DEFAULT_BOX = 'Use as the project default';
 const SAVE = 'Save changes';
 
 describe('DeskRunners page', () => {
-  it('BR-5: the open runner has General, Environment and Setup script tabs', () => {
+  it('BR-5: the open runner has General, Environment, Network access and Setup script tabs', () => {
     open();
     const tabs = within(screen.getByRole('tablist', { name: 'Runner sections' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['General', 'Environment', 'Setup script']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['General', 'Environment', 'Network access', 'Setup script']);
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
   });
 

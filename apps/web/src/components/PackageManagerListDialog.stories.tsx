@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
-import { packageManagerGroups } from '../mocks';
+import { packageManagerGroups } from '@/mocks';
 import { viewport } from '@/screens/viewports';
 import { PackageManagerListDialog } from './PackageManagerListDialog';
 
 const meta = {
-  title: 'Next/run-network-access/Components/PackageManagerListDialog',
+  title: 'Components/PackageManagerListDialog',
   component: PackageManagerListDialog,
   parameters: { layout: 'fullscreen' },
   args: { groups: packageManagerGroups, onClose: fn() },

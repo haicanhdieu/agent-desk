@@ -290,12 +290,12 @@ The list is the output of `next-stories.mjs files run-network-access`, plus the 
   - `DeskRunners` gains `network?: DeskRunnerNetworkProps` and the tab value `'network'`; `RunDetail` and `RunSidePanel` gain `blockedSites?: RunBlockedSitesProps`.
   - Fixtures in `@/mocks`: `networkDrafts`, `packageManagerGroups`, `blockedSites`, `runnerAuditRows.networkChanged`.
 
-- [ ] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote run-network-access`. Never copy or retype a next file by hand.
-- [ ] **Step 2:** If it prints `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `promote run-network-access --finish`.
-- [ ] **Step 3:** `git status --short` lists only the files above. The `features/runs` files differ from the product only in import paths, so they may come back unchanged; that is fine.
-- [ ] **Step 4:** Update the tests for what the stories changed, and nothing else: the "BR-5: the open runner has ..." case of `deskRunners.test.tsx` and TC-5.1 and TC-5.2 of `runners.spec.ts` expect General, Environment, Network access, Setup script; a case that quotes the old Duplicate sentence takes the new one from the spec's Copy table. The tab stays empty until Task 21 passes `network`.
-- [ ] **Step 5:** Run `pnpm --filter @agentdesk/web exec vitest run src/screens/deskRunners.test.tsx -t "BR-5: the open runner has"`, `... src/components/RunnerDialog.test.tsx -t "<the Duplicate case>"`, `... src/screens/runDetail.test.tsx -t "the side panel has"`, then `vite build --mode mock` and `playwright test e2e/mock/runners.spec.ts -g "TC-5\.[12]"`. Expected: PASS. Open the promoted stories in Storybook: no `Next/` title is left and each renders. `pnpm --filter @agentdesk/web typecheck` passes.
-- [ ] **Step 6:** Commit `feat(web): promote the network access and blocked sites stories`.
+- [x] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote run-network-access`. Never copy or retype a next file by hand.
+- [x] **Step 2:** If it prints `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `promote run-network-access --finish`.
+- [x] **Step 3:** `git status --short` lists only the files above. The `features/runs` files differ from the product only in import paths, so they may come back unchanged; that is fine.
+- [x] **Step 4:** Update the tests for what the stories changed, and nothing else: the "BR-5: the open runner has ..." case of `deskRunners.test.tsx` and TC-5.1 and TC-5.2 of `runners.spec.ts` expect General, Environment, Network access, Setup script; a case that quotes the old Duplicate sentence takes the new one from the spec's Copy table. The tab stays empty until Task 21 passes `network`.
+- [x] **Step 5:** Run `pnpm --filter @agentdesk/web exec vitest run src/screens/deskRunners.test.tsx -t "BR-5: the open runner has"`, `... src/components/RunnerDialog.test.tsx -t "<the Duplicate case>"`, `... src/screens/runDetail.test.tsx -t "the side panel has"`, then `vite build --mode mock` and `playwright test e2e/mock/runners.spec.ts -g "TC-5\.[12]"`. Expected: PASS. Open the promoted stories in Storybook: no `Next/` title is left and each renders. `pnpm --filter @agentdesk/web typecheck` passes.
+- [x] **Step 6:** Commit `feat(web): promote the network access and blocked sites stories`.
 
 ### Task 2: Rule parser, limits, package list and setting types
 
