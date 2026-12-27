@@ -1912,6 +1912,9 @@ test.describe('BR-39: collapse and expand', () => {
   }) => {
     await page.goto(deskUrl('spawners'));
     await expect(projectMenu(page).getByRole('link', { name: 'Spawners' })).toHaveAttribute('aria-current', 'page');
+    // The repository block's board link waits for the providers read, so it can arrive after the menu items: take the
+    // "before" list only once the menu is complete.
+    await expect(projectMenu(page).getByRole('link', { name: 'Same repository' })).toBeVisible();
     await roundTrip(page, projectMenu(page));
   });
 
