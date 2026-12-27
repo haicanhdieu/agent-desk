@@ -1320,7 +1320,7 @@ describe('FakeKubeGateway with a locked pod', () => {
       log: { warn: () => undefined },
     });
     const access = await provider.code?.podAccess?.(
-      { externalId: 'fake:1', credential: {} },
+      { connectionId: 'c1', externalId: 'fake:1', config: {}, credential: {} },
       { run: { repoPath: 'a/b', boardPath: null, ticketRef: null }, workspaceToken: 'w' },
     );
     expect(access?.routes).toContainEqual({
