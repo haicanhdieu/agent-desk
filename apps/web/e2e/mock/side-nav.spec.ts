@@ -932,7 +932,7 @@ test.describe('BR-26: the repository block', () => {
   test('TC-26.3: an error connection shows the error line', async ({ page }) => {
     await seedShell(page, 'connectionError');
     await page.goto(runsUrl());
-    const line = block(page).getByText(/^Polling failed: /);
+    const line = block(page).getByText(/^(Board: |Repository: )?Polling failed: /);
     await expect(line).toBeVisible();
     // The error style: the failure tone, not the warning tone.
     expect(await colorOf(line)).toBe(await tokenColor(page, 'fail'));
