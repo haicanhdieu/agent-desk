@@ -770,7 +770,7 @@ export function alwaysReachable(parts: readonly ReachPart[], run: PodAccessRun):
 export function networkPolicyOf(access: RunnerNetworkAccess, always: readonly AlwaysReachable[]): NetworkPolicy | null;
 ```
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 ```ts
 it('puts rules in force only at Limited', () => { // T-5
@@ -788,10 +788,10 @@ it('keeps a declared port and defaults to 443', () => { /* 'localhost:3444' give
 it('gives a deleted runner None', () => expect(networkAccessOfRunner(null)).toEqual(NO_NETWORK));
 ```
 
-- [ ] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `alwaysReachable` fills templates through the same code `compileGrant` uses (`fillPathTemplate`), so both agree on a path. Add the three columns to `columns` in `resolve.ts`. Entries with the same host, port and `via` merge their paths.
-- [ ] **Step 4:** Run each title, plus the existing `test/runners` cases for `runRunner` by title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): build a pod's network policy from the runner's setting`.
+- [x] **Step 2:** Run the first title in `packages/core`. Expected: FAIL.
+- [x] **Step 3: Implement.** `alwaysReachable` fills templates through the same code `compileGrant` uses (`fillPathTemplate`), so both agree on a path. Add the three columns to `columns` in `resolve.ts`. Entries with the same host, port and `via` merge their paths.
+- [x] **Step 4:** Run each title, plus the existing `test/runners` cases for `runRunner` by title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): build a pod's network policy from the runner's setting`.
 
 ### Task 9: KubeGateway: dry run and lock states
 

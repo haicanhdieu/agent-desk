@@ -1,12 +1,26 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import type { RunnerSize } from '@agentdesk/contracts';
+import type { RunnerNetworkAccess, RunnerSize } from '@agentdesk/contracts';
 import { runners, runs, type Tx } from '@agentdesk/db';
 import { runPodReservation, type RunPodConfig } from '../kube/job-spec';
 
 /** The runner a run is on, as the intake and the worker read it. `size` null means the platform default. */
-export type ResolvedRunner = { id: string; name: string; size: RunnerSize | null };
+export type ResolvedRunner = {
+  id: string;
+  name: string;
+  size: RunnerSize | null;
+  networkAccess: RunnerNetworkAccess;
+};
 
-const columns = { id: runners.id, name: runners.name, size: runners.size };
+const columns = {
+  id: runners.id,
+  name: runners.name,
+  size: runners.size,
+  networkAccess: {
+    level: runners.networkLevel,
+    allowedRules: runners.allowedRules,
+    allowPackageManagers: runners.allowPackageManagers,
+  },
+};
 
 /** The project's default runner; null only when the project has no runner row. */
 export async function defaultRunner(tx: Tx, projectId: string): Promise<ResolvedRunner | null> {
