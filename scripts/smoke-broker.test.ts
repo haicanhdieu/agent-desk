@@ -100,7 +100,7 @@ describe('scripts/smoke-broker.sh without wrappers', () => {
 
   it('opens both shells in the repository, as the agent and the attached terminal are', () => {
     const windows = script.split('\n').filter((line) => line.includes('tmux new-window'));
-    expect(windows).toHaveLength(2);
+    expect(windows).toHaveLength(4);
     for (const line of windows) expect(line).toContain('-c /workspace/repo ');
   });
 
@@ -166,5 +166,67 @@ describe('the broker check in CI and release', () => {
     expect(gate).toContain('-t agentdesk-runner:ci');
     expect(gate).toContain('bash scripts/smoke-broker.sh');
     expect(job(release, 'images')).toContain('needs: [release-please, gate]');
+  });
+});
+
+describe('scripts/smoke-broker.sh locked pods', () => {
+  /** One shell function's body. */
+  const fn = (name: string) => new RegExp(`^${name}\\(\\) \\{\n[\\s\\S]*?\n\\}`, 'm').exec(script)?.[0] ?? '';
+
+  it('locked: a gateway of its own user holds the network, started from the runner image and probed', () => {
+    const gateway = fn('start_gateway');
+    expect(gateway).toContain('--user 10002:10001');
+    expect(gateway).toContain('--network "container:$holder"');
+    expect(gateway).toContain('--cap-drop ALL');
+    expect(gateway).toContain('/etc/agentdesk-gateway/policy.json:ro');
+    expect(gateway).toContain('/etc/agentdesk-gateway/broker-ca.crt:ro');
+    expect(gateway).toContain('/usr/local/lib/agentdesk/gateway.mjs');
+    expect(gateway).toContain('--probe');
+  });
+
+  it('locked: the pod has no network, the lock profile and a read-only shared folder, and starts in the room', () => {
+    const pod = fn('locked_pod');
+    expect(pod).toContain('--network none');
+    expect(pod).toContain('--security-opt "seccomp=$room_profile"');
+    expect(script).toContain('room_profile="$here/../images/runner/seccomp/room.json"');
+    expect(pod).toContain('-v "$shared:/run/agentdesk-gateway:ro"');
+    expect(pod).toContain('-v "$shared/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro"');
+    expect(pod).toContain('--entrypoint /usr/local/bin/room.sh');
+    expect(pod).toContain('/usr/local/bin/entrypoint.sh');
+    expect(pod).not.toContain('container:$holder');
+    expect(pod).not.toContain('AGENTDESK_SYSTEM_CA_BUNDLE');
+  });
+
+  it('locked: asks for comment ids from outside the pod', () => {
+    const outside = fn('ask_outside');
+    expect(outside).toContain('--network "container:$holder"');
+    expect(outside).toContain('http://127.0.0.1:3129$path');
+    expect(outside).not.toContain('docker exec');
+  });
+
+  it('locked: runs the escape list in setup, in the agent shell and in an attached terminal', () => {
+    const shells = fn('escape_in_shells');
+    expect(shells).toContain('/gate/escape.sh agent');
+    expect(shells).toContain('/gate/escape.sh terminal');
+    expect(shells).toMatch(/docker exec -t -e TERM=xterm "\$pod" agentdesk-attach .* > \/dev\/null 2>&1 &$/m);
+    expect(shells).toContain('tmux list-clients');
+  });
+
+  it('locked: a lock that cannot be made ends the pod, without the agent', () => {
+    const lock = fn('check_lock_failures');
+    expect(lock).toContain('/usr/local/bin/room.sh:ro');
+    expect(lock).toContain('--tmpfs /usr/local/lib/agentdesk');
+    expect(lock).toContain('seccomp profile');
+    const pod = fn('broken_pod');
+    expect(pod).toContain('session started');
+    // A pod still running at the time limit did not end: that is not a pass.
+    expect(pod).toContain('[ "$rc" != 124 ]');
+    expect(script.indexOf('\ncheck_lock_failures ')).toBeLessThan(script.indexOf('passed=1'));
+  });
+
+  it('locked: checks the sink is reachable from outside and prints one line per attempt', () => {
+    expect(script).toContain('http://$sink_ip:8080/gate-control');
+    expect(script).toContain('-e "GATE_SINK=$sink_ip"');
+    expect(script).toMatch(/grep -E '\^setup\\\| gate: escape_'/);
   });
 });

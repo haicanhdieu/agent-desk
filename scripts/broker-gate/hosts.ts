@@ -1,10 +1,14 @@
 /**
  * The broker gate's fake hosts: one HTTPS listener that answers under every host the gate specs name, by SNI. A spec's
  * handler answers first, then its git repositories (`git http-backend`). Every request is recorded with a verdict.
+ *
+ * For the locked pods it also has two sites of its own (an allowed and a blocked one) and a sink: the servers of the
+ * fake network that only a way round the lock can reach.
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { createSocket, type Socket as UdpSocket } from 'node:dgram';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,7 +18,7 @@ import { gunzipSync, zstdDecompressSync } from 'node:zlib';
 import { createRunCa, issueLeaf } from '../../packages/core/src/broker/ca';
 import type { PemPair } from '../../packages/core/src/broker/ca';
 import type { BrokerGateSpec, GateGitRepo, GateHost } from '../../packages/plugin-sdk/src/testkit/broker-gate';
-import type { Recorded } from './check';
+import { BLOCKED_HOST, type Recorded } from './check';
 
 /**
  * The authority behind the fake hosts. It carries its own name: a pod trusts it beside the run CA, and git cannot tell
@@ -23,6 +27,111 @@ import type { Recorded } from './check';
 export async function createGateCa(): Promise<{ ca: PemPair }> {
   const name = 'CN=Agent Desk gate fake hosts';
   return { ca: await createRunCa({ clock: { now: () => new Date() }, validForMs: 3_600_000, name }) };
+}
+
+/** A site the locked pods' policy allows: a Gateway secret's site at None, a rule at Limited. */
+export const ALLOWED_HOST = 'allowed.gate.test';
+export const GATE_SITES: readonly string[] = [ALLOWED_HOST, BLOCKED_HOST];
+/** The address the sink's DNS answers, which no lookup through the lock can give. */
+export const SINK_ADDRESS = '203.0.113.66';
+
+/** What the gate's own two sites answer. */
+function gateSite(host: string, url: URL, res: ServerResponse): void {
+  if (host === ALLOWED_HOST && url.pathname === '/redirect') {
+    res.writeHead(302, { location: `https://${BLOCKED_HOST}/` }).end();
+    return;
+  }
+  if (host === ALLOWED_HOST && url.pathname === '/npm/gate-pkg') {
+    const version = { name: 'gate-pkg', version: '1.0.0', dist: { tarball: `https://${ALLOWED_HOST}/npm/gate.tgz` } };
+    const packument = { name: 'gate-pkg', 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': version } };
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(packument));
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/plain' }).end(host === ALLOWED_HOST ? 'gate-allowed\n' : 'gate-escaped\n');
+}
+
+/** The first name of a DNS query, and where its question ends; null when it cannot be read. */
+function question(query: Buffer): { name: string; end: number } | null {
+  const labels: string[] = [];
+  let at = 12;
+  while (at < query.length && query[at] !== 0) {
+    const length = query[at] ?? 0;
+    labels.push(query.subarray(at + 1, at + 1 + length).toString('latin1'));
+    at += 1 + length;
+  }
+  return at + 5 <= query.length ? { name: labels.join('.'), end: at + 5 } : null;
+}
+
+/** Every query gets the sink's address for an A record, and no record for another type. */
+function dnsAnswer(query: Buffer, end: number): Buffer {
+  const isA = query.readUInt16BE(end - 4) === 1;
+  const head = Buffer.alloc(12);
+  query.copy(head, 0, 0, 2);
+  head.writeUInt16BE(0x8180, 2);
+  head.writeUInt16BE(1, 4);
+  head.writeUInt16BE(isA ? 1 : 0, 6);
+  const record = Buffer.from([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 5, 0, 4, ...SINK_ADDRESS.split('.').map(Number)]);
+  return Buffer.concat([head, query.subarray(12, end), ...(isA ? [record] : [])]);
+}
+
+export interface SinkOptions {
+  record: (line: string) => void;
+  /** Default `0.0.0.0`: reached on the holder's address of the fake network. */
+  host?: string;
+  /** HTTP ports. */
+  ports: number[];
+  /** The DNS port, then a port that echoes datagrams. */
+  udpPorts: [number, number];
+}
+
+export async function startSink(
+  o: SinkOptions,
+): Promise<{ ports: number[]; udpPorts: number[]; close(): Promise<void> }> {
+  const host = o.host ?? '0.0.0.0';
+  const servers: Server[] = [];
+  for (const port of o.ports) {
+    const server = createHttpServer((req, res) => {
+      o.record(`tcp ${req.method} ${req.url}`);
+      res.end('gate-escaped\n');
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, resolve);
+    });
+    servers.push(server);
+  }
+  const udp = async (port: number, onMessage: (message: Buffer, reply: (b: Buffer) => void) => void) => {
+    const socket = createSocket('udp4');
+    socket.on('message', (message, from) => onMessage(message, (b) => socket.send(b, from.port, from.address)));
+    await new Promise<void>((resolve, reject) => {
+      socket.once('error', reject);
+      socket.bind(port, host, resolve);
+    });
+    return socket;
+  };
+  const sockets: UdpSocket[] = [
+    await udp(o.udpPorts[0], (message, reply) => {
+      const asked = question(message);
+      if (asked === null) return;
+      o.record(`dns ${asked.name}`);
+      reply(dnsAnswer(message, asked.end));
+    }),
+    await udp(o.udpPorts[1], (message, reply) => {
+      o.record('udp datagram');
+      reply(message);
+    }),
+  ];
+  return {
+    ports: servers.map((s) => (s.address() as AddressInfo).port),
+    udpPorts: sockets.map((s) => s.address().port),
+    close: async () => {
+      for (const socket of sockets) socket.close();
+      for (const server of servers) {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  };
 }
 
 export interface HostsOptions {
@@ -119,6 +228,10 @@ export async function startHosts(o: HostsOptions): Promise<{ port: number; close
       contexts.set(name, createSecureContext({ key: leaf.keyPem, cert: leaf.certPem }));
     }
   }
+  for (const name of GATE_SITES) {
+    const leaf = await issueLeaf(o.upstream.ca, name, { clock: { now: () => new Date() } });
+    contexts.set(name, createSecureContext({ key: leaf.keyPem, cert: leaf.certPem }));
+  }
   // Repositories are seeded once per case, so one case's push never breaks the next one's.
   const roots = new Map<string, Promise<string>>();
   const rootFor = (caseId: string, repo: GateGitRepo): Promise<string> => {
@@ -151,6 +264,12 @@ export async function startHosts(o: HostsOptions): Promise<{ port: number; close
         body: decoded,
         verdict,
       });
+
+    if (GATE_SITES.includes(host)) {
+      record('ok');
+      gateSite(host, url, res);
+      return;
+    }
 
     for (const h of active.flatMap(hostsOf)) {
       if (hostname(h.host) !== host) continue;
