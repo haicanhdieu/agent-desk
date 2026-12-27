@@ -1025,13 +1025,13 @@ export function appendBlockedSiteEvents(tx: Tx, orgId: string, setupTestId: stri
 export function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess;
 ```
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `follow-core.test.ts` (T-31, fake timers, limit 120 s): "counts the start limit from the last finished step": pending since T0, `lastStepAt` T0+110 s → no timeout at T0+200 s, timeout at T0+231 s. "a stuck step still times out": `lastStepAt: null` → timeout at T0+121 s. "a pod without a lock times out as before". "a node without the profile is refused at once": throws type `NetworkLimitRefused` on the first look, not after 2 minutes; the same for `limitDropped`.
   - `run.activities.int.test.ts` (T-22): "saves every blocked site once": the fake gateway log yields 1,000 different hosts in several batches, the follow is run twice (a retry), and a second pod repeats 100 of them → 1,000 rows, `blocked_site_count = 1000`, no `run_events` row added. "a site blocked on a path becomes a site": first `path`, then `site` → one row, kind `site`, count 1; the other way round it stays `site`. "cleans the names": lines with a non-host name, 300 characters, a control character or broken JSON are dropped; a name that holds a secret value of the redaction list is stored redacted.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/follow-core.test.ts -t "counts the start limit"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The run sink, in one `withOrg` transaction: lock the run row by id and `project_id`, insert with `on conflict (run_id, host) do update set kind = 'site' where run_blocked_sites.kind = 'path' and excluded.kind = 'site'`, count real inserts with `returning (xmax = 0)`, raise the count by that number, and `notifyRunStatus` when it rose. The setup test sink dedupes by the hosts already stored in its events. `text` is `Network access blocked <host>.` or `Network access blocked <host>, some paths.`
-- [ ] **Step 4:** Run each title. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): save blocked sites and wait for a locked pod to start`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/worker exec vitest run test/follow-core.test.ts -t "counts the start limit"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The run sink, in one `withOrg` transaction: lock the run row by id and `project_id`, insert with `on conflict (run_id, host) do update set kind = 'site' where run_blocked_sites.kind = 'path' and excluded.kind = 'site'`, count real inserts with `returning (xmax = 0)`, raise the count by that number, and `notifyRunStatus` when it rose. The setup test sink dedupes by the hosts already stored in its events. `text` is `Network access blocked <host>.` or `Network access blocked <host>, some paths.`
+- [x] **Step 4:** Run each title. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): save blocked sites and wait for a locked pod to start`.
 
 ### Task 15: Runs start with their runner's setting
 

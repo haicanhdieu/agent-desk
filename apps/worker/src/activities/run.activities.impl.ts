@@ -102,7 +102,7 @@ import {
 } from '@agentdesk/db';
 import { alias } from 'drizzle-orm/pg-core';
 import { createAuthorizedByWriter, type AuthorizedByWriter } from './authorized-by';
-import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey, type LoadedGatewaySecret } from './project-env';
+import { gatewayAccessOf, loadProjectEnv, refuseForbiddenExposed, setupOnlyKey } from './project-env';
 import { ERROR_MESSAGE_MAX, guarded, oneLine, safeError, secretValues, sleep } from './activity-utils';
 import {
   clusterRefused,
@@ -502,38 +502,6 @@ function credentialSecretKeys(
     [CREDENTIAL_FILE_KEY]: stored.value,
     [CREDENTIAL_VERSION_KEY]: updatedAt ? updatedAt.toISOString() : CREDENTIAL_VERSION_FALLBACK,
   };
-}
-
-type PodAccess = NonNullable<ReturnType<typeof parsePodAccess>>;
-
-/**
- * The pod access of one Gateway secret: its value, routed to its hosts on every path, attached in the slot the admin
- * picked, with the variable name as the pod's placeholder env. The contract's header `scheme` becomes the prefix.
- */
-function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess {
-  const a = g.spec.attach;
-  const attach: Extract<PodAccess['routes'][number], { attach: unknown }>['attach'] =
-    a.kind === 'header'
-      ? { kind: 'header', name: a.name, ...(a.scheme ? { prefix: `${a.scheme} ` } : {}) }
-      : a.kind === 'basic'
-        ? { kind: 'basic', ...(a.username === undefined ? {} : { username: a.username }) }
-        : { kind: 'query', name: a.name };
-  try {
-    const access = parsePodAccess({
-      credentials: [{ id: 'value', value: g.value }],
-      routes: [
-        { credentialId: 'value', hosts: g.spec.hosts, methods: g.spec.methods ?? [], paths: ['/', '/**'], attach },
-      ],
-      env: [{ name: g.name, credentialId: 'value' }],
-    });
-    if (access !== null) return access;
-  } catch (err) {
-    if (!(err instanceof PodAccessInvalidError)) throw err;
-  }
-  throw ApplicationFailure.nonRetryable(
-    `the gateway settings of variable ${g.name} cannot be used; save it again`,
-    'ProjectEnvGatewayInvalid',
-  );
 }
 
 export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {

@@ -31,6 +31,7 @@ import {
   grantSecretName,
   hashProxyKey,
   processTicketEvent,
+  redact,
   runPodConfigFrom,
   settleWaitingPendingTriggers,
   startRunWorkflow,
@@ -65,7 +66,9 @@ import {
   runs,
   runTranscriptEntries,
   runUsageEntries,
+  runBlockedSites,
   setupScriptVersions,
+  setupTestEvents,
   withOrg,
   type Db,
   runChangeRequests,
@@ -75,6 +78,12 @@ import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/acti
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
 import { PostedComments, TEST_BROKER_NAMESPACE, memoryGrants, runPluginHost } from './helpers/activity-deps';
 import { noteRefreshedSecret } from '../src/activities/follow-core';
+import {
+  followBlockedSites,
+  runBlockedSiteSink,
+  setupTestBlockedSiteSink,
+  type BlockedSiteSink,
+} from '../src/activities/blocked-sites';
 import { storeCommentClaims, type CommentClaimSource } from '../src/activities/comment-claims';
 import { setupOnlyKey } from '../src/activities/project-env';
 import { createCommentCollector, type CommentCollector } from '../src/activities/comment-collector';
@@ -8680,6 +8689,210 @@ describe('idle release and time limit activities', () => {
         },
         AT,
       ],
+    ]);
+  });
+});
+
+describe('blocked sites of a locked pod (T-22)', () => {
+  const line = (host: string, kind: 'site' | 'path' = 'site'): string => JSON.stringify({ blocked: { host, kind } });
+
+  /** A cluster whose gateway log is `batches`, a tick apart. */
+  const gatewayLog = (batches: string[][]): KubeGateway =>
+    wrapKube({
+      async *streamLogs(_pod, _signal, container) {
+        expect(container).toBe('gateway');
+        for (const batch of batches) {
+          yield* batch;
+          await sleep(5);
+        }
+      },
+    });
+
+  const followSites = (kubeOf: KubeGateway, sink: BlockedSiteSink, redactText = (text: string) => text) =>
+    followBlockedSites({
+      kube: kubeOf,
+      podName: 'pod',
+      signal: new AbortController().signal,
+      sink,
+      redact: redactText,
+      intervalMs: 1,
+    });
+
+  const sinkFor = (runId: string, over: { orgId?: string; projectId?: string } = {}) =>
+    runBlockedSiteSink(db, { orgId: ORG, projectId, runId, ...over });
+
+  const sitesOf = async (runId: string): Promise<{ host: string; kind: string }[]> =>
+    withOrg(db, ORG, (tx) =>
+      tx
+        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind })
+        .from(runBlockedSites)
+        .where(eq(runBlockedSites.runId, runId))
+        .orderBy(runBlockedSites.host),
+    );
+
+  const countOf = async (runId: string): Promise<number | undefined> => (await load(runId)).run?.blockedSiteCount;
+
+  it('saves every blocked site once', async () => {
+    const runId = await seedRun('x', 'running');
+    const hosts = Array.from({ length: 1000 }, (_, i) => `h${String(i).padStart(4, '0')}.test`);
+    const lines = hosts.map((h) => line(h));
+    const batches = [lines.slice(0, 400), lines.slice(400, 900), lines.slice(900)];
+    const told: string[] = [];
+    const stop = await listenRunStatus(pgx.appUrl, (m) => told.push(m.runId));
+    try {
+      await followSites(gatewayLog(batches), sinkFor(runId));
+      await followSites(gatewayLog(batches), sinkFor(runId));
+      await followSites(gatewayLog([lines.slice(0, 100)]), sinkFor(runId));
+      await until(async () => told.includes(runId));
+    } finally {
+      await stop();
+    }
+    expect((await sitesOf(runId)).map((s) => s.host)).toEqual(hosts);
+    expect(await countOf(runId)).toBe(1000);
+    expect((await load(runId)).events).toEqual([]);
+  });
+
+  it('a site blocked on a path becomes a site', async () => {
+    const runId = await seedRun('x', 'running');
+    await followSites(gatewayLog([[line('up.test', 'path'), line('down.test')]]), sinkFor(runId));
+    await followSites(gatewayLog([[line('up.test'), line('down.test', 'path')]]), sinkFor(runId));
+    expect(await sitesOf(runId)).toEqual([
+      { host: 'down.test', kind: 'site' },
+      { host: 'up.test', kind: 'site' },
+    ]);
+    expect(await countOf(runId)).toBe(2);
+  });
+
+  it('keeps the wider kind of two lines in one write', async () => {
+    const runId = await seedRun('x', 'running');
+    await sinkFor(runId).add([
+      { host: 'a.test', kind: 'path' },
+      { host: 'a.test', kind: 'site' },
+      { host: 'a.test', kind: 'path' },
+    ]);
+    expect(await sitesOf(runId)).toEqual([{ host: 'a.test', kind: 'site' }]);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('cleans the names', async () => {
+    const runId = await seedRun('x', 'running');
+    const secret = 'hunter2secretvalue';
+    await followSites(
+      gatewayLog([
+        [
+          line('not a host'),
+          line('evil.test/path?q=1'),
+          line('user@evil.test'),
+          line(`${'a'.repeat(60)}.`.repeat(5)),
+          line('bell\u0007.test'),
+          '{"blocked":{"host":"broken.test"',
+          '{"blocked":{"host":"kind.test","kind":"other"}}',
+          'agentdesk: gateway started',
+          line('Upper.Test'),
+          line('10.0.0.1'),
+          line('[2001:db8::1]'),
+          line(`${secret}.leak.test`),
+        ],
+      ]),
+      sinkFor(runId),
+      (text) => redact(text, [secret]),
+    );
+    expect((await sitesOf(runId)).map((s) => s.host).sort()).toEqual([
+      '***.leak.test',
+      '10.0.0.1',
+      '[2001:db8::1]',
+      'upper.test',
+    ]);
+    expect(await countOf(runId)).toBe(4);
+  });
+
+  it('writes nothing for a run of another project or organization', async () => {
+    const runId = await seedRun('x', 'running');
+    await sinkFor(runId, { projectId: randomUUID() }).add([{ host: 'a.test', kind: 'site' }]);
+    await sinkFor(runId, { orgId: randomUUID() }).add([{ host: 'a.test', kind: 'site' }]);
+    expect(await sitesOf(runId)).toEqual([]);
+    expect(await countOf(runId)).toBe(0);
+  });
+
+  it('writes while the pod runs, at most once an interval, and the rest before it resolves', async () => {
+    const writes: string[][] = [];
+    let release = (): void => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    const kubeOf = wrapKube({
+      async *streamLogs() {
+        yield line('a.test');
+        await sleep(30);
+        yield line('b.test');
+        yield line('c.test');
+        await held;
+        yield line('d.test');
+      },
+    });
+    const done = followBlockedSites({
+      kube: kubeOf,
+      podName: 'pod',
+      signal: new AbortController().signal,
+      sink: { add: async (sites) => void writes.push(sites.map((s) => s.host)) },
+      redact: (text) => text,
+      intervalMs: 200,
+    });
+    await until(async () => writes.length === 2);
+    expect(writes).toEqual([['a.test'], ['b.test', 'c.test']]);
+    release();
+    await done;
+    expect(writes).toEqual([['a.test'], ['b.test', 'c.test'], ['d.test']]);
+  });
+
+  it('stores what it read when the log stream fails, and fails', async () => {
+    const writes: string[] = [];
+    const kubeOf = wrapKube({
+      async *streamLogs() {
+        yield line('a.test');
+        yield line('b.test');
+        throw new Error('stream broke');
+      },
+    });
+    await expect(
+      followSites(kubeOf, { add: async (sites) => void writes.push(...sites.map((s) => s.host)) }),
+    ).rejects.toThrow('stream broke');
+    expect(writes.sort()).toEqual(['a.test', 'b.test']);
+  });
+
+  it('fails when a write fails', async () => {
+    await expect(
+      followSites(gatewayLog([[line('a.test')], [line('b.test')]]), {
+        add: async () => {
+          throw new Error('no database');
+        },
+      }),
+    ).rejects.toThrow('no database');
+  });
+
+  it('adds each blocked site to a setup test log once', async () => {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into setup_tests (org_id, project_id, status, script_sha256, started_by)
+         values ($1, $2, 'running', 'sha', 'user-1') returning id`,
+        [ORG, projectId],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    const sink = setupTestBlockedSiteSink(db, { orgId: ORG, setupTestId: id });
+    await followSites(gatewayLog([[line('a.test'), line('b.test', 'path')]]), sink);
+    await followSites(gatewayLog([[line('a.test'), line('b.test', 'path'), line('c.test')]]), sink);
+    await setupTestBlockedSiteSink(db, { orgId: randomUUID(), setupTestId: id }).add([
+      { host: 'x.test', kind: 'site' },
+    ]);
+    const rows = await withOrg(db, ORG, (tx) =>
+      tx.select().from(setupTestEvents).where(eq(setupTestEvents.setupTestId, id)).orderBy(setupTestEvents.seq),
+    );
+    expect(rows.map((r) => [r.type, r.payload])).toEqual([
+      ['lifecycle', { kind: 'blocked_site', host: 'a.test', scope: 'site', text: 'Network access blocked a.test.' }],
+      [
+        'lifecycle',
+        { kind: 'blocked_site', host: 'b.test', scope: 'path', text: 'Network access blocked b.test, some paths.' },
+      ],
+      ['lifecycle', { kind: 'blocked_site', host: 'c.test', scope: 'site', text: 'Network access blocked c.test.' }],
     ]);
   });
 });
