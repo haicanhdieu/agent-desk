@@ -212,7 +212,14 @@ async function unmap(admin: Person, account: Account): Promise<void> {
 async function makeProject(
   owner: Person,
   orgId: string,
-  opts: { account: number; repo: string; board?: { path: string; email: string }; polling?: boolean },
+  opts: {
+    account: number;
+    repo: string;
+    board?: { path: string; email: string };
+    polling?: boolean;
+    /** With `polling`, only the board side polls; the repository side takes webhooks. */
+    boardPollingOnly?: boolean;
+  },
 ): Promise<Proj> {
   const api = owner.page.request;
   // The project connects `fake` on its own (an app install) and, when it has a board of its own, `fake-board` too.
@@ -222,7 +229,9 @@ async function makeProject(
     ...(opts.board ? { board: { path: opts.board.path, fields: { email: opts.board.email } } } : {}),
     // Each side is saved explicitly: Webhook for webhook deliveries, Polling for the poller cases.
     triggerMode: opts.polling ? ('polling' as const) : ('webhook' as const),
-    ...(opts.board ? { codeTriggerMode: opts.polling ? ('polling' as const) : ('webhook' as const) } : {}),
+    ...(opts.board
+      ? { codeTriggerMode: opts.polling && !opts.boardPollingOnly ? ('polling' as const) : ('webhook' as const) }
+      : {}),
   });
   await setRunnerSize(api, projectId, RUNNER);
   await seedProjectLimits(api, orgId, projectId, AMPLE_LIMITS);
@@ -305,6 +314,9 @@ test.beforeAll(async ({ browser, request }) => {
       repo: REPO_NEW,
       board: board('pl'),
       polling: true,
+      // REPO_NEW is also PL's board path, and the two fake providers share one comment store: a repository poll would
+      // report each board comment a second time, which two real providers never do (#706).
+      boardPollingOnly: true,
     });
     const ps = await makeProject(a.owner, a.id, { account: accountNo(), repo: REPO_P1 });
     a.boardTargets = [p1, p2, pl].map((p) => ({ projectId: p.id, connectionId: p.boardConnectionId }));
