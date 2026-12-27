@@ -16,6 +16,8 @@ export interface SidePickerProps {
   value: { connectionId: string | null; path: string | null };
   /** The selected connection's repositories or boards. */
   items: { state: 'idle' | 'loading' | 'error' | 'ready'; list: readonly { path: string; label: string }[] };
+  /** The saved choice with its name, for when the list no longer has it. */
+  savedPick?: { path: string; label: string };
   onConnectionChange: (connectionId: string) => void;
   onPathChange: (path: string) => void;
   /** The name of the connection select. */
@@ -38,6 +40,7 @@ export function SidePicker({
   providers,
   value,
   items,
+  savedPick,
   onConnectionChange,
   onPathChange,
   connectionLabel = 'Connected plugin',
@@ -56,8 +59,9 @@ export function SidePicker({
     title: <span className="mono">{item.label}</span>,
   });
   // The closed control keeps naming the pick while a search hides it, or when the list no longer has it.
+  const unlisted = savedPick?.path === value.path ? savedPick : undefined;
   const picked = value.path
-    ? card(items.list.find((i) => i.path === value.path) ?? { path: value.path, label: value.path })
+    ? card(items.list.find((i) => i.path === value.path) ?? unlisted ?? { path: value.path, label: value.path })
     : undefined;
   return (
     <div className={styles.body}>

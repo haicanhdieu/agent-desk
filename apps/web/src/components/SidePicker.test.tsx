@@ -219,6 +219,20 @@ describe('SidePicker', () => {
     expect(group()?.contains(none) ?? false).toBe(false);
   });
 
+  it('#495: a saved board that the list no longer has keeps its name on the closed control', () => {
+    render(
+      <SidePicker
+        {...props({
+          side: 'board',
+          value: { connectionId: jiraBoardOnly.id, path: '10007' },
+          savedPick: { path: '10007', label: 'Invoicer delivery' },
+        })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /^Board/ })).toHaveTextContent('Invoicer delivery');
+    expect(screen.getByRole('button', { name: /^Board/ })).not.toHaveTextContent('10007');
+  });
+
   it('#729: closed it shows only the picked repository; opening it lists them, and a pick closes it', async () => {
     const onPathChange = vi.fn();
     render(<SidePicker {...props({ value: { connectionId: githubBoth.id, path: repos[0].path }, onPathChange })} />);

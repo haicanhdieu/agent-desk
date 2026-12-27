@@ -19,7 +19,7 @@ import {
   seedProjectSpace,
   setProjectConnectionsScenario,
 } from './mock';
-import { closeSelect, expectMode, openSelect } from '../select';
+import { closeSelect, expectMode, openSelect, paneSelect } from '../select';
 
 /*
  * Agent & settings destinations (ADR-0111, BR-55 to BR-60). The three destinations that stay after the Agents destination
@@ -452,6 +452,26 @@ async function openPolling(page: Page, connection: ProjectConnectionDto): Promis
   await answerJson(page, [{ path: CONNECTION_PATH, body: connection }]);
   await page.goto(connectionTab);
 }
+
+test.describe('the closed Board dropdown', () => {
+  test('a saved board that the list no longer has is named, not shown as its id (#495)', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'github-and-jira');
+    await mergeIntoAnswer(page, PROJECT_PATH, { boardPath: '10007', boardName: 'Invoicer delivery' });
+    const other = {
+      path: '10001',
+      name: 'Another board',
+      openTickets: null,
+      triggerModes: ['webhook'],
+      webhookReason: null,
+    };
+    await answerJson(page, [{ path: '/boards$', body: [other] }]);
+    await page.goto(connectionTab);
+
+    const closed = paneSelect(await editSide(page, 'Board'), 'Board');
+    await expect(closed).toContainText('Invoicer delivery');
+    await expect(closed).not.toContainText('10007');
+  });
+});
 
 test.describe('BR-4: Polling only when no hook is possible', () => {
   test('TC-4.2: a side whose webhook is not configured has Webhook off, with the reason and the fix', async ({
