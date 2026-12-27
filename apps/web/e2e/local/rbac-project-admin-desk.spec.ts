@@ -22,6 +22,7 @@ import {
   saveSidePane,
   setProjectSides,
   sideBlock,
+  sidePane,
   waitForSideRegistration,
   editLimits,
   limitsCard,

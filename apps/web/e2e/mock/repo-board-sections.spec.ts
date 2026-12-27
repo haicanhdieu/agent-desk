@@ -925,18 +925,21 @@ test.describe('#495: a board shows its name, not its id', () => {
 });
 
 test.describe('#729: the Edit pane selectors are dropdowns', () => {
-  for (const side of ['Repository', 'Board'] as const) {
+  for (const [side, picked] of [
+    ['Repository', 'harbor-labs/invoicer-api'],
+    ['Board', 'invoicer-api issues'],
+  ] as const) {
     test(`#729: Edit ${side.toLowerCase()} shows only the picked items until a dropdown is opened`, async ({
       page,
     }) => {
       await open(page, 'webhook-ready');
       const opened = await edit(page, side);
-      await expect(paneSelect(opened, side)).toContainText('harbor-labs/invoicer-api');
+      await expect(paneSelect(opened, side)).toContainText(picked);
       await expect(paneSelect(opened, 'Trigger mode')).toContainText('Webhook');
       await expect(opened.getByRole('radio')).toHaveCount(0);
 
       const list = await openSelect(opened, side);
-      await expect(list.getByRole('radio', { name: 'harbor-labs/invoicer-api', exact: true })).toBeChecked();
+      await expect(list.getByRole('radio', { name: picked, exact: true })).toBeChecked();
       await page.keyboard.press('Escape');
       await expect(opened.getByRole('radio')).toHaveCount(0);
       await expect(opened).toBeVisible();

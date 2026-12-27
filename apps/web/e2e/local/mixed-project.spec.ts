@@ -43,6 +43,7 @@ import {
   seedProjectLimits,
   setProjectSides,
   setRunnerSize,
+  sidePane,
   waitForSideRegistration,
   type BoardSide,
 } from './helpers';
