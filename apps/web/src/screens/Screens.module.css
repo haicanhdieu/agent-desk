@@ -433,9 +433,6 @@
   justify-content: flex-end;
   gap: 8px;
 }
-.limitsGrid {
-  gap: 16px 20px;
-}
 
 /* desk workspace setup */
 .setupDeskMain {
@@ -913,47 +910,6 @@
 .agentPanelBodyUncapped {
   max-width: none;
 }
-.agentSaveError {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.agentSaveBarWithError {
-  align-items: center;
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-.agentSaveBar {
-  flex: 0 0 auto;
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 40px;
-  border-top: 1px solid var(--line);
-  background: var(--bg);
-}
-/* The Limits bar: its contents start where the fields start. Side by side, the fields sit in the content column of
-   each section (after the subject column and the gap); stacked (720px and under), they start at the panel's edge. */
-.agentSaveBarSettings {
-  justify-content: flex-start;
-}
-@media (min-width: 721px) {
-  .agentSaveBarSettings .agentSaveBarContent {
-    padding-left: calc(var(--settings-intro-column, 260px) + var(--settings-gap, 32px));
-  }
-}
-.agentSaveBarContent {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.limitsFields {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
 
 /* Connections: the list column of the split page, 32px gutters as the page header. Its scroll region is the list's own;
    below 1024px an open pane hides it (the shared `.shellSplitMain[data-pane-open]` rules). */
@@ -1200,20 +1156,13 @@
   }
 }
 
-/* Phone (BR-65), Agent & settings: 16px gutters; the Limits fields are one column; the GitHub connection rows and the
-   Danger zone stack. */
+/* Phone (BR-65), Agent & settings: 16px gutters; the GitHub connection rows and the Danger zone stack. */
 @media (max-width: 639px) {
   .agentSettingsMain > header {
     padding: 0 16px 16px;
   }
   .agentScroll {
     padding: 0 16px 24px;
-  }
-  .agentSaveBar {
-    padding: 12px 16px;
-  }
-  .limitsGrid {
-    grid-template-columns: minmax(0, 1fr);
   }
   .dangerCol > div {
     flex-direction: column;
