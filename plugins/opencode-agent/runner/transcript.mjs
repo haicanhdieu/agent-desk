@@ -181,6 +181,23 @@ const TODO_MARKS = new Map([
 ]);
 
 /**
+ * A call's input on its line of a script's calls: whole, or cut at 200 characters. A cut never ends inside a JSON
+ * string: the entry does not say it was cut, so the worker would not trim the start of a secret left there.
+ * @param {unknown} input
+ * @returns {string}
+ */
+function callInput(input) {
+  const json = JSON.stringify(input ?? {});
+  if (json.length <= TOOL_SUMMARY_MAX) return json;
+  let open = -1;
+  for (let i = 0; i < TOOL_SUMMARY_MAX; i += 1) {
+    if (open >= 0 && json[i] === '\\') i += 1;
+    else if (json[i] === '"') open = open < 0 ? i : -1;
+  }
+  return `${json.slice(0, open < 0 ? TOOL_SUMMARY_MAX : open)}…`;
+}
+
+/**
  * A tool part as the CLI's session view draws it: a block with the output under it for a shell command, an edit, a
  * written file and the todos, one line for everything else (what was read or searched is not printed there).
  * @param {Record<string, unknown>} part { type: 'tool', id, name, state: { status, input, content, metadata, error } }
@@ -315,7 +332,7 @@ function drawnCalls(part, shown) {
     case 'execute': {
       const failed = metadata.error === true;
       const calls = records(metadata.toolCalls).map(
-        (c) => `${c.status === 'error' ? '✗' : '›'} ${str(c.tool)} ${summary(JSON.stringify(c.input ?? {})).text}`,
+        (c) => `${c.status === 'error' ? '✗' : '›'} ${str(c.tool)} ${callInput(c.input)}`,
       );
       const lines = [...calls, ...(failed ? [`↳ ${plainOutput(output.join('\n')).trim()}`] : [])].join('\n');
       return draw(

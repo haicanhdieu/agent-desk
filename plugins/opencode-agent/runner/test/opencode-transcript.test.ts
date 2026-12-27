@@ -343,6 +343,17 @@ describe('opencode transcript adapter', () => {
       expect(r).toMatchObject({ truncated: true, moreLines: 1000 - kept.length });
     });
 
+    it('cuts a first line that is too long on its own at 4,000 bytes, between characters', () => {
+      const cut = (output: string) => {
+        const { kind: _kind, ...rest } = tool('shell', { command: 'x' }, { content: text(output) })[1]!;
+        return rest;
+      };
+      const long = `a${'é'.repeat(3000)}\nb\nc`;
+      expect(cut(long)).toEqual({ text: `a${'é'.repeat(1999)}`, truncated: true, moreLines: 2 });
+      expect(cut('x'.repeat(4001))).toEqual({ text: 'x'.repeat(4000), truncated: true });
+      expect(cut('x'.repeat(4000))).toEqual({ text: 'x'.repeat(4000) });
+    });
+
     it('draws what was read or searched as one line, without its output', () => {
       const output = { content: text('SECRET FILE TEXT') };
       const line = (...args: Parameters<typeof part>) => {
@@ -414,6 +425,31 @@ describe('opencode transcript adapter', () => {
         { kind: 'tool', tool: '✗ execute', text: '' },
         { kind: 'result', text: '› read {"path":"a"}\n✗ shell {}\n↳ boom', failed: true },
       ]);
+    });
+
+    it("cuts a script call's long input at 200 characters, never inside a string", () => {
+      const line = (input: unknown) => {
+        const toolCalls = [
+          { tool: 'shell', input, status: 'completed' },
+          { tool: 'read', input: { path: 'b' }, status: 'completed' },
+        ];
+        const r = tool('execute', {}, { metadata: { toolCalls } })[1]!;
+        expect(r).not.toHaveProperty('truncated');
+        const [first, ...later] = r.text.split('\n');
+        expect(later).toEqual(['› read {"path":"b"}']);
+        return first;
+      };
+      const long = 'made-up-token-value'.repeat(20);
+      expect(line({ a: 'short', token: long })).toBe('› shell {"a":"short","token":…');
+      // An escaped quote does not end the string, and a key is a string too.
+      expect(line({ token: `"${long}` })).toBe('› shell {"token":…');
+      expect(line({ [long]: 1 })).toBe('› shell {…');
+      // A cut between strings keeps the 200 characters.
+      const list = Array.from({ length: 150 }, () => 1);
+      expect(line(list)).toBe(`› shell ${JSON.stringify(list).slice(0, 200)}…`);
+      // 200 characters fit whole.
+      const fits = 'x'.repeat(192);
+      expect(line({ a: fits })).toBe(`› shell {"a":"${fits}"}`);
     });
 
     it('links a subagent call to its session', () => {
