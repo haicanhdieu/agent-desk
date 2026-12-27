@@ -786,4 +786,40 @@ describe('gateway: upstream connections', () => {
     expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(200);
     expect(up.tls.counter.connections).toBe(2);
   });
+
+  it('closes a kept connection after the idle limit', async () => {
+    let closed: Promise<string> | undefined;
+    const up = await upstreams((req, res) => {
+      closed = new Promise((done) => req.socket.once('close', () => done('closed')));
+      echo(req, res);
+    });
+    const { port } = await start({ up, limits: { idleMs: 200 } });
+    expect((await plain(port, 'http://allowed.test/')).status).toBe(200);
+    // Well under the site's own keep-alive limit (5 s), so only the gateway can have closed it.
+    const late = new Promise<string>((done) => setTimeout(() => done('still open'), 2000));
+    expect(await Promise.race([closed, late])).toBe('closed');
+  });
+
+  it('does not send a GET again when an HTTP/2 client cancelled it', async () => {
+    const hung: string[] = [];
+    const up = await upstreams((req, res) => {
+      if (req.url === '/hang') return void hung.push(req.url);
+      echo(req, res);
+    });
+    const { port } = await start({ up });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test', ['h2']);
+    const live = h2Connect('https://allowed.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const first = live.request({ ':path': '/' });
+    await new Promise((done) => first.on('end', done).resume());
+    const cancelled = live.request({ ':path': '/hang' });
+    cancelled.on('error', () => {});
+    await vi.waitFor(() => expect(hung).toHaveLength(1));
+    cancelled.close(h2.NGHTTP2_CANCEL);
+    // A second send would reach the site well within this time.
+    await new Promise((done) => setTimeout(done, 500));
+    expect(hung).toHaveLength(1);
+    expect(up.tls.counter.connections).toBe(1);
+  });
 });

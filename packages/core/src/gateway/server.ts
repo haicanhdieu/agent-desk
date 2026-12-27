@@ -54,7 +54,6 @@ type Request = IncomingMessage | Http2ServerRequest;
 /** What HTTP/1.1 and HTTP/2 responses share. */
 interface Response extends NodeJS.WritableStream {
   readonly headersSent: boolean;
-  readonly destroyed?: boolean;
   writeHead(status: number, headers: Record<string, string | string[] | number>): unknown;
   destroy(): unknown;
   flushHeaders?(): void;
@@ -100,8 +99,12 @@ type PooledArgs = ClientRequestArgs & { site: Site; via: 'broker' | 'direct' };
 
 /** Upstream connections kept between requests, one set per site and route. */
 class UpstreamPool extends Agent {
-  constructor(private readonly open: (site: Site, via: 'broker' | 'direct') => Promise<Socket>) {
-    super({ keepAlive: true, maxFreeSockets: MAX_IDLE_UPSTREAMS });
+  constructor(
+    private readonly open: (site: Site, via: 'broker' | 'direct') => Promise<Socket>,
+    idleMs: number,
+  ) {
+    // Without `timeout` the pool clears the idle limit of each connection it keeps.
+    super({ keepAlive: true, maxFreeSockets: MAX_IDLE_UPSTREAMS, timeout: idleMs });
   }
 
   override getName(args?: ClientRequestArgs): string {
@@ -340,7 +343,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     headers: upstreamHeaders(req, site),
   });
 
-  const pool = new UpstreamPool(openUpstream);
+  const pool = new UpstreamPool(openUpstream, limits.idleMs);
 
   const forward = async (req: Request, res: Response, site: Site, target: string): Promise<void> => {
     const verdict = judge(req, site, target);
@@ -357,6 +360,9 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       const { status, text } = unreachable(error, site);
       answer(res, status, text);
     };
+    // An HTTP/2 response has no `destroyed`: only its `close` says that the client is gone.
+    let gone = false;
+    res.on('close', () => (gone = true));
     const relay = (up: ClientRequest): void => {
       let response: IncomingMessage | undefined;
       // A connection whose answer arrived whole is kept or closed by its owner, not here.
@@ -366,7 +372,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       res.on('close', abandon);
       up.on('error', (error) => {
         res.off('close', abandon);
-        if (res.destroyed) return;
+        if (gone) return;
         // The site closed a kept connection as the request was sent: once more, on a new one.
         if (up.reusedSocket && !res.headersSent) return void fresh().catch(failed);
         failed(error);
@@ -385,7 +391,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     };
     const fresh = async (): Promise<void> => {
       const socket = await openUpstream(site, verdict.via);
-      if (res.destroyed) return void socket.destroy();
+      if (gone) return void socket.destroy();
       const up = httpRequest({ ...requestOptions(req, site, target, socket), headers });
       up.on('close', () => socket.destroy());
       relay(up);
