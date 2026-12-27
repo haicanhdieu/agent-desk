@@ -186,7 +186,7 @@ describe('the broker check in CI and release', () => {
         expect([undefined, "matrix.image == 'runner'"], `${file} ${name}: setup condition`).toContain(condition);
       }
     }
-    expect(builders).toEqual(['ci.yml images', 'publish-main.yml publish', 'release.yml gate', 'release.yml images']);
+    expect(builders).toEqual(['ci.yml images', 'publish-main.yml images', 'release.yml gate', 'release.yml images']);
   });
 });
 
