@@ -50,4 +50,5 @@ export * from './plugins/ids';
 export * from './agents/registry';
 export * from './activity/derive-current-task';
 export * from './broker';
+export { BlockedReport } from './gateway/blocked-log';
 export { withAdvisoryLock } from './advisory-lock';

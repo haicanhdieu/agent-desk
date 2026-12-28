@@ -9100,7 +9100,8 @@ describe('idle release and time limit activities', () => {
 });
 
 describe('blocked sites of a locked pod (T-22)', () => {
-  const line = (host: string, kind: 'site' | 'path' = 'site'): string => JSON.stringify({ blocked: { host, kind } });
+  const line = (host: string, kind: 'site' | 'path' = 'site', profile?: string): string =>
+    JSON.stringify({ blocked: { host, kind, profile } });
 
   /** A cluster whose gateway log is `batches`, a tick apart. */
   const gatewayLog = (batches: string[][]): KubeGateway =>
@@ -9137,6 +9138,78 @@ describe('blocked sites of a locked pod (T-22)', () => {
     );
 
   const countOf = async (runId: string): Promise<number | undefined> => (await load(runId)).run?.blockedSiteCount;
+
+  const phasesOf = async (runId: string): Promise<{ host: string; kind: string; profileKinds: unknown }[]> =>
+    withOrg(db, ORG, (tx) =>
+      tx
+        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind, profileKinds: runBlockedSites.profileKinds })
+        .from(runBlockedSites)
+        .where(eq(runBlockedSites.runId, runId))
+        .orderBy(runBlockedSites.host),
+    );
+
+  it('setup then agent merge into one row', async () => {
+    const runId = await seedRun('x', 'running');
+    const log = [[line('a.test', 'site', 'setup'), line('a.test', 'path', 'agent')]];
+    const merged = [{ host: 'a.test', kind: 'site', profileKinds: { setup: 'site', agent: 'path' } }];
+    await followSites(gatewayLog(log), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(merged);
+    expect(await countOf(runId)).toBe(1);
+    await followSites(gatewayLog(log), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(merged);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('a phase widens and never narrows', async () => {
+    const runId = await seedRun('x', 'running');
+    const widened = [{ host: 'a.test', kind: 'site', profileKinds: { agent: 'site' } }];
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([{ host: 'a.test', kind: 'path', profileKinds: { agent: 'path' } }]);
+    await followSites(gatewayLog([[line('a.test', 'site', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(widened);
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(widened);
+  });
+
+  it.each([
+    ['no', undefined],
+    ['an unknown', 'post-run'],
+  ])('a line with %s profile stores the site without a phase', async (_name, profile) => {
+    const runId = await seedRun('x', 'running');
+    await followSites(gatewayLog([[line('a.test', 'site', profile)]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([{ host: 'a.test', kind: 'site', profileKinds: {} }]);
+    expect(await countOf(runId)).toBe(1);
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([{ host: 'a.test', kind: 'site', profileKinds: { agent: 'path' } }]);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('two followers at once lose no profile', async () => {
+    const runId = await seedRun('x', 'running');
+    await Promise.all([
+      sinkFor(runId).add([{ host: 'a.test', kind: 'site', profile: 'setup' }]),
+      sinkFor(runId).add([{ host: 'a.test', kind: 'path', profile: 'agent' }]),
+    ]);
+    expect(await phasesOf(runId)).toEqual([
+      { host: 'a.test', kind: 'site', profileKinds: { setup: 'site', agent: 'path' } },
+    ]);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('a stored profile this worker does not know is kept', async () => {
+    const runId = await seedRun('x', 'running');
+    await asOwner((c) =>
+      c.query(
+        `insert into run_blocked_sites (org_id, project_id, run_id, host, kind, profile_kinds)
+         values ($1, $2, $3, 'a.test', 'path', '{"post-run":"path"}')`,
+        [ORG, projectId, runId],
+      ),
+    );
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([
+      { host: 'a.test', kind: 'path', profileKinds: { 'post-run': 'path', agent: 'path' } },
+    ]);
+  });
 
   it('saves every blocked site once', async () => {
     const runId = await seedRun('x', 'running');

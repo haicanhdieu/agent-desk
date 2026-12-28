@@ -616,16 +616,16 @@ Part of WI-6. Protects `runs.blocked_site_count`.
 - Consumes: `BlockedReport` (Task 4), `blockedSiteProfiles` (Task 2), `runBlockedSites.profileKinds` (Task 3).
 - Produces: `BlockedSiteSink.add(sites: readonly BlockedReport[]): Promise<void>`; `followBlockedSites` with an unchanged signature; `appendBlockedSiteEvents` takes `readonly BlockedReport[]`, event payload unchanged.
 
-- [ ] **Step 1: Write the failing tests** in describe "blocked sites of a locked pod (T-22)":
+- [x] **Step 1: Write the failing tests** in describe "blocked sites of a locked pod (T-22)":
   - "setup then agent merge into one row": lines for `a.test` from `setup` (site) and `agent` (path) give one row, `kind` `site`, `profile_kinds` `{"setup":"site","agent":"path"}`, count 1. Reading the same log again changes nothing.
   - "a phase widens and never narrows" (Review Focus): `agent` path, then site, then path gives `{"agent":"site"}`.
   - "a line with no or an unknown profile stores the site without a phase": no profile and `post-run` each give `{}` and count 1; a later `agent` line adds it and the count stays 1.
   - "two followers at once lose no profile": two sinks add `setup` and `agent` for one host with `Promise.all`; both are there, count 1.
   - "a stored profile this worker does not know is kept": the row holds `post-run`; after an `agent` line both keys are there.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Pending batch: host to `{ kind, profiles }`, where per key `site` wins over `path`. In the run sink, under the run's row lock it already takes, read the stored `profile_kinds` of the batch's hosts, merge per profile, and upsert with `stored || merged` so unknown keys stay. The conflict target stays (`run_id`, `host`); `added` still counts only inserted rows. The host check, redaction and lower-casing do not change. The profile is never read from anywhere but the line's parsed field.
-- [ ] **Step 4:** Run the same cases and the existing T-22 cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): store which phase blocked a site`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Pending batch: host to `{ kind, profiles }`, where per key `site` wins over `path`. In the run sink, under the run's row lock it already takes, read the stored `profile_kinds` of the batch's hosts, merge per profile, and upsert with `stored || merged` so unknown keys stay. The conflict target stays (`run_id`, `host`); `added` still counts only inserted rows. The host check, redaction and lower-casing do not change. The profile is never read from anywhere but the line's parsed field.
+- [x] **Step 4:** Run the same cases and the existing T-22 cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): store which phase blocked a site`.
 
 ### Task 10: Worker: a run starts with both profiles
 
