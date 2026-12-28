@@ -8,6 +8,8 @@ export type PluginErrorReason =
   | 'skill_not_found'
   | 'repo_file_unreadable'
   | 'setup_field_invalid'
+  | 'confirmation_required'
+  | 'approval_pending'
   | 'webhook_unreachable';
 
 export interface PluginErrorDetails {

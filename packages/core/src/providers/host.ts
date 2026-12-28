@@ -73,6 +73,19 @@ export interface BoundConnection {
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
 }
 
+const ConnectRequestSchema = z.object({
+  id: z.string().min(1),
+  userId: z.string().min(1),
+  methodId: z.string().min(1),
+  /** The connection being reconnected; absent for a new one. */
+  connectionId: z.string().min(1).optional(),
+  /** The provider account the person chose, kept while they prove at the provider that they may use it. */
+  account: z.string().min(1).optional(),
+  startedAt: z.string(),
+});
+/** One started redirect connect that waits for the provider. Kept with the setup values, in the SecretStore only. */
+export type ConnectRequest = z.infer<typeof ConnectRequestSchema>;
+
 export interface PluginHost {
   registry: ProviderRegistry;
   /**
@@ -93,8 +106,21 @@ export interface PluginHost {
    */
   webhookSetupOf(provider: string, origin: string, orgId: string, connectionId: string): WebhookSetupDto | null;
   /** Keeps the setup values (App id, key, client secret, ...) a project typed before the redirect, in the SecretStore only. */
-  putConnectSetup(orgId: string, projectId: string, provider: string, setup: Record<string, string>): Promise<void>;
+  putConnectSetup(
+    orgId: string,
+    projectId: string,
+    provider: string,
+    setup: Record<string, string>,
+    /** Which start the values belong to, so that only that start is completed with them. */
+    request?: ConnectRequest,
+  ): Promise<void>;
   readConnectSetup(orgId: string, projectId: string, provider: string): Promise<Record<string, string> | null>;
+  /** The start that waits in the slot with its setup values; null when none waits or it was stored without one. */
+  readConnectRequest(
+    orgId: string,
+    projectId: string,
+    provider: string,
+  ): Promise<{ request: ConnectRequest; setup: Record<string, string> } | null>;
   deleteConnectSetup(orgId: string, projectId: string, provider: string): Promise<void>;
   /** Removes the credential Secret and the webhook Secret of one connection. */
   deleteConnectionSecrets(orgId: string, connectionId: string): Promise<void>;
@@ -125,6 +151,19 @@ export function parsePodAccess(raw: unknown): PodAccess | null {
   const parsed = PodAccessSchema.safeParse(raw);
   if (!parsed.success) throw new PodAccessInvalidError();
   return parsed.data;
+}
+
+/** The setup slot's own entry, beside the plugin's fields. A Kubernetes Secret key may hold only letters, digits, `-`, `_`, `.`. */
+const CONNECT_REQUEST_KEY = '_request';
+
+function parseConnectRequest(raw: string | undefined): ConnectRequest | null {
+  if (raw === undefined) return null;
+  try {
+    const parsed = ConnectRequestSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 export function createPluginHost(d: {
@@ -324,11 +363,24 @@ export function createPluginHost(d: {
         ...(setup.issuedSecret ? { issuedSecret: { ...setup.issuedSecret } } : {}),
       };
     },
-    async putConnectSetup(orgId, projectId, provider, setup) {
-      await d.secrets.put(connectSetupSecretName(orgId, projectId, provider), setup);
+    async putConnectSetup(orgId, projectId, provider, setup, request) {
+      await d.secrets.put(connectSetupSecretName(orgId, projectId, provider), {
+        ...setup,
+        ...(request ? { [CONNECT_REQUEST_KEY]: JSON.stringify(request) } : {}),
+      });
     },
     async readConnectSetup(orgId, projectId, provider) {
-      return d.secrets.get(connectSetupSecretName(orgId, projectId, provider));
+      const stored = await d.secrets.get(connectSetupSecretName(orgId, projectId, provider));
+      if (!stored) return null;
+      const { [CONNECT_REQUEST_KEY]: _request, ...setup } = stored;
+      return setup;
+    },
+    async readConnectRequest(orgId, projectId, provider) {
+      const stored = await d.secrets.get(connectSetupSecretName(orgId, projectId, provider));
+      if (!stored) return null;
+      const { [CONNECT_REQUEST_KEY]: raw, ...setup } = stored;
+      const request = parseConnectRequest(raw);
+      return request ? { request, setup } : null;
     },
     async deleteConnectSetup(orgId, projectId, provider) {
       await d.secrets.delete(connectSetupSecretName(orgId, projectId, provider));
