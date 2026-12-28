@@ -53,9 +53,13 @@ async function scriptRequest(page: Page, script: Script): Promise<void> {
       const original = window.fetch.bind(window);
       let read = 0;
       let dropped = 0;
+      // From the events, not `navigator.onLine`: that is false all along on a machine with no network.
+      let offline = false;
+      window.addEventListener('offline', () => (offline = true));
+      window.addEventListener('online', () => (offline = false));
       const answer = (body: unknown, ok: number) => {
         // What the browser's fetch throws when the network is gone.
-        if (body === 'offline') throw new TypeError('Failed to fetch');
+        if (body === 'offline' || offline) throw new TypeError('Failed to fetch');
         return typeof body === 'number'
           ? new Response(JSON.stringify({ type: 'about:blank', title: 'error', status: body }), {
               status: body,
@@ -222,6 +226,49 @@ test.describe('a first connection to an App with no return address', () => {
     expect(sent).toHaveLength(3);
     // No read, and so no call to the provider, between the retries.
     expect(calls.slice(sent[0], sent[2]).filter((c) => c.startsWith('GET'))).toEqual([]);
+  });
+
+  test('when the browser blocks the new tab, the person opens GitHub from the pane and this page connects', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.open = () => null;
+    });
+    await scriptRequest(page, {
+      reads: [waiting, waiting, waiting, found('harbor-labs')],
+      completion: connected,
+    });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByText('Open GitHub with the button below.', { exact: false })).toBeVisible();
+    expect(page.context().pages()).toHaveLength(1);
+
+    const popup = page.waitForEvent('popup');
+    await pane.getByRole('link', { name: 'Open GitHub', exact: true }).click();
+    await expect(await popup).toHaveURL(INSTALL);
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  });
+
+  test('Back while offline drops the completion: nothing is sent when the network returns', async ({ page }) => {
+    await scriptRequest(page, { reads: [found('harbor-labs')], completion: connected, unanswered: 1 });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByRole('heading', { name: 'Trying again' })).toBeVisible();
+    // The browser's own events, sent by hand: `setOffline` sends none on a machine that has no network anyway.
+    const network = (state: 'online' | 'offline') =>
+      page.evaluate((type) => void window.dispatchEvent(new Event(type)), state);
+    await network('offline');
+    // Longer than the time until the completion is sent again.
+    await page.waitForTimeout(5000);
+    await pane.getByRole('button', { name: 'Back to the details' }).click();
+    const sent = async () => (await callsOf(page)).filter((c) => c.includes('/completion')).length;
+    const before = await sent();
+    await network('online');
+    await page.waitForTimeout(5000);
+    expect(await sent()).toBe(before);
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toHaveCount(0);
+    await expect(pane.getByLabel('App ID')).toHaveValue('1234567');
   });
 
   test('closing the pane ends the wait: nothing is read or connected after it', async ({ page }) => {

@@ -1,4 +1,5 @@
 import { ORG_HEADER } from '@agentdesk/contracts';
+import { onlineManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -739,6 +740,34 @@ describe('project Connections page', () => {
       expect(screen.getByRole('button', { name: 'Back to the details' })).toBeEnabled();
       expect(await screen.findByText('Connected GitHub.', {}, { timeout: 8000 })).toBeInTheDocument();
       expect(bodies).toEqual([{ accountId: '1' }, { accountId: '1' }]);
+    }, 15_000);
+
+    it('Back during an offline retry sends no completion once the network returns', async () => {
+      vi.spyOn(redirects, 'open').mockReturnValue(true);
+      script([foundOn('harbor-labs')]);
+      let answered = 0;
+      let accepted = 0;
+      server.use(
+        http.post(`*/api/projects/:projectId/connection-requests/${REQUEST}/completion`, () => {
+          if (!onlineManager.isOnline()) return HttpResponse.error();
+          if (answered++ === 0) return HttpResponse.json({ type: 'about:blank', status: 503 }, { status: 503 });
+          accepted += 1;
+          return HttpResponse.json(connectedAnswer, { status: 201 });
+        }),
+      );
+      const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+      const { user } = await startApp();
+      expect(await screen.findByText('GitHub is not answering. Agent Desk keeps trying.')).toBeInTheDocument();
+      try {
+        act(() => onlineManager.setOnline(false));
+        // Longer than the time until the completion is sent again.
+        await wait(3500);
+        await user.click(screen.getByRole('button', { name: 'Back to the details' }));
+      } finally {
+        act(() => onlineManager.setOnline(true));
+      }
+      await wait(500);
+      expect(accepted).toBe(0);
     }, 15_000);
 
     it('reads the connections list again when a completion fails', async () => {

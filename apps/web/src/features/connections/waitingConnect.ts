@@ -80,6 +80,8 @@ export function useWaitingConnect(i: {
     refetchInterval: (query) => nextReadIn(query.state),
   });
   const completion = useMutation<ConnectionRequestDto, unknown, { requestId: string; accountId: string }>({
+    // Offline, a send fails instead of being paused: a paused one outlives Back and is sent when the network returns.
+    networkMode: 'always',
     mutationFn: ({ requestId: id, accountId }) =>
       api.projectConnections.requestCompletionsCreate({ params: { projectId, requestId: id }, body: { accountId } }),
     onSuccess: (data, { requestId: id }) => {
