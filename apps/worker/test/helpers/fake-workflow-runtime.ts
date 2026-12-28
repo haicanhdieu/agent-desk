@@ -91,6 +91,7 @@ export function resetRuntime(): void {
   runtime.unpatched.clear();
   runtime.historyLength = 0;
   runtime.logs = [];
+  for (const name of Object.keys(calledWith)) delete calledWith[name];
 }
 
 const scopes = new AsyncLocalStorage<CancellationScope>();
@@ -196,13 +197,17 @@ export const log = {
   error: (msg: string): void => void runtime.logs.push(`error ${msg}`),
 };
 
-export function proxyActivities(): Record<string, Fn> {
+/** The options each activity was last called under, by activity name. */
+export const calledWith: Record<string, unknown> = {};
+
+export function proxyActivities(options?: unknown): Record<string, Fn> {
   return new Proxy(
     {},
     {
       get:
         (_target, name) =>
         (...args: unknown[]) => {
+          calledWith[String(name)] = options;
           const scope = scopes.getStore();
           if (scope?.isCancelled) return Promise.reject(new FakeCancelled('cancelled'));
           const fn = typeof name === 'string' ? runtime.activities[name] : undefined;

@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
-import { createTimeSkippingTestEnv } from './temporal-env';
+import { createLocalTestEnv, createTimeSkippingTestEnv } from './temporal-env';
 import { Worker } from '@temporalio/worker';
 import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activity';
@@ -69,6 +69,10 @@ export interface Script {
   comments: { kind: CommentKind; details?: FinishDetails }[];
   /** Settles `followPodLogs`. */
   logs: Deferred<FollowPodLogsResult>;
+  /** The next N requestSlot attempts reach the gate and then throw, as when its answer cannot be read. */
+  slotFailures?: number;
+  /** When set, the next requestSlot attempt waits for it; rejecting it fails that attempt. */
+  slotHold?: Deferred<void>;
   /** followPodLogs writes `running` (as the real one does on the first log line). */
   firstLine: boolean;
   /** endSession makes the pod exit with code 0 (as the runner entrypoint does). */
@@ -78,6 +82,8 @@ export interface Script {
   jobCalled: Deferred<void>;
   /** When set, createRunSecretAndJob waits for it (or for cancellation). */
   jobHold?: Deferred<void>;
+  /** When set, createRunSecretAndJob waits for it and does not see a cancel; rejecting it fails the try. */
+  jobFailHold?: Deferred<void>;
   /** What the mock "wrote" into the run Secret. */
   secretData?: Record<string, string>;
   /** When set, createRunSecretAndJob ignores cancellation and lands after this many ms (records 'create:done'). */
@@ -231,11 +237,23 @@ export function activities(): RunActivities & BrokerHealthActivities {
       return s.ctx;
     },
     async requestSlot(input) {
-      script(input.runId).calls.push('requestSlot');
+      const s = script(input.runId);
+      s.calls.push('requestSlot');
       // Like the real activity: a request with a `vector` goes to the resource gate, an older one to its project gate.
-      return 'vector' in input
+      const result = await ('vector' in input
         ? requestSlot(env.client.workflow, input)
-        : requestProjectSlot(env.client.workflow, input);
+        : requestProjectSlot(env.client.workflow, input));
+      if (s.slotHold) {
+        const hold = s.slotHold;
+        s.slotHold = undefined;
+        await hold.promise;
+      }
+      // The request reached the gate and the answer could not be read, so the gate holds the run while the try fails.
+      if (s.slotFailures) {
+        s.slotFailures -= 1;
+        throw new Error('resource gate did not settle');
+      }
+      return result;
     },
     async setRunStatus(input) {
       const s = script(input.runId);
@@ -288,6 +306,7 @@ export function activities(): RunActivities & BrokerHealthActivities {
       // Stands in for the real mint: the token is used here (written to the run Secret) and never returned.
       s.secretData = { REPO_CLONE_URL: `https://x-access-token:${TOKEN}@example.test/repo.git` };
       s.jobCalled.resolve();
+      if (s.jobFailHold) await s.jobFailHold.promise;
       if (s.createLandsAfterMs !== undefined) {
         await sleepReal(s.createLandsAfterMs);
         s.calls.push('create:done');
@@ -620,8 +639,12 @@ export async function skipUntil(pred: () => boolean | Promise<boolean>, what: st
 export const waitParked = (h: WorkflowHandle) =>
   skipUntil(async () => (await state(h)).phase === 'parked', 'phase parked');
 
-export async function startHarness(): Promise<void> {
-  env = await createTimeSkippingTestEnv();
+export const startHarness = (): Promise<void> => startOn(createTimeSkippingTestEnv);
+/** On the local dev server, for a case the time-skipping server cannot run. It runs on real time. */
+export const startDevServerHarness = (): Promise<void> => startOn(createLocalTestEnv);
+
+async function startOn(createEnv: () => Promise<TestWorkflowEnvironment>): Promise<void> {
+  env = await createEnv();
   worker = await Worker.create({
     connection: env.nativeConnection,
     taskQueue: TASK_QUEUE,
