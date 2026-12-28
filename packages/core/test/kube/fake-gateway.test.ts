@@ -13,7 +13,7 @@ import { FAKE_WORKSPACE_TOKEN, FakeStore, fakeHostHandler } from '@agentdesk/plu
 import { createRunCa, issueLeaf } from '../../src/broker/ca';
 import { systemClock } from '../../src/clock';
 import { findWorkspaceRoot } from '../../src/config';
-import type { NetworkPolicy } from '../../src/gateway/policy';
+import type { NetworkPolicy, ProfilePolicy } from '../../src/gateway/policy';
 import { FakeKubeGateway, commandLine } from '../../src/kube/fake-gateway';
 import {
   BROKER_CA_KEY,
@@ -23,6 +23,7 @@ import {
   WORKSPACE_TOKEN_KEY,
   buildRunJob,
   buildSetupTestJob,
+  type LockedPodInput,
   type ProjectEnvInput,
 } from '../../src/kube/job-spec';
 import { GATEWAY_CONTAINER, type ExecSession } from '../../src/kube/gateway';
@@ -1114,46 +1115,71 @@ describe('FakeKubeGateway with a locked pod', () => {
     await rm(base, { recursive: true, force: true });
   });
 
-  const lockedJob = (id: string, calls: Call[], isLocked: boolean, allowCidrs = '') =>
+  interface LockedOptions {
+    /** What the agent profile allows, over `allowed.e2e.test`. */
+    policy?: Partial<ProfilePolicy>;
+    /** What the setup profile allows, over `setup.e2e.test`. */
+    setupPolicy?: Partial<ProfilePolicy>;
+    profiles?: LockedPodInput['profiles'];
+    setupScript?: string;
+    brokerUrl?: string;
+    isLocked?: boolean;
+    allowCidrs?: string;
+  }
+
+  const podSizes = {
+    cpuRequest: '250m',
+    cpuLimit: '2',
+    memoryRequest: '256Mi',
+    memoryLimit: '3Gi',
+    ephemeralStorageLimit: '1Gi',
+    workspaceSizeLimit: '1Gi',
+  };
+  const jobBase = {
+    orgId: ORG,
+    projectId: PROJECT,
+    image: 'fake',
+    checkoutRef: 'main',
+    gitUsername: 'x-access-token',
+    gitHost: 'fake.invalid',
+    cliTokenEnvName: 'GH_TOKEN',
+    botName: 'bot',
+    botEmail: 'bot@x.invalid',
+    setupTimeoutSeconds: 600,
+    pod: podSizes,
+  };
+  const lockOf = (o: LockedOptions) =>
+    (o.isLocked ?? true)
+      ? { locked: { allowCidrs: o.allowCidrs ?? '', profiles: o.profiles ?? { agent: 'agent' as const } } }
+      : {};
+
+  const lockedJob = (id: string, calls: Call[], o: LockedOptions) =>
     buildRunJob({
+      ...jobBase,
       broker: { placeholderEnv: [] },
-      ...(isLocked ? { locked: { allowCidrs } } : {}),
+      ...lockOf(o),
       runId: id,
-      orgId: ORG,
-      projectId: PROJECT,
-      image: 'fake',
       prompt: `--fake-broker-calls=${b64(JSON.stringify(calls))}`,
-      checkoutRef: 'main',
       credentialEnvKeys: [],
-      gitUsername: 'x-access-token',
-      gitHost: 'fake.invalid',
-      cliTokenEnvName: 'GH_TOKEN',
       maxTurns: null,
       agentEnv: [],
       deadlineSeconds: 60,
       resume: false,
-      botName: 'bot',
-      botEmail: 'bot@x.invalid',
       author: { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
-      setupTimeoutSeconds: 600,
-      setupScript: null,
-      pod: {
-        cpuRequest: '250m',
-        cpuLimit: '2',
-        memoryRequest: '256Mi',
-        memoryLimit: '3Gi',
-        ephemeralStorageLimit: '1Gi',
-        workspaceSizeLimit: '1Gi',
-      },
+      setupScript: o.setupScript ?? null,
     });
 
-  async function start(
-    calls: Call[],
-    o: { policy?: Partial<NetworkPolicy>; brokerUrl?: string; isLocked?: boolean; allowCidrs?: string } = {},
-  ) {
-    const id = runId();
-    const name = `run-${id}`;
-    const policy: NetworkPolicy = { version: 1, rules: ['allowed.e2e.test'], always: [], ...o.policy };
+  /** The pod's run Secret, its policy holding one entry per locked profile in use. */
+  async function podSecret(name: string, o: LockedOptions) {
+    const inUse = new Set(Object.values(o.profiles ?? { agent: 'agent' }));
+    const all = {
+      setup: { rules: ['setup.e2e.test'], always: [], ...o.setupPolicy },
+      agent: { rules: ['allowed.e2e.test'], always: [], ...o.policy },
+    };
+    const policy: NetworkPolicy = {
+      version: 2,
+      profiles: Object.fromEntries(Object.entries(all).filter(([profile]) => inUse.has(profile as keyof typeof all))),
+    };
     await locked.ensureSecret(
       name,
       {
@@ -1165,8 +1191,55 @@ describe('FakeKubeGateway with a locked pod', () => {
       },
       {},
     );
-    await locked.ensureJob(lockedJob(id, calls, o.isLocked ?? true, o.allowCidrs));
+  }
+
+  async function start(calls: Call[], o: LockedOptions = {}) {
+    const id = runId();
+    const name = `run-${id}`;
+    await podSecret(name, o);
+    await locked.ensureJob(lockedJob(id, calls, o));
     return { name };
+  }
+
+  /** The route of the pod's setup phase, as the fake pod gets it. */
+  const setupRoute = async (name: string) =>
+    JSON.parse((await locked.podEnv(name))?.FAKE_SETUP_ROUTE ?? 'null') as {
+      HTTPS_PROXY?: string;
+      BROKER_CA_PATH?: string;
+      AGENTDESK_BROKER_HOSTS?: string;
+    };
+
+  /** Calls made while the pod runs, as a test queues them. */
+  const queue = (name: string, calls: Call[]) =>
+    writeFile(join(state, name, 'broker-calls'), b64(JSON.stringify(calls)));
+  const releaseSetup = (name: string) => writeFile(join(state, name, 'release-setup'), '');
+  const blockedLines = async (name: string) =>
+    (await readFile(join(state, name, 'gateway-log'), 'utf8'))
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => JSON.parse(l) as unknown);
+  const blocked = (host: string, profile: string) => ({ blocked: { host, kind: 'site', profile } });
+
+  /** After this, calls take the agent's route. */
+  const sessionStarted = (name: string) =>
+    until(async () =>
+      (await readFile(join(state, name, 'log'), 'utf8').catch(() => '')).includes('agentdesk: session started'),
+    );
+
+  /** A broker that refuses every tunnel and records what was asked of it. */
+  async function brokerDouble() {
+    const asked: string[] = [];
+    const server = createHttpServer();
+    server.on('connect', (req, socket) => {
+      asked.push(req.url ?? '');
+      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    return {
+      asked,
+      url: `http://run:key@127.0.0.1:${(server.address() as AddressInfo).port}`,
+      close: () => new Promise<void>((r) => void server.close(() => r())),
+    };
   }
 
   /** The `broker-call <name> <status> <body>` lines of the pod, once `count` are there. */
@@ -1210,7 +1283,7 @@ describe('FakeKubeGateway with a locked pod', () => {
     const { name } = await start([get('gw', `https://localhost:${gatewayHostPort}/`)], {
       // The local stack opens loopback, so only the TLS trust stands between the pod and the dev host.
       allowCidrs: '127.0.0.0/8,::1/128',
-      policy: { always: [{ host: 'localhost', port: gatewayHostPort, paths: ['/**'], via: 'direct' }] },
+      policy: { rules: [], always: [{ host: 'localhost', port: gatewayHostPort, paths: ['/**'], via: 'direct' }] },
     });
     expect((await results(name, 1)).gw?.status).toBe('401');
     await locked.deleteJob(name);
@@ -1232,7 +1305,7 @@ describe('FakeKubeGateway with a locked pod', () => {
     await new Promise<number>((r) => kill.onClose(r));
     const lines: string[] = [];
     for await (const line of locked.streamLogs(name, new AbortController().signal, GATEWAY_CONTAINER)) lines.push(line);
-    expect(lines).toEqual([JSON.stringify({ blocked: { host: 'other.e2e.test', kind: 'site' } })]);
+    expect(lines).toEqual([JSON.stringify({ blocked: { host: 'other.e2e.test', kind: 'site', profile: 'agent' } })]);
     await locked.deleteJob(name);
   });
 
@@ -1379,5 +1452,133 @@ describe('FakeKubeGateway with a locked pod', () => {
     expect((await results(name, 1)).a?.status).toBe('200');
     await next.deleteJob(name);
     expect(await accepts(port)).toBe(false);
+  });
+
+  const twoProfiles = { setup: 'setup', agent: 'agent' } as const;
+  const both = (prefix: string) => [
+    get(`${prefix}-s`, 'https://setup.e2e.test/'),
+    get(`${prefix}-a`, 'https://allowed.e2e.test/'),
+  ];
+
+  it('a pod with two profiles has a route per phase', async () => {
+    const { name } = await start(both('later'), { profiles: twoProfiles, setupScript: 'x --fake-setup-hold' });
+    const setup = await setupRoute(name);
+    const env = await locked.podEnv(name);
+    expect(setup.HTTPS_PROXY).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(setup.HTTPS_PROXY).not.toBe(env?.HTTPS_PROXY);
+    expect(await readFile(setup.BROKER_CA_PATH ?? '', 'utf8')).toBe(await readFile(env?.BROKER_CA_PATH ?? '', 'utf8'));
+    await queue(name, both('held'));
+    await results(name, 2);
+    await releaseSetup(name);
+    const got = await results(name, 4);
+    expect([got['held-s']?.status, got['held-a']?.status]).toEqual(['200', '403']);
+    expect([got['later-s']?.status, got['later-a']?.status]).toEqual(['403', '200']);
+    const lines = await blockedLines(name);
+    expect(lines).toHaveLength(2);
+    expect(lines).toEqual(
+      expect.arrayContaining([blocked('allowed.e2e.test', 'setup'), blocked('setup.e2e.test', 'agent')]),
+    );
+    const port = Number(new URL(setup.HTTPS_PROXY ?? '').port);
+    await locked.deleteJob(name);
+    expect(await accepts(port)).toBe(false);
+  });
+
+  it('a mixed pod: the Full phase goes the direct way, when setup is Full', async () => {
+    const broker = await brokerDouble();
+    const { name } = await start([get('later', 'https://allowed.e2e.test/')], {
+      profiles: { agent: 'agent' },
+      setupScript: 'x --fake-setup-hold',
+      brokerUrl: broker.url,
+    });
+    expect((await setupRoute(name)).HTTPS_PROXY).toBe(broker.url);
+    expect((await locked.podEnv(name))?.HTTPS_PROXY).not.toBe(broker.url);
+    await queue(name, [get('held', 'https://allowed.e2e.test/')]);
+    expect((await results(name, 1)).held?.status).toBe('error');
+    await releaseSetup(name);
+    expect((await results(name, 2)).later?.status).toBe('200');
+    expect(broker.asked).toEqual(['allowed.e2e.test:443']);
+    await locked.deleteJob(name);
+    await broker.close();
+  });
+
+  it('a mixed pod: the Full phase goes the direct way, when the agent is Full', async () => {
+    const broker = await brokerDouble();
+    const { name } = await start([get('later', 'https://setup.e2e.test/')], {
+      profiles: { setup: 'setup' },
+      setupScript: 'x --fake-setup-hold',
+      brokerUrl: broker.url,
+    });
+    expect((await locked.podEnv(name))?.HTTPS_PROXY).toBe(broker.url);
+    await queue(name, [get('held', 'https://setup.e2e.test/')]);
+    expect((await results(name, 1)).held?.status).toBe('200');
+    await releaseSetup(name);
+    expect((await results(name, 2)).later?.status).toBe('error');
+    expect(broker.asked).toEqual(['setup.e2e.test:443']);
+    await locked.deleteJob(name);
+    await broker.close();
+  });
+
+  it('a setup test uses Setup in both containers', async () => {
+    const id = runId();
+    const name = `setup-test-${id}`;
+    const o: LockedOptions = { profiles: { setup: 'setup', agent: 'setup' } };
+    await podSecret(name, o);
+    await locked.ensureJob(
+      buildSetupTestJob({
+        ...jobBase,
+        setupTestId: id,
+        script: 'x --fake-setup-hold',
+        broker: { placeholderEnv: [] },
+        ...lockOf(o),
+      }),
+    );
+    expect((await setupRoute(name)).HTTPS_PROXY).toBe((await locked.podEnv(name))?.HTTPS_PROXY);
+    await queue(name, both('held'));
+    await results(name, 2);
+    await releaseSetup(name);
+    await sessionStarted(name);
+    await queue(name, both('later'));
+    const got = await results(name, 4);
+    expect([got['held-s']?.status, got['held-a']?.status]).toEqual(['200', '403']);
+    expect([got['later-s']?.status, got['later-a']?.status]).toEqual(['200', '403']);
+    expect(await blockedLines(name)).toEqual([blocked('allowed.e2e.test', 'setup')]);
+    await locked.deleteJob(name);
+  });
+
+  const portOf = (url: string | undefined) => Number(new URL(url ?? '').port);
+
+  it('a pod gets both gateways back after a restart, on the same ports', async () => {
+    const next = new FakeKubeGateway(state, { turnMs: 150, hostsPort });
+    const { name } = await start([], { profiles: twoProfiles, setupScript: 'x --fake-setup-hold' });
+    const ports = [portOf((await setupRoute(name)).HTTPS_PROXY), await proxyPort(name)];
+    await locked.closeGateways();
+    expect(await Promise.all(ports.map(accepts))).toEqual([false, false]);
+    expect((await next.getRunPod(name))?.name).toBe(name);
+    expect(await Promise.all(ports.map(accepts))).toEqual([true, true]);
+    await queue(name, both('held'));
+    expect((await results(name, 2))['held-s']?.status).toBe('200');
+    await releaseSetup(name);
+    await sessionStarted(name);
+    await queue(name, both('later'));
+    expect((await results(name, 4))['later-a']?.status).toBe('200');
+    await next.deleteJob(name);
+    expect(await Promise.all(ports.map(accepts))).toEqual([false, false]);
+  });
+
+  it('a gateway that cannot start closes the others of its pod', async () => {
+    const next = new FakeKubeGateway(state, { turnMs: 150, hostsPort });
+    const { name } = await start([], { profiles: twoProfiles, setupScript: 'x --fake-setup-hold' });
+    const setupPort = portOf((await setupRoute(name)).HTTPS_PROXY);
+    const agentPort = await proxyPort(name);
+    await locked.closeGateways();
+    const taken = createHttpServer();
+    await new Promise<void>((r) => taken.listen(agentPort, '127.0.0.1', r));
+    // Another process serving the pod is not an error: a later read tries again.
+    expect((await next.getRunPod(name))?.name).toBe(name);
+    expect(await accepts(setupPort)).toBe(false);
+    await new Promise<void>((r) => void taken.close(() => r()));
+    await next.getRunPod(name);
+    expect(await Promise.all([setupPort, agentPort].map(accepts))).toEqual([true, true]);
+    await next.deleteJob(name);
   });
 });

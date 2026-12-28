@@ -10,6 +10,7 @@ import {
   existsSync,
 } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createServer as createTlsServer } from 'node:tls';
@@ -54,6 +55,7 @@ const POD_ENV = [
   'BROKER_CA_PATH',
   'AGENTDESK_BROKER_HOSTS',
   'FAKE_DIRECT_CA_PATH',
+  'FAKE_SETUP_ROUTE',
   'AGENTDESK_AGENT_ENDPOINT',
 ];
 
@@ -196,11 +198,13 @@ describe('fake-pod.mjs', () => {
 
     // A loopback HTTP CONNECT proxy double that terminates TLS itself with a leaf from a run CA, so the pod must
     // trust BROKER_CA_PATH and reach it through HTTPS_PROXY for the call to succeed.
-    async function proxyDouble(): Promise<{ port: number; caPath: string; seen: SeenRequest[] }> {
+    async function proxyDouble(
+      caName = 'broker-ca.crt',
+    ): Promise<{ port: number; caPath: string; seen: SeenRequest[] }> {
       const clock = { now: () => new Date(Date.now() - 60_000) };
       const ca = await createRunCa({ clock, validForMs: 3_600_000 });
       const leaf = await issueLeaf(ca, 'localhost', { clock });
-      const caPath = join(dir, 'broker-ca.crt');
+      const caPath = join(dir, caName);
       writeFileSync(caPath, ca.certPem);
       const seen: SeenRequest[] = [];
       let connect = '';
@@ -382,6 +386,144 @@ describe('fake-pod.mjs', () => {
       });
       await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
       expect(brokerLines()[0]).toMatch(/^agentdesk: broker-call dead error /);
+    });
+
+    describe('a route per phase', () => {
+      const call = (name: string, extra: { session?: string } = {}) => ({
+        name,
+        method: 'GET',
+        url: `https://localhost:3443/${name}`,
+        ...extra,
+      });
+      const paths = (seen: SeenRequest[]) => seen.map((r) => r.url);
+      const queue = (calls: unknown[]) => writeFileSync(join(dir, 'broker-calls'), b64(JSON.stringify(calls)));
+      const release = () => {
+        writeFileSync(join(dir, 'release-setup'), '');
+        advance(TICK_MS);
+      };
+      /** A two-container pod: setup's route in FAKE_SETUP_ROUTE, the agent's in the env. */
+      async function phases(env: Record<string, string>) {
+        const setup = await proxyDouble('setup-ca.crt');
+        const agent = await proxyDouble('agent-ca.crt');
+        await boot({
+          HTTPS_PROXY: `http://127.0.0.1:${agent.port}`,
+          BROKER_CA_PATH: agent.caPath,
+          FAKE_SETUP_ROUTE: JSON.stringify({
+            HTTPS_PROXY: `http://127.0.0.1:${setup.port}`,
+            BROKER_CA_PATH: setup.caPath,
+          }),
+          RUN_PHASE: 'agent',
+          ...env,
+        });
+        return { setup, agent };
+      }
+
+      it('prompt calls wait for the agent phase', async () => {
+        const { setup, agent } = await phases({
+          SETUP_SCRIPT: 'x --fake-setup-hold',
+          PROMPT: callsArg([call('prompt')]),
+        });
+        // A queued call that is answered shows that a prompt call had time to arrive.
+        queue([call('queued')]);
+        advance(TICK_MS);
+        await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+        expect(paths(setup.seen)).toEqual(['/queued']);
+        expect(agent.seen).toEqual([]);
+        release();
+        await vi.waitFor(() => expect(brokerLines()).toHaveLength(2));
+        expect(paths(agent.seen)).toEqual(['/prompt']);
+        expect(paths(setup.seen)).toEqual(['/queued']);
+      });
+
+      it('a resume sends its prompt calls at once', async () => {
+        const p = await proxyDouble();
+        const volume = join(dir, 'volume');
+        mkdirSync(volume);
+        writeFileSync(join(volume, 'session-started'), '');
+        await boot({
+          HTTPS_PROXY: `http://127.0.0.1:${p.port}`,
+          BROKER_CA_PATH: p.caPath,
+          RUN_MODE: 'resume',
+          FAKE_VOLUME_DIR: volume,
+          SETUP_SCRIPT: 'x --fake-setup-hold',
+          PROMPT: callsArg([call('prompt')]),
+        });
+        await vi.waitFor(() => expect(paths(p.seen)).toEqual(['/prompt']));
+      });
+
+      it("a call queued while setup is held uses Setup's route, a later one the agent's", async () => {
+        const { setup, agent } = await phases({ SETUP_SCRIPT: 'x --fake-setup-hold' });
+        queue([call('held')]);
+        advance(TICK_MS);
+        await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+        release();
+        queue([call('later')]);
+        advance(TICK_MS);
+        await vi.waitFor(() => expect(brokerLines()).toHaveLength(2));
+        expect(paths(setup.seen)).toEqual(['/held']);
+        expect(paths(agent.seen)).toEqual(['/later']);
+        expect(read('log')).not.toContain('127.0.0.1');
+      });
+
+      it('a named session opened in setup is closed at the switch', async () => {
+        const clock = { now: () => new Date(Date.now() - 60_000) };
+        const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+        const leaf = await issueLeaf(ca, 'localhost', { clock });
+        const caPath = join(dir, 'session-ca.crt');
+        writeFileSync(caPath, ca.certPem);
+        const seen: string[] = [];
+        let answerFirst = (): void => {};
+        const tls = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, (req, res) => {
+          seen.push(req.url ?? '');
+          if (req.url === '/first') answerFirst = () => res.end('late');
+          else res.end('ok');
+        });
+        const proxy = createHttpServer();
+        proxy.on('connect', (_req, clientSocket) => {
+          clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+          clientSocket.on('error', () => {});
+          tls.emit('connection', clientSocket);
+        });
+        await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+        closers.push(() => {
+          proxy.close();
+          proxy.closeAllConnections();
+          tls.closeAllConnections();
+        });
+        await boot({
+          FAKE_SETUP_ROUTE: JSON.stringify({
+            HTTPS_PROXY: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+            BROKER_CA_PATH: caPath,
+          }),
+          RUN_PHASE: 'agent',
+          SETUP_SCRIPT: 'x --fake-setup-hold',
+        });
+        queue([call('first', { session: 's' }), call('second', { session: 's' })]);
+        advance(TICK_MS);
+        await vi.waitFor(() => expect(seen).toEqual(['/first']));
+        release();
+        answerFirst();
+        await vi.waitFor(() => expect(brokerLines()).toHaveLength(2));
+        expect(brokerLines()[1]).toMatch(/^agentdesk: broker-call second error /);
+        expect(seen).toEqual(['/first']);
+      });
+
+      it('a failed setup sends no prompt call', async () => {
+        const p = await proxyDouble();
+        await expect(
+          boot({
+            HTTPS_PROXY: `http://127.0.0.1:${p.port}`,
+            BROKER_CA_PATH: p.caPath,
+            RUN_PHASE: 'agent',
+            SETUP_SCRIPT: 'x --fake-setup-fail',
+            PROMPT: callsArg([call('prompt')]),
+          }),
+        ).rejects.toMatchObject({ code: 78 });
+        vi.useRealTimers();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(brokerLines()).toEqual([]);
+        expect(p.seen).toEqual([]);
+      });
     });
 
     it('logs a hash line for each listed credential name, the E2E_ names and no unlisted name', async () => {

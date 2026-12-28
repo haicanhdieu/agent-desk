@@ -591,13 +591,13 @@ Delivers WI-9.
   - Env `FAKE_SETUP_ROUTE`: JSON of `HTTPS_PROXY`, `BROKER_CA_PATH`, `AGENTDESK_BROKER_HOSTS`, each optional; set only when the Job has a `setup` container.
   - The file `gateway-log` holds lines with a profile.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `fake-gateway.test.ts`: "a pod with two profiles has a route per phase" (two ports, each enforcing its own rules, both log to `gateway-log` with their profile); "a mixed pod: the Full phase goes the direct way" in both orders; "a setup test uses Setup in both containers"; "a pod gets both gateways back after a restart, on the same ports".
   - `fake-pod.test.ts`: "prompt calls wait for the agent phase"; "a resume sends its prompt calls at once"; "a call queued while setup is held uses Setup's route, a later one the agent's"; "a named session opened in setup is closed at the switch"; "a failed setup sends no prompt call" (with `--fake-setup-fail`, the results file stays without it after the pod ended).
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3: Implement.** Which container is locked, and by which profile, is read from the Job's volume mounts, not guessed. `GatewayFile` holds a port per profile; start, revive and close handle all of a pod's gateways, and one that fails to start closes the others. In `fake-pod.mjs`, one variable holds the current route: `FAKE_SETUP_ROUTE` until setup has passed, then the process env. `startBrokerCalls` still polls the file from the start, but prompt calls are added only at the switch. No sleeps: order comes from `release-setup`. The proxy URL holds the proxy key, so the fake never logs it.
-- [ ] **Step 4:** Run the same cases plus the existing locked and broker-call cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `test(core): give the fake pod a network route per phase`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3: Implement.** Which container is locked, and by which profile, is read from the Job's volume mounts, not guessed. `GatewayFile` holds a port per profile; start, revive and close handle all of a pod's gateways, and one that fails to start closes the others. In `fake-pod.mjs`, one variable holds the current route: `FAKE_SETUP_ROUTE` until setup has passed, then the process env. `startBrokerCalls` still polls the file from the start, but prompt calls are added only at the switch. No sleeps: order comes from `release-setup`. The proxy URL holds the proxy key, so the fake never logs it.
+- [x] **Step 4:** Run the same cases plus the existing locked and broker-call cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `test(core): give the fake pod a network route per phase`.
 
 ### Task 9: Worker: blocked sites per profile
 
