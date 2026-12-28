@@ -3,6 +3,7 @@
 // tested in resource-gate.workflow.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  calledWith,
   fireTimer,
   pendingTimers,
   resetRuntime,
@@ -279,6 +280,18 @@ describe('the run asks the resource gate for its runner size', () => {
     expect(failed?.failureCode).toBe('run_exceeds_allocation');
     expect(failed?.failureReason).toMatch(/allocation/);
     expect(released('resource-gate')).toHaveLength(1);
+  });
+});
+
+describe('a slot request against a slow gate', () => {
+  it('keeps retrying for 15 minutes in total, with no attempt cap', async () => {
+    const h = start();
+    await waitFor('the slot request', () => h.requests.length === 1);
+
+    expect(calledWith.requestSlot).toMatchObject({
+      scheduleToCloseTimeout: '15 minutes',
+      retry: { initialInterval: '1s', maximumInterval: '1m', maximumAttempts: 0 },
+    });
   });
 });
 
