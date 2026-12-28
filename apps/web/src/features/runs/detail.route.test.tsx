@@ -1458,7 +1458,12 @@ describe('run detail route, blocked sites', () => {
     expect(within(await panel()).getByText('Activity')).toBeInTheDocument();
     server.use(
       routeHandler('runs.blockedSites', async () =>
-        jsonResponse({ items: [{ host: 'back.example.com', kind: 'site' }], page: 1, pageSize: 20, total: 1 }),
+        jsonResponse({
+          items: [{ host: 'back.example.com', kind: 'site', profiles: [] }],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+        }),
       ),
     );
     await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -1469,7 +1474,12 @@ describe('run detail route, blocked sites', () => {
     dbRun(62).blockedSiteCount = 1;
     server.use(
       routeHandler('runs.blockedSites', async () =>
-        jsonResponse({ items: [{ host: 'kept.example.com', kind: 'site' }], page: 1, pageSize: 20, total: 1 }),
+        jsonResponse({
+          items: [{ host: 'kept.example.com', kind: 'site', profiles: [] }],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+        }),
       ),
     );
     await renderRoute(`${base}/runs/62`);

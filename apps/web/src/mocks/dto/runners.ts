@@ -1,4 +1,11 @@
-import type { RuleDto, RunDto, RunnerNetworkAccess, RunnerSize, SetupTestStatus } from '@agentdesk/contracts';
+import type {
+  RuleDto,
+  RunDto,
+  RunnerNetworkAccess,
+  RunnerNetworkProfiles,
+  RunnerSize,
+  SetupTestStatus,
+} from '@agentdesk/contracts';
 import { ruleFixtures } from '@/mocks/dto/rules';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { environmentFixtures, setupScriptFixtures } from '@/mocks/dto/setup';
@@ -36,6 +43,8 @@ export interface RunnerDtoFixture {
   setupState: RunnerSetupStateFixture;
   /** `rules`: spawners whose runs start on it (the default runner also counts the ones on Project default). */
   usage: { rules: number; blockingRuns: number };
+  networkProfiles: RunnerNetworkProfiles;
+  /** @deprecated Equals the agent profile. */
   networkAccess: RunnerNetworkAccess;
   createdAt: string;
   updatedAt: string;
@@ -66,8 +75,9 @@ const network = (
   allowedRules: string[] = [],
   allowPackageManagers = true,
 ): RunnerNetworkAccess => ({ level, allowedRules, allowPackageManagers });
+const sameInBoth = (access: RunnerNetworkAccess): RunnerNetworkProfiles => ({ setup: access, agent: access });
 /** A runner from before the release, as the migration leaves it. */
-const FULL_NETWORK = network('full');
+const FULL_NETWORK = sameInBoth(network('full'));
 
 /** invoicer-api runners by network access case; every other seeded runner is Full. */
 export const networkRunners = {
@@ -75,6 +85,11 @@ export const networkRunners = {
   limited: runnerIds.largeBuild,
   full: runnerIds.default,
   withPaths: runnerIds.nightly,
+  // The four below exist only in the mock scenario `network-profiles` (`profileRunnerFixtures`).
+  differs: uuid(10),
+  fullNone: uuid(11),
+  fullLimited: uuid(12),
+  oldLimited: uuid(13),
 } as const;
 
 /** The platform default size (a runner whose `size` is null). */
@@ -88,7 +103,10 @@ const passed = (version: number, matches = true): RunnerSetupStateFixture => ({
   lastTest: { status: 'passed', exitCode: 0, finishedAt: finished(90), matchesCurrentScript: matches },
 });
 
-const runner = (over: Partial<RunnerDtoFixture> & Pick<RunnerDtoFixture, 'id' | 'name'>): RunnerDtoFixture => ({
+const runner = ({
+  networkProfiles = FULL_NETWORK,
+  ...over
+}: Partial<Omit<RunnerDtoFixture, 'networkAccess'>> & Pick<RunnerDtoFixture, 'id' | 'name'>): RunnerDtoFixture => ({
   projectId: ids.project.invoicerApi,
   description: null,
   isDefault: false,
@@ -101,7 +119,8 @@ const runner = (over: Partial<RunnerDtoFixture> & Pick<RunnerDtoFixture, 'id' | 
   exposedSecrets: over.secrets ?? 0,
   setupState: { version: null, lastTest: null },
   usage: { rules: 0, blockingRuns: 0 },
-  networkAccess: FULL_NETWORK,
+  networkProfiles,
+  networkAccess: networkProfiles.agent,
   createdAt: '2026-11-01T09:00:00.000Z',
   updatedAt: '2026-11-10T09:00:00.000Z',
   ...over,
@@ -144,12 +163,12 @@ export const runnerFixtures: RunnerDtoFixture[] = [
     secrets: 1,
     setupState: passed(2),
     usage: { rules: 1, blockingRuns: 0 },
-    networkAccess: network('limited'),
+    networkProfiles: sameInBoth(network('limited')),
   }),
   runner({
     id: runnerIds.nightly,
     name: 'Nightly dependency check',
-    networkAccess: network('limited', ['example.com', 'api.example.com/repos/*/issues'], false),
+    networkProfiles: sameInBoth(network('limited', ['example.com', 'api.example.com/repos/*/issues'], false)),
     variables: 1,
     secrets: 0,
     setupState: {
@@ -160,11 +179,37 @@ export const runnerFixtures: RunnerDtoFixture[] = [
   runner({
     id: runnerIds.triage,
     name: 'Triage',
-    networkAccess: network('none'),
+    networkProfiles: sameInBoth(network('none')),
     description: 'Light jobs that only read the ticket.',
     size: size(0.5, 1),
     effectiveSize: size(0.5, 1),
     setupState: { version: null, lastTest: null },
+  }),
+];
+
+const agentSite = network('limited', ['agent.example.com'], false);
+
+/** More network access cases, added by the mock scenario `network-profiles` only: other specs count the list above. */
+export const profileRunnerFixtures: RunnerDtoFixture[] = [
+  runner({
+    id: networkRunners.differs,
+    name: 'Phases differ',
+    networkProfiles: { setup: network('limited', ['setup.example.com']), agent: agentSite },
+  }),
+  runner({
+    id: networkRunners.fullNone,
+    name: 'Setup only online',
+    networkProfiles: { setup: network('full'), agent: network('none') },
+  }),
+  runner({
+    id: networkRunners.fullLimited,
+    name: 'Setup fully online',
+    networkProfiles: { setup: network('full'), agent: agentSite },
+  }),
+  runner({
+    id: networkRunners.oldLimited,
+    name: 'Old allowed site',
+    networkProfiles: sameInBoth(network('limited', ['old.example.com'], false)),
   }),
 ];
 

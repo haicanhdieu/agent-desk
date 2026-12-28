@@ -11,6 +11,7 @@ const entry = (over: Partial<AuditEntryDto>): AuditEntryDto => ({
   target: { type: null, id: null, label: null },
   changes: [],
   projects: [],
+  networkProfile: null,
   ...over,
 });
 
@@ -100,6 +101,24 @@ describe('describeAction: runner targets (BR-42, BR-54)', () => {
   it('words the network access route like the typed entry', () => {
     expect(joined('PUT runners.networkAccess')).toBe(' updated the network access on runner Large build');
     expect(joined('PUT runners.networkAccess', null)).toBe(' updated the network access on a runner');
+  });
+
+  it.each([
+    ['setup', 'Setup', 'Large build', ' updated network access for the Setup profile on runner Large build'],
+    ['agent', 'Agent run', 'Large build', ' updated network access for the Agent run profile on runner Large build'],
+    ['setup', 'Setup', null, ' updated network access for the Setup profile on a runner'],
+    ['agent', 'Agent run', null, ' updated network access for the Agent run profile on a runner'],
+  ] as const)('names the %s profile (%s) of a network change on runner %s', (networkProfile, name, label, sentence) => {
+    const parts = describeAction(
+      entry({ action: 'project.runner_network.updated', target: runner(label), networkProfile }),
+    );
+    expect(parts.map((p) => p.text).join('')).toBe(sentence);
+    expect(parts.filter((p) => p.strong).map((p) => p.text)).toEqual(label === null ? [name] : [name, label]);
+  });
+
+  it('words the network profile route like a change from before profiles', () => {
+    expect(joined('PUT runners.networkProfile')).toBe(' updated the network access on runner Large build');
+    expect(joined('PUT runners.networkProfile', null)).toBe(' updated the network access on a runner');
   });
 
   it('BR-42 words a secret on the runner', () => {

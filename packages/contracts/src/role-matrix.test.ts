@@ -129,7 +129,7 @@ const MATRIX: Record<RouteKey, Row> = {
   'runners.get': ADMINS,
   'runners.update': ADMINS,
   'runners.size': ADMINS,
-  'runners.networkAccess': ADMINS,
+  'runners.networkProfile': ADMINS,
   'runners.setDefault': ADMINS,
   'runners.remove': ADMINS,
   'runnerEnv.list': ADMINS,

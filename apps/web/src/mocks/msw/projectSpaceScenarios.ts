@@ -293,6 +293,7 @@ function record(
     target: { type: 'user', id: entry.target.userId, label: entry.target.name },
     changes: entry.changes,
     projects: [],
+    networkProfile: null,
   });
 }
 

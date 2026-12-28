@@ -8,7 +8,14 @@ import {
 } from '@nestjs/common';
 import type { Logger } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PROMPT_PLACEHOLDERS, flattenRoutes, routeAccess, routes, type RouteKey } from '@agentdesk/contracts';
+import {
+  NetworkProfile,
+  PROMPT_PLACEHOLDERS,
+  flattenRoutes,
+  routeAccess,
+  routes,
+  type RouteKey,
+} from '@agentdesk/contracts';
 import {
   roleAssignments,
   roles,
@@ -29,6 +36,7 @@ import { SessionGuard } from '../src/auth/session.guard';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { customRole, loginWithRole } from './helpers/project-env';
 import { registeredRoutes } from './helpers/routes';
 import { defaultRunnerId } from './helpers/runners';
 import { makeUsageEntry } from './helpers/usage';
@@ -610,7 +618,10 @@ describe('permission and project scope', () => {
         [call('PATCH', '/api/rules/:ruleId'), { ruleId: ruleP2 }],
         [call('GET', '/api/runners/:runnerId'), { runnerId: runnerP2 }],
         [call('PUT', '/api/runners/:runnerId/size'), { runnerId: runnerP2 }],
-        [call('PUT', '/api/runners/:runnerId/network-access'), { runnerId: runnerP2 }],
+        ...NetworkProfile.options.map((profile): [Call, Record<string, unknown>] => [
+          call('PUT', '/api/runners/:runnerId/network-profiles/:profile'),
+          { runnerId: runnerP2, profile },
+        ]),
         [call('GET', '/api/runs/:runId/blocked-sites'), { runId: runP2 }],
         [call('POST', '/api/runners/:runnerId/default'), { runnerId: runnerP2 }],
         [call('DELETE', '/api/runners/:runnerId'), { runnerId: runnerP2 }],
@@ -651,6 +662,62 @@ describe('permission and project scope', () => {
     });
   });
 
+  describe.each(NetworkProfile.options)('the %s network profile (#733 BR-24, BR-25)', (profile) => {
+    const body = { level: 'none', allowedRules: [], allowPackageManagers: false };
+    const save = (runnerId: string, cookie: string) =>
+      send('PUT', `/api/runners/${runnerId}/network-profiles/${profile}`, cookie, body);
+    /** The two reads that carry the profiles. */
+    const reads = (runnerId: string, projectId: string) => [
+      `/api/runners/${runnerId}`,
+      `/api/projects/${projectId}/runners`,
+    ];
+
+    it('lets the owner and the project admin save and read it', async () => {
+      for (const cookie of [owner, adm]) {
+        const saved = await save(runnerP1, cookie);
+        expect(saved.statusCode, saved.body).toBe(200);
+        for (const url of reads(runnerP1, p1)) {
+          const res = await send('GET', url, cookie);
+          expect(res.statusCode, url).toBe(200);
+          expect(res.body, url).toContain('networkProfiles');
+        }
+      }
+    });
+
+    it('refuses a member and a viewer with 403, for an unknown id too', async () => {
+      for (const cookie of [mem, vw]) {
+        for (const id of [runnerP1, runnerB, RANDOM]) expect((await save(id, cookie)).statusCode, id).toBe(403);
+        for (const url of reads(runnerP1, p1)) {
+          const res = await send('GET', url, cookie);
+          expect(res.statusCode, url).toBe(403);
+          expect(res.body, url).not.toContain('networkProfiles');
+        }
+      }
+    });
+
+    it('answers 404 for another project and for another org, and 401 signed out', async () => {
+      for (const [cookie, runnerId, projectId, status] of [
+        [adm, runnerP2, p2, 404],
+        [bob, runnerP1, p1, 404],
+        ['', runnerP1, p1, 401],
+      ] as const) {
+        expect((await save(runnerId, cookie)).statusCode).toBe(status);
+        for (const url of reads(runnerId, projectId)) {
+          const res = await send('GET', url, cookie);
+          expect(res.statusCode, url).toBe(status);
+          expect(res.body, url).not.toContain('networkProfiles');
+        }
+      }
+    });
+
+    it('refuses a role with setup:read alone the save', async () => {
+      const role = await customRole(t, orgA, ['setup:read']);
+      const reader = await loginWithRole(t, orgA, `sc-net-reader-${profile}`, role);
+      expect((await send('GET', `/api/runners/${runnerP1}`, reader)).statusCode).toBe(200);
+      expect((await save(runnerP1, reader)).statusCode).toBe(403);
+    });
+  });
+
   describe('permission is checked before the target is looked up (BR-6)', () => {
     it('a viewer gets 403 on a random rule id, a malformed one and a real rule with an invalid body', async () => {
       for (const id of [RANDOM, 'not-a-uuid', ruleP1]) {
@@ -674,7 +741,10 @@ describe('permission and project scope', () => {
       for (const id of [runnerP1, runnerB, RANDOM]) {
         expect((await send('GET', `/api/runners/${id}`, mem)).statusCode, id).toBe(403);
         expect((await send('PUT', `/api/runners/${id}/size`, mem, { size: null })).statusCode, id).toBe(403);
-        expect((await send('PUT', `/api/runners/${id}/network-access`, mem, network)).statusCode, id).toBe(403);
+        for (const profile of NetworkProfile.options) {
+          const res = await send('PUT', `/api/runners/${id}/network-profiles/${profile}`, mem, network);
+          expect(res.statusCode, `${profile} ${id}`).toBe(403);
+        }
         expect((await send('DELETE', `/api/runners/${id}`, mem)).statusCode, id).toBe(403);
       }
     });
@@ -733,7 +803,10 @@ describe('permission and project scope', () => {
         expect((await send('GET', `/api/runners/${runnerB}`, cookie)).statusCode).toBe(404);
         expect((await send('PATCH', `/api/runners/${runnerB}`, cookie, { name: 'x' })).statusCode).toBe(404);
         expect((await send('PUT', `/api/runners/${runnerB}/size`, cookie, { size: null })).statusCode).toBe(404);
-        expect((await send('PUT', `/api/runners/${runnerB}/network-access`, cookie, network)).statusCode).toBe(404);
+        for (const profile of NetworkProfile.options) {
+          const url = `/api/runners/${runnerB}/network-profiles/${profile}`;
+          expect((await send('PUT', url, cookie, network)).statusCode, url).toBe(404);
+        }
         expect((await send('POST', `/api/runners/${runnerB}/default`, cookie)).statusCode).toBe(404);
         expect((await send('DELETE', `/api/runners/${runnerB}`, cookie)).statusCode).toBe(404);
         expect((await send('GET', `/api/projects/${pb}/runners`, cookie)).statusCode).toBe(404);
@@ -907,7 +980,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'runners.get': tenant(403),
   'runners.update': tenant(403),
   'runners.size': tenant(403),
-  'runners.networkAccess': tenant(403),
+  'runners.networkProfile': tenant(403),
   'runners.setDefault': tenant(403),
   'runners.remove': tenant(403),
   'runnerEnv.list': tenant(403),
@@ -1348,6 +1421,7 @@ describe('denial table over every route, stream and terminal', () => {
       requestId: '7c1f0e52-94ab-4d36-8b7a-1e5d2c90f3a4',
       pendingTriggerId: '9b2f4c70-1d3e-4a58-b6c1-7e0a5d8f3c24',
       name: 'fix',
+      profile: NetworkProfile.options[0] ?? '',
       version: '1',
       number: '1',
     };
@@ -1373,7 +1447,7 @@ describe('denial table over every route, stream and terminal', () => {
       'runners.create': { name: 'Denied runner' },
       'runners.update': { name: 'Denied rename' },
       'runners.size': { size: null },
-      'runners.networkAccess': { level: 'full', allowedRules: [], allowPackageManagers: true },
+      'runners.networkProfile': { level: 'full', allowedRules: [], allowPackageManagers: true },
       'setupScript.put': { body: 'echo denied', baseVersion: null },
       'projectEnv.createVar': { name: 'DENIED_VAR', value: 'denied' },
       'projectEnv.updateVar': { value: 'denied' },

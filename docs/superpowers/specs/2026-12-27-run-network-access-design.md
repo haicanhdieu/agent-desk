@@ -1,4 +1,4 @@
-<!-- dev-plan: kind=spec id=run-network-access rev=2 hash=679448954bb0 source=issue#697 -->
+<!-- dev-plan: kind=spec id=run-network-access rev=3 hash=020f7f776e60 source=issue#697 -->
 # Run network access design
 
 Status: draft. Sensitive paths: run Job/runner, terminal, secrets/tokens (the broker proxy key moves to the gateway), RLS (a new table), migrations.
@@ -7,15 +7,15 @@ Source: issue #697
 ## Summary
 
 Today a run's code can send data to any public address, and a project admin cannot limit it.
-Each runner gets a **Network access** setting: None, Limited or Full. At None and Limited a gateway in the run's pod checks every request of every tool; Full stays today's pod.
-Admins and owners change the setting; it applies to pods created after the save. Anyone who can read a run sees which sites were blocked.
-Existing runners become Full. New runners start at Limited with package managers allowed.
+Each runner has two **Network access** profiles, **Setup** (the setup script and setup tests) and **Agent run** (the agent and its tools), each None, Limited or Full. A container held to None or Limited goes through a gateway in the run's pod, which checks every request of every tool; a pod with both profiles at Full is today's pod.
+Admins and owners change each profile; a change applies to pods created after the save. Anyone who can read a run sees which sites were blocked, and in which phase.
+Runners from before the setting existed are Full. New runners start both profiles at Limited with package managers allowed. The profiles per phase came with #733 (`2026-12-28-network-phase-profiles-design.md`).
 
 ## Business rules
 
 Confirmed by the human at planning time.
 
-"The run" includes its setup script, its agent, everything the agent starts and the terminal.
+"The run" includes its setup script, its agent, everything the agent starts and the terminal. The **setup phase** is the `setup` container, which clones, installs the pinned tools and runs the setup script; it exists only on a fresh start of a runner with a setup script. The **agent phase** is everything after it.
 
 ### Goal
 
@@ -25,10 +25,11 @@ A project admin decides which sites a runner's runs can use, people can see what
 
 | Actor | May do |
 | ----- | ------ |
-| Owner, admin (org or project scope) | View (`setup:read`) and change (`setup:update`) the setting on the project's runners. |
-| Member, viewer | Cannot see or change the setting. See the blocked sites of runs they can read (`run:read`). |
-| Setup script, agent, anything it starts, setup test, terminal user | Are held to the runner's setting. |
-| Ticket sources, SCM webhook senders | Never touch the setting. |
+| Owner, admin (org or project scope) | View (`setup:read`) and change (`setup:update`) both profiles on the project's runners. |
+| Member, viewer | Cannot see or change the profiles. See the blocked sites of runs they can read (`run:read`). |
+| Setup script, setup test | Are held to the runner's Setup profile. |
+| Agent, anything it starts, terminal user | Are held to the runner's Agent run profile. |
+| Ticket sources, SCM webhook senders | Never touch a profile. |
 
 No new permission or role. A setup test's log keeps `setup:read`.
 
@@ -36,15 +37,17 @@ No new permission or role. A setup test's log keeps `setup:read`.
 
 Surface: UI (every change reaches a person on the Runners page, the run page and terminal, the setup test log or the project audit page)
 
+A run "at" a level in a rule means that the profile of the phase making the call has that level.
+
 | Id    | Category            | Rule |
 | ----- | ------------------- | ---- |
-| BR-1  | conditional-display | When an owner or admin opens a runner's network access → they see only the picked level with its description, and what is always reachable; when they open the dropdown, they see all three levels with their descriptions, and after picking one only that one shows. |
-| BR-2  | conditional-display | When an admin picks Limited → they see the "Allowed sites" box and Allow package managers; at None and Full both are hidden. |
-| BR-3  | persistence         | When an admin saves a level, rules or the checkbox → they see the same values after a reload. |
-| BR-4  | persistence         | When an admin changes level and back, also with a save between → the rules and checkbox are as before. |
-| BR-5  | persistence         | When an admin creates a runner, or a new project gets its Default runner → it shows Limited with Allow package managers checked. |
+| BR-1  | conditional-display | When an owner or admin opens a runner's network access → they see the Profile dropdown on "Setup", only the picked profile's picked level with its description, and what is always reachable; when they open the level dropdown, they see all three levels with their descriptions, and after picking one only that one shows. |
+| BR-2  | conditional-display | When an admin picks Limited for a profile → they see that profile's "Allowed sites" box and Allow package managers; at None and Full both are hidden. |
+| BR-3  | persistence         | When an admin saves a profile's level, rules or checkbox → they see the same values after a reload, and the other profile is unchanged. |
+| BR-4  | persistence         | When an admin changes a profile's level and back, also with a save between → that profile's rules and checkbox are as before. |
+| BR-5  | persistence         | When an admin creates a runner, or a new project gets its Default runner → both profiles show Limited with Allow package managers checked. |
 | BR-6  | persistence         | When an admin opens a runner from before the release → it shows Full, and its runs reach what they did before. |
-| BR-7  | persistence         | When an admin duplicates a runner → the copy shows the source's level, rules and checkbox. |
+| BR-7  | persistence         | When an admin duplicates a runner → the copy shows the source's level, rules and checkbox in both profiles. |
 | BR-8  | navigation          | When an admin opens the package manager list from the setting → they see every site on it. |
 | BR-9  | conditional-display | When an admin picks None or Limited → the screen says the code host's GraphQL API can still reach other repositories the connection's token can; at Full it does not show. |
 | BR-10 | conditional-display | When an admin picks Limited → the screen says rules only add up, so a path rule does not narrow a site the package manager list allows. |
@@ -63,22 +66,22 @@ Surface: UI (every change reaches a person on the Runners page, the run page and
 | BR-23 | permission          | When a request connects to an allowed site but asks for one that is not allowed (domain fronting) → it is blocked as in BR-27, naming the site it asked for, and that site is in Blocked sites. |
 | BR-24 | side-effect         | When an allowed site redirects to a blocked one → the second call fails. |
 | BR-25 | permission          | When a run at any level calls a private or internal address, directly or through a listed domain → it fails, except in a range the operator opened; that range does not widen None or Limited. |
-| BR-26 | side-effect         | When a setup script, setup test or terminal user calls a site → it is allowed or blocked exactly as for the agent of a run on that runner. |
+| BR-26 | side-effect         | When a setup script or setup test calls a site → it is allowed or blocked by the Setup profile; when the agent, a repository plugin or a terminal user calls one → by the Agent run profile. |
 | BR-27 | feedback-state      | When a request is blocked → it fails quickly with a message that says network access blocked it and names the site. |
 | BR-28 | feedback-state      | When a tool does not accept the gateway's certificate at None or Limited → it fails and never gets through unchecked. |
-| BR-29 | conditional-display | When a run has blocked sites, anyone who can read the run opens it → they see a "Blocked sites" list, each site once, during the run and after it. |
-| BR-30 | conditional-display | When a run is blocked from many sites → every one of them is in the Blocked sites list, also after a reload and after the run ends. |
+| BR-29 | conditional-display | When a run has blocked sites, anyone who can read the run opens it → they see a "Blocked sites" list, each site once with the phase or phases that blocked it ("Setup", "Agent run"), during the run and after it; a site stored before profiles has no phase. |
+| BR-30 | conditional-display | When a run is blocked from many sites → every one of them is in the Blocked sites list with its phases, also after a reload and after the run ends. |
 | BR-31 | feedback-state      | When a setup script fails after a blocked call → the setup test log names every blocked site. |
-| BR-32 | state-transition    | When an admin changes the level, rules or checkbox while a run has a pod → that run keeps the setting it started with, tighter or looser, also after Keep session or past its time limit. |
-| BR-38 | state-transition    | When a run gets a new pod (new run, Resume, ticket reply, automatic resume, automatic requeue, reopened run), or a setup test starts → it uses the setting saved at that time. |
+| BR-32 | state-transition    | When an admin changes either profile while a run has a pod, also while it is still in setup → that run keeps both profiles it started with, tighter or looser, also after Keep session or past its time limit. |
+| BR-38 | state-transition    | When a run gets a new pod (new run, Resume, ticket reply, automatic resume, automatic requeue, reopened run), or a setup test starts → it uses the profiles saved at that time; a run that continues its session does not run setup again, so it follows the Agent run profile. |
 | BR-39 | feedback-state      | When a limit cannot be put in place → a None or Limited run does not start and the run page says "the network limit could not be set up"; a resume, or a requeue once its tries are used up, stays paused with that reason, and a reopened run stays finished. |
-| BR-40 | side-effect         | When an admin changes the setting → the project audit page shows who, when, old and new values; a save with no change adds nothing. |
+| BR-40 | side-effect         | When an admin changes a profile → the project audit page shows who, when, which profile, old and new values; a save with no change adds nothing. |
 | BR-41 | permission          | When a member or viewer opens the setting → they get Forbidden and cannot read or change it. |
 | BR-42 | permission          | When an admin of another project or org asks for the runner → it is not found. |
 | BR-43 | permission          | When a person can read but not change runners (fixture role only) → the setting is read-only. |
-| BR-44 | persistence         | When two admins save at once → the last save is shown, and both are in the audit log. |
-| BR-45 | conditional-display | When an admin opens the setting → it says a change applies to new runs and setup tests and to paused runs when they resume, and that a running run keeps its setting until its session is stopped or paused. |
-| BR-46 | conditional-display | When only some paths of an allowed site were blocked → the Blocked sites list marks that site so, without showing the path. |
+| BR-44 | persistence         | When two admins save one profile at once → the last save is shown, and both are in the audit log. |
+| BR-45 | conditional-display | When an admin opens a profile → it says when a saved change applies: Setup says it applies to the setup script of new runs and setup tests, and that a resumed run uses only the Agent run setting; Agent run says it applies to new runs and to runs that come back from a pause, that a running run keeps its setting until its session is stopped or paused, and that a resumed run does not run setup again. |
+| BR-46 | conditional-display | When only some paths of an allowed site were blocked → the Blocked sites list marks that site so on each phase it applies to ("(some paths)"; ", some paths" for a site with no phase), without showing the path. |
 | BR-47 | feedback-state      | When a limit cannot be put in place for a setup test at None or Limited → the test fails without running the script, and its log says "The setup test did not start: the network limit could not be set up." |
 
 BR-33 to BR-37 are not used: they covered live changes, which the human dropped. Their ids are not reused.
@@ -94,22 +97,22 @@ BR-33 to BR-37 are not used: they covered live changes, which the human dropped.
 
 | From | To | Who or what |
 | ---- | -- | ----------- |
-| Any level | Any other level | An owner or admin. It takes effect at the next pod. |
-| A run with no pod | A pod with the current setting | The run starts; a person resumes it; a ticket reply resumes it; it resumes automatically after a crash or lost pod; it is requeued automatically; or it is reopened. No person needs to have started it. |
+| Any level of a profile | Any other level | An owner or admin. It takes effect at the next pod. |
+| A run with no pod | A pod with the current profiles | The run starts; a person resumes it; a ticket reply resumes it; it resumes automatically after a crash or lost pod; it is requeued automatically; or it is reopened. No person needs to have started it. A run that continues its session runs no setup, so only Agent run applies to it. |
 
-Not a new pod, so the setting stays: Keep session, and a working run that Auto requeue lets run past its time limit.
+Not a new pod, so both profiles stay: Keep session, and a working run that Auto requeue lets run past its time limit. The move from the setup phase to the agent phase is not a new pod either: each phase has the profile the pod started with.
 A pod is freed by the idle end, the time limit, a requeue, Stop, Finish, Cancel, Close session or a crash. So most waiting runs pick up a change soon; a run that keeps working does not.
 
-Forbidden: a running pod changing its setting; a None or Limited run starting unlimited.
+Forbidden: a running pod changing its profiles; a None or Limited phase starting unlimited.
 No new run status, pause reason or automatic restart.
 
 ### Limits and validation
 
 | Input | Format and limits | Default |
 | ----- | ----------------- | ------- |
-| Level | Required: None, Limited or Full | Limited (existing runners: Full) |
-| Allow package managers | On or off | On |
-| Rules ("Allowed sites") | Optional, one per line; `domain` or `domain/path`; at most 500 per runner and 1,000 characters per line | Empty |
+| Level | Required: None, Limited or Full | Limited in each profile (runners from before the setting: Full) |
+| Allow package managers | On or off | On, in each profile |
+| Rules ("Allowed sites") | Optional, one per line; `domain` or `domain/path`; at most 500 per profile and 1,000 characters per line | Empty |
 
 Rule grammar:
 
@@ -137,7 +140,7 @@ Rules cover ports 80 and 443. Always reachable sites keep their configured port.
 - the run's ticket on the ticket source
 - the hosts of the runner's Gateway secrets
 
-One principle: the setup script, setup tests and runs follow the same rules. A setup test therefore reaches the same sites as a run: the repository, the sites of the runner's Gateway secrets and the model API. The secret itself is still not given to the test, as today. The model API is that of the project's default agent, and no credential is given for it. A setup test has no ticket, so there is no ticket to reach.
+Setup tests follow the Setup profile, as the setup script of a run does; the agent follows Agent run. Both profiles of a run hold the same always reachable list. A setup test therefore reaches the repository, the sites of the runner's Gateway secrets and the model API. The secret itself is still not given to the test, as today. The model API is that of the project's default agent, and no credential is given for it. A setup test has no ticket, so there is no ticket to reach.
 
 **Package manager list:** the snapshot in issue #697, "Default allowed domains (package manager list)", unchanged.
 
@@ -149,9 +152,9 @@ One principle: the setup script, setup tests and runs follow the same rules. A s
 - Package managers checked plus `github.com/my-org/*`: all of `github.com` stays open.
 - At Limited, other repositories on the code host are blocked unless a rule or the checked list allows them.
 - At None and Limited, the code host's GraphQL API can reach what the connection's token can. This is accepted; a token limited to one repository closes it.
-- An admin tightens a runner while a run works: that run is not cut off. A person with `run:update` stops it to do that; resuming it uses the current setting.
+- An admin tightens a runner while a run works: that run is not cut off. A person with `run:update` stops it to do that; resuming it uses the current Agent run profile.
 - Several saves during a run: its next pod uses the latest one.
-- A queued run whose pod does not exist yet uses the new setting.
+- A queued run whose pod does not exist yet uses the new profiles.
 - Domain fronting: the site named and listed is the one the request asked for. If that site is allowed too (a tool sharing one connection), the request is still refused, so the tool opens its own connection, and nothing is listed.
 - A redirect is checked hop by hop. A download that redirects to another host fails unless that host is allowed too.
 - A repository plugin from a blocked site: its install fails with a warning and the run goes on, as today.
@@ -159,23 +162,23 @@ One principle: the setup script, setup tests and runs follow the same rules. A s
 - Sites the agent tools try but do not need (`downloads.claude.ai`, `models.opencode.ai`) are not added; they show as blocked and the run goes on.
 - Private addresses stay blocked by the installer-level block, as today. Where the installer opened a range, an address in it follows the same rules as any other site.
 - A Gateway secret changed during a run reaches later pods only (ADR-0107), the same as this setting.
-- A run whose runner was deleted gets None.
+- A run whose runner was deleted gets None in both profiles.
 - A setup test that cannot be limited fails with the reason as its log, as a setup test refused for Exposed secrets does (ADR-0107).
 
 ### Tenancy and permission
 
 - Project level: every read and write is scoped by org (`withOrg`) and by project. An admin of P1 gets "not found" for P2's runner.
 - Another org never sees the runner, its rules or its runs' blocked sites.
-- A run obeys only its own runner's setting.
+- A run obeys only its own runner's profiles.
 - Blocked site names come from code in the run: they are redacted plain text, never a link, and the site name only, never the path or query.
 - Ticket, comment and repository text never changes a rule.
 
 ### Lifecycle, compatibility and side effects
 
-- The setting is created with the runner, copied by Duplicate and deleted with it. There is no version history.
-- Every change is in the project audit log: who, when, old and new values.
+- Both profiles are created with the runner, copied by Duplicate and deleted with it. There is no version history.
+- Every change is in the project audit log: who, when, which profile, old and new values.
 - Every blocked site stays with the run after it ends.
-- Existing runners become Full and behave as before. New runners, a new project's Default runner included, start at Limited. A new project may need rules added before its first run works.
+- Runners from before the setting existed are Full and behave as before. A runner saved before the profiles shows its values in both. New runners, a new project's Default runner included, start both profiles at Limited. A new project may need rules added before its first run works.
 - Pods running at release keep today's access until they are released.
 - A runner created before the new API runs counts as existing at release, so it is Full. The rollout order (see Architecture, Rollout) means no old worker can meet a limited runner.
 - BR-2 of `2026-12-26-broker-direct-egress-design.md` (any public host answers) then holds only at Full.
@@ -201,7 +204,7 @@ flowchart LR
         TAB["Network access tab, Blocked sites"]
     end
     subgraph api["apps/api"]
-        ROUTE["runner network-access route, run reads"]
+        ROUTE["runner network profile route, run reads"]
     end
     subgraph contracts["packages/contracts"]
         PARSER["rule parser, limits, package list"]
@@ -223,13 +226,13 @@ flowchart LR
     CRED["Credential hosts"]
     NET["Other allowed sites"]
 
-    TAB -->|"PUT setting"| ROUTE
+    TAB -->|"PUT one profile"| ROUTE
     PARSER -->|"same rules"| TAB
     PARSER -->|"same rules"| ROUTE
     PARSER -->|"same rules"| GW
-    ROUTE -->|"setting, audit"| DB
-    DB -->|"setting at every pod start"| START
-    START -->|"setting + grant routes"| POLICY
+    ROUTE -->|"profiles, audit"| DB
+    DB -->|"both profiles at every pod start"| START
+    START -->|"profiles + grant routes"| POLICY
     POLICY -->|"network-policy key"| SECRET
     START -->|"locked shape"| JOB
     JOB -->|"creates"| pod
@@ -248,12 +251,12 @@ flowchart LR
     class TAB,ROUTE,DB,START,JOB,SECRET changed
 ```
 
-Green, thick: new. Orange, dashed: changed. The broker does not change. A Full run takes today's path and has none of the new parts.
+Green, thick: new. Orange, dashed: changed. The broker does not change. A pod with both profiles at Full takes today's path and has none of the new parts. The gateway serves one socket per locked profile.
 
 **Where each piece lives**
 
 - `packages/contracts`: rule parser, limits, package list, setting and blocked-site types. One parser serves the form, the API and the gateway.
-- `packages/db`: columns on `runners`, the table `run_blocked_sites`, a count on `runs`.
+- `packages/db`: the table `runner_network_profiles`, the old columns on `runners`, the table `run_blocked_sites`, a count on `runs`.
 - `packages/core`: gateway and its process entry, path matcher, policy, Job spec.
 - `apps/api`: the route, audit entry, run reads, terminal.
 - `apps/worker`: pod start, following the gateway log.
@@ -278,9 +281,9 @@ The gateway is part of Agent Desk; whoever installs it has nothing to configure.
 
 #### Contracts
 
-- `RunnerNetworkAccess { level: 'none' | 'limited' | 'full', allowedRules: string[], allowPackageManagers: boolean }`
-- `RunnerDto.networkAccess` and `PutRunnerNetworkAccessRequest`
-- `BlockedSite { host, kind: 'site' | 'path' }` and `BlockedSitePage` (`pageOf(BlockedSite)`)
+- `NetworkProfile` is `setup` or `agent`, the names of the two containers. `RunnerNetworkAccess { level: 'none' | 'limited' | 'full', allowedRules: string[], allowPackageManagers: boolean }` is one profile's setting.
+- `RunnerDto.networkProfiles` (one setting per profile) and `PutRunnerNetworkAccessRequest` (one profile's full setting). `RunnerDto.networkAccess` stays, deprecated, with the Agent run values, for pages opened before the release.
+- `BlockedSite { host, kind: 'site' | 'path', profiles: { profile, kind }[] }` and `BlockedSitePage` (`pageOf(BlockedSite)`); `profiles` is empty for a site stored before profiles. `AuditEntryDto.networkProfile` names the saved profile, or is null.
 - `blockedSiteCount` on `RunDto` and `RunStatusEvent`; it is left out of `RunListItem`
 - `PauseReason` does not change.
 
@@ -288,16 +291,17 @@ The field is `allowedRules` and the column `allowed_rules`, because a rule combi
 
 #### Worker
 
-- Every pod start reads the runner under `withOrg` plus `project_id`. All starts go through two activities, `createRunSecretAndJob` and `createSetupTestJob`, the only callers of `ensureJob`: new run, a person's resume, a ticket reply, automatic resume after a crash, automatic requeue at the time limit, reopen, setup test.
-- An extended pod (Auto requeue on, `setJobDeadline`) is the same pod and keeps its setting past its time limit. The ways a pod is freed need no change.
-- Full takes today's path untouched. None and Limited compute the policy once and build a locked pod.
-- The policy (rules, package list, always-reachable entries) is one more key, `network-policy`, in the pod's own Job Secret, mounted as a file only in the gateway. The Secret already exists, is per pod and is deleted with it.
+- Every pod start reads the runner and both its profiles under `withOrg` plus `project_id`, through one reader in `packages/core/src/runners/network-profiles.ts`. All starts go through two activities, `createRunSecretAndJob` and `createSetupTestJob`, the only callers of `ensureJob`: new run, a person's resume, a ticket reply, automatic resume after a crash, automatic requeue at the time limit, reopen, setup test.
+- A run's `setup` container follows Setup and its `agent` container Agent run. Both containers of a setup test follow Setup. Only the containers a pod has count: a run with no setup script, or one that continues its session, has `agent` only.
+- An extended pod (Auto requeue on, `setJobDeadline`) is the same pod and keeps its profiles past its time limit. The ways a pod is freed need no change.
+- A pod whose containers are all Full takes today's path untouched. Otherwise the worker computes the policy once and builds a locked pod.
+- The policy (`{ version: 2, profiles }`, the rules, package list and always-reachable entries of each locked profile in use) is one more key, `network-policy`, in the pod's own Job Secret, mounted as a file only in the gateway. The Secret already exists, is per pod and is deleted with it. A start whose Secret would pass 1 MiB is refused as one that cannot be limited.
 - One function, `alwaysReachable` in `packages/core/src/runners/network-policy.ts`, builds the always-reachable list for runs and setup tests from the same parts: code host, ticket source, agent, Gateway secrets.
 - A setup test's policy also holds the runner's Gateway secret sites and the model API of the project's default agent. Its grant does not change: code host only. The activity reads the agent's `podAccess` and the Gateway settings for hosts and paths and drops the values: no secret, placeholder or variable for them reaches the grant, the Job Secret or the pod.
 - A setup test's call to such a site therefore goes out without a credential: direct from the gateway, after the private-address check with the installer's opened ranges, on the port the secret names.
 - When the default agent is missing or has no usable credential, the setup test runs without the model API.
-- Retry of a failed start: with no pod yet, the attempt reads the setting again and replaces the key, as it does for the proxy key. With a pod already there, the key is left alone (`grantKept` logic).
-- A run whose runner was deleted gets None.
+- Retry of a failed start: with no pod yet, the attempt reads the profiles again and replaces the key, as it does for the proxy key. With a pod already there, the key is left alone (`grantKept` logic).
+- A run whose runner was deleted gets None in both profiles.
 - One small workflow change in `run.workflow.ts`, for the reason text only. A resume or requeue that cannot be limited today says just "the pod could not start". It gets its own failure type and result field, so the run shows "the network limit could not be set up". A new run that is refused fails with the same reason. It is guarded by `patched('network-start-refused')`. No signal and no pause reason.
 - A refusal that would repeat (memory limit dropped, broker off, seccomp profile missing on the node) is not retried automatically. A failure inside the pod (room, gateway) is retried as any failed start is today.
 - A setup test that cannot be limited is refused through `recordRefusal`: it ends as `failed`, with the reason as a line in its log. No new field.
@@ -306,16 +310,16 @@ The field is `allowedRules` and the column `allowed_rules`, because a rule combi
 
 In start order:
 
-1. **`gateway`**: native sidecar, runner image, UID 10002, RuntimeDefault seccomp. It alone gets the broker proxy key (`secretKeyRef`) and the broker's CA certificate. It logs nothing but blocked sites and its own errors. Its startup probe passes once the policy file is read and the broker answers. It listens only on a Unix socket on a shared volume, which is read-only in the other containers.
-2. **`fetch-tools`**, only on a fresh run whose plugin declares tools (a resume or requeue finds them on the volume and only relinks, `install-tools.mjs --relink`; a setup test installs none): downloads the pinned, checksummed files before any repository code exists. The entrypoint then installs them through the existing `AGENTDESK_TOOLS_LOCAL_DIR`. Without this step None ends every GitLab run (exit 86). gitlab.com does not open for the run.
-3. **`setup` and `agent`**: `room.sh` makes the user and network namespace, starts the relay, drops all capabilities, then runs the unchanged phases of `entrypoint.sh`.
+1. **`gateway`**: native sidecar, runner image, UID 10002, RuntimeDefault seccomp. It alone gets the broker proxy key (`secretKeyRef`) and the broker's CA certificate. It logs nothing but blocked sites and its own errors. It listens on one Unix socket per locked profile, each on its own shared volume, `gateway-shared-<profile>`, which only the container of that profile mounts, read-only. Its startup probe passes once the policy file is read and every socket answers.
+2. **`fetch-tools`**, only on a fresh run whose plugin declares tools and whose installing container is locked (`setup` when the pod has one, else `agent`) (a resume or requeue finds them on the volume and only relinks, `install-tools.mjs --relink`; a setup test installs none): downloads the pinned, checksummed files before any repository code exists. The entrypoint then installs them through the existing `AGENTDESK_TOOLS_LOCAL_DIR`. Without this step None ends every GitLab run (exit 86). gitlab.com does not open for the run.
+3. **`setup` and `agent`**: in a locked one, `room.sh` makes the user and network namespace, starts the relay, drops all capabilities, then runs the unchanged phases of `entrypoint.sh`. In a mixed pod the Full container has today's Full shape (`RuntimeDefault` seccomp, broker proxy env, broker CA mount, no room) and the locked one the locked shape.
 
 - **Start limit:** a pod must start `setup` or `agent` within 2 minutes of its creation (`follow-core.ts`), and a tool download alone may take 110 s. While `gateway` and `fetch-tools` make progress, the limit counts from the end of the last finished one. `getRunPod` also reads these two containers, or their failure would look like a lost pod.
 - **Room failure** exits 84.
-- **Seccomp** on `setup` and `agent`: `Localhost`, the node default plus `unshare` and `setns`, under the fixed name `agentdesk/room.json`. A node without the file cannot create the container. The worker reads that from the pod's waiting reason and refuses the start at once, instead of waiting out the 2 minutes. The exact reason text was not tried. gVisor also needs the `dev.gvisor.spec.mount.*` annotations and the matching containerd setting.
+- **Seccomp** on a locked `setup` or `agent`: `Localhost`, the node default plus `unshare` and `setns`, under the fixed name `agentdesk/room.json`. A node without the file cannot create the container. The worker reads that from the pod's waiting reason and refuses the start at once, instead of waiting out the 2 minutes. The exact reason text was not tried. gVisor also needs the `dev.gvisor.spec.mount.*` annotations and the matching containerd setting.
 - **Relay:** a Perl relay, TCP and DNS only. Tools that ignore proxy settings are caught too, so their requests are checked and named. runc nodes need the `nft_tproxy` module, which the kernel loaded by itself in spike 3; gVisor uses its own redirect. The relay finds out which one works. The gVisor annotations are always set, and runc ignores them. The relay must set `TCP_NODELAY`.
 - **DNS** in the room returns a made-up address per name. The gateway alone does real lookups, and only for allowed names. This closes the DNS leak.
-- **One shared limit:** `spec.resources` equals the reservation, with no CPU or memory limit on the containers. Requests stay as today. This needs Kubernetes 1.34+ and cgroup v2.
+- **One shared limit:** `spec.resources` equals the reservation, with no CPU or memory limit on the containers, in a mixed pod too. Requests stay as today. This needs Kubernetes 1.34+ and cgroup v2.
 - **Refusal when the limit is dropped:** before creating a locked Job the worker sends it as a dry run and refuses the start when `spec.resources` comes back missing. It checks the real pod again when it appears, because a LimitRange acts on pods, not Jobs. It deletes the Job if the field is gone or a container got its own memory limit. Not tried.
 - **Exec:** every exec enters the room first; `agentdesk-attach` does it itself. The plain `tmux attach` fallback is removed.
 - **Failure:** anything that fails (room, relay, gateway, unsupported cluster) ends the run with a plain reason. It never runs open.
@@ -341,12 +345,13 @@ In start order:
 
 - The gateway makes its own CA per pod. The key stays on an in-memory volume mounted only in the gateway, so a gateway restart keeps the same CA. It is valid for 30 days, as the broker's run CA is, because a pod's time can be extended.
 - The agent trusts the gateway CA only. The gateway trusts the broker's run CA for grant hosts and public roots for the rest. The broker keeps its behaviour. Not tried with the real broker.
-- The joined CA file is mounted over the system file as well as set in today's variables, plus `NODE_USE_ENV_PROXY=1`.
+- In a locked container, the joined CA file is mounted over the system file as well as set in today's variables, plus `NODE_USE_ENV_PROXY=1`.
 
 #### Rollout
 
 - The order, so that a None or Limited run never starts unlimited: migration, then the new worker with its matching runner image on all replicas (old workers gone), then the new API and web. Until the new API runs, every runner is Full, so no old worker can meet a limited one. The operator keeps this order; code cannot enforce it on an old worker.
 - After that the worker must not go back to an older version, which would run None and Limited runners open. `releases.md` already makes releases forward-only after a migration; the `platform-setup.md` runbook says it for `main` builds too.
+- The profiles keep that order: migration, the worker with its matching runner image, the API, the web app. The worker must not go back to one that reads only the old columns. While the API rolls over, a save made on an old API on a runner that already has profile rows is not applied, and a duplicate made there copies the old columns only (ADR-0113).
 - A new worker with an old runner image cannot run a locked pod (no `room.sh`, no gateway): the start fails with the reason. ADR-0113 says that pair is fine; it stays so for Full only.
 - The broker does not change, so it has no place in the order.
 - Operators prepare nodes first (see Preparing the servers): new runners start at Limited, and on an unprepared node None and Limited runs are refused with the reason. Full works everywhere.
@@ -366,16 +371,19 @@ The worker writes the pod annotations itself. A helper pod on every node that co
 
 ### Data model
 
-Migration: `0102_runner_network_access.sql` (runners) and `0103_run_blocked_sites.sql` (the new table and the count on `runs`). `0094` to `0101` are taken; the numbers are checked again when building.
+Migration: `0102_runner_network_access.sql` (runners) and `0103_run_blocked_sites.sql` (the new table and the count on `runs`); the profiles add `0104_runner_network_profiles.sql` and `0105_run_blocked_sites_profiles.sql`.
 
 ```mermaid
 erDiagram
-    PROJECTS ||--o{ RUNNERS : "has (network setting added)"
+    PROJECTS ||--o{ RUNNERS : "has"
+    RUNNERS ||--o{ RUNNER_NETWORK_PROFILES : "has one per profile"
     RUNNERS ||--o{ RUNS : "sets the network of (count added)"
     RUNS ||--o{ RUN_BLOCKED_SITES : "was blocked from (new table)"
 ```
 
 #### runners (changed; scope: project)
+
+The three network columns are no longer updated. They are read only for a runner with no profile row, and then for `setup` and `agent` alike.
 
 | Field | Type | Null | Default | Key / index | Change | Notes |
 | ----- | ---- | ---- | ------- | ----------- | ------ | ----- |
@@ -385,7 +393,13 @@ erDiagram
 
 RLS: unchanged; the existing `orgPolicy()` covers it.
 
-#### runs (changed; scope: project)
+#### runner_network_profiles (new; scope: project)
+
+One row per runner and profile: `org_id`, `project_id`, `runner_id` (references `runners(id)`, on delete cascade), `profile_code` (check: `setup`, `agent`), `level` (no default), `allowed_rules`, `allow_package_managers`, `updated_at`. Primary key (`runner_id`, `profile_code`). `orgPolicy()`, forced, with grants to `agentdesk_app`; reads and writes also filter by `project_id`.
+
+A runner with no row reads the old columns for `setup` and `agent`. With one row, a missing profile is None. A new runner gets both rows at Limited with package managers on, Duplicate copies both, and the first save of a runner with no row writes both, the unsaved one from the columns. There is no backfill.
+
+//### runs (changed; scope: project)
 
 | Field | Type | Null | Default | Key / index | Change | Notes |
 | ----- | ---- | ---- | ------- | ----------- | ------ | ----- |
@@ -402,6 +416,7 @@ RLS: unchanged; the existing `orgPolicy()` covers it.
 | `run_id` | uuid | no | — | primary key with `host`; references `runs(id)`, on delete cascade | added | |
 | `host` | text | no | — | primary key with `run_id`; check 1 to 253 characters | added | Host only, never a path |
 | `kind` | text | no | — | check: `site`, `path` | added | A `path` row becomes `site` if the whole site is blocked later |
+| `profile_kinds` | jsonb | no | `{}` | — | added | The kind per profile, such as `{"setup":"site","agent":"path"}`; empty for a site stored before profiles |
 | `first_blocked_at` | timestamptz | no | `now()` | index (`run_id`, `first_blocked_at`, `host`) for the list | added | |
 
 RLS: `orgPolicy()`, forced, with grants to `agentdesk_app`. Reads also filter by `project_id`.
@@ -412,22 +427,22 @@ It is a table because an unlimited list in a column would be rewritten in full f
 
 | Method | Path | Who may call it | Request | Response | Contract |
 | ------ | ---- | --------------- | ------- | -------- | -------- |
-| PUT | `/api/runners/:runnerId/network-access` (new) | `setup:update`, project level, `any` | `PutRunnerNetworkAccessRequest`: the full setting | `RunnerDto`; 400 with the pointer of the bad line, 403, 404 | `network-access.ts`, `runners.ts` |
-| GET | `/api/projects/:projectId/runners` | `setup:read`, project level, `any` | unchanged | page of `RunnerDto`, with `networkAccess` | `runners.ts` |
-| GET | `/api/runners/:runnerId` | `setup:read`, project level, `any` | unchanged | `RunnerDto`, with `networkAccess` | `runners.ts` |
-| GET | `/api/runs/:runId/blocked-sites` (new) | `run:read`, project level | `PageQuery` | `BlockedSitePage`, first blocked first; 403, 404 | `network-access.ts` |
+| PUT | `/api/runners/:runnerId/network-profiles/:profile` (new; replaces `PUT /api/runners/:runnerId/network-access`, which answers 404) | `setup:update`, project level, `any` | `PutRunnerNetworkAccessRequest`: one profile's full setting | `RunnerDto`; 400 (unknown profile, or with the pointer of the bad line), 403, 404 | `network-access.ts`, `runners.ts` |
+| GET | `/api/projects/:projectId/runners` | `setup:read`, project level, `any` | unchanged | page of `RunnerDto`, with `networkProfiles` | `runners.ts` |
+| GET | `/api/runners/:runnerId` | `setup:read`, project level, `any` | unchanged | `RunnerDto`, with `networkProfiles` | `runners.ts` |
+| GET | `/api/runs/:runId/blocked-sites` (new) | `run:read`, project level | `PageQuery` | `BlockedSitePage` with each site's `profiles`, first blocked first; 403, 404 | `network-access.ts` |
 | GET | `/api/runs/:runId` | `run:read`, project level | unchanged | `RunDto`, with `blockedSiteCount` | `runs.ts` |
 | GET | `/api/projects/:projectId/runs/:number` | `run:read`, project level | unchanged | `RunDto`, with `blockedSiteCount` | `runs.ts` |
 
-Tenant data touched: the project's runners (setting), and its runs and their blocked sites.
+Tenant data touched: the project's runners and their network profiles, and its runs and their blocked sites.
 
-- The save writes the audit entry `project.runner_network.updated`, with before and after, in the same transaction. An unchanged save writes none.
+- The save writes the audit entry `project.runner_network.updated`, with the profile, before and after, in the same transaction. An unchanged save writes none.
 - The blocked sites route filters by run and `project_id` inside `withOrg`. First blocked first, so pages do not shift while new sites arrive. Every page can be loaded, so every site can be seen.
 - The run stream's status frame carries `blockedSiteCount`. When it grows, the page reloads the list page on screen, unless that page is already full: new sites go to the last page, so only the total moves.
 - WebSocket terminal: authorization is unchanged. The attach enters the room.
 - Webhooks: no change.
 
-Naming: every path follows `docs/conventions/backend.md` §12. `network-access` is a singular document with exactly one instance per runner, a sibling of `/size`. `blocked-sites` is a collection under its run, paged in the query.
+Naming: every path follows `docs/conventions/backend.md` §12. A profile is addressed by its natural key under `network-profiles`, as `/env-vars/:name` is. `blocked-sites` is a collection under its run, paged in the query.
 
 ### Folder structure
 
@@ -653,7 +668,7 @@ The rest is Node's own `http`, `http2` and `tls`, and Perl, `unshare`, `nsenter`
 
 | Name | Kind | Added or changed | Where it is set | Default | Used by | Purpose |
 | ---- | ---- | ---------------- | --------------- | ------- | ------- | ------- |
-| `network-policy` | key in the Job Secret (rules, not a credential) | added | Written by the worker into the pod's Job Secret | none | gateway | The policy of this pod |
+| `network-policy` | key in the Job Secret (rules, not a credential) | added | Written by the worker into the pod's Job Secret | none | gateway | The policy of this pod's locked profiles |
 | Broker proxy key | secret | changed | The pod's Job Secret | none | gateway | In locked pods it is given to the gateway, no longer to the agent |
 
 No new setting: the gateway's image is the existing `RUNNER_IMAGE`, and the seccomp profile name is a constant.
@@ -662,7 +677,7 @@ The gateway CA's private key is generated in memory, never stored or logged.
 
 ### Other decisions
 
-- **Blocked sites.** The gateway prints one JSON line per newly blocked site on its own container log, and the blocked call fails at once. The agent cannot write there, so it cannot be forged. The worker follows that log, checks and redacts the name, and writes batches, at most one a second: insert the rows, raise `runs.blocked_site_count` by the rows really added, and notify `run_status`, in one transaction. A site already saved is not added again, so an activity retry or a second pod makes no duplicate.
+- **Blocked sites.** The gateway prints one JSON line (host, kind and the profile of the socket the request came in on) per newly blocked site on its own container log, and the blocked call fails at once. The agent cannot write there, so it cannot be forged. The worker follows that log, checks and redacts the name, and writes batches, at most one a second: insert the rows, raise `runs.blocked_site_count` by the rows really added, and notify `run_status`, in one transaction. A site already saved is not added again, so an activity retry or a second pod makes no duplicate.
 - **No run event per site.** The run page loads the newest 5,000 events (`LOG_CAP`), and an unlimited list would push the run's real history out.
 - **Gateway memory.** The gateway remembers the last 10,000 names it printed; a repeat is dropped by the table. When the pod ends, the worker reads the gateway log to its end before it finishes.
 - **Setup test.** One event per site with its own kind, `blocked_site`, shown as a log line. It does not count toward the setup output limit, which would cut the list. Nothing is stored elsewhere.
@@ -670,7 +685,7 @@ The gateway CA's private key is generated in memory, never stored or logged.
 - **Broker gate.** Its cases ask the broker's health port for comment ids from inside the pod. A locked pod cannot reach that private address, so for locked cases the script asks from outside.
 - **Logs** name a host only, never a path, query or header.
 - **Memory.** The gateway uses about 66 MB idle and 180 MB at peak (plain container; more under gVisor), out of the runner size. When memory runs out, gVisor ends the whole run, as today. On runc the gateway may be killed first; it restarts in about 1 s, and later kills wait longer.
-- **Local development.** `FakeKubeGateway` runs the real gateway code in its process and points the fake pod at it. Names ending `.e2e.test` map to the dev fake hosts through an injected dialer that only the fake gateway passes.
+- **Local development.** `FakeKubeGateway` runs the real gateway code in its process and points the fake pod at it, with one route per phase: the gateway, or direct for Full. Names ending `.e2e.test` map to the dev fake hosts through an injected dialer that only the fake gateway passes.
 - **Sensitive paths:** run Job/runner, terminal, secrets, RLS, migrations. The PR gets `review:sensitive` and a high-effort security review.
 - **ADRs.** Update 0107, 0108, 0109, 0110 and 0113, and `docs/conventions/security.md` §4. No new ADR: 0107 covers the topic.
 - **Known gaps for ADR-0107:**
@@ -692,7 +707,7 @@ Screens and components this changes (paths under `apps/web/src`):
 | Piece | Change | States |
 | ----- | ------ | ------ |
 | Runners page, `screens/DeskRunners` | New fourth tab "Network access", between Environment and Setup script. Entry: Configure > Runners > a runner, or `?runner=<id>&tab=network`. Guard stays `setup:read`. | Loading, load error and permission denied are the page's own |
-| `screens/DeskRunnerNetwork` | New: the tab's form, with its own Save. The level is a dropdown: closed it shows only the picked level, with its text; open it lists the three levels as cards | Limited, level list open, Limited with no rules, None, Full, unsaved, saving, line error, save error, read-only, package manager list open, phone |
+| `screens/DeskRunnerNetwork` | New: the tab's form, with its own Save. A "Profile" dropdown (Setup, Agent run) is first; the form below is the picked profile's, and only that profile is saved. The level is a dropdown: closed it shows only the picked level, with its text; open it lists the three levels as cards | each profile, profile list open, Limited, level list open, Limited with no rules, None, Full, unsaved, saving, line error, save error, read-only, package manager list open, phone |
 | `components/RunnerNetworkFields` | New, controlled. Holds the level dropdown | Limited, level list open, Limited with no rules, None, Full, line error, saving, read-only |
 | `components/PackageManagerListDialog` | New: the sites in named groups, in a box that scrolls | One state (fixed data), and phone |
 | `components/RunBlockedSites`, in `screens/RunSidePanel` between Activity and "Chain on this ticket" | New section on run detail. It expands and collapses, and its list has a maximum height with its own scroll | Expanded (the start) and collapsed. In every run status, a queued (requeued) run included. Hidden at 0. Above 0: loading (Skeleton lines), list, more than one page, page loading, error (Banner with Retry and request id; the rest of the panel stays). Kept after the run ends; while reconnecting the last list stays |
@@ -705,29 +720,29 @@ Reused: Popover with `components/useMenuNav.ts` and RadioCard for the level drop
 
 User flows:
 
-- **Change access.** Open the tab, open the level dropdown and pick a level (the list closes and only the picked level shows), edit rules and checkbox (Limited only), Save changes, see the toast. The form then shows the saved values, without blank lines and duplicates.
+- **Change access.** Open the tab (Setup shows first), pick a profile, open the level dropdown and pick a level (the list closes and only the picked level shows), edit rules and checkbox (Limited only), Save changes, see the toast. Only that profile is sent and changed. The form then shows the saved values, without blank lines and duplicates. The picked profile is in the URL as `profile`.
 - **Switch level and back.** Rules and checkbox stay in the form while hidden and are sent at every level, so they survive a save at None or Full.
 - **Bad line at Limited.** Save names the line at the field, nothing is sent and the text stays.
 - **Bad line, then None or Full picked.** The save sends the last saved rules; the typed text stays until the person leaves the tab.
 - **Save refused by the API.** `/allowedRules` errors go to the field, others to a banner; input is kept.
-- **Change while a run is going.** That run keeps its setting and shows nothing new. Every new pod uses the new one.
-- **Cut off a running run, or apply a change to it.** The person uses the existing Stop on the run page. After Resume it runs in a new pod with the current setting.
+- **Change while a run is going.** That run keeps both profiles and shows nothing new. Every new pod uses the new ones.
+- **Cut off a running run, or apply a change to it.** The person uses the existing Stop on the run page. After Resume it runs in a new pod with the current Agent run profile.
 - **Site blocked in a run.** The tool's own error names it, and it appears once in "Blocked sites", live, and stays after the run ends. Every blocked site is listed, in pages. The person can hide the section with Hide and open it again with Show; the count stays visible.
 - **Site blocked in a setup test.** The log has one line per site, all of them. The failure banner names the site; with several it names the first and gives the count.
 - **Limit cannot be set up for a run.** A new run fails to start with the reason; a resume, or a requeue once its tries are used up, stays paused with the reason.
 - **Limit cannot be set up for a setup test.** The test is marked failed. The tab shows its existing "Last test failed" banner and View log opens the reason; onboarding shows "Setup failed" with View log.
-- **New runner.** The dialog still asks only for a name; the tab shows Limited with the checkbox ticked. Duplicate copies the setting.
-- **Leaving** the tab or the runner drops unsaved edits, as on General.
+- **New runner.** The dialog still asks only for a name; the tab shows both profiles at Limited with the checkbox ticked. Duplicate copies both.
+- **Leaving** the profile, the tab or the runner drops unsaved edits, as on General.
 
 Behaviour:
 
 - **Data.** Values come from the runner list query. A save invalidates `runnersKey` and the runner's key, with no optimistic update. Fields are disabled while saving.
 - **Level dropdown.** A press on a level picks it and closes the list; a press on the level already picked only closes it. It is disabled while saving and when read-only. "View the list" works in both.
-- **Blocked sites.** `RunDto` carries only the count. The section starts expanded. Hide leaves only the heading, the count and Show. The list is at most 220px high and scrolls inside; the pages stay below it. The section reads pages from its own route with the shared `Pagination`: `?page=N` on the run page, size from `usePageSize()`, first blocked first. The query key starts with `['org', org]`. `kind: path` shows "some paths". The component's own `kind` is `host` or `path`; `features/runs/detail.map.ts` maps the API's `site` to `host`. While another page loads, the list on screen stays.
+- **Blocked sites.** `RunDto` carries only the count. The section starts expanded. Hide leaves only the heading, the count and Show. The list is at most 220px high and scrolls inside; the pages stay below it. The section reads pages from its own route with the shared `Pagination`: `?page=N` on the run page, size from `usePageSize()`, first blocked first. The query key starts with `['org', org]`. Each site names the phases that blocked it, with "(some paths)" after the phase it applies to; `kind: path` shows "some paths" only on a site with no phase. The component's own `kind` is `host` or `path`; `features/runs/detail.map.ts` maps the API's `site` to `host`. While another page loads, the list on screen stays.
 - **Live update.** The status frame carries `blockedSiteCount`. `applyRunStatus` (`features/runs/applyEvents.ts`) patches the count, which moves the heading and the page total. When it grew, the page reloads the list page on screen; a full page is not reloaded. The worker writes at most once a second. A site that turns from "some paths" to fully blocked does not raise the count, so its mark is corrected at the next load. There is no run event, so the Lifecycle list and "Resume failed" are not affected.
 - **Setup test log.** The log view keeps only its newest 5,000 lines (`SCROLLBACK_MAX_LINES`, `logLines` in `features/setup-script/map.ts`). Blocked-site lines are not counted there and never dropped.
 - **Validation** uses the contracts request schema only; the line number and reason come from it. Errors show on Save and clear on edit. Spell check, autocorrect and capitals are off.
-- **Roles.** Owner and admin see and change. Member and viewer have no Runners page. `setup:read` without `setup:update` is read-only with no footer. Everyone with `run:read` sees Blocked sites, which shows no rule and no link to the setting.
+- **Roles.** Owner and admin see and change. Member and viewer have no Runners page. `setup:read` without `setup:update` is read-only with no footer, and can still switch profiles. Everyone with `run:read` sees Blocked sites, which shows no rule and no link to the setting.
 - **Accessibility.** The level button is named by "Network access" and the picked level, and says whether its list is open. Opening moves focus to the picked level; the cards are a radio group. Arrow keys move and pick, and the list stays open; Enter, Space, Escape or a press outside closes it, and Escape returns focus to the button. A refused save moves focus to the textarea, with the error tied to it. The dialog traps focus, closes on Escape and returns focus; its scroll box is focusable and labelled. Blocked sites is a list with a heading. Its Hide/Show button says whether it is expanded, and its scroll box can take focus and is named "Blocked sites list". New entries are not announced one by one. Its pages are named "Blocked sites pages".
 - **Layout.** Fields scroll; header, tabs and footer stay. Phone uses the existing 639px rules. Long rules scroll in the textarea; long site names are cut, with the full name in a tooltip.
 
@@ -739,15 +754,16 @@ Copy ("given" = the issue's wording):
 | Level None (given) | "Sessions can't reach the internet." |
 | Level Limited (given) | "Sessions reach only what you allow below." |
 | Level Full (given) | "Sessions can reach any domain." |
-| When a change applies, every level | "Runs and setup tests that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change." |
+| When a change applies, Setup | "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." |
+| When a change applies, Agent run | "Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it." |
 | Rules field (the human's pick) | "Allowed sites" |
 | Rules help | "One rule per line. example.com allows that site only. *.example.com allows its subdomains. Add a path to narrow a rule: example.com/my-team/* allows everything below my-team." |
 | Note at Limited | "Rules only add up. A path rule does not narrow a site that another rule or the package manager list already allows." |
 | Checkbox (given) | "Allow package managers" |
 | Checkbox description | "Adds the default list of package registries, code hosts and tool downloads." |
 | Checkbox button; dialog title; dialog close button | "View the list"; "Package manager list"; "Close" |
-| Always reachable | "At every level, a run or setup test can reach:" then "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source (a setup test has none)", "The sites of this runner's Gateway secrets" |
-| Under that list | "Setup tests follow the same rules as runs, but do not get the Gateway secrets or the agent's credential." |
+| Always reachable | Setup: "At every level, the setup script can reach:". Agent run: "At every level, the agent can reach:". Then "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source" (on Setup followed by "(a setup test has none)"), "The sites of this runner's Gateway secrets" |
+| Under that list, Setup only | "Setup tests use this profile too, but do not get the Gateway secrets or the agent's credential." |
 | Note at None and Limited, other repositories | "If the code host token can open other repositories, a run can still reach them through the code host's GraphQL API. A token limited to one repository prevents this." |
 | Note at None and Limited, what is checked | "Every request is checked, so Agent Desk reads HTTPS traffic. Only HTTP and HTTPS work. Tools that keep their own list of trusted certificates can fail." |
 | Note at None and Limited, memory | "The gateway that checks requests shares this runner's memory." |
@@ -760,20 +776,21 @@ Copy ("given" = the issue's wording):
 | Ending: query | "Leave out everything from ? or #." |
 | Ending: anything else | "Use a domain, with an optional path." |
 | Limits | "Use 500 rules or fewer." / "Line 3 is longer than 1,000 characters." |
-| Footer; toast | "Cancel", "Save changes"; "Network access saved" |
+| Footer; toast | "Cancel", "Save changes"; "Setup network access saved" or "Agent run network access saved" |
 | Save refused, no field | The problem's own title, then "Request ID: <id>" |
 | Read-only | "You can see these but not change them." |
 | Duplicate dialog | "Copies its size, network access, variables, secrets and setup script (as version 1). Secret values are copied on the server and never shown." |
 | Run page heading; aside; button | "Blocked sites"; "1 site" / "<n> sites"; "Hide" / "Show" |
 | Run page note | "This run was not allowed to reach these sites." |
-| Run page, only some paths blocked | "example.com, some paths" |
+| Run page, only some paths blocked | A site with no phase: "example.com, some paths" |
+| Run page, a site's phases | "example.com, Setup", "example.com, Agent run (some paths)", "example.com, Setup, Agent run (some paths)" |
 | Run page, list not loaded | "Could not load the blocked sites"; "Request ID: <id>"; "Retry" |
 | Reason: limit not set up | "the network limit could not be set up", shown as "Failed after 3s: the network limit could not be set up" or "Resume failed: the network limit could not be set up" |
 | New run, limit not set up, under the title | "The agent did not start." |
 | Setup test log, limit not set up | "The setup test did not start: the network limit could not be set up." |
 | Setup test log, one line per site | "Network access blocked example.com." / "Network access blocked example.com, some paths." |
 | Setup test failure banner detail | One: "Network access blocked example.com." Several: "Network access blocked example.com and 3 more. The log lists them all." |
-| Audit row | "<who> updated the network access on runner <name>"; fields "Network access", "Allowed sites", "Allow package managers" |
+| Audit row | "<who> updated network access for the Setup profile on runner <name>" (the same with "Agent run"; an entry from before profiles keeps "<who> updated the network access on runner <name>"); fields "Network access", "Allowed sites", "Allow package managers" |
 
 Next stories: `apps/web/design/next-stories/run-network-access`, approved by the human at planning time, with two changes asked for while reviewing and drawn: the level is a dropdown that shows only the picked level, and the Blocked sites section expands and collapses, with a maximum height and inner scroll. In Storybook the titles start with `Next/run-network-access/`:
 
@@ -821,7 +838,7 @@ The lowest layer comes first; e2e is in addition. "T-n" names a behaviour in the
 | BR-23 | An allowed site with a blocked one in Host is refused, the text names the blocked one, and it is in Blocked sites; other TLS name by unit | unit, integration (built image), e2e | T-29, T-18; local spec | local |
 | BR-24 | A redirect to a blocked site fails | unit, integration (built image) | T-9 | — |
 | BR-25 | Private and internal addresses are refused | unit, integration (built image) | T-10, T-18 | — |
-| BR-26 | Setup test at None: a blocked site fails, the runner's Gateway secret site answers 401 because no secret is sent, and the log shows no secret value. Setup script and terminal on the built image | unit, integration, e2e | T-15, T-24, T-34; local spec | local |
+| BR-26 | Setup test at None: a blocked site fails, the runner's Gateway secret site answers 401 because no secret is sent, and the log shows no secret value. The setup test follows Setup and the agent Agent run. Setup script and terminal on the built image | unit, integration, e2e | T-15, T-24, T-34; local spec | local |
 | BR-27 | The blocked call's answer names the site | unit, e2e | T-11; local spec | local |
 | BR-28 | A tool that does not trust the gateway fails | integration (built image) | T-19 | — |
 | BR-29 | The list shows during the run without a reload (local) and after it; a member sees it; collapse and expand it (mock) | integration, unit, component/story, e2e | T-22, T-23, T-26, T-33, T-38; mock and local specs | mock, local |
@@ -853,23 +870,23 @@ BR-41 and BR-42 are the role-based e2e cases AGENTS.md asks for. Local e2e never
 | T-3 | A path that can be read two ways is refused: `..`, `%2e%2e`, `%252e%252e`, `..%2f`, `..%5c`, `..;/`, `//`, `%00`, bad escapes. A fixed table plus a seeded random run | unit | `packages/core/test/gateway/` |
 | T-4 | The package list equals the issue's snapshot and every entry is a valid rule | contract | `packages/contracts/src/schemas/network-access.test.ts` |
 | T-5 | Rules in force per level, with the always reachable set | unit | `packages/core/test/runners/network-policy.test.ts` |
-| T-6 | Setting read, change, refused save; a runner made by the API is stored as Limited with the box on, in both create paths (new runner, new project's Default runner); values kept across levels, duplicate copies, last save wins | integration | `apps/api/test/runners.int.test.ts` |
+| T-6 | Each profile read, changed and refused, the other unchanged; a runner made by the API is stored with both profiles Limited and the box on, in both create paths (new runner, new project's Default runner); values kept across levels, duplicate copies both, last save wins | integration | `apps/api/test/runners.int.test.ts` |
 | T-7 | 0102: existing runners become Full; a runner inserted without the new columns (an old API) is Full too. Limited is written by the new API only (T-6). 0103: existing runs have count 0 and no blocked sites | integration | `packages/db/test/migrate.int.test.ts` |
 | T-8 | Audit row with who, when, old and new; none for an unchanged save | integration; unit for the text | `apps/api/test/runners.int.test.ts`; `apps/web/src/features/audit/*.test.ts` |
 | T-9 | Every request is checked: second request on one connection, HTTP/2 authority, conflicting lengths, WebSocket on another path, redirect to a blocked site | unit, loopback servers | `packages/core/test/gateway/server.test.ts` |
 | T-10 | Private and internal addresses refused at None and Limited, also when an allowed name resolves to one; an opened operator range does not widen a level | unit | `packages/core/test/gateway/`, with the lists `scripts/pod-proxy.test.ts` uses |
 | T-11 | A refused HTTP or HTTPS request gets a text that says network access blocked it and names the site, with no upstream connection | unit | `packages/core/test/gateway/` |
 | T-12 | A pod that exists keeps its setting: after a save, its `network-policy` key and Job template are unchanged through a token refresh, a retry while the pod exists, Keep session and an extended time limit (`setJobDeadline` changes the deadline only); a gateway restart reads the same file and keeps the same certificate | integration; unit for the restart | `apps/worker/test/run.activities.int.test.ts`; `packages/core/test/gateway/main.test.ts` |
-| T-13 | A pod made after the save takes the current setting, in both directions between Full and limited: a fresh start, a start with `resume`, a retry with no pod yet, a setup test; a deleted runner gives None | integration | `apps/worker/test/run.activities.int.test.ts`, `setup-test.activities.int.test.ts` |
+| T-13 | A pod made after the save takes the current profiles, in both directions between Full and limited: a fresh start, a start with `resume`, a retry with no pod yet, a setup test; a deleted runner gives None | integration | `apps/worker/test/run.activities.int.test.ts`, `setup-test.activities.int.test.ts` |
 | T-14 | A Full pod is the same as today: no gateway, no lock, no named seccomp profile | unit | `packages/core/test/kube/job-spec.test.ts` |
-| T-15 | None and Limited pod: gateway beside `setup` and `agent`, started from the same image as the agent (`RUNNER_IMAGE`, a digest included), `setup` and `agent` on the fixed profile `agentdesk/room.json`, no new setting needed; proxy key and CA key not in their env or mounts, shared memory limit equals the reservation; same for resume and setup test | unit; integration for inputs | `packages/core/test/kube/job-spec.test.ts`; `apps/worker/test/{run,setup-test}.activities.int.test.ts` |
+| T-15 | Pod with a None or Limited container, mixed pods included: gateway with one socket and volume per locked profile beside `setup` and `agent`, started from the same image as the agent (`RUNNER_IMAGE`, a digest included), a locked `setup` or `agent` on the fixed profile `agentdesk/room.json`, no new setting needed; proxy key and CA key not in their env or mounts, shared memory limit equals the reservation; same for resume and setup test | unit; integration for inputs | `packages/core/test/kube/job-spec.test.ts`; `apps/worker/test/{run,setup-test}.activities.int.test.ts` |
 | T-16 | A node without the seccomp profile is noticed from the pod's waiting reason and refused at once, not after the 2 minutes; another waiting reason is handled as today. A cluster that drops the shared memory limit, or adds a container limit, is noticed: the start is refused with a reason and nothing is left running | unit; integration for the reason | `packages/core/test/kube/real-gateway.test.ts`; `apps/worker/test/run.activities.int.test.ts` |
 | T-17 | If the lock or gateway cannot be set up, the run does not start and says why: the room script exits 84; a gateway or tool step that fails is read as a failed start, not a lost pod; an old runner image with no room script or gateway fails the same way | unit (runner script, client); integration (built image) | `images/runner/test/entrypoint.test.ts`; `packages/core/test/kube/real-gateway.test.ts`; `scripts/smoke-broker.sh` |
 | T-18 | Nothing in the run gets out another way (the escape list under Security tests) | integration (built image) | `scripts/smoke-broker.sh`, `scripts/broker-gate/` |
 | T-19 | git, gh, curl, npm, node and the agent CLIs work through the gateway; a tool that will not trust it fails and is not let round | integration (built image) | `scripts/smoke-broker.sh`, `scripts/broker-gate/` |
 | T-20 | Ticket, clone, model, push and pull request work at None and Limited | integration (built image); e2e | broker gate cases; `run-network-access.spec.ts` |
 | T-21 | Other repositories at None: git and REST refused, GraphQL accepted, with the plugins' real `podAccess` routes | unit | `packages/core/test/gateway/policy.test.ts` |
-| T-22 | Blocked sites of a run: every one is saved, each once (also after an activity retry or a second pod), and the count equals the rows; a `path` entry becomes `site` when the whole site is blocked later; host only, cleaned and redacted; kept after the end. No run event is written for them. A setup test's log has one line per site, all of them, also past its output limit | integration with 1,000 different sites, in several batches with one retry | `apps/worker/test/{run,setup-test}.activities.int.test.ts` |
+| T-22 | Blocked sites of a run: every one is saved, each once (also after an activity retry or a second pod), and the count equals the rows; each with the kind of every profile that blocked it; a `path` entry becomes `site` when the whole site is blocked later; host only, cleaned and redacted; kept after the end. No run event is written for them. A setup test's log has one line per site, all of them, also past its output limit | integration with 1,000 different sites, in several batches with one retry | `apps/worker/test/{run,setup-test}.activities.int.test.ts` |
 | T-23 | Blocked sites route: first blocked first; walking all pages gives every site once, also when new sites arrive between two pages; a run with none gives an empty page. The run read carries the count, the run list does not. Access cases are under Security tests | integration | `apps/api/test/runs.int.test.ts` |
 | T-24 | The terminal enters the lock; the plain `tmux attach` fallback cannot bypass it | integration; integration (built image) | `apps/api/test/terminal.int.test.ts`; `scripts/smoke-broker.sh` |
 | T-25 | A code host CLI the plugin downloads at pod start works at None without opening its site to the run | integration (built image) | broker gate, GitLab case |
@@ -880,7 +897,7 @@ BR-41 and BR-42 are the role-based e2e cases AGENTS.md asks for. Local e2e never
 | T-31 | Start limit: while the gateway or the tool download makes progress, the 2 minutes count from the end of the last finished step; a stuck step still times out; a pod without these steps times out as today | unit, fake timers | `apps/worker/test/follow-core.test.ts` |
 | T-32 | A setup test that cannot be limited is `failed` with the reason in its log, and its script never ran | integration | `apps/worker/test/setup-test.activities.int.test.ts`, beside the refusal for Exposed secrets |
 | T-33 | Live update: a higher count is a new status frame, and an equal one is not sent again. On the page, a higher count always moves the total; it loads the list page on screen again only when that page has room, not when it is full. An equal count loads nothing. Nothing is added to the Lifecycle list or hides a resume failure, because there is no event | unit | `apps/api/src/sse/status-key.test.ts`; `apps/web/src/features/runs/applyEvents.test.ts` (total), `realtime.test.tsx` (load or no load) |
-| T-34 | A setup test and a run of the same runner get the same allowed sites, at None and at Limited, Gateway secret sites included; no Gateway secret value, placeholder or credential is in the test's pod, Secret or grant | unit for the rules; integration | `packages/core/test/runners/network-policy.test.ts`; `apps/worker/test/setup-test.activities.int.test.ts`, beside "a Gateway secret is not given to a setup test", which stays |
+| T-34 | A setup test gets the allowed sites of the Setup profile and a run's agent those of Agent run; both profiles hold the same always reachable list, Gateway secret sites included, and the test's has no ticket; no Gateway secret value, placeholder or credential is in the test's pod, Secret or grant | unit for the rules; integration | `packages/core/test/runners/network-policy.test.ts`; `apps/worker/test/setup-test.activities.int.test.ts`, beside "a Gateway secret is not given to a setup test", which stays |
 | T-35 | A blocked-site line stays in the setup test log view when the log has more than 5,000 lines (`SCROLLBACK_MAX_LINES`): blocked sites first, then 5,001 other lines; every blocked-site line is still there, and the other lines are cut to the newest 5,000 | unit | `apps/web/src/features/setup-script/map.test.ts` |
 | T-36 | The gateway file in the runner image is complete: the bundle is in the build context and imports only Node's own modules; in the built image it starts on the image's Node 22, signs a certificate and answers its startup probe | unit; integration (built image) | `scripts/runner-context.test.ts`; `scripts/smoke-broker.sh` |
 | T-37 | Level dropdown: closed it shows only the picked level with its text; open it shows all three, with focus on the picked one. A press on a level picks it and closes the list; a press on the picked one only closes it. Arrow keys move and pick while the list stays open; Enter, Space, Escape or a press outside closes it, and Escape returns focus to the button. The button is named "Network access" with the picked level and says if the list is open. It does not open while saving or when read-only | component/story; e2e (mock) | `apps/web/src/components/RunnerNetworkFields.test.tsx`; `apps/web/e2e/mock/runners.spec.ts` |
@@ -1004,7 +1021,7 @@ Registries, code hosts and model APIs are never called.
 - Agent call: for a setup test the model API is that of the project's default agent, without a credential (business: a test has no agent of its own and already uses the default one)
 - Agent call: the pinned code host tool installs at every level without opening its site (business: the run fails without it)
 - Agent call: extra sites the agent tools try are not added to any list (business: runs passed without them)
-- Agent call: the setting screen always says running runs are not affected, with no warning or confirm when lowering the level (business, ui-ux: an admin who tightens it may think they are cut off, and the rule is the same for every change)
+- Agent call: the setting screen never warns or asks to confirm when the level is lowered; the Agent run text says a running run keeps its setting (business, ui-ux: an admin who tightens it may think they are cut off, and the rule is the same for every change)
 - Agent call: a new project's Default runner starts at Limited (business: it is a new runner)
 - Agent call: the last of two saves wins (business: as elsewhere in the repo)
 - Agent call: a save that changes nothing writes no audit entry (business: nothing changed)
@@ -1042,17 +1059,19 @@ Registries, code hosts and model APIs are never called.
 
 These rules are requirements. Each is what a user can see at the UI (every change reaches a person on the Runners page, the run page and terminal, the setup test log or the project audit page); the feature is done when every case below passes as an e2e spec. Derived from this spec's business rules and issue #697 (package manager list), not from the code.
 
+In the cases below, "a None, Limited or Full runner", and a setting given or saved through the API without a profile, mean both profiles. A save on the tab saves the picked profile: Setup unless a case names another. In the local cases of BR-32 and BR-38 that save a level or rules for a run, the profile saved on the tab is Agent run.
+
 ### Rules
 
 | Id | Category | Rule | Source |
 | --- | --- | --- | --- |
-| BR-1 | conditional-display | When an owner or admin opens a runner's network access → they see only the picked level with its description, and what is always reachable; when they open the dropdown, they see all three levels with their descriptions, and after picking one only that one shows. | spec §Business rules, §UI and Storybook (Copy) |
-| BR-2 | conditional-display | When an admin picks Limited → they see the "Allowed sites" box and Allow package managers; at None and Full both are hidden. | spec §Business rules, §UI and Storybook |
-| BR-3 | persistence | When an admin saves a level, rules or the checkbox → they see the same values after a reload. | spec §Business rules, §UI and Storybook (User flows) |
-| BR-4 | persistence | When an admin changes level and back, also with a save between → the rules and checkbox are as before. | spec §UI and Storybook (User flows) |
-| BR-5 | persistence | When an admin creates a runner, or a new project gets its Default runner → it shows Limited with Allow package managers checked. | spec §Limits and validation |
+| BR-1 | conditional-display | When an owner or admin opens a runner's network access → they see the Profile dropdown on "Setup", only the picked profile's picked level with its description, and what is always reachable; when they open the level dropdown, they see all three levels with their descriptions, and after picking one only that one shows. | spec §Business rules, §UI and Storybook (Copy) |
+| BR-2 | conditional-display | When an admin picks Limited for a profile → they see that profile's "Allowed sites" box and Allow package managers; at None and Full both are hidden. | spec §Business rules, §UI and Storybook |
+| BR-3 | persistence | When an admin saves a profile's level, rules or checkbox → they see the same values after a reload, and the other profile is unchanged. | spec §Business rules, §UI and Storybook (User flows) |
+| BR-4 | persistence | When an admin changes a profile's level and back, also with a save between → that profile's rules and checkbox are as before. | spec §UI and Storybook (User flows) |
+| BR-5 | persistence | When an admin creates a runner, or a new project gets its Default runner → both profiles show Limited with Allow package managers checked. | spec §Limits and validation |
 | BR-6 | persistence | When an admin opens a runner from before the release → it shows Full, and its runs reach what they did before. | spec §Lifecycle, compatibility and side effects |
-| BR-7 | persistence | When an admin duplicates a runner → the copy shows the source's level, rules and checkbox. | spec §Lifecycle, compatibility and side effects |
+| BR-7 | persistence | When an admin duplicates a runner → the copy shows the source's level, rules and checkbox in both profiles. | spec §Lifecycle, compatibility and side effects |
 | BR-8 | navigation | When an admin opens the package manager list from the setting → they see every site on it. | spec §Limits and validation; issue #697 (package manager list) |
 | BR-9 | conditional-display | When an admin picks None or Limited → the screen says the code host's GraphQL API can still reach other repositories the connection's token can; at Full it does not show. | spec §UI and Storybook (Copy) |
 | BR-10 | conditional-display | When an admin picks Limited → the screen says rules only add up, so a path rule does not narrow a site the package manager list allows. | spec §UI and Storybook (Copy) |
@@ -1071,22 +1090,22 @@ These rules are requirements. Each is what a user can see at the UI (every chang
 | BR-23 | permission | When a request connects to an allowed site but asks for one that is not allowed (domain fronting) → it is blocked as in BR-27, naming the site it asked for, and that site is in Blocked sites. | spec §Edge cases |
 | BR-24 | side-effect | When an allowed site redirects to a blocked one → the second call fails. | spec §Edge cases |
 | BR-25 | permission | When a run at any level calls a private or internal address, directly or through a listed domain → it fails, except in a range the operator opened; that range does not widen None or Limited. | spec §Edge cases |
-| BR-26 | side-effect | When a setup script, setup test or terminal user calls a site → it is allowed or blocked exactly as for the agent of a run on that runner. | spec §Limits and validation |
+| BR-26 | side-effect | When a setup script or setup test calls a site → it is allowed or blocked by the Setup profile; when the agent, a repository plugin or a terminal user calls one → by the Agent run profile. | spec §Limits and validation |
 | BR-27 | feedback-state | When a request is blocked → it fails quickly with a message that says network access blocked it and names the site. | spec §Business rules |
 | BR-28 | feedback-state | When a tool does not accept the gateway's certificate at None or Limited → it fails and never gets through unchecked. | spec §Edge cases |
-| BR-29 | conditional-display | When a run has blocked sites, anyone who can read the run opens it → they see a "Blocked sites" list, each site once, during the run and after it. | spec §UI and Storybook |
-| BR-30 | conditional-display | When a run is blocked from many sites → every one of them is in the Blocked sites list, also after a reload and after the run ends. | spec §Limits and validation (Blocked sites) |
+| BR-29 | conditional-display | When a run has blocked sites, anyone who can read the run opens it → they see a "Blocked sites" list, each site once with the phase or phases that blocked it ("Setup", "Agent run"), during the run and after it; a site stored before profiles has no phase. | spec §UI and Storybook |
+| BR-30 | conditional-display | When a run is blocked from many sites → every one of them is in the Blocked sites list with its phases, also after a reload and after the run ends. | spec §Limits and validation (Blocked sites) |
 | BR-31 | feedback-state | When a setup script fails after a blocked call → the setup test log names every blocked site. | spec §UI and Storybook (Copy) |
-| BR-32 | state-transition | When an admin changes the level, rules or checkbox while a run has a pod → that run keeps the setting it started with, tighter or looser, also after Keep session or past its time limit. | spec §States |
-| BR-38 | state-transition | When a run gets a new pod (new run, Resume, ticket reply, automatic resume, automatic requeue, reopened run), or a setup test starts → it uses the setting saved at that time. | spec §States |
+| BR-32 | state-transition | When an admin changes either profile while a run has a pod, also while it is still in setup → that run keeps both profiles it started with, tighter or looser, also after Keep session or past its time limit. | spec §States |
+| BR-38 | state-transition | When a run gets a new pod (new run, Resume, ticket reply, automatic resume, automatic requeue, reopened run), or a setup test starts → it uses the profiles saved at that time; a run that continues its session does not run setup again, so it follows the Agent run profile. | spec §States |
 | BR-39 | feedback-state | When a limit cannot be put in place → a None or Limited run does not start and the run page says "the network limit could not be set up"; a resume, or a requeue once its tries are used up, stays paused with that reason, and a reopened run stays finished. | spec §UI and Storybook (Copy) |
-| BR-40 | side-effect | When an admin changes the setting → the project audit page shows who, when, old and new values; a save with no change adds nothing. | spec §Lifecycle, compatibility and side effects, §UI and Storybook (Copy) |
+| BR-40 | side-effect | When an admin changes a profile → the project audit page shows who, when, which profile, old and new values; a save with no change adds nothing. | spec §Lifecycle, compatibility and side effects, §UI and Storybook (Copy) |
 | BR-41 | permission | When a member or viewer opens the setting → they get Forbidden and cannot read or change it. | spec §Actors |
 | BR-42 | permission | When an admin of another project or org asks for the runner → it is not found. | spec §Tenancy and permission |
 | BR-43 | permission | When a person can read but not change runners (fixture role only) → the setting is read-only. | spec §UI and Storybook (Behaviour) |
-| BR-44 | persistence | When two admins save at once → the last save is shown, and both are in the audit log. | spec §Business rules |
-| BR-45 | conditional-display | When an admin opens the setting → it says a change applies to new runs and setup tests and to paused runs when they resume, and that a running run keeps its setting until its session is stopped or paused. | spec §UI and Storybook (Copy) |
-| BR-46 | conditional-display | When only some paths of an allowed site were blocked → the Blocked sites list marks that site so, without showing the path. | spec §UI and Storybook (Copy) |
+| BR-44 | persistence | When two admins save one profile at once → the last save is shown, and both are in the audit log. | spec §Business rules |
+| BR-45 | conditional-display | When an admin opens a profile → it says when a saved change applies: Setup says it applies to the setup script of new runs and setup tests, and that a resumed run uses only the Agent run setting; Agent run says it applies to new runs and to runs that come back from a pause, that a running run keeps its setting until its session is stopped or paused, and that a resumed run does not run setup again. | spec §UI and Storybook (Copy) |
+| BR-46 | conditional-display | When only some paths of an allowed site were blocked → the Blocked sites list marks that site so on each phase it applies to ("(some paths)"; ", some paths" for a site with no phase), without showing the path. | spec §UI and Storybook (Copy) |
 | BR-47 | feedback-state | When a limit cannot be put in place for a setup test at None or Limited → the test fails without running the script, and its log says "The setup test did not start: the network limit could not be set up." | spec §UI and Storybook (Copy) |
 
 ### Test cases
@@ -1095,7 +1114,7 @@ These rules are requirements. Each is what a user can see at the UI (every chang
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-1.1 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The level dropdown is closed and shows only Limited with "Sessions reach only what you allow below."; the None and Full descriptions are not shown; the text "At every level, a run or setup test can reach:" followed by "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source (a setup test has none)", "The sites of this runner's Gateway secrets" is shown |
+| TC-1.1 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup; the level dropdown is closed and shows only Limited with "Sessions reach only what you allow below."; the None and Full descriptions are not shown; the text "At every level, the setup script can reach:" followed by "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source (a setup test has none)", "The sites of this runner's Gateway secrets" is shown |
 | TC-1.2 | positive | mock | Signed in as project admin; a Limited runner, tab open | 1. Open the level dropdown. | Three levels are listed: None with "Sessions can't reach the internet.", Limited with "Sessions reach only what you allow below.", Full with "Sessions can reach any domain."; Limited is the picked one and has focus |
 | TC-1.3 | positive | mock | Signed in as project admin; a Limited runner, dropdown open | 1. Click None. | The list closes; only None with "Sessions can't reach the internet." shows; the Limited and Full descriptions are gone; the always-reachable text is still shown |
 | TC-1.4 | negative | mock | Signed in as project admin; a Limited runner, dropdown open | 1. Click Limited (already picked). | The list closes and Limited is still the only level shown |
@@ -1113,7 +1132,7 @@ These rules are requirements. Each is what a user can see at the UI (every chang
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-3.1 | positive | mock | Signed in as project admin; a Limited runner with no rules, box on, tab open | 1. Type `example.com` and `*.docs.example.com` on two lines in "Allowed sites". 2. Clear "Allow package managers". 3. Click "Save changes". 4. Reload the page and open the tab. | After step 3 the toast "Network access saved"; after the reload Limited, both lines and the box unchecked |
+| TC-3.1 | positive | mock | Signed in as project admin; a Limited runner with no rules, box on, tab open | 1. Type `example.com` and `*.docs.example.com` on two lines in "Allowed sites". 2. Clear "Allow package managers". 3. Click "Save changes". 4. Reload the page and open the tab. | After step 3 the toast "Setup network access saved"; after the reload Limited, both lines and the box unchecked |
 | TC-3.2 | positive | local | Signed in as project admin in the running stack; a runner at Limited | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). 2. Enter `allowed.e2e.test` in "Allowed sites" and clear "Allow package managers". 3. Click "Save changes". 4. Reload and open the tab. 5. Pick None, click "Save changes", reload and open the tab. | After step 4 Limited, `allowed.e2e.test` and the box unchecked; after step 5 None |
 | TC-3.3 | negative | mock | Signed in as project admin; a Limited runner, tab open | 1. Type `example.com` in "Allowed sites" without saving. 2. Open the General tab. 3. Return to "Network access". | The unsaved line is gone; the field shows the saved rules |
 
@@ -1128,21 +1147,21 @@ These rules are requirements. Each is what a user can see at the UI (every chang
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-5.1 | positive | mock | Signed in as project admin; on the Runners page | 1. Create a runner, giving only a name. 2. Open its "Network access" tab. | Limited is shown, "Allow package managers" is checked, "Allowed sites" is empty |
-| TC-5.2 | positive | local | Signed in as owner in the running stack | 1. Create a new project. 2. Open its Runners page and the Default runner. 3. Open "Network access". | Limited is shown, "Allow package managers" is checked, "Allowed sites" is empty |
+| TC-5.1 | positive | mock | Signed in as project admin; on the Runners page | 1. Create a runner, giving only a name. 2. Open its "Network access" tab. | In both profiles Limited is shown, "Allow package managers" is checked, "Allowed sites" is empty |
+| TC-5.2 | positive | local | Signed in as owner in the running stack | 1. Create a new project. 2. Open its Runners page and the Default runner. 3. Open "Network access". | In both profiles Limited is shown, "Allow package managers" is checked, "Allowed sites" is empty |
 
 #### BR-6: runners from before the release
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-6.1 | positive | mock | Signed in as project admin; a runner from before the release (stored as Full) | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | Only Full with "Sessions can reach any domain." is shown; no "Allowed sites" box and no "Allow package managers" checkbox |
+| TC-6.1 | positive | mock | Signed in as project admin; a runner from before the release (stored as Full) | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | In both profiles only Full with "Sessions can reach any domain." is shown; no "Allowed sites" box and no "Allow package managers" checkbox |
 
 #### BR-7: duplicate
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-7.1 | positive | mock | Signed in as project admin; a Limited runner with rules `example.com` and `api.example.com/repos/*/issues`, box unchecked | 1. Duplicate the runner and confirm with a new name. 2. Open the copy's "Network access" tab. | The dialog says "Copies its size, network access, variables, secrets and setup script (as version 1). Secret values are copied on the server and never shown."; the copy shows Limited, both rules and the box unchecked |
-| TC-7.2 | positive | mock | Signed in as project admin; a None runner | 1. Duplicate it with a new name. 2. Open the copy's "Network access" tab. | The copy shows None, not the new-runner default Limited |
+| TC-7.1 | positive | mock | Signed in as project admin; a Limited runner with rules `example.com` and `api.example.com/repos/*/issues`, box unchecked | 1. Duplicate the runner and confirm with a new name. 2. Open the copy's "Network access" tab. | The dialog says "Copies its size, network access, variables, secrets and setup script (as version 1). Secret values are copied on the server and never shown."; both profiles of the copy show Limited, both rules and the box unchecked |
+| TC-7.2 | positive | mock | Signed in as project admin; a None runner | 1. Duplicate it with a new name. 2. Open the copy's "Network access" tab. | Both profiles of the copy show None, not the new-runner default Limited |
 
 #### BR-8: package manager list
 
@@ -1170,37 +1189,37 @@ These rules are requirements. Each is what a user can see at the UI (every chang
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-11.1 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `*`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "*" is not a valid rule. Name a site, or choose Full.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.2 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `api.*.example.com`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "api.*.example.com" is not a valid rule. Use * only as the first part of a domain or as a whole part of a path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.3 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `api-*.example.com`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "api-*.example.com" is not a valid rule. Use * only as the first part of a domain or as a whole part of a path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.4 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/my-*`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/my-*" is not a valid rule. Use * only as the first part of a domain or as a whole part of a path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.5 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `https://example.com`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "https://example.com" is not a valid rule. Leave out https://.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.6 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com:8443`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com:8443" is not a valid rule. Leave out the port.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.7 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `10.0.0.1`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "10.0.0.1" is not a valid rule. Use a domain name, not an IP address.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.8 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/a?x=1`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/a?x=1" is not a valid rule. Leave out everything from ? or #.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.9 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/a#top`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/a#top" is not a valid rule. Leave out everything from ? or #.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.10 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `localhost`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "localhost" is not a valid rule. Use a domain, with an optional path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.11 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.123`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.123" is not a valid rule. Use a domain, with an optional path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.12 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `bücher.example`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "bücher.example" is not a valid rule. Use a domain, with an optional path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.13 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/a/../b`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/a/../b" is not a valid rule. Use a domain, with an optional path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.14 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com//a`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com//a" is not a valid rule. Use a domain, with an optional path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.15 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/%zz`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/%zz" is not a valid rule. Use a domain, with an optional path.`; no "Network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
-| TC-11.16 | positive | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. Replace the field with these lines: `example.com`, `*.example.com`, `xn--bcher-kva.example`, `example.com/status`, `example.com/my-team/*`, `api.example.com/repos/*/issues`, `*.example.com/docs/*`. 2. Click "Save changes". 3. Reload and open the tab. | No line error; "Network access saved"; all seven lines are shown |
+| TC-11.1 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `*`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "*" is not a valid rule. Name a site, or choose Full.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.2 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `api.*.example.com`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "api.*.example.com" is not a valid rule. Use * only as the first part of a domain or as a whole part of a path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.3 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `api-*.example.com`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "api-*.example.com" is not a valid rule. Use * only as the first part of a domain or as a whole part of a path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.4 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/my-*`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/my-*" is not a valid rule. Use * only as the first part of a domain or as a whole part of a path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.5 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `https://example.com`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "https://example.com" is not a valid rule. Leave out https://.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.6 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com:8443`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com:8443" is not a valid rule. Leave out the port.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.7 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `10.0.0.1`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "10.0.0.1" is not a valid rule. Use a domain name, not an IP address.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.8 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/a?x=1`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/a?x=1" is not a valid rule. Leave out everything from ? or #.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.9 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/a#top`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/a#top" is not a valid rule. Leave out everything from ? or #.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.10 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `localhost`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "localhost" is not a valid rule. Use a domain, with an optional path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.11 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.123`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.123" is not a valid rule. Use a domain, with an optional path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.12 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `bücher.example`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "bücher.example" is not a valid rule. Use a domain, with an optional path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.13 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/a/../b`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/a/../b" is not a valid rule. Use a domain, with an optional path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.14 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com//a`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com//a" is not a valid rule. Use a domain, with an optional path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.15 | negative | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. In "Allowed sites" add line 2 `docs.example.com` and line 3 `example.com/%zz`. 2. Click "Save changes". 3. Reload the page and open the tab. | A line error at the "Allowed sites" field reads `Line 3: "example.com/%zz" is not a valid rule. Use a domain, with an optional path.`; no "Setup network access saved" toast; the typed text stays; after a reload the field shows only `example.com` |
+| TC-11.16 | positive | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`; its Network access tab open | 1. Replace the field with these lines: `example.com`, `*.example.com`, `xn--bcher-kva.example`, `example.com/status`, `example.com/my-team/*`, `api.example.com/repos/*/issues`, `*.example.com/docs/*`. 2. Click "Save changes". 3. Reload and open the tab. | No line error; "Setup network access saved"; all seven lines are shown |
 
 #### BR-12: blank lines and duplicates
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-12.1 | positive | mock | Signed in as project admin; a Limited runner with no rules, tab open | 1. Enter these lines in "Allowed sites": `example.com`, an empty line, `EXAMPLE.com`, `docs.example.com`, `example.com`, a line of spaces. 2. Click "Save changes". | "Network access saved"; the field shows two rules, `example.com` once and `docs.example.com` once, with no blank line |
+| TC-12.1 | positive | mock | Signed in as project admin; a Limited runner with no rules, tab open | 1. Enter these lines in "Allowed sites": `example.com`, an empty line, `EXAMPLE.com`, `docs.example.com`, `example.com`, a line of spaces. 2. Click "Save changes". | "Setup network access saved"; the field shows two rules, `example.com` once and `docs.example.com` once, with no blank line |
 | TC-12.2 | boundary | mock | Signed in as project admin; a Limited runner with no rules, tab open | 1. Enter `example.com/Docs` and `example.com/docs`. 2. Click "Save changes". | Both lines stay, because paths are case-sensitive |
 
 #### BR-13: rule limits
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-13.1 | boundary | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`, tab open | 1. Replace the field with 500 different lines `s1.example.com` to `s500.example.com`. 2. Click "Save changes". 3. Reload and open the tab. | "Network access saved"; 500 rules are shown |
+| TC-13.1 | boundary | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`, tab open | 1. Replace the field with 500 different lines `s1.example.com` to `s500.example.com`. 2. Click "Save changes". 3. Reload and open the tab. | "Setup network access saved"; 500 rules are shown |
 | TC-13.2 | boundary | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`, tab open | 1. Replace the field with 501 different lines `s1.example.com` to `s501.example.com`. 2. Click "Save changes". 3. Reload and open the tab. | "Use 500 rules or fewer." is shown; no toast; after the reload only `example.com` |
-| TC-13.3 | boundary | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`, tab open | 1. Add as line 2 a rule of exactly 1,000 characters (`example.com/` then 988 × `a`). 2. Click "Save changes". 3. Reload and open the tab. | "Network access saved"; both rules are shown |
+| TC-13.3 | boundary | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`, tab open | 1. Add as line 2 a rule of exactly 1,000 characters (`example.com/` then 988 × `a`). 2. Click "Save changes". 3. Reload and open the tab. | "Setup network access saved"; both rules are shown |
 | TC-13.4 | boundary | mock | Signed in as project admin; a Limited runner whose saved "Allowed sites" is `example.com`, tab open | 1. Add line 2 `docs.example.com` and as line 3 a rule of 1,001 characters (`example.com/` then 989 × `a`). 2. Click "Save changes". 3. Reload and open the tab. | "Line 3 is longer than 1,000 characters." is shown; no toast; after the reload only `example.com` |
 
 #### BR-14: None refuses other sites
@@ -1208,7 +1227,7 @@ These rules are requirements. Each is what a user can see at the UI (every chang
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
 | TC-14.1 | negative | local | A None runner in the running stack; a run on it whose agent can be told which URL to call (Q1) | 1. Start the run. 2. Have it call `https://registry.npmjs.org/`. 3. Open the run page. | The call fails with "Network access blocked: registry.npmjs.org"; "Blocked sites" lists `registry.npmjs.org` |
-| TC-14.2 | negative | local | A None runner; the fake code host has a second repository the connection can open | 1. Start a run. 2. Have it clone the second repository and request it over the code host REST API. | Both calls fail with a text saying network access blocked them; "Blocked sites" lists the code host marked ", some paths" |
+| TC-14.2 | negative | local | A None runner; the fake code host has a second repository the connection can open | 1. Start a run. 2. Have it clone the second repository and request it over the code host REST API. | Both calls fail with a text saying network access blocked them; "Blocked sites" lists the code host as ", Agent run (some paths)" |
 | TC-14.3 | negative | local | A runner with saved rule `allowed.e2e.test` and the box checked, then saved at None | 1. Start a run. 2. Have it call `https://allowed.e2e.test/`. | The call fails with "Network access blocked: allowed.e2e.test"; the saved rule does not apply at None |
 | TC-14.4 | boundary | local | A None runner; a run on it | 1. Have the run send a request to the code host's GraphQL API. | The request is answered and no blocked message appears (the stated GraphQL exception) |
 
@@ -1231,7 +1250,7 @@ These rules are requirements. Each is what a user can see at the UI (every chang
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
 | TC-17.1 | positive | local | A Limited runner with rules `paths.e2e.test/my-team/*`, `paths.e2e.test/status` and `paths.e2e.test/repos/*/issues`, box unchecked; a run on it | 1. Have the run call, on `https://paths.e2e.test`, `/my-team/app.git/info/refs?service=x`, `/status` and `/repos/one/issues`. | All three are answered (the query is ignored); no "Blocked sites" section |
-| TC-17.2 | negative | local | A Limited runner with rules `paths.e2e.test/my-team/*`, `paths.e2e.test/status` and `paths.e2e.test/repos/*/issues`, box unchecked; a run on it | 1. Have the run call, on `https://paths.e2e.test`, `/my-team`, `/my-teamx/y`, `/status/x`, `/Status` and `/repos/a/b/issues`. | Each fails with a text saying network access blocked it and naming `paths.e2e.test`; "Blocked sites" lists "paths.e2e.test, some paths" once and shows no path |
+| TC-17.2 | negative | local | A Limited runner with rules `paths.e2e.test/my-team/*`, `paths.e2e.test/status` and `paths.e2e.test/repos/*/issues`, box unchecked; a run on it | 1. Have the run call, on `https://paths.e2e.test`, `/my-team`, `/my-teamx/y`, `/status/x`, `/Status` and `/repos/a/b/issues`. | Each fails with a text saying network access blocked it and naming `paths.e2e.test`; "Blocked sites" lists "paths.e2e.test, Agent run (some paths)" once and shows no path |
 | TC-17.3 | negative | local | A Limited runner with rules `paths.e2e.test/my-team/*`, `paths.e2e.test/status` and `paths.e2e.test/repos/*/issues`, box unchecked; a run on it | 1. Have the run send, over one reused connection, `/status` and then `/secret`. | The first is answered; the second fails with a text saying network access blocked it |
 
 #### BR-18: package manager checkbox
@@ -1288,7 +1307,7 @@ Not e2e: needs a controlled name lookup; proved by gateway unit tests and the bu
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
 | TC-26.1 | negative | local | A None runner whose Gateway secret lists the fake host `gw.e2e.test` | 1. Set a setup script that calls `https://other.e2e.test/` and fails on error (Q2). 2. Run the setup test. 3. Open the log. | The call fails and the log has "Network access blocked other.e2e.test."; the test is shown as failed |
-| TC-26.2 | positive | local | A Limited runner with rule `allowed.e2e.test`, box unchecked | 1. Set a setup script that calls `https://allowed.e2e.test/` and `https://other.e2e.test/`. 2. Run the setup test. 3. Start a run on the runner that calls the same two URLs. | In both the test and the run the first call is answered and the second is blocked, naming `other.e2e.test` |
+| TC-26.2 | positive | local | A Limited runner, box unchecked, with rule `pkg.e2e.test` in Setup and no rules in Agent run | A setup test follows Setup and the agent follows Agent run: 1. Run a setup test whose script calls `https://pkg.e2e.test/`. 2. Open the log. 3. Start a run on the runner that calls the same URL. | The test's call is answered, the test passes and its log has no blocked line for `pkg.e2e.test`; the run's call is blocked, naming `pkg.e2e.test` |
 | TC-26.3 | boundary | local | A None runner whose Gateway secret lists the fake host `gw.e2e.test` with a known secret value | 1. Run a setup test whose script calls `https://gw.e2e.test/`. 2. Open the log. | The site answers 401 (no secret is sent); no secret value appears in the log |
 
 #### BR-27: blocked message
@@ -1306,7 +1325,7 @@ Not e2e: needs real tools; proved by integration on the built image (spec ## Tes
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-29.1 | positive | local | A None runner; a working run, its run page open | 1. Have the run call `https://other.e2e.test/` twice. 2. Watch the page without reloading. | A "Blocked sites" section appears, expanded, with "1 site", the note "This run was not allowed to reach these sites." and `other.e2e.test` once, not as a link |
+| TC-29.1 | positive | local | A None runner; a working run, its run page open | 1. Have the run call `https://other.e2e.test/` twice. 2. Watch the page without reloading. | A "Blocked sites" section appears, expanded, with "1 site", the note "This run was not allowed to reach these sites." and "other.e2e.test, Agent run" once, not as a link |
 | TC-29.2 | state | local | A None runner; a working run that has been refused `other.e2e.test` | 1. End the run (Stop or Finish). 2. Reload the run page. | "Blocked sites" still lists `other.e2e.test` once |
 | TC-29.3 | permission | mock | Signed in as member, then as viewer; a run they can read with blocked sites | 1. Open the run page. | Both see "Blocked sites" with every site, with no link to the runner setting and no rule shown |
 | TC-29.4 | negative | mock | Signed in as project admin; a run with no blocked sites | 1. Open the run page. | No "Blocked sites" section |
@@ -1365,10 +1384,10 @@ Not e2e: needs real tools; proved by integration on the built image (spec ## Tes
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-40.1 | positive | local | Signed in as project admin; a runner at Limited with no rules, box checked | 1. Save it at None. 2. Open the project audit page. | A new entry "<who> updated the network access on runner <name>" with the admin, the time, and "Network access" old Limited and new None |
+| TC-40.1 | positive | local | Signed in as project admin; a runner at Limited with no rules, box checked | 1. Save it at None. 2. Open the project audit page. | A new entry "<who> updated network access for the Setup profile on runner <name>" with the admin, the time, and "Network access" old Limited and new None |
 | TC-40.2 | positive | local | Signed in as project admin; a Limited runner | 1. Add rule `allowed.e2e.test`, clear "Allow package managers" and save. 2. Open the project audit page. | The new entry shows old and new values for "Allowed sites" and "Allow package managers" |
-| TC-40.3 | negative | local | Signed in as project admin; a runner whose setting is saved | 1. Note the audit entries. 2. Click "Save changes" on the tab with nothing changed (if the control is available). 3. Reload the audit page. | No new entry |
-| TC-40.4 | positive | mock | An audit page with a runner network access change | 1. Open the project audit page. | The row reads "<who> updated the network access on runner <name>", with fields "Network access", "Allowed sites" and "Allow package managers" and their old and new values |
+| TC-40.3 | negative | local | Signed in as project admin; a runner whose profiles are saved | 1. Note the audit entries. 2. Click "Save changes" on the tab with nothing changed (if the control is available), and save each profile unchanged through the API. 3. Reload the audit page. | No new entry |
+| TC-40.4 | positive | mock | An audit page with a change of a runner's Setup network access | 1. Open the project audit page. | The row reads "<who> updated network access for the Setup profile on runner <name>", with fields "Network access", "Allowed sites" and "Allow package managers" and their old and new values |
 
 #### BR-41: member and viewer
 
@@ -1376,15 +1395,15 @@ Not e2e: needs real tools; proved by integration on the built image (spec ## Tes
 | --- | --- | --- | --- | --- | --- |
 | TC-41.1 | permission | mock | Signed in as member | 1. Open the Runners page URL with `?runner=<id>&tab=network`. | A Forbidden page; no level, rules or checkbox are shown |
 | TC-41.2 | permission | mock | Signed in as viewer | 1. Open the Runners page URL with `?runner=<id>&tab=network`. | A Forbidden page; no level, rules or checkbox are shown |
-| TC-41.3 | permission | local | Signed in as member; an existing runner of their project | 1. Open the runner's `tab=network` URL. 2. Send `GET /api/runners/<id>`. 3. Send `PUT /api/runners/<id>/network-access` with `{level: "full", allowedRules: [], allowPackageManagers: true}`. 4. As admin, open the tab. | Forbidden page; both requests get 403; the admin sees the setting unchanged |
-| TC-41.4 | permission | local | Signed in as viewer; an existing runner of their project | 1. Open the runner's `tab=network` URL. 2. Send `GET /api/runners/<id>`. 3. Send the same `PUT` as in TC-41.3. 4. As admin, open the tab. | Forbidden page; both requests get 403; the admin sees the setting unchanged |
+| TC-41.3 | permission | local | Signed in as member; an existing runner of their project | 1. Open the runner's `tab=network` URL. 2. Send `GET /api/runners/<id>`. 3. Send `PUT /api/runners/<id>/network-profiles/setup` and `.../network-profiles/agent`, each with `{level: "full", allowedRules: [], allowPackageManagers: true}`. 4. As admin, open the tab. | Forbidden page; every request gets 403; the admin sees both profiles unchanged |
+| TC-41.4 | permission | local | Signed in as viewer; an existing runner of their project | 1. Open the runner's `tab=network` URL. 2. Send `GET /api/runners/<id>`. 3. Send the same two `PUT`s as in TC-41.3. 4. As admin, open the tab. | Forbidden page; every request gets 403; the admin sees both profiles unchanged |
 
 #### BR-42: other project or org
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-42.1 | permission | local | A runner in project P2; signed in as admin of project P1 only, same org | 1. Send `GET /api/runners/<P2 runner id>`. 2. Send `PUT /api/runners/<P2 runner id>/network-access` with a full setting. 3. As a P2 admin, open the tab. | Both requests get 404 with no runner data; the setting is unchanged |
-| TC-42.2 | permission | local | A runner in org A; signed in as admin of org B | 1. Send `GET /api/runners/<org A runner id>`. 2. Send the `PUT` with a full setting. 3. As an org A admin, open the tab. | Both requests get 404 with no runner data; the setting is unchanged |
+| TC-42.1 | permission | local | A runner in project P2; signed in as admin of project P1 only, same org | 1. Send `GET /api/runners/<P2 runner id>`. 2. Send `PUT /api/runners/<P2 runner id>/network-profiles/setup` and `.../network-profiles/agent` with a full setting. 3. As a P2 admin, open the tab. | Every request gets 404 with no runner data; both profiles are unchanged |
+| TC-42.2 | permission | local | A runner in org A; signed in as admin of org B | 1. Send `GET /api/runners/<org A runner id>`. 2. Send both `PUT`s with a full setting. 3. As an org A admin, open the tab. | Every request gets 404 with no runner data; both profiles are unchanged |
 
 #### BR-43: read-only
 
@@ -1403,17 +1422,17 @@ Not e2e: needs real tools; proved by integration on the built image (spec ## Tes
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-45.1 | positive | mock | Signed in as project admin; a None runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The text "Runs and setup tests that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change." is shown |
-| TC-45.2 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The text "Runs and setup tests that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change." is shown |
-| TC-45.3 | positive | mock | Signed in as project admin; a Full runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The text "Runs and setup tests that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change." is shown |
+| TC-45.1 | positive | mock | Signed in as project admin; a None runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
+| TC-45.2 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
+| TC-45.3 | positive | mock | Signed in as project admin; a Full runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
 
 #### BR-46: some paths
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
 | TC-46.1 | positive | mock | Signed in as project admin; a run with `example.com` blocked on some paths only and `other.example.com` blocked entirely | 1. Open the run page. | The list shows "example.com, some paths" and `other.example.com` with no mark; no path is shown |
-| TC-46.2 | positive | local | A Limited runner with rule `paths.e2e.test/ok`, box unchecked; a run on it | 1. Have the run call `https://paths.e2e.test/hidden-path`. 2. Reload the run page. | "Blocked sites" shows "paths.e2e.test, some paths"; `hidden-path` appears nowhere in the section |
-| TC-46.3 | negative | local | A None runner; a run on it | 1. Have the run call `https://other.e2e.test/some/path`. 2. Reload the run page. | The list shows `other.e2e.test` without "some paths" and without the path |
+| TC-46.2 | positive | local | A Limited runner with rule `paths.e2e.test/ok`, box unchecked; a run on it | 1. Have the run call `https://paths.e2e.test/hidden-path`. 2. Reload the run page. | "Blocked sites" shows "paths.e2e.test, Agent run (some paths)"; `hidden-path` appears nowhere in the section |
+| TC-46.3 | negative | local | A None runner; a run on it | 1. Have the run call `https://other.e2e.test/some/path`. 2. Reload the run page. | The list shows "other.e2e.test, Agent run" without "some paths" and without the path |
 
 #### BR-47: setup test that cannot be limited
 

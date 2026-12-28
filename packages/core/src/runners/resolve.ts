@@ -1,26 +1,34 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import type { RunnerNetworkAccess, RunnerSize } from '@agentdesk/contracts';
+import type { RunnerNetworkProfiles, RunnerSize } from '@agentdesk/contracts';
 import { runners, runs, type Tx } from '@agentdesk/db';
 import { runPodReservation, type RunPodConfig } from '../kube/job-spec';
+import { readNetworkProfiles, type OldNetworkColumns } from './network-profiles';
 
 /** The runner a run is on, as the intake and the worker read it. `size` null means the platform default. */
 export type ResolvedRunner = {
   id: string;
   name: string;
   size: RunnerSize | null;
-  networkAccess: RunnerNetworkAccess;
+  networkProfiles: RunnerNetworkProfiles;
 };
 
 const columns = {
   id: runners.id,
   name: runners.name,
   size: runners.size,
-  networkAccess: {
-    level: runners.networkLevel,
-    allowedRules: runners.allowedRules,
-    allowPackageManagers: runners.allowPackageManagers,
-  },
+  networkLevel: runners.networkLevel,
+  allowedRules: runners.allowedRules,
+  allowPackageManagers: runners.allowPackageManagers,
 };
+
+type RunnerRow = Pick<ResolvedRunner, 'id' | 'name' | 'size'> & OldNetworkColumns;
+
+async function resolved(tx: Tx, projectId: string, row: RunnerRow | undefined): Promise<ResolvedRunner | null> {
+  if (!row) return null;
+  const networkProfiles = (await readNetworkProfiles(tx, projectId, [row])).get(row.id);
+  if (!networkProfiles) throw new Error('the network profiles of a runner were not read');
+  return { id: row.id, name: row.name, size: row.size, networkProfiles };
+}
 
 /** The project's default runner; null only when the project has no runner row. */
 export async function defaultRunner(tx: Tx, projectId: string): Promise<ResolvedRunner | null> {
@@ -29,7 +37,7 @@ export async function defaultRunner(tx: Tx, projectId: string): Promise<Resolved
     .from(runners)
     .where(and(eq(runners.projectId, projectId), eq(runners.isDefault, true)))
     .limit(1);
-  return row ?? null;
+  return resolved(tx, projectId, row);
 }
 
 /**
@@ -47,7 +55,7 @@ export async function intakeRunner(
     .where(and(eq(runners.id, input.runnerId), eq(runners.projectId, input.projectId)))
     .limit(1);
   if (!row) throw new Error('no runner to run on: the rule runner is not in this project');
-  return row;
+  return resolved(tx, input.projectId, row);
 }
 
 /**
@@ -64,7 +72,7 @@ export async function runRunner(
       .from(runners)
       .where(and(eq(runners.id, run.runnerId), eq(runners.projectId, run.projectId)))
       .limit(1);
-    return row ?? null;
+    return resolved(tx, run.projectId, row);
   }
   if (run.runnerName !== null) return null;
   const current = await defaultRunner(tx, run.projectId);

@@ -3332,7 +3332,14 @@ describe('blocked sites', () => {
   const sitesOf = async (runId: string, query = '', cookie = alice) =>
     expectContract('runs.blockedSites', await get(sitesUrl(runId, query), cookie)) as BlockedSitePage;
 
-  const addSites = (runId: string, sites: { host: string; at: number; kind?: 'site' | 'path'; project?: string }[]) =>
+  interface SeededSite {
+    host: string;
+    at: number;
+    kind?: 'site' | 'path';
+    project?: string;
+    profileKinds?: Record<string, string>;
+  }
+  const addSites = (runId: string, sites: SeededSite[]) =>
     withOrg(t.db, orgId, (tx) =>
       tx.insert(runBlockedSites).values(
         sites.map((s) => ({
@@ -3342,6 +3349,7 @@ describe('blocked sites', () => {
           host: s.host,
           kind: s.kind ?? 'site',
           firstBlockedAt: new Date(START + s.at * 1000),
+          profileKinds: s.profileKinds,
         })),
       ),
     );
@@ -3362,8 +3370,8 @@ describe('blocked sites', () => {
     const first = await sitesOf(run.id, '?pageSize=20');
     expect(first).toMatchObject({ page: 1, pageSize: 20, total: 45 });
     expect(first.items.slice(0, 2)).toEqual([
-      { host: hostOf(0), kind: 'path' },
-      { host: hostOf(1), kind: 'site' },
+      { host: hostOf(0), kind: 'path', profiles: [] },
+      { host: hostOf(1), kind: 'site', profiles: [] },
     ]);
     await addSites(run.id, [{ host: 'aaa-late.example.com', at: 100 }]);
     const second = await sitesOf(run.id, '?pageSize=20&page=2');
@@ -3382,6 +3390,37 @@ describe('blocked sites', () => {
     expect(await sitesOf(run.id)).toEqual({ items: [], page: 1, pageSize: 20, total: 0 });
   });
 
+  it('names the phases of each site, in profile order', async () => {
+    const run = await insertRun({ blockedSiteCount: 1 });
+    await addSites(run.id, [{ host: 'both.example.com', at: 0, profileKinds: { agent: 'path', setup: 'site' } }]);
+    const page = await sitesOf(run.id);
+    expect(page.total).toBe(1);
+    expect(page.items).toEqual([
+      {
+        host: 'both.example.com',
+        kind: 'site',
+        profiles: [
+          { profile: 'setup', kind: 'site' },
+          { profile: 'agent', kind: 'path' },
+        ],
+      },
+    ]);
+  });
+
+  it('a site from before profiles has none', async () => {
+    const run = await insertRun();
+    await addSites(run.id, [{ host: 'old.example.com', at: 0, kind: 'path', profileKinds: {} }]);
+    expect((await sitesOf(run.id)).items).toEqual([{ host: 'old.example.com', kind: 'path', profiles: [] }]);
+  });
+
+  it('a stored profile it does not know is left out', async () => {
+    const run = await insertRun();
+    await addSites(run.id, [{ host: 'new.example.com', at: 0, profileKinds: { setup: 'site', 'post-run': 'site' } }]);
+    expect((await sitesOf(run.id)).items).toEqual([
+      { host: 'new.example.com', kind: 'site', profiles: [{ profile: 'setup', kind: 'site' }] },
+    ]);
+  });
+
   it('blocked sites leave out a row filed under another project than the run', async () => {
     const p2 = (await makeProject(t, alice, await installFake(t, alice))).projectId;
     const run = await insertRun();
@@ -3389,7 +3428,7 @@ describe('blocked sites', () => {
       { host: 'mine.example.com', at: 0 },
       { host: 'other-project.example.com', at: 1, project: p2 },
     ]);
-    expect(await sitesOf(run.id)).toMatchObject({ items: [{ host: 'mine.example.com', kind: 'site' }], total: 1 });
+    expect(await sitesOf(run.id)).toMatchObject({ items: [{ host: 'mine.example.com' }], total: 1 });
   });
 
   it('blocked sites are counted on the run read and not on the run list item', async () => {
@@ -3412,14 +3451,17 @@ describe('blocked sites', () => {
       p2 = (await makeProject(t, alice, await installFake(t, alice))).projectId;
       runId = (await insertRun()).id;
       p2RunId = (await insertRun({}, p2)).id;
-      await addSites(runId, [{ host, at: 0 }]);
-      await addSites(p2RunId, [{ host, at: 0, project: p2 }]);
+      const profileKinds = { setup: 'site' };
+      await addSites(runId, [{ host, at: 0, profileKinds }]);
+      await addSites(p2RunId, [{ host, at: 0, project: p2, profileKinds }]);
     });
 
     it.each(['owner', 'admin', 'member', 'viewer'] as const)('blocked sites are answered for a %s', async (role) => {
       const scope = role === 'owner' ? { type: 'org' as const } : { type: 'project' as const, projectIds: [projectId] };
       const cookie = await inviteAndLogin(t, orgId, `blocked-${role}`, role, scope);
-      expect((await sitesOf(runId, '', cookie)).items).toEqual([{ host, kind: 'site' }]);
+      expect((await sitesOf(runId, '', cookie)).items).toEqual([
+        { host, kind: 'site', profiles: [{ profile: 'setup', kind: 'site' }] },
+      ]);
     });
 
     it('blocked sites are 403 without run:read, for an unknown run id too', async () => {
@@ -3429,6 +3471,7 @@ describe('blocked sites', () => {
         const res = await get(sitesUrl(id), cookie);
         expect(res.statusCode).toBe(403);
         expect(res.body).not.toContain(host);
+        expect(res.body).not.toContain('profiles');
       }
     });
 
@@ -3440,15 +3483,18 @@ describe('blocked sites', () => {
       const res = await get(sitesUrl(p2RunId), cookie);
       expect(res.statusCode).toBe(404);
       expect(res.body).not.toContain(host);
+      expect(res.body).not.toContain('profiles');
     });
 
     it('blocked sites are 404 for another org and 401 signed out, naming no host', async () => {
       const other = await get(sitesUrl(runId), bob);
       expect(other.statusCode).toBe(404);
       expect(other.body).not.toContain(host);
+      expect(other.body).not.toContain('profiles');
       const anonymous = await get(sitesUrl(runId), '');
       expect(anonymous.statusCode).toBe(401);
       expect(anonymous.body).not.toContain(host);
+      expect(anonymous.body).not.toContain('profiles');
     });
   });
 });

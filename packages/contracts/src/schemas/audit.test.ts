@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AUDIT_CHANGE_FIELDS, AuditAction, AuditChange, AuditEntryDto } from './audit';
+import { NetworkProfile } from './network-access';
 
 const ID = '33333333-3333-4333-8333-333333333333';
 const base = {
@@ -11,6 +12,7 @@ const base = {
   target: { type: null, id: null, label: null },
   changes: [],
   projects: [],
+  networkProfile: null,
 };
 
 describe('AuditEntryDto', () => {
@@ -27,6 +29,12 @@ describe('AuditEntryDto', () => {
       changes: [{ field: 'role', from: 'member', to: null }],
     });
     expect(r.success).toBe(true);
+  });
+  it('networkProfile is a profile or null', () => {
+    for (const networkProfile of [...NetworkProfile.options, null]) {
+      expect(AuditEntryDto.safeParse({ ...base, networkProfile }).success).toBe(true);
+    }
+    expect(AuditEntryDto.safeParse({ ...base, networkProfile: 'Setup' }).success).toBe(false);
   });
   it('drops a raw payload from the parsed entry', () => {
     const r = AuditEntryDto.parse({ ...base, payload: { secret: 'x' } });

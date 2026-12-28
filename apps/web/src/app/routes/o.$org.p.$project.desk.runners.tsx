@@ -1,4 +1,5 @@
 import {
+  NetworkProfile,
   PACKAGE_MANAGER_GROUPS,
   RUNNERS_MAX_PER_PROJECT,
   type EnvKind,
@@ -19,7 +20,14 @@ import {
   usePaginationProps,
 } from '@/app/pagination';
 import { useNow } from '@/app/useNow';
-import type { DeleteRunnerDialogProps, RunnerDialogProps, SecretPolicyState } from '@/components';
+import {
+  NETWORK_PROFILE_TEXTS,
+  NETWORK_PROFILES,
+  type DeleteRunnerDialogProps,
+  type NetworkDraft,
+  type RunnerDialogProps,
+  type SecretPolicyState,
+} from '@/components';
 import { useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { fieldErrorsFromProblem } from '@/features/desk/problem';
@@ -57,13 +65,13 @@ import {
   type RunnerGeneralDraft,
   type RunnerPaneTab,
 } from '@/screens';
-import type { NetworkDraft } from '@/components';
 
-// `tab` is left out of the URL for General; `runner` is left out for the default runner. Bad input of any param falls
-// back to its default.
+// `tab` is left out of the URL for General, `runner` for the default runner and `profile` for the first network profile.
+// Bad input of any param falls back to its default.
 const RunnersSearch = PageSearch.extend({
   runner: z.string().optional().catch(undefined),
   tab: z.enum(['general', 'environment', 'network', 'script']).optional().catch(undefined),
+  profile: NetworkProfile.optional().catch(undefined),
   varsPage: PageSearch.shape.page,
   secretsPage: PageSearch.shape.page,
 });
@@ -334,7 +342,9 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
       onSelect={(id) => void open(id)}
       tab={tab}
       onTabChange={(next) =>
-        void navigate({ search: (prev) => ({ ...prev, tab: next === 'general' ? undefined : next }) })
+        void navigate({
+          search: (prev) => ({ ...prev, tab: next === 'general' ? undefined : next, profile: undefined }),
+        })
       }
       permissions={permissions}
       general={{ ...toRunnerGeneral(active), maximum }}
@@ -354,7 +364,7 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
   );
 }
 
-/** A save of one runner's network access: in flight, or why it was refused. */
+/** A save of one network profile of a runner: in flight, or why it was refused. */
 interface NetworkSave {
   saving?: boolean;
   ruleError?: string;
@@ -362,8 +372,8 @@ interface NetworkSave {
 }
 
 /**
- * The Network access tab of the open runner. The form takes the saved values once, so after a save the props are
- * withheld for one render and it mounts again with the stored rules.
+ * The Network access tab of the open runner and profile. The form takes the saved values once, so after a save the
+ * props are withheld for one render and it mounts again with the stored rules.
  */
 function useRunnerNetwork({
   org,
@@ -379,10 +389,15 @@ function useRunnerNetwork({
   mayUpdate: boolean;
 }): DeskRunnersProps['network'] {
   const toast = useToast();
-  const { mutateAsync } = useSaveRunnerNetwork(org, projectId, runner.id);
+  const navigate = useNavigate({ from: Route.fullPath });
+  const profile = Route.useSearch().profile ?? NETWORK_PROFILES[0] ?? 'setup';
+  const saved = runner.networkProfiles[profile];
+  /** What the save states and the remount belong to. */
+  const key = `${runner.id}:${profile}`;
+  const { mutateAsync } = useSaveRunnerNetwork(org, projectId);
   const [saves, setSaves] = useState<Partial<Record<string, NetworkSave>>>({});
-  const set = (runnerId: string, save: NetworkSave | undefined) => setSaves((all) => ({ ...all, [runnerId]: save }));
-  /** The saved runner whose form is to mount again. */
+  const set = (of: string, save: NetworkSave | undefined) => setSaves((all) => ({ ...all, [of]: save }));
+  /** The saved runner and profile whose form is to mount again. */
   const [reload, setReload] = useState<string>();
   // A timer, so the refetched list has reached this component before the form mounts.
   useEffect(() => {
@@ -390,8 +405,8 @@ function useRunnerNetwork({
     const t = setTimeout(() => setReload(undefined), 0);
     return () => clearTimeout(t);
   }, [reload]);
-  // Leaving the tab or the runner drops a refusal with the edits it was about.
-  const open = tab === 'network' ? runner.id : undefined;
+  // Leaving the tab, the runner or the profile drops a refusal with the edits it was about.
+  const open = tab === 'network' ? key : undefined;
   const [lastOpen, setLastOpen] = useState(open);
   if (lastOpen !== open) {
     setLastOpen(open);
@@ -399,19 +414,18 @@ function useRunnerNetwork({
   }
 
   const onSave = async (draft: NetworkDraft) => {
-    const runnerId = runner.id;
-    const request = networkRequest(draft, runner.networkAccess);
+    const request = networkRequest(draft, saved);
     if (!request.ok) {
-      set(runnerId, { ruleError: request.ruleError });
+      set(key, { ruleError: request.ruleError });
       return;
     }
-    set(runnerId, { saving: true });
+    set(key, { saving: true });
     try {
-      await mutateAsync(request.body);
+      await mutateAsync({ runnerId: runner.id, profile, body: request.body });
     } catch (e) {
       const problem = fieldErrorsFromProblem(e, { '/allowedRules': 'rules' });
       set(
-        runnerId,
+        key,
         problem.fields.rules !== undefined
           ? { ruleError: problem.fields.rules }
           : {
@@ -423,18 +437,21 @@ function useRunnerNetwork({
       );
       return;
     }
-    set(runnerId, undefined);
-    toast.show({ tone: 'ok', title: 'Network access saved' });
+    set(key, undefined);
+    toast.show({ tone: 'ok', title: `${NETWORK_PROFILE_TEXTS[profile].name} network access saved` });
     // A save that sent the saved rules in place of a bad line keeps the typed text.
-    if (request.body.allowedRules !== runner.networkAccess.allowedRules) setReload(runnerId);
+    if (request.body.allowedRules !== saved.allowedRules) setReload(key);
   };
 
-  if (reload === runner.id) return undefined;
+  if (reload === key) return undefined;
   return {
-    value: toNetworkDraft(runner.networkAccess),
+    profile,
+    onProfileChange: (next) =>
+      void navigate({ search: (prev) => ({ ...prev, profile: next === NETWORK_PROFILES[0] ? undefined : next }) }),
+    value: toNetworkDraft(saved),
     readOnly: !mayUpdate,
     packageManagers,
-    ...saves[runner.id],
+    ...saves[key],
     onSave: (draft) => void onSave(draft),
   };
 }

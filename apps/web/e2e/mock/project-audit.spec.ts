@@ -5,7 +5,8 @@ import { INVOICER_API, ORG, answerJson, seedProjectSpace } from './mock';
 
 /*
  * Project admin space: the project Settings → Audit log page (access, entries, states, invitation entries per viewer).
- * Cases come from ADR-0104 (BR-2, BR-16, BR-19, BR-20, BR-27).
+ * Cases come from ADR-0104 (BR-2, BR-16, BR-19, BR-20, BR-27). The "#733" cases are those of the network phase profiles
+ * spec (BR-23): a network access entry names the profile it saved.
  *
  * Every test seeds its role and scenario before the first goto and fixes the clock at AUDIT_MOCK_NOW. P is
  * invoicer-api. The default audit of P comes from src/mocks/dto/audit.ts (projectAuditFixtures); a project admin of P
@@ -315,6 +316,7 @@ test.describe('issue 397: a project entry with recorded changes', () => {
               actorKind: 'member',
               action: 'project.runner_network.updated',
               target: { type: 'runners', id: 'a9200000-0000-4000-8000-000000000002', label: 'Large build' },
+              networkProfile: 'setup',
               changes: [
                 { field: 'networkLevel', from: 'full', to: 'limited' },
                 { field: 'allowedRules', from: 'example.com', to: 'example.com, *.example.org' },
@@ -334,7 +336,9 @@ test.describe('issue 397: a project entry with recorded changes', () => {
     await loaded(page);
 
     const row = rowOf(page, 'Large build').first();
-    await expect(whatOf(row)).toContainText('Alice Doe updated the network access on runner Large build');
+    await expect(whatOf(row)).toContainText(
+      'Alice Doe updated network access for the Setup profile on runner Large build',
+    );
     await row.getByRole('button', { name: /^Show changes/ }).click();
     await expect(row.getByRole('table', { name: 'Changes' }).getByRole('cell')).toHaveText([
       'Network access',
@@ -347,6 +351,81 @@ test.describe('issue 397: a project entry with recorded changes', () => {
       'Off',
       'On',
     ]);
+  });
+});
+
+test.describe('#733 BR-23: network access entries name the profile', () => {
+  test('TC-23.1: a Setup change and an Agent run change name their profile, an older one none, each with three rows', async ({
+    page,
+  }) => {
+    // The audit fixtures hold no such entry, so the page is given the three the API records.
+    const entry = (n: number, networkProfile: 'setup' | 'agent' | null, runner: string) => ({
+      id: `b5000000-0000-4000-8000-0000000009${n}0`,
+      at: new Date(Date.parse(AUDIT_MOCK_NOW) - n * 60_000).toISOString(),
+      actor: { userId: 'user-alice', name: 'Alice Doe', handle: 'alice' },
+      actorKind: 'member',
+      action: 'project.runner_network.updated',
+      target: { type: 'runners', id: `a9200000-0000-4000-8000-00000000000${n}`, label: runner },
+      networkProfile,
+      changes: [
+        { field: 'networkLevel', from: 'full', to: 'limited' },
+        { field: 'allowedRules', from: 'example.com', to: 'example.org' },
+        { field: 'allowPackageManagers', from: 'false', to: 'true' },
+      ],
+      projects: [],
+    });
+    await seedProjectSpace(page, { role: 'projectAdmin' });
+    await answerJson(page, [
+      {
+        path: `/api/projects/${P}/audit$`,
+        body: {
+          items: [entry(1, 'setup', 'Large build'), entry(2, 'agent', 'Nightly check'), entry(3, null, 'Old box')],
+          page: 1,
+          pageSize: 20,
+          total: 3,
+        },
+      },
+    ]);
+    await page.clock.setFixedTime(new Date(AUDIT_MOCK_NOW));
+    await page.goto(AUDIT);
+    await loaded(page);
+    await expect(rows(page)).toHaveCount(3);
+
+    const cases = [
+      {
+        runner: 'Large build',
+        sentence: 'Alice Doe updated network access for the Setup profile on runner Large build',
+        bold: ['Alice Doe', 'Setup', 'Large build'],
+      },
+      {
+        runner: 'Nightly check',
+        sentence: 'Alice Doe updated network access for the Agent run profile on runner Nightly check',
+        bold: ['Alice Doe', 'Agent run', 'Nightly check'],
+      },
+      { runner: 'Old box', sentence: 'Alice Doe updated the network access on runner Old box' },
+    ];
+    for (const { runner, sentence, bold } of cases) {
+      const row = rowOf(page, runner);
+      const what = whatOf(row).locator('> span').first();
+      await expect(what).toHaveText(sentence);
+      // The actor is in bold as in every entry, then the profile and the runner name.
+      if (bold) await expect(what.locator('b')).toHaveText(bold);
+      await row.getByRole('button', { name: /^Show changes/ }).click();
+      const table = row.getByRole('table', { name: 'Changes' });
+      // The header row and exactly three changes: no "Profile" row.
+      await expect(table.getByRole('row')).toHaveCount(4);
+      await expect(table.getByRole('cell')).toHaveText([
+        'Network access',
+        'Full',
+        'Limited',
+        'Allowed sites',
+        'example.com',
+        'example.org',
+        'Allow package managers',
+        'Off',
+        'On',
+      ]);
+    }
   });
 });
 

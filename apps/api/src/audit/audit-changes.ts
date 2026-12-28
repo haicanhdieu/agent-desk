@@ -1,4 +1,4 @@
-import type { AuditChange, AuditChangeField, RunnerSize } from '@agentdesk/contracts';
+import type { AuditChange, AuditChangeField, NetworkProfile, RunnerSize } from '@agentdesk/contracts';
 import { requestContext } from '../common/request-context';
 
 export type ChangeValue = string | number | boolean | null;
@@ -212,10 +212,11 @@ function networkFields({ level, allowedRules, allowPackageManagers }: NetworkAcc
   return { networkLevel: level, allowedRules: allowedRules.join(', ') || null, allowPackageManagers };
 }
 
-/** The audit entry of a runner network access change. */
+/** The audit entry of a change to one network profile of a runner. */
 export function runnerNetworkAuditEntry(input: {
   projectId: string;
   runner: { id: string; name: string };
+  profile: NetworkProfile;
   before: NetworkAccessInput;
   after: NetworkAccessInput;
 }): {
@@ -226,6 +227,7 @@ export function runnerNetworkAuditEntry(input: {
     projectId: string;
     runnerId: string;
     runnerName: string;
+    networkProfile: NetworkProfile;
     before: ReturnType<typeof networkFields>;
     after: ReturnType<typeof networkFields>;
   };
@@ -238,6 +240,7 @@ export function runnerNetworkAuditEntry(input: {
       projectId: input.projectId,
       runnerId: input.runner.id,
       runnerName: input.runner.name,
+      networkProfile: input.profile,
       before: networkFields(input.before),
       after: networkFields(input.after),
     },

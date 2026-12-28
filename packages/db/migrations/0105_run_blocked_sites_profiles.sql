@@ -1,0 +1,1 @@
+ALTER TABLE "run_blocked_sites" ADD COLUMN "profile_kinds" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -1,11 +1,12 @@
-import { PACKAGE_MANAGER_SITES } from '@agentdesk/contracts';
+import { NetworkProfile, PACKAGE_MANAGER_SITES, type RunnerNetworkAccess } from '@agentdesk/contracts';
 import type { PodAccess, PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import {
   NO_NETWORK,
   alwaysReachable,
-  networkAccessOfRunner,
+  lockedContainers,
   networkPolicyOf,
+  networkProfilesOfRunner,
   type ReachPart,
 } from '../../src/runners/network-policy';
 
@@ -30,18 +31,59 @@ const always = alwaysReachable(parts, run);
 
 const hostsOf = (entries: ReturnType<typeof alwaysReachable>) => entries.map((e) => `${e.host}:${e.port}`);
 
+const LIMITED: RunnerNetworkAccess = { level: 'limited', allowedRules: ['example.com'], allowPackageManagers: true };
+const NONE: RunnerNetworkAccess = { level: 'none', allowedRules: ['example.com'], allowPackageManagers: true };
+const FULL: RunnerNetworkAccess = { level: 'full', allowedRules: ['example.com'], allowPackageManagers: true };
+
 describe('networkPolicyOf', () => {
   it('puts rules in force only at Limited', () => {
-    const a = { allowedRules: ['example.com'], allowPackageManagers: true };
-    expect(networkPolicyOf({ level: 'full', ...a }, always)).toBeNull();
-    expect(networkPolicyOf({ level: 'none', ...a }, always)).toEqual({ version: 1, rules: [], always });
-    expect(networkPolicyOf({ level: 'limited', ...a }, always)?.rules).toEqual([
+    expect(networkPolicyOf({ agent: FULL }, always)).toBeNull();
+    expect(networkPolicyOf({ agent: NONE }, always)).toEqual({
+      version: 2,
+      profiles: { agent: { rules: [], always } },
+    });
+    expect(networkPolicyOf({ agent: LIMITED }, always)?.profiles.agent?.rules).toEqual([
       'example.com',
       ...PACKAGE_MANAGER_SITES,
     ]);
-    expect(networkPolicyOf({ level: 'limited', ...a, allowPackageManagers: false }, always)?.rules).toEqual([
-      'example.com',
-    ]);
+    expect(
+      networkPolicyOf({ agent: { ...LIMITED, allowPackageManagers: false } }, always)?.profiles.agent?.rules,
+    ).toEqual(['example.com']);
+  });
+
+  it('holds exactly the locked profiles it is given', () => {
+    for (const profile of NetworkProfile.options) {
+      expect(Object.keys(networkPolicyOf({ [profile]: LIMITED }, always)?.profiles ?? {})).toEqual([profile]);
+    }
+    expect(Object.keys(networkPolicyOf({ setup: NONE, agent: FULL }, always)?.profiles ?? {})).toEqual(['setup']);
+    expect(networkPolicyOf({ setup: FULL, agent: FULL }, always)).toBeNull();
+    expect(networkPolicyOf({}, always)).toBeNull();
+  });
+
+  it('gives both profiles the same always-reachable list at different levels', () => {
+    const policy = networkPolicyOf({ setup: LIMITED, agent: NONE }, always);
+    expect(policy?.profiles.setup?.always).toEqual(policy?.profiles.agent?.always);
+    expect(policy?.profiles.setup?.rules).not.toEqual(policy?.profiles.agent?.rules);
+  });
+
+  it("a setup test's own list stays its own", () => {
+    const policy = networkPolicyOf({ setup: LIMITED }, alwaysReachable([code, board], setupRun));
+    expect(policy?.profiles.setup?.always.map((e) => e.host)).toEqual(['code.test']);
+    expect(JSON.stringify(policy)).not.toContain('/issues/');
+  });
+});
+
+describe('lockedContainers', () => {
+  const profiles = { setup: LIMITED, agent: FULL };
+
+  it('keeps only the containers whose profile is not Full', () => {
+    expect(lockedContainers({ setup: 'setup', agent: 'agent' }, profiles)).toStrictEqual({ setup: 'setup' });
+    expect(lockedContainers({ agent: 'agent' }, profiles)).toBeNull();
+    expect(lockedContainers({ setup: 'setup', agent: 'setup' }, profiles)).toStrictEqual({
+      setup: 'setup',
+      agent: 'setup',
+    });
+    expect(lockedContainers({ agent: 'agent' }, { setup: FULL, agent: NONE })).toStrictEqual({ agent: 'agent' });
   });
 });
 
@@ -86,14 +128,15 @@ describe('alwaysReachable', () => {
   });
 });
 
-describe('networkAccessOfRunner', () => {
+describe('networkProfilesOfRunner', () => {
   it('gives a deleted runner None', () => {
-    expect(networkAccessOfRunner(null)).toEqual(NO_NETWORK);
+    const profiles = networkProfilesOfRunner(null);
+    for (const profile of NetworkProfile.options) expect(profiles[profile]).toEqual(NO_NETWORK);
     expect(NO_NETWORK).toEqual({ level: 'none', allowedRules: [], allowPackageManagers: false });
   });
 
-  it('gives a runner its own setting', () => {
-    const networkAccess = { level: 'limited' as const, allowedRules: ['a.test'], allowPackageManagers: false };
-    expect(networkAccessOfRunner({ id: 'r', name: 'Default', size: null, networkAccess })).toEqual(networkAccess);
+  it('gives a runner its own profiles', () => {
+    const networkProfiles = { setup: LIMITED, agent: NONE };
+    expect(networkProfilesOfRunner({ id: 'r', name: 'Default', size: null, networkProfiles })).toEqual(networkProfiles);
   });
 });

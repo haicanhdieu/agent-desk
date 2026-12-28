@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
 import { agents, auditLog, invitations, projects, rules, runners, runs, user, withOrg, type Db } from '@agentdesk/db';
 import {
   Id,
@@ -15,10 +15,11 @@ import { loadAllRoles } from '../orgs/roles';
 import { auditViewerOf, toAuditEntry, type AuditLookups } from './audit-view';
 
 /**
- * The interceptor's request row of this route stays in `audit_log` but is not listed: the typed
+ * The interceptor's request rows of these routes stay in `audit_log` but are not listed: the typed
  * `project.runner_network.updated` entry says the same, and an unchanged save must show nothing.
+ * `runners.networkAccess` is the removed route, whose rows are still stored.
  */
-const HIDDEN_REQUEST_ACTION = 'PUT runners.networkAccess';
+const HIDDEN_REQUEST_ACTIONS = ['PUT runners.networkAccess', 'PUT runners.networkProfile'];
 
 @Injectable()
 export class AuditService {
@@ -55,7 +56,7 @@ export class AuditService {
   private async page(access: Access, orgId: string, q: PageQuery, where: SQL): Promise<Page<AuditEntryDto>> {
     const { limit, offset } = pageWindow(q);
     const viewer = auditViewerOf(access);
-    const shown = sql`${where} and ${ne(auditLog.action, HIDDEN_REQUEST_ACTION)}`;
+    const shown = sql`${where} and ${notInArray(auditLog.action, HIDDEN_REQUEST_ACTIONS)}`;
     return withOrg(this.db, orgId, async (tx) => {
       const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })

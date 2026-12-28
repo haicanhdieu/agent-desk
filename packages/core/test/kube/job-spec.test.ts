@@ -7,6 +7,9 @@ import {
   BROKER_CA_PATH,
   BROKER_PROXY_URL_KEY,
   buildSetupTestJob,
+  fitsSecret,
+  GATEWAY_SHARED_DIR,
+  gatewaySharedVolume,
   NETWORK_POLICY_KEY,
   ProjectEnvClashError,
   RUN_DIR,
@@ -14,6 +17,7 @@ import {
   runPodReservation,
   setupTestReservation,
   SETUP_CONTAINER,
+  type LockedPodInput,
   type ProjectEnvInput,
   type RunJobInput,
   type SetupTestJobInput,
@@ -1257,7 +1261,8 @@ describe('locked pod of a None or Limited run', () => {
     hosts: ['api.anthropic.com'],
     allowCidrs: ['10.1.0.0/16'],
   };
-  const locked = { allowCidrs: '' };
+  const bothLocked: LockedPodInput['profiles'] = { setup: 'setup', agent: 'agent' };
+  const locked: LockedPodInput = { allowCidrs: '', profiles: bothLocked };
   const runnerSize = { cpuMillicores: 4000, memoryMiB: 8192 };
   const image = 'registry.test/runner@sha256:abc';
   const tool = {
@@ -1281,7 +1286,31 @@ describe('locked pod of a None or Limited run', () => {
   };
   const initNames = (j: V1Job) => specOf(j).initContainers?.map((c) => c.name);
   const envOf = (j: V1Job, name: string) => byName(j, name).env ?? [];
-  const sharedMount = { name: 'gateway-shared', mountPath: '/run/agentdesk-gateway', readOnly: true };
+  const sharedMount = (profile: 'setup' | 'agent') => ({
+    name: `gateway-shared-${profile}`,
+    mountPath: '/run/agentdesk-gateway',
+    readOnly: true,
+  });
+  const caMount = (profile: 'setup' | 'agent') => ({
+    name: `gateway-shared-${profile}`,
+    mountPath: '/etc/ssl/certs/ca-certificates.crt',
+    subPath: 'ca-bundle.crt',
+    readOnly: true,
+  });
+  const gvisor = (...profiles: string[]) =>
+    Object.fromEntries(
+      profiles.flatMap((profile) => {
+        const prefix = `dev.gvisor.spec.mount.gateway-shared-${profile}`;
+        return [
+          [`${prefix}.share`, 'pod'],
+          [`${prefix}.type`, 'tmpfs'],
+          [`${prefix}.options`, 'rw'],
+        ];
+      }),
+    );
+  const sharedVolumes = (j: V1Job) =>
+    (specOf(j).volumes ?? []).map((v) => v.name).filter((n) => n.startsWith('gateway-shared'));
+  const mountsOf = (j: V1Job, name: string) => (byName(j, name).volumeMounts ?? []).map((m) => m.name);
 
   it('builds the same Full pod as before', () => {
     const job = buildRunJob(input({ broker }));
@@ -1304,7 +1333,8 @@ describe('locked pod of a None or Limited run', () => {
       restartPolicy: 'Always',
       securityContext: { runAsUser: 10002, seccompProfile: { type: 'RuntimeDefault' } },
     });
-    for (const c of [byName(job, 'setup'), byName(job, 'agent')]) {
+    for (const name of ['setup', 'agent'] as const) {
+      const c = byName(job, name);
       expect(c.securityContext?.seccompProfile).toEqual({ type: 'Localhost', localhostProfile: 'agentdesk/room.json' });
       expect(c.command).toEqual(['/usr/local/bin/room.sh', '/usr/local/bin/entrypoint.sh']);
       expect(c.resources?.limits?.['memory']).toBeUndefined();
@@ -1312,13 +1342,13 @@ describe('locked pod of a None or Limited run', () => {
       expect(JSON.stringify(c)).not.toMatch(
         /broker-proxy-url|gateway-state|agentdesk-gateway\/|network-policy|"HTTPS_PROXY"/,
       );
-      expect(c.volumeMounts).toContainEqual(sharedMount);
+      expect(c.volumeMounts).toContainEqual(sharedMount(name));
     }
     expect(specOf(job).resources).toEqual({ limits: { cpu: '4', memory: '8Gi' } });
   });
 
   it('runs the gateway with the proxy key, the broker CA, the policy file and its own CA folder', () => {
-    const job = lockedRun({ locked: { allowCidrs: '10.0.0.0/8' } });
+    const job = lockedRun({ locked: { allowCidrs: '10.0.0.0/8', profiles: bothLocked } });
     const gateway = byName(job, 'gateway');
     expect(gateway.command).toEqual(['node', '/usr/local/lib/agentdesk/gateway.mjs']);
     expect(gateway.startupProbe).toEqual({
@@ -1342,12 +1372,14 @@ describe('locked pod of a None or Limited run', () => {
       { name: 'GATEWAY_ALLOW_CIDRS', value: '10.0.0.0/8' },
     ]);
     expect(gateway.volumeMounts).toEqual([
-      { name: 'gateway-shared', mountPath: '/run/agentdesk-gateway' },
+      { name: 'gateway-shared-setup', mountPath: '/run/agentdesk-gateway/setup' },
+      { name: 'gateway-shared-agent', mountPath: '/run/agentdesk-gateway/agent' },
       { name: 'gateway-state', mountPath: '/run/gateway-state' },
       { name: 'gateway-config', mountPath: '/etc/agentdesk-gateway', readOnly: true },
     ]);
     const volumes = specOf(job).volumes ?? [];
-    expect(volumes).toContainEqual({ name: 'gateway-shared', emptyDir: {} });
+    expect(volumes).toContainEqual({ name: 'gateway-shared-setup', emptyDir: {} });
+    expect(volumes).toContainEqual({ name: 'gateway-shared-agent', emptyDir: {} });
     expect(volumes).toContainEqual({ name: 'gateway-state', emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } });
     expect(NETWORK_POLICY_KEY).toBe('network-policy');
     expect(volumes).toContainEqual({
@@ -1366,7 +1398,7 @@ describe('locked pod of a None or Limited run', () => {
 
   it('gives setup and agent the room env, the placeholders and the joined CA file, and no broker route', () => {
     const job = lockedRun();
-    for (const name of ['setup', 'agent']) {
+    for (const name of ['setup', 'agent'] as const) {
       const env = envOf(job, name);
       expect(env).toContainEqual({ name: 'AGENTDESK_LOCKED', value: '1' });
       expect(env).toContainEqual({ name: 'NODE_USE_ENV_PROXY', value: '1' });
@@ -1375,12 +1407,7 @@ describe('locked pod of a None or Limited run', () => {
       expect(env.map((e) => e.name).filter((n) => /proxy|BROKER_HOSTS|EGRESS/i.test(n))).toEqual([
         'NODE_USE_ENV_PROXY',
       ]);
-      expect(byName(job, name).volumeMounts).toContainEqual({
-        name: 'gateway-shared',
-        mountPath: '/etc/ssl/certs/ca-certificates.crt',
-        subPath: 'ca-bundle.crt',
-        readOnly: true,
-      });
+      expect(byName(job, name).volumeMounts).toContainEqual(caMount(name));
     }
   });
 
@@ -1443,14 +1470,6 @@ describe('locked pod of a None or Limited run', () => {
     });
   });
 
-  it('marks the shared volume for gVisor', () => {
-    expect(lockedRun().spec?.template.metadata?.annotations).toEqual({
-      'dev.gvisor.spec.mount.gateway-shared.share': 'pod',
-      'dev.gvisor.spec.mount.gateway-shared.type': 'tmpfs',
-      'dev.gvisor.spec.mount.gateway-shared.options': 'rw',
-    });
-  });
-
   it('refuses a locked pod without the broker', () => {
     expect(() => lockedRun({ broker: undefined })).toThrow('a locked pod needs the broker');
   });
@@ -1460,5 +1479,137 @@ describe('locked pod of a None or Limited run', () => {
       const projectEnv = { plain: [{ name, value: 'x' }], secretNames: [] };
       expect(() => lockedRun({ projectEnv })).toThrow(ProjectEnvClashError);
     }
+  });
+
+  const expectLocked = (job: V1Job, name: 'setup' | 'agent') => {
+    const c = byName(job, name);
+    const env = envOf(job, name).map((e) => e.name);
+    expect(c.securityContext?.seccompProfile).toEqual({ type: 'Localhost', localhostProfile: 'agentdesk/room.json' });
+    expect(c.command).toEqual(['/usr/local/bin/room.sh', '/usr/local/bin/entrypoint.sh']);
+    expect(env).toContain('AGENTDESK_LOCKED');
+    expect(env.filter((n) => /^(https?|no)_proxy$|BROKER_HOSTS|EGRESS/i.test(n))).toEqual([]);
+    expect(mountsOf(job, name)).not.toContain('broker-ca');
+  };
+
+  const expectFull = (job: V1Job, name: 'setup' | 'agent') => {
+    const c = byName(job, name);
+    const env = envOf(job, name);
+    expect(c.securityContext?.seccompProfile).toEqual({ type: 'RuntimeDefault' });
+    expect(c.command).toBeUndefined();
+    for (const proxy of ['HTTPS_PROXY', 'https_proxy']) {
+      expect(env.find((e) => e.name === proxy)?.valueFrom?.secretKeyRef?.key).toBe(BROKER_PROXY_URL_KEY);
+    }
+    expect(env).toContainEqual({ name: 'AGENTDESK_BROKER_HOSTS', value: 'api.anthropic.com' });
+    expect(env.map((e) => e.name).filter((n) => /AGENTDESK_LOCKED|BROKER_CA_PATH|TOOLS_LOCAL/.test(n))).toEqual([]);
+    expect(c.volumeMounts).toContainEqual({
+      name: 'broker-ca',
+      mountPath: BROKER_CA_PATH,
+      subPath: 'broker-ca.crt',
+      readOnly: true,
+    });
+    expect(mountsOf(job, name).filter((m) => /gateway|tools/.test(m))).toEqual([]);
+  };
+
+  it("each container mounts only its own profile's volume", () => {
+    const job = lockedRun();
+    expect(GATEWAY_SHARED_DIR).toBe('/run/agentdesk-gateway');
+    expect(gatewaySharedVolume('setup')).toBe('gateway-shared-setup');
+    for (const [name, other] of [['setup', 'agent'] as const, ['agent', 'setup'] as const]) {
+      expect(byName(job, name).volumeMounts).toContainEqual(sharedMount(name));
+      expect(byName(job, name).volumeMounts).toContainEqual(caMount(name));
+      expect(mountsOf(job, name)).not.toContain(`gateway-shared-${other}`);
+    }
+    for (const c of [...(specOf(job).initContainers ?? []), ...specOf(job).containers]) {
+      if (c.name === 'gateway') continue;
+      expect((c.volumeMounts ?? []).map((m) => m.name).filter((n) => /gateway-(config|state)/.test(n))).toEqual([]);
+    }
+  });
+
+  it.each([
+    { lockedOne: 'setup', full: 'agent', profiles: { setup: 'setup' } },
+    { lockedOne: 'agent', full: 'setup', profiles: { agent: 'agent' } },
+  ] as const)('a mixed pod: $lockedOne locked, $full Full', ({ lockedOne, full, profiles }) => {
+    const job = lockedRun({ locked: { allowCidrs: '', profiles } });
+    expect(initNames(job)?.[0]).toBe('gateway');
+    expectLocked(job, lockedOne);
+    expectFull(job, full);
+    expect(byName(job, lockedOne).volumeMounts).toContainEqual(sharedMount(lockedOne));
+    expect(sharedVolumes(job)).toEqual([`gateway-shared-${lockedOne}`]);
+    expect(specOf(job).volumes?.map((v) => v.name)).toContain('broker-ca');
+    expect(job.spec?.template.metadata?.annotations).toEqual(gvisor(lockedOne));
+  });
+
+  it('a mixed pod keeps its cpu and memory limit on the pod only', () => {
+    for (const profiles of [{ setup: 'setup' }, { agent: 'agent' }] as const) {
+      const job = lockedRun({ locked: { allowCidrs: '', profiles } });
+      expect(specOf(job).resources).toEqual({ limits: { cpu: '4', memory: '8Gi' } });
+      for (const name of ['setup', 'agent']) {
+        expect(byName(job, name).resources?.limits).toEqual({ 'ephemeral-storage': '4Gi' });
+      }
+      expect(specOf(job).dnsConfig).toEqual({ options: [{ name: 'ndots', value: '1' }] });
+      for (const name of ['AGENTDESK_LOCKED', 'HTTP_PROXY', 'AGENTDESK_BROKER_HOSTS', 'BROKER_CA_PATH']) {
+        const projectEnv = { plain: [{ name, value: 'x' }], secretNames: [] };
+        expect(() => lockedRun({ locked: { allowCidrs: '', profiles }, projectEnv })).toThrow(ProjectEnvClashError);
+      }
+    }
+  });
+
+  it('a setup test locks both containers with setup', () => {
+    const job = buildSetupTestJob(
+      setupInput({ broker, locked: { allowCidrs: '', profiles: { setup: 'setup', agent: 'setup' } }, runnerSize }),
+    );
+    expect(sharedVolumes(job)).toEqual(['gateway-shared-setup']);
+    for (const name of ['setup', 'agent']) {
+      expect(byName(job, name).volumeMounts).toContainEqual(sharedMount('setup'));
+    }
+    expect(mountsOf(job, 'gateway')).toEqual(['gateway-shared-setup', 'gateway-state', 'gateway-config']);
+    expect(job.spec?.template.metadata?.annotations).toEqual(gvisor('setup'));
+  });
+
+  it('a resume has no setup container', () => {
+    const job = lockedRun({ resume: true, setupScript: 'npm ci' });
+    expect(initNames(job)).toEqual(['gateway']);
+    expect(sharedVolumes(job)).toEqual(['gateway-shared-agent']);
+    expect(mountsOf(job, 'gateway')).toEqual(['gateway-shared-agent', 'gateway-state', 'gateway-config']);
+    const setupOnly = { allowCidrs: '', profiles: { setup: 'setup' } } as const;
+    expect(lockedRun({ resume: true, locked: setupOnly })).toEqual(lockedRun({ resume: true, locked: undefined }));
+  });
+
+  it('no setup script: agent alone is locked, and tools are fetched before it', () => {
+    const job = lockedRun({ setupScript: null });
+    expect(initNames(job)).toEqual(['gateway', 'fetch-tools']);
+    expect(sharedVolumes(job)).toEqual(['gateway-shared-agent']);
+    expectLocked(job, 'agent');
+    expect(envOf(job, 'agent')).toContainEqual({ name: 'AGENTDESK_TOOLS_LOCAL_DIR', value: '/run/agentdesk-tools' });
+  });
+
+  it('fetch-tools runs when the container that installs the tools is locked', () => {
+    const setupLocked = lockedRun({ locked: { allowCidrs: '', profiles: { setup: 'setup' } } });
+    expect(initNames(setupLocked)).toEqual(['gateway', 'fetch-tools', 'setup']);
+    expect(mountsOf(setupLocked, 'setup')).toContain('tools-cache');
+    const agentLocked = lockedRun({ locked: { allowCidrs: '', profiles: { agent: 'agent' } } });
+    expect(initNames(agentLocked)).toEqual(['gateway', 'setup']);
+    expect(JSON.stringify(agentLocked)).not.toMatch(/tools-cache|AGENTDESK_TOOLS_LOCAL_DIR/);
+    const noScript = lockedRun({ setupScript: null, locked: { allowCidrs: '', profiles: { agent: 'agent' } } });
+    expect(initNames(noScript)).toEqual(['gateway', 'fetch-tools']);
+  });
+
+  it('gVisor notes are written per volume', () => {
+    expect(lockedRun().spec?.template.metadata?.annotations).toEqual(gvisor('setup', 'agent'));
+  });
+
+  it("all Full is today's pod", () => {
+    const full = lockedRun({ locked: undefined });
+    for (const profiles of [{}, { agent: undefined, setup: undefined }]) {
+      expect(JSON.stringify(lockedRun({ locked: { allowCidrs: '', profiles } }))).toBe(JSON.stringify(full));
+    }
+    expect(JSON.stringify(full)).not.toMatch(/gateway|room\.sh|tools-cache/);
+  });
+
+  it('fitsSecret counts the bytes of the values', () => {
+    expect(fitsSecret({ a: 'x'.repeat(1_048_575), b: 'y' })).toBe(true);
+    expect(fitsSecret({ a: 'x'.repeat(1_048_576), b: 'y' })).toBe(false);
+    expect(fitsSecret({ a: 'é'.repeat(524_288) })).toBe(true);
+    expect(fitsSecret({ a: 'é'.repeat(524_288), b: 'y' })).toBe(false);
   });
 });

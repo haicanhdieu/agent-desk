@@ -9,7 +9,7 @@ import {
 } from '../../src/gateway/policy';
 import { BUILTIN_PROVIDER_PACKAGES } from '../../src/providers/builtin';
 
-const policyOf = (rules: string[], always: AlwaysReachable[] = []) => compilePolicy({ version: 1, rules, always });
+const policyOf = (rules: string[], always: AlwaysReachable[] = []) => compilePolicy({ rules, always });
 const ask = (policy: CompiledPolicy, host: string, target = '/', port = 443) => policy.decide({ host, port, target });
 
 const BLOCKED_SITE = { allowed: false, kind: 'site' };
@@ -73,14 +73,24 @@ describe('compilePolicy', () => {
     expect(() => policyOf(['https://example.com'])).toThrow('rule');
   });
 
-  it('reads a policy from JSON and refuses an unknown key', () => {
-    const policy = {
-      version: 1,
+  it('takes version 2 only', () => {
+    const one = {
       rules: ['example.com'],
       always: [{ host: 'code.test', port: 443, paths: ['/**'], via: 'broker' }],
     };
-    expect(NetworkPolicySchema.parse(policy)).toEqual(policy);
-    expect(NetworkPolicySchema.safeParse({ ...policy, open: true }).success).toBe(false);
+    for (const profiles of [{ setup: one }, { agent: one }, { setup: one, agent: one }]) {
+      expect(NetworkPolicySchema.parse({ version: 2, profiles })).toEqual({ version: 2, profiles });
+    }
+    for (const refused of [
+      { version: 1, rules: [], always: [] },
+      { version: 1, profiles: { agent: one } },
+      { version: 2, profiles: {} },
+      { version: 2, profiles: { agent: one, 'post-run': one } },
+      { version: 2, profiles: { agent: { ...one, open: true } } },
+      { version: 2, profiles: { agent: one }, open: true },
+    ]) {
+      expect(NetworkPolicySchema.safeParse(refused).success).toBe(false);
+    }
   });
 });
 

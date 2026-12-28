@@ -1,15 +1,28 @@
 import { useState } from 'react';
 import { Banner, Button, Icon } from '@/ds';
 import {
+  CardSelect,
+  NETWORK_PROFILE_TEXTS,
+  NETWORK_PROFILES,
   PackageManagerListDialog,
   RunnerNetworkFields,
   type NetworkDraft,
+  type NetworkProfile,
   type PackageManagerGroup,
 } from '@/components';
 import styles from './DeskRunners.module.css';
 
+const PROFILE_OPTIONS = NETWORK_PROFILES.map((value) => ({
+  value,
+  title: NETWORK_PROFILE_TEXTS[value].name,
+  description: NETWORK_PROFILE_TEXTS[value].description,
+}));
+
 export interface DeskRunnerNetworkProps {
-  /** The saved setting. */
+  /** The picked profile. */
+  profile: NetworkProfile;
+  onProfileChange?(profile: NetworkProfile): void;
+  /** The saved setting of the picked profile. */
   value: NetworkDraft;
   /** Story-only and after a refused save: the form starts from these values instead of the saved ones. */
   draft?: Partial<NetworkDraft>;
@@ -24,8 +37,10 @@ export interface DeskRunnerNetworkProps {
   onSave?(value: NetworkDraft): void;
 }
 
-/** The Network access tab of one runner. Keyed by the runner: leaving it drops unsaved edits. */
+/** The Network access tab of one runner. Leaving the runner, the tab or the profile drops unsaved edits. */
 export function DeskRunnerNetwork({
+  profile,
+  onProfileChange,
   value: saved,
   draft: startDraft,
   readOnly = false,
@@ -35,15 +50,28 @@ export function DeskRunnerNetwork({
   packageManagers,
   onSave,
 }: DeskRunnerNetworkProps) {
-  const [value, setValue] = useState<NetworkDraft>({ ...saved, ...startDraft });
-  const [edited, setEdited] = useState(false);
-  const [cancelled, setCancelled] = useState(false);
+  const [form, setForm] = useState({
+    profile,
+    value: { ...saved, ...startDraft },
+    edited: false,
+    cancelled: false,
+  });
+  // Another profile starts from its saved values. The dropdown stays mounted, so it keeps the focus.
+  if (form.profile !== profile) setForm({ profile, value: saved, edited: false, cancelled: false });
+  const { value, edited, cancelled } = form;
   const [listOpen, setListOpen] = useState(false);
   const dirty =
     value.level !== saved.level || value.rules !== saved.rules || value.packageManagers !== saved.packageManagers;
   return (
     <>
       <div className={styles.general}>
+        <CardSelect
+          label="Profile"
+          value={profile}
+          options={PROFILE_OPTIONS}
+          disabled={saving}
+          onChange={(next) => onProfileChange?.(next)}
+        />
         {readOnly && <p className={styles.usage}>You can see these but not change them.</p>}
         {saveError && !cancelled && (
           <Banner tone="err" icon={<Icon name="warning" size={16} />} title={saveError.title} live="assertive">
@@ -51,15 +79,14 @@ export function DeskRunnerNetwork({
           </Banner>
         )}
         <RunnerNetworkFields
+          key={profile}
+          profile={profile}
           value={value}
           readOnly={readOnly}
           disabled={saving}
           ruleError={edited ? undefined : ruleError}
           onViewList={() => setListOpen(true)}
-          onChange={(next) => {
-            setEdited(true);
-            setValue(next);
-          }}
+          onChange={(next) => setForm({ ...form, value: next, edited: true })}
         />
       </div>
       {!readOnly && (
@@ -67,11 +94,7 @@ export function DeskRunnerNetwork({
           <Button
             variant="ghost"
             disabled={!dirty || saving}
-            onClick={() => {
-              setEdited(true);
-              setCancelled(true);
-              setValue(saved);
-            }}
+            onClick={() => setForm({ profile, value: saved, edited: true, cancelled: true })}
           >
             Cancel
           </Button>
@@ -80,8 +103,7 @@ export function DeskRunnerNetwork({
             disabled={!dirty || saving}
             aria-busy={saving || undefined}
             onClick={() => {
-              setEdited(false);
-              setCancelled(false);
+              setForm({ ...form, edited: false, cancelled: false });
               onSave?.(value);
             }}
           >

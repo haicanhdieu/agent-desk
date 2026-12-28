@@ -10,6 +10,9 @@ import {
   ENV_MAX_TOTAL_BYTES,
   SETUP_SCRIPT_MAX_BYTES,
   SetupScriptBody,
+  NetworkProfile,
+  PutRunnerNetworkAccessRequest,
+  RunnerDto,
   CreateRuleRequest,
   PutAgentRequest,
   RunListQuery,
@@ -509,7 +512,7 @@ describe('runner routes', () => {
     'runners.get': ['GET', '/api/runners/:runnerId'],
     'runners.update': ['PATCH', '/api/runners/:runnerId'],
     'runners.size': ['PUT', '/api/runners/:runnerId/size'],
-    'runners.networkAccess': ['PUT', '/api/runners/:runnerId/network-access'],
+    'runners.networkProfile': ['PUT', '/api/runners/:runnerId/network-profiles/:profile'],
     'runners.setDefault': ['POST', '/api/runners/:runnerId/default'],
     'runners.remove': ['DELETE', '/api/runners/:runnerId'],
     'runnerEnv.list': ['GET', '/api/runners/:runnerId/env'],
@@ -531,6 +534,19 @@ describe('runner routes', () => {
     for (const [key, [method, path]] of Object.entries(want)) {
       expect([flat[key]?.method, flat[key]?.path], key).toEqual([method, path]);
     }
+  });
+
+  it('a runner network profile is saved by name', () => {
+    const route = flat['runners.networkProfile'];
+    expect([route?.method, route?.path]).toEqual(['PUT', '/api/runners/:runnerId/network-profiles/:profile']);
+    const params = routes.runners.networkProfile.params;
+    for (const profile of NetworkProfile.options) {
+      expect(params.safeParse({ runnerId: P, profile }).success).toBe(true);
+    }
+    for (const profile of ['post-run', '']) expect(params.safeParse({ runnerId: P, profile }).success).toBe(false);
+    expect(routes.runners.networkProfile.body).toBe(PutRunnerNetworkAccessRequest);
+    expect(routes.runners.networkProfile.response).toBe(RunnerDto);
+    expect('networkAccess' in routes.runners).toBe(false);
   });
 
   it('validates the env name and the setup version in the path', () => {

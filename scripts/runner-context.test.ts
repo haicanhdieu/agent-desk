@@ -137,9 +137,10 @@ describe('runner-context', () => {
       writeFileSync(
         join(dir, 'policy.json'),
         JSON.stringify({
-          version: 1,
-          rules: [],
-          always: [{ host: 'code.test', port: 443, paths: ['/**'], via: 'broker' }],
+          version: 2,
+          profiles: {
+            agent: { rules: [], always: [{ host: 'code.test', port: 443, paths: ['/**'], via: 'broker' }] },
+          },
         }),
       );
       writeFileSync(join(dir, 'broker-ca.crt'), b.ca.certPem);
@@ -161,7 +162,7 @@ describe('runner-context', () => {
         new Promise<number | null>((done) => {
           spawn(process.execPath, [join(dest, 'gateway.mjs'), '--probe'], { cwd: dest, env }).on('close', done);
         });
-      const socketPath = join(dir, 'proxy.sock');
+      const socketPath = join(dir, 'agent', 'proxy.sock');
       // The socket's mode is set last, once it listens.
       await until(
         () => (existsSync(socketPath) && (statSync(socketPath).mode & 0o777) === 0o666) || child.exitCode !== null,
@@ -178,7 +179,7 @@ describe('runner-context', () => {
         () => stdout.includes('\n'),
         () => stderr,
       );
-      expect(stdout).toBe('{"blocked":{"host":"blocked.test","kind":"site"}}\n');
+      expect(stdout).toBe('{"blocked":{"host":"blocked.test","kind":"site","profile":"agent"}}\n');
       expect(stderr).toBe('');
     },
     BUNDLE_TIMEOUT,

@@ -1,6 +1,7 @@
 import {
   AuditAction,
   can,
+  NetworkProfile,
   visibleProjects,
   type Access,
   type AuditActorKind,
@@ -189,6 +190,12 @@ function projectsOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer)
     .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+/** Read from the typed network entry only: any other row may hold a request body a member wrote. */
+function networkProfileOf(action: string, payload: Record<string, unknown>): NetworkProfile | null {
+  if (action !== 'project.runner_network.updated') return null;
+  return NetworkProfile.safeParse(payload['networkProfile']).data ?? null;
+}
+
 /** Maps a stored row to the DTO, field by field: the payload (redacted again here) never leaves this function. */
 export function toAuditEntry(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): AuditEntryDto {
   const payload = redactBody(row.payload);
@@ -205,5 +212,6 @@ export function toAuditEntry(row: AuditRowIn, lookups: AuditLookups, viewer: Aud
     target: { type: row.targetType, id: row.targetId, label: labelOf(row, payload, lookups, viewer) },
     changes: changesOf(row.action, payload, lookups),
     projects: projectsOf(row, lookups, viewer),
+    networkProfile: networkProfileOf(row.action, payload),
   };
 }

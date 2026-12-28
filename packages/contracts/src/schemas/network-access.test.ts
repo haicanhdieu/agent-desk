@@ -5,7 +5,9 @@ import * as contracts from '../index';
 import {
   BlockedSite,
   BlockedSitePage,
+  blockedSiteProfiles,
   decodePath,
+  NetworkProfile,
   PACKAGE_MANAGER_GROUPS,
   PACKAGE_MANAGER_SITES,
   parseNetworkRule,
@@ -185,7 +187,7 @@ describe('network access types', () => {
   });
 
   it('pages blocked sites by host and kind', () => {
-    const item = { host: 'example.com', kind: 'path' };
+    const item = { host: 'example.com', kind: 'path', profiles: [] };
     expect(BlockedSitePage.safeParse({ items: [item], page: 1, pageSize: 20, total: 1 }).success).toBe(true);
     expect(BlockedSite.safeParse({ ...item, host: 'a'.repeat(254) }).success).toBe(false);
     expect(BlockedSite.safeParse({ ...item, kind: 'other' }).success).toBe(false);
@@ -196,5 +198,30 @@ describe('network access types', () => {
     expect(contracts.PACKAGE_MANAGER_SITES).toBe(PACKAGE_MANAGER_SITES);
     expect(contracts.NETWORK_RULES_MAX).toBe(500);
     expect(contracts.NETWORK_RULE_MAX_CHARS).toBe(1000);
+  });
+});
+
+describe('network profiles', () => {
+  it('every profile is a valid container name', () => {
+    expect(NetworkProfile.options.length).toBeGreaterThan(0);
+    for (const profile of NetworkProfile.options) {
+      expect(profile).toMatch(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/);
+      expect(profile.length).toBeLessThanOrEqual(32);
+      expect(`gateway-shared-${profile}`.length).toBeLessThanOrEqual(63);
+    }
+  });
+
+  it('BlockedSite.profiles takes its names from NetworkProfile', () => {
+    const site = (profile: string) => ({ host: 'example.com', kind: 'site', profiles: [{ profile, kind: 'path' }] });
+    for (const profile of NetworkProfile.options) expect(BlockedSite.safeParse(site(profile)).success).toBe(true);
+    expect(BlockedSite.safeParse(site('post-run')).success).toBe(false);
+  });
+
+  it('blockedSiteProfiles skips what it does not know', () => {
+    expect(blockedSiteProfiles({ agent: 'path', 'post-run': 'site', setup: 'site' })).toEqual([
+      { profile: 'setup', kind: 'site' },
+      { profile: 'agent', kind: 'path' },
+    ]);
+    for (const stored of [{}, null, [], { setup: 'x' }]) expect(blockedSiteProfiles(stored)).toEqual([]);
   });
 });

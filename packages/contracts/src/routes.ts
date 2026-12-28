@@ -132,7 +132,7 @@ import {
   UpdateEnvVarRequest,
 } from './schemas/env';
 import { ProjectSecretPolicyDto, PutSecretPolicyRequest, SecretPolicyDto } from './schemas/secret-policy';
-import { BlockedSitePage, PutRunnerNetworkAccessRequest } from './schemas/network-access';
+import { BlockedSitePage, NetworkProfile, PutRunnerNetworkAccessRequest } from './schemas/network-access';
 import { CreateRunnerRequest, PutRunnerSizeRequest, RunnerDto, UpdateRunnerRequest } from './schemas/runners';
 import { AgentActivity } from './schemas/activity';
 import { RunStatusEvent, ProjectRunEvent } from './schemas/events';
@@ -687,10 +687,10 @@ export const routes = {
       body: PutRunnerSizeRequest,
       response: RunnerDto,
     },
-    networkAccess: {
+    networkProfile: {
       method: 'PUT',
-      path: '/api/runners/:runnerId/network-access',
-      params: runnerParams,
+      path: '/api/runners/:runnerId/network-profiles/:profile',
+      params: runnerParams.extend({ profile: NetworkProfile }),
       body: PutRunnerNetworkAccessRequest,
       response: RunnerDto,
     },

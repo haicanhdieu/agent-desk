@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { BlockedSite } from '@agentdesk/contracts';
+import type { BlockedReport } from '@agentdesk/core';
 import { setupTestEvents, setupTests, type Tx } from '@agentdesk/db';
 import { appendSeqEvent, storeLineEvent, type LineEventTable } from './follow-core';
 
@@ -49,7 +49,7 @@ export async function appendBlockedSiteEvents(
   tx: Tx,
   orgId: string,
   setupTestId: string,
-  sites: readonly BlockedSite[],
+  sites: readonly BlockedReport[],
 ): Promise<void> {
   for (const { host, kind } of sites) {
     const text = `Network access blocked ${host}${kind === 'path' ? ', some paths' : ''}.`;

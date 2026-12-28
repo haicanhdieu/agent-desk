@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +20,7 @@ import {
   FileSecretStore,
   MemorySecretStore,
   NETWORK_POLICY_KEY,
+  gatewaySharedVolume,
   ProviderReauthRequiredError,
   FakePluginAvailability,
   connectionSecretName,
@@ -8012,8 +8015,29 @@ describe('credential broker grants', () => {
       await asOwner((c) => c.query('delete from runners where project_id = $1', [splitProject]));
     });
 
-    const setNetwork = (level: Level) =>
-      asOwner((c) => c.query('update runners set network_level = $2 where id = $1', [runnerId, level]));
+    type Phase = 'setup' | 'agent';
+    interface Saved {
+      level: Level;
+      rules?: string[];
+    }
+
+    /** One saved profile row, written as the owner in the org's context. */
+    const saveProfile = (profile: Phase, saved: Saved) =>
+      asOwner((c) =>
+        c.query(
+          `insert into runner_network_profiles
+             (org_id, project_id, runner_id, profile_code, level, allowed_rules, allow_package_managers)
+           values ($1, $2, $3, $4, $5, $6, false)
+           on conflict (runner_id, profile_code) do update set level = excluded.level,
+             allowed_rules = excluded.allowed_rules`,
+          [ORG, splitProject, runnerId, profile, saved.level, saved.rules ?? ['allowed.test']],
+        ),
+      );
+    const saveProfiles = async (setup: Saved, agent: Saved): Promise<void> => {
+      await saveProfile('setup', setup);
+      await saveProfile('agent', agent);
+    };
+    const setNetwork = (level: Level) => saveProfiles({ level }, { level });
 
     /** The fake gateway, recording the Jobs it was sent. */
     const recording = (jobs: V1Job[], over: Partial<KubeGateway> = {}): KubeGateway =>
@@ -8025,11 +8049,356 @@ describe('credential broker grants', () => {
         ...over,
       });
 
-    const Policy = z.object({ rules: z.array(z.string()), always: z.array(z.unknown()) });
+    const ProfilePolicy = z.object({ rules: z.array(z.string()), always: z.array(z.unknown()) });
+    const Policy = z.object({
+      version: z.literal(2),
+      profiles: z.strictObject({ setup: ProfilePolicy.optional(), agent: ProfilePolicy.optional() }),
+    });
     const policyOf = async (runId: string): Promise<z.infer<typeof Policy> | null> => {
       const raw = (await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY];
-      return raw === undefined ? null : Policy.parse(JSON.parse(raw));
+      return raw === undefined || raw === '' ? null : Policy.parse(JSON.parse(raw));
     };
+    /** Each locked profile of the Secret's policy with its rules. */
+    const rulesOf = async (runId: string): Promise<Partial<Record<Phase, string[]>>> => {
+      const profiles = (await policyOf(runId))?.profiles ?? {};
+      return Object.fromEntries(Object.entries(profiles).map(([name, p]) => [name, p.rules]));
+    };
+
+    /** The container of `name` in the Job, and whether it holds the gateway folder of its profile. */
+    const containerOf = (job: V1Job | undefined, name: string) =>
+      [...(job?.spec?.template.spec?.initContainers ?? []), ...(job?.spec?.template.spec?.containers ?? [])].find(
+        (c) => c.name === name,
+      );
+    const gatewayMounts = (job: V1Job | undefined, name: Phase): string[] =>
+      (containerOf(job, name)?.volumeMounts ?? [])
+        .map((m) => m.name)
+        .filter((n) => n === gatewaySharedVolume('setup') || n === gatewaySharedVolume('agent'));
+
+    const saveScript = (body: string, runner: string | null = runnerId) =>
+      asOwner((c) =>
+        c.query(
+          `insert into setup_script_versions (org_id, project_id, runner_id, version, body, created_by)
+           values ($1, $2, $3, 1, $4, 'tester')`,
+          [ORG, splitProject, runner, body],
+        ),
+      );
+    afterEach(async () => {
+      await asOwner((c) => c.query('delete from setup_script_versions where project_id = $1', [splitProject]));
+    });
+
+    const podFile = (runId: string, file: string) => join(dir, 'kube', `run-${runId}`, file);
+    const podLog = (runId: string) => readFile(podFile(runId, 'log'), 'utf8').catch(() => '');
+
+    /** Makes the running pod call each URL now, on the route of the phase it is in. */
+    const call = async (runId: string, calls: { name: string; url: string }[]) => {
+      const queued = calls.map((c) => ({ ...c, method: 'GET' }));
+      await writeFile(podFile(runId, 'broker-calls'), Buffer.from(JSON.stringify(queued)).toString('base64'));
+      return until(async () => {
+        const found = [...(await podLog(runId)).matchAll(/^agentdesk: broker-call (\S+) (\S+) (\S*)$/gm)];
+        const bodies = new Map(found.map((m) => [m[1], Buffer.from(m[3] ?? '', 'base64').toString('utf8')]));
+        return calls.every((c) => bodies.has(c.name)) ? calls.map((c) => bodies.get(c.name) ?? '') : null;
+      });
+    };
+
+    const SITES = ['setup.e2e.test', 'agent.e2e.test'];
+    /** The sites the gateway does not block, called now. \`tag\` keeps the calls of one pod apart. */
+    const reached = async (runId: string, tag: string): Promise<string[]> => {
+      const bodies = await call(
+        runId,
+        SITES.map((site) => ({ name: `${tag}-${site}`, url: `https://${site}/` })),
+      );
+      return SITES.filter((_, i) => !bodies[i]?.startsWith('Network access blocked'));
+    };
+
+    const finishSetup = async (runId: string): Promise<void> => {
+      await writeFile(podFile(runId, 'release-setup'), '');
+      await until(async () => (await podLog(runId)).includes('agentdesk: session started'));
+    };
+
+    /** A profile that lets its own phase's site through only, when Limited. */
+    const own = (phase: Phase, level: Level): Saved => ({ level, rules: [`${phase}.e2e.test`] });
+    const reachedAt = (phase: Phase, level: Level): string[] =>
+      level === 'full' ? SITES : level === 'none' ? [] : [`${phase}.e2e.test`];
+
+    it.each([
+      { setup: 'limited', agent: 'limited' },
+      { setup: 'full', agent: 'none' },
+      { setup: 'full', agent: 'limited' },
+      { setup: 'none', agent: 'full' },
+      { setup: 'limited', agent: 'full' },
+    ] as const)('each container is held by its own profile: $setup / $agent', async (pair) => {
+      await saveProfiles(own('setup', pair.setup), own('agent', pair.agent));
+      await saveScript('echo ok # --fake-setup-hold');
+      const runId = await seedBrokerRun('board', 'FB-40');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      for (const phase of ['setup', 'agent'] as const) {
+        expect(gatewayMounts(jobs[0], phase)).toEqual(
+          pair[phase] === 'full' ? [] : [gatewaySharedVolume(phase), gatewaySharedVolume(phase)],
+        );
+      }
+      expect(Object.keys((await policyOf(runId))?.profiles ?? {})).toEqual(
+        (['setup', 'agent'] as const).filter((phase) => pair[phase] !== 'full'),
+      );
+      expect(await reached(runId, 'in-setup')).toEqual(reachedAt('setup', pair.setup));
+      await finishSetup(runId);
+      expect(await reached(runId, 'in-agent')).toEqual(reachedAt('agent', pair.agent));
+      await cleanUp(ctx);
+    });
+
+    it('no setup script: one container under Agent run', async () => {
+      await saveProfiles(own('setup', 'none'), own('agent', 'limited'));
+      const runId = await seedBrokerRun('board', 'FB-41');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      expect(containerOf(jobs[0], 'setup')).toBeUndefined();
+      expect(await rulesOf(runId)).toEqual({ agent: ['agent.e2e.test'] });
+      await cleanUp(ctx);
+    });
+
+    it('a resumed run with Setup Limited and Agent run Full is a Full pod', async () => {
+      await saveProfiles(own('setup', 'limited'), own('agent', 'full'));
+      await saveScript('echo ok');
+      const runId = await seedBrokerRun('board', 'FB-42');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx, { resume: true });
+      expect(hasGateway(jobs[0])).toBe(false);
+      expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY]).toBeUndefined();
+      await cleanUp(ctx);
+    });
+
+    it('first start, retry, resume, requeue and reopen read the saved profiles', async () => {
+      const save = (n: number) =>
+        saveProfiles({ level: 'limited', rules: [`s${n}.test`] }, { level: 'limited', rules: [`a${n}.test`] });
+      await saveScript('echo ok');
+      const runId = await seedBrokerRun('board', 'FB-43');
+      const ctx = await ctxFor(runId);
+      await save(1);
+      const failing = wrapKube({
+        ensureJob: async () => {
+          throw new Error('apply failed');
+        },
+      });
+      await expect(acts({ kube: failing }).createRunSecretAndJob(ctx)).rejects.toThrow('apply failed');
+      await save(2);
+      await acts().createRunSecretAndJob(ctx);
+      expect(await rulesOf(runId)).toEqual({ setup: ['s2.test'], agent: ['a2.test'] });
+      await acts().deleteJob(ctx);
+      await save(3);
+      await acts().createRunSecretAndJob(ctx, { resume: true });
+      expect(await rulesOf(runId)).toEqual({ agent: ['a3.test'] });
+      await acts().deleteJob(ctx);
+      await save(4);
+      await acts().createRunSecretAndJob(ctx, { resume: true, note: { kind: 'continue' } });
+      expect(await rulesOf(runId)).toEqual({ agent: ['a4.test'] });
+      await acts().deleteJob(ctx);
+      await asOwner((c) => c.query(`update runs set status = 'paused' where id = $1`, [runId]));
+      await setRunStatus(db, { orgId: ORG, runId, status: 'queued', reopen: true, at: new Date().toISOString() });
+      await save(5);
+      await acts().createRunSecretAndJob(ctx, { resume: true });
+      expect(await rulesOf(runId)).toEqual({ agent: ['a5.test'] });
+      await cleanUp(ctx);
+    });
+
+    it('a save while the pod is up changes nothing in it, also in setup', async () => {
+      await saveProfiles(own('setup', 'limited'), own('agent', 'none'));
+      await saveScript('echo ok # --fake-setup-hold');
+      const runId = await seedBrokerRun('board', 'FB-44');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const before = (await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY];
+      await saveProfiles(own('setup', 'none'), own('agent', 'full'));
+      await acts().createRunSecretAndJob(ctx);
+      await saveProfiles(own('setup', 'full'), own('agent', 'full'));
+      await acts().createRunSecretAndJob(ctx);
+      expect((await kube.readSecret(`run-${runId}`))?.[NETWORK_POLICY_KEY]).toBe(before);
+      expect(await reached(runId, 'in-setup')).toEqual(['setup.e2e.test']);
+      await finishSetup(runId);
+      expect(await reached(runId, 'in-agent')).toEqual([]);
+      await cleanUp(ctx);
+    });
+
+    it('a retry leaves no policy of the failed attempt for a profile saved Full', async () => {
+      await saveProfiles(own('setup', 'limited'), own('agent', 'limited'));
+      await saveScript('echo ok');
+      const runId = await seedBrokerRun('board', 'FB-45');
+      const ctx = await ctxFor(runId);
+      const failing = wrapKube({
+        ensureVolumeClaim: async () => {
+          throw new Error('no volume');
+        },
+      });
+      await expect(acts({ kube: failing }).createRunSecretAndJob(ctx)).rejects.toThrow('no volume');
+      expect(Object.keys((await policyOf(runId))?.profiles ?? {})).toEqual(['setup', 'agent']);
+      await saveProfile('setup', own('setup', 'full'));
+      await acts().createRunSecretAndJob(ctx);
+      expect(await rulesOf(runId)).toEqual({ agent: ['agent.e2e.test'] });
+      await cleanUp(ctx);
+    });
+
+    it('a project with no runner row is Full in both', async () => {
+      await asOwner((c) => c.query('delete from runners where project_id = $1', [splitProject]));
+      await saveScript('echo ok', null);
+      const runId = await seedBrokerRun('board', 'FB-46');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      expect(containerOf(jobs[0], 'setup')).toBeDefined();
+      expect(hasGateway(jobs[0])).toBe(false);
+      expect(await policyOf(runId)).toBeNull();
+      await cleanUp(ctx);
+    });
+
+    it('a runner from before the release uses its columns in both', async () => {
+      await asOwner((c) => c.query(`update runners set network_level = 'limited' where id = $1`, [runnerId]));
+      await saveScript('echo ok');
+      const runId = await seedBrokerRun('board', 'FB-47');
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      expect(await rulesOf(runId)).toEqual({ setup: ['allowed.test'], agent: ['allowed.test'] });
+      await cleanUp(ctx);
+    });
+
+    it('a Secret that does not fit is refused, one just under the limit starts', async () => {
+      const LIMIT = 1_048_576;
+      /** \`count\` rules of 1,000 characters for each profile. */
+      const saveLarge = (count: number) => {
+        const rules = Array.from({ length: count }, (_, i) => `h${i}.test/`.padEnd(1000, 'a'));
+        return saveProfiles({ level: 'limited', rules }, { level: 'limited', rules });
+      };
+      const bytesOf = async (runId: string) =>
+        Object.values((await kube.readSecret(`run-${runId}`)) ?? {}).reduce((n, v) => n + Buffer.byteLength(v), 0);
+      await saveScript('echo ok');
+      await saveLarge(0);
+      const probe = await seedBrokerRun('board', 'FB-48');
+      const probeCtx = await ctxFor(probe);
+      await acts().createRunSecretAndJob(probeCtx);
+      // Each rule costs its length, two quotes and a comma, once per profile.
+      const fits = Math.floor((LIMIT - (await bytesOf(probe)) - 500) / (2 * 1003));
+      await cleanUp(probeCtx);
+
+      await saveLarge(fits + 2);
+      const runId = await seedBrokerRun('board', 'FB-49');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      await expect(acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx)).rejects.toMatchObject({
+        type: 'NetworkLimitRefused',
+        message: 'the network limit could not be set up',
+      });
+      expect(jobs).toEqual([]);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await grantOf(runId)).toBeNull();
+
+      await saveLarge(fits);
+      await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
+      expect(jobs).toHaveLength(1);
+      expect(await bytesOf(runId)).toBeGreaterThan(LIMIT - 4000);
+      await cleanUp(ctx);
+    });
+
+    it('setup fails: the run ends as a setup failure and the agent makes no call', async () => {
+      await saveProfiles(own('setup', 'limited'), own('agent', 'limited'));
+      await saveScript('echo no # --fake-setup-fail');
+      const runId = await seedBrokerRun('board', 'FB-50');
+      const calls = [{ name: 'agent-call', method: 'GET', url: 'https://agent.e2e.test/' }];
+      await asOwner((c) =>
+        c.query('update runs set args = $2 where id = $1', [
+          runId,
+          `--fake-broker-calls=${Buffer.from(JSON.stringify(calls)).toString('base64')}`,
+        ]),
+      );
+      const ctx = await ctxFor(runId);
+      await acts().createRunSecretAndJob(ctx);
+      const result = await follow(ctx, deps({ host: host(), config: brokerConfig() })).promise;
+      expect(result).toMatchObject({ failureStage: 'setup', agentStarted: false });
+      expect(await podLog(runId)).not.toContain('broker-call');
+      await cleanUp(ctx);
+    });
+
+    it('Setup is Full and the agent cannot be locked: the agent does not start and the reason is shown', async () => {
+      await saveProfiles(own('setup', 'full'), own('agent', 'limited'));
+      await saveScript('echo ok');
+      const runId = await seedBrokerRun('board', 'FB-51');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      const unable = recording(jobs, { keepsPodResources: async () => false });
+      await expect(acts({ kube: unable }).createRunSecretAndJob(ctx)).rejects.toMatchObject({
+        type: 'NetworkLimitRefused',
+        message: 'the network limit could not be set up',
+      });
+      expect(jobs).toEqual([]);
+      // The same when only the pod finds out: its room fails after setup.
+      await acts().createRunSecretAndJob(ctx);
+      const failed = wrapKube({
+        getRunPod: async (name) => ({
+          name,
+          pendingSince: null,
+          phase: 'Failed',
+          exitCode: 84,
+          reason: 'Error',
+          lock: { lastStepAt: null },
+        }),
+        streamLogs: async function* () {},
+      });
+      expect(await follow(ctx, deps({ kube: failed })).promise).toMatchObject({
+        networkFailed: true,
+        agentStarted: false,
+      });
+      await cleanUp(ctx);
+    });
+
+    /** A broker that refuses every tunnel and records the host asked of it. */
+    async function brokerDouble() {
+      const asked: string[] = [];
+      const server = createHttpServer();
+      server.on('connect', (req, socket) => {
+        asked.push(req.url ?? '');
+        socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      });
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      return {
+        asked,
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        close: () => new Promise<void>((r) => void server.close(() => r())),
+      };
+    }
+
+    it.each([
+      { setup: 'full', agent: 'none' },
+      { setup: 'none', agent: 'full' },
+    ] as const)(
+      'a run at a mixed pair reads its ticket, clones, calls the model, pushes and opens a pull request: $setup / $agent',
+      async (pair) => {
+        await saveProfiles({ level: pair.setup, rules: [] }, { level: pair.agent, rules: [] });
+        await saveScript('echo ok # --fake-setup-hold');
+        const broker = await brokerDouble();
+        const runId = await seedBrokerRun('board', 'FB-52');
+        const ctx = await ctxFor(runId);
+        await acts({ config: { ...brokerConfig(), BROKER_PROXY_URL: broker.url } }).createRunSecretAndJob(ctx);
+        // The routes a run needs, whatever its profiles allow: the ticket, the repository and the model.
+        const routes = [
+          'https://board.test/cards/FB-52',
+          'https://code.test/api/dev/demo/pulls',
+          'https://api.anthropic.com/v1/messages',
+        ];
+        const hosts = ['board.test:443', 'code.test:443', 'api.anthropic.com:443'];
+        for (const phase of ['setup', 'agent'] as const) {
+          if (phase === 'agent') await finishSetup(runId);
+          broker.asked.length = 0;
+          const bodies = await call(
+            runId,
+            routes.map((url, i) => ({ name: `${phase}-${i}`, url })),
+          );
+          expect(bodies.filter((b) => b.startsWith('Network access blocked'))).toEqual([]);
+          expect([...broker.asked].sort()).toEqual([...hosts].sort());
+        }
+        await cleanUp(ctx);
+        await broker.close();
+      },
+    );
 
     const hasGateway = (job: V1Job | undefined): boolean =>
       job?.spec?.template.spec?.initContainers?.some((c) => c.name === 'gateway') ?? false;
@@ -8066,7 +8435,7 @@ describe('credential broker grants', () => {
         const jobs: V1Job[] = [];
         await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx, { resume: how === 'resume' });
         if (to === 'limited') {
-          expect((await policyOf(runId))?.rules).toEqual(['allowed.test']);
+          expect(await rulesOf(runId)).toEqual({ agent: ['allowed.test'] });
           expect(hasGateway(jobs[0])).toBe(true);
         } else {
           expect(hasGateway(jobs[0])).toBe(false);
@@ -8095,13 +8464,17 @@ describe('credential broker grants', () => {
       await cleanUp(ctx);
     });
 
-    it('a deleted runner gives None', async () => {
+    it('a deleted runner is None in both', async () => {
+      // With no runner row left the script stays one that no runner owns, which such a run reads.
+      await asOwner((c) => c.query('delete from runners where project_id = $1', [splitProject]));
+      await saveScript('echo ok', null);
       const runId = await seedBrokerRun('board', 'FB-21');
       await asOwner((c) => c.query(`update runs set runner_name = 'Gone' where id = $1`, [runId]));
       const ctx = await ctxFor(runId);
       const jobs: V1Job[] = [];
       await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
-      expect((await policyOf(runId))?.rules).toEqual([]);
+      expect(await rulesOf(runId)).toEqual({ setup: [], agent: [] });
+      expect(containerOf(jobs[0], 'setup')).toBeDefined();
       expect(hasGateway(jobs[0])).toBe(true);
       await cleanUp(ctx);
     });
@@ -8150,7 +8523,7 @@ describe('credential broker grants', () => {
       const jobs: V1Job[] = [];
       await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
       expect(await kube.readSecret(`run-${runId}`)).toHaveProperty(BROKER_PROXY_URL_KEY);
-      expect((await policyOf(runId))?.always).toContainEqual({
+      expect((await policyOf(runId))?.profiles.agent?.always).toContainEqual({
         host: 'code.test',
         port: 443,
         paths: ['/api/dev/demo/**'],
@@ -9100,7 +9473,8 @@ describe('idle release and time limit activities', () => {
 });
 
 describe('blocked sites of a locked pod (T-22)', () => {
-  const line = (host: string, kind: 'site' | 'path' = 'site'): string => JSON.stringify({ blocked: { host, kind } });
+  const line = (host: string, kind: 'site' | 'path' = 'site', profile?: string): string =>
+    JSON.stringify({ blocked: { host, kind, profile } });
 
   /** A cluster whose gateway log is `batches`, a tick apart. */
   const gatewayLog = (batches: string[][]): KubeGateway =>
@@ -9137,6 +9511,78 @@ describe('blocked sites of a locked pod (T-22)', () => {
     );
 
   const countOf = async (runId: string): Promise<number | undefined> => (await load(runId)).run?.blockedSiteCount;
+
+  const phasesOf = async (runId: string): Promise<{ host: string; kind: string; profileKinds: unknown }[]> =>
+    withOrg(db, ORG, (tx) =>
+      tx
+        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind, profileKinds: runBlockedSites.profileKinds })
+        .from(runBlockedSites)
+        .where(eq(runBlockedSites.runId, runId))
+        .orderBy(runBlockedSites.host),
+    );
+
+  it('setup then agent merge into one row', async () => {
+    const runId = await seedRun('x', 'running');
+    const log = [[line('a.test', 'site', 'setup'), line('a.test', 'path', 'agent')]];
+    const merged = [{ host: 'a.test', kind: 'site', profileKinds: { setup: 'site', agent: 'path' } }];
+    await followSites(gatewayLog(log), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(merged);
+    expect(await countOf(runId)).toBe(1);
+    await followSites(gatewayLog(log), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(merged);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('a phase widens and never narrows', async () => {
+    const runId = await seedRun('x', 'running');
+    const widened = [{ host: 'a.test', kind: 'site', profileKinds: { agent: 'site' } }];
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([{ host: 'a.test', kind: 'path', profileKinds: { agent: 'path' } }]);
+    await followSites(gatewayLog([[line('a.test', 'site', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(widened);
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual(widened);
+  });
+
+  it.each([
+    ['no', undefined],
+    ['an unknown', 'post-run'],
+  ])('a line with %s profile stores the site without a phase', async (_name, profile) => {
+    const runId = await seedRun('x', 'running');
+    await followSites(gatewayLog([[line('a.test', 'site', profile)]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([{ host: 'a.test', kind: 'site', profileKinds: {} }]);
+    expect(await countOf(runId)).toBe(1);
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([{ host: 'a.test', kind: 'site', profileKinds: { agent: 'path' } }]);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('two followers at once lose no profile', async () => {
+    const runId = await seedRun('x', 'running');
+    await Promise.all([
+      sinkFor(runId).add([{ host: 'a.test', kind: 'site', profile: 'setup' }]),
+      sinkFor(runId).add([{ host: 'a.test', kind: 'path', profile: 'agent' }]),
+    ]);
+    expect(await phasesOf(runId)).toEqual([
+      { host: 'a.test', kind: 'site', profileKinds: { setup: 'site', agent: 'path' } },
+    ]);
+    expect(await countOf(runId)).toBe(1);
+  });
+
+  it('a stored profile this worker does not know is kept', async () => {
+    const runId = await seedRun('x', 'running');
+    await asOwner((c) =>
+      c.query(
+        `insert into run_blocked_sites (org_id, project_id, run_id, host, kind, profile_kinds)
+         values ($1, $2, $3, 'a.test', 'path', '{"post-run":"path"}')`,
+        [ORG, projectId, runId],
+      ),
+    );
+    await followSites(gatewayLog([[line('a.test', 'path', 'agent')]]), sinkFor(runId));
+    expect(await phasesOf(runId)).toEqual([
+      { host: 'a.test', kind: 'path', profileKinds: { 'post-run': 'path', agent: 'path' } },
+    ]);
+  });
 
   it('saves every blocked site once', async () => {
     const runId = await seedRun('x', 'running');

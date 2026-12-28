@@ -9,6 +9,7 @@ import {
   SetupScriptDto,
   SetupTestDto,
   pageOf,
+  type NetworkProfile,
   type RunnerNetworkAccess,
   type RunnerSize,
   type UpdateProjectRequest,
@@ -24,6 +25,7 @@ import {
   addFakeTicket,
   asPlatformAdmin,
   brokerCalls,
+  brokerCallsFlag,
   cancelRun,
   commentOnNewTicket,
   createBareProject,
@@ -64,14 +66,21 @@ import {
 import { auditUrl } from './project-admin';
 
 /*
- * Local end-to-end for run network access (spec 2026-12-27, ## E2E requirements). A None or Limited fake pod calls out
+ * Local end-to-end for run network access (spec 2026-12-27, ## E2E requirements) and, in the cases titled "#733", for
+ * the network phase profiles (spec 2026-12-28): one setting per profile, "Setup" (the one a tab opens on) and
+ * "Agent run".
+ * A None or Limited fake pod calls out
  * through the real gateway code (run by the fake cluster), where `*.e2e.test` names reach the dev fake hosts; the calls
  * are `--fake-broker-calls` requests whose answers are in the pod log, and the run page shows the blocked sites.
  *
  * One project: code on `fake` (dev/demo), board on `fake-board` (dev/demo-2). A case saves the setting it needs on the
  * default runner before it starts its run (a run keeps the setting it started with) and cancels its run afterwards.
  *
- * The requeue case (TC-38.6) and the "Keep session" case (TC-32.3) need the default `RUN_IDLE_END_SECONDS` (unset).
+ * A "held" run has a setup script with `--fake-setup-hold`: calls queued before `releaseSetup` are setup's, calls
+ * queued after it are the agent's.
+ *
+ * The requeue cases (TC-38.6, TC-17.3) and the "Keep session" case (TC-32.3) need the default `RUN_IDLE_END_SECONDS`
+ * (unset).
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
@@ -115,6 +124,8 @@ interface World {
 let world: World;
 const contexts: BrowserContext[] = [];
 const started: string[] = [];
+/** The default runner holds a setup script of the running case. */
+let scripted = false;
 
 async function person(
   browser: Browser,
@@ -217,7 +228,24 @@ test.beforeAll(async ({ browser, request }) => {
 test.afterEach(async () => {
   if (world === undefined) return;
   for (const runId of started.splice(0)) await cancelRun(world.page, runId).catch(() => null);
+  if (scripted) {
+    // A script left behind would hold the next case's run in setup.
+    await saveScript(world.runnerId, '');
+    scripted = false;
+  }
+  await deleteCaseRunners();
 });
+
+/** The cases share one project, which has a limit of runners, so a case's own runners go when it ends. */
+async function deleteCaseRunners(): Promise<void> {
+  const api = world.page.request;
+  // The first page holds them all: its default size is the runner limit.
+  const { items } = RunnerList.parse(
+    await ok(await api.get(`/api/projects/${world.projectId}/runners`), 200, 'runners'),
+  );
+  // A runner whose run is still being cancelled answers 409 and goes after a later case.
+  for (const runner of items.filter((r) => r.id !== world.runnerId)) await api.delete(`/api/runners/${runner.id}`);
+}
 
 test.afterAll(async () => {
   for (const ctx of contexts.splice(0)) await ctx.close().catch(() => null);
@@ -226,11 +254,8 @@ test.afterAll(async () => {
 const setNetwork = (access: RunnerNetworkAccess, runnerId = world.runnerId) =>
   setRunnerNetworkById(world.page.request, runnerId, access);
 
-async function startOn(
-  side: 'code' | 'board',
-  flags: string,
-  until: 'idle' | 'running' | 'done' = 'idle',
-): Promise<{ runId: string; ticketRef: string }> {
+/** Comments the command on a new ticket; the run is not waited for. */
+async function commentRun(side: 'code' | 'board', flags: string): Promise<{ runId: string; ticketRef: string }> {
   const { page, projectId } = world;
   const ticketRef = side === 'code' ? String(await addFakeTicket(page, 'pr')) : await addFakeBoardTicket(page, BOARD);
   const author = side === 'code' ? world.codeAuthor : world.boardAuthor;
@@ -246,9 +271,18 @@ async function startOn(
   expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
   const runId = res.runId ?? '';
   started.push(runId);
-  // The pod is up and reads queued calls; at `idle` and `done` the first turn has ended.
-  await waitForStatus(page, runId, until, 90_000);
   return { runId, ticketRef };
+}
+
+async function startOn(
+  side: 'code' | 'board',
+  flags: string,
+  until: 'idle' | 'running' | 'done' = 'idle',
+): Promise<{ runId: string; ticketRef: string }> {
+  const run = await commentRun(side, flags);
+  // The pod is up and reads queued calls; at `idle` and `done` the first turn has ended.
+  await waitForStatus(world.page, run.runId, until, 90_000);
+  return run;
 }
 
 /** A run of the default runner after `access` is saved on it. */
@@ -325,16 +359,19 @@ async function blockedSitesOf(page: Page): Promise<string[]> {
   return out;
 }
 
-async function openRunPage(runId: string): Promise<Page> {
-  const { number } = await runOf(world.page, runId);
-  await world.page.goto(`/o/${world.handle}/p/${world.projectId}/runs/${number}`);
-  await expect(runHeader(world.page)).toBeVisible();
-  return world.page;
+/** Where a run lives: who looks, and in which org and project. */
+type RunHome = Pick<World, 'page' | 'handle' | 'projectId'>;
+
+async function openRunPage(runId: string, { page, handle, projectId }: RunHome = world): Promise<Page> {
+  const { number } = await runOf(page, runId);
+  await page.goto(`/o/${handle}/p/${projectId}/runs/${number}`);
+  await expect(runHeader(page)).toBeVisible();
+  return page;
 }
 
 /** The run page lists exactly `sites` under "Blocked sites". */
-async function expectListed(runId: string, sites: string[]): Promise<void> {
-  const page = await openRunPage(runId);
+async function expectListed(runId: string, sites: string[], home: RunHome = world): Promise<void> {
+  const page = await openRunPage(runId, home);
   await expect
     .poll(async () => (await blockedSitesOf(page)).sort(), { timeout: 60_000, intervals: [500, 1000] })
     .toEqual([...sites].sort());
@@ -372,7 +409,7 @@ test.describe('BR-14: a None run reaches only what it needs', () => {
     const runId = await runWith(NONE);
     const done = await callFrom(runId, { registry: REGISTRY });
     expectBlockedCall(done['registry'], 'registry.npmjs.org');
-    await expectListed(runId, ['registry.npmjs.org']);
+    await expectListed(runId, ['registry.npmjs.org, Agent run']);
   });
 
   test('TC-14.2: a clone and a REST read of a second repository fail and the code host is listed, some paths', async () => {
@@ -384,7 +421,7 @@ test.describe('BR-14: a None run reaches only what it needs', () => {
     ]);
     expectBlockedCall(done['clone'], 'localhost');
     expectBlockedCall(done['rest'], 'localhost');
-    await expectListed(runId, ['localhost, some paths']);
+    await expectListed(runId, ['localhost, Agent run (some paths)']);
   });
 
   test('TC-14.3: a rule saved at Limited does not apply after the runner is saved at None', async () => {
@@ -417,7 +454,7 @@ test.describe('BR-15 and BR-16: domain rules', () => {
     const done = await callFrom(runId, { other: e2eUrl('other'), sub: e2eUrl('sub.allowed') });
     expectBlockedCall(done['other'], 'other.e2e.test');
     expectBlockedCall(done['sub'], 'sub.allowed.e2e.test');
-    await expectListed(runId, ['other.e2e.test', 'sub.allowed.e2e.test']);
+    await expectListed(runId, ['other.e2e.test, Agent run', 'sub.allowed.e2e.test, Agent run']);
   });
 
   test('TC-16.1: a *. rule reaches subdomains at any depth', async () => {
@@ -433,7 +470,7 @@ test.describe('BR-15 and BR-16: domain rules', () => {
     const done = await callFrom(runId, { bare: e2eUrl('wild'), near: e2eUrl('xwild') });
     expectBlockedCall(done['bare'], 'wild.e2e.test');
     expectBlockedCall(done['near'], 'xwild.e2e.test');
-    await expectListed(runId, ['wild.e2e.test', 'xwild.e2e.test']);
+    await expectListed(runId, ['wild.e2e.test, Agent run', 'xwild.e2e.test, Agent run']);
   });
 });
 
@@ -456,7 +493,7 @@ test.describe('BR-17: path rules', () => {
     const paths = ['/my-team', '/my-teamx/y', '/status/x', '/Status', '/repos/a/b/issues'];
     const done = await callFrom(runId, Object.fromEntries(paths.map((path, i) => [`p${i}`, e2eUrl('paths', path)])));
     for (const i of paths.keys()) expectBlockedCall(done[`p${i}`], 'paths.e2e.test');
-    await expectListed(runId, ['paths.e2e.test, some paths']);
+    await expectListed(runId, ['paths.e2e.test, Agent run (some paths)']);
     const section = blockedSection(world.page);
     for (const path of paths) await expect(section).not.toContainText(path);
   });
@@ -477,7 +514,7 @@ test.describe('BR-18 and BR-19: package managers and Full', () => {
     const runId = await runWith(limited(['allowed.e2e.test']));
     const done = await callFrom(runId, { registry: REGISTRY });
     expectBlockedCall(done['registry'], 'registry.npmjs.org');
-    await expectListed(runId, ['registry.npmjs.org']);
+    await expectListed(runId, ['registry.npmjs.org, Agent run']);
   });
 
   test('TC-18.2: with the box off what a rule names is reachable', async () => {
@@ -493,10 +530,28 @@ test.describe('BR-18 and BR-19: package managers and Full', () => {
   });
 });
 
+const both = (access: RunnerNetworkAccess): Record<NetworkProfile, RunnerNetworkAccess> => ({
+  setup: access,
+  agent: access,
+});
+
+/** `script`: the runner has a setup script (not held). The mixed pairs are #733 BR-18. */
 const LEVELS = [
-  { id: 'TC-20.1', name: 'None', access: NONE },
-  { id: 'TC-20.2', name: 'Limited with no rules', access: limited([]) },
-  { id: 'TC-20.3', name: 'Full', access: FULL },
+  { id: 'TC-20.1', name: 'None', profiles: both(NONE), script: false },
+  { id: 'TC-20.2', name: 'Limited with no rules', profiles: both(limited([])), script: false },
+  { id: 'TC-20.3', name: 'Full', profiles: both(FULL), script: false },
+  {
+    id: '#733 BR-18: TC-18.1',
+    name: 'Setup Full and Agent run None',
+    profiles: { setup: FULL, agent: NONE },
+    script: true,
+  },
+  {
+    id: '#733 BR-18: TC-18.2',
+    name: 'Setup None and Agent run Full',
+    profiles: { setup: NONE, agent: FULL },
+    script: true,
+  },
 ];
 
 /** The dev fake model API, which the fake stack dials on loopback; the agent's address points at it for BR-20. */
@@ -521,7 +576,11 @@ test.describe('BR-20: a correctly set up run does its job at every level', () =>
 
   for (const level of LEVELS) {
     test(`${level.id}: at ${level.name} the run reads its ticket, clones, gets answers, pushes and opens a pull request`, async () => {
-      await setNetwork(level.access);
+      await setProfiles(world.runnerId, level.profiles);
+      if (level.script) {
+        scripted = true;
+        await saveScript(world.runnerId, '# a setup script\n');
+      }
 
       // A ticket on the ticket source (the board): the card is read and answered there.
       const board = await startOn('board', '--fake-echo-env=FAKE_BOARD_TOKEN');
@@ -671,7 +730,7 @@ test.describe('BR-23, BR-27 and BR-46: what a blocked call says', () => {
     const done = await sendCalls(runId, fronted('other'));
     expect(done['fronted']?.status).toBe(421);
     expect(done['fronted']?.body.trim()).toBe(refusal('other'));
-    await expectListed(runId, ['other.e2e.test']);
+    await expectListed(runId, ['other.e2e.test, Agent run']);
   });
 
   test('TC-23.2: a Host that is allowed on its own is refused with 421 and nothing is listed', async () => {
@@ -712,9 +771,9 @@ test.describe('BR-23, BR-27 and BR-46: what a blocked call says', () => {
     const runId = await runWith(limited(['paths.e2e.test/ok']));
     const done = await callFrom(runId, { hidden: e2eUrl('paths', '/hidden-path') });
     expectBlockedCall(done['hidden'], 'paths.e2e.test');
-    await expectListed(runId, ['paths.e2e.test, some paths']);
+    await expectListed(runId, ['paths.e2e.test, Agent run (some paths)']);
     await world.page.reload();
-    await expect(blockedSection(world.page)).toContainText('paths.e2e.test, some paths');
+    await expect(blockedSection(world.page)).toContainText('paths.e2e.test, Agent run (some paths)');
     await expect(blockedSection(world.page)).not.toContainText('hidden-path');
   });
 
@@ -722,9 +781,9 @@ test.describe('BR-23, BR-27 and BR-46: what a blocked call says', () => {
     const runId = await runWith(NONE);
     const done = await callFrom(runId, { other: e2eUrl('other', '/some/path') });
     expectBlockedCall(done['other'], 'other.e2e.test');
-    await expectListed(runId, ['other.e2e.test']);
+    await expectListed(runId, ['other.e2e.test, Agent run']);
     await world.page.reload();
-    await expect.poll(() => blockedSitesOf(world.page), { timeout: 60_000 }).toEqual(['other.e2e.test']);
+    await expect.poll(() => blockedSitesOf(world.page), { timeout: 60_000 }).toEqual(['other.e2e.test, Agent run']);
     await expect(blockedSection(world.page)).not.toContainText('some');
   });
 });
@@ -764,10 +823,40 @@ async function expectLevel(page: Page, level: 'None' | 'Limited' | 'Full'): Prom
   await expect(levelButton(page)).toContainText(level);
 }
 
-/** Presses "Save changes" and waits for the toast. */
-async function save(page: Page): Promise<void> {
+/** A profile as people see it. */
+type ProfileName = 'Setup' | 'Agent run';
+
+const profileButton = (page: Page): Locator => page.getByRole('button', { name: /^Profile/ });
+
+/** Opens the "Profile" dropdown and presses a profile. */
+async function pickProfile(page: Page, name: ProfileName): Promise<void> {
+  await profileButton(page).click();
+  const list = page.getByRole('dialog', { name: 'Profile' });
+  await list.getByRole('radio', { name: new RegExp(`^${name}`) }).click();
+  await expect(list).toHaveCount(0);
+  await expect(profileButton(page)).toHaveAccessibleName(new RegExp(`^Profile ${name} `));
+}
+
+const LEVEL_NAMES = { none: 'None', limited: 'Limited', full: 'Full' } as const;
+
+/** The open tab shows each profile's setting; the rules and the checkbox are read at Limited, where they exist. */
+async function expectBoth(page: Page, expected: Record<NetworkProfile, RunnerNetworkAccess>): Promise<void> {
+  for (const [name, access] of [
+    ['Setup', expected.setup],
+    ['Agent run', expected.agent],
+  ] as const) {
+    await pickProfile(page, name);
+    await expectLevel(page, LEVEL_NAMES[access.level]);
+    if (access.level !== 'limited') continue;
+    await expect(rulesBox(page)).toHaveValue(access.allowedRules.join('\n'));
+    await expect(packagesBox(page)).toBeChecked({ checked: access.allowPackageManagers });
+  }
+}
+
+/** Presses "Save changes" and waits for the toast that names the profile. */
+async function save(page: Page, profile: ProfileName = 'Setup'): Promise<void> {
   await saveChanges(page).click();
-  await expect(page.getByText('Network access saved', { exact: true })).toBeVisible();
+  await expect(page.getByText(`${profile} network access saved`, { exact: true })).toBeVisible();
 }
 
 /** A runner of its own for a case, saved at `access`, so its audit entries are only the case's. */
@@ -783,22 +872,36 @@ async function ownRunner(access: RunnerNetworkAccess): Promise<RunnerDto> {
 const readRunner = async (runnerId: string): Promise<RunnerDto> =>
   RunnerDto.parse(await ok(await world.page.request.get(`/api/runners/${runnerId}`), 200, 'runner'));
 
-const networkOf = ({ networkAccess }: RunnerDto) => networkAccess;
+const networkOf = ({ networkProfiles }: RunnerDto) => networkProfiles;
 
-/** All audit rows of `runner`'s network access on the loaded page. */
-async function auditRows(page: Page, runner: string): Promise<Locator> {
+/** Saves each profile of a runner through the API. */
+async function setProfiles(
+  runnerId: string,
+  { setup, agent }: Record<NetworkProfile, RunnerNetworkAccess>,
+): Promise<void> {
+  await setRunnerNetworkById(world.page.request, runnerId, setup, 'setup');
+  await setRunnerNetworkById(world.page.request, runnerId, agent, 'agent');
+}
+
+const auditTail = (runner: string, profile: ProfileName): string =>
+  `updated network access for the ${profile} profile on runner ${runner}`;
+
+/** The audit rows of one profile of `runner` on the loaded page. */
+async function auditRows(page: Page, runner: string, profile: ProfileName): Promise<Locator> {
   await page.goto(auditUrl({ slug: world.handle }, world.projectId));
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
   await expect(page.locator('tbody tr').first()).toBeVisible();
-  return page.locator('tbody tr').filter({ hasText: `updated the network access on runner ${runner}` });
+  return page.locator('tbody tr').filter({ hasText: auditTail(runner, profile) });
 }
 
-/** The newest audit entry of `runner` made by `who`, its changes opened; returns the changes table. */
-async function openEntry(page: Page, who: string, runner: string): Promise<Locator> {
-  const rows = await auditRows(page, runner);
+/** The newest audit entry of that profile made by `who`, its changes opened; returns the changes table. */
+async function openEntry(page: Page, who: string, runner: string, profile: ProfileName): Promise<Locator> {
+  const rows = await auditRows(page, runner, profile);
   const row = rows.filter({ has: page.locator('td:nth-child(2)', { hasText: who }) }).first();
-  await expect(row).toContainText(`${who} updated the network access on runner ${runner}`);
+  await expect(row).toContainText(`${who} ${auditTail(runner, profile)}`);
   await expect(row.locator('time')).toBeVisible();
+  // The actor, then the profile and the runner name, are in bold.
+  await expect(row.locator('td:nth-child(3) > span b')).toHaveText([who, profile, runner]);
   await row.getByRole('button', { name: /^Show changes/ }).click();
   return page.getByRole('table', { name: 'Changes' });
 }
@@ -825,16 +928,85 @@ test.describe('BR-3 and BR-5: the setting is kept, and new runners start Limited
     await expectLevel(page, 'None');
   });
 
-  test('TC-5.2: the Default runner of a new project shows Limited with package managers on', async () => {
+  test('#733 BR-6: TC-6.3 (#697 TC-5.2): both profiles of the Default runner of a new project are Limited', async () => {
     const { projectId } = await createBareProject(world.page, { network: 'default' });
     const runners = RunnerList.parse(
       await ok(await world.page.request.get(`/api/projects/${projectId}/runners`), 200, 'runners'),
     );
     const name = runners.items.find((r) => r.isDefault)?.name ?? '';
     await openTab(world.page, name, projectId);
-    await expectLevel(world.page, 'Limited');
-    await expect(packagesBox(world.page)).toBeChecked();
-    await expect(rulesBox(world.page)).toHaveValue('');
+    await expectBoth(world.page, { setup: limited([], true), agent: limited([], true) });
+  });
+});
+
+test.describe('#733 BR-3 and BR-6: each profile is saved on its own, and a new runner starts Limited', () => {
+  /** What the API stores for a new runner. */
+  const NEW = limited([], true);
+
+  test('#733 BR-3: TC-3.2: a save of Agent run at None leaves Setup at Full', async () => {
+    const runner = await ownRunner(NEW);
+    await setProfiles(runner.id, { setup: FULL, agent: limited(['agent.e2e.test'], true) });
+    const page = world.adminA.page;
+    await openTab(page, runner.name);
+    await pickProfile(page, 'Agent run');
+    await pickLevel(page, 'None');
+    await save(page, 'Agent run');
+    await openTab(page, runner.name);
+    await expectBoth(page, { setup: FULL, agent: NONE });
+  });
+
+  test("#733 BR-3: TC-3.3: Setup's rule and cleared checkbox are kept, and Agent run is unchanged", async () => {
+    const runner = await ownRunner(NEW);
+    const page = world.adminA.page;
+    await openTab(page, runner.name);
+    await rulesBox(page).fill('pkg.e2e.test');
+    await packagesBox(page).uncheck();
+    await save(page);
+    await openTab(page, runner.name);
+    await expectBoth(page, { setup: limited(['pkg.e2e.test']), agent: NEW });
+  });
+
+  test('#733 BR-6: TC-6.2: a runner created with only a name has both profiles Limited', async () => {
+    const page = world.adminA.page;
+    const name = `na-${randomBytes(3).toString('hex')}`;
+    await page.goto(runnersUrl());
+    await page.getByRole('button', { name: 'New runner' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New runner' });
+    await dialog.getByLabel('Name', { exact: true }).fill(name);
+    await dialog.getByRole('button', { name: 'Create runner' }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.reload();
+    await openTab(page, name);
+    await expectBoth(page, { setup: NEW, agent: NEW });
+  });
+});
+
+test.describe('#733 BR-23: audit entries name the profile', () => {
+  test('#733 BR-23: TC-23.2: saving Setup at Full adds one entry with who, when and old and new level', async () => {
+    const runner = await ownRunner(limited([], true));
+    const page = world.adminA.page;
+    await openTab(page, runner.name);
+    await pickLevel(page, 'Full');
+    await save(page);
+    await expect(await auditRows(page, runner.name, 'Agent run')).toHaveCount(0);
+    await expect(await auditRows(page, runner.name, 'Setup')).toHaveCount(1);
+    const changes = await openEntry(page, world.adminA.handle, runner.name, 'Setup');
+    await expect(changeCells(changes, 'Network access')).toHaveText(['Network access', 'Limited', 'Full']);
+  });
+
+  test('#733 BR-23: TC-23.3: an Agent run rule and cleared box add one entry with old and new values', async () => {
+    const runner = await ownRunner(limited([], true));
+    const page = world.adminA.page;
+    await openTab(page, runner.name);
+    await pickProfile(page, 'Agent run');
+    await rulesBox(page).fill('agent.e2e.test');
+    await packagesBox(page).uncheck();
+    await save(page, 'Agent run');
+    await expect(await auditRows(page, runner.name, 'Setup')).toHaveCount(0);
+    await expect(await auditRows(page, runner.name, 'Agent run')).toHaveCount(1);
+    const changes = await openEntry(page, world.adminA.handle, runner.name, 'Agent run');
+    await expect(changeCells(changes, 'Allowed sites')).toHaveText(['Allowed sites', 'None', 'agent.e2e.test']);
+    await expect(changeCells(changes, 'Allow package managers')).toHaveText(['Allow package managers', 'On', 'Off']);
   });
 });
 
@@ -845,7 +1017,7 @@ test.describe('BR-40 and BR-44: the audit log', () => {
     await openTab(page, runner.name);
     await pickLevel(page, 'None');
     await save(page);
-    const changes = await openEntry(page, world.adminA.handle, runner.name);
+    const changes = await openEntry(page, world.adminA.handle, runner.name, 'Setup');
     await expect(changeCells(changes, 'Network access')).toHaveText(['Network access', 'Limited', 'None']);
   });
 
@@ -856,21 +1028,23 @@ test.describe('BR-40 and BR-44: the audit log', () => {
     await rulesBox(page).fill('allowed.e2e.test');
     await packagesBox(page).uncheck();
     await save(page);
-    const changes = await openEntry(page, world.adminA.handle, runner.name);
+    const changes = await openEntry(page, world.adminA.handle, runner.name, 'Setup');
     await expect(changeCells(changes, 'Allowed sites')).toHaveText(['Allowed sites', 'None', 'allowed.e2e.test']);
     await expect(changeCells(changes, 'Allow package managers')).toHaveText(['Allow package managers', 'On', 'Off']);
   });
 
-  test('TC-40.3: a save with nothing changed adds no entry', async () => {
+  test('#733 BR-23: TC-23.4 (#697 TC-40.3): a save of either profile with nothing changed adds no entry', async () => {
     const runner = await ownRunner(limited(['allowed.e2e.test']));
     const page = world.adminA.page;
-    const before = await (await auditRows(page, runner.name)).count();
+    const profiles = ['Setup', 'Agent run'] as const;
+    // Saving the rule on the new runner is each profile's one entry.
+    for (const profile of profiles) await expect(await auditRows(page, runner.name, profile)).toHaveCount(1);
     await openTab(page, runner.name);
     // Nothing changed: the control is not available.
     await expect(saveChanges(page)).toBeDisabled();
-    // A save of the same setting through the API adds nothing either.
+    // A save of the same setting through the API adds nothing either, for Setup and for Agent run.
     await setNetwork(limited(['allowed.e2e.test']), runner.id);
-    await expect(await auditRows(page, runner.name)).toHaveCount(before);
+    for (const profile of profiles) await expect(await auditRows(page, runner.name, profile)).toHaveCount(1);
   });
 
   test('TC-44.1: of two admins saving, the last save is shown and both are in the audit log', async () => {
@@ -886,7 +1060,7 @@ test.describe('BR-40 and BR-44: the audit log', () => {
       await openTab(admin.page, runner.name);
       await expectLevel(admin.page, 'Full');
     }
-    const rows = await auditRows(a.page, runner.name);
+    const rows = await auditRows(a.page, runner.name, 'Setup');
     // The runner was made with its setting saved by the owner; the two admins' entries are the newer ones.
     for (const admin of [a, b]) {
       await expect(rows.filter({ has: a.page.locator('td:nth-child(2)', { hasText: admin.handle }) })).toHaveCount(1);
@@ -896,52 +1070,74 @@ test.describe('BR-40 and BR-44: the audit log', () => {
 
 const PUT_FULL = { level: 'full', allowedRules: [], allowPackageManagers: true };
 const getRunner = (page: Page, id: string) => page.request.get(`/api/runners/${id}`);
-const putFull = (page: Page, id: string) => page.request.put(`/api/runners/${id}/network-access`, { data: PUT_FULL });
+const putFull = (page: Page, id: string, profile: NetworkProfile) =>
+  page.request.put(`/api/runners/${id}/network-profiles/${profile}`, { data: PUT_FULL });
+
+/** What `ownRunner(limited(['allowed.e2e.test']))` stores in both profiles. */
+const GUARDED = limited(['allowed.e2e.test']);
+const UNCHANGED = { setup: GUARDED, agent: GUARDED };
 
 test.describe('BR-41 and BR-42: who may see and change the setting', () => {
   for (const c of [
-    { id: 'TC-41.3', role: 'member' as const },
-    { id: 'TC-41.4', role: 'viewer' as const },
+    { id: '#733 BR-24: TC-24.3 (#697 TC-41.3)', role: 'member' as const },
+    { id: '#733 BR-24: TC-24.4 (#697 TC-41.4)', role: 'viewer' as const },
   ]) {
-    test(`${c.id}: a ${c.role} gets Forbidden and 403 on reading and changing it`, async ({ browser }) => {
-      const runner = await ownRunner(limited(['allowed.e2e.test']));
+    test(`${c.id}: a ${c.role} gets Forbidden and 403 on reading and changing either profile`, async ({ browser }) => {
+      const runner = await ownRunner(GUARDED);
       const who = await person(browser, world.orgId, `na-${c.role}`, c.role, inProject(world.projectId));
       await who.page.goto(tabUrl(runner.id));
       await expect(who.page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
-      await expect(levelButton(who.page)).toHaveCount(0);
+      for (const control of [profileButton, levelButton, rulesBox, packagesBox])
+        await expect(control(who.page)).toHaveCount(0);
       expect((await getRunner(who.page, runner.id)).status()).toBe(403);
-      expect((await putFull(who.page, runner.id)).status()).toBe(403);
+      expect((await putFull(who.page, runner.id, 'setup')).status()).toBe(403);
+      expect((await putFull(who.page, runner.id, 'agent')).status()).toBe(403);
 
       const page = world.adminA.page;
       await openTab(page, runner.name);
-      await expectLevel(page, 'Limited');
-      await expect(rulesBox(page)).toHaveValue('allowed.e2e.test');
-      await expect(packagesBox(page)).not.toBeChecked();
+      await expectBoth(page, UNCHANGED);
     });
   }
 
-  /** `who` gets 404 with no runner data on both routes, and the setting stays as it was. */
+  test('#733 BR-24: TC-24.5: an org owner saves both profiles', async () => {
+    const runner = await ownRunner(limited([], true));
+    const page = world.page;
+    await openTab(page, runner.name);
+    await pickLevel(page, 'Full');
+    await save(page);
+    await pickProfile(page, 'Agent run');
+    await pickLevel(page, 'None');
+    await save(page, 'Agent run');
+    await openTab(page, runner.name);
+    await expectBoth(page, { setup: FULL, agent: NONE });
+  });
+
+  /** `who` gets 404 with no runner data on every route, and both profiles stay as they were. */
   async function expectNotFound(who: Person, runner: RunnerDto): Promise<void> {
-    for (const res of [await getRunner(who.page, runner.id), await putFull(who.page, runner.id)]) {
+    for (const res of [
+      await getRunner(who.page, runner.id),
+      await putFull(who.page, runner.id, 'setup'),
+      await putFull(who.page, runner.id, 'agent'),
+    ]) {
       expect(res.status()).toBe(404);
-      expect(await res.text()).not.toContain(runner.name);
+      const body = await res.text();
+      for (const data of [runner.name, 'allowed.e2e.test', 'networkProfiles']) expect(body).not.toContain(data);
     }
     expect(networkOf(await readRunner(runner.id))).toEqual(networkOf(runner));
     const page = world.adminA.page;
     await openTab(page, runner.name);
-    await expectLevel(page, 'Limited');
-    await expect(rulesBox(page)).toHaveValue('allowed.e2e.test');
+    await expectBoth(page, UNCHANGED);
   }
 
-  test('TC-42.1: an admin of another project of the org gets 404', async ({ browser }) => {
-    const runner = await ownRunner(limited(['allowed.e2e.test']));
+  test('#733 BR-25: TC-25.1 (#697 TC-42.1): an admin of another project of the org gets 404', async ({ browser }) => {
+    const runner = await ownRunner(GUARDED);
     const { projectId } = await createBareProject(world.page);
     const other = await person(browser, world.orgId, 'na-p1adm', 'admin', inProject(projectId));
     await expectNotFound(other, runner);
   });
 
-  test('TC-42.2: an admin of another org gets 404', async ({ browser }) => {
-    const runner = await ownRunner(limited(['allowed.e2e.test']));
+  test('#733 BR-25: TC-25.2 (#697 TC-42.2): an admin of another org gets 404', async ({ browser }) => {
+    const runner = await ownRunner(GUARDED);
     const pa = await asPlatformAdmin();
     let orgB: string;
     try {
@@ -951,6 +1147,58 @@ test.describe('BR-41 and BR-42: who may see and change the setting', () => {
       await pa.dispose();
     }
     await expectNotFound(await person(browser, orgB, 'na-bdm', 'admin', { type: 'org' }), runner);
+  });
+});
+
+test.describe('#733 BR-27: two admins save at once', () => {
+  const NEW = limited([], true);
+
+  test('#733 BR-27: TC-27.1: saves of different profiles from two open tabs are both kept', async () => {
+    const runner = await ownRunner(NEW);
+    const [a, b] = [world.adminA, world.adminB];
+    await openTab(a.page, runner.name);
+    await openTab(b.page, runner.name);
+    await pickLevel(a.page, 'Full');
+    await save(a.page);
+    await pickProfile(b.page, 'Agent run');
+    await pickLevel(b.page, 'None');
+    await save(b.page, 'Agent run');
+    for (const admin of [a, b]) {
+      await admin.page.reload();
+      await expectBoth(admin.page, { setup: FULL, agent: NONE });
+    }
+  });
+
+  test('#733 BR-27: TC-27.2: of two saves of Setup at once the last applied is stored, both audited', async () => {
+    const runner = await ownRunner(NEW);
+    const [a, b] = [world.adminA, world.adminB];
+    const put = (who: Person, access: RunnerNetworkAccess) =>
+      who.page.request.put(`/api/runners/${runner.id}/network-profiles/setup`, { data: access });
+    const [asNone, asFull] = await Promise.all([put(a, NONE), put(b, FULL)]);
+    for (const [res, level] of [
+      [asNone, 'none'],
+      [asFull, 'full'],
+    ] as const) {
+      expect(RunnerDto.parse(await ok(res, 200, `save ${level}`)).networkProfiles.setup.level).toBe(level);
+    }
+    const stored = (await readRunner(runner.id)).networkProfiles.setup.level;
+
+    const page = a.page;
+    const rows = await auditRows(page, runner.name, 'Setup');
+    await expect(rows).toHaveCount(2);
+    const saves: { from: string; to: string }[] = [];
+    for (const admin of [a, b]) {
+      const row = rows.filter({ has: page.locator('td:nth-child(2)', { hasText: admin.handle }) });
+      await expect(row).toHaveCount(1);
+      await row.getByRole('button', { name: /^Show changes/ }).click();
+      const cells = changeCells(row.getByRole('table', { name: 'Changes' }), 'Network access');
+      await expect(cells).toHaveCount(3);
+      const [, from = '', to = ''] = await cells.allTextContents();
+      saves.push({ from, to });
+    }
+    // Rows sort by when each save began, not by when it was applied: the last applied one replaced the other's level.
+    const last = saves.filter((save) => saves.some((other) => other !== save && other.to === save.from));
+    expect(last.map((save) => save.to)).toEqual([LEVEL_NAMES[stored]]);
   });
 });
 
@@ -972,8 +1220,8 @@ const latestTest = async (runnerId: string): Promise<SetupTestDto | null> =>
     await ok(await world.page.request.get(`/api/runners/${runnerId}/setup-tests/latest`), 200, 'latest setup test'),
   );
 
-async function saveScript(runnerId: string, body: string): Promise<void> {
-  const api = world.page.request;
+async function saveScript(runnerId: string, body: string, page = world.page): Promise<void> {
+  const api = page.request;
   const before = SetupScriptDto.nullable().parse(
     await ok(await api.get(`/api/runners/${runnerId}/setup-script`), 200, 'setup script'),
   );
@@ -1058,17 +1306,15 @@ test.describe('BR-21 and BR-26: what a setup test and its script reach', () => {
     await expect(failureBanner(world.page)).toBeVisible();
   });
 
-  test('TC-26.2: a setup test and a run block the same calls', async () => {
+  test('TC-26.2: a setup test follows Setup and the agent follows Agent run', async () => {
     const api = world.page.request;
-    const runner = await testRunner(limited(['allowed.e2e.test']));
-    const urls = { allowed: e2eUrl('allowed'), other: e2eUrl('other') };
-    const id = await startSetupTest(runner.id, Object.values(urls));
-    const inTest = await callFrom(id, urls, 'setup-test');
-    expectAnswered(inTest['allowed']);
-    expectBlockedCall(inTest['other'], 'other.e2e.test');
+    const runner = await testRunner(limited([]));
+    await setRunnerNetworkById(api, runner.id, limited(['pkg.e2e.test']), 'setup');
+    const urls = { pkg: e2eUrl('pkg') };
+    const id = await startSetupTest(runner.id, [urls.pkg]);
+    expectAnswered((await callFrom(id, urls, 'setup-test'))['pkg']);
     const log = await openTestLog(runner.id, id, 'passed');
-    await expect(log.getByText(blockedLine('other'), { exact: true })).toBeVisible();
-    await expect(log.getByText(blockedLine('allowed'), { exact: true })).toHaveCount(0);
+    await expect(log.getByText(blockedLine('pkg'), { exact: true })).toHaveCount(0);
 
     // The run is not held: the script loses its test seam first.
     await saveScript(runner.id, '# no setup\n');
@@ -1078,9 +1324,7 @@ test.describe('BR-21 and BR-26: what a setup test and its script reach', () => {
     try {
       await makeDefault(runner.id);
       const { runId } = await startOn('code', '');
-      const inRun = await callFrom(runId, urls);
-      expectAnswered(inRun['allowed']);
-      expectBlockedCall(inRun['other'], 'other.e2e.test');
+      expectBlockedCall((await callFrom(runId, urls))['pkg'], 'pkg.e2e.test');
     } finally {
       await makeDefault(world.runnerId);
     }
@@ -1094,6 +1338,26 @@ test.describe('BR-21 and BR-26: what a setup test and its script reach', () => {
 });
 
 test.describe('BR-31: blocked sites in a setup test', () => {
+  /** A blocked line of a setup test names no phase: the test only ever uses Setup. */
+  const expectNoPhase = async (log: Locator): Promise<void> => {
+    await expect(log.getByText(/Network access blocked .*(Setup|Agent run)/)).toHaveCount(0);
+    await expect(failureBanner(world.page).getByText(/Network access blocked .*(Setup|Agent run)/)).toHaveCount(0);
+  };
+
+  test('#733 BR-22: TC-22.1 (#697 TC-31.1): two blocked sites are a line each and "1 more", with no phase', async () => {
+    const runner = await testRunner(NONE);
+    const id = await startSetupTest(runner.id, [e2eUrl('a'), e2eUrl('a'), e2eUrl('b')], true);
+    // `a` first, alone: it is the site the banner names.
+    expectBlockedCall((await callFrom(id, { first: e2eUrl('a') }, 'setup-test'))['first'], 'a.e2e.test');
+    await callFrom(id, { again: e2eUrl('a'), b: e2eUrl('b') }, 'setup-test');
+    const log = await openTestLog(runner.id, id, 'failed');
+    for (const host of ['a', 'b']) await expect(log.getByText(blockedLine(host), { exact: true })).toHaveCount(1);
+    await expect(failureBanner(world.page)).toContainText(
+      'Network access blocked a.e2e.test and 1 more. The log lists them all.',
+    );
+    await expectNoPhase(log);
+  });
+
   test('TC-31.1: the log has one line per site and the banner names the first and how many more', async () => {
     const runner = await testRunner(NONE);
     const hosts = ['a', 'b', 'c', 'd'];
@@ -1112,13 +1376,14 @@ test.describe('BR-31: blocked sites in a setup test', () => {
     );
   });
 
-  test('TC-31.2: with one blocked site the banner and the log line name it', async () => {
+  test('#733 BR-22: TC-22.2 (#697 TC-31.2): with one blocked site the banner and the log line name it', async () => {
     const runner = await testRunner(NONE);
     const id = await startSetupTest(runner.id, [e2eUrl('a')], true);
     await callFrom(id, { a: e2eUrl('a') }, 'setup-test');
     const log = await openTestLog(runner.id, id, 'failed');
     await expect(log.getByText(blockedLine('a'), { exact: true })).toHaveCount(1);
     await expect(failureBanner(world.page).getByText(blockedLine('a'), { exact: true })).toBeVisible();
+    await expectNoPhase(log);
   });
 });
 
@@ -1142,7 +1407,7 @@ test.describe('BR-29 and BR-30: the Blocked sites list', () => {
     await expect(section).toContainText('1 site', { timeout: 60_000 });
     await expect(section.getByText('This run was not allowed to reach these sites.')).toBeVisible();
     await expect(section.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true');
-    await expect(items(page)).toHaveText(['other.e2e.test']);
+    await expect(items(page)).toHaveText(['other.e2e.test, Agent run']);
     await expect(section.getByRole('link')).toHaveCount(0);
   });
 
@@ -1154,13 +1419,13 @@ test.describe('BR-29 and BR-30: the Blocked sites list', () => {
     await page.getByRole('dialog', { name: 'Stop the session?' }).getByRole('button', { name: 'Stop session' }).click();
     await waitForStatus(page, runId, 'paused', 90_000);
     await page.reload();
-    await expect(items(page)).toHaveText(['other.e2e.test'], { timeout: 60_000 });
+    await expect(items(page)).toHaveText(['other.e2e.test, Agent run'], { timeout: 60_000 });
   });
 
   test('TC-29.7: an admin of another org gets 404 and no site name', async ({ browser }) => {
     const runId = await runWith(NONE);
     await callFrom(runId, { other: e2eUrl('other') });
-    await expectListed(runId, ['other.e2e.test']);
+    await expectListed(runId, ['other.e2e.test, Agent run']);
     const pa = await asPlatformAdmin();
     let orgB: string;
     try {
@@ -1184,7 +1449,7 @@ test.describe('BR-29 and BR-30: the Blocked sites list', () => {
     const expectAll = async (): Promise<void> => {
       await expect(blockedSection(world.page)).toContainText('120 sites', { timeout: 60_000 });
       await expect(items(world.page).first()).toBeVisible();
-      expect((await blockedSitesOf(world.page)).sort()).toEqual([...hosts].sort());
+      expect((await blockedSitesOf(world.page)).sort()).toEqual(hosts.map((host) => `${host}, Agent run`).sort());
     };
     const page = await openRunPage(runId);
     await expectAll();
@@ -1199,19 +1464,22 @@ test.describe('BR-29 and BR-30: the Blocked sites list', () => {
 
 // ---- A running pod keeps its setting; a new pod takes the saved one ----
 
-/** Saves `change` on the default runner's "Network access" tab, then reads it back there. */
+/** Saves `change` to a profile of the default runner on its "Network access" tab, then reads it back there. */
 async function saveInTab(
   level: 'None' | 'Limited' | 'Full',
   change: { rules?: string; packages?: boolean } = {},
+  profile: ProfileName = 'Agent run',
 ): Promise<void> {
   const page = world.adminA.page;
   const { name } = await readRunner(world.runnerId);
   await openTab(page, name);
+  await pickProfile(page, profile);
   await pickLevel(page, level);
   if (change.rules !== undefined) await rulesBox(page).fill(change.rules);
   if (change.packages !== undefined) await packagesBox(page).setChecked(change.packages);
-  await save(page);
+  await save(page, profile);
   await openTab(page, name);
+  await pickProfile(page, profile);
   await expectLevel(page, level);
   if (change.rules !== undefined) await expect(rulesBox(page)).toHaveValue(change.rules);
   if (change.packages !== undefined) await expect(packagesBox(page)).toBeChecked({ checked: change.packages });
@@ -1415,5 +1683,363 @@ test.describe('BR-38: a requeued run takes the saved setting', () => {
     } finally {
       for (const runId of runs) await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
     }
+  });
+});
+
+// ---- #733: the network of each phase ----
+
+/** A file of the run's current fake pod ('' when there is none). */
+const podFile = (runId: string, name: 'log' | 'setup-log'): Promise<string> =>
+  readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/${name}`, 'utf8').catch(() => '');
+
+async function waitForSetupBegin(runId: string): Promise<void> {
+  await expect
+    .poll(() => podFile(runId, 'setup-log'), { timeout: 90_000, intervals: [200, 500, 1000] })
+    .toContain('agentdesk: setup begin');
+}
+
+/**
+ * Saves both profiles and a held setup script (with the fake pod's `script` flags) on the default runner, starts a run
+ * with `flags` and returns its id once setup has begun.
+ */
+async function startHeldRun(
+  profiles: Record<NetworkProfile, RunnerNetworkAccess>,
+  { flags = '', script = '' }: { flags?: string; script?: string } = {},
+): Promise<string> {
+  await setProfiles(world.runnerId, profiles);
+  scripted = true;
+  await saveScript(world.runnerId, `# --fake-setup-hold ${script}\n`);
+  const { runId } = await commentRun('code', flags);
+  await waitForSetupBegin(runId);
+  return runId;
+}
+
+const writeRelease = (runId: string): Promise<void> =>
+  writeFile(`${FAKE_STATE_DIR}/kube/run-${runId}/release-setup`, '');
+
+/** Lets a held setup pass. Returns once the agent's session has started (its calls are the agent's from then on). */
+async function releaseSetup(
+  runId: string,
+  until: 'idle' | 'running' | 'done' = 'idle',
+  page = world.page,
+): Promise<void> {
+  await writeRelease(runId);
+  await expect
+    .poll(() => podFile(runId, 'log'), { timeout: 90_000, intervals: [200, 500, 1000] })
+    .toContain('agentdesk: session started');
+  await waitForStatus(page, runId, until, 90_000);
+}
+
+/** Lets a held `--fake-setup-fail` setup fail. */
+async function releaseFailingSetup(runId: string): Promise<void> {
+  await writeRelease(runId);
+  await waitForStatus(world.page, runId, 'failed', 90_000);
+}
+
+/** The run page says setup failed. */
+async function expectSetupFailedNotice(page: Page): Promise<void> {
+  await expect(page.getByText(/Setup failed after .*: the setup script/)).toBeVisible();
+}
+
+const PKG = e2eUrl('pkg');
+const AGENT_SITE = e2eUrl('agent');
+const OTHER = e2eUrl('other');
+const PKG_IN_SETUP = { setup: limited(['pkg.e2e.test']), agent: limited([]) };
+const PKG_IN_AGENT = { setup: limited([]), agent: limited(['pkg.e2e.test']) };
+
+test.describe('#733 BR-9 and BR-10: setup is held to Setup, the agent to Agent run', () => {
+  test('#733 BR-9: TC-9.1: a call in setup to a site Setup allows is answered and not listed', async () => {
+    const runId = await startHeldRun(PKG_IN_SETUP);
+    expectAnswered((await callFrom(runId, { pkg: PKG }))['pkg']);
+    await releaseSetup(runId);
+    await expectNothingBlocked(runId);
+  });
+
+  test('#733 BR-9: TC-9.2: a call in setup to a site only Agent run allows is refused and listed for Setup', async () => {
+    const runId = await startHeldRun(PKG_IN_AGENT);
+    expectBlockedCall((await callFrom(runId, { pkg: PKG }))['pkg'], 'pkg.e2e.test');
+    await expectListed(runId, ['pkg.e2e.test, Setup']);
+  });
+
+  test("#733 BR-10: TC-10.1: the site setup reached is refused to the agent's call and listed for Agent run", async () => {
+    const runId = await startHeldRun(PKG_IN_SETUP);
+    expectAnswered((await callFrom(runId, { setup: PKG }))['setup']);
+    await releaseSetup(runId);
+    expectBlockedCall((await callFrom(runId, { agent: PKG }))['agent'], 'pkg.e2e.test');
+    await expectListed(runId, ['pkg.e2e.test, Agent run']);
+  });
+
+  test('#733 BR-10: TC-10.2: a site Agent run allows answers the agent and nothing is listed', async () => {
+    const runId = await startHeldRun({ setup: limited([]), agent: limited(['agent.e2e.test']) });
+    await releaseSetup(runId);
+    expectAnswered((await callFrom(runId, { agent: AGENT_SITE }))['agent']);
+    await expectNothingBlocked(runId);
+  });
+
+  test("#733 BR-10: TC-10.3: the agent's first call is already held to Agent run", async () => {
+    const runId = await startHeldRun(PKG_IN_SETUP, {
+      flags: brokerCallsFlag([{ name: 'first', method: 'GET', url: PKG }]),
+    });
+    await releaseSetup(runId);
+    await expect
+      .poll(async () => (await brokerCalls(runId)).length, { timeout: 60_000, intervals: [200, 500, 1000] })
+      .toBe(1);
+    expectBlockedCall((await brokerCalls(runId))[0], 'pkg.e2e.test');
+    await expectListed(runId, ['pkg.e2e.test, Agent run']);
+  });
+});
+
+/** `refused`: the phase that is refused (the other one is Full and answers). */
+const PAIRS = [
+  { id: 'TC-12.1', name: 'Setup Full, Agent run None', setup: FULL, agent: NONE, refused: 'agent' },
+  { id: 'TC-12.2', name: 'Setup None, Agent run Full', setup: NONE, agent: FULL, refused: 'setup' },
+  { id: 'TC-12.3', name: 'Setup Full, Agent run Limited', setup: FULL, agent: limited([]), refused: 'agent' },
+  { id: 'TC-12.4', name: 'Setup Limited, Agent run Full', setup: limited([]), agent: FULL, refused: 'setup' },
+] as const;
+
+test.describe('#733 BR-12: each phase follows its own level', () => {
+  for (const pair of PAIRS) {
+    test(`#733 BR-12: ${pair.id}: with ${pair.name} only the ${pair.refused} call is refused`, async () => {
+      const expectPhase = (phase: NetworkProfile, result: BrokerCallResult | undefined): void => {
+        if (phase === pair.refused) expectBlockedCall(result, 'other.e2e.test');
+        else expectAnswered(result);
+      };
+      const runId = await startHeldRun({ setup: pair.setup, agent: pair.agent });
+      expectPhase('setup', (await callFrom(runId, { setup: OTHER }))['setup']);
+      await releaseSetup(runId);
+      expectPhase('agent', (await callFrom(runId, { agent: OTHER }))['agent']);
+      await expectListed(runId, [`other.e2e.test, ${pair.refused === 'setup' ? 'Setup' : 'Agent run'}`]);
+    });
+  }
+});
+
+test.describe('#733 BR-14: a failed setup ends the run', () => {
+  test('#733 BR-14: TC-14.1: after a failed setup the agent never starts and its prompt call is never made', async () => {
+    const runId = await startHeldRun(
+      { setup: limited([]), agent: FULL },
+      { flags: brokerCallsFlag([{ name: 'prompt', method: 'GET', url: OTHER }]), script: '--fake-setup-fail' },
+    );
+    // The worker deletes the pod once the run has failed, so its log is kept as it is read.
+    let log = await podFile(runId, 'log');
+    expect(log).toContain('agentdesk: agent ');
+    await writeRelease(runId);
+    await expect
+      .poll(
+        async () => {
+          log = (await podFile(runId, 'log')) || log;
+          return (await runOf(world.page, runId)).status;
+        },
+        { timeout: 90_000, intervals: [50, 100, 200] },
+      )
+      .toBe('failed');
+    expect(log).not.toMatch(/agentdesk: (broker-call|session started|state )/);
+    expect((await runOf(world.page, runId)).failureStage).toBe('setup');
+    const page = await openRunPage(runId);
+    await expectSetupFailedNotice(page);
+    await expect(page.getByText(/Fake agent reply/)).toHaveCount(0);
+    await expect(blockedSection(page)).toHaveCount(0);
+  });
+
+  test('#733 BR-14: TC-14.2: a site blocked in a setup that then fails is listed for Setup', async () => {
+    const runId = await startHeldRun(both(limited([])), { script: '--fake-setup-fail' });
+    expectBlockedCall((await callFrom(runId, { other: OTHER }))['other'], 'other.e2e.test');
+    await releaseFailingSetup(runId);
+    expect((await runOf(world.page, runId)).failureStage).toBe('setup');
+    await expectListed(runId, ['other.e2e.test, Setup']);
+    await expectSetupFailedNotice(world.page);
+  });
+});
+
+test.describe('#733 BR-15: a run keeps both profiles it started with', () => {
+  test('#733 BR-15: TC-15.1: saves made while setup runs change neither phase of the run', async () => {
+    const runId = await startHeldRun({ setup: limited(['pkg.e2e.test']), agent: limited(['agent.e2e.test']) });
+    await saveInTab('None', {}, 'Setup');
+    await saveInTab('Full');
+    expectAnswered((await callFrom(runId, { pkg: PKG }))['pkg']);
+    await releaseSetup(runId);
+    const done = await callFrom(runId, { agent: AGENT_SITE, other: OTHER });
+    expectAnswered(done['agent']);
+    expectBlockedCall(done['other'], 'other.e2e.test');
+  });
+
+  test('#733 BR-15: TC-15.2: Agent run saved at Full, the working None run is still refused', async () => {
+    await setProfiles(world.runnerId, { setup: limited([]), agent: NONE });
+    const { runId } = await startOn('code', '');
+    expectBlockedCall((await callFrom(runId, { other: OTHER }))['other'], 'other.e2e.test');
+    await saveInTab('Full');
+    expectBlockedCall((await callFrom(runId, { again: OTHER }))['again'], 'other.e2e.test');
+  });
+
+  test('#733 BR-15: TC-15.3: saves of both profiles leave the working run as it started', async () => {
+    const runId = await runWith(limited(['agent.e2e.test']));
+    expectAnswered((await callFrom(runId, { before: AGENT_SITE }))['before']);
+    await saveInTab('Full', {}, 'Setup');
+    await saveInTab('None');
+    const done = await callFrom(runId, { agent: AGENT_SITE, other: OTHER });
+    expectAnswered(done['agent']);
+    expectBlockedCall(done['other'], 'other.e2e.test');
+  });
+});
+
+test.describe('#733 BR-16: a new pod and a setup test take the saved profiles', () => {
+  test('#733 BR-16: TC-16.1: a new run takes the last saved rules in both phases', async () => {
+    await setNetwork(limited(['old.e2e.test']));
+    const runId = await startHeldRun(both(limited(['new.e2e.test'])));
+    const urls = { new: e2eUrl('new'), old: e2eUrl('old') };
+    const inSetup = await callFrom(runId, urls);
+    expectAnswered(inSetup['new']);
+    expectBlockedCall(inSetup['old'], 'old.e2e.test');
+    await releaseSetup(runId);
+    const inAgent = await callFrom(runId, { newAgent: urls.new, oldAgent: urls.old });
+    expectAnswered(inAgent['newAgent']);
+    expectBlockedCall(inAgent['oldAgent'], 'old.e2e.test');
+  });
+
+  test('#733 BR-16: TC-16.2: a stopped run resumed after a save of Agent run at None is refused', async () => {
+    const runId = await runWith(limited(['agent.e2e.test']));
+    expectAnswered((await callFrom(runId, { before: AGENT_SITE }))['before']);
+    const page = await stopWaitingRun(runId);
+    await saveInTab('None');
+    await resumeRun(page, runId);
+    expectBlockedCall((await callFrom(runId, { after: AGENT_SITE }))['after'], 'agent.e2e.test');
+  });
+
+  test('#733 BR-16: TC-16.3: a setup test after a save of Setup at None is refused the site', async () => {
+    const runner = await testRunner(limited(['pkg.e2e.test']));
+    await setRunnerNetworkById(world.page.request, runner.id, NONE, 'setup');
+    const id = await startSetupTest(runner.id, [PKG]);
+    expectBlockedCall((await callFrom(id, { pkg: PKG }, 'setup-test'))['pkg'], 'pkg.e2e.test');
+    const log = await openTestLog(runner.id, id, 'passed');
+    await expect(log.getByText(blockedLine('pkg'), { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('#733 BR-13: a setup test follows Setup only', () => {
+  /** A runner of its own with a profile per phase. */
+  async function testRunnerWith(profiles: Record<NetworkProfile, RunnerNetworkAccess>): Promise<RunnerDto> {
+    const runner = await testRunner(NONE);
+    await setProfiles(runner.id, profiles);
+    return runner;
+  }
+
+  test('#733 BR-13: TC-13.1: with Agent run at None a setup test reaches what Setup allows and passes', async () => {
+    const runner = await testRunnerWith({ setup: limited(['pkg.e2e.test']), agent: NONE });
+    const id = await startSetupTest(runner.id, [PKG]);
+    expectAnswered((await callFrom(id, { pkg: PKG }, 'setup-test'))['pkg']);
+    const log = await openTestLog(runner.id, id, 'passed');
+    await expect(log.getByText(blockedLine('pkg'), { exact: true })).toHaveCount(0);
+  });
+
+  test('#733 BR-13: TC-13.2: with Agent run at Full a setup test at None is refused and fails', async () => {
+    const runner = await testRunnerWith({ setup: NONE, agent: FULL });
+    const id = await startSetupTest(runner.id, [OTHER], true);
+    expectBlockedCall((await callFrom(id, { other: OTHER }, 'setup-test'))['other'], 'other.e2e.test');
+    const log = await openTestLog(runner.id, id, 'failed');
+    await expect(log.getByText(blockedLine('other'), { exact: true })).toBeVisible();
+    await expect(failureBanner(world.page)).toBeVisible();
+  });
+
+  test("#733 BR-13: TC-13.3: a plugin's site that only Agent run allows is refused to a setup test", async () => {
+    const runner = await testRunnerWith({ setup: limited([]), agent: limited(['plugins.e2e.test']) });
+    // The fake installs nothing: the call is queued as the plugin's own.
+    const plugins = e2eUrl('plugins');
+    const id = await startSetupTest(runner.id, [plugins]);
+    expectBlockedCall((await callFrom(id, { plugins }, 'setup-test'))['plugins'], 'plugins.e2e.test');
+    const log = await openTestLog(runner.id, id, 'passed');
+    await expect(log.getByText(blockedLine('plugins'), { exact: true })).toBeVisible();
+  });
+});
+
+/** The continued run's new pod ran no setup, is refused the site only Setup allows and lists it for Agent run. */
+async function expectAgentRunOnly(runId: string, home: RunHome = world): Promise<void> {
+  expectBlockedCall((await callFrom(runId, { continued: PKG }))['continued'], 'pkg.e2e.test');
+  const log = await podFile(runId, 'log');
+  expect(log).toContain('agentdesk: session resumed');
+  expect((await podFile(runId, 'setup-log')) + log).not.toContain('agentdesk: setup begin');
+  await expectListed(runId, ['pkg.e2e.test, Agent run'], home);
+}
+
+test.describe('#733 BR-17: a continued session follows Agent run only', () => {
+  test('#733 BR-17: TC-17.1: a stopped run that is resumed runs no setup', async () => {
+    const runId = await startHeldRun(PKG_IN_SETUP);
+    await releaseSetup(runId);
+    const page = await stopWaitingRun(runId);
+    await resumeRun(page, runId);
+    await expectAgentRunOnly(runId);
+  });
+
+  test('#733 BR-17: TC-17.2: a finished run that is reopened runs no setup', async () => {
+    const runId = await startHeldRun(PKG_IN_SETUP, { flags: '--fake-done' });
+    await releaseSetup(runId, 'done');
+    await ok(await world.page.request.post(`/api/runs/${runId}/finish`), 202, 'finish');
+    await waitForStatus(world.page, runId, 'succeeded', 90_000);
+    const page = await openRunPage(runId);
+    await page.getByRole('button', { name: 'Reopen session', disabled: false }).click();
+    await waitForStatus(page, runId, 'done', 90_000);
+    await expectAgentRunOnly(runId);
+  });
+});
+
+test.describe('#733 BR-17: a requeued run follows Agent run only', () => {
+  test.describe.configure({ timeout: 420_000 });
+
+  /** One run's reservation: the org has room for one. */
+  const UNIT: RunnerSize = { cpuMillicores: 500, memoryMiB: 512 };
+
+  test('#733 BR-17: TC-17.3: a run requeued at its time limit runs no setup', async ({ browser }) => {
+    const ctx = await browser.newContext();
+    contexts.push(ctx);
+    const page = await ctx.newPage();
+    const { handle, projectId } = await signInAndCreateProject(page);
+    const runnerId = await defaultRunnerId(page.request, projectId);
+    await setRunnerSizeById(page.request, runnerId, UNIT);
+    await setRunnerNetworkById(page.request, runnerId, PKG_IN_SETUP.setup, 'setup');
+    await setRunnerNetworkById(page.request, runnerId, PKG_IN_SETUP.agent, 'agent');
+    await saveScript(runnerId, '# --fake-setup-hold\n', page);
+    await patchProject(page, projectId, { timeoutSeconds: 60, autoRequeue: true });
+    const pa = await asPlatformAdmin();
+    try {
+      await seedOrgLimits(pa, await platformOrgIdBySlug(pa, handle), {
+        cpu: { guaranteed: 0, maximum: UNIT.cpuMillicores },
+        memory: { guaranteed: 0, maximum: UNIT.memoryMiB },
+      });
+    } finally {
+      await pa.dispose();
+    }
+    const runs: string[] = [];
+    try {
+      const a = await commentOnNewTicket(page, handle, projectId, '/code-review --fake-long-turn');
+      runs.push(a);
+      await waitForSetupBegin(a);
+      await releaseSetup(a, 'running', page);
+      const b = await commentOnNewTicket(page, handle, projectId, '/code-review');
+      runs.push(b);
+      // At its time limit the working run gives its pod to the waiting one.
+      await waitForStatus(page, a, 'queued', 150_000);
+      await waitForSetupBegin(b);
+      await releaseSetup(b, 'idle', page);
+      await ok(await page.request.post(`/api/runs/${b}/finish`), 202, 'finish');
+      await waitForStatus(page, a, 'idle', 120_000);
+      await expectAgentRunOnly(a, { page, handle, projectId });
+    } finally {
+      for (const runId of runs) await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    }
+  });
+});
+
+test.describe('#733 BR-20: blocked sites name their phase', () => {
+  test('#733 BR-20: TC-20.6: a site blocked in both phases is one entry that names both', async () => {
+    const runId = await startHeldRun(both(limited([])));
+    const page = await openRunPage(runId);
+    const url = e2eUrl('both');
+    expectBlockedCall((await callFrom(runId, { setup: url }))['setup'], 'both.e2e.test');
+    await releaseSetup(runId);
+    expectBlockedCall((await callFrom(runId, { agent: url }))['agent'], 'both.e2e.test');
+    await expect.poll(async () => (await runOf(world.page, runId)).blockedSiteCount, { timeout: 60_000 }).toBe(1);
+    await page.reload();
+    await expect(blockedSection(page)).toContainText('1 site', { timeout: 60_000 });
+    await expect
+      .poll(() => blockedSitesOf(page), { timeout: 60_000, intervals: [500, 1000] })
+      .toEqual(['both.e2e.test, Setup, Agent run']);
   });
 });

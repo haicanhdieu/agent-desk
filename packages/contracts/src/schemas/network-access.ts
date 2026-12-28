@@ -7,6 +7,10 @@ export const NETWORK_RULE_MAX_CHARS = 1000;
 export const NetworkLevel = z.enum(['none', 'limited', 'full']);
 export type NetworkLevel = z.infer<typeof NetworkLevel>;
 
+/** The profiles of a runner, one per phase of a run. Each value is also the name of its container. */
+export const NetworkProfile = z.enum(['setup', 'agent']);
+export type NetworkProfile = z.infer<typeof NetworkProfile>;
+
 export interface NetworkRule {
   /** Lower case, without "*.". */
   host: string;
@@ -133,6 +137,10 @@ export const RunnerNetworkAccess = z.strictObject({
 });
 export type RunnerNetworkAccess = z.infer<typeof RunnerNetworkAccess>;
 
+/** One full setting per profile, every key required. */
+export const RunnerNetworkProfiles = z.record(NetworkProfile, RunnerNetworkAccess);
+export type RunnerNetworkProfiles = z.infer<typeof RunnerNetworkProfiles>;
+
 /** Request: same shape; checks every line, then drops blank lines and duplicates. */
 export const PutRunnerNetworkAccessRequest = RunnerNetworkAccess.transform((value, ctx) => {
   const refuse = (message: string, ...at: number[]) => {
@@ -157,10 +165,31 @@ export const PutRunnerNetworkAccessRequest = RunnerNetworkAccess.transform((valu
 });
 export type PutRunnerNetworkAccessRequest = z.infer<typeof PutRunnerNetworkAccessRequest>;
 
-export const BlockedSite = z.object({ host: z.string().min(1).max(HOST_MAX_CHARS), kind: z.enum(['site', 'path']) });
+const BlockedKind = z.enum(['site', 'path']);
+export const BlockedSiteProfile = z.object({ profile: NetworkProfile, kind: BlockedKind });
+export type BlockedSiteProfile = z.infer<typeof BlockedSiteProfile>;
+export const BlockedSite = z.object({
+  host: z.string().min(1).max(HOST_MAX_CHARS),
+  /** The widest of the profiles' kinds. */
+  kind: BlockedKind,
+  /** The phases that blocked the site; empty for sites stored before profiles. */
+  profiles: z.array(BlockedSiteProfile),
+});
 export type BlockedSite = z.infer<typeof BlockedSite>;
 export const BlockedSitePage = pageOf(BlockedSite);
 export type BlockedSitePage = z.infer<typeof BlockedSitePage>;
+
+const StoredProfileKinds = z.record(z.string(), z.unknown());
+
+/** The known profiles of a stored `profile_kinds`, in enum order. Unknown keys and values are skipped, never an error. */
+export function blockedSiteProfiles(stored: unknown): BlockedSiteProfile[] {
+  const kinds = StoredProfileKinds.safeParse(stored);
+  if (!kinds.success) return [];
+  return NetworkProfile.options.flatMap((profile) => {
+    const entry = BlockedSiteProfile.safeParse({ profile, kind: kinds.data[profile] });
+    return entry.success ? [entry.data] : [];
+  });
+}
 
 /** Issue #697, "Default allowed domains": a snapshot of Claude's list, taken 2026-12-26. */
 export const PACKAGE_MANAGER_GROUPS: readonly { name: string; sites: readonly string[] }[] = [

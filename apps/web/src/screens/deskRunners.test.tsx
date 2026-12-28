@@ -630,6 +630,7 @@ describe('DeskRunners page', () => {
 
 describe('DeskRunners: Network access tab', () => {
   const network = {
+    profile: 'setup' as const,
     value: { level: 'limited' as const, rules: 'example.com', packageManagers: true },
     packageManagers: [],
   };

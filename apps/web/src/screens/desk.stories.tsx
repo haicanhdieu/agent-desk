@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import type { ComponentProps, ReactElement, ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { fn, userEvent, within } from 'storybook/test';
 import {
   AddProjectMemberDialog,
@@ -87,7 +87,7 @@ import { deskLimits, limitsCapacity, limitsDraft, limitsEveryday, limitsPane } f
 import type { DeskSetupEnvironmentProps, EnvListGroup } from './DeskSetupEnvironment';
 import { DeskRules as DeskRulesScreen, RulePane } from './DeskRules';
 import { DeskSkills as DeskSkillsScreen, type DeskSkillsProps } from './DeskSkills';
-import { toModelList } from '@/components';
+import { toModelList, type NetworkProfile } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { Toast, ToastRegion } from '@/ds';
 import { ProjectShellFrame } from './projectShellFrame';
@@ -2091,14 +2091,40 @@ export const DeskAuditPhone: Story = {
 };
 
 // The Network access tab of the open runner.
-const networkProps: DeskRunnerNetworkProps = { value: networkDrafts.limited, packageManagers: packageManagerGroups };
+const profileDrafts = { setup: networkDrafts.limited, agent: networkDrafts.agent };
+const networkProps: DeskRunnerNetworkProps = {
+  profile: 'setup',
+  value: profileDrafts.setup,
+  packageManagers: packageManagerGroups,
+};
 const networkScreen = (network: Partial<DeskRunnerNetworkProps> = {}, more: Partial<DeskRunnersProps> = {}) =>
   runnersScreen({ tab: 'network', network: { ...networkProps, ...network }, ...more });
-const networkStory = (name: string, network: Partial<DeskRunnerNetworkProps> = {}): Story =>
-  runnerStory(`Runners, network access${name}`, () => networkScreen(network));
+/** Holds the picked profile, as the URL does in the app. The story's own values belong to the first one. */
+function NetworkTab({
+  initial = 'setup',
+  network = {},
+  more = {},
+}: {
+  initial?: NetworkProfile;
+  network?: Partial<DeskRunnerNetworkProps>;
+  more?: Partial<DeskRunnersProps>;
+}) {
+  const [profile, setProfile] = useState(initial);
+  const own = profile === initial ? network : { readOnly: network.readOnly };
+  return networkScreen({ profile, value: profileDrafts[profile], ...own, onProfileChange: setProfile }, more);
+}
+const networkStory = (name: string, network: Partial<DeskRunnerNetworkProps> = {}, initial?: NetworkProfile): Story =>
+  runnerStory(`Runners, network access${name}`, () => <NetworkTab initial={initial} network={network} />);
 const badLine = 'Line 3: "https://example.org" is not a valid rule. Leave out https://.';
 
 export const DeskRunnerNetworkLimited: Story = networkStory(', Limited');
+export const DeskRunnerNetworkAgent: Story = networkStory(', Agent run', {}, 'agent');
+export const DeskRunnerNetworkProfileOpen: Story = {
+  ...networkStory(', profile list open'),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: /^Profile/ }));
+  },
+};
 export const DeskRunnerNetworkLevelOpen: Story = {
   ...networkStory(', level list open'),
   play: async ({ canvasElement }) => {
@@ -2123,9 +2149,9 @@ export const DeskRunnerNetworkSaveError: Story = networkStory(', save failed', {
   draft: { packageManagers: false },
   saveError: { title: 'The server did not answer.', requestId: 'req_01JF8R2N4Q' },
 });
-export const DeskRunnerNetworkReadOnly: Story = runnerStory('Runners, network access, read-only', () =>
-  networkScreen({ readOnly: true }, { permissions: { update: false, duplicate: false, resize: false } }),
-);
+export const DeskRunnerNetworkReadOnly: Story = runnerStory('Runners, network access, read-only', () => (
+  <NetworkTab network={{ readOnly: true }} more={{ permissions: { update: false, duplicate: false, resize: false } }} />
+));
 export const DeskRunnerNetworkPackageList: Story = {
   ...networkStory(', package manager list'),
   play: async ({ canvasElement }) => {
@@ -2136,7 +2162,7 @@ export const DeskRunnerNetworkPhone: Story = {
   name: 'Phone: runner network access',
   decorators: deskPhoneArtboard('setup', 'Runners'),
   globals: viewport(390, 844),
-  render: () => networkScreen(),
+  render: () => <NetworkTab />,
 };
 
 /** A setup test that failed on a blocked site: the banner names it, the log has one line per site. */

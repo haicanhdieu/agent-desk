@@ -642,7 +642,8 @@ describe('project events', () => {
 
 describe('blocked sites, live', () => {
   const PAGE = 20;
-  const sites = (n: number) => Array.from({ length: n }, (_, i) => ({ host: `s${i + 1}.test`, kind: 'site' as const }));
+  const sites = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ host: `s${i + 1}.test`, kind: 'site' as const, profiles: [] }));
 
   /** Run 62 with `count` blocked sites, its page open; `grow` changes what the server holds and sends the frame. */
   async function openWith(count: number) {

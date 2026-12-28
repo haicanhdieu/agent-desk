@@ -382,10 +382,10 @@ describe('runners route: Network access', () => {
     const { user } = await openNetwork();
     await user.type(rulesBox(), 'Example.com{Enter}{Enter}example.com{Enter}');
     await user.click(save());
-    expect(await screen.findByText('Network access saved')).toBeInTheDocument();
+    expect(await screen.findByText('Setup network access saved')).toBeInTheDocument();
     await waitFor(() => expect(rulesBox()).toHaveValue('example.com'));
     expect(save()).toBeDisabled();
-    expect(runnerRow(runnerIds.largeBuild).networkAccess.allowedRules).toEqual(['example.com']);
+    expect(runnerRow(runnerIds.largeBuild).networkProfiles.setup.allowedRules).toEqual(['example.com']);
   });
 
   it('a bad line is named at the field and nothing is sent', async () => {
@@ -404,8 +404,8 @@ describe('runners route: Network access', () => {
     await user.click(screen.getByRole('button', { name: /^Network access/ }));
     await user.click(screen.getByRole('radio', { name: /^None/ }));
     await user.click(save());
-    expect(await screen.findByText('Network access saved')).toBeInTheDocument();
-    expect(runnerRow(runnerIds.largeBuild).networkAccess).toMatchObject({ level: 'none', allowedRules: [] });
+    expect(await screen.findByText('Setup network access saved')).toBeInTheDocument();
+    expect(runnerRow(runnerIds.largeBuild).networkProfiles.setup).toMatchObject({ level: 'none', allowedRules: [] });
     await user.click(screen.getByRole('button', { name: /^Network access/ }));
     await user.click(screen.getByRole('radio', { name: /^Limited/ }));
     expect(rulesBox()).toHaveValue('*');
@@ -414,7 +414,7 @@ describe('runners route: Network access', () => {
   it('a 400 on /allowedRules/2 goes to the field and moves focus to it', async () => {
     const detail = 'Line 3: "x.example.com" is not a valid rule.';
     server.use(
-      routeHandler('runners.networkAccess', async () =>
+      routeHandler('runners.networkProfile', async () =>
         problemResponse({
           status: 400,
           title: 'Validation failed',
@@ -433,7 +433,7 @@ describe('runners route: Network access', () => {
 
   it('a 500 shows the title and the request id and keeps the input', async () => {
     server.use(
-      routeHandler('runners.networkAccess', async () =>
+      routeHandler('runners.networkProfile', async () =>
         problemResponse({ status: 500, title: 'Could not save', requestId: 'req-9' }),
       ),
     );
@@ -459,7 +459,7 @@ describe('runners route: Network access', () => {
     let answer: (() => void) | undefined;
     const held = new Promise<void>((resolve) => (answer = resolve));
     server.use(
-      routeHandler('runners.networkAccess', async () => {
+      routeHandler('runners.networkProfile', async () => {
         await held;
         return problemResponse({ status: 500, title: 'Could not save' });
       }),
@@ -478,7 +478,7 @@ describe('runners route: Network access', () => {
     let answer: (() => void) | undefined;
     const held = new Promise<void>((resolve) => (answer = resolve));
     server.use(
-      routeHandler('runners.networkAccess', async () => {
+      routeHandler('runners.networkProfile', async () => {
         await held;
         return HttpResponse.json(runnerRow(runnerIds.largeBuild));
       }),
@@ -494,9 +494,134 @@ describe('runners route: Network access', () => {
     await user.clear(other);
     await user.type(other, 'b.example.com');
     answer?.();
-    expect(await screen.findByText('Network access saved')).toBeInTheDocument();
+    expect(await screen.findByText('Setup network access saved')).toBeInTheDocument();
     // The reload of the saved runner takes one timer tick: wait it out before looking.
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(rulesBox()).toHaveValue('b.example.com');
+  });
+
+  const profileBox = () => screen.getByRole('button', { name: /^Profile/ });
+  const pickProfile = async (user: Awaited<ReturnType<typeof openNetwork>>['user'], name: RegExp) => {
+    await user.click(profileBox());
+    await user.click(screen.getByRole('radio', { name }));
+  };
+  /** Large build with a different allowed site in each profile. */
+  const seedProfiles = () => {
+    const row = runnerRow(runnerIds.largeBuild);
+    const limited = (site: string) => ({ level: 'limited' as const, allowedRules: [site], allowPackageManagers: true });
+    row.networkProfiles = { setup: limited('setup.example.com'), agent: limited('agent.example.com') };
+    row.networkAccess = row.networkProfiles.agent;
+  };
+
+  it('the dropdown has one entry per profile', async () => {
+    const { user } = await openNetwork();
+    await user.click(profileBox());
+    const list = screen.getByRole('radiogroup', { name: 'Profile' });
+    expect(within(list).getAllByRole('radio')).toHaveLength(2);
+    expect(within(list).getByRole('radio', { name: /^Setup/ })).toBeChecked();
+    expect(within(list).getByRole('radio', { name: /^Agent run/ })).not.toBeChecked();
+    expect(
+      within(list).getByText('Runs the setup script and setup tests. Installs packages and tools.'),
+    ).toBeInTheDocument();
+    expect(within(list).getByText('Runs the agent and its tools.')).toBeInTheDocument();
+  });
+
+  it('picking Agent run puts it in the URL, and Setup takes it out', async () => {
+    seedProfiles();
+    const { user, router } = await openNetwork();
+    expect(rulesBox()).toHaveValue('setup.example.com');
+    await pickProfile(user, /^Agent run/);
+    await waitFor(() => expect(rulesBox()).toHaveValue('agent.example.com'));
+    expect(router.state.location.search).toMatchObject({ profile: 'agent' });
+    await pickProfile(user, /^Setup/);
+    await waitFor(() => expect(rulesBox()).toHaveValue('setup.example.com'));
+    expect(router.state.location.search).not.toHaveProperty('profile');
+  });
+
+  it('a save sends only the shown profile', async () => {
+    seedProfiles();
+    const sent = captureWrites();
+    const { user } = await openNetwork();
+    await pickProfile(user, /^Agent run/);
+    await waitFor(() => expect(rulesBox()).toHaveValue('agent.example.com'));
+    await user.type(rulesBox(), '{Enter}x.example.com');
+    await user.click(save());
+    expect(await screen.findByText('Agent run network access saved')).toBeInTheDocument();
+    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
+    expect(sent).toEqual([
+      {
+        method: 'PUT',
+        path: `/api/runners/${runnerIds.largeBuild}/network-profiles/agent`,
+        body: {
+          level: 'limited',
+          allowedRules: ['agent.example.com', 'x.example.com'],
+          allowPackageManagers: true,
+        },
+      },
+    ]);
+    expect(runnerRow(runnerIds.largeBuild).networkProfiles.setup.allowedRules).toEqual(['setup.example.com']);
+  });
+
+  it('a refusal stays on its profile and is gone after a switch', async () => {
+    server.use(
+      routeHandler('runners.networkProfile', async () => problemResponse({ status: 500, title: 'Could not save' })),
+    );
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'x.example.com');
+    await user.click(save());
+    expect(await screen.findByText('Could not save')).toBeInTheDocument();
+    await pickProfile(user, /^Agent run/);
+    await waitFor(() => expect(rulesBox()).toHaveValue(''));
+    expect(screen.queryByText('Could not save')).toBeNull();
+    await pickProfile(user, /^Setup/);
+    await waitFor(() => expect(profileBox()).toHaveAccessibleName(/^Profile Setup/));
+    expect(rulesBox()).toHaveValue('');
+    expect(screen.queryByText('Could not save')).toBeNull();
+  });
+
+  it('opening another runner or leaving the tab drops profile', async () => {
+    const { user, router } = await openNetwork();
+    await pickProfile(user, /^Agent run/);
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ profile: 'agent' }));
+    await user.click(screen.getByRole('tab', { name: 'General' }));
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('tab'));
+    expect(router.state.location.search).not.toHaveProperty('profile');
+    await user.click(screen.getByRole('tab', { name: 'Network access' }));
+    await pickProfile(user, /^Agent run/);
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ profile: 'agent' }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Runners list' })).getByTitle('Nightly dependency check'),
+    );
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ runner: runnerIds.nightly }));
+    expect(router.state.location.search).not.toHaveProperty('profile');
+  });
+
+  it('the dropdown is disabled while saving', async () => {
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      routeHandler('runners.networkProfile', async () => {
+        await held;
+        return problemResponse({ status: 500, title: 'Could not save' });
+      }),
+    );
+    const { user } = await openNetwork();
+    await user.type(rulesBox(), 'x.example.com');
+    await user.click(save());
+    await waitFor(() => expect(profileBox()).toBeDisabled());
+    answer?.();
+    await waitFor(() => expect(profileBox()).toBeEnabled());
+  });
+
+  it('arrow keys in the open list keep it open and focused while the form changes', async () => {
+    seedProfiles();
+    const { user, router } = await openNetwork();
+    await user.click(profileBox());
+    await waitFor(() => expect(screen.getByRole('radio', { name: /^Setup/ })).toHaveFocus());
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => expect(rulesBox()).toHaveValue('agent.example.com'));
+    expect(router.state.location.search).toMatchObject({ profile: 'agent' });
+    expect(profileBox()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('radio', { name: /^Agent run/ })).toHaveFocus();
   });
 });

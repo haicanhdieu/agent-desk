@@ -1,4 +1,5 @@
-import type { AuditEntryDto } from '@agentdesk/contracts';
+import type { AuditEntryDto, NetworkProfile } from '@agentdesk/contracts';
+import { NETWORK_PROFILE_TEXTS } from '@/components';
 import type { AuditTextPart } from '@/mocks/types';
 
 const plain = (text: string): AuditTextPart => ({ text, strong: false });
@@ -67,6 +68,7 @@ const KEY_NOUN: Record<string, string> = {
   'runners.size': 'runner',
   'projectConnections.requestCompletionsCreate': 'connection request',
   'runners.networkAccess': 'runner',
+  'runners.networkProfile': 'runner',
   'projectConnections.webhookConfigurationReplace': 'connection webhook',
   'projectConnections.webhookCreate': 'connection webhook',
   'projectConnections.webhookRemove': 'connection webhook',
@@ -78,6 +80,7 @@ const KEY_PAST: Record<string, string> = {
   'pendingTriggers.runsCreate': 'started',
   'runners.size': 'resized',
   'runners.networkAccess': 'updated the network access on',
+  'runners.networkProfile': 'updated the network access on',
   'projectConnections.remove': 'disconnected',
   // The answer may only ask for a confirmation: the entry does not say the request is finished.
   'projectConnections.requestCompletionsCreate': 'continued',
@@ -176,6 +179,15 @@ function runnerSubPhrase(routeKey: string, label: string): AuditTextPart[] | nul
   return what === null ? null : [...what, plain(' on runner '), strong(label)];
 }
 
+/** `updated network access for the Setup profile on runner Large build`. */
+function networkProfilePhrase(profile: NetworkProfile, label: string | null): AuditTextPart[] {
+  return [
+    plain(' updated network access for the '),
+    strong(NETWORK_PROFILE_TEXTS[profile].name),
+    ...(label === null ? [plain(' profile on a runner')] : [plain(' profile on runner '), strong(label)]),
+  ];
+}
+
 /** `performed the action "widgets frobnicate all"`: understandable, never a bare method or route. */
 function unknownPhrase(action: string): AuditTextPart[] {
   const key = action.replace(/^(POST|PUT|PATCH|DELETE) /, '');
@@ -215,6 +227,8 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
         ? [plain(' revoked Platform admin access')]
         : [plain(' revoked Platform admin access from '), strong(label)];
     case 'project.runner_network.updated':
+      if (dto.networkProfile) return networkProfilePhrase(dto.networkProfile, label);
+      // An entry from before profiles.
       return label === null
         ? [plain(' updated the network access on a runner')]
         : [plain(' updated the network access on runner '), strong(label)];

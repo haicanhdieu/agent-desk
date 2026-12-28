@@ -16,6 +16,11 @@ describe('runBlockedSites schema', () => {
     expect(config.policies).toHaveLength(1);
   });
 
+  it('keeps the kind per profile, empty for a row that names none', () => {
+    const column = config.columns.find((c) => c.name === 'profile_kinds');
+    expect([column?.getSQLType(), column?.notNull, column?.default]).toEqual(['jsonb', true, {}]);
+  });
+
   it('is removed with its run', () => {
     const targets = config.foreignKeys.map((fk) => ({
       table: getTableConfig(fk.reference().foreignTable).name,
