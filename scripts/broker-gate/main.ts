@@ -27,7 +27,14 @@ import {
   type CaseMeta,
 } from './pod';
 
-const LOCKED_LEVELS = ['none', 'limited'] as const;
+/** Setup and Agent run levels of the pods behind a gateway: equal pairs, and mixed ones in both orders. */
+const LOCKED_PAIRS = [
+  { setup: 'none', agent: 'none' },
+  { setup: 'limited', agent: 'limited' },
+  { setup: 'full', agent: 'limited' },
+  { setup: 'none', agent: 'limited' },
+  { setup: 'limited', agent: 'full' },
+] as const;
 
 const PLUGINS = fileURLToPath(new URL('../../plugins', import.meta.url));
 
@@ -135,9 +142,10 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
       const provider = pkg as ProviderPackage;
       const built = await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state });
       add(gateCase.credential, [built, ...(built.shells ?? [])]);
-      if (spec.kind !== 'code') continue;
-      for (const level of LOCKED_LEVELS) {
-        const locked = await buildLockedCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state, level });
+      // The pairs run for one case per plugin.
+      if (spec.kind !== 'code' || gateCase !== spec.cases[0]) continue;
+      for (const levels of LOCKED_PAIRS) {
+        const locked = await buildLockedCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state, levels });
         add(gateCase.credential, [locked]);
       }
     }
@@ -205,6 +213,9 @@ function check(state: string, specSecrets: Map<string, string[]>): number {
           : (podLogs[pods.findIndex((p) => p.phase === e.where || p.phase === `locked-${e.where}`)] ?? '').includes(
               e.text,
             );
+    const argsOf = (name: string): string[] => pods.flatMap((p) => read(join(p.dir, name)).split('\0'));
+    /** Which pair of a code case this is, or that the agent case ran behind the gateway. */
+    const label = meta.locked ? ` (${id.split('--').at(-1)})` : '';
     const findings = checkCase(
       {
         plugin: meta.plugin,
@@ -222,20 +233,19 @@ function check(state: string, specSecrets: Map<string, string[]>): number {
         podLogs,
         brokerLog,
         // A locked pod has a list for each of its containers but the gateway's, which holds the proxy key.
-        podArgs: pods.flatMap((p) =>
-          ['args', 'setup-args', 'fetch-args'].flatMap((name) => read(join(p.dir, name)).split('\0')),
-        ),
+        podArgs: ['args', 'setup-args', 'fetch-args'].flatMap(argsOf),
+        containerArgs: { setup: argsOf('setup-args'), agent: argsOf('args') },
         secrets,
         ...(meta.locked ? { locked: meta.locked } : {}),
       },
       matchRequest,
     );
     if (findings.length === 0) {
-      console.log(`gate: ok ${meta.plugin}/${meta.caseName}${meta.locked ? ` (${meta.locked})` : ''}`);
+      console.log(`gate: ok ${meta.plugin}/${meta.caseName}${label}`);
       continue;
     }
     failed = 1;
-    for (const f of findings) console.log(`gate: FAIL ${f.plugin}/${f.caseName} ${f.rule}: ${f.detail}`);
+    for (const f of findings) console.log(`gate: FAIL ${f.plugin}/${f.caseName}${label} ${f.rule}: ${f.detail}`);
     console.log(
       mask(podLog, [...Object.values(grant.values), ...secrets])
         .split('\n')

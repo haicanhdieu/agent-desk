@@ -959,17 +959,17 @@ Delivers WI-10: BR-11, BR-12, BR-18, BR-19 on the real image. Protects "Could br
 - Consumes: `buildRunJob` with `locked.profiles` (Task 7), `networkPolicyOf`, `lockedContainers` (Task 6), the gateway bundle (Task 5).
 - Produces: `buildLockedCase(o: BuildCaseInput & { levels: { setup: NetworkLevel; agent: NetworkLevel } })`; `CaseMeta.locked?: readonly ('setup' | 'agent')[]`; case id `<plugin>--<case>--<setup>-<agent>`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `broker-gate-pod.test.ts`: "a pair writes one shared folder per locked profile": the parsed `policy.json` has version 2 and exactly the locked profiles; `setup-args` and `args` each name their own folder. "a Full container keeps its broker env, the locked one has no proxy key", both orders. "the escape list has the attempts on the other profile".
   - `broker-gate-check.test.ts`: "a mixed pod: only the locked container may not see the proxy key": the key in the Full container's environment list is fine, in the locked one's a problem; a hit on the blocked host is `escaped` in both. The `version: 1` of the grant in this file stays.
-- [ ] **Step 2:** Run with `pnpm exec vitest run --root scripts broker-gate-pod.test.ts -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Pairs for one code case per provider: None/None and Limited/Limited as today (the second with different rules per profile), plus Full/Limited, None/Limited and Limited/Full. In a mixed pod the escape script runs only in the locked containers and an attached terminal; the Full container never calls the blocked host.
+- [x] **Step 2:** Run with `pnpm exec vitest run --root scripts broker-gate-pod.test.ts -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Pairs for one code case per provider: None/None and Limited/Limited as today (the second with different rules per profile), plus Full/Limited, None/Limited and Limited/Full. In a mixed pod the escape script runs only in the locked containers and an attached terminal; the Full container never calls the blocked host.
   - New escape attempts in the agent and the attached terminal, each with an allowed call as control: no Setup socket, volume or policy file in sight; the proxy key a Full setup wrote to `/workspace` reaches the broker neither directly nor through the agent's gateway with wider access; a background process started by setup is gone and sent nothing.
   - An HTTPS call with the file at `BROKER_CA_PATH` works in each container, in both orders (Full then locked, locked then Full).
   - `check_lock_failures` gains: a Full setup with an agent that cannot be locked exits 84 and starts no agent; a gateway with one dead socket fails its probe.
   - `smoke-broker.sh`: `start_gateway` mounts one folder per locked profile below `/run/agentdesk-gateway`. `locked_pod` still takes `$shared`, now the container's own profile folder, so the argument texts asserted in `scripts/smoke-broker.test.ts` stay true and that file does not change.
-- [ ] **Step 4:** Run the same cases, then `scripts/smoke-broker.test.ts -t "locked: the pod has no network"`. With a Docker engine, build the runner image and run `scripts/smoke-broker.sh` for one provider (`GATE_ONLY=<plugin>`). Expected: PASS and one `gate: ok` line per pair. Without Docker, say so in the PR; the CI job `images / build` runs it.
-- [ ] **Step 5:** Commit `test(images): check mixed network profiles on the built image`.
+- [x] **Step 4:** Run the same cases, then `scripts/smoke-broker.test.ts -t "locked: the pod has no network"`. With a Docker engine, build the runner image and run `scripts/smoke-broker.sh` for one provider (`GATE_ONLY=<plugin>`). Expected: PASS and one `gate: ok` line per pair. Without Docker, say so in the PR; the CI job `images / build` runs it.
+- [x] **Step 5:** Commit `test(images): check mixed network profiles on the built image`.
 
 ### Task 21: Local e2e: helpers, settings, audit and access
 

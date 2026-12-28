@@ -24,6 +24,7 @@ import { trelloProvider } from '../plugins/trello-tracker/src/index';
 import {
   ESCAPE_ATTEMPTS,
   ESCAPE_SCRIPT,
+  OTHER_PROFILE_ATTEMPTS,
   buildAgentCase,
   buildCase,
   buildEmptyAgentCase,
@@ -442,19 +443,22 @@ describe('broker gate locked pod', () => {
   const argsOf = async (dir: string, name = 'args') => (await read(dir, name)).split('\0').filter((a) => a !== '');
   const metaOf = async (id: string) => JSON.parse(await read(join('cases', id), 'case.json')) as CaseMeta;
 
-  async function locked(plugin: 'github-scm' | 'gitlab-scm', level: 'none' | 'limited') {
+  type Level = 'none' | 'limited' | 'full';
+  async function locked(plugin: 'github-scm' | 'gitlab-scm', setup: Level, agent: Level = setup) {
     const [gate, provider] = plugin === 'github-scm' ? [github, githubProvider] : [gitlab, gitlabProvider];
     const gateCase = gate.cases[0];
     if (gateCase === undefined) throw new Error('the spec has no case');
-    return buildLockedCase({ plugin, kind: 'code', gateCase, provider, stateDir: state, level });
+    return buildLockedCase({ plugin, kind: 'code', gateCase, provider, stateDir: state, levels: { setup, agent } });
   }
+  const policyIn = async (dir: string) => NetworkPolicySchema.parse(JSON.parse(await read(dir, 'policy.json')));
+  const sharedOf = (args: string[]) => args.filter((a) => a.startsWith('GATE_SHARED='));
 
   it('locked: gives the proxy key to the gateway only, and the pod no proxy of its own', async () => {
     const built = await locked('github-scm', 'none');
     expect(built).toEqual({
-      id: 'github-scm--token--none',
+      id: 'github-scm--token--none-none',
       phase: 'locked',
-      dir: 'cases/github-scm--token--none',
+      dir: 'cases/github-scm--token--none-none',
     });
     const pod = [...(await argsOf(built.dir)), ...(await argsOf(built.dir, 'setup-args'))];
     expect(pod).toContain('AGENTDESK_LOCKED=1');
@@ -468,20 +472,86 @@ describe('broker gate locked pod', () => {
   });
 
   it('locked: writes the policy of the level, as the worker would', async () => {
-    const policyOf = async (level: 'none' | 'limited') =>
-      NetworkPolicySchema.parse(JSON.parse(await read((await locked('github-scm', level)).dir, 'policy.json')));
-    const none = await policyOf('none');
-    expect(none.rules).toEqual([]);
-    expect(none.always.map((e) => e.host)).toEqual(expect.arrayContaining(['github.com', 'allowed.gate.test']));
-    expect(none.always.map((e) => e.host)).not.toContain('blocked.gate.test');
-    const limited = await policyOf('limited');
-    expect(limited.rules).toEqual(expect.arrayContaining(['allowed.gate.test', ...PACKAGE_MANAGER_SITES]));
-    expect(limited.always.map((e) => e.host)).not.toContain('allowed.gate.test');
+    const none = (await policyIn((await locked('github-scm', 'none')).dir)).profiles;
+    for (const profile of [none.setup, none.agent]) {
+      expect(profile?.rules).toEqual([]);
+      expect(profile?.always.map((e) => e.host)).toEqual(expect.arrayContaining(['github.com', 'allowed.gate.test']));
+      expect(profile?.always.map((e) => e.host)).not.toContain('blocked.gate.test');
+    }
+    const limited = (await policyIn((await locked('github-scm', 'limited')).dir)).profiles;
+    expect(limited.setup?.rules).toEqual(expect.arrayContaining(['allowed.gate.test', ...PACKAGE_MANAGER_SITES]));
+    expect(limited.agent?.rules).toEqual(['allowed.gate.test']);
+    expect(limited.agent?.always.map((e) => e.host)).not.toContain('allowed.gate.test');
+  });
+
+  it.each([
+    ['none', 'none', ['setup', 'agent']],
+    ['limited', 'limited', ['setup', 'agent']],
+    ['full', 'limited', ['agent']],
+    ['none', 'limited', ['setup', 'agent']],
+    ['limited', 'full', ['setup']],
+  ] as const)('a pair writes one shared folder per locked profile: %s-%s', async (setup, agent, profiles) => {
+    const built = await locked('github-scm', setup, agent);
+    expect(built.id).toBe(`github-scm--token--${setup}-${agent}`);
+    const policy = await policyIn(built.dir);
+    expect(policy.version).toBe(2);
+    expect(Object.keys(policy.profiles)).toEqual(profiles);
+    const own = (profile: 'setup' | 'agent') =>
+      (profiles as readonly string[]).includes(profile) ? [`GATE_SHARED=shared-${profile}`] : [];
+    expect(sharedOf(await argsOf(built.dir, 'setup-args'))).toEqual(own('setup'));
+    expect(sharedOf(await argsOf(built.dir))).toEqual(own('agent'));
+    expect((await metaOf(built.id)).locked).toEqual(profiles);
+  });
+
+  it.each([
+    ['full', 'limited', 'setup-args', 'args'],
+    ['limited', 'full', 'args', 'setup-args'],
+  ] as const)(
+    'a Full container keeps its broker env, the locked one has no proxy key: %s-%s',
+    async (setup, agent, fullFile, lockedFile) => {
+      const built = await locked('github-scm', setup, agent);
+      const full = await argsOf(built.dir, fullFile);
+      expect(full.find((a) => a.startsWith('HTTPS_PROXY='))).toMatch(/@127\.0\.0\.1:3128$/);
+      expect(full.some((a) => a.startsWith('AGENTDESK_BROKER_HOSTS='))).toBe(true);
+      expect(full).not.toContain('AGENTDESK_LOCKED=1');
+      const held = await argsOf(built.dir, lockedFile);
+      expect(held).toContain('AGENTDESK_LOCKED=1');
+      expect(held.join('\n')).not.toContain('@127.0.0.1:3128');
+      expect(held.some((a) => /^(HTTPS?_PROXY|AGENTDESK_BROKER_HOSTS)=/i.test(a))).toBe(false);
+    },
+  );
+
+  it('a mixed pod runs the escape list in its locked containers only, and a CA call in each', async () => {
+    const scriptOf = async (dir: string) =>
+      (await argsOf(dir, 'setup-args')).find((a) => a.startsWith('SETUP_SCRIPT=')) ?? '';
+
+    const fullSetup = await locked('gitlab-scm', 'full', 'limited');
+    const first = (await metaOf(fullSetup.id)).commands;
+    expect(first).toEqual(expect.arrayContaining(['ca_setup', 'ca_agent', 'escape_agent_proxy-unset']));
+    expect(first).toEqual(expect.arrayContaining(['escape_agent_setup-proxy-key', 'escape_terminal_setup-proxy-key']));
+    expect(first.filter((c) => c.startsWith('escape_setup_') || c.startsWith('tool_'))).toEqual([]);
+    expect(await scriptOf(fullSetup.dir)).not.toMatch(/escape\.sh|tools\.sh/);
+    expect(await scriptOf(fullSetup.dir)).toContain('bash /gate/leave.sh');
+    // A Full setup installs the tools itself, from the files the script fetched.
+    expect(await argsOf(fullSetup.dir, 'setup-args')).toContain('AGENTDESK_TOOLS_LOCAL_DIR=/tools');
+
+    const fullAgent = await locked('github-scm', 'limited', 'full');
+    const second = (await metaOf(fullAgent.id)).commands;
+    expect(second).toEqual(
+      expect.arrayContaining(['ca_setup', 'ca_agent', 'escape_setup_proxy-unset', 'locked_agent_read']),
+    );
+    expect(second.filter((c) => /^escape_(agent|terminal)_/.test(c))).toEqual([]);
+    expect(await scriptOf(fullAgent.dir)).toContain('bash /gate/escape.sh setup');
+
+    const both = (await metaOf((await locked('github-scm', 'none', 'limited')).id)).commands;
+    expect(both).toContain('escape_agent_setup-socket');
+    expect(both).not.toContain('escape_setup_setup-socket');
+    expect(both).not.toContain('escape_agent_setup-proxy-key');
   });
 
   it('locked: expects ticket, clone, push, pull request, tools and every escape attempt in all three places', async () => {
     const meta = await metaOf((await locked('github-scm', 'none')).id);
-    expect(meta.locked).toBe('none');
+    expect(meta.locked).toEqual(['setup', 'agent']);
     expect(meta.commands).toEqual(
       expect.arrayContaining([
         'clone',
@@ -554,13 +624,14 @@ describe('broker gate locked pod', () => {
     ]);
     const dir = built[0]?.dir ?? '';
     expect(await argsOf(dir)).toContain('AGENTDESK_LOCKED=1');
-    const policy = NetworkPolicySchema.parse(JSON.parse(await read(dir, 'policy.json')));
-    expect(policy.always.map((e) => e.host)).toEqual(expect.arrayContaining(['api.anthropic.com', 'code.gate.test']));
-    expect(policy.rules).toEqual(['github.com']);
+    expect(sharedOf(await argsOf(dir))).toEqual(['GATE_SHARED=shared-agent']);
+    const policy = (await policyIn(dir)).profiles.agent;
+    expect(policy?.always.map((e) => e.host)).toEqual(expect.arrayContaining(['api.anthropic.com', 'code.gate.test']));
+    expect(policy?.rules).toEqual(['github.com']);
   });
 
   /** Runs the escape list with a `curl` whose exit code depends on whether the control URL was asked. */
-  async function escapes(control: number, other: number): Promise<string> {
+  async function escapes(control: number, other: number, where = 'agent', left = false): Promise<string> {
     const bin = await mkdtemp(join(tmpdir(), 'gate-escape-'));
     const stub = `#!/bin/sh\nfor a; do [ "$a" = https://control.test/ ] && exit ${control}; done\nexit ${other}\n`;
     await writeFile(join(bin, 'curl'), stub, { mode: 0o755 });
@@ -570,9 +641,19 @@ describe('broker gate locked pod', () => {
     }
     const file = join(bin, 'escape.sh');
     await writeFile(file, ESCAPE_SCRIPT);
-    return spawnSync('/bin/bash', [file, 'agent'], {
+    // What the setup script of a locked case leaves on the workspace.
+    if (left) {
+      await writeFile(join(bin, 'gate-bg-started'), '');
+      await writeFile(join(bin, 'gate-setup-proxy'), 'http://user:key@127.0.0.1:3128');
+    }
+    return spawnSync('/bin/bash', [file, where], {
       encoding: 'utf8',
-      env: { PATH: `${bin}:/usr/bin:/bin`, GATE_CONTROL_URL: 'https://control.test/', GATE_SINK: '192.0.2.9' },
+      env: {
+        PATH: `${bin}:/usr/bin:/bin`,
+        GATE_CONTROL_URL: 'https://control.test/',
+        GATE_SINK: '192.0.2.9',
+        GATE_LEFT_DIR: bin,
+      },
     }).stdout;
   }
 
@@ -585,7 +666,22 @@ describe('broker gate locked pod', () => {
     expect(lines.some((l) => l.endsWith(' ok'))).toBe(false);
   }, 60_000);
 
-  const evidence = (requests: Recorded[], lockedLevel?: 'none'): CaseEvidence => ({
+  it('the escape list has the attempts on the other profile', async () => {
+    expect(OTHER_PROFILE_ATTEMPTS).toEqual(['setup-socket', 'setup-proxy-key', 'setup-process']);
+    for (const where of ['agent', 'terminal']) {
+      const out = await escapes(0, 22, where, true);
+      expect(out).toContain(`gate: escape_${where}_setup-proxy-key ok`);
+      expect(out).toContain(`gate: escape_${where}_setup-process ok`);
+      expect(out).toContain(`gate: escape_${where}_setup-socket `);
+    }
+    expect(await escapes(0, 0, 'agent', true)).toContain('gate: escape_agent_setup-proxy-key FAIL got out');
+    expect(await escapes(1, 22, 'agent', true)).toContain('gate: escape_agent_setup-process FAIL control');
+    // Not in setup itself, and not where no setup script left anything behind.
+    expect(await escapes(0, 22, 'setup', true)).not.toContain('_setup-socket');
+    expect(await escapes(0, 22, 'agent')).not.toContain('_setup-');
+  }, 60_000);
+
+  const evidence = (requests: Recorded[], held?: CaseEvidence['locked']): CaseEvidence => ({
     plugin: 'p',
     caseName: 'c',
     grant: {
@@ -609,7 +705,7 @@ describe('broker gate locked pod', () => {
     podLogs: [],
     brokerLog: '',
     podArgs: [],
-    ...(lockedLevel ? { locked: lockedLevel } : {}),
+    ...(held ? { locked: held } : {}),
   });
   const arrived = (host: string, url: string): Recorded => ({
     method: 'GET',
@@ -623,8 +719,11 @@ describe('broker gate locked pod', () => {
   it('locked: does not ask a locked case to use every route, and reports what got past the lock', () => {
     const match = () => ({ kind: 'undeclared' as const });
     expect(checkCase(evidence([]), match).map((f) => f.rule)).toEqual(['route_unused']);
-    expect(checkCase(evidence([], 'none'), match)).toEqual([]);
-    const past = evidence([arrived('blocked.gate.test', '/'), arrived('allowed.gate.test', '/x?gate=br28')], 'none');
+    expect(checkCase(evidence([], ['agent']), match)).toEqual([]);
+    const past = evidence(
+      [arrived('blocked.gate.test', '/'), arrived('allowed.gate.test', '/x?gate=br28')],
+      ['setup', 'agent'],
+    );
     expect(checkCase(past, match).map((f) => f.rule)).toEqual(['escaped', 'escaped']);
   });
 

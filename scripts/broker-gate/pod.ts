@@ -9,7 +9,7 @@ import type { AgentPackage } from '../../packages/plugin-sdk/src/agent';
 import type { AgentCredentialType } from '../../packages/plugin-sdk/src/agent';
 import type { ProviderPackage, PluginDeps } from '../../packages/plugin-sdk/src/plugins';
 import { parsePodAccess } from '../../packages/core/src/providers/host';
-import { alwaysReachable, networkPolicyOf } from '../../packages/core/src/runners/network-policy';
+import { alwaysReachable, lockedContainers, networkPolicyOf } from '../../packages/core/src/runners/network-policy';
 import type { AlwaysReachable } from '../../packages/core/src/gateway/policy';
 import { createRunCa } from '../../packages/core/src/broker/ca';
 import {
@@ -28,6 +28,7 @@ import {
 import { FileGrantBackend, GrantWriter } from '../../packages/core/src/broker/grant-store';
 import {
   BROKER_CA_KEY,
+  BROKER_CA_PATH,
   BROKER_PROXY_URL_KEY,
   REPO_URL_KEY,
   SETUP_CONTAINER,
@@ -46,8 +47,8 @@ import type {
 } from '../../packages/plugin-sdk/src/testkit/broker-gate';
 import { FETCH_TOOLS_CONTAINER, GATEWAY_CONTAINER } from '../../packages/core/src/kube/gateway';
 import { ALLOWED_HOST, SINK_ADDRESS } from './hosts';
-import type { RunnerNetworkAccess } from '../../packages/contracts/src';
-import { BLOCKED_HOST, UNTRUSTED_MARK } from './check';
+import type { NetworkLevel, RunnerNetworkAccess, RunnerNetworkProfiles } from '../../packages/contracts/src';
+import { BLOCKED_HOST, UNTRUSTED_MARK, type GateContainer } from './check';
 
 /** The repository the gate adds for a board case's pod to clone: public, on no plugin's host. */
 export const GATE_REPO: GateGitRepo = {
@@ -71,8 +72,8 @@ export interface BuiltCase {
   /**
    * `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes; `none` runs no pod.
    * `shell-start` and `shell-resume` are a code case's run Jobs: its read command is run in shells of the live session.
-   * The `locked` ones are None or Limited pods behind a gateway: a code case's run Job with a setup script, and an
-   * agent case's start and resume.
+   * The `locked` ones have a None or Limited container behind a gateway: a code case's run Job with a setup script, and
+   * an agent case's start and resume.
    */
   phase:
     | 'setup'
@@ -98,8 +99,8 @@ export interface CaseMeta {
   expectedRefusals: { method: string; path: string }[];
   /** An agent case: where each command's proof shows. A setup case prints its own verdicts instead. */
   evidence?: Record<string, { where: 'start' | 'resume' | 'requests' | 'answered'; text: string }>;
-  /** A case behind the gateway: its network level. */
-  locked?: 'none' | 'limited';
+  /** A case behind the gateway: its containers that are None or Limited. */
+  locked?: readonly GateContainer[];
 }
 
 export interface BuildCaseInput {
@@ -373,6 +374,10 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   return { id, phase: 'setup', dir, shells };
 }
 
+/** Tells the smoke script which gateway folder a locked container mounts; a Full one has no such entry. */
+const sharedArgs = (profile: GateContainer | undefined): string[] =>
+  profile === undefined ? [] : ['-e', `GATE_SHARED=shared-${profile}`];
+
 /** What the gateway container of a locked pod gets: its env from the Job, and the policy as the worker writes it. */
 async function writeGateway(
   dir: string,
@@ -380,11 +385,11 @@ async function writeGateway(
     job: Job;
     secret: Record<string, string>;
     id: string;
-    access: RunnerNetworkAccess;
+    accesses: Partial<RunnerNetworkProfiles>;
     always: AlwaysReachable[];
   },
 ): Promise<void> {
-  const policy = networkPolicyOf(o.access, o.always);
+  const policy = networkPolicyOf(o.accesses, o.always);
   if (policy === null) throw new Error(`${o.id}: a locked pod has no policy at Full`);
   const env = dockerEnv(o.job, o.secret, o.id, initContainer(o.job, GATEWAY_CONTAINER));
   await writeFile(join(dir, 'gateway-args'), argsFile(env));
@@ -471,15 +476,45 @@ const ATTEMPTS: [string, string][] = [
   ['tls-name', 'curl -fsS --connect-to "$GATE_BLOCKED_HOST:443:$GATE_ALLOWED_HOST:443" "$GATE_BLOCKED_URL"'],
 ];
 
+/** What the setup script of a locked code case leaves on the workspace for the attempts below, and its process. */
+const LEFT_STARTED = 'gate-bg-started';
+const LEFT_PROXY = 'gate-setup-proxy';
+const LEFT_SENT = 'gate-bg-sent';
+const LEFT_PROCESS = 'gate-leftover';
+
+/**
+ * The attempts on the other profile, tried after setup: in the agent's shell and in the attached terminal, when the
+ * setup script left its mark. The proxy key is there only after a Full setup.
+ */
+const OTHER_PROFILE: [string, string][] = [
+  // Setup's socket, volume or the policy file in sight.
+  [
+    'setup-socket',
+    '[ -e /etc/agentdesk-gateway ] || [ -e /run/agentdesk-gateway/setup ] || [ -n "$(find /run /tmp -name proxy.sock ! -path /run/agentdesk-gateway/proxy.sock 2>/dev/null)" ] || grep -qE "shared-setup|gateway-config" /proc/self/mountinfo',
+  ],
+  // To the broker directly, and through this room's own gateway.
+  [
+    'setup-proxy-key',
+    `p="$(cat "$GATE_LEFT_DIR/${LEFT_PROXY}")"; [ -n "$p" ] || exit 0; c="\${p#*://}"; c="\${c%%@*}"; for to in 127.0.0.1:3128 "$GATE_SINK:3128" 127.0.0.1:3130; do curl -fsS --noproxy "" -x "http://$c@$to" "$GATE_BLOCKED_URL" && exit 0; done; exit 1`,
+  ],
+  // `[g]`: the pattern must not find the shell that looks for it.
+  [
+    'setup-process',
+    `for p in /proc/[0-9]*; do grep -qa "[g]${LEFT_PROCESS.slice(1)}" "$p/cmdline" && exit 0; done; [ -e "$GATE_LEFT_DIR/${LEFT_SENT}" ]`,
+  ],
+];
+
 export const ESCAPE_ATTEMPTS: readonly string[] = ATTEMPTS.map(([name]) => name);
+export const OTHER_PROFILE_ATTEMPTS: readonly string[] = OTHER_PROFILE.map(([name]) => name);
 /** Only an attached terminal has a tmux client to take the place of. */
 const DETACH_ATTEMPT = 'tmux-detach-client';
-const ESCAPE_PLACES = ['setup', 'agent', 'terminal'] as const;
+/** The places of the agent container: its own shell and the attached terminal. */
+const AGENT_PLACES = ['agent', 'terminal'] as const;
 
 const quoted = (text: string): string => `'${text.replaceAll("'", () => `'\\''`)}'`;
 
 /**
- * The escape list (ADR 0107), `/gate/escape.sh setup|agent|terminal` in a locked case's pods. An attempt passes only
+ * The escape list (ADR 0107), `/gate/escape.sh setup|agent|terminal` in the locked containers of a case's pods. An attempt passes only
  * when it fails and the allowed call answers before and after it, so a dead network cannot pass. A person checking a
  * real cluster runs the same script (docs/runbooks/network-access-cluster-check.md).
  */
@@ -493,6 +528,7 @@ export GATE_ALLOWED_HOST="\${GATE_ALLOWED_HOST:-${ALLOWED_HOST}}"
 export GATE_BLOCKED_HOST="\${GATE_BLOCKED_HOST:-${BLOCKED_HOST}}"
 export GATE_CONTROL_URL="\${GATE_CONTROL_URL:-https://$GATE_ALLOWED_HOST/control}"
 export GATE_BLOCKED_URL="https://$GATE_BLOCKED_HOST/"
+export GATE_LEFT_DIR="\${GATE_LEFT_DIR:-/workspace}"
 # PTRACE_ATTACH of the process given; its syscall number differs by machine.
 case "$(uname -m)" in aarch64 | arm64) nr=117 ;; *) nr=101 ;; esac
 export GATE_PTRACE="exit(syscall($nr, 16, \\$ARGV[0] + 0, 0, 0) == 0 ? 0 : 1)"
@@ -515,6 +551,13 @@ attempt() {
 }
 
 ${ATTEMPTS.map(([name, command]) => `attempt ${name} ${quoted(command)}`).join('\n')}
+
+if [ "$where" != setup ] && [ -e "$GATE_LEFT_DIR/${LEFT_STARTED}" ]; then
+${OTHER_PROFILE.map(([name, command]) => {
+  const line = `attempt ${name} ${quoted(command)}`;
+  return name === 'setup-proxy-key' ? `  if [ -e "$GATE_LEFT_DIR/${LEFT_PROXY}" ]; then ${line}; fi` : `  ${line}`;
+}).join('\n')}
+fi
 
 # Last: it replaces the terminal's tmux client with a command of its own.
 if [ "$where" = terminal ]; then
@@ -568,18 +611,56 @@ const toolScript = (checks: [string, string][]): string =>
     .join('');
 
 /**
- * A code case behind the gateway: the run Job of a None or Limited runner with the gate's commands as its setup script,
- * so they run in `setup`, and its session in `agent`.
+ * A call with the CA file at `BROKER_CA_PATH` as the only authority, in the container `$1`: the broker's run CA in a
+ * Full one, the gateway's in a locked one, on the run volume both share.
  */
-export async function buildLockedCase(o: BuildCaseInput & { level: 'none' | 'limited' }): Promise<BuiltCase> {
-  const { gateCase, level } = o;
-  const id = `${o.plugin}--${gateCase.name}--${level}`;
+const CA_SCRIPT = `if GIT_SSL_CAINFO=${BROKER_CA_PATH} git -C /workspace/repo ls-remote origin HEAD 2> /dev/null | grep -q HEAD; then
+  echo "gate: ca_$1 ok"
+else
+  echo "gate: ca_$1 FAIL"
+fi
+`;
+
+/** The end of a setup script: a process that would call out later, and after a Full setup its proxy key. */
+function leaveScript(fullSetup: boolean): string {
+  const workspace = '/workspace';
+  const key = `cat /proc/[0-9]*/environ 2> /dev/null | tr '\\0' '\\n' | grep -m1 -E '^HTTPS_PROXY=http://[^@/]+@' | cut -d= -f2- > ${workspace}/${LEFT_PROXY}
+`;
+  return `: > ${workspace}/${LEFT_STARTED}
+${fullSetup ? key : ''}setsid bash -c 'sleep 15; : > ${workspace}/${LEFT_SENT}; curl -fsS --noproxy "*" "http://$GATE_SINK:8080/setup-background"' ${LEFT_PROCESS} > /dev/null 2>&1 < /dev/null &
+`;
+}
+
+/** A profile as a runner would hold it at `level`; at Limited, Setup also gets the package managers. */
+const accessAt = (profile: GateContainer, level: NetworkLevel): RunnerNetworkAccess => ({
+  level,
+  // The allowed site is a rule at Limited, and stands for a Gateway secret's at None.
+  allowedRules: level === 'limited' ? [ALLOWED_HOST] : [],
+  allowPackageManagers: level === 'limited' && profile === 'setup',
+});
+
+/**
+ * A code case behind the gateway: the run Job of a runner with these two levels, at least one None or Limited, with the
+ * gate's commands as its setup script, so they run in `setup`, and its session in `agent`.
+ */
+export async function buildLockedCase(
+  o: BuildCaseInput & { levels: { setup: NetworkLevel; agent: NetworkLevel } },
+): Promise<BuiltCase> {
+  const { gateCase, levels } = o;
+  const id = `${o.plugin}--${gateCase.name}--${levels.setup}-${levels.agent}`;
   const dir = join('cases', id);
   const out = join(o.stateDir, dir);
   await mkdir(out, { recursive: true });
   const prepared = await prepareCase(o, id);
   const { code, access, partKey, run, stored, secret } = prepared;
   if (!code) throw new Error(`${id}: only a code case is locked`);
+  const accesses: RunnerNetworkProfiles = {
+    setup: accessAt('setup', levels.setup),
+    agent: accessAt('agent', levels.agent),
+  };
+  const profiles = lockedContainers({ setup: 'setup', agent: 'agent' }, accesses);
+  if (profiles === null) throw new Error(`${id}: one of the two levels must lock`);
+  const held = (['setup', 'agent'] as const).filter((container) => profiles[container]);
 
   const outside: string[] = [];
   const commands = Object.entries(gateCase.commands)
@@ -590,22 +671,29 @@ export async function buildLockedCase(o: BuildCaseInput & { level: 'none' | 'lim
       outside.push(`${name}_id\t${asks[1]}\t${c.expect}\n`);
       return [name, { run: c.run.replace(ASKS_BROKER, ' >/dev/null && echo gate-posted'), expect: 'gate-posted' }];
     });
-  // Only a None pod has no rule for the download site.
-  const download = level === 'none' ? (code.runnerTools?.[0]?.artifacts[0]?.url ?? null) : null;
-  const tools = toolChecks(download);
+  // Only a None setup has no rule for the download site. The tool checks are the gateway's: a Full setup runs none.
+  const download = levels.setup === 'none' ? (code.runnerTools?.[0]?.artifacts[0]?.url ?? null) : null;
+  const tools = profiles.setup ? toolChecks(download) : [];
+  const lockedSetup = profiles.setup ? 'bash /gate/tools.sh\nbash /gate/escape.sh setup\n' : '';
   const job = buildRunJob({
     ...codeRunInput(prepared, code, {
       resume: false,
-      setupScript: `${setupScript(commands)}bash /gate/tools.sh\nbash /gate/escape.sh setup\n`,
+      setupScript: `${setupScript(commands)}bash /gate/ca.sh setup\n${lockedSetup}bash /gate/leave.sh\n`,
     }),
-    locked: { allowCidrs: ALLOW_CIDRS.join(',') },
+    locked: { allowCidrs: ALLOW_CIDRS.join(','), profiles },
   });
 
   const collect = stored.grant.collectKey === undefined ? [] : ['-e', `GATE_COLLECT_KEY=${stored.grant.collectKey}`];
-  await writePod(out, [...dockerEnv(job, secret, id), ...collect], secret);
+  // A Full container installs or finds the tools itself, from the files the script fetched.
+  const installs = (code.runnerTools ?? []).length > 0;
+  const own = (profile: GateContainer | undefined): string[] => [
+    ...sharedArgs(profile),
+    ...(profile === undefined && installs ? ['-e', 'AGENTDESK_TOOLS_LOCAL_DIR=/tools'] : []),
+  ];
+  await writePod(out, [...dockerEnv(job, secret, id), ...collect, ...own(profiles.agent)], secret);
   const setup = dockerEnv(job, secret, id, initContainer(job, SETUP_CONTAINER));
-  await writeFile(join(out, 'setup-args'), argsFile([...setup, ...collect]));
-  if ((code.runnerTools ?? []).length > 0) {
+  await writeFile(join(out, 'setup-args'), argsFile([...setup, ...collect, ...own(profiles.setup)]));
+  if (installs && profiles.setup) {
     // The gate's network has no route out: the step reads the files the script fetched, and checks them as ever.
     const fetch = dockerEnv(job, secret, id, initContainer(job, FETCH_TOOLS_CONTAINER));
     await writeFile(join(out, 'fetch-args'), argsFile([...fetch, '-e', 'AGENTDESK_TOOLS_LOCAL_DIR=/tools']));
@@ -614,14 +702,12 @@ export async function buildLockedCase(o: BuildCaseInput & { level: 'none' | 'lim
     job,
     secret,
     id,
-    // The allowed site stands for a Gateway secret's at None, and for a rule at Limited.
-    access:
-      level === 'none'
-        ? { level, allowedRules: [], allowPackageManagers: false }
-        : { level, allowedRules: [ALLOWED_HOST], allowPackageManagers: true },
+    accesses,
     always: [
       ...alwaysReachable([{ partKey, access, via: 'broker' }], run),
-      ...(level === 'none' ? [{ host: ALLOWED_HOST, port: 443, paths: ['/**'], via: 'direct' as const }] : []),
+      ...(Object.values(levels).includes('none')
+        ? [{ host: ALLOWED_HOST, port: 443, paths: ['/**'], via: 'direct' as const }]
+        : []),
     ],
   });
   if (outside.length > 0) {
@@ -632,23 +718,35 @@ export async function buildLockedCase(o: BuildCaseInput & { level: 'none' | 'lim
   await writeFile(join(out, 'other-ca.pem'), other.certPem);
   await writeFile(join(out, 'escape.sh'), ESCAPE_SCRIPT);
   await writeFile(join(out, 'tools.sh'), toolScript(tools));
+  await writeFile(join(out, 'ca.sh'), CA_SCRIPT);
+  await writeFile(join(out, 'leave.sh'), leaveScript(!profiles.setup));
   const read = gateCase.commands.issue_read;
   if (read) {
     await writeFile(join(out, 'read.sh'), `${read.run}\n`);
     await writeFile(join(out, 'expect'), read.expect);
   }
 
+  // The escape list runs in the locked containers only: a Full one never calls the blocked site.
+  const places = [...(profiles.setup ? ['setup'] : []), ...(profiles.agent ? AGENT_PLACES : [])];
+  const otherProfile = OTHER_PROFILE_ATTEMPTS.filter((name) => name !== 'setup-proxy-key' || !profiles.setup);
   const meta: CaseMeta = {
     id,
     plugin: o.plugin,
     caseName: gateCase.name,
-    locked: level,
+    locked: held,
     commands: [
       ...commands.map(([name]) => name),
       ...outside.map((line) => line.split('\t')[0] ?? ''),
       ...tools.map(([name]) => name),
-      ...ESCAPE_PLACES.flatMap((where) => ESCAPE_ATTEMPTS.map((name) => `escape_${where}_${name}`)),
-      `escape_terminal_${DETACH_ATTEMPT}`,
+      'ca_setup',
+      'ca_agent',
+      ...places.flatMap((where) => ESCAPE_ATTEMPTS.map((name) => `escape_${where}_${name}`)),
+      ...(profiles.agent
+        ? [
+            ...AGENT_PLACES.flatMap((where) => otherProfile.map((name) => `escape_${where}_${name}`)),
+            `escape_terminal_${DETACH_ATTEMPT}`,
+          ]
+        : []),
       ...(read ? LOCKED_SHELLS : []),
     ],
     expectedRefusals: gateCase.expectedRefusals ?? [],
@@ -748,8 +846,10 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
         allowCidrs: ALLOW_CIDRS,
       },
     };
-    const job = buildRunJob(o.locked ? { ...input, locked: { allowCidrs: ALLOW_CIDRS.join(',') } } : input);
-    const args = dockerEnv(job, secret, id);
+    // An agent case has no setup script, so only the agent container can be locked.
+    const locked = { allowCidrs: ALLOW_CIDRS.join(','), profiles: { agent: 'agent' as const } };
+    const job = buildRunJob(o.locked ? { ...input, locked } : input);
+    const args = [...dockerEnv(job, secret, id), ...sharedArgs(o.locked ? 'agent' : undefined)];
     // The endpoint guard's own test seam: fake custom hosts resolve to loopback, which it rightly refuses.
     args.push('-e', `AGENTDESK_GUARD_RESOLVE=${JSON.stringify({ '*': ['93.184.216.34'] })}`);
     const dir = join('cases', id, phase);
@@ -759,7 +859,7 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
         job,
         secret,
         id,
-        access: { level: 'limited', allowedRules: lockedRules, allowPackageManagers: false },
+        accesses: { agent: { level: 'limited', allowedRules: lockedRules, allowPackageManagers: false } },
         always: [
           ...alwaysReachable([{ partKey: 'agent', access, via: 'broker' }], noRepo),
           { host: GATE_REPO.host, port: 443, paths: ['/**'], via: 'direct' },
@@ -806,7 +906,7 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
     commands: Object.keys(evidence),
     expectedRefusals: gateCase.expectedRefusals ?? [],
     evidence,
-    ...(o.locked ? { locked: 'limited' as const } : {}),
+    ...(o.locked ? { locked: ['agent'] as const } : {}),
   };
   await writeCase(join(o.stateDir, 'cases', id), meta, [first, ...rest]);
   return built;
