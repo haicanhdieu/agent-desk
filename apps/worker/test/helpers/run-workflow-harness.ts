@@ -82,6 +82,8 @@ export interface Script {
   jobCalled: Deferred<void>;
   /** When set, createRunSecretAndJob waits for it (or for cancellation). */
   jobHold?: Deferred<void>;
+  /** When set, createRunSecretAndJob waits for it and does not see a cancel; rejecting it fails the try. */
+  jobFailHold?: Deferred<void>;
   /** What the mock "wrote" into the run Secret. */
   secretData?: Record<string, string>;
   /** When set, createRunSecretAndJob ignores cancellation and lands after this many ms (records 'create:done'). */
@@ -304,6 +306,7 @@ export function activities(): RunActivities & BrokerHealthActivities {
       // Stands in for the real mint: the token is used here (written to the run Secret) and never returned.
       s.secretData = { REPO_CLONE_URL: `https://x-access-token:${TOKEN}@example.test/repo.git` };
       s.jobCalled.resolve();
+      if (s.jobFailHold) await s.jobFailHold.promise;
       if (s.createLandsAfterMs !== undefined) {
         await sleepReal(s.createLandsAfterMs);
         s.calls.push('create:done');
