@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NetworkProfile } from '@agentdesk/contracts';
 import { requestContext } from '../common/request-context';
 import {
   AUDIT_CHANGE_ALLOWLIST,
@@ -174,7 +175,7 @@ describe('runnerNetworkAuditEntry', () => {
   const after = { level: 'limited', allowedRules: ['example.com', '*.example.org'], allowPackageManagers: true };
 
   it('targets the runner and carries the old and new network setting, rules as one text', () => {
-    expect(runnerNetworkAuditEntry({ projectId: 'p1', runner, before, after })).toEqual({
+    expect(runnerNetworkAuditEntry({ projectId: 'p1', runner, profile: 'agent', before, after })).toEqual({
       action: 'project.runner_network.updated',
       targetType: 'runners',
       targetId: 'r1',
@@ -182,6 +183,7 @@ describe('runnerNetworkAuditEntry', () => {
         projectId: 'p1',
         runnerId: 'r1',
         runnerName: 'Large',
+        networkProfile: 'agent',
         before: { networkLevel: 'full', allowedRules: null, allowPackageManagers: false },
         after: { networkLevel: 'limited', allowedRules: 'example.com, *.example.org', allowPackageManagers: true },
       },
@@ -190,7 +192,7 @@ describe('runnerNetworkAuditEntry', () => {
 
   it('records the network changes of the entry as text, unchanged fields left out', () => {
     const changesTo = (next: typeof after) => {
-      const entry = runnerNetworkAuditEntry({ projectId: 'p1', runner, before, after: next });
+      const entry = runnerNetworkAuditEntry({ projectId: 'p1', runner, profile: 'agent', before, after: next });
       return recordedChanges(entry.action, entry.payload);
     };
     expect(changesTo(after)).toEqual([
@@ -199,5 +201,17 @@ describe('runnerNetworkAuditEntry', () => {
       { field: 'allowPackageManagers', from: 'false', to: 'true' },
     ]);
     expect(changesTo({ ...before, level: 'none' })).toEqual([{ field: 'networkLevel', from: 'full', to: 'none' }]);
+  });
+
+  it('the entry names the profile', () => {
+    for (const profile of NetworkProfile.options) {
+      const entry = runnerNetworkAuditEntry({ projectId: 'p1', runner, profile, before, after });
+      expect(entry.payload.networkProfile).toBe(profile);
+      expect(recordedChanges(entry.action, entry.payload).map((c) => c.field)).toEqual([
+        'networkLevel',
+        'allowedRules',
+        'allowPackageManagers',
+      ]);
+    }
   });
 });

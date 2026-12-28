@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDb, projects, runners, runs, withOrg, type Db } from '@agentdesk/db';
+import { createDb, projects, runnerNetworkProfiles, runners, runs, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { defaultRunner, intakeRunner, runRunner } from '../../src';
 
@@ -21,6 +21,7 @@ const SIZE = { cpuMillicores: 4000, memoryMiB: 8192 };
 /** A runner nobody set up: the column defaults. */
 const DEFAULT_ACCESS = { level: 'full', allowedRules: [], allowPackageManagers: true };
 const LIMITED_ACCESS = { level: 'limited' as const, allowedRules: ['example.com'], allowPackageManagers: false };
+const both = <T>(access: T) => ({ setup: access, agent: access });
 
 async function seedProject() {
   const orgId = randomUUID();
@@ -78,7 +79,7 @@ describe('runner resolution', () => {
       id: s.defaultId,
       name: 'Default',
       size: null,
-      networkAccess: DEFAULT_ACCESS,
+      networkProfiles: both(DEFAULT_ACCESS),
     });
     const bare = randomUUID();
     const projectId = await withOrg(db, bare, async (tx) => {
@@ -94,13 +95,13 @@ describe('runner resolution', () => {
   it('intakeRunner with no runnerId gives the default', async () => {
     const s = await seedProject();
     const r = await withOrg(db, s.orgId, (tx) => intakeRunner(tx, { projectId: s.projectId, runnerId: null }));
-    expect(r).toEqual({ id: s.defaultId, name: 'Default', size: null, networkAccess: DEFAULT_ACCESS });
+    expect(r).toEqual({ id: s.defaultId, name: 'Default', size: null, networkProfiles: both(DEFAULT_ACCESS) });
   });
 
   it('intakeRunner with a runner of the project gives that runner and its size', async () => {
     const s = await seedProject();
     const r = await withOrg(db, s.orgId, (tx) => intakeRunner(tx, { projectId: s.projectId, runnerId: s.largeId }));
-    expect(r).toEqual({ id: s.largeId, name: 'Large', size: SIZE, networkAccess: LIMITED_ACCESS });
+    expect(r).toEqual({ id: s.largeId, name: 'Large', size: SIZE, networkProfiles: both(LIMITED_ACCESS) });
   });
 
   it('intakeRunner with a runner of another project throws', async () => {
@@ -120,7 +121,7 @@ describe('runner resolution', () => {
     const first = await withOrg(db, s.orgId, (tx) =>
       runRunner(tx, { id: runId, projectId: s.projectId, runnerId: null, runnerName: null }),
     );
-    expect(first).toEqual({ id: s.defaultId, name: 'Default', size: null, networkAccess: DEFAULT_ACCESS });
+    expect(first).toEqual({ id: s.defaultId, name: 'Default', size: null, networkProfiles: both(DEFAULT_ACCESS) });
     const [row] = await withOrg(db, s.orgId, (tx) => tx.select().from(runs).where(eq(runs.id, runId)));
     expect(row).toMatchObject({ runnerId: s.defaultId, runnerName: 'Default' });
 
@@ -131,7 +132,7 @@ describe('runner resolution', () => {
     const second = await withOrg(db, s.orgId, (tx) =>
       runRunner(tx, { id: runId, projectId: s.projectId, runnerId: row!.runnerId, runnerName: row!.runnerName }),
     );
-    expect(second).toEqual({ id: s.defaultId, name: 'Default', size: null, networkAccess: DEFAULT_ACCESS });
+    expect(second).toEqual({ id: s.defaultId, name: 'Default', size: null, networkProfiles: both(DEFAULT_ACCESS) });
   });
 
   it('runRunner gives null for a run whose runner was deleted', async () => {
@@ -144,5 +145,29 @@ describe('runner resolution', () => {
       runRunner(tx, { id: runId, projectId: s.projectId, runnerId: null, runnerName: 'Large' }),
     );
     expect(r).toBeNull();
+  });
+
+  it('a picked, a default and a recorded runner carry their saved profiles', async () => {
+    const s = await seedProject();
+    const saved = {
+      setup: { level: 'limited' as const, allowedRules: ['setup.test'], allowPackageManagers: true },
+      agent: { level: 'none' as const, allowedRules: [], allowPackageManagers: false },
+    };
+    await withOrg(db, s.orgId, async (tx) => {
+      for (const runnerId of [s.defaultId, s.largeId]) {
+        for (const profileCode of ['setup', 'agent'] as const) {
+          await tx
+            .insert(runnerNetworkProfiles)
+            .values({ orgId: s.orgId, projectId: s.projectId, runnerId, profileCode, ...saved[profileCode] });
+        }
+      }
+    });
+    const runId = await seedRun(s.orgId, s.projectId, { runnerId: s.largeId, runnerName: 'Large' });
+    const found = await withOrg(db, s.orgId, async (tx) => [
+      await intakeRunner(tx, { projectId: s.projectId, runnerId: s.largeId }),
+      await defaultRunner(tx, s.projectId),
+      await runRunner(tx, { id: runId, projectId: s.projectId, runnerId: s.largeId, runnerName: 'Large' }),
+    ]);
+    expect(found.map((r) => r?.networkProfiles)).toEqual([saved, saved, saved]);
   });
 });

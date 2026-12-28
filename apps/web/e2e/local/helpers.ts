@@ -27,6 +27,7 @@ import {
   RunnerDto,
   type RunnerSize,
   type RunnerNetworkAccess,
+  NetworkProfile,
   type ProviderId,
   AssignmentDto,
   type CreateAgentRequest,
@@ -420,19 +421,30 @@ export const FULL_NETWORK: RunnerNetworkAccess = { level: 'full', allowedRules: 
 /** `'default'` keeps what the API stored for the new runner; left out, the helpers save `FULL_NETWORK`. */
 export type NetworkOption = { network?: 'default' | RunnerNetworkAccess };
 
-/** Sets one runner's network access (`PUT /api/runners/:runnerId/network-access`). */
+/**
+ * Saves one network profile of a runner (`PUT /api/runners/:runnerId/network-profiles/:profile`); with no `profile`,
+ * both, so the runner is held to `access` in every phase.
+ */
 export async function setRunnerNetworkById(
   api: APIRequestContext,
   runnerId: string,
   access: RunnerNetworkAccess,
+  profile?: NetworkProfile,
 ): Promise<RunnerDto> {
-  return RunnerDto.parse(
-    await ok(
-      await api.put(`/api/runners/${runnerId}/network-access`, { data: access }),
-      200,
-      `set runner network access ${runnerId}`,
-    ),
-  );
+  const put = async (name: NetworkProfile): Promise<RunnerDto> =>
+    RunnerDto.parse(
+      await ok(
+        await api.put(`/api/runners/${runnerId}/network-profiles/${name}`, { data: access }),
+        200,
+        `set runner network access ${runnerId} ${name}`,
+      ),
+    );
+  if (profile !== undefined) return put(profile);
+  // One after the other: each answer holds the runner as saved so far, so the last one holds both.
+  let saved: RunnerDto | undefined;
+  for (const name of NetworkProfile.options) saved = await put(name);
+  if (saved === undefined) throw new Error('there is no network profile');
+  return saved;
 }
 
 /** Sets the network access of a project's default runner. */
@@ -440,8 +452,9 @@ export async function setRunnerNetwork(
   api: APIRequestContext,
   projectId: string,
   access: RunnerNetworkAccess,
+  profile?: NetworkProfile,
 ): Promise<RunnerDto> {
-  return setRunnerNetworkById(api, await defaultRunnerId(api, projectId), access);
+  return setRunnerNetworkById(api, await defaultRunnerId(api, projectId), access, profile);
 }
 
 /**

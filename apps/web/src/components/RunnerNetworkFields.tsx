@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Button, Checkbox, Field, TextArea } from '@/ds';
 import { CardSelect } from './CardSelect';
+import { NETWORK_PROFILE_TEXTS, type NetworkProfile, type NetworkProfileTexts } from './networkProfiles';
 import styles from './RunnerNetworkFields.module.css';
 
 export type NetworkLevel = 'none' | 'limited' | 'full';
@@ -19,6 +20,8 @@ const LEVELS: { value: NetworkLevel; title: string; description: string }[] = [
 ];
 
 export interface RunnerNetworkFieldsProps {
+  /** The profile these values belong to. */
+  profile: NetworkProfile;
   value: NetworkDraft;
   onChange(value: NetworkDraft): void;
   /** No `setup:update`: the values show and nothing changes. */
@@ -30,8 +33,9 @@ export interface RunnerNetworkFieldsProps {
   onViewList(): void;
 }
 
-/** The network access of one runner: the level, the allowed sites and what every level can reach. */
+/** One network profile of a runner: the level, the allowed sites and what every level can reach. */
 export function RunnerNetworkFields({
+  profile,
   value,
   onChange,
   readOnly = false,
@@ -39,6 +43,7 @@ export function RunnerNetworkFields({
   ruleError,
   onViewList,
 }: RunnerNetworkFieldsProps) {
+  const text: NetworkProfileTexts = NETWORK_PROFILE_TEXTS[profile];
   const rulesBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (ruleError) rulesBox.current?.querySelector('textarea')?.focus();
@@ -46,11 +51,7 @@ export function RunnerNetworkFields({
   const set = (patch: Partial<NetworkDraft>) => onChange({ ...value, ...patch });
   return (
     <div className={styles.root}>
-      <p className={styles.text}>
-        Runs and setup tests that start after you save use the new setting. So do runs that come back from a pause, a
-        stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the
-        change.
-      </p>
+      <p className={styles.text}>{text.applies}</p>
       <CardSelect
         label="Network access"
         value={value.level}
@@ -103,16 +104,14 @@ export function RunnerNetworkFields({
         </>
       )}
       <div className={styles.reach}>
-        <p className={styles.text}>At every level, a run or setup test can reach:</p>
+        <p className={styles.text}>{text.reach}</p>
         <ul className={styles.list}>
           <li>The agent&apos;s model API</li>
           <li>Its repository on the code host</li>
-          <li>The run&apos;s ticket on the ticket source (a setup test has none)</li>
+          <li>{text.ticket}</li>
           <li>The sites of this runner&apos;s Gateway secrets</li>
         </ul>
-        <p className={styles.text}>
-          Setup tests follow the same rules as runs, but do not get the Gateway secrets or the agent&apos;s credential.
-        </p>
+        {text.tests && <p className={styles.text}>{text.tests}</p>}
       </div>
       {value.level !== 'full' && (
         <>

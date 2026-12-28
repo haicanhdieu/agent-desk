@@ -21,6 +21,7 @@ const entry = (minutesAgo: number, over: Partial<AuditEntryDto>): AuditEntryDto 
   target: { type: null, id: null, label: null },
   changes: [],
   projects: [],
+  networkProfile: null,
   ...over,
 });
 
@@ -111,6 +112,7 @@ export function pagedAuditFixtures(n: number): AuditEntryDto[] {
     target: member(`Member ${n - i}`),
     changes: [{ field: 'role' as const, from: 'Member', to: 'Admin' }],
     projects: [],
+    networkProfile: null,
   }));
 }
 
@@ -324,4 +326,5 @@ export const pagedProjectAuditFixtures: AuditEntryDto[] = Array.from({ length: 2
   target: member(`Member ${25 - i}`),
   changes: role('Member', 'Admin'),
   projects: [],
+  networkProfile: null,
 }));

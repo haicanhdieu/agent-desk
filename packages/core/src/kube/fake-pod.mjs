@@ -23,9 +23,13 @@
 //     AGENTDESK_BROKER_HOSTS (comma list of host:port) is set and does not list the URL's host:port (443 when it has no
 //     port), the call goes direct, trusting the PEM at FAKE_DIRECT_CA_PATH when set. Otherwise it goes through HTTPS_PROXY
 //     (an HTTP CONNECT tunnel), even for a host in NO_PROXY (the one known difference from a real pod), trusting
-//     BROKER_CA_PATH. Calls of one list with the same `session` go in order over one TLS connection; a `Host` in
+//     BROKER_CA_PATH. A direct call to *.e2e.test dials FAKE_DEV_HOSTS_PORT on loopback when set (server name
+//     localhost), as the gateway does. Calls of one list with the same `session` go in order over one TLS connection; a `Host` in
 //     `headers` is sent as given. A call with `h2: true` goes over HTTP/2. Each logs `agentdesk: broker-call <name> <status|error> <b64 body>`; a setup test also writes
 //     `setup| broker-call <name> <status|error>` to its prepare log. The prompt is data, never executed;
+//   - FAKE_SETUP_ROUTE (JSON of HTTPS_PROXY, BROKER_CA_PATH and AGENTDESK_BROKER_HOSTS, each optional; set for a Job
+//     with a `setup` container) is the route of every call until setup has passed, then the pod's own env; the calls of
+//     PROMPT are made at that switch (a failed setup of a real run makes none), and connections kept from setup close;
 //   - a failed setup in a real run exits 78 before `session started`, like the runner;
 //   - RUN_MODE=setup_test: session started after the setup markers (pass or fail), the pane is a shell that echoes typed
 //     lines, and no turn markers are ever logged;
@@ -357,6 +361,15 @@ const echoEnv = () => {
 // Broker calls: a host the pod's list does not name is called direct; the rest go through HTTPS_PROXY with an HTTP
 // CONNECT tunnel, even for a NO_PROXY host, trusting BROKER_CA_PATH. An unset list sends everything through the proxy.
 const callFieldOk = (v) => typeof v === 'string' && v !== '';
+// Where calls go now: setup's route until setup has passed, then the pod's own env (the agent container's). Its proxy
+// URL holds the proxy key, so a route is never logged.
+let route = !resume && process.env.FAKE_SETUP_ROUTE ? JSON.parse(process.env.FAKE_SETUP_ROUTE) : process.env;
+// Connections that outlive one call, made in setup: in a real pod they end with the setup container.
+const setupConnections = [];
+function switchToAgentRoute() {
+  route = process.env;
+  for (const connection of setupConnections.splice(0)) connection.destroy();
+}
 const tunnelTo = (proxyUrl, target) =>
   new Promise((resolve, reject) => {
     const proxy = new URL(proxyUrl);
@@ -385,33 +398,49 @@ const tunnelTo = (proxyUrl, target) =>
     req.setTimeout(5000, () => req.destroy(new Error('proxy timeout')));
     req.end();
   });
-// How a call reaches its host: the TLS trust, and the CONNECT tunnel's socket unless the host is called direct.
+// How a call reaches its host: the TLS trust and server name, where to connect (the CONNECT tunnel's socket unless
+// the host is called direct), and `ownDial` when a plain request to the URL would connect somewhere else.
 const routeTo = async (target) => {
   if (target.protocol !== 'https:') throw new Error('https only');
-  const listed = process.env.AGENTDESK_BROKER_HOSTS;
+  const listed = route.AGENTDESK_BROKER_HOSTS;
   const direct = listed !== undefined && !listed.split(',').includes(`${target.hostname}:${target.port || '443'}`);
-  const caPath = (direct ? process.env.FAKE_DIRECT_CA_PATH : process.env.BROKER_CA_PATH) ?? '';
+  const caPath = (direct ? process.env.FAKE_DIRECT_CA_PATH : route.BROKER_CA_PATH) ?? '';
   const trust = caPath !== '' ? { ca: readFileSync(caPath) } : {};
-  if (direct) return { trust };
-  const proxyUrl = process.env.HTTPS_PROXY ?? '';
+  if (direct) {
+    // As the gateway dials a dev host: on loopback, with the `localhost` leaf of the dev CA (FAKE_DIRECT_CA_PATH).
+    const devPort = Number(process.env.FAKE_DEV_HOSTS_PORT ?? 0);
+    if (devPort > 0 && target.hostname.endsWith('.e2e.test')) {
+      return { trust, to: { host: '127.0.0.1', port: devPort }, servername: 'localhost', ownDial: true };
+    }
+    const to = { host: target.hostname, port: Number(target.port || 443) };
+    return { trust, to, servername: target.hostname, ownDial: false };
+  }
+  const proxyUrl = route.HTTPS_PROXY ?? '';
   if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
-  return { trust, socket: await tunnelTo(proxyUrl, target) };
+  const to = { socket: await tunnelTo(proxyUrl, target) };
+  return { trust, to, servername: target.hostname, ownDial: true };
 };
 // An agent that has one TLS connection for every call it is given; once that closes, its calls fail.
 const oneConnection = async (target) => {
-  const { trust, socket } = await routeTo(target);
-  const to = socket ? { socket } : { host: target.hostname, port: Number(target.port || 443) };
-  const connection = tlsConnect({ ...to, servername: target.hostname, ...trust });
+  const openedOn = route;
+  const { trust, to, servername } = await routeTo(target);
+  const connection = tlsConnect({ ...to, servername, ...trust });
   const agent = new HttpsAgent({ keepAlive: true, maxSockets: 1 });
-  agent.createConnection = () => connection;
+  agent.createConnection = () => {
+    if (connection.destroyed) throw new Error('connection closed'); // a request on it would never end
+    return connection;
+  };
+  if (openedOn !== process.env) {
+    if (route === openedOn) setupConnections.push(connection);
+    else connection.destroy(); // the switch came while the tunnel was opening
+  }
   return agent;
 };
 // One HTTP/2 request on a TLS connection of its own. It has no total limit: only 15 s without data ends it.
 const h2Call = async (call, target) => {
-  const { trust, socket } = await routeTo(target);
-  const to = socket ? { socket } : { host: target.hostname, port: Number(target.port || 443) };
+  const { trust, to, servername } = await routeTo(target);
   const session = h2Connect(target.origin, {
-    createConnection: () => tlsConnect({ ...to, servername: target.hostname, ALPNProtocols: ['h2'], ...trust }),
+    createConnection: () => tlsConnect({ ...to, servername, ALPNProtocols: ['h2'], ...trust }),
   });
   return new Promise((resolve, reject) => {
     session.on('error', reject);
@@ -437,8 +466,9 @@ const brokerCall = async (call, agent) => {
   if (call.h2 === true) return h2Call(call, target);
   let route = { agent };
   if (!agent) {
-    const { trust, socket } = await routeTo(target);
-    route = socket ? { createConnection: () => tlsConnect({ socket, servername: target.hostname, ...trust }) } : trust;
+    const { trust, to, servername, ownDial } = await routeTo(target);
+    // A connection of our own leaves the URL's host in the Host header; without an agent Node takes 80 as the default port.
+    route = ownDial ? { createConnection: () => tlsConnect({ ...to, servername, ...trust }), defaultPort: 443 } : trust;
   }
   return new Promise((resolve, reject) => {
     const req = httpsRequest(target, { method: call.method, headers: call.headers ?? {}, ...route }, (res) => {
@@ -492,9 +522,12 @@ const runBrokerCalls = (encoded) => {
     );
   }
 };
-const startBrokerCalls = () => {
+// The prompt's calls are the agent's, so they wait for its phase.
+const runPromptCalls = () => {
   const m = /--fake-broker-calls=([A-Za-z0-9+/=]+)/.exec(prompt);
   if (m) runBrokerCalls(m[1]);
+};
+const startBrokerCalls = () => {
   // Calls a test queues later in the run: the file is read once, then removed.
   setInterval(() => {
     const f = file('broker-calls');
@@ -859,6 +892,8 @@ if (prompt.includes('--fake-pending')) {
       writeFileSync(file('exit'), '0');
       process.exit(0);
     }
+    switchToAgentRoute();
+    runPromptCalls();
     if (twoPhase) {
       writeFileSync(file('started'), new Date().toISOString());
       logPlugins(log);

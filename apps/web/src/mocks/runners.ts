@@ -130,7 +130,21 @@ export const runnerAuditRows = {
   created: runnerRow(60, '1 hour ago', 'created runner', 'Large build'),
   madeDefault: runnerRow(90, '2 hours ago', 'set default runner', 'Large build'),
   networkChanged: {
-    ...onRunner(5, '5 min ago', 'updated the network access', 'Large build'),
+    ...runnerAudit(5, '5 min ago', [
+      p('Alice Doe', true),
+      p(' updated network access for the '),
+      p('Setup', true),
+      p(' profile on runner '),
+      p('Large build', true),
+    ]),
+    changes: [
+      { label: 'Network access', from: 'Full', to: 'Limited' },
+      { label: 'Allowed sites', from: null, to: 'example.com, *.example.org' },
+      { label: 'Allow package managers', from: 'Off', to: 'On' },
+    ],
+  },
+  networkChangedBeforeProfiles: {
+    ...onRunner(120, '2 hours ago', 'updated the network access', 'Large build'),
     changes: [
       { label: 'Network access', from: 'Full', to: 'Limited' },
       { label: 'Allowed sites', from: null, to: 'example.com, *.example.org' },
@@ -257,4 +271,5 @@ export const networkDrafts = {
     rules: ['example.com', '*.example.org', 'https://example.org'].join('\n'),
     packageManagers: true,
   },
+  agent: { level: 'limited', rules: 'example.com/my-team/*', packageManagers: false },
 } satisfies Record<string, NetworkDraft>;

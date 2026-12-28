@@ -1,4 +1,4 @@
-import { parseNetworkRule, type BlockedSite, type NetworkRule } from '@agentdesk/contracts';
+import { NetworkProfile, parseNetworkRule, type BlockedSiteProfile, type NetworkRule } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { matchesPath, patternOfTemplate } from './path-match';
 
@@ -10,14 +10,19 @@ export interface AlwaysReachable {
   via: 'broker' | 'direct';
 }
 
-export interface NetworkPolicy {
-  version: 1;
+/** What one profile's socket enforces. */
+export interface ProfilePolicy {
   rules: readonly string[];
   always: readonly AlwaysReachable[];
 }
 
-export const NetworkPolicySchema: z.ZodType<NetworkPolicy> = z.strictObject({
-  version: z.literal(1),
+/** The policy file of a pod: only the locked profiles in use. */
+export interface NetworkPolicy {
+  version: 2;
+  profiles: Partial<Record<NetworkProfile, ProfilePolicy>>;
+}
+
+const ProfilePolicySchema: z.ZodType<ProfilePolicy> = z.strictObject({
   rules: z.array(z.string()),
   always: z.array(
     z.strictObject({
@@ -29,7 +34,13 @@ export const NetworkPolicySchema: z.ZodType<NetworkPolicy> = z.strictObject({
   ),
 });
 
-export type Verdict = { allowed: true; via: 'broker' | 'direct' } | { allowed: false; kind: BlockedSite['kind'] };
+export const NetworkPolicySchema: z.ZodType<NetworkPolicy> = z.strictObject({
+  version: z.literal(2),
+  profiles: z.partialRecord(NetworkProfile, ProfilePolicySchema).refine((profiles) => Object.keys(profiles).length > 0),
+});
+
+export type Verdict =
+  { allowed: true; via: 'broker' | 'direct' } | { allowed: false; kind: BlockedSiteProfile['kind'] };
 
 export interface CompiledPolicy {
   decide(request: { host: string; port: number; target: string }): Verdict;
@@ -49,7 +60,7 @@ const ruleNames = (rule: NetworkRule, host: string) =>
   rule.subdomains ? host.length > rule.host.length + 1 && host.endsWith(`.${rule.host}`) : host === rule.host;
 
 /** Throws on a rule that does not parse. */
-export function compilePolicy(policy: NetworkPolicy): CompiledPolicy {
+export function compilePolicy(policy: ProfilePolicy): CompiledPolicy {
   const rules = policy.rules.map(compileRule);
   const always = policy.always.map((entry) => ({
     host: entry.host.toLowerCase(),

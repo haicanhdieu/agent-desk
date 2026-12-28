@@ -38,6 +38,7 @@ const APP_TABLES = [
   'run_comment_claims',
   'run_change_requests',
   'run_blocked_sites',
+  'runner_network_profiles',
   'pending_triggers',
   'org_secret_policies',
 ];
@@ -3773,7 +3774,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(63);
+    expect(expected).toHaveLength(65);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -5621,5 +5622,172 @@ describe('migrations 0102 and 0103: the runner network setting and blocked sites
     expect(await asOrg(orgA, 'select count(*)::int as n from run_blocked_sites')).toEqual([{ n: 2 }]);
     await asOrg(orgA, 'delete from runs where id = $1', [runs.get(orgA)]);
     expect(await asOrg(orgA, 'select * from run_blocked_sites')).toEqual([]);
+  });
+});
+
+describe('migrations 0104 and 0105: network profiles per runner and per blocked site', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgA = randomUUID();
+  const orgB = randomUUID();
+  const projects = new Map<string, string>();
+  const runners = new Map<string, string>();
+  const runs = new Map<string, string>();
+  /** Runs one statement as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T extends pg.QueryResultRow>(org: string, sql: string, params: unknown[] = []): Promise<T[]> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [org]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  }
+  const addRunner = async (org: string, name: string) => {
+    const [runner] = await asOrg<{ id: string }>(
+      org,
+      'insert into runners (org_id, project_id, name) values ($1, $2, $3) returning id',
+      [org, projects.get(org), name],
+    );
+    return runner?.id ?? '';
+  };
+  const addProfile = (org: string, rowOrg: string, runnerId: string, code: string, level = 'limited') =>
+    asOrg(
+      org,
+      `insert into runner_network_profiles (org_id, project_id, runner_id, profile_code, level)
+       values ($1, $2, $3, $4, $5)`,
+      [rowOrg, projects.get(rowOrg), runnerId, code, level],
+    );
+  /** The blocked-site upsert of a worker built at 0103: it names no profile_kinds. */
+  const oldUpsert = (host: string, kind: string) =>
+    asOrg(
+      orgA,
+      `insert into run_blocked_sites (org_id, project_id, run_id, host, kind) values ($1, $2, $3, $4, $5)
+       on conflict (run_id, host) do update set kind = excluded.kind`,
+      [orgA, projects.get(orgA), runs.get(orgA), host, kind],
+    );
+
+  beforeAll(async () => {
+    old = await startPgAt('0103_run_blocked_sites');
+    for (const org of [orgA, orgB]) {
+      await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+        org,
+      ]);
+      const [project] = await asOrg<{ id: string }>(
+        org,
+        `insert into projects (org_id, name, repo_path) values ($1, 'p', '') returning id`,
+        [org],
+      );
+      projects.set(org, project?.id ?? '');
+      runners.set(org, await addRunner(org, 'existing'));
+      const [run] = await asOrg<{ id: string }>(
+        org,
+        `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+         values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+        [org, projects.get(org)],
+      );
+      runs.set(org, run?.id ?? '');
+    }
+    await oldUpsert('before.example.com', 'site');
+    await old.migrateRest();
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('starts empty: existing runners get no row', async () => {
+    for (const org of [orgA, orgB]) {
+      expect(await asOrg(org, 'select * from runner_network_profiles')).toEqual([]);
+    }
+  });
+
+  it('takes only the listed codes', async () => {
+    const runnerId = await addRunner(orgA, 'codes');
+    await addProfile(orgA, orgA, runnerId, 'setup');
+    await addProfile(orgA, orgA, runnerId, 'agent');
+    for (const code of ['post-run', 'Setup', '']) {
+      await expect(addProfile(orgA, orgA, runnerId, code)).rejects.toMatchObject({
+        code: '23514',
+        constraint: 'runner_network_profiles_profile_code_check',
+      });
+    }
+  });
+
+  it('checks the level and wants one', async () => {
+    const runnerId = await addRunner(orgA, 'levels');
+    await expect(addProfile(orgA, orgA, runnerId, 'setup', 'open')).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'runner_network_profiles_level_check',
+    });
+    await expect(
+      asOrg(
+        orgA,
+        `insert into runner_network_profiles (org_id, project_id, runner_id, profile_code)
+         values ($1, $2, $3, 'setup')`,
+        [orgA, projects.get(orgA), runnerId],
+      ),
+    ).rejects.toMatchObject({ code: '23502', column: 'level' });
+    await addProfile(orgA, orgA, runnerId, 'setup', 'none');
+    await addProfile(orgA, orgA, runnerId, 'agent', 'full');
+    expect(
+      await asOrg(
+        orgA,
+        `select allowed_rules, allow_package_managers, updated_at is not null as stamped
+         from runner_network_profiles where runner_id = $1 and profile_code = 'setup'`,
+        [runnerId],
+      ),
+    ).toEqual([{ allowed_rules: [], allow_package_managers: true, stamped: true }]);
+  });
+
+  it('keeps one row per runner and profile', async () => {
+    const runnerId = await addRunner(orgA, 'twice');
+    await addProfile(orgA, orgA, runnerId, 'setup');
+    await expect(addProfile(orgA, orgA, runnerId, 'setup', 'full')).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'runner_network_profiles_pkey',
+    });
+  });
+
+  it('goes with its runner', async () => {
+    const runnerId = await addRunner(orgA, 'deleted');
+    await addProfile(orgA, orgA, runnerId, 'setup');
+    await asOrg(orgA, 'delete from runners where id = $1', [runnerId]);
+    expect(await asOrg(orgA, 'select 1 from runner_network_profiles where runner_id = $1', [runnerId])).toEqual([]);
+  });
+
+  it('is held by RLS and granted to the app', async () => {
+    const runnerId = runners.get(orgA) ?? '';
+    await addProfile(orgA, orgA, runnerId, 'setup');
+    expect(await asOrg(orgB, 'select * from runner_network_profiles where runner_id = $1', [runnerId])).toEqual([]);
+    await expect(addProfile(orgB, orgA, runnerId, 'agent')).rejects.toMatchObject({ code: '42501' });
+    expect(
+      await query(
+        old.ownerUrl,
+        `select relrowsecurity, relforcerowsecurity from pg_class where relname = 'runner_network_profiles'`,
+      ),
+    ).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+    expect(
+      await query(
+        old.ownerUrl,
+        `select string_agg(privilege_type, ',' order by privilege_type) as grants
+         from information_schema.role_table_grants
+         where grantee = 'agentdesk_app' and table_name = 'runner_network_profiles'`,
+      ),
+    ).toEqual([{ grants: 'DELETE,INSERT,SELECT,UPDATE' }]);
+  });
+
+  it("gives old blocked sites an empty profile_kinds, and an old worker's upsert still works", async () => {
+    const read = () => asOrg(orgA, 'select host, kind, profile_kinds from run_blocked_sites order by host');
+    expect(await read()).toEqual([{ host: 'before.example.com', kind: 'site', profile_kinds: {} }]);
+    await oldUpsert('before.example.com', 'path');
+    await oldUpsert('new.example.com', 'site');
+    expect(await read()).toEqual([
+      { host: 'before.example.com', kind: 'path', profile_kinds: {} },
+      { host: 'new.example.com', kind: 'site', profile_kinds: {} },
+    ]);
   });
 });

@@ -14,7 +14,9 @@ import {
   type AgentState,
   type AllocationLimits,
   type ResourceVector,
+  NetworkProfile,
   type RunnerNetworkAccess,
+  type RunnerNetworkProfiles,
 } from '@agentdesk/contracts';
 import {
   BROKER_CA_KEY,
@@ -88,8 +90,11 @@ import {
   NETWORK_POLICY_KEY,
   ROOM_FAILED_EXIT_CODE,
   alwaysReachable,
-  networkAccessOfRunner,
+  fitsSecret,
+  lockedContainers,
   networkPolicyOf,
+  networkProfilesOfRunner,
+  type ContainerProfiles,
 } from '@agentdesk/core';
 import {
   agents,
@@ -273,7 +278,11 @@ const GATEWAY_LOG_RETRY_MAX_MS = 5000;
 /** How long the gateway log may take to end after the follow of its pod did. */
 const GATEWAY_LOG_END_WAIT_MS = 30_000;
 /** A project with no runner row has no setting: its pods are as before. A deleted runner gives None instead. */
-const UNSET_NETWORK: RunnerNetworkAccess = { level: 'full', allowedRules: [], allowPackageManagers: false };
+const FULL_NETWORK: RunnerNetworkAccess = { level: 'full', allowedRules: [], allowPackageManagers: false };
+// fromEntries loses the key type; the keys are exactly the profiles.
+const UNSET_NETWORK = Object.fromEntries(
+  NetworkProfile.options.map((profile) => [profile, FULL_NETWORK]),
+) as RunnerNetworkProfiles;
 const networkRefused = (): ApplicationFailure =>
   ApplicationFailure.nonRetryable(NETWORK_LIMIT_REASON, NETWORK_LIMIT_REFUSED);
 /** How often a branch with no change request is asked about while the log streams, until a change request is reported. */
@@ -1175,7 +1184,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   }
 
   /**
-   * The runner this run is on, recording the project default on a run that has none yet, and the network access a new
+   * The runner this run is on, recording the project default on a run that has none yet, and the network profiles a new
    * pod of the run takes. The id is null when the project has no runner row or the run's runner was deleted: the run
    * then reads what no runner owns.
    */
@@ -1185,11 +1194,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         .select({ runnerId: runs.runnerId, runnerName: runs.runnerName })
         .from(runs)
         .where(and(eq(runs.id, ctx.runId), eq(runs.projectId, ctx.projectId)));
-      if (!r) return { id: null, networkAccess: networkAccessOfRunner(null) };
+      if (!r) return { id: null, networkProfiles: networkProfilesOfRunner(null) };
       const runner = await runRunner(tx, { id: ctx.runId, projectId: ctx.projectId, ...r });
       return {
         id: runner?.id ?? null,
-        networkAccess: runner === null && r.runnerName === null ? UNSET_NETWORK : networkAccessOfRunner(runner),
+        networkProfiles: runner === null && r.runnerName === null ? UNSET_NETWORK : networkProfilesOfRunner(runner),
       };
     });
   }
@@ -1403,9 +1412,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     let delivered: { name: string; mode: string }[] = [];
     try {
       // The setup script does not run again on resume.
-      const { id: runnerId, networkAccess } = await runnerOf(ctx);
-      const locked = networkAccess.level !== 'full';
+      const { id: runnerId, networkProfiles } = await runnerOf(ctx);
       const setupScript = resume ? null : await recordedSetupScript(ctx, runnerId);
+      // Only the containers this pod has: a profile no container runs under locks nothing and stays out of the policy.
+      const containers: ContainerProfiles =
+        setupScript === null ? { agent: 'agent' } : { setup: 'setup', agent: 'agent' };
+      const lockedProfiles = lockedContainers(containers, networkProfiles);
+      const locked = lockedProfiles !== null;
       // The script is untrusted text: keep it out of an error too (the failure reason is posted to the ticket).
       if (setupScript !== null && setupScript.length >= MIN_SECRET_LENGTH) known = [...known, setupScript];
       // Exposed secrets turned off for the org: refused before anything is minted or created, resumes included (BR-19).
@@ -1633,7 +1646,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           [BROKER_CA_KEY]: ca.certPem,
         };
         const policy = networkPolicyOf(
-          networkAccess,
+          Object.fromEntries(Object.values(containers).map((profile) => [profile, networkProfiles[profile]])),
           alwaysReachable(
             parts.map((part) => ({ ...part, via: 'broker' as const })),
             run,
@@ -1693,7 +1706,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           }),
         ],
         ...(broker ? { broker } : {}),
-        ...(locked ? { locked: { allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS.join(',') } } : {}),
+        ...(lockedProfiles
+          ? { locked: { allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS.join(','), profiles: lockedProfiles } }
+          : {}),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
         ...(opts.note?.kind === 'continue'
@@ -1729,7 +1744,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
       });
       // Asked before anything is written, so a refusal leaves nothing. A pod that is there already keeps its own lock.
-      if (locked && !grantKept && !(await kube.keepsPodResources(job))) throw networkRefused();
+      if (locked && !grantKept) {
+        if (!(await kube.keepsPodResources(job))) throw networkRefused();
+        // The Secret as the writes below leave it: a key that is there keeps its value, this grant's keys replace theirs.
+        const there = (await kube.readSecret(name)) ?? {};
+        if (!fitsSecret({ ...projectEnv.secrets, ...setupOnlyData, ...secretData, ...there, ...brokerKeys })) {
+          throw networkRefused();
+        }
+      }
       // The repo URL carries no credential. The token is its own key, mounted as a file so a refresh reaches the
       // running pod (ADR 0107); only the repo URL and the agent credential become env vars.
       // Written before anything reads it back (the prompt redaction below) and before the Job exists.

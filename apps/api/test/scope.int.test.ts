@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runs, runUsageEntries, setupTests, withOrg } from '@agentdesk/db';
 import {
+  NetworkProfile,
   flattenRoutes,
   routeAccess,
   routes,
@@ -287,9 +288,9 @@ describe('BR-28: a project outside the caller scope is 404', () => {
     ['runners.update', 'PATCH', `/api/runners/${runnerP2}`, { name: 'Renamed' }],
     ['runners.size', 'PUT', `/api/runners/${runnerP2}/size`, { size: null }],
     [
-      'runners.networkAccess',
+      'runners.networkProfile',
       'PUT',
-      `/api/runners/${runnerP2}/network-access`,
+      `/api/runners/${runnerP2}/network-profiles/${NetworkProfile.options[0]}`,
       { level: 'none', allowedRules: [], allowPackageManagers: false },
     ],
     ['runners.setDefault', 'POST', `/api/runners/${runnerP2}/default`, undefined],
@@ -398,6 +399,20 @@ describe('BR-28: a project outside the caller scope is 404', () => {
       expect(res.statusCode, `${key} ${url}`).toBe(404);
     }
   });
+
+  it.each(NetworkProfile.options)(
+    'gives an admin on P1 a 404 on the %s network profile of a P2 runner and no P2 profile in any read',
+    async (profile) => {
+      const body = { level: 'none', allowedRules: [], allowPackageManagers: false };
+      const url = `/api/runners/${runnerP2}/network-profiles/${profile}`;
+      expect((await send('PUT', url, adm, body)).statusCode).toBe(404);
+      for (const read of [`/api/runners/${runnerP2}`, `/api/projects/${p2}/runners`]) {
+        const res = await send('GET', read, adm);
+        expect(res.statusCode, read).toBe(404);
+        expect(res.body, read).not.toContain('networkProfiles');
+      }
+    },
+  );
 
   it('refuses an admin on P1 the delete of P2 with a 403 and leaves P2 in place', async () => {
     expect((await send('DELETE', `/api/projects/${p2}`, adm)).statusCode).toBe(403);

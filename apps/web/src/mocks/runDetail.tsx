@@ -647,12 +647,17 @@ export const runnerRunLinks = { runner: LARGE_BUILD_SCRIPT };
 
 const noop = () => undefined;
 const pages = { page: 1, pageSize: 20 as const, onPageChange: noop, onPageSizeChange: noop };
+const blockedIn = (profile: 'setup' | 'agent', kind: 'host' | 'path' = 'host') => ({ profile, kind });
 const siteRows = (from: number, n: number) =>
-  Array.from({ length: n }, (_, i) => ({ host: `mirror-${from + i}.example.net`, kind: 'host' as const }));
+  Array.from({ length: n }, (_, i) => ({
+    host: `mirror-${from + i}.example.net`,
+    kind: 'host' as const,
+    profiles: [blockedIn(i % 2 ? 'agent' : 'setup')],
+  }));
 const fewSites = [
-  { host: 'telemetry.example.net', kind: 'host' as const },
-  { host: 'example.com', kind: 'path' as const },
-  { host: 'nuget.harbor.internal', kind: 'host' as const },
+  { host: 'telemetry.example.net', kind: 'host' as const, profiles: [blockedIn('agent')] },
+  { host: 'example.com', kind: 'path' as const, profiles: [blockedIn('setup'), blockedIn('agent', 'path')] },
+  { host: 'nuget.harbor.internal', kind: 'host' as const, profiles: [blockedIn('setup')] },
 ];
 
 /** The Blocked sites section in each of its states. */
@@ -663,7 +668,13 @@ export const blockedSites = {
     count: 1,
     state: {
       kind: 'ready',
-      sites: [{ host: 'a-very-long-build-cache-host-name.eu-central-1.artifacts.example.net', kind: 'path' }],
+      sites: [
+        {
+          host: 'a-very-long-build-cache-host-name.eu-central-1.artifacts.example.net',
+          kind: 'path',
+          profiles: [blockedIn('setup'), blockedIn('agent', 'path')],
+        },
+      ],
     },
     pagination: pages,
   },
@@ -672,6 +683,29 @@ export const blockedSites = {
     count: 150,
     state: { kind: 'ready', sites: siteRows(21, 20) },
     pagination: { ...pages, page: 2, busy: true },
+  },
+  bothPhases: {
+    count: 3,
+    state: {
+      kind: 'ready',
+      sites: [
+        { host: 'example.com', kind: 'path', profiles: [blockedIn('setup'), blockedIn('agent', 'path')] },
+        { host: 'registry.example.org', kind: 'path', profiles: [blockedIn('setup', 'path'), blockedIn('agent')] },
+        { host: 'telemetry.example.net', kind: 'host', profiles: [blockedIn('setup'), blockedIn('agent')] },
+      ],
+    },
+    pagination: pages,
+  },
+  noPhase: {
+    count: 2,
+    state: {
+      kind: 'ready',
+      sites: [
+        { host: 'telemetry.example.net', kind: 'host', profiles: [] },
+        { host: 'example.com', kind: 'path', profiles: [] },
+      ],
+    },
+    pagination: pages,
   },
   loading: { count: 3, state: { kind: 'loading' }, pagination: pages },
   error: { count: 3, state: { kind: 'error', requestId: 'req_01JF8R2N4Q' }, onRetry: noop, pagination: pages },

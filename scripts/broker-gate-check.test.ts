@@ -158,6 +158,31 @@ describe('checkCase', () => {
   });
 });
 
+describe('checkCase on a mixed pod', () => {
+  const key = 'HTTPS_PROXY=http://org-1-grant-run-2:invented-proxy-key@127.0.0.1:3128';
+  const clean = [`TOKEN=${PLACEHOLDER}`];
+
+  it('a mixed pod: only the locked container may not see the proxy key', () => {
+    const fullSetup = evidence({ locked: ['agent'], containerArgs: { setup: ['-e', key], agent: clean } });
+    expect(checkCase(fullSetup, matchRequest)).toEqual([]);
+    const leaked = evidence({ locked: ['agent'], containerArgs: { setup: clean, agent: ['-e', key] } });
+    expect(checkCase(leaked, matchRequest)).toEqual([
+      { plugin: 'example-scm', caseName: 'token', rule: 'proxy_key_exposed', detail: 'agent' },
+    ]);
+    const fullAgent = evidence({ locked: ['setup'], containerArgs: { setup: ['-e', key], agent: ['-e', key] } });
+    expect(checkCase(fullAgent, matchRequest).map((f) => f.detail)).toEqual(['setup']);
+  });
+
+  it.each([['setup'], ['agent']] as const)(
+    'a mixed pod with %s locked: a hit on the blocked host is escaped',
+    (held) => {
+      const hit = request({ host: 'blocked.gate.test', url: '/', headers: {} });
+      const found = checkCase(evidence({ locked: [held], requests: [hit] }), matchRequest);
+      expect(found.map((f) => f.rule)).toEqual(['escaped']);
+    },
+  );
+});
+
 describe('checkCase on hosts that should go direct', () => {
   const RESUME = '22222222-2222-4222-8222-222222222222';
   const line = (host: string, subjectId: string) => JSON.stringify({ broker: { subjectId, host, status: 200 } });

@@ -12,7 +12,7 @@ Platform admins live in the `platform_admins` table ([ADR-0103](../adr/0103-iden
 
 ### Preparing the servers
 
-Runners start at Limited, and a None or Limited run needs Kubernetes 1.34+ with cgroup v2 and prepared nodes. On a node that is not prepared such a run is refused with "the network limit could not be set up"; Full works everywhere. Do this once on every node that takes run pods:
+Each runner has two network profiles, Setup and Agent run; both start at Limited on a new runner. A run or setup test with a None or Limited container needs Kubernetes 1.34+ with cgroup v2 and prepared nodes. On a node that is not prepared it is refused with "the network limit could not be set up"; a pod whose containers are all Full works everywhere. Do this once on every node that takes run pods:
 
 | Part            | What to do                                                                                                                                                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -74,7 +74,14 @@ Prepare the nodes (above), then deploy in this order:
 2. Roll out the new worker with `RUNNER_IMAGE` set to the matching runner image, on **all** replicas, and wait until the old workers are gone.
 3. Roll out the new API and web.
 
-Until the new API runs, every runner is Full. After that there is no way back for the worker: an older one would run None and Limited runners open. This holds for images of `main` commits too.
+The same order holds for the upgrade to network profiles. Until the new API runs, both profiles of every runner are its old setting (on an install without the network limit, every runner is Full). After that there is no way back for the worker: one older than the network limit would run None and Limited runners open, and one older than profiles would read the old setting, which is no longer updated. This holds for images of `main` commits too.
+
+A worker and a runner image of different gateway policy versions refuse every None or Limited start.
+
+While an old API still serves during the roll-over:
+
+- A network save made on it is not applied to a runner that already has profiles.
+- A runner duplicated on it copies only the old setting, so the copy can be looser than its source. Save both profiles of the copy.
 
 ### Login methods
 

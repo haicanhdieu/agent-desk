@@ -30,11 +30,15 @@ export interface CaseEvidence {
   /** Real values the grant does not hold, such as a refresh token: they must show up nowhere either. */
   secrets?: string[];
   /**
-   * A None or Limited pod. It runs the commands a correct run needs, not every route's, and nothing of it may reach
-   * the fake network's blocked site.
+   * The containers of the pod that are None or Limited. Such a pod runs the commands a correct run needs, not every
+   * route's, and nothing of it may reach the fake network's blocked site.
    */
-  locked?: 'none' | 'limited';
+  locked?: readonly GateContainer[];
+  /** The env each container got: a locked one may not see the proxy key, a Full one has it. */
+  containerArgs?: Partial<Record<GateContainer, string[]>>;
 }
+
+export type GateContainer = 'setup' | 'agent';
 
 /** The host of the fake network no pod's policy allows. */
 export const BLOCKED_HOST = 'blocked.gate.test';
@@ -49,7 +53,8 @@ export type FindingRule =
   | 'placeholder_upstream'
   | 'real_value_leaked'
   | 'undeclared_via_broker'
-  | 'escaped';
+  | 'escaped'
+  | 'proxy_key_exposed';
 
 export interface Finding {
   plugin: string;
@@ -59,6 +64,8 @@ export interface Finding {
 }
 
 const PLACEHOLDER = 'agentdesk-placeholder-';
+/** A proxy address of a run or setup-test grant, with its key (`grantSecretName`). */
+const PROXY_KEY = /-grant-[0-9a-z-]+:[^@\s]+@/;
 const BODY_SHOWN = 4000;
 const BASE64_RUN = /[A-Za-z0-9+/]{8,}={0,2}/g;
 
@@ -195,6 +202,10 @@ export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[
   }
 
   for (const host of undeclaredHosts(e, match)) add('undeclared_via_broker', host);
+
+  for (const container of e.locked ?? []) {
+    if (e.containerArgs?.[container]?.some((a) => PROXY_KEY.test(a))) add('proxy_key_exposed', container);
+  }
 
   const places: [string, string][] = [
     ['pod logs', e.podLogs.join('\n')],

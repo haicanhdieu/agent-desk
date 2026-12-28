@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Id, Timestamp } from './common';
+import { NetworkProfile } from './network-access';
 
 export const AuditAction = z.enum([
   'assignment.granted',
@@ -100,5 +101,7 @@ export const AuditEntryDto = z.object({
   target: z.object({ type: z.string().nullable(), id: z.string().nullable(), label: z.string().nullable() }),
   changes: z.array(AuditChange),
   projects: z.array(AuditProjectRef),
+  /** The network profile a runner network change saved; null for every other entry. */
+  networkProfile: NetworkProfile.nullable(),
 });
 export type AuditEntryDto = z.infer<typeof AuditEntryDto>;

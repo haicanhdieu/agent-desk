@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { NetworkProfile } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { findWorkspaceRoot } from '../config';
 import { createBlockedLog, loadOrCreateCa, NetworkPolicySchema, startGateway } from '../gateway';
@@ -36,10 +37,12 @@ import {
 import {
   BROKER_CA_KEY,
   BROKER_PROXY_URL_KEY,
+  GATEWAY_SHARED_DIR,
   NETWORK_POLICY_KEY,
   SETUP_CONTAINER,
   WORKSPACE_TOKEN_KEY,
   cpuQuantityToMillicores,
+  gatewaySharedVolume,
   memoryQuantityToMiB,
 } from './job-spec';
 
@@ -60,7 +63,7 @@ const TICK_MS = 50;
 const SECRETS_DIR = '.secrets';
 const VOLUMES_DIR = '.volumes';
 const OUTAGE_FILE = '.outage';
-/** What a locked pod's gateway needs to start again, on the same port, after this process restarted. */
+/** What a locked pod's gateways need to start again, on the same ports, after this process restarted. */
 const GATEWAY_FILE = 'gateway.json';
 const GATEWAY_LOG = 'gateway-log';
 /** What a pod saved on its volume (session marker, conversation), one directory per claim. */
@@ -74,7 +77,12 @@ const JobFile = z.object({
   /** The Job has a `setup` init container (its log is `setup-log`, ended once the pod has `started` or `exit`). */
   setup: z.boolean().optional(),
 });
-const GatewayFile = z.object({ secretName: z.string(), allowCidrs: z.string(), port: z.number().int() });
+const GatewayFile = z.object({
+  secretName: z.string(),
+  allowCidrs: z.string(),
+  /** One per locked profile in use; 0 before the gateway first listens. */
+  ports: z.partialRecord(NetworkProfile, z.number().int()),
+});
 const SecretFile = z.object({ labels: z.record(z.string(), z.string()), data: z.record(z.string(), z.string()) });
 const VolumeFile = z.object({ labels: z.record(z.string(), z.string()), size: z.string() });
 const execFileAsync = promisify(execFile);
@@ -90,7 +98,18 @@ export interface FakeKubeOptions {
   gatewayHostPort?: number;
 }
 
-type PodGateway = Awaited<ReturnType<typeof startGateway>>;
+/** All the gateways of one locked pod. */
+interface PodGateways {
+  ports: Partial<Record<NetworkProfile, number>>;
+  close(): Promise<void>;
+}
+
+/** The profile whose gateway socket the container mounts; none for a Full container. */
+function lockedProfile(container: V1Container | undefined): NetworkProfile | undefined {
+  return NetworkProfile.options.find((profile) =>
+    container?.volumeMounts?.some((m) => m.name === gatewaySharedVolume(profile) && m.mountPath === GATEWAY_SHARED_DIR),
+  );
+}
 
 function assertJobName(name: string): void {
   if (!JOB_NAME.test(name)) throw new Error('fake kube: invalid job name');
@@ -227,7 +246,7 @@ export class FakeKubeGateway implements KubeGateway {
   /** Every `setJobDeadline` call, in order (test observation; the fake enforces no Job deadline). */
   readonly jobDeadlines: { jobName: string; seconds: number }[] = [];
   /** The gateways of locked pods that this process serves. */
-  private readonly gateways = new Map<string, Promise<PodGateway>>();
+  private readonly gateways = new Map<string, Promise<PodGateways>>();
 
   constructor(
     private readonly dir: string,
@@ -416,30 +435,20 @@ export class FakeKubeGateway implements KubeGateway {
       await appendFile(join(dir, 'setup-log'), `agentdesk: setup-env ${e.name} ${hash}\n`);
     }
 
-    const env: Record<string, string> = {};
-    // Like the cluster: env comes from literal values and explicit secretKeyRefs only, so the workspace token key (a
-    // mounted file) never becomes an env var.
-    for (const e of container?.env ?? []) {
-      // Mirrors the kubelet: `$$` in a plain value is an escaped `$`. Pairs with `literalEnv` in job-spec.ts, which
-      // doubles every `$`, so the pod sees the original value. No `$(VAR)` expansion here.
-      if (e.value !== undefined) env[e.name] = e.value.replaceAll('$$', () => '$');
-      const ref = e.valueFrom?.secretKeyRef;
-      if (ref?.name && ref.key) {
-        const value = (await this.readSecret(ref.name))?.[ref.key];
-        if (value !== undefined) env[e.name] = value;
-      }
-    }
+    const env = await this.containerEnv(container);
     // The cluster mounts the run CA from the Job's Secret volume; the fake pod has no mounts, so it gets the same
     // bytes as a file in its Job dir and the path in BROKER_CA_PATH (what the fake pod's broker calls trust).
     const caItem = spec.spec?.template.spec?.volumes?.find((v) =>
       v.secret?.items?.some((i) => i.key === BROKER_CA_KEY),
     )?.secret;
+    let brokerCaFile: string | undefined;
     if (caItem?.secretName) {
       const pem = (await this.readSecret(caItem.secretName))?.[BROKER_CA_KEY];
       if (pem !== undefined) {
         const caFile = join(dir, 'broker-ca.crt');
         await writeFile(caFile, pem);
         env.BROKER_CA_PATH = caFile;
+        brokerCaFile = caFile;
       }
       // A direct call to a dev host (not through the broker) trusts the dev hosts' own CA, kept beside the state dir.
       const directCa = join(dirname(this.dir), 'dev-hosts', 'ca.crt');
@@ -460,16 +469,30 @@ export class FakeKubeGateway implements KubeGateway {
     } else {
       delete env.AGENTDESK_TOKEN_FILE;
     }
+    const agentProfile = lockedProfile(container);
+    const setupProfile = lockedProfile(setupContainer);
+    const locked = new Map<NetworkProfile, Record<string, string>>();
     if (sidecar) {
+      const profiles = NetworkProfile.options.filter((n) => n === agentProfile || n === setupProfile);
       try {
-        Object.assign(env, await this.lockPod(name, dir, sidecar));
+        for (const [profile, route] of await this.lockPod(name, dir, sidecar, profiles)) locked.set(profile, route);
       } catch (err) {
         await rm(dir, { recursive: true, force: true }); // so a retry starts over
         throw err;
       }
+    }
+    if (agentProfile !== undefined) {
+      Object.assign(env, locked.get(agentProfile));
       // The room reaches nothing but the gateway, and the fake pod calls its proxy itself.
       delete env.AGENTDESK_BROKER_HOSTS;
       delete env.NODE_USE_ENV_PROXY;
+    }
+    // A pod with a gateway may have a Full phase too: its direct calls reach the dev fake hosts, as the gateway's do.
+    if (sidecar) env.FAKE_DEV_HOSTS_PORT = String(this.hostsPort());
+    // The fake pod is one process: setup's route goes beside the agent container's env, which stays the pod's own.
+    if (setupContainer) {
+      const route = setupProfile !== undefined ? locked.get(setupProfile) : undefined;
+      env.FAKE_SETUP_ROUTE = JSON.stringify(route ?? (await this.directRoute(setupContainer, brokerCaFile)));
     }
     this.envs.set(name, env);
 
@@ -507,32 +530,73 @@ export class FakeKubeGateway implements KubeGateway {
     }
   }
 
-  /** Starts the gateway of a new locked pod; returns the env that points the pod at it. */
-  private async lockPod(jobName: string, dir: string, sidecar: V1Container): Promise<Record<string, string>> {
+  /** The env a container starts with. */
+  private async containerEnv(container: V1Container | undefined): Promise<Record<string, string>> {
+    const env: Record<string, string> = {};
+    // Like the cluster: env comes from literal values and explicit secretKeyRefs only, so the workspace token key (a
+    // mounted file) never becomes an env var.
+    for (const e of container?.env ?? []) {
+      // Mirrors the kubelet: `$$` in a plain value is an escaped `$`. Pairs with `literalEnv` in job-spec.ts, which
+      // doubles every `$`, so the pod sees the original value. No `$(VAR)` expansion here.
+      if (e.value !== undefined) env[e.name] = e.value.replaceAll('$$', () => '$');
+      const ref = e.valueFrom?.secretKeyRef;
+      if (ref?.name && ref.key) {
+        const value = (await this.readSecret(ref.name))?.[ref.key];
+        if (value !== undefined) env[e.name] = value;
+      }
+    }
+    return env;
+  }
+
+  private hostsPort(): number {
+    return this.opts.hostsPort ?? (Number(process.env.FAKE_HOSTS_PORT) || 3443);
+  }
+
+  /** How a Full container reaches the broker itself: the variables of its own env that decide a call's route. */
+  private async directRoute(container: V1Container, caFile: string | undefined): Promise<Record<string, string>> {
+    const { HTTPS_PROXY, AGENTDESK_BROKER_HOSTS } = await this.containerEnv(container);
+    return {
+      ...(HTTPS_PROXY !== undefined ? { HTTPS_PROXY } : {}),
+      ...(caFile !== undefined ? { BROKER_CA_PATH: caFile } : {}),
+      ...(AGENTDESK_BROKER_HOSTS !== undefined ? { AGENTDESK_BROKER_HOSTS } : {}),
+    };
+  }
+
+  /** Starts the gateways of a new locked pod; returns, per profile, the env that points a container at its own. */
+  private async lockPod(
+    jobName: string,
+    dir: string,
+    sidecar: V1Container,
+    profiles: readonly NetworkProfile[],
+  ): Promise<Map<NetworkProfile, Record<string, string>>> {
     const envOf = (name: string) => sidecar.env?.find((e) => e.name === name);
     const config = {
       secretName: envOf('GATEWAY_BROKER_URL')?.valueFrom?.secretKeyRef?.name ?? '',
       allowCidrs: envOf('GATEWAY_ALLOW_CIDRS')?.value ?? '',
-      port: 0,
+      ports: Object.fromEntries(profiles.map((profile): [NetworkProfile, number] => [profile, 0])),
     };
-    const starting = this.startPodGateway(dir, config);
+    const starting = this.startPodGateways(dir, config);
     this.gateways.set(jobName, starting);
-    const { port } = await starting.catch((err: unknown) => {
+    const { ports } = await starting.catch((err: unknown) => {
       this.gateways.delete(jobName);
       throw err;
     });
-    await writeFile(join(dir, GATEWAY_FILE), JSON.stringify({ ...config, port }));
+    await writeFile(join(dir, GATEWAY_FILE), JSON.stringify({ ...config, ports }));
     const caFile = join(dir, 'gateway-ca.crt');
     await writeFile(caFile, (await loadOrCreateCa(join(dir, 'gateway-state'), systemClock)).certPem);
-    const proxy = `http://127.0.0.1:${port}`;
-    return { HTTPS_PROXY: proxy, https_proxy: proxy, BROKER_CA_PATH: caFile };
+    return new Map(
+      profiles.map((profile): [NetworkProfile, Record<string, string>] => {
+        const proxy = `http://127.0.0.1:${ports[profile]}`;
+        return [profile, { HTTPS_PROXY: proxy, https_proxy: proxy, BROKER_CA_PATH: caFile }];
+      }),
+    );
   }
 
   /**
-   * The real gateway, in this process. Only here do `*.e2e.test` names reach the dev fake hosts, and only here does the
-   * dev Gateway host on localhost get the dev CA.
+   * The real gateway, in this process, one per profile. Only here do `*.e2e.test` names reach the dev fake hosts, and
+   * only here does the dev Gateway host on localhost get the dev CA. One that fails to start closes the others.
    */
-  private async startPodGateway(dir: string, config: z.infer<typeof GatewayFile>): Promise<PodGateway> {
+  private async startPodGateways(dir: string, config: z.infer<typeof GatewayFile>): Promise<PodGateways> {
     const secret = await this.readSecret(config.secretName);
     const policy = secret?.[NETWORK_POLICY_KEY];
     const url = secret?.[BROKER_PROXY_URL_KEY];
@@ -540,7 +604,7 @@ export class FakeKubeGateway implements KubeGateway {
     if (policy === undefined || url === undefined || brokerCa === undefined) {
       throw new Error('fake kube: the gateway Secret is incomplete');
     }
-    const hostsPort = this.opts.hostsPort ?? (Number(process.env.FAKE_HOSTS_PORT) || 3443);
+    const hostsPort = this.hostsPort();
     const gatewayHostPort = this.opts.gatewayHostPort ?? (Number(process.env.FAKE_GATEWAY_HOST_PORT) || 3444);
     const devCa = join(dirname(this.dir), 'dev-hosts', 'ca.crt');
     /** A dev host is served on loopback with a `localhost` leaf of the dev CA. */
@@ -550,36 +614,57 @@ export class FakeKubeGateway implements KubeGateway {
       servername: 'localhost',
       ...(existsSync(devCa) ? { ca: readFileSync(devCa, 'utf8') } : {}),
     });
-    return startGateway({
-      policy: NetworkPolicySchema.parse(JSON.parse(policy)),
-      listen: { host: '127.0.0.1', port: config.port },
-      ca: await loadOrCreateCa(join(dir, 'gateway-state'), systemClock),
-      broker: { url, ca: brokerCa },
-      allowCidrs: config.allowCidrs,
-      onBlocked: createBlockedLog((line) => appendFileSync(join(dir, GATEWAY_LOG), `${line}\n`)),
-      dial: (host, port) => {
-        // A setup test has no Gateway secret in its grant, so it calls the dev Gateway host from here.
-        if (host === 'gw.e2e.test' && port === 443) return devHost(gatewayHostPort);
-        if (host.endsWith('.e2e.test')) return devHost(hostsPort);
-        return host === 'localhost' && port === gatewayHostPort ? devHost(port) : undefined;
-      },
-    });
+    const { profiles } = NetworkPolicySchema.parse(JSON.parse(policy));
+    const ca = await loadOrCreateCa(join(dir, 'gateway-state'), systemClock);
+    const ports: PodGateways['ports'] = {};
+    const started: Awaited<ReturnType<typeof startGateway>>[] = [];
+    const close = async () => {
+      await Promise.all(started.map((gateway) => gateway.close()));
+    };
+    try {
+      for (const name of NetworkProfile.options) {
+        const listenPort = config.ports[name];
+        if (listenPort === undefined) continue;
+        const profile = profiles[name];
+        if (!profile) throw new Error('fake kube: the network policy lacks a profile of the pod');
+        const gateway = await startGateway({
+          policy: profile,
+          listen: { host: '127.0.0.1', port: listenPort },
+          ca,
+          broker: { url, ca: brokerCa },
+          allowCidrs: config.allowCidrs,
+          onBlocked: createBlockedLog((line) => appendFileSync(join(dir, GATEWAY_LOG), `${line}\n`), name),
+          dial: (host, port) => {
+            // A setup test has no Gateway secret in its grant, so it calls the dev Gateway host from here.
+            if (host === 'gw.e2e.test' && port === 443) return devHost(gatewayHostPort);
+            if (host.endsWith('.e2e.test')) return devHost(hostsPort);
+            return host === 'localhost' && port === gatewayHostPort ? devHost(port) : undefined;
+          },
+        });
+        started.push(gateway);
+        if (gateway.port !== null) ports[name] = gateway.port;
+      }
+    } catch (err) {
+      await close();
+      throw err;
+    }
+    return { ports, close };
   }
 
-  /** A pod that outlived the process that served its gateway gets it again, on the same port and with the same CA. */
+  /** A pod that outlived the process that served its gateways gets them again, on the same ports and with the same CA. */
   private async reviveGateway(jobName: string, dir: string): Promise<void> {
     let starting = this.gateways.get(jobName);
     if (!starting) {
       const raw = await readOrNull(join(dir, GATEWAY_FILE));
       if (raw === null || (await this.ownedPid(jobName, dir)) === null) return;
-      starting = this.gateways.get(jobName) ?? this.startPodGateway(dir, GatewayFile.parse(JSON.parse(raw)));
+      starting = this.gateways.get(jobName) ?? this.startPodGateways(dir, GatewayFile.parse(JSON.parse(raw)));
       this.gateways.set(jobName, starting);
     }
     try {
       await starting;
     } catch (err) {
       this.gateways.delete(jobName);
-      // The port is taken: another process (the api beside the worker) serves this pod. A later read tries again.
+      // A port is taken: another process (the api beside the worker) serves this pod. A later read tries again.
       if (!(err instanceof Error && 'code' in err && err.code === 'EADDRINUSE')) throw err;
     }
   }

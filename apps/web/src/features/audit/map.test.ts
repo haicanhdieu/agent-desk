@@ -15,6 +15,7 @@ const entry = (over: Partial<AuditEntryDto>): AuditEntryDto => ({
   target: { type: null, id: null, label: null },
   changes: [],
   projects: [],
+  networkProfile: null,
   ...over,
 });
 const user = (label: string | null) => ({ type: 'user', id: 'u-b', label });

@@ -634,6 +634,10 @@ describe('runnerSetupWarningOf', () => {
     exposedSecrets: 0,
     setupState: { version: 1, lastTest: null },
     usage: { rules: 1, blockingRuns: 0 },
+    networkProfiles: {
+      setup: { level: 'full', allowedRules: [], allowPackageManagers: true },
+      agent: { level: 'full', allowedRules: [], allowPackageManagers: true },
+    },
     networkAccess: { level: 'full', allowedRules: [], allowPackageManagers: true },
     createdAt: local(9, 0),
     updatedAt: local(9, 0),

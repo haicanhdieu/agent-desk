@@ -17,12 +17,12 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import {
-  NetworkLevel,
   RUNNERS_MAX_PER_PROJECT,
   SetupTestStatus,
   pageWindow,
   toPage,
   type AllocationLimits,
+  type NetworkProfile,
   can,
   type CreateRunnerRequest,
   type Page,
@@ -35,8 +35,12 @@ import {
 } from '@agentdesk/contracts';
 import {
   effectiveProjectNode,
+  NEW_RUNNER_NETWORK,
   effectiveRunnerSize,
+  firstSaveRows,
+  hasNetworkProfileRows,
   projectEnvSecretName,
+  readNetworkProfiles,
   runPodConfigFrom,
   validateRunnerSize,
   type SecretStore,
@@ -50,7 +54,7 @@ import { foreignKeyViolation, uniqueViolationConstraint } from '../common/pg-err
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { blockingRunsCondition } from '../agents/blocking-runs';
-import { duplicateRunner } from './runner-duplicate';
+import { duplicateRunner, writeNetworkProfiles } from './runner-duplicate';
 import { assertProjectVisible } from '../projects/project-access';
 import { ResourceConflictException } from '../resources/platform-resources.service';
 import { SECRET_STORE } from '../secrets/secret-store.module';
@@ -115,17 +119,6 @@ export async function loadLimits(
 /** The runner's own size, or null when it follows the platform default. */
 function sizeOf(row: Pick<RunnerRow, 'size'>): RunnerSize | null {
   return row.size === null ? null : { cpuMillicores: row.size.cpuMillicores, memoryMiB: row.size.memoryMiB };
-}
-
-/** The network access setting of a runner row. */
-export function networkAccessOf(
-  row: Pick<RunnerRow, 'networkLevel' | 'allowedRules' | 'allowPackageManagers'>,
-): RunnerNetworkAccess {
-  return {
-    level: NetworkLevel.parse(row.networkLevel),
-    allowedRules: row.allowedRules,
-    allowPackageManagers: row.allowPackageManagers,
-  };
 }
 
 const sameNetworkAccess = (a: RunnerNetworkAccess, b: RunnerNetworkAccess): boolean =>
@@ -200,6 +193,7 @@ export class RunnersService {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
     const limits = await loadLimits(tx, orgId, [projectId]);
+    const profiles = await readNetworkProfiles(tx, projectId, rows);
     const projectMax = effectiveProjectNode({
       project: limits.byProject.get(projectId) ?? null,
       org: limits.org,
@@ -284,6 +278,8 @@ export class RunnersService {
     const exposedOf = (id: string): number => entryCounts.find((c) => c.id === id && c.kind === 'secret')?.exposed ?? 0;
 
     return rows.map((row) => {
+      const networkProfiles = profiles.get(row.id);
+      if (!networkProfiles) throw new Error('runner has no network profiles');
       const size = sizeOf(row);
       const effectiveSize = effectiveRunnerSize(size, pod);
       const script = scriptBy.get(row.id);
@@ -319,7 +315,8 @@ export class RunnersService {
           rules: (ruleBy.get(row.id) ?? 0) + (row.isDefault ? (followers?.n ?? 0) : 0),
           blockingRuns: runBy.get(row.id) ?? 0,
         },
-        networkAccess: networkAccessOf(row),
+        networkProfiles,
+        networkAccess: networkProfiles.agent,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       };
@@ -435,6 +432,7 @@ export class RunnersService {
           })
           .returning();
         if (!row) throw new Error('runner insert returned no row');
+        await writeNetworkProfiles(tx, { orgId: org.orgId, projectId, runnerId: row.id }, () => NEW_RUNNER_NETWORK);
         return this.dtoOf(tx, org.orgId, row);
       });
     } catch (err) {
@@ -503,23 +501,31 @@ export class RunnersService {
   }
 
   /**
-   * Saves the runner's network access; the body is already validated and normalised by the route. The project row is
-   * locked first, so the audited old value of two saves at once is the one each really replaced.
+   * Saves one network profile of the runner; the body is already validated and normalised by the route. The project
+   * row is locked first, so the audited old value of two saves at once is the one each really replaced. The first save
+   * of a runner with only the old columns writes their values to the other profiles; the columns stay as they are.
    */
-  async putNetworkAccess(org: OrgContext, runnerId: string, body: RunnerNetworkAccess): Promise<RunnerDto> {
+  async putNetworkProfile(
+    org: OrgContext,
+    runnerId: string,
+    profile: NetworkProfile,
+    body: RunnerNetworkAccess,
+  ): Promise<RunnerDto> {
     const dto = await withOrg(this.db, org.orgId, async (tx) => {
       const found = await this.runnerById(tx, runnerId);
       await lockProject(tx, found.projectId);
       const row = await this.runnerById(tx, runnerId, true);
-      const before = networkAccessOf(row);
+      const before = (await readNetworkProfiles(tx, row.projectId, [row])).get(row.id)?.[profile];
+      if (!before) throw new Error('runner has no network profiles');
+      const owner = { orgId: org.orgId, projectId: row.projectId, runnerId: row.id };
+      if (!(await hasNetworkProfileRows(tx, row.projectId, row.id))) {
+        const first = firstSaveRows(row);
+        await writeNetworkProfiles(tx, owner, (name) => first[name]);
+      }
+      await writeNetworkProfiles(tx, owner, (name) => (name === profile ? body : undefined));
       const [saved] = await tx
         .update(runners)
-        .set({
-          networkLevel: body.level,
-          allowedRules: body.allowedRules,
-          allowPackageManagers: body.allowPackageManagers,
-          updatedAt: sql`now()`,
-        })
+        .set({ updatedAt: sql`now()` })
         .where(eq(runners.id, runnerId))
         .returning();
       if (!saved) throw new NotFoundException('Runner not found');
@@ -529,6 +535,7 @@ export class RunnersService {
             ...runnerNetworkAuditEntry({
               projectId: row.projectId,
               runner: { id: row.id, name: row.name },
+              profile,
               before,
               after: body,
             }),
