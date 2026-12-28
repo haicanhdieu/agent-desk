@@ -237,6 +237,7 @@ describe('audit page: switching org (BR-25)', () => {
             target: { type: 'user', id: 'x', label: 'Acme Person' },
             changes: [{ field: 'role', from: 'Member', to: 'Admin' }],
             projects: [],
+            networkProfile: null,
           },
         ];
       },
