@@ -637,7 +637,7 @@ describe('DeskAgent', () => {
     }
   });
 
-  it('has no Danger zone panel without onDeleteProject, even when asked for', () => {
+  it('has no Advance panel without onDeleteProject, even when asked for', () => {
     render(<DeskAgent {...base} tab="danger" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Advance' })).toBeNull();
@@ -645,8 +645,8 @@ describe('DeskAgent', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  describe('Danger zone destination', () => {
-    it('names the region Danger zone once and the card and button Delete project', () => {
+  describe('Advance destination', () => {
+    it('names the region Advance once and the card and button Delete project', () => {
       render(<DeskAgent {...base} tab="danger" onDeleteProject={vi.fn()} />);
       expect(screen.getByRole('heading', { level: 1, name: 'Advance' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { level: 2, name: 'Advance' })).toBeNull();
@@ -666,7 +666,7 @@ describe('DeskAgent', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('a Danger zone address asked for without the right falls back to Sources', () => {
+    it('an Advance address asked for without the right falls back to Sources', () => {
       render(<DeskAgent {...base} tab="danger" />);
       expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
       expect(screen.getAllByRole('heading', { name: 'Sources' })).toHaveLength(1);
@@ -806,7 +806,7 @@ describe('DeskAgent and DeskRules in the shell', () => {
     },
   );
 
-  it('a project admin sees no Danger zone panel, and a Danger address falls back to Sources', () => {
+  it('a project admin sees no Advance panel, and an Advance address falls back to Sources', () => {
     agentInShell({ tab: 'danger' });
     expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Advance' })).toBeNull();

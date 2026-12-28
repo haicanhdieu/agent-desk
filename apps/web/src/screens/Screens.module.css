@@ -1156,7 +1156,7 @@
   }
 }
 
-/* Phone (BR-65), Agent & settings: 16px gutters; the GitHub connection rows and the Danger zone stack. */
+/* Phone (BR-65), Agent & settings: 16px gutters; the GitHub connection rows and the Advance panel stack. */
 @media (max-width: 639px) {
   .agentSettingsMain > header {
     padding: 0 16px 16px;

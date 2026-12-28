@@ -130,7 +130,7 @@ const artboard = (height: number, crumb = 'Agents'): NonNullable<Story['decorato
 /** The project, connection and warning of the Desk boards; the shell around them is the artboard's. */
 const deskFrame: DeskFrameData = plainDeskFrame;
 
-// The Danger zone shows only when the caller can delete the project, so the owner boards pass a handler.
+// The Advance panel shows only when the caller can delete the project, so the owner boards pass a handler.
 const DeskAgentScreen = (props: DeskAgentProps) => <DeskAgentBase onDeleteProject={() => undefined} {...props} />;
 
 const skillsProps: DeskSkillsProps = {
