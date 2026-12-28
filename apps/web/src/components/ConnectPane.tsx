@@ -24,7 +24,8 @@ export interface ConnectStart {
 
 /**
  * A started connect while the person finishes at the provider, in another tab: `waiting` for them, `approval` for
- * somebody who has to approve it there, `confirm` for their own confirmation, `choose` when they pick the account.
+ * somebody who has to approve it there, `confirm` for their own confirmation, `choose` when they pick the account,
+ * `retrying` while Agent Desk sends a request again that got no answer.
  */
 export type ConnectWaiting =
   | {
@@ -36,7 +37,8 @@ export type ConnectWaiting =
       /** The provider did not answer the last read; it is asked again. */
       silent: boolean;
     }
-  | { step: 'choose'; url: string; accounts: ConnectAccountDto[] };
+  | { step: 'choose'; url: string; accounts: ConnectAccountDto[] }
+  | { step: 'retrying' };
 
 export interface ConnectPaneProps {
   /** Add: starts on the plugin choices; Reconnect: starts on the saved method's fields, with no plugin choices. */
@@ -442,11 +444,12 @@ function WaitingPane({
           <Button variant="ghost" icon="chevron-left" onClick={onBack}>
             Back to the details
           </Button>
-          {choose ? (
+          {choose && (
             <Button variant="primary" disabled={picked === null} onClick={() => picked !== null && onChoose(picked)}>
               Connect
             </Button>
-          ) : (
+          )}
+          {waiting.step !== 'choose' && waiting.step !== 'retrying' && (
             <Button
               variant={waiting.opened ? 'default' : 'primary'}
               href={waiting.url}
@@ -464,6 +467,7 @@ function WaitingPane({
           {waiting.step === 'waiting' && `Waiting for ${name}`}
           {waiting.step === 'approval' && 'Waiting for an approval'}
           {waiting.step === 'confirm' && `Confirm on ${name}`}
+          {waiting.step === 'retrying' && 'Trying again'}
           {choose && `Which ${name} account?`}
         </h3>
         {waiting.step === 'choose' ? (
@@ -486,6 +490,13 @@ function WaitingPane({
                 Add an account on {name}
               </a>
               , then come back here.
+            </p>
+          </>
+        ) : waiting.step === 'retrying' ? (
+          <>
+            <p className={styles.text}>Keep this page open.</p>
+            <p role="status" className={styles.note}>
+              {name} is not answering. Agent Desk keeps trying.
             </p>
           </>
         ) : (

@@ -19,12 +19,16 @@ const INSTALL = 'https://provider.example/apps/desk/installations/new';
 const CONFIRM = 'https://provider.example/authorize';
 const PEM = '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n';
 
+/** An error status, or a request that never reaches the API (a Wi-Fi or VPN switch). */
+type Failure = number | 'offline';
+
 interface Script {
-  /** What each read of the request answers, in order; the last one repeats. A number is an error status. */
-  reads: (ConnectionRequestDto | number)[];
+  /** What each read of the request answers, in order; the last one repeats. */
+  reads: (ConnectionRequestDto | Failure)[];
   completion?: ConnectionRequestDto | number;
-  /** How many completions get a 503 before `completion` answers. */
+  /** How many completions get no answer (`unansweredWith`, a 503 unless set) before `completion` answers. */
   unanswered?: number;
+  unansweredWith?: Failure;
 }
 
 const connected: ConnectionRequestDto = { status: 'connected', connectionId: CONNECTION_ID };
@@ -43,19 +47,22 @@ async function scriptRequest(page: Page, script: Script): Promise<void> {
       route.fulfill({ contentType: 'text/html', body: '<h1>Provider page</h1>' }),
     );
   await page.addInitScript(
-    ({ reads, completion, unanswered, start }) => {
+    ({ reads, completion, unanswered, unansweredWith, start }) => {
       const calls: string[] = [];
       Object.assign(window, { __requests: calls });
       const original = window.fetch.bind(window);
       let read = 0;
       let dropped = 0;
-      const answer = (body: unknown, ok: number) =>
-        typeof body === 'number'
+      const answer = (body: unknown, ok: number) => {
+        // What the browser's fetch throws when the network is gone.
+        if (body === 'offline') throw new TypeError('Failed to fetch');
+        return typeof body === 'number'
           ? new Response(JSON.stringify({ type: 'about:blank', title: 'error', status: body }), {
               status: body,
               headers: { 'content-type': 'application/problem+json' },
             })
           : new Response(JSON.stringify(body), { status: ok, headers: { 'content-type': 'application/json' } });
+      };
       window.fetch = async (input, init) => {
         const req = input instanceof Request ? input : undefined;
         const { pathname } = new URL(req ? req.url : String(input), window.location.href);
@@ -67,7 +74,7 @@ async function scriptRequest(page: Page, script: Script): Promise<void> {
         calls.push(`${method} ${tail}${tail.endsWith('/completion') ? ` ${text}` : ''}`);
         if (tail === '') return answer(start, 201);
         if (tail.endsWith('/completion')) {
-          if (dropped++ < (unanswered ?? 0)) return answer(503, 201);
+          if (dropped++ < (unanswered ?? 0)) return answer(unansweredWith ?? 503, 201);
           return answer(completion ?? { status: 'connected' }, 201);
         }
         const next = reads[Math.min(read, reads.length - 1)];
@@ -184,6 +191,37 @@ test.describe('a first connection to an App with no return address', () => {
     await expect(pane.getByText('GitHub is not answering. Agent Desk keeps trying.')).toBeVisible();
     await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible({ timeout: 15_000 });
     expect((await callsOf(page)).filter((c) => c.includes('/completion'))).toHaveLength(2);
+  });
+
+  test('a read that does not reach the API is read again, from the first one on', async ({ page }) => {
+    await scriptRequest(page, { reads: ['offline', waiting, 'offline', found('harbor-labs')], completion: connected });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByRole('heading', { name: 'Trying again' })).toBeVisible();
+    await expect(pane.getByRole('heading', { name: 'Waiting for GitHub' })).toBeVisible({ timeout: 15_000 });
+    await expect(pane.getByText('GitHub is not answering. Agent Desk keeps trying.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible({ timeout: 20_000 });
+  });
+
+  test('a completion that does not reach the API is sent again, with no tab to open and nothing else read', async ({
+    page,
+  }) => {
+    await scriptRequest(page, {
+      reads: [found('harbor-labs')],
+      completion: connected,
+      unanswered: 2,
+      unansweredWith: 'offline',
+    });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByRole('heading', { name: 'Trying again' })).toBeVisible();
+    await expect(pane.getByRole('link', { name: /Open GitHub/ })).toHaveCount(0);
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible({ timeout: 15_000 });
+    const calls = await callsOf(page);
+    const sent = calls.flatMap((c, i) => (c.includes('/completion') ? [i] : []));
+    expect(sent).toHaveLength(3);
+    // No read, and so no call to the provider, between the retries.
+    expect(calls.slice(sent[0], sent[2]).filter((c) => c.startsWith('GET'))).toEqual([]);
   });
 
   test('closing the pane ends the wait: nothing is read or connected after it', async ({ page }) => {

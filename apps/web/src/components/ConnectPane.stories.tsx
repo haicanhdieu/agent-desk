@@ -239,6 +239,10 @@ export const WaitingProviderSilent: Story = {
     waiting: { step: 'waiting', url: installPage, opened: true, silent: true },
   },
 };
+/** The first read or the completion got no answer and is sent again: nothing for the person to open. */
+export const WaitingTryingAgain: Story = {
+  args: { provider: github, initialMethod: 'app', waiting: { step: 'retrying' } },
+};
 /** A member asked for the install: an owner of the account has to approve it. */
 export const WaitingForApproval: Story = {
   args: {

@@ -570,6 +570,15 @@ describe('ConnectPane while a started connect waits for the provider', () => {
     expect(screen.getByRole('status')).toHaveTextContent('GitHub is not answering. Agent Desk keeps trying.');
   });
 
+  it('while it tries again it says so, with no step for the person to open', () => {
+    render(<ConnectPane {...waitingPane({ step: 'retrying' })} />);
+    expect(screen.getByRole('heading', { name: 'Trying again' })).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent('GitHub is not answering. Agent Desk keeps trying.');
+    expect(screen.queryByRole('link', { name: /Open GitHub/ })).toBeNull();
+    expect(screen.queryByText(/opened in a new tab|with the button below/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to the details' })).toBeInTheDocument();
+  });
+
   it('says when an owner has to approve', () => {
     render(<ConnectPane {...waitingPane({ step: 'approval', url: PAGE, opened: true, silent: false })} />);
     expect(screen.getByRole('heading', { name: 'Waiting for an approval' })).toBeInTheDocument();

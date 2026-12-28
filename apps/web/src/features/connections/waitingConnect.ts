@@ -23,7 +23,8 @@ interface Started {
 }
 
 /** The provider or the network did not answer: the start still stands, so the page keeps reading. */
-const isTransient = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
+// Status 0: the request never reached the API (the laptop woke, or the Wi-Fi or VPN switched).
+const isTransient = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || e.status >= 500 || e.status === 429;
 const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429;
 
 /** How long until the request is read again; false ends the reading. */
@@ -86,8 +87,9 @@ export function useWaitingConnect(i: {
     },
     onError: (e) => {
       setRetrying(isTransient(e));
-      // The API may have saved something before it failed: the list is read again.
-      void settled(queryClient, org, projectId);
+      // The API may have saved something before it failed: the list is read again. Not while the completion is sent
+      // again, because that would also read this request, and so call the provider, on every retry.
+      if (!isTransient(e)) void settled(queryClient, org, projectId);
     },
   });
 
@@ -101,6 +103,8 @@ export function useWaitingConnect(i: {
   }, [unanswered, completionError, variables, mutate]);
 
   const stop = () => {
+    // Left during the retries: what an unanswered completion saved is read now.
+    if (retrying) void settled(queryClient, org, projectId);
     setStarted(null);
     setTabs({});
     setRetrying(false);
@@ -122,7 +126,7 @@ export function useWaitingConnect(i: {
   const data = request.data;
   useEffect(() => {
     if (started === null) return;
-    const readFailed = request.error !== null && (data === undefined || !isTransient(request.error));
+    const readFailed = request.error !== null && !isTransient(request.error);
     const refused = completion.error !== null && !unanswered;
     if (refused || readFailed) {
       once('failed', () => {
@@ -149,9 +153,10 @@ export function useWaitingConnect(i: {
   });
 
   let waiting: ConnectWaiting | undefined;
-  if (started !== null && retrying) {
-    // Back stays usable while the completion is sent again.
-    waiting = { step: 'waiting', url: started.url, opened: tabs.install === true, silent: true };
+  // The first read got no answer, or the completion is sent again: Back stays usable, and there is nothing to open. The
+  // count, not the error: a read without data has no error while it is read again.
+  if (started !== null && (retrying || (data === undefined && request.errorUpdateCount > 0))) {
+    waiting = { step: 'retrying' };
   } else if (started !== null && data !== undefined && !completion.isPending) {
     const silent = request.error !== null;
     if (data.status === 'waiting') {
