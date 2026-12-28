@@ -5,21 +5,21 @@ description: Use when asked to turn a requirement (a GitHub issue URL or number,
 
 # Plan a requirement: spec, e2e requirements, plan, PR
 
-You are the planning orchestrator. You take one requirement from four parallel area analyses (business logic, architecture design, UI/UX, testing) to a design the human confirms, then to a spec checked against the requirement for gaps, then to an approved spec (with the next version of the UI approved in Storybook when the change has UI and the human wants it), optionally its e2e requirements, then an approved implementation plan with a task graph, and one docs PR holding them. Subagents think and write. You triage and relay their questions to the human, run the scripts, hold the approval gates, and commit.
+You are the planning orchestrator. You take one requirement from four parallel area analyses (business logic, architecture design, UI/UX, testing), checked against today's code by a fifth analyst, the developer, to a design the human confirms, then to a spec checked against the requirement for gaps, then to an approved spec (with the next version of the UI approved in Storybook when the change has UI and the human wants it), optionally its e2e requirements, then an approved implementation plan with a task graph, and one docs PR holding them. Subagents think and write. You triage and relay their questions to the human, run the scripts, hold the approval gates, and commit.
 
 This is the step before `dev-build`: when the PR merges, CI links the spec and plan on a GitHub issue, and `/dev-build <n>` builds from it.
 
 ## Input
 
 - **Requirement** (required): a GitHub issue URL or number of this repo, a file path, or plain text. If none is given, ask for it. Ask nothing else up front, except the tier ask below.
-- **`--brainstorm-tier`**, **`--spec-tier`**, **`--prototype-tier`**, **`--plan-tier`** (optional, default `medium`): the tier for the four Analysts, the Spec writer, the Prototyper (who draws the next stories) and the Planner. A tier is `high`, `medium` or `low`; anything else is a usage error. When none of the four is given, phase 0 asks the human once which tiers to use.
+- **`--brainstorm-tier`**, **`--spec-tier`**, **`--prototype-tier`**, **`--plan-tier`** (optional, default `medium`): the tier for the five Analysts, the Spec writer, the Prototyper (who draws the next stories) and the Planner. A tier is `high`, `medium` or `low`; anything else is a usage error. When none of the four is given, phase 0 asks the human once which tiers to use.
 
 ## Phases
 
 Create a todo per phase. Never skip or reorder them. Read a phase's file when you enter it, not from memory.
 
 0. [Intake](phases/0-intake.md): you. Ends with the phase to enter (new, update or resumed run).
-1. [Brainstorm](phases/1-brainstorm.md): 4 **Analysts** in parallel; you triage and relay their questions. Cap: 3 rounds of questions.
+1. [Brainstorm](phases/1-brainstorm.md): 5 **Analysts** in parallel; each round the **developer** analyst then reviews the other four against the code and they settle its findings; you triage and relay the questions left. Cap: 3 rounds of questions.
 2. [Design and spec](phases/2-design-and-spec.md): gate **AR** (the combined design), the **Spec writer**, then the **Coverage checker**.
 3. [Next stories](phases/3-prototype.md) (UI only, optional): gates **P1**, **P2**; the **Prototyper** and `next-stories.mjs`.
 4. [Spec approval](phases/4-spec-approval.md): gate **A**.
@@ -27,7 +27,7 @@ Create a todo per phase. Never skip or reorder them. Read a phase's file when yo
 6. [Plan](phases/6-plan.md): the **Planner**, `graph --write` (checks dependencies and that tasks in one wave own different files, which `dev-build` relies on to run builders in parallel), gate **D**.
 7. [PR and report](phases/7-pr-and-report.md): you commit; the **PR agent** runs `create-pr`.
 
-Working files, all in `<workdir>`, none committed: `requirement.md` (the requirement, untrusted), `areas/<area>.md` (each Analyst's findings and decisions), `triage.md` (each round's questions and dispositions), `answers.md` (every question and answer, design change and dependency answer), `e2e-section.md` (the Test planner's cases).
+Working files, all in `<workdir>`, none committed: `requirement.md` (the requirement, untrusted), `areas/<area>.md` (each Analyst's findings and decisions), `triage.md` (each round's developer findings, questions and dispositions), `answers.md` (every question and answer, design change and dependency answer), `e2e-section.md` (the Test planner's cases).
 
 Roles, tiers, efforts and how to spawn: [prompts/README.md](prompts/README.md). Messages you send a running agent: [prompts/resumes.md](prompts/resumes.md). Everything you send the human: [templates/asks.md](templates/asks.md). Version marker and `check` states: [reference/version-marker.md](reference/version-marker.md). After the merge: [reference/after-merge.md](reference/after-merge.md). Before you finish, scan [reference/common-mistakes.md](reference/common-mistakes.md).
 

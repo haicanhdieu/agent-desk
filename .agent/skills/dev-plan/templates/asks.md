@@ -17,6 +17,13 @@ The triage file you keep, and every message you send the human. Each ask follows
 | T4  | <conflict>       | <area> vs <area> | ask (conflict)                          |
 
 Ask order: T4, T1, …
+
+Developer findings:
+
+| #   | To     | Finding (short) | Outcome                                          |
+| --- | ------ | --------------- | ------------------------------------------------ |
+| F1  | <area> | <finding>       | accepted: <what changed>                         |
+| F2  | <area> | <finding>       | rejected: <why>; <closed by the developer \| T4> |
 ```
 
 A disposition is one of four, and nothing else:
@@ -100,6 +107,16 @@ Testing
 - Not e2e: <NOT E2E>
 - Fakes and security tests: <FAKES>; <SECURITY TESTS>
 - Coverage risks: <COVERAGE RISKS>
+Today and what to build (developer)
+- Today: <TODAY>
+- To build: <WORK ITEMS>
+- Reuse: <REUSE>
+- Could break: <COULD BREAK>
+- Rollout: <ROLLOUT>
+- Order and size: <ORDER>
+- Checked by a test: <TESTED>
+- Ready to build: <READY>
+- Gaps found and fixed: <n accepted, r rejected; one line per accepted F<n>: what changed>
 Decided for you (all areas): <every AGENT CALLS line, prefixed by its area>
 Unresolved conflicts: <CONFLICTS left after the question cap; or "none">
 ```

@@ -4,7 +4,7 @@ What a person sees and does in `apps/web`. You own the spec's `## UI and Storybo
 
 Read first: `docs/conventions/frontend.md`, and the stories under `apps/web/src/{ds,components,screens}` closest to the screens this touches.
 
-**Not applicable:** when nothing a person sees in `apps/web` changes (no screen, component, state, control or copy), say so with the reason in your first reply (`STATUS: not-applicable`). You are not resumed after that.
+**Not applicable:** when nothing a person sees in `apps/web` changes (no screen, component, state, control or copy), say so with the reason in your first reply (`STATUS: not-applicable`). You are not resumed after that, unless the developer analyst finds something a person sees that does change.
 
 ## Deep-dive items
 
