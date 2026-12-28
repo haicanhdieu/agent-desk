@@ -835,6 +835,43 @@ describe('createSetupTestJob project env', () => {
       await acts.finalizeSetupTest(ref);
     });
 
+    it.each([
+      { provider: 'claude', script: 'make setup', secret: false, installs: true },
+      { provider: 'codex', script: 'make setup', secret: false, installs: true },
+      { provider: 'opencode', script: 'make setup', secret: false, installs: false },
+      // The script names no secret: the runner's whole Setup only set decides.
+      { provider: 'claude', script: 'make setup', secret: true, installs: false },
+      { provider: 'claude', script: null, secret: false, installs: false },
+    ])(
+      'plugins in setup (#743): $provider, script $script, Setup only secret $secret -> $installs',
+      async ({ provider, script, secret, installs }) => {
+        if (secret) {
+          await setEntry('E2E_UNNAMED', 'secret', 'unnamed-value-2', defaultRunnerId, 'setup_only');
+        }
+        await asOwner((c) =>
+          c.query(
+            `insert into agents (org_id, project_id, name, provider, model, max_turns, is_default)
+             values ($1, $2, 'Main', $3, '', 30, true)`,
+            [ORG, projectId, provider],
+          ),
+        );
+        try {
+          const ref = await seedTest(script);
+          const acts = createSetupTestActivities(deps({ kube: capturing() }));
+          await acts.createSetupTestJob(ref);
+          const pod = (jobs[0] as V1Job).spec?.template.spec;
+          const told = [...(pod?.initContainers ?? []), ...(pod?.containers ?? [])].map((c) =>
+            (c.env ?? []).some((e) => e.name === 'AGENTDESK_PLUGINS_IN_SETUP'),
+          );
+          // A scriptless test has one container; with a script both containers hear the same.
+          expect(told).toEqual(script === null ? [false] : [installs, installs]);
+          await acts.finalizeSetupTest(ref);
+        } finally {
+          await asOwner((c) => c.query('delete from agents where project_id = $1', [projectId]));
+        }
+      },
+    );
+
     it('a Gateway secret is not given to a setup test', async () => {
       await setEntry('E2E_GW', 'secret', 'gateway-value-3', defaultRunnerId, 'gateway');
       await setEntry('E2E_API_GW', 'secret', 'gateway-value-4', defaultRunnerId, 'gateway');

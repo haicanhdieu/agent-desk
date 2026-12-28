@@ -1001,7 +1001,8 @@ describe('createRunSecretAndJob', () => {
     expect(env?.ANTHROPIC_BASE_URL).toBeUndefined();
     expect(env).not.toHaveProperty('AGENTDESK_CREDENTIAL_PROXY_PORT');
     const pod = jobs[0]?.spec?.template.spec;
-    expect(pod?.initContainers ?? []).toEqual([]);
+    // The only init container is `setup`, which installs the plugins (#743): no proxy sidecar.
+    expect(pod?.initContainers?.map((c) => c.name)).toEqual(['setup']);
     expect(pod?.containers).toHaveLength(1);
     await acts.deleteJob(ctx);
     await acts.deleteRunVolume(ctx);
@@ -2110,6 +2111,67 @@ describe('createRunSecretAndJob secret modes', () => {
     expect(JSON.stringify(jobs)).not.toContain('E2E_SETUP');
     expect(await delivered(runId)).toEqual([]);
     await acts.deleteJob(ctx);
+  });
+
+  describe('which container installs the plugins (#743)', () => {
+    const PLUGINS = 'AGENTDESK_PLUGINS_IN_SETUP';
+
+    afterEach(async () => {
+      await asOwner((c) => c.query(`update agents set provider = 'claude', model = '' where id = $1`, [AGENT]));
+    });
+
+    /** The Job of a fresh start, or of its resume, for the project's agent of `provider`. */
+    const jobFor = async (provider: string, { resume = false } = {}) => {
+      await asOwner((c) => c.query(`update agents set provider = $2, model = 'm' where id = $1`, [AGENT, provider]));
+      const runId = await seedRun('x');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ kube: capturing() }));
+      jobs.length = 0;
+      await acts.createRunSecretAndJob(ctx, resume ? { resume: true } : {});
+      await acts.deleteJob(ctx);
+      const pod = jobs[0]?.spec?.template.spec;
+      return { setup: pod?.initContainers?.find((c) => c.name === 'setup'), agent: pod?.containers[0] };
+    };
+
+    it.each(['claude', 'codex'])('%s with no script and no Setup only secret: setup installs', async (provider) => {
+      await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+      const { setup, agent } = await jobFor(provider);
+      expect(envNames(setup)).toContain(PLUGINS);
+      expect(envNames(agent)).toContain(PLUGINS);
+    });
+
+    it.each(['claude', 'codex'])('%s with a script and no Setup only secret: setup installs', async (provider) => {
+      await saveScript('echo hi');
+      const { setup, agent } = await jobFor(provider);
+      expect(envNames(setup)).toContain(PLUGINS);
+      expect(envNames(agent)).toContain(PLUGINS);
+    });
+
+    it('a Setup only secret keeps the install in the agent container, with or without a script', async () => {
+      await addSecret('E2E_SETUP', SETUP, 'setup_only');
+      const scriptless = await jobFor('claude');
+      expect(scriptless.setup).toBeUndefined();
+      expect(envNames(scriptless.agent)).not.toContain(PLUGINS);
+      await saveScript('echo hi');
+      const scripted = await jobFor('claude');
+      expect(envNames(scripted.setup)).not.toContain(PLUGINS);
+      expect(envNames(scripted.agent)).not.toContain(PLUGINS);
+    });
+
+    it('OpenCode keeps the install in the agent container', async () => {
+      const scriptless = await jobFor('opencode');
+      expect(scriptless.setup).toBeUndefined();
+      await saveScript('echo hi');
+      const scripted = await jobFor('opencode');
+      expect(envNames(scripted.setup)).not.toContain(PLUGINS);
+      expect(envNames(scripted.agent)).not.toContain(PLUGINS);
+    });
+
+    it('a resume adds no install', async () => {
+      const { setup, agent } = await jobFor('claude', { resume: true });
+      expect(setup).toBeUndefined();
+      expect(envNames(agent)).not.toContain(PLUGINS);
+    });
   });
 
   it('records the delivered names and modes, never values, and unions them across a resume', async () => {
@@ -8147,14 +8209,15 @@ describe('credential broker grants', () => {
       await cleanUp(ctx);
     });
 
-    it('no setup script: one container under Agent run', async () => {
-      await saveProfiles(own('setup', 'none'), own('agent', 'limited'));
+    // The setup container clones and installs the plugins, so it follows Setup also without a script (#743).
+    it('no setup script: the plugins install under Setup, the agent follows Agent run', async () => {
+      await saveProfiles(own('setup', 'limited'), own('agent', 'none'));
       const runId = await seedBrokerRun('board', 'FB-41');
       const ctx = await ctxFor(runId);
       const jobs: V1Job[] = [];
       await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx);
-      expect(containerOf(jobs[0], 'setup')).toBeUndefined();
-      expect(await rulesOf(runId)).toEqual({ agent: ['agent.e2e.test'] });
+      expect(gatewayMounts(jobs[0], 'setup')).toEqual([gatewaySharedVolume('setup'), gatewaySharedVolume('setup')]);
+      expect(await rulesOf(runId)).toEqual({ setup: ['setup.e2e.test'], agent: [] });
       await cleanUp(ctx);
     });
 
@@ -8435,7 +8498,9 @@ describe('credential broker grants', () => {
         const jobs: V1Job[] = [];
         await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx, { resume: how === 'resume' });
         if (to === 'limited') {
-          expect(await rulesOf(runId)).toEqual({ agent: ['allowed.test'] });
+          // A fresh start also has the `setup` container that installs the plugins (#743); a resume has none.
+          const rules = ['allowed.test'];
+          expect(await rulesOf(runId)).toEqual(how === 'resume' ? { agent: rules } : { setup: rules, agent: rules });
           expect(hasGateway(jobs[0])).toBe(true);
         } else {
           expect(hasGateway(jobs[0])).toBe(false);

@@ -125,8 +125,10 @@ export class ProjectEnvClashError extends Error {
   }
 }
 
-/** The init container that runs the setup script (RUN_PHASE=prepare) before the agent container, on a fresh start. */
+/** The init container of a fresh start (RUN_PHASE=prepare): the setup script and, when asked, the plugin install. */
 export const SETUP_CONTAINER = 'setup';
+/** Set to `1` on both containers when `setup` installs the repository's plugins and `agent` must not again. */
+const PLUGINS_IN_SETUP_ENV = 'AGENTDESK_PLUGINS_IN_SETUP';
 
 /** A Setup only secret: the env var name and the key in the Job's Secret it reads. Only the setup container gets it. */
 export interface SetupOnlySecret {
@@ -218,6 +220,12 @@ export interface RunJobInput {
   author: { name: string; email: string; authorizedBy: string };
   /** Setup only secrets: `secretKeyRef`s in the `setup` init container only (a fresh start with a setup script). */
   setupOnlySecrets?: SetupOnlySecret[];
+  /**
+   * Install the repository's plugins in the `setup` container, under the Setup profile: a fresh start only, and only
+   * for a runner with no Setup only secrets whose agent installs plugins without running code. It gives a run with no
+   * setup script that container too. Ignored on a resume and whenever Setup only secrets are given.
+   */
+  pluginsInSetup?: boolean;
   /** Cap on the repo setup script, from platform config. */
   setupTimeoutSeconds: number;
   /** The project's saved setup script (untrusted text): an env value only. Null or empty means none. */
@@ -523,8 +531,11 @@ function podJob(o: {
   runnerSize?: ResourceVector | null;
   projectEnv?: ProjectEnvInput;
   broker?: BrokerInput;
-  /** Run the setup script in a `setup` init container (same image and resources) with these Setup only secrets. */
-  setup?: { secrets: readonly SetupOnlySecret[] };
+  /**
+   * A `setup` init container (same image and resources) with these Setup only secrets; `plugins` asks it to install
+   * the repository's plugins, which only a container without such secrets may do.
+   */
+  setup?: { secrets: readonly SetupOnlySecret[]; plugins?: boolean };
   locked?: LockedPodInput;
   /** The tools the `fetch-tools` init container downloads before the room closes, if their installer is locked. */
   fetchTools?: readonly RunnerTool[];
@@ -570,6 +581,7 @@ function podJob(o: {
     ...(anyLocked ? ROOM_PROXY_ENV_NAMES : []),
     ...o.cliTokenEnvNames,
     WORKSPACE_TOKEN_KEY,
+    PLUGINS_IN_SETUP_ENV,
   ];
   const setupOnlyNames = (o.setup?.secrets ?? []).map((s) => s.name);
   const clash = setupOnlyNames.find((n, i) => platformNames.includes(n) || setupOnlyNames.indexOf(n) !== i);
@@ -628,6 +640,8 @@ function podJob(o: {
   };
   const brokerCaMount =
     o.broker !== undefined && (agentProfile === undefined || (o.setup !== undefined && setupProfile === undefined));
+  const pluginsEnv: V1EnvVar[] =
+    o.setup?.plugins && o.setup.secrets.length === 0 ? [{ name: PLUGINS_IN_SETUP_ENV, value: '1' }] : [];
   const initContainers: V1Container[] = [
     ...(locked && anyLocked
       ? [gatewayContainer({ image: o.image, secretName: name, allowCidrs: locked.allowCidrs, profiles })]
@@ -651,9 +665,13 @@ function podJob(o: {
           {
             name: SETUP_CONTAINER,
             image: o.image,
-            env: [...projectEnv, ...setupPlatformEnv, ...setupEnv, { name: 'RUN_PHASE', value: 'prepare' }].map(
-              literalEnv,
-            ),
+            env: [
+              ...projectEnv,
+              ...setupPlatformEnv,
+              ...setupEnv,
+              { name: 'RUN_PHASE', value: 'prepare' },
+              ...pluginsEnv,
+            ].map(literalEnv),
             ...sandbox(setupProfile),
           },
         ]
@@ -694,9 +712,10 @@ function podJob(o: {
             {
               name: RUN_CONTAINER,
               image: o.image,
-              env: (o.setup ? [...agentContainerEnv, { name: 'RUN_PHASE', value: 'agent' }] : agentContainerEnv).map(
-                literalEnv,
-              ),
+              env: (o.setup
+                ? [...agentContainerEnv, { name: 'RUN_PHASE', value: 'agent' }, ...pluginsEnv]
+                : agentContainerEnv
+              ).map(literalEnv),
               ...sandbox(agentProfile),
             },
           ],
@@ -745,6 +764,14 @@ const VOLUME_HOME_ENV: readonly V1EnvVar[] = [
   { name: 'HOME', value: '/workspace/home' },
   { name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' },
 ];
+
+/** A resume has no `setup` container; a fresh start has one for a setup script or for the plugins. */
+function setupContainerOf(input: RunJobInput): { setup?: { secrets: readonly SetupOnlySecret[]; plugins: boolean } } {
+  if (input.resume) return {};
+  const secrets = input.setupOnlySecrets ?? [];
+  const plugins = input.pluginsInSetup === true && secrets.length === 0;
+  return input.setupScript || plugins ? { setup: { secrets, plugins } } : {};
+}
 
 /**
  * The run Job. The image's entrypoint runs the agent; nothing here builds a command line,
@@ -809,7 +836,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
     ...(input.locked ? { locked: input.locked } : {}),
     // A resumed pod has the tools on its volume and only relinks them.
     ...(input.resume ? {} : { fetchTools: runnerTools }),
-    ...(!input.resume && input.setupScript ? { setup: { secrets: input.setupOnlySecrets ?? [] } } : {}),
+    ...setupContainerOf(input),
   });
 }
 
@@ -839,6 +866,8 @@ export interface SetupTestJobInput {
   projectEnv?: ProjectEnvInput;
   /** Setup only secrets: `secretKeyRef`s in the `setup` init container only. */
   setupOnlySecrets?: SetupOnlySecret[];
+  /** As for a run, but only for a test with a script: a scriptless test has one container. */
+  pluginsInSetup?: boolean;
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
   /** Lock the pod's network (needs `broker`); absent is the Full pod. */
@@ -890,6 +919,8 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     projectEnv: input.projectEnv,
     ...(input.broker ? { broker: input.broker } : {}),
     ...(input.locked ? { locked: input.locked } : {}),
-    ...(input.script ? { setup: { secrets: input.setupOnlySecrets ?? [] } } : {}),
+    ...(input.script
+      ? { setup: { secrets: input.setupOnlySecrets ?? [], plugins: input.pluginsInSetup === true } }
+      : {}),
   });
 }

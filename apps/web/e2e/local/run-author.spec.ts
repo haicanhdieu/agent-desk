@@ -27,7 +27,7 @@ import {
   mapProviderUser,
   newProviderUser,
   ok,
-  podLogLines,
+  allPodLogLines,
   postBotComment,
   postFakeComment,
   readIdentityLine,
@@ -182,7 +182,7 @@ async function buildWorld(browser: Browser, opts: { mapCode: boolean }): Promise
 /** The identity line a run's pod logged (waits for the pod to write it). */
 async function identityOf(runId: string): Promise<{ name: string; email: string }> {
   await expect
-    .poll(async () => (await podLogLines(runId)).some((l) => l.startsWith(IDENTITY_PREFIX)), {
+    .poll(async () => (await allPodLogLines(runId)).some((l) => l.startsWith(IDENTITY_PREFIX)), {
       timeout: 60_000,
       intervals: [500, 1000],
     })

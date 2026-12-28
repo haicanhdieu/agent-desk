@@ -32,6 +32,7 @@ import {
   saveSidePane,
   sideBlock,
   openAgent,
+  allPodLogLines,
   podLogLines,
   postFakeComment,
   providerNameOf,
@@ -685,7 +686,7 @@ async function identityOf(runId: string): Promise<string> {
   await expect
     .poll(
       async () => {
-        const line = (await podLogLines(runId)).find((l) => l.startsWith(prefix));
+        const line = (await allPodLogLines(runId)).find((l) => l.startsWith(prefix));
         if (line !== undefined) seen.line = line;
         return line !== undefined;
       },

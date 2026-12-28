@@ -14,7 +14,10 @@
 # AGENTDESK_HOME_SKEL and AGENTDESK_RUN_DIR (default /run/agentdesk, the in-memory volume that holds the `stop` and
 # `agent-exit` files) are test seams. RUN_PHASE (optional; fresh start only): `prepare` clones, installs tools, runs the
 # setup script, marks the workspace prepared and exits (the job's setup init container); `agent` skips those steps when the
-# workspace is prepared, runs the plugins step (never `prepare`, which holds secrets) and starts the agent; unset is the single-container flow (and resume). Untrusted values are only ever expanded as quoted values, never evaluated.
+# workspace is prepared and starts the agent; unset is the single-container flow (and resume). AGENTDESK_PLUGINS_IN_SETUP=1
+# (set by the job on both containers, only for a run with no Setup only secrets whose agent installs plugins without
+# running code): the plugins step runs in `prepare`, before the setup script; otherwise it runs in `agent`, never in
+# `prepare`, which may hold those secrets. Untrusted values are only ever expanded as quoted values, never evaluated.
 # No `set -x`: the clone URL is a secret.
 set -euo pipefail
 
@@ -27,6 +30,8 @@ RUN_DIR="${AGENTDESK_RUN_DIR:-/run/agentdesk}"
 run_phase="${RUN_PHASE:-}"
 case "$run_phase" in prepare | agent) ;; *) run_phase='' ;; esac
 if [ "${RUN_MODE:-}" = resume ]; then run_phase=''; fi
+plugins_in_setup=0
+if [ "${AGENTDESK_PLUGINS_IN_SETUP:-}" = 1 ]; then plugins_in_setup=1; fi
 
 # HOME may be on the per-run volume (empty on the first start): create it and fill in the baked files without
 # overwriting anything already there (a resumed run keeps its own settings and conversation).
@@ -374,10 +379,10 @@ elif [ "$run_phase" = agent ] && [ -f "$AGENTDESK_STATE_DIR/prepared" ] && [ -d 
   unset SETUP_SCRIPT
   setup_result=''
   { IFS= read -r setup_result < "$AGENTDESK_STATE_DIR/setup-result"; } 2> /dev/null || true
-  run_plugins
+  if [ "$plugins_in_setup" = 0 ]; then run_plugins; fi
   # Setup test only: plugin code can write a result marker straight to the container log, and the worker takes the last
   # one, so the setup result (read before any plugin command) is printed again.
-  if [ "${RUN_MODE:-}" = setup_test ] && [ "$plugin_count" -gt 0 ] &&
+  if [ "${RUN_MODE:-}" = setup_test ] && { [ "$plugin_count" -gt 0 ] || [ "$plugins_in_setup" = 1 ]; } &&
     [[ "$setup_result" =~ ^agentdesk:\ setup\ (passed|timed\ out|failed\ exit=[0-9]{1,3})$ ]]; then
     echo "$setup_result"
   fi
@@ -440,9 +445,10 @@ else
   rm -f "$AGENTDESK_STATE_DIR/branches-baseline.tmp"
 fi
 
-# Plugins phase (ADR-0107): see run_plugins. Not in the prepare container: it holds the Setup only secrets, and an
-# agent CLI can put an env value into a plugin address by itself. There the agent container installs them, after setup.
-if [ "$run_phase" != prepare ]; then run_plugins; fi
+# Plugins phase (ADR-0107): see run_plugins. After checkout and before the setup script. In the prepare container only
+# when the job says so: that container may hold the Setup only secrets, and an agent CLI can put an env value into a
+# plugin address by itself. Otherwise the agent container installs them, after setup.
+if [ "$run_phase" != prepare ] || [ "$plugins_in_setup" = 1 ]; then run_plugins; fi
 
 # Runner tools phase (ADR 0107): CLI tools the connection plugins declare, installed into $HOME/.agentdesk/tools before
 # the agent runs. The installer prints only `agentdesk: tool <name> failed` (no URL, no tool output) and exits 86, which

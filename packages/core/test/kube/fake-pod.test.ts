@@ -1768,6 +1768,18 @@ describe('fake-pod.mjs', () => {
       expect(read('exit')).toBe('0');
     });
 
+    it('plugins in setup: the plugin step is in setup-log before the setup markers, not in the agent log (#743)', async () => {
+      await boot({ RUN_PHASE: 'agent', AGENTDESK_PLUGINS_IN_SETUP: '1' });
+      expect(setupLogLines()).toEqual([
+        `agentdesk: checkout ${'0'.repeat(40)}`,
+        'agentdesk: plugins begin',
+        'agentdesk: plugins end',
+        'agentdesk: setup skipped (no script)',
+      ]);
+      expect(logLines()).not.toContain('agentdesk: plugins begin');
+      expect(logLines()).toContain('agentdesk: session started');
+    });
+
     it('an unset RUN_PHASE keeps every line in log and writes no setup-log', async () => {
       await boot({ SETUP_SCRIPT: 'npm ci', E2E_KEY: 'v' });
       expect(logLines()).toContain('agentdesk: setup passed');
