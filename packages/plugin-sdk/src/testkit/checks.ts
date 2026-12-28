@@ -11,7 +11,7 @@ import {
   BoardInfoSchema,
   WebhookTargetResultSchema,
 } from '../values';
-import { ProviderManifestSchema } from '../manifest';
+import { ProviderManifestSchema, type ProviderManifest } from '../manifest';
 import type { PluginDeps, ProviderPackage, ProviderRuntime } from '../plugins';
 import { PodAccessSchema, type PodAccessRun } from '../pod-access';
 import { CONTRACT_VERSION } from '../version';
@@ -30,6 +30,11 @@ export interface ContractFixtures {
   repoPath?: string;
   branch?: string;
   form?: { methodId: string; fields: Record<string, string> };
+  /**
+   * A redirect method with setup fields: needed by a plugin that has one, or has `lookupConnect` or `confirmConnect`.
+   * `account` is one the setup values can be completed on.
+   */
+  redirect?: { methodId: string; setup: Record<string, string>; account: string };
   link?: { params: Record<string, string> };
   webhookTarget?: { path: string; url: string; secret: string; countHooks(): Promise<number> };
   /** Scope handed to `directory.listUsers` (a repository, board or project path of the fixture connection). */
@@ -51,6 +56,15 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
 /** Fixed fake inputs the `podAccess` probe calls a part with. */
 const POD_ACCESS_RUN: PodAccessRun = { repoPath: 'org/repo', ticketRef: '1', boardPath: 'board' };
+/** Fixed fake inputs of a redirect connect. */
+const STATE = 'agent-desk-contract-state';
+const REDIRECT_URI = 'https://desk.test/cb';
+const StartResultSchema = z.object({ url: z.url(), lookup: z.boolean().optional() });
+const LookupResultSchema = z.object({
+  accounts: z.array(z.object({ id: z.string().min(1), name: z.string().min(1) })),
+  approval: z.boolean().optional(),
+});
+const ConfirmResultSchema = z.object({ url: z.url(), account: z.string().min(1) }).nullable();
 const major = (v: string): string => v.split('.')[0] ?? '';
 
 /** JSON-like data only: no class instances (Buffer, Date, Map), functions or symbols, at any depth. */
@@ -95,6 +109,30 @@ function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
           redirectUri: 'https://desk.test/cb',
         }),
     });
+  }
+  const { redirect } = f;
+  if (redirect) {
+    const { methodId, setup, account } = redirect;
+    out.push({
+      label: 'connect.startConnect',
+      schema: StartResultSchema,
+      run: () => rt.connect.startConnect({ methodId, setup, state: STATE, redirectUri: REDIRECT_URI }),
+    });
+    if (rt.connect.lookupConnect) {
+      out.push({
+        label: 'connect.lookupConnect',
+        schema: LookupResultSchema,
+        run: async () => rt.connect.lookupConnect?.({ methodId, setup }),
+      });
+    }
+    if (rt.connect.confirmConnect) {
+      out.push({
+        label: 'connect.confirmConnect',
+        schema: ConfirmResultSchema,
+        run: async () =>
+          rt.connect.confirmConnect?.({ methodId, setup, account, state: STATE, redirectUri: REDIRECT_URI }),
+      });
+    }
   }
   if (rt.webhook && webhook) {
     out.push({
@@ -218,6 +256,48 @@ function failingTransports(): { name: string; fetch: typeof fetch }[] {
   ];
 }
 
+/** What holds between the members of a redirect connect, which each output's schema cannot say. */
+async function redirectChecks(
+  connect: ProviderRuntime['connect'],
+  redirect: ContractFixtures['redirect'],
+  methods: ProviderManifest['connect'],
+  add: (name: string, ok: boolean, detail: string) => void,
+): Promise<void> {
+  if (!redirect) {
+    if (connect.lookupConnect || connect.confirmConnect) {
+      add('redirect fixture for lookupConnect and confirmConnect', false, 'fixtures.redirect is missing');
+    } else if (methods.some((m) => m.kind === 'redirect' && m.setup !== undefined)) {
+      // Without it a start that answers `lookup: true` is never seen.
+      add('redirect fixture for redirect methods with setup fields', false, 'fixtures.redirect is missing');
+    }
+    return;
+  }
+  const { methodId, setup, account } = redirect;
+  const common = { methodId, setup, redirectUri: REDIRECT_URI };
+  const started = await attempt(() => connect.startConnect({ ...common, state: STATE }));
+  const start = started.threw ? undefined : StartResultSchema.safeParse(started.value).data;
+  if (start?.lookup === true) {
+    const ok = connect.lookupConnect !== undefined;
+    add('lookup: true has lookupConnect', ok, ok ? 'ok' : 'startConnect answered lookup: true without lookupConnect');
+  }
+  if (!connect.confirmConnect) return;
+  const asked = await attempt(async () => connect.confirmConnect?.({ ...common, account, state: STATE }));
+  const confirm = asked.threw ? undefined : ConfirmResultSchema.safeParse(asked.value).data;
+  if (!confirm) return;
+  const kept = confirm.account === account && new URL(confirm.url).searchParams.get('state') === STATE;
+  add(
+    'confirmConnect keeps the account and the state',
+    kept,
+    kept ? 'ok' : 'the url must carry the state it was given, and account must be the one asked about',
+  );
+  const completed = await attempt(() => connect.completeConnect({ ...common, account }));
+  add(
+    'completeConnect refuses an account without its proof',
+    completed.threw && isPluginError(completed.error),
+    completed.threw ? 'threw' : 'connected although confirmConnect asks for a proof',
+  );
+}
+
 export async function runContractChecks(i: {
   pkg: ProviderPackage;
   deps: PluginDeps;
@@ -297,6 +377,8 @@ export async function runContractChecks(i: {
       unknown.threw ? 'threw' : `returned ${JSON.stringify(unknown.value)}`,
     );
   }
+
+  await redirectChecks(rt.connect, fixtures.redirect, manifest.connect, add);
 
   const wh = fixtures.webhook;
   if (rt.webhook && wh) {

@@ -63,6 +63,8 @@ import {
   ConnectionDto,
   ConnectionRequestBody,
   ConnectStartResponse,
+  ConnectionCompletionBody,
+  ConnectionRequestDto,
   CredentialUpdateRequest,
   CreateWebhookRequestSchema,
   UpdateWebhookConfigurationRequest,
@@ -170,6 +172,7 @@ export interface RouteDef {
 
 const projectParams = z.object({ projectId: z.uuid() });
 const projectConnectionParams = z.object({ projectId: z.uuid(), connectionId: z.uuid() });
+const connectionRequestParams = z.object({ projectId: z.uuid(), requestId: z.uuid() });
 /** The provider's webhook id; shape-checked so it can never carry a path or query into a provider URL. */
 const webhookParams = z.object({ projectId: z.uuid(), webhookId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 const projectMemberParams = z.object({ projectId: z.uuid(), userId: MemberUserId });
@@ -225,6 +228,21 @@ export const routes = {
       params: projectParams,
       body: ConnectionRequestBody,
       response: ConnectStartResponse,
+    },
+    /** Where a connect this person started is; asks the provider. 404 once another start replaced it, or after a day. */
+    requestsGet: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connection-requests/:requestId',
+      params: connectionRequestParams,
+      response: ConnectionRequestDto,
+    },
+    /** 201: completes it on one account. Answers `confirm` when the person first has to prove access at the provider. */
+    requestCompletionsCreate: {
+      method: 'POST',
+      path: '/api/projects/:projectId/connection-requests/:requestId/completion',
+      params: connectionRequestParams,
+      body: ConnectionCompletionBody,
+      response: ConnectionRequestDto,
     },
     credentialUpdate: {
       method: 'PUT',

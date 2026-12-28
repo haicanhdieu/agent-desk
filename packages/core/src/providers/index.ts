@@ -13,6 +13,7 @@ export {
   type BoundBoard,
   type BoundCode,
   type BoundConnection,
+  type ConnectRequest,
   type HostConnectionRow,
   type PluginHost,
 } from './host';

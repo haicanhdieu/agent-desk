@@ -336,6 +336,35 @@ export class FakeStore {
     return (await this.readOrNull(this.revokedFile(externalId))) !== null;
   }
 
+  // ---- accounts an App that sends nobody back is installed on, one file per App id
+
+  private installsFile(appId: string): string {
+    return this.path('app-installs', `${encodeURIComponent(appId).replace(/\./g, '%2E')}.jsonl`);
+  }
+
+  async recordAppInstall(appId: string, account: number): Promise<void> {
+    await this.appendLine(this.installsFile(appId), account);
+  }
+
+  /** The account numbers the App is installed on, each once, in the order they were added. */
+  async appInstalls(appId: string): Promise<number[]> {
+    return [...new Set(await this.readLines(this.installsFile(appId), z.number().int().positive()))];
+  }
+
+  // ---- installs an App's member asked for and no owner approved yet, one file per App id
+
+  private requestsFile(appId: string): string {
+    return this.path('app-requests', `${encodeURIComponent(appId).replace(/\./g, '%2E')}.jsonl`);
+  }
+
+  async recordAppRequest(appId: string, account: number): Promise<void> {
+    await this.appendLine(this.requestsFile(appId), account);
+  }
+
+  async appRequests(appId: string): Promise<number[]> {
+    return this.readLines(this.requestsFile(appId), z.number().int().positive());
+  }
+
   private hooksFile(externalId: string): string {
     return this.path('hooks', `${encodeURIComponent(externalId).replace(/\./g, '%2E')}.jsonl`);
   }

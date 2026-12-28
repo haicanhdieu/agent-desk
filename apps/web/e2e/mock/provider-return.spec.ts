@@ -102,6 +102,7 @@ test('TC-3.2: a cancelled install says nothing was changed, with the request id,
 
   const banner = page.getByRole('alert').filter({ hasText: 'GitHub was not connected' });
   await expect(banner).toContainText('The install was cancelled or GitHub refused it. Nothing was changed.');
+  await expect(banner).toContainText('If another tab is still waiting for GitHub, go back to the details there');
   await expect(banner).toContainText('Request ID: req-7f3a');
   await banner.getByRole('link', { name: 'Back to Connections' }).click();
 

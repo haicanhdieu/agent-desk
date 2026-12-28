@@ -686,11 +686,18 @@ describe('permission and project scope', () => {
       expect((await send('POST', '/api/projects', mem, {})).statusCode).toBe(403);
       expect((await send('DELETE', `/api/projects/${RANDOM}`, mem)).statusCode).toBe(403);
     });
-    // BR-24, BR-54: the seven project connection routes, a member and a viewer, a real project and a random one.
+    // BR-24, BR-54: the project connection routes, a member and a viewer, a real project and a random one.
     const connectionRoutes: [string, 'GET' | 'POST' | 'PUT' | 'DELETE', (p: string) => string, object?][] = [
       ['list', 'GET', (p) => `/api/projects/${p}/connections`],
       ['connect', 'POST', (p) => `/api/projects/${p}/connections`, { provider: 'fake', method: 'token', fields: {} }],
       ['requestsCreate', 'POST', (p) => `/api/projects/${p}/connection-requests`, { provider: 'fake' }],
+      ['requestsGet', 'GET', (p) => `/api/projects/${p}/connection-requests/${RANDOM}`],
+      [
+        'requestCompletionsCreate',
+        'POST',
+        (p) => `/api/projects/${p}/connection-requests/${RANDOM}/completion`,
+        { accountId: '1' },
+      ],
       ['credentialUpdate', 'PUT', (p) => `/api/projects/${p}/connections/${RANDOM}/credential`, { fields: {} }],
       ['remove', 'DELETE', (p) => `/api/projects/${p}/connections/${RANDOM}`],
       ['repos', 'GET', (p) => `/api/projects/${p}/connections/${RANDOM}/repos`],
@@ -827,6 +834,8 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'projectConnections.list': tenant(403),
   'projectConnections.connect': tenant(403),
   'projectConnections.requestsCreate': tenant(403),
+  'projectConnections.requestsGet': tenant(403),
+  'projectConnections.requestCompletionsCreate': tenant(403),
   'projectConnections.credentialUpdate': tenant(403),
   'projectConnections.remove': tenant(403),
   'projectConnections.webhookConfigurationGet': tenant(403),
@@ -1336,6 +1345,7 @@ describe('denial table over every route, stream and terminal', () => {
       pluginId: 'fake',
       mappingId: '7c1e9a40-3b2d-4f6a-8e55-1d0b4c9a2f77',
       webhookId: '3a8d51c2-6f04-4b7e-9c13-52e7d0a4b8f6',
+      requestId: '7c1f0e52-94ab-4d36-8b7a-1e5d2c90f3a4',
       pendingTriggerId: '9b2f4c70-1d3e-4a58-b6c1-7e0a5d8f3c24',
       name: 'fix',
       version: '1',

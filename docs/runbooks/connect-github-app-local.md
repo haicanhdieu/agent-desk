@@ -8,16 +8,16 @@ Use a real GitHub repo instead of the fake provider while developing. Most work 
 
 GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**:
 
-| Field                     | Value                                                                                                                                                           |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Homepage URL              | `http://localhost:5173`                                                                                                                                         |
-| Callback URL              | `http://localhost:5173/auth/callback/github`                                                                                                                    |
-| Setup URL (post-install)  | `http://localhost:5173/api/connections/github/callback`                                                                                                         |
-| Webhook                   | **Off**. GitHub can't reach localhost, so use **Polling** mode. Agent Desk creates no webhook at GitHub; set one up by hand on a deployment (end of section 2). |
-| Repository permissions    | Contents: read & write; Issues: read & write; Pull requests: read & write; Metadata: read                                                                       |
-| Account permissions       | **Email addresses: read-only** (sign-in fails with `email_not_found` without it)                                                                                |
-| Organization permissions  | **Members: read-only** (without it, org installs are not auto-linked)                                                                                           |
-| Where can it be installed | Only on this account                                                                                                                                            |
+| Field                     | Value                                                                                                                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Homepage URL              | `http://localhost:5173`                                                                                                                                                      |
+| Callback URL              | `http://localhost:5173/auth/callback/github`                                                                                                                                 |
+| Setup URL (post-install)  | Optional: `http://localhost:5173/api/connections/github/callback`. Without it GitHub leaves you on its page after the install, and Agent Desk finds the installation itself. |
+| Webhook                   | **Off**. GitHub can't reach localhost, so use **Polling** mode. Agent Desk creates no webhook at GitHub; set one up by hand on a deployment (end of section 2).              |
+| Repository permissions    | Contents: read & write; Issues: read & write; Pull requests: read & write; Metadata: read                                                                                    |
+| Account permissions       | **Email addresses: read-only** (sign-in fails with `email_not_found` without it)                                                                                             |
+| Organization permissions  | **Members: read-only** (without it, org installs are not auto-linked)                                                                                                        |
+| Where can it be installed | Only on this account                                                                                                                                                         |
 
 Then generate a **private key** (`.pem`). A client secret is optional.
 
@@ -27,9 +27,9 @@ There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_
 
 1. Open the project, then **Connections**, and choose GitHub.
 2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id and client secret are optional. There is no webhook field: the webhook is set up afterwards with **Configure webhook**, and only if GitHub can reach Agent Desk.
-3. Install the App through the project's slug when GitHub opens, on a **throwaway test repo**. A run can push to it.
+3. GitHub opens in a new tab. Install the App there on a **throwaway test repo**: a run can push to it. Keep the Agent Desk page open; it connects by itself when the App is installed. If an owner has to approve the install, it waits for that too.
 
-If the App is already installed (exactly one installation), there is no install step: Agent Desk connects to that installation and returns to Connections. With a client id and secret it goes through GitHub's authorization page first, so add `http://localhost:5173/api/connections/github/callback` to the App's **Callback URL** list.
+If the App is already installed, there is no install step: Agent Desk connects to that installation, or asks which account when there are several. With a client id and secret it goes through GitHub's authorization page first, so add `http://localhost:5173/api/connections/github/callback` to the App's **Callback URL** list, or leave both fields empty.
 
 Never commit the key or paste it into issues, PRs or agent prompts ([security.md](../conventions/security.md)).
 
