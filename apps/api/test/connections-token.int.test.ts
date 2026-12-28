@@ -503,6 +503,42 @@ describe('a first connection that GitHub never sends back', () => {
     expect(await read(o, next?.path ?? '')).toMatchObject({ status: 'found' });
   });
 
+  /** Runs `meanwhile` right after the waiting values are read the first time, as another request would. */
+  function afterFirstRead(o: Owner, meanwhile: () => Promise<void>) {
+    const name = `org-${o.orgId}-connect-setup-${o.projectId}-github`;
+    const get = t.secrets.get.bind(t.secrets);
+    let pending = true;
+    return vi.spyOn(t.secrets, 'get').mockImplementation(async (asked) => {
+      const value = await get(asked);
+      if (pending && asked === name) {
+        pending = false;
+        await meanwhile();
+      }
+      return value;
+    });
+  }
+
+  it.each(['completion', 'callback'] as const)(
+    'a confirmation asked by the %s does not replace the values of a later start',
+    async (from) => {
+      app.listed = [11];
+      const o = await owner();
+      const first = await begin(o, SETUP);
+      let next: Awaited<ReturnType<typeof begin>> | undefined;
+      const spy = afterFirstRead(o, async () => {
+        next = await begin(o);
+      });
+      if (from === 'completion') {
+        expect((await complete(o, first.path, '11')).statusCode).toBe(404);
+      } else {
+        const back = await callback(o, { installation_id: '11', state: first.state });
+        expect(String(back.headers['location'])).toMatch(/connectError=github$/);
+      }
+      spy.mockRestore();
+      expect(await read(o, next?.path ?? '')).toMatchObject({ status: 'found' });
+    },
+  );
+
   it('a start is only for the person who made it, in its own project, until another start takes its place', async () => {
     app.listed = [11];
     const o = await owner();
