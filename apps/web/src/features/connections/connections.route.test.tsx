@@ -638,10 +638,13 @@ describe('project Connections page', () => {
       accountId: names.length === 1 ? '1' : null,
     });
 
-    /** Answers the start, the reads in order (the last one repeats; a number is an error status) and the completion. */
-    function script(reads: (object | number)[], completion: object | number = connectedAnswer) {
+    /**
+     * Answers the start, the reads and the completions in order (the last one repeats; a number is an error status).
+     */
+    function script(reads: (object | number)[], ...completions: (object | number)[]) {
       const bodies: unknown[] = [];
       let read = 0;
+      let sent = 0;
       const answer = (body: object | number, status: number) =>
         typeof body === 'number'
           ? HttpResponse.json(
@@ -660,7 +663,9 @@ describe('project Connections page', () => {
         }),
         http.post(`*/api/projects/:projectId/connection-requests/${REQUEST}/completion`, async ({ request }) => {
           bodies.push(await request.json());
-          return answer(completion, 201);
+          const next = completions[Math.min(sent, completions.length - 1)] ?? connectedAnswer;
+          sent += 1;
+          return answer(next, 201);
         }),
       );
       return { bodies };
@@ -717,9 +722,6 @@ describe('project Connections page', () => {
       const confirm = { status: 'confirm', url: 'https://github.invalid/authorize' };
       const { bodies } = script([foundOn('harbor-labs', 'kim-hale'), connectedAnswer], confirm);
       const { user } = await startApp();
-      await new Promise((r) => setTimeout(r, 2500));
-      console.log('SEEN', seen.slice(-6));
-      console.log(document.querySelector('aside')?.textContent?.slice(0, 300));
       await user.click(await screen.findByRole('radio', { name: 'kim-hale' }));
       await user.click(screen.getByRole('button', { name: 'Connect' }));
       expect(await screen.findByRole('heading', { name: 'Confirm on GitHub' })).toBeInTheDocument();
@@ -727,6 +729,26 @@ describe('project Connections page', () => {
       expect(opened).toHaveBeenCalledExactlyOnceWith('https://github.invalid/authorize');
       comeBack();
       expect(await screen.findByText('Connected GitHub.')).toBeInTheDocument();
+    });
+
+    it('a completion that gets no answer is sent again, and the form is not dropped', async () => {
+      vi.spyOn(redirects, 'open').mockReturnValue(true);
+      const { bodies } = script([foundOn('harbor-labs')], 503, connectedAnswer);
+      await startApp();
+      expect(await screen.findByText('GitHub is not answering. Agent Desk keeps trying.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Back to the details' })).toBeEnabled();
+      expect(await screen.findByText('Connected GitHub.', {}, { timeout: 8000 })).toBeInTheDocument();
+      expect(bodies).toEqual([{ accountId: '1' }, { accountId: '1' }]);
+    }, 15_000);
+
+    it('reads the connections list again when a completion fails', async () => {
+      vi.spyOn(redirects, 'open').mockReturnValue(true);
+      script([foundOn('harbor-labs')], 409);
+      const list = `GET /api/projects/${P}/connections`;
+      await startApp();
+      expect(await screen.findByText('Could not connect to GitHub')).toBeInTheDocument();
+      // The first read of the page, and the one after the failure.
+      await waitFor(() => expect(seen.filter((s) => s === list).length).toBeGreaterThanOrEqual(2));
     });
 
     it.each([

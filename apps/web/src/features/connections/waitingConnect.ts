@@ -11,6 +11,10 @@ const POLL_MS = 3000;
 /** After this many reads (some ten minutes) the person is waiting for somebody else: read less often. */
 const FAST_READS = 200;
 const SLOW_POLL_MS = 15_000;
+/** The last read got no answer: give the provider or the network a moment. */
+const UNANSWERED_POLL_MS = 10_000;
+/** Told to slow down (429). */
+const RATE_LIMITED_MS = 60_000;
 
 interface Started {
   requestId: string;
@@ -20,6 +24,20 @@ interface Started {
 
 /** The provider or the network did not answer: the start still stands, so the page keeps reading. */
 const isTransient = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
+const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429;
+
+/** How long until the request is read again; false ends the reading. */
+export function nextReadIn(state: {
+  error: unknown;
+  data: ConnectionRequestDto | undefined;
+  dataUpdateCount: number;
+}): number | false {
+  if (state.error !== null && !isTransient(state.error)) return false;
+  const status = state.data?.status;
+  if (status === 'found' || status === 'connected') return false;
+  if (state.error !== null) return isRateLimited(state.error) ? RATE_LIMITED_MS : UNANSWERED_POLL_MS;
+  return state.dataUpdateCount > FAST_READS ? SLOW_POLL_MS : POLL_MS;
+}
 
 /**
  * A started connect that the provider may never send the person back from. It opens the provider in a new tab, reads the
@@ -38,6 +56,8 @@ export function useWaitingConnect(i: {
   /** The pages opened in a new tab for this start, and whether the browser let each one open. */
   const [tabs, setTabs] = useState<Record<string, boolean>>({});
   const handled = useRef(new Set<string>());
+  /** The completion got no answer and is sent again. */
+  const [retrying, setRetrying] = useState(false);
   const callbacks = useRef(i);
   useEffect(() => {
     callbacks.current = i;
@@ -55,24 +75,35 @@ export function useWaitingConnect(i: {
     // The person is in the other tab while this waits, so it reads in the background too.
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: 'always',
-    refetchInterval: (query) => {
-      if (query.state.error !== null && !isTransient(query.state.error)) return false;
-      const status = query.state.data?.status;
-      if (status === 'found' || status === 'connected') return false;
-      return query.state.dataUpdateCount > FAST_READS ? SLOW_POLL_MS : POLL_MS;
-    },
+    refetchInterval: (query) => nextReadIn(query.state),
   });
   const completion = useMutation<ConnectionRequestDto, unknown, { requestId: string; accountId: string }>({
     mutationFn: ({ requestId: id, accountId }) =>
       api.projectConnections.requestCompletionsCreate({ params: { projectId, requestId: id }, body: { accountId } }),
     onSuccess: (data, { requestId: id }) => {
+      setRetrying(false);
       queryClient.setQueryData([...projectConnectionsKey(org, projectId), 'requests', id], data);
     },
+    onError: (e) => {
+      setRetrying(isTransient(e));
+      // The API may have saved something before it failed: the list is read again.
+      void settled(queryClient, org, projectId);
+    },
   });
+
+  // As a read that gets no answer: the start still stands, so the same completion is sent again until it is answered.
+  const { mutate, error: completionError, variables } = completion;
+  const unanswered = completionError !== null && isTransient(completionError);
+  useEffect(() => {
+    if (!unanswered || variables === undefined) return;
+    const timer = setTimeout(() => mutate(variables), isRateLimited(completionError) ? RATE_LIMITED_MS : POLL_MS);
+    return () => clearTimeout(timer);
+  }, [unanswered, completionError, variables, mutate]);
 
   const stop = () => {
     setStarted(null);
     setTabs({});
+    setRetrying(false);
     completion.reset();
   };
 
@@ -89,14 +120,14 @@ export function useWaitingConnect(i: {
     setTabs((cur) => ({ ...cur, [page]: opened }));
   };
   const data = request.data;
-  const failure = request.error ?? completion.error;
   useEffect(() => {
     if (started === null) return;
     const readFailed = request.error !== null && (data === undefined || !isTransient(request.error));
-    if (completion.error !== null || readFailed) {
+    const refused = completion.error !== null && !unanswered;
+    if (refused || readFailed) {
       once('failed', () => {
         stop();
-        callbacks.current.onFailed(failure);
+        callbacks.current.onFailed(refused ? completion.error : request.error);
       });
       return;
     }
@@ -118,7 +149,10 @@ export function useWaitingConnect(i: {
   });
 
   let waiting: ConnectWaiting | undefined;
-  if (started !== null && data !== undefined && !completion.isPending) {
+  if (started !== null && retrying) {
+    // Back stays usable while the completion is sent again.
+    waiting = { step: 'waiting', url: started.url, opened: tabs.install === true, silent: true };
+  } else if (started !== null && data !== undefined && !completion.isPending) {
     const silent = request.error !== null;
     if (data.status === 'waiting') {
       waiting = {
@@ -137,6 +171,7 @@ export function useWaitingConnect(i: {
   return {
     start: (next: Started) => {
       setTabs({});
+      setRetrying(false);
       completion.reset();
       setStarted(next);
     },

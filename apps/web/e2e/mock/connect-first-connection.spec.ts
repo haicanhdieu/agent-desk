@@ -23,6 +23,8 @@ interface Script {
   /** What each read of the request answers, in order; the last one repeats. A number is an error status. */
   reads: (ConnectionRequestDto | number)[];
   completion?: ConnectionRequestDto | number;
+  /** How many completions get a 503 before `completion` answers. */
+  unanswered?: number;
 }
 
 const connected: ConnectionRequestDto = { status: 'connected', connectionId: CONNECTION_ID };
@@ -41,11 +43,12 @@ async function scriptRequest(page: Page, script: Script): Promise<void> {
       route.fulfill({ contentType: 'text/html', body: '<h1>Provider page</h1>' }),
     );
   await page.addInitScript(
-    ({ reads, completion, start }) => {
+    ({ reads, completion, unanswered, start }) => {
       const calls: string[] = [];
       Object.assign(window, { __requests: calls });
       const original = window.fetch.bind(window);
       let read = 0;
+      let dropped = 0;
       const answer = (body: unknown, ok: number) =>
         typeof body === 'number'
           ? new Response(JSON.stringify({ type: 'about:blank', title: 'error', status: body }), {
@@ -63,7 +66,10 @@ async function scriptRequest(page: Page, script: Script): Promise<void> {
         const text = typeof init?.body === 'string' ? init.body : ((await req?.clone().text()) ?? '');
         calls.push(`${method} ${tail}${tail.endsWith('/completion') ? ` ${text}` : ''}`);
         if (tail === '') return answer(start, 201);
-        if (tail.endsWith('/completion')) return answer(completion ?? { status: 'connected' }, 201);
+        if (tail.endsWith('/completion')) {
+          if (dropped++ < (unanswered ?? 0)) return answer(503, 201);
+          return answer(completion ?? { status: 'connected' }, 201);
+        }
         const next = reads[Math.min(read, reads.length - 1)];
         read += 1;
         return answer(next, 200);
@@ -171,6 +177,15 @@ test.describe('a first connection to an App with no return address', () => {
     await expect(pane.getByLabel('App ID')).toHaveValue('1234567');
   });
 
+  test('a completion that gets no answer is sent again, and the form is not dropped', async ({ page }) => {
+    await scriptRequest(page, { reads: [found('harbor-labs')], completion: connected, unanswered: 1 });
+    const pane = await fillApp(page);
+    await submit(pane);
+    await expect(pane.getByText('GitHub is not answering. Agent Desk keeps trying.')).toBeVisible();
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible({ timeout: 15_000 });
+    expect((await callsOf(page)).filter((c) => c.includes('/completion'))).toHaveLength(2);
+  });
+
   test('closing the pane ends the wait: nothing is read or connected after it', async ({ page }) => {
     await scriptRequest(page, { reads: [waiting, waiting, found('harbor-labs')], completion: connected });
     const pane = await fillApp(page);
@@ -189,6 +204,7 @@ test.describe('a first connection to an App with no return address', () => {
   test('back from an App with a return address, an install that waits for an owner says so', async ({ page }) => {
     await page.goto(`${CONNECTIONS}?connectPending=github`);
     await expect(page.getByText('GitHub waits for an approval')).toBeVisible();
+    await expect(page.getByText(/If the tab where you started is still waiting, leave it open/)).toBeVisible();
     await expect(page.getByText('GitHub was not connected')).toHaveCount(0);
   });
 });

@@ -703,7 +703,8 @@ function ReturnBanner({
   if (outcome === 'pending') {
     return (
       <Banner tone="late" icon={<Icon name="info" size={16} />} live="polite" title={`${name} waits for an approval`}>
-        An owner of the {name} account has to approve the request. Once they have, connect {name} again here.
+        An owner of the {name} account has to approve the request. If the tab where you started is still waiting, leave
+        it open: it connects by itself. Otherwise connect {name} again here once they have.
       </Banner>
     );
   }
@@ -719,7 +720,8 @@ function ReturnBanner({
         </Button>
       }
     >
-      The install was cancelled or {name} refused it. Nothing was changed.
+      The install was cancelled or {name} refused it. Nothing was changed. If another tab is still waiting for {name},
+      go back to the details there and continue again.
       {requestId !== undefined && <> Request ID: {requestId}</>}
     </Banner>
   ) : (

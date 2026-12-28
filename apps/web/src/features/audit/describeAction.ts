@@ -79,7 +79,8 @@ const KEY_PAST: Record<string, string> = {
   'runners.size': 'resized',
   'runners.networkAccess': 'updated the network access on',
   'projectConnections.remove': 'disconnected',
-  'projectConnections.requestCompletionsCreate': 'completed',
+  // The answer may only ask for a confirmation: the entry does not say the request is finished.
+  'projectConnections.requestCompletionsCreate': 'continued',
   'projectConnections.webhookConfigurationReplace': 'configured',
   'projectConnections.webhookCreate': 'created',
   'projectConnections.webhookRemove': 'removed',
