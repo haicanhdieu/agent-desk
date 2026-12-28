@@ -327,7 +327,7 @@ describe('providers and connections handlers (Connections page)', () => {
   });
 });
 
-describe('project connection handlers (project Connections page, Repository and board)', () => {
+describe('project connection handlers (project Connections page, Sources)', () => {
   const params = { projectId: P };
   const jira = projectConnectionItems.jiraBoardOnly;
   const github = projectConnectionItems.githubRepositoryOnly;

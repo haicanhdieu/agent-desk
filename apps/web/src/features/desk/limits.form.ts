@@ -262,18 +262,18 @@ export interface LimitsPanes {
 
 /**
  * The one open Edit pane of the Limits page: its draft, its checks, its save and the "Discard changes?" question for
- * every way out. `active` is false while another destination of the route is shown.
+ * every way out.
  */
 export function useLimitsPanes(
   org: string,
   project: ProjectDto,
-  { active, mayEdit, onSaved }: { active: boolean; mayEdit: boolean; onSaved(): void },
+  { mayEdit, onSaved }: { mayEdit: boolean; onSaved(): void },
 ): LimitsPanes {
   const qc = useQueryClient();
   const [state, setState] = useState<Editing>();
-  // Another destination and another project's address keep this component: the pane must not follow them.
-  if (state && (!active || state.projectId !== project.id)) setState(undefined);
-  const editing = active && mayEdit && state?.projectId === project.id ? state : undefined;
+  // Another project's address keeps this component: the pane must not follow it.
+  if (state && state.projectId !== project.id) setState(undefined);
+  const editing = mayEdit && state?.projectId === project.id ? state : undefined;
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
   const [discarding, setDiscarding] = useState<{ go(): void }>();
@@ -362,10 +362,9 @@ export function useLimitsPanes(
     }
   };
 
-  // A menu item, a link or browser Back: another page, or another destination of this route.
+  // A menu item, a link or browser Back: another page.
   const leaving = useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      current.pathname !== next.pathname || tabOf(current.search) !== tabOf(next.search),
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname,
     disabled: !dirty,
     withResolver: true,
   });
@@ -427,9 +426,4 @@ export function useLimitsPanes(
     },
     discard,
   };
-}
-
-/** The destination (`?tab=`) of a location's search; other routes have none. */
-function tabOf(search: object): unknown {
-  return 'tab' in search ? search.tab : undefined;
 }

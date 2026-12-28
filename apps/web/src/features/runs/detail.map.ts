@@ -309,8 +309,8 @@ function chain(run: RunCore, ticketRuns: RunCore[], runsHref: string, now: Date)
 export interface RunDetailLinks {
   /** The project's runs list; a run is `${runs}/<number>`. */
   runs: string;
-  /** Agent & settings (the time limit); left out for a caller who may not open the Desk (issue 216). */
-  agent?: string;
+  /** The Limits page (the time limit); left out for a caller who may not open it (issue 216). */
+  limits?: string;
   /** Connections (an agent's form opens with `?edit=<agentId>`); left out for a caller who may not open it. */
   connections?: string;
   /** The Runners page on its Setup script tab, for a run that failed in setup and has no runner of its own. */
@@ -437,8 +437,8 @@ function endNote(
       return {
         title: `Timed out at the ${formatLimit(run.timeoutSeconds)} limit`,
         body: run.failureReason ?? '',
-        actions: links.agent
-          ? [{ label: 'Change time limit', href: timeLimitHref(links.agent, run.number, 'timed_out'), icon: 'clock' }]
+        actions: links.limits
+          ? [{ label: 'Change time limit', href: timeLimitHref(links.limits, run.number, 'timed_out'), icon: 'clock' }]
           : [],
       };
     default:
@@ -603,8 +603,8 @@ function countdownOf(run: RunCore, project: ProjectDto): RunDetailData['countdow
 }
 
 /** Limits, told which run sent the person there: the page shows that run's note. */
-const timeLimitHref = (agent: string, run: number, from: 'paused' | 'timed_out'): string =>
-  `${agent}?tab=limits&run=${run}&from=${from}`;
+const timeLimitHref = (limits: string, run: number, from: 'paused' | 'timed_out'): string =>
+  `${limits}?run=${run}&from=${from}`;
 
 /** The kept (paused, or succeeded with a session that is still kept) or expired session of a run (ADR 0108). */
 function sessionOf(run: RunCore, events: RunEventDto[], now: Date, links: RunDetailLinks): RunDetailData['session'] {
@@ -663,7 +663,8 @@ function sessionOf(run: RunCore, events: RunEventDto[], now: Date, links: RunDet
     return {
       state: 'paused',
       ...(stopped && { stopped: true as const }),
-      ...(timedUp && links.agent !== undefined && { timeLimitHref: timeLimitHref(links.agent, run.number, 'paused') }),
+      ...(timedUp &&
+        links.limits !== undefined && { timeLimitHref: timeLimitHref(links.limits, run.number, 'paused') }),
       ...(headline !== undefined && { headline }),
       ...(detail !== undefined && { detail }),
       ...(gaveUp !== undefined && { autoResumeGaveUp: gaveUp }),

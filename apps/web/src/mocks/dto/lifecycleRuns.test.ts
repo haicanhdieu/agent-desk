@@ -15,7 +15,7 @@ import {
 // The browser mock's extra runs back the mocked e2e specs: each must parse and read as the state it stands for.
 const project = projectFixtures[0];
 if (!project) throw new Error('fixtures missing');
-const links = { runs: '/o/alice/p/p1/runs', agent: '/o/alice/p/p1/desk/agent' };
+const links = { runs: '/o/alice/p/p1/runs', limits: '/o/alice/p/p1/desk/limits' };
 const now = new Date();
 
 const open = (number: number) => {

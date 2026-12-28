@@ -240,7 +240,7 @@ test.describe('BR-28: the total unset blocks every run', () => {
         await expect(page.getByRole('status', { name: 'Waiting for capacity' })).toContainText(NOT_SET_NOTE);
 
         // The project's Limits tab and the org's Resources tab show the platform-unset state.
-        await page.goto(`/o/${tenant.slug}/p/${tenant.projectId}/desk/agent?tab=limits`);
+        await page.goto(`/o/${tenant.slug}/p/${tenant.projectId}/desk/limits`);
         await expect(page.getByText(NOT_SET_BANNER, { exact: true })).toBeVisible();
         await page.goto(`/o/${tenant.slug}/settings/resources`);
         await expect(page.getByText(NOT_SET_BANNER, { exact: true })).toBeVisible();

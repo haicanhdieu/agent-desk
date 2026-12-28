@@ -1,6 +1,6 @@
 import { expect, test, type APIResponse } from '@playwright/test';
 import { OrgResourcesSchema, ProjectResourcesSchema } from '@agentdesk/contracts';
-import { AMPLE_LIMITS, API, bareAdmin, deskAgentUrl, findAllocationRow, ok } from './helpers';
+import { AMPLE_LIMITS, API, bareAdmin, deskUrl, findAllocationRow, ok } from './helpers';
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
@@ -117,7 +117,7 @@ test.describe('BR-5 and BR-29: a member or viewer has no access to Limits or the
   test('TC-5.4: a member gets no access to the Limits page, and the project and org figures answer 403', async () => {
     const page = await cast.b.ctx.newPage();
     try {
-      await page.goto(`${deskAgentUrl(cast.slug, cast.p1)}?tab=limits`);
+      await page.goto(deskUrl(cast.slug, cast.p1, 'limits'));
       await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
       await expect(page.getByRole('meter')).toHaveCount(0);
     } finally {

@@ -28,7 +28,7 @@ import {
  */
 test.describe.configure({ timeout: 60_000 });
 
-const LIMITS = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`;
+const LIMITS = `/o/${ORG}/p/${INVOICER_API}/desk/limits`;
 const GENERAL = (runnerId: string) => `/o/${ORG}/p/${INVOICER_API}/desk/runners?runner=${runnerId}&tab=general`;
 const projectResources = '^/api/projects/[^/]+/resources$';
 

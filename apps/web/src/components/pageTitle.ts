@@ -34,12 +34,12 @@ export const DESK_CRUMB: Record<'skills' | 'rules' | 'setup' | 'agent' | 'connec
     audit: 'Audit log',
   };
 
-/** The four destinations of the Agent route; the title of each is also its visible page header. */
+/** The Agents title and the three Desk destinations; the title of each is also its visible page header. */
 export const AGENT_DESTINATION_TITLES = {
   agents: 'Agents',
-  github: 'Repository and board',
+  github: 'Sources',
   limits: 'Limits',
-  danger: 'Danger zone',
+  danger: 'Advance',
 } as const;
 
 export type AgentDestinationKey = keyof typeof AGENT_DESTINATION_TITLES;

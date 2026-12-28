@@ -48,14 +48,17 @@ import { Route as PlatformOrgsOrgIdProjectsRouteImport } from './routes/platform
 import { Route as OOrgPProjectIndexRouteImport } from './routes/o.$org.p.$project.index';
 import { Route as OOrgProjectsNewStepRouteImport } from './routes/o.$org.projects.new.$step';
 import { Route as OOrgPProjectDeskIndexRouteImport } from './routes/o.$org.p.$project.desk.index';
+import { Route as OOrgPProjectDeskAdvanceRouteImport } from './routes/o.$org.p.$project.desk.advance';
 import { Route as OOrgPProjectDeskAgentRouteImport } from './routes/o.$org.p.$project.desk.agent';
 import { Route as OOrgPProjectDeskAuditRouteImport } from './routes/o.$org.p.$project.desk.audit';
 import { Route as OOrgPProjectDeskConnectionsRouteImport } from './routes/o.$org.p.$project.desk.connections';
+import { Route as OOrgPProjectDeskLimitsRouteImport } from './routes/o.$org.p.$project.desk.limits';
 import { Route as OOrgPProjectDeskMembersRouteImport } from './routes/o.$org.p.$project.desk.members';
 import { Route as OOrgPProjectDeskRulesRouteImport } from './routes/o.$org.p.$project.desk.rules';
 import { Route as OOrgPProjectDeskRunnersRouteImport } from './routes/o.$org.p.$project.desk.runners';
 import { Route as OOrgPProjectDeskSetupRouteImport } from './routes/o.$org.p.$project.desk.setup';
 import { Route as OOrgPProjectDeskSkillsRouteImport } from './routes/o.$org.p.$project.desk.skills';
+import { Route as OOrgPProjectDeskSourcesRouteImport } from './routes/o.$org.p.$project.desk.sources';
 import { Route as OOrgPProjectDeskSpawnersRouteImport } from './routes/o.$org.p.$project.desk.spawners';
 import { Route as OOrgPProjectRunsIndexRouteImport } from './routes/o.$org.p.$project.runs.index';
 import { Route as OOrgPProjectRunsRunRouteImport } from './routes/o.$org.p.$project.runs.$run';
@@ -260,6 +263,11 @@ const OOrgPProjectDeskIndexRoute = OOrgPProjectDeskIndexRouteImport.update({
   path: '/desk/',
   getParentRoute: () => OOrgPProjectRoute,
 } as any);
+const OOrgPProjectDeskAdvanceRoute = OOrgPProjectDeskAdvanceRouteImport.update({
+  id: '/desk/advance',
+  path: '/desk/advance',
+  getParentRoute: () => OOrgPProjectRoute,
+} as any);
 const OOrgPProjectDeskAgentRoute = OOrgPProjectDeskAgentRouteImport.update({
   id: '/desk/agent',
   path: '/desk/agent',
@@ -276,6 +284,11 @@ const OOrgPProjectDeskConnectionsRoute =
     path: '/desk/connections',
     getParentRoute: () => OOrgPProjectRoute,
   } as any);
+const OOrgPProjectDeskLimitsRoute = OOrgPProjectDeskLimitsRouteImport.update({
+  id: '/desk/limits',
+  path: '/desk/limits',
+  getParentRoute: () => OOrgPProjectRoute,
+} as any);
 const OOrgPProjectDeskMembersRoute = OOrgPProjectDeskMembersRouteImport.update({
   id: '/desk/members',
   path: '/desk/members',
@@ -299,6 +312,11 @@ const OOrgPProjectDeskSetupRoute = OOrgPProjectDeskSetupRouteImport.update({
 const OOrgPProjectDeskSkillsRoute = OOrgPProjectDeskSkillsRouteImport.update({
   id: '/desk/skills',
   path: '/desk/skills',
+  getParentRoute: () => OOrgPProjectRoute,
+} as any);
+const OOrgPProjectDeskSourcesRoute = OOrgPProjectDeskSourcesRouteImport.update({
+  id: '/desk/sources',
+  path: '/desk/sources',
   getParentRoute: () => OOrgPProjectRoute,
 } as any);
 const OOrgPProjectDeskSpawnersRoute =
@@ -363,14 +381,17 @@ export interface FileRoutesByFullPath {
   '/platform/orgs/$orgId/': typeof PlatformOrgsOrgIdIndexRoute;
   '/o/$org/projects/new/$step': typeof OOrgProjectsNewStepRoute;
   '/o/$org/p/$project/': typeof OOrgPProjectIndexRoute;
+  '/o/$org/p/$project/desk/advance': typeof OOrgPProjectDeskAdvanceRoute;
   '/o/$org/p/$project/desk/agent': typeof OOrgPProjectDeskAgentRoute;
   '/o/$org/p/$project/desk/audit': typeof OOrgPProjectDeskAuditRoute;
   '/o/$org/p/$project/desk/connections': typeof OOrgPProjectDeskConnectionsRouteWithChildren;
+  '/o/$org/p/$project/desk/limits': typeof OOrgPProjectDeskLimitsRoute;
   '/o/$org/p/$project/desk/members': typeof OOrgPProjectDeskMembersRoute;
   '/o/$org/p/$project/desk/rules': typeof OOrgPProjectDeskRulesRoute;
   '/o/$org/p/$project/desk/runners': typeof OOrgPProjectDeskRunnersRoute;
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
+  '/o/$org/p/$project/desk/sources': typeof OOrgPProjectDeskSourcesRoute;
   '/o/$org/p/$project/desk/spawners': typeof OOrgPProjectDeskSpawnersRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
   '/o/$org/p/$project/desk/': typeof OOrgPProjectDeskIndexRoute;
@@ -411,14 +432,17 @@ export interface FileRoutesByTo {
   '/platform/orgs/$orgId': typeof PlatformOrgsOrgIdIndexRoute;
   '/o/$org/projects/new/$step': typeof OOrgProjectsNewStepRoute;
   '/o/$org/p/$project': typeof OOrgPProjectIndexRoute;
+  '/o/$org/p/$project/desk/advance': typeof OOrgPProjectDeskAdvanceRoute;
   '/o/$org/p/$project/desk/agent': typeof OOrgPProjectDeskAgentRoute;
   '/o/$org/p/$project/desk/audit': typeof OOrgPProjectDeskAuditRoute;
   '/o/$org/p/$project/desk/connections': typeof OOrgPProjectDeskConnectionsRouteWithChildren;
+  '/o/$org/p/$project/desk/limits': typeof OOrgPProjectDeskLimitsRoute;
   '/o/$org/p/$project/desk/members': typeof OOrgPProjectDeskMembersRoute;
   '/o/$org/p/$project/desk/rules': typeof OOrgPProjectDeskRulesRoute;
   '/o/$org/p/$project/desk/runners': typeof OOrgPProjectDeskRunnersRoute;
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
+  '/o/$org/p/$project/desk/sources': typeof OOrgPProjectDeskSourcesRoute;
   '/o/$org/p/$project/desk/spawners': typeof OOrgPProjectDeskSpawnersRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
   '/o/$org/p/$project/desk': typeof OOrgPProjectDeskIndexRoute;
@@ -465,14 +489,17 @@ export interface FileRoutesById {
   '/platform/orgs/$orgId/': typeof PlatformOrgsOrgIdIndexRoute;
   '/o/$org/projects/new/$step': typeof OOrgProjectsNewStepRoute;
   '/o/$org/p/$project/': typeof OOrgPProjectIndexRoute;
+  '/o/$org/p/$project/desk/advance': typeof OOrgPProjectDeskAdvanceRoute;
   '/o/$org/p/$project/desk/agent': typeof OOrgPProjectDeskAgentRoute;
   '/o/$org/p/$project/desk/audit': typeof OOrgPProjectDeskAuditRoute;
   '/o/$org/p/$project/desk/connections': typeof OOrgPProjectDeskConnectionsRouteWithChildren;
+  '/o/$org/p/$project/desk/limits': typeof OOrgPProjectDeskLimitsRoute;
   '/o/$org/p/$project/desk/members': typeof OOrgPProjectDeskMembersRoute;
   '/o/$org/p/$project/desk/rules': typeof OOrgPProjectDeskRulesRoute;
   '/o/$org/p/$project/desk/runners': typeof OOrgPProjectDeskRunnersRoute;
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
+  '/o/$org/p/$project/desk/sources': typeof OOrgPProjectDeskSourcesRoute;
   '/o/$org/p/$project/desk/spawners': typeof OOrgPProjectDeskSpawnersRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
   '/o/$org/p/$project/desk/': typeof OOrgPProjectDeskIndexRoute;
@@ -520,14 +547,17 @@ export interface FileRouteTypes {
     | '/platform/orgs/$orgId/'
     | '/o/$org/projects/new/$step'
     | '/o/$org/p/$project/'
+    | '/o/$org/p/$project/desk/advance'
     | '/o/$org/p/$project/desk/agent'
     | '/o/$org/p/$project/desk/audit'
     | '/o/$org/p/$project/desk/connections'
+    | '/o/$org/p/$project/desk/limits'
     | '/o/$org/p/$project/desk/members'
     | '/o/$org/p/$project/desk/rules'
     | '/o/$org/p/$project/desk/runners'
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
+    | '/o/$org/p/$project/desk/sources'
     | '/o/$org/p/$project/desk/spawners'
     | '/o/$org/p/$project/runs/$run'
     | '/o/$org/p/$project/desk/'
@@ -568,14 +598,17 @@ export interface FileRouteTypes {
     | '/platform/orgs/$orgId'
     | '/o/$org/projects/new/$step'
     | '/o/$org/p/$project'
+    | '/o/$org/p/$project/desk/advance'
     | '/o/$org/p/$project/desk/agent'
     | '/o/$org/p/$project/desk/audit'
     | '/o/$org/p/$project/desk/connections'
+    | '/o/$org/p/$project/desk/limits'
     | '/o/$org/p/$project/desk/members'
     | '/o/$org/p/$project/desk/rules'
     | '/o/$org/p/$project/desk/runners'
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
+    | '/o/$org/p/$project/desk/sources'
     | '/o/$org/p/$project/desk/spawners'
     | '/o/$org/p/$project/runs/$run'
     | '/o/$org/p/$project/desk'
@@ -621,14 +654,17 @@ export interface FileRouteTypes {
     | '/platform/orgs/$orgId/'
     | '/o/$org/projects/new/$step'
     | '/o/$org/p/$project/'
+    | '/o/$org/p/$project/desk/advance'
     | '/o/$org/p/$project/desk/agent'
     | '/o/$org/p/$project/desk/audit'
     | '/o/$org/p/$project/desk/connections'
+    | '/o/$org/p/$project/desk/limits'
     | '/o/$org/p/$project/desk/members'
     | '/o/$org/p/$project/desk/rules'
     | '/o/$org/p/$project/desk/runners'
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
+    | '/o/$org/p/$project/desk/sources'
     | '/o/$org/p/$project/desk/spawners'
     | '/o/$org/p/$project/runs/$run'
     | '/o/$org/p/$project/desk/'
@@ -924,6 +960,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgPProjectDeskIndexRouteImport;
       parentRoute: typeof OOrgPProjectRoute;
     };
+    '/o/$org/p/$project/desk/advance': {
+      id: '/o/$org/p/$project/desk/advance';
+      path: '/desk/advance';
+      fullPath: '/o/$org/p/$project/desk/advance';
+      preLoaderRoute: typeof OOrgPProjectDeskAdvanceRouteImport;
+      parentRoute: typeof OOrgPProjectRoute;
+    };
     '/o/$org/p/$project/desk/agent': {
       id: '/o/$org/p/$project/desk/agent';
       path: '/desk/agent';
@@ -943,6 +986,13 @@ declare module '@tanstack/react-router' {
       path: '/desk/connections';
       fullPath: '/o/$org/p/$project/desk/connections';
       preLoaderRoute: typeof OOrgPProjectDeskConnectionsRouteImport;
+      parentRoute: typeof OOrgPProjectRoute;
+    };
+    '/o/$org/p/$project/desk/limits': {
+      id: '/o/$org/p/$project/desk/limits';
+      path: '/desk/limits';
+      fullPath: '/o/$org/p/$project/desk/limits';
+      preLoaderRoute: typeof OOrgPProjectDeskLimitsRouteImport;
       parentRoute: typeof OOrgPProjectRoute;
     };
     '/o/$org/p/$project/desk/members': {
@@ -978,6 +1028,13 @@ declare module '@tanstack/react-router' {
       path: '/desk/skills';
       fullPath: '/o/$org/p/$project/desk/skills';
       preLoaderRoute: typeof OOrgPProjectDeskSkillsRouteImport;
+      parentRoute: typeof OOrgPProjectRoute;
+    };
+    '/o/$org/p/$project/desk/sources': {
+      id: '/o/$org/p/$project/desk/sources';
+      path: '/desk/sources';
+      fullPath: '/o/$org/p/$project/desk/sources';
+      preLoaderRoute: typeof OOrgPProjectDeskSourcesRouteImport;
       parentRoute: typeof OOrgPProjectRoute;
     };
     '/o/$org/p/$project/desk/spawners': {
@@ -1099,14 +1156,17 @@ const OOrgPProjectDeskConnectionsRouteWithChildren =
 
 interface OOrgPProjectRouteChildren {
   OOrgPProjectIndexRoute: typeof OOrgPProjectIndexRoute;
+  OOrgPProjectDeskAdvanceRoute: typeof OOrgPProjectDeskAdvanceRoute;
   OOrgPProjectDeskAgentRoute: typeof OOrgPProjectDeskAgentRoute;
   OOrgPProjectDeskAuditRoute: typeof OOrgPProjectDeskAuditRoute;
   OOrgPProjectDeskConnectionsRoute: typeof OOrgPProjectDeskConnectionsRouteWithChildren;
+  OOrgPProjectDeskLimitsRoute: typeof OOrgPProjectDeskLimitsRoute;
   OOrgPProjectDeskMembersRoute: typeof OOrgPProjectDeskMembersRoute;
   OOrgPProjectDeskRulesRoute: typeof OOrgPProjectDeskRulesRoute;
   OOrgPProjectDeskRunnersRoute: typeof OOrgPProjectDeskRunnersRoute;
   OOrgPProjectDeskSetupRoute: typeof OOrgPProjectDeskSetupRoute;
   OOrgPProjectDeskSkillsRoute: typeof OOrgPProjectDeskSkillsRoute;
+  OOrgPProjectDeskSourcesRoute: typeof OOrgPProjectDeskSourcesRoute;
   OOrgPProjectDeskSpawnersRoute: typeof OOrgPProjectDeskSpawnersRoute;
   OOrgPProjectRunsRunRoute: typeof OOrgPProjectRunsRunRoute;
   OOrgPProjectDeskIndexRoute: typeof OOrgPProjectDeskIndexRoute;
@@ -1115,15 +1175,18 @@ interface OOrgPProjectRouteChildren {
 
 const OOrgPProjectRouteChildren: OOrgPProjectRouteChildren = {
   OOrgPProjectIndexRoute: OOrgPProjectIndexRoute,
+  OOrgPProjectDeskAdvanceRoute: OOrgPProjectDeskAdvanceRoute,
   OOrgPProjectDeskAgentRoute: OOrgPProjectDeskAgentRoute,
   OOrgPProjectDeskAuditRoute: OOrgPProjectDeskAuditRoute,
   OOrgPProjectDeskConnectionsRoute:
     OOrgPProjectDeskConnectionsRouteWithChildren,
+  OOrgPProjectDeskLimitsRoute: OOrgPProjectDeskLimitsRoute,
   OOrgPProjectDeskMembersRoute: OOrgPProjectDeskMembersRoute,
   OOrgPProjectDeskRulesRoute: OOrgPProjectDeskRulesRoute,
   OOrgPProjectDeskRunnersRoute: OOrgPProjectDeskRunnersRoute,
   OOrgPProjectDeskSetupRoute: OOrgPProjectDeskSetupRoute,
   OOrgPProjectDeskSkillsRoute: OOrgPProjectDeskSkillsRoute,
+  OOrgPProjectDeskSourcesRoute: OOrgPProjectDeskSourcesRoute,
   OOrgPProjectDeskSpawnersRoute: OOrgPProjectDeskSpawnersRoute,
   OOrgPProjectRunsRunRoute: OOrgPProjectRunsRunRoute,
   OOrgPProjectDeskIndexRoute: OOrgPProjectDeskIndexRoute,

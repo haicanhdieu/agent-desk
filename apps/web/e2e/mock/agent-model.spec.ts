@@ -43,7 +43,7 @@ const addressInput = (page: Page) => page.getByLabel('API address');
 
 /**
  * Step 1 of the setup wizard names the project, which opens on Connections; the wizard goes on from "Resume setup" on the
- * project list (the shared helper still expects the old Repository and board address).
+ * project list (the shared helper still expects the old Sources address).
  */
 async function nameProjectAndResumeSetup(page: Page, name = 'demo'): Promise<void> {
   await page.getByRole('textbox', { name: 'Project name' }).fill(name);

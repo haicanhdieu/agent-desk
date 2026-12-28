@@ -72,7 +72,7 @@ export function orgMenu(i: {
 export interface ProjectSetupState {
   codeHealth: ConnectionHealth;
   boardHealth: ConnectionHealth;
-  /** What "Repository and board" says now; absent while it is not known. */
+  /** What "Sources" says now; absent while it is not known. */
   boardStatus?: BoardStatus;
   /** A side whose connection was removed from the org: it has no health to report. */
   codeConnectionMissing?: boolean;
@@ -165,19 +165,13 @@ export function projectMenuModel(i: {
         ),
       rights.agent &&
         rights.connections &&
-        item(
-          'agentGithub',
-          current,
-          'Repository and board',
-          `${paths.agent}?tab=github`,
-          'branch',
-          withMarker(setup && repoBoardMarker(setup)),
-        ),
+        item('agentGithub', current, 'Sources', paths.sources, 'branch', withMarker(setup && repoBoardMarker(setup))),
       rights.setup &&
         item('setup', current, 'Runners', paths.setup, 'terminal', withMarker(setup && runnersMarker(setup))),
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
-      rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
+      rights.agent && item('agentLimits', current, 'Limits', paths.limits, 'sliders'),
+      rights.agent && rights.danger && item('agentDanger', current, 'Advance', paths.advance, 'warning'),
     ].filter((x): x is SubNavItem => x !== false);
     const administration = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),
@@ -185,14 +179,6 @@ export function projectMenuModel(i: {
     ].filter((x): x is SubNavItem => x !== false);
     if (configure.length > 0) groups.push({ heading: 'Configure', items: configure });
     if (administration.length > 0) groups.push({ heading: 'Administration', items: administration });
-    if (rights.agent && rights.danger) {
-      groups.push({
-        heading: 'Danger zone',
-        items: [
-          item('agentDanger', current, 'Delete project', `${paths.agent}?tab=danger`, 'warning', { tone: 'danger' }),
-        ],
-      });
-    }
   }
   // A side that is not working links to Connections only for those who may open it.
   const connectionsHref = ready && rights.connections ? paths.connections : undefined;

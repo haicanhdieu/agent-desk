@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
 import { ids } from '../../src/mocks/dto/ids';
+import { triggerSideFixtures } from '../../src/mocks/dto/projects';
 import { userMappingFixtures } from '../../src/mocks/dto/userMappings';
 import {
   INVOICER_API,
@@ -10,11 +11,12 @@ import {
   seedLists,
   seedShell,
   setProjectConnectionsScenario,
+  setUninstalledProvider,
 } from './mock';
 import { closeSelect, expectMode, openSelect, paneSelect, pickOption } from '../select';
 
 /*
- * The Repository and Board blocks of the project's Repository and board page, and the Edit pane of each side, mocked
+ * The Repository and Board blocks of the project's Sources page, and the Edit pane of each side, mocked
  * (BR-6, BR-8 to BR-20, BR-23, BR-32, BR-42, BR-43, BR-46, BR-47, BR-48, BR-50, BR-51, BR-52, BR-53). The mock API
  * holds the state of one page load, so a case that changes a side stays on the page (a reload starts the scenario
  * again). The scenarios are in src/mocks/msw/connections.ts: `repository-only`, `board-only`, `same-connection`,
@@ -26,7 +28,7 @@ import { closeSelect, expectMode, openSelect, paneSelect, pickOption } from '../
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const BASE = `/o/${ORG}/p/${INVOICER_API}`;
-const REPO_BOARD = `${BASE}/desk/agent?tab=github`;
+const REPO_BOARD = `${BASE}/desk/sources`;
 const items = projectConnectionItems;
 
 const GITHUB = { ...items.githubBoth, capabilities: { code: true, board: true } };
@@ -58,7 +60,7 @@ const refuseOnce = (page: Page, n: number) =>
 type Scenario = Parameters<typeof setProjectConnectionsScenario>[1];
 type Side = 'Repository' | 'Board';
 
-const panel = (page: Page): Locator => page.getByRole('region', { name: 'Repository and board', exact: true });
+const panel = (page: Page): Locator => page.getByRole('region', { name: 'Sources', exact: true });
 const block = (page: Page, side: Side): Locator => page.getByRole('region', { name: `${side} settings`, exact: true });
 const pane = (page: Page, side: Side): Locator =>
   page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` });
@@ -206,7 +208,6 @@ test.describe('BR-6: each side shows its own state', () => {
     await remove(page, 'Repository');
 
     await expect(block(page, 'Repository').getByText(REPOSITORY_REQUIRED)).toBeVisible();
-    await expect(panel(page).getByText("Runs can't start. Choose a repository.")).toBeVisible();
     const board = block(page, 'Board');
     await expect(board).toContainText('Jira');
     await expect(board).toContainText('Acme product board');
@@ -370,6 +371,52 @@ test.describe('BR-15: one Save of the pane', () => {
 });
 
 test.describe('BR-16: leaving the pane with unsaved picks asks first', () => {
+  test('leaving for Limits while a save is in flight asks nothing and goes on once it is saved', async ({ page }) => {
+    await answerRequest(page, { method: 'PATCH', path: `/api/projects/${INVOICER_API}$`, times: 1, hold: true });
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Board');
+    await pickOption(opened, 'Trigger mode', 'Polling');
+    await saveButton(opened, 'Board').click();
+    await expect(opened.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+
+    await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Limits' }).click();
+    await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await expect(page).toHaveURL(/\/desk\/limits$/);
+    await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
+  });
+
+  test('leaving for Limits while a save is in flight asks once it fails, and Keep editing keeps the pick', async ({
+    page,
+  }) => {
+    await answerRequest(page, {
+      method: 'PATCH',
+      path: `/api/projects/${INVOICER_API}$`,
+      times: 1,
+      hold: true,
+      problem: { status: 500, title: 'Internal server error' },
+    });
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Board');
+    await pickOption(opened, 'Trigger mode', 'Polling');
+    await saveButton(opened, 'Board').click();
+    await expect(opened.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+
+    await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Limits' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
+    await expect(dialog).toHaveCount(0);
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
+    await expect(opened.getByRole('button', { name: /^Trigger mode/ })).toContainText('Polling');
+    await expect(saveButton(opened, 'Board')).toBeEnabled();
+  });
+
   test('Escape on a clean pane closes it and focus goes back to Edit', async ({ page }) => {
     await open(page, 'same-connection');
     await edit(page, 'Repository');
@@ -530,6 +577,8 @@ test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not read
     await openShell(page, 'webhookMissing');
     const board = block(page, 'Board');
     await expect(board.getByText('Webhook is not set up for GitHub yet.')).toBeVisible();
+    // The problem is announced to screen readers.
+    await expect(board.getByRole('status').filter({ hasText: 'Webhook is not set up for GitHub yet.' })).toBeVisible();
 
     const opened = await edit(page, 'Board');
     await expect(paneSelect(opened, 'Trigger mode')).toContainText('Webhook');
@@ -550,6 +599,8 @@ test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not read
     await expect(board.getByText('Webhook is not set up for GitHub yet.')).toHaveCount(0);
     await expect(board.getByRole('button', { name: 'Use Polling, every 10 min' })).toHaveCount(0);
     await expect(board.getByRole('button', { name: 'Edit board' })).toBeFocused();
+    // The block's status region stays on the page, empty, so the next problem is read aloud.
+    await expect(board.getByRole('status')).toBeEmpty();
   });
 });
 
@@ -673,7 +724,7 @@ test.describe('BR-42: a repository with no board', () => {
     await page.goto(`${BASE}/runs`);
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
     await expect(page.getByText('No board set. No tickets will be picked up.')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Open Repository and board' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open Sources' })).toHaveCount(0);
   });
 });
 
@@ -1030,7 +1081,7 @@ test.describe('Unsaved changes ask before they are dropped', () => {
 
     await leave.click();
     await dialog.getByRole('button', { name: 'Keep editing' }).click();
-    await expect(page).toHaveURL(/desk\/agent\?tab=github/);
+    await expect(page).toHaveURL(/desk\/sources/);
     await expect(paneSelect(opened, 'Repository')).toContainText('harbor-labs/invoicer-web');
 
     await leave.click();
@@ -1038,6 +1089,31 @@ test.describe('Unsaved changes ask before they are dropped', () => {
     await expect(page).toHaveURL(/desk\/connections/);
     expect(patches).toEqual([]);
   });
+
+  for (const [item, path] of [
+    ['Limits', /desk\/limits/],
+    ['Advance', /desk\/advance/],
+  ] as const) {
+    test(`#736: leaving Sources for ${item} with unsaved picks asks first`, async ({ page }) => {
+      await open(page, 'github-and-jira');
+      const patches = patchesOf(page);
+      const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+      const leave = page
+        .getByRole('navigation', { name: 'Project menu' })
+        .getByRole('link', { name: item, exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
+
+      await leave.click();
+      await dialog.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(page).toHaveURL(/desk\/sources/);
+      await expect(paneSelect(opened, 'Repository')).toContainText('harbor-labs/invoicer-web');
+
+      await leave.click();
+      await dialog.getByRole('button', { name: 'Discard' }).click();
+      await expect(page).toHaveURL(path);
+      expect(patches).toEqual([]);
+    });
+  }
 });
 
 test.describe('#482: the page uses the page width', () => {
@@ -1169,6 +1245,83 @@ test.describe('#729: the dropdowns on a phone screen', () => {
 
       const list = opened.getByRole('dialog', { name: 'Trigger mode', exact: true });
       await expect(list).toBeInViewport({ ratio: 1 });
+    });
+  }
+});
+
+/** How each line of the removed status banner began. No block says any of these. */
+const BANNER_LINE =
+  /^(Not set up yet\.|Runs can't start\.|Tickets aren't picked up\.|Commands on the (board|repository) |Ready\. |Working\. )/;
+
+async function expectNoStatusBanner(page: Page): Promise<void> {
+  await expect(panel(page).getByText(BANNER_LINE)).toHaveCount(0);
+  await expect(panel(page).getByText("A command didn't start a run?")).toHaveCount(0);
+  await expect(panel(page).getByRole('link', { name: 'See ignored commands' })).toHaveCount(0);
+}
+
+/** A board on Polling in the given state, beside a repository that polls normally. */
+async function boardPolls(page: Page, state: { pausedReason: 'rate_limited' } | { lastError: string }): Promise<void> {
+  const healthy = triggerSideFixtures.mixed?.code;
+  if (!healthy?.polling) throw new Error('the mixed fixture has no polling repository');
+  await answerJson(page, [
+    {
+      path: `^/api/projects/${INVOICER_API}/connection$`,
+      body: { ...healthy, polling: { ...healthy.polling, ...state }, code: healthy },
+    },
+  ]);
+}
+
+test.describe('#736: the page has no status banner; each problem shows in its block', () => {
+  for (const scenario of ['webhook-ready', 'github-and-jira', 'same-connection'] as const) {
+    test(`#736: no banner and no See ignored commands link when healthy (${scenario})`, async ({ page }) => {
+      await open(page, scenario);
+      await expect(block(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
+
+      await expectNoStatusBanner(page);
+    });
+  }
+
+  const cases: [name: string, scenario: Scenario, side: Side, problem: string][] = [
+    ['nothing connected', 'no-plugin', 'Repository', 'Connect a repository plugin first.'],
+    ['no repository', 'plugin-without-repositories', 'Repository', REPOSITORY_REQUIRED],
+    [
+      'repository needs reconnect',
+      'repository-needs-reconnect',
+      'Repository',
+      'GitHub no longer accepts this connection.',
+    ],
+    ['board needs reconnect', 'board-needs-reconnect', 'Board', 'Jira no longer accepts this connection.'],
+    ['webhook not set up', 'webhook-not-ready', 'Board', 'Webhook is not set up for GitHub yet.'],
+    ['nobody matched', 'repository-only', 'Repository', 'Nobody at GitHub is matched yet.'],
+  ];
+  for (const [name, scenario, side, problem] of cases) {
+    test(`#736: no banner, the ${side} block says it: ${name}`, async ({ page }) => {
+      await open(page, scenario);
+      await expect(block(page, side).getByText(problem)).toBeVisible();
+
+      await expectNoStatusBanner(page);
+    });
+  }
+
+  test('#736: no banner, the Board block says it: plugin not installed', async ({ page }) => {
+    await setUninstalledProvider(page);
+    await seedLists(page, NO_RUNS_IN_PROGRESS);
+    await page.goto(REPO_BOARD);
+    await expect(block(page, 'Board').getByText(/^Trello is not installed on this deployment\./)).toBeVisible();
+
+    await expectNoStatusBanner(page);
+  });
+
+  for (const [name, state, problem] of [
+    ['polling paused', { pausedReason: 'rate_limited' }, /^Paused: Jira is limiting requests\./],
+    ['last check failed', { lastError: 'Bad gateway' }, /^The last check failed\./],
+  ] as const) {
+    test(`#736: no banner, the Board block says it: ${name}`, async ({ page }) => {
+      await boardPolls(page, state);
+      await open(page, 'github-and-jira');
+      await expect(block(page, 'Board').getByText(problem)).toBeVisible();
+
+      await expectNoStatusBanner(page);
     });
   }
 });

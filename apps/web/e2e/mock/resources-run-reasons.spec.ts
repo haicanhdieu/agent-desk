@@ -76,7 +76,7 @@ test.describe('BR-11 and BR-28: waiting for capacity', () => {
     await expect(waiting(page)).toContainText('Blocked: platform capacity is not set');
 
     // The project's Limits tab.
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/limits`);
     await expect(
       page.getByText('Platform capacity is not set. Runs wait until the operator sets it.', { exact: true }),
     ).toBeVisible();

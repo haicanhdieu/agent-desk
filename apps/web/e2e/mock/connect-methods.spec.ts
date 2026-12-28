@@ -1034,7 +1034,7 @@ test.describe('GitLab webhook dialog', () => {
 });
 
 test.describe('GitLab webhook mode', () => {
-  const REPO_BOARD = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
+  const REPO_BOARD = `/o/${ORG}/p/${INVOICER_API}/desk/sources`;
   /** Opens one side's Edit pane. */
   async function editPane(page: Page, side: 'Repository' | 'Board'): Promise<Locator> {
     await page.getByRole('button', { name: `Edit ${side.toLowerCase()}` }).click();
@@ -1045,10 +1045,10 @@ test.describe('GitLab webhook mode', () => {
     page.getByRole('region', { name: `${side} settings` }).getByText('Webhook', { exact: true });
   const SIDES = ['Repository', 'Board'] as const;
 
-  /** Moves to Repository and board through the side menu: the mock API holds its state for one page load only. */
+  /** Moves to Sources through the side menu: the mock API holds its state for one page load only. */
   async function goToRepoBoard(page: Page): Promise<void> {
     const menu = await openSideMenu(page);
-    await menu.getByRole('link', { name: 'Repository and board' }).click();
+    await menu.getByRole('link', { name: 'Sources', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Board', level: 2, exact: true })).toBeVisible();
   }
@@ -1080,7 +1080,7 @@ test.describe('GitLab webhook mode', () => {
       await expect(page.getByRole('complementary')).toHaveCount(0);
       await expect(savedMode(page, side)).toBeVisible();
     }
-    // Saved: Webhook is still chosen for both sides after leaving Repository and board and coming back.
+    // Saved: Webhook is still chosen for both sides after leaving Sources and coming back.
     await expect(page.getByText('Setting up the webhook…')).toHaveCount(0);
     const menu = await openSideMenu(page);
     await menu.getByRole('link', { name: 'Connections' }).click();

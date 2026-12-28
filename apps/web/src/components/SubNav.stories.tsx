@@ -62,7 +62,7 @@ export const WithMarkers: Story = {
             marker: { tone: 'warn', text: 'Needs reconnect', label: 'A connection needs reconnecting' },
           },
           {
-            label: 'Repository and board',
+            label: 'Sources',
             href: '#',
             icon: 'branch',
             marker: { tone: 'warn', text: 'Not chosen', label: 'Board not chosen' },
@@ -80,24 +80,22 @@ export const WithMarkers: Story = {
   },
 };
 
-/** A destructive destination in its own last group, in the danger tone; also when it is the current page. */
+/**
+ * The danger tone for a destructive destination, also when it is the current page. SubNav keeps it; the project menu
+ * has no such item.
+ */
 export const DangerItem: Story = {
   args: {
-    'aria-label': 'Project menu',
+    'aria-label': 'Example menu',
     groups: [
-      { items: [{ label: 'Runs', href: '#', icon: 'runs' }] },
-      { heading: 'Danger zone', items: [{ label: 'Delete project', href: '#', icon: 'warning', tone: 'danger' }] },
+      { items: [{ label: 'Overview', href: '#', icon: 'runs' }] },
+      { items: [{ label: 'Destructive page', href: '#', icon: 'warning', tone: 'danger' }] },
     ],
   },
 };
 export const DangerItemActive: Story = {
   args: {
-    'aria-label': 'Project menu',
-    groups: [
-      {
-        heading: 'Danger zone',
-        items: [{ label: 'Delete project', href: '#', icon: 'warning', tone: 'danger', active: true }],
-      },
-    ],
+    'aria-label': 'Example menu',
+    groups: [{ items: [{ label: 'Destructive page', href: '#', icon: 'warning', tone: 'danger', active: true }] }],
   },
 };

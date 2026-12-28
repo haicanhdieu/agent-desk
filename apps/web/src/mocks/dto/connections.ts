@@ -174,7 +174,7 @@ const githubAppValues = [
 
 /**
  * A project's connections (`GET /api/projects/:id/connections`), one per shape the project Connections page and the
- * Repository and board sections draw: what it serves (`usedBy`), its health and its display values.
+ * Sources sections draw: what it serves (`usedBy`), its health and its display values.
  */
 export const projectConnectionItems = {
   githubBoth: {

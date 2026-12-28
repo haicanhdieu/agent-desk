@@ -21,7 +21,7 @@ import {
   commentOnNewTicket,
   createBareProject,
   defaultRunnerId,
-  deskAgentUrl,
+  deskUrl,
   endLiveRuns,
   lifecycleTexts,
   mappedAuthorOn,
@@ -107,7 +107,7 @@ const status = (page: Page, label: string) => runHeader(page).getByText(label, {
 const resumeButton = (page: Page) => page.getByRole('button', { name: 'Resume', exact: true });
 const reopenButton = (page: Page) => page.getByRole('button', { name: 'Reopen session' });
 
-const limitsUrl = (handle: string, projectId: string) => `${deskAgentUrl(handle, projectId)}?tab=limits`;
+const limitsUrl = (handle: string, projectId: string) => deskUrl(handle, projectId, 'limits');
 
 async function openLimits(page: Page, handle: string, projectId: string): Promise<void> {
   await page.goto(limitsUrl(handle, projectId));
@@ -1150,7 +1150,7 @@ test.describe('the time limit', () => {
     const { number } = await runOf(w.page, run.runId);
 
     await w.page.getByRole('link', { name: 'Change time limit' }).click();
-    await expect(w.page).toHaveURL(new RegExp(`tab=limits&run=${number}&from=paused$`));
+    await expect(w.page).toHaveURL(new RegExp(`/desk/limits\\?run=${number}&from=paused$`));
     await expect(liveCard(w.page).getByText('Resume gives this run its old time limit again')).toBeInViewport({
       timeout: 30_000,
     });

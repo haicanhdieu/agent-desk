@@ -798,7 +798,7 @@ export const RunPausedTimeLimit: Story = {
         state: 'paused',
         headline: 'Paused: reached the 30 min time limit. Can be resumed for 5 days.',
         detail: 'Paused 12 min ago, at the run time limit',
-        timeLimitHref: '/desk/agent?tab=limits',
+        timeLimitHref: '/desk/limits',
       },
     },
     lines: terminalByRun[62],

@@ -1,24 +1,15 @@
 import type { ReactNode } from 'react';
-import { AppLink, Banner, Button, Dialog, Icon, Skeleton } from '@/ds';
+import { Banner, Button, Dialog, Icon, Skeleton } from '@/ds';
 import { repositoryBoardCopy as copy } from '@/mocks/connection';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
 import { SideBlock, type SideBlockProps } from '@/components/SideBlock';
 import type { SideEditPaneProps } from '@/components/SideEditPane';
 import styles from './Screens.module.css';
 
-/** The first problem that applies (the caller decides which). */
-export interface RepositoryBoardStatus {
-  tone: 'ok' | 'warn' | 'err';
-  text: string;
-  /** Runs > Ignored. */
-  ignoredHref: string;
-}
-
 export interface RepositoryBoardProps {
   state?: 'ready' | 'loading' | 'error';
   error?: { requestId?: string };
   onRetry?(): void;
-  status?: RepositoryBoardStatus;
   repository: SideBlockProps;
   board: SideBlockProps;
   /** The open Edit pane, drawn beside the page by the screen that holds it. */
@@ -29,12 +20,11 @@ export interface RepositoryBoardProps {
   discard?: { onKeep(): void; onDiscard(): void };
 }
 
-/** The content of "Repository and board": a status line and one block per side. */
+/** The content of "Sources": one block per side, each naming its own problems. */
 export function RepositoryBoardPanel({
   state = 'ready',
   error,
   onRetry,
-  status,
   repository,
   board,
   lead,
@@ -61,16 +51,6 @@ export function RepositoryBoardPanel({
         )}
         {state === 'ready' && (
           <>
-            {status && (
-              <Banner
-                tone={status.tone}
-                icon={<Icon name={status.tone === 'ok' ? 'check' : 'warning'} size={16} />}
-                title={status.text}
-                live="polite"
-              >
-                {copy.ignoredLead} <AppLink href={status.ignoredHref}>{copy.ignoredLink}</AppLink>
-              </Banner>
-            )}
             <SideBlock {...repository} />
             <SideBlock {...board} />
           </>

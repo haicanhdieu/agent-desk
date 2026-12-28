@@ -1,19 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentItemOf, connectionOfPeoplePath } from './routeChrome';
-
-describe('agentItemOf', () => {
-  it('marks the agent key without a tab (it has no menu item)', () => {
-    expect(agentItemOf(undefined)).toBe('agent');
-  });
-
-  it.each([
-    ['github', 'agentGithub'],
-    ['limits', 'agentLimits'],
-    ['danger', 'agentDanger'],
-  ] as const)('marks the item for tab=%s', (tab, item) => {
-    expect(agentItemOf(tab)).toBe(item);
-  });
-});
+import { connectionOfPeoplePath } from './routeChrome';
 
 describe('connectionOfPeoplePath', () => {
   it('names the connection of a project Provider users address', () => {

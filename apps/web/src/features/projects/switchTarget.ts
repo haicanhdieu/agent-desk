@@ -13,9 +13,10 @@ const KEPT: Partial<Record<MenuItemKey, { right: keyof DeskRights | undefined; p
   setup: { right: 'setup', path: 'setup' },
   connections: { right: 'connections', path: 'connections' },
   agent: { right: 'connections', path: 'connections' },
-  agentGithub: { right: 'agent', path: 'agent' },
-  agentLimits: { right: 'agent', path: 'agent' },
-  agentDanger: { right: 'agent', path: 'agent' },
+  // The Desk destinations land on Connections of the target (BR-51), when the person may open them there.
+  agentGithub: { right: 'agent', path: 'connections' },
+  agentLimits: { right: 'agent', path: 'connections' },
+  agentDanger: { right: 'agent', path: 'connections' },
   projectMembers: { right: 'members', path: 'members' },
   projectAudit: { right: 'audit', path: 'audit' },
 };

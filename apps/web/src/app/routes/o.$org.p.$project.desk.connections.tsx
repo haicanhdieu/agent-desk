@@ -142,7 +142,7 @@ function ConnectionsRoute() {
   const [configuring, setConfiguring] = useState<ProjectConnectionItemDto | null>(null);
   const webhookConfig = useWebhookConfiguration(org, projectId, configuring?.id ?? null);
   const queryClient = useQueryClient();
-  // What the provider reports now decides whether Webhook is ready: Repository and board must not show an older answer.
+  // What the provider reports now decides whether Webhook is ready: Sources must not show an older answer.
   const readAt = webhookConfig.dataUpdatedAt;
   useEffect(() => {
     if (readAt > 0)
@@ -657,7 +657,7 @@ function ConnectionsRoute() {
               alreadyDeleted,
               removeError: removeWebhook.isError && !alreadyDeleted,
               ...(createWebhook.isError && { createError: createWebhookFailureOf(createWebhook.error) }),
-              boardHref: projectPaths(org, projectId).repositoryAndBoard,
+              boardHref: projectPaths(org, projectId).sources,
               ...(managedSetup.messages !== undefined && { messages: managedSetup.messages }),
             })}
           />
