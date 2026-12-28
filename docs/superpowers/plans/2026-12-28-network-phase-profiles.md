@@ -1038,16 +1038,16 @@ Part of WI-11. Rewrite rules in place: no amendment notes, no links to specs or 
 
 **Interfaces:** consumes the finished code; produces nothing for later tasks.
 
-- [ ] **Step 1: ADR-0107.** Profiles per runner and per container; one gateway process with one socket and one volume per locked profile; the mixed pod's shapes; policy version 2; which profile a run, a continued run and a setup test use; plugins install under Agent run; the reader's fallback to the old columns. The blocked line holds host, kind and profile (today's text wrongly says "host only"). Known gaps: the Secret size refusal; separate volumes on real Kubernetes and gVisor are not proven by CI.
-- [ ] **Step 2: The other ADRs.**
+- [x] **Step 1: ADR-0107.** Profiles per runner and per container; one gateway process with one socket and one volume per locked profile; the mixed pod's shapes; policy version 2; which profile a run, a continued run and a setup test use; plugins install under Agent run; the reader's fallback to the old columns. The blocked line holds host, kind and profile (today's text wrongly says "host only"). Known gaps: the Secret size refusal; separate volumes on real Kubernetes and gVisor are not proven by CI.
+- [x] **Step 2: The other ADRs.**
   - 0104: the hidden audit request rows of both routes.
   - 0108: a new pod reads the saved profiles, a pod that is there keeps its own.
   - 0109: a mixed pod has its cpu and memory limit on the pod only.
   - 0110: the phases on blocked sites; the count is per site; a phase added to a listed site shows at the next load.
   - 0113: the deploy order (migration, worker with its matching runner image, API, web); the worker must not go back; a worker and a runner image of different policy versions refuse locked pods; the two roll-over limits next to each other: a save on an old API is not applied to a runner that has rows, and a duplicate made there copies only the old columns, so the copy can be looser until someone saves it.
-- [ ] **Step 3: Conventions and runbooks.** `security.md`: the run pod rules (lines 79 and 85). `platform-setup.md`: lines 15 and 77. `network-access-cluster-check.md`: set both profiles before the escape list; add checks for a pod with two locked profiles, both mixed orders with an HTTPS call in each container (Kubernetes' own subPath mount), and the same on gVisor.
-- [ ] **Step 4:** Search these files for "network access", "network-access", "gateway-shared", "one setting" and "host only"; every hit is true. No doc test exists; the reviewer checks the claims.
-- [ ] **Step 5:** Commit `docs: describe network profiles per phase`.
+- [x] **Step 3: Conventions and runbooks.** `security.md`: the run pod rules (lines 79 and 85). `platform-setup.md`: lines 15 and 77. `network-access-cluster-check.md`: set both profiles before the escape list; add checks for a pod with two locked profiles, both mixed orders with an HTTPS call in each container (Kubernetes' own subPath mount), and the same on gVisor.
+- [x] **Step 4:** Search these files for "network access", "network-access", "gateway-shared", "one setting" and "host only"; every hit is true. No doc test exists; the reviewer checks the claims.
+- [x] **Step 5:** Commit `docs: describe network profiles per phase`.
 
 ### Task 24: Bring the #697 spec up to date
 
