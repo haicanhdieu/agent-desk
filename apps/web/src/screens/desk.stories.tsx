@@ -77,7 +77,6 @@ import {
   type RunnerPermissions,
 } from './DeskRunners';
 import type { DeskRunnerNetworkProps } from './DeskRunnerNetwork';
-import type { NetworkProfile } from '../components/networkProfiles';
 import type { RunnerSetupScriptProps } from './RunnerSetupScript';
 import { DeskAudit as DeskAuditScreen } from './DeskAudit';
 import { DeskMembers as DeskMembersScreen, type DeskMembersProps } from './DeskMembers';
@@ -88,7 +87,7 @@ import { deskLimits, limitsCapacity, limitsDraft, limitsEveryday, limitsPane } f
 import type { DeskSetupEnvironmentProps, EnvListGroup } from './DeskSetupEnvironment';
 import { DeskRules as DeskRulesScreen, RulePane } from './DeskRules';
 import { DeskSkills as DeskSkillsScreen, type DeskSkillsProps } from './DeskSkills';
-import { toModelList } from '@/components';
+import { toModelList, type NetworkProfile } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { Toast, ToastRegion } from '@/ds';
 import { ProjectShellFrame } from './projectShellFrame';
