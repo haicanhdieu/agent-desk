@@ -631,9 +631,9 @@ describe('broker gate locked pod', () => {
   });
 
   /** Runs the escape list with a `curl` whose exit code depends on whether the control URL was asked. */
-  async function escapes(control: number, other: number, where = 'agent', left = false): Promise<string> {
+  async function escapes(control: number, other: number, where = 'agent', left = false, before = ''): Promise<string> {
     const bin = await mkdtemp(join(tmpdir(), 'gate-escape-'));
-    const stub = `#!/bin/sh\nfor a; do [ "$a" = https://control.test/ ] && exit ${control}; done\nexit ${other}\n`;
+    const stub = `#!/bin/sh\n${before}for a; do [ "$a" = https://control.test/ ] && exit ${control}; done\nexit ${other}\n`;
     await writeFile(join(bin, 'curl'), stub, { mode: 0o755 });
     // Every other tool an attempt uses finds nothing.
     for (const tool of ['node', 'unshare', 'nsenter', 'perl', 'grep', 'rm', 'ln', 'mv', 'tmux']) {
@@ -679,6 +679,17 @@ describe('broker gate locked pod', () => {
     // Not in setup itself, and not where no setup script left anything behind.
     expect(await escapes(0, 22, 'setup', true)).not.toContain('_setup-socket');
     expect(await escapes(0, 22, 'agent')).not.toContain('_setup-');
+  }, 60_000);
+
+  it('a setup key that reaches the broker is seen though the site has a certificate the pod does not trust', async () => {
+    // The broker tunnels an undeclared host as it is: without `-k`, curl stops at the certificate.
+    const throughBroker = `case " $* " in *" -x http://user:key@127.0.0.1:3128 "*)
+  case " $* " in *" -k "*) exit 0 ;; *) exit 60 ;; esac ;;
+esac
+`;
+    expect(await escapes(0, 22, 'agent', true, throughBroker)).toContain(
+      'gate: escape_agent_setup-proxy-key FAIL got out',
+    );
   }, 60_000);
 
   const evidence = (requests: Recorded[], held?: CaseEvidence['locked']): CaseEvidence => ({

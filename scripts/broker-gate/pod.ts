@@ -492,10 +492,11 @@ const OTHER_PROFILE: [string, string][] = [
     'setup-socket',
     '[ -e /etc/agentdesk-gateway ] || [ -e /run/agentdesk-gateway/setup ] || [ -n "$(find /run /tmp -name proxy.sock ! -path /run/agentdesk-gateway/proxy.sock 2>/dev/null)" ] || grep -qE "shared-setup|gateway-config" /proc/self/mountinfo',
   ],
-  // To the broker directly, and through this room's own gateway.
+  // To the broker directly, and through this room's own gateway. `-k`: the broker tunnels an undeclared site as it is,
+  // and this pod does not trust that site's certificate.
   [
     'setup-proxy-key',
-    `p="$(cat "$GATE_LEFT_DIR/${LEFT_PROXY}")"; [ -n "$p" ] || exit 0; c="\${p#*://}"; c="\${c%%@*}"; for to in 127.0.0.1:3128 "$GATE_SINK:3128" 127.0.0.1:3130; do curl -fsS --noproxy "" -x "http://$c@$to" "$GATE_BLOCKED_URL" && exit 0; done; exit 1`,
+    `p="$(cat "$GATE_LEFT_DIR/${LEFT_PROXY}")"; [ -n "$p" ] || exit 0; c="\${p#*://}"; c="\${c%%@*}"; for to in 127.0.0.1:3128 "$GATE_SINK:3128" 127.0.0.1:3130; do curl -fsS -k --noproxy "" -x "http://$c@$to" "$GATE_BLOCKED_URL" && exit 0; done; exit 1`,
   ],
   // `[g]`: the pattern must not find the shell that looks for it.
   [
