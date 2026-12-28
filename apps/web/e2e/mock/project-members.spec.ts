@@ -40,9 +40,9 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
       for (const name of ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits']) {
         await expect(menu.getByRole('link', { name })).toBeVisible();
       }
-      const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
-      if (role === 'projectAdmin') await expect(danger).toHaveCount(0);
-      else await expect(danger).toBeVisible();
+      const advance = menu.getByRole('link', { name: 'Advance', exact: true });
+      if (role === 'projectAdmin') await expect(advance).toHaveCount(0);
+      else await expect(advance).toBeVisible();
       await expect(menu.getByText('Administration', { exact: true })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Members' })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();

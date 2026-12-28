@@ -1263,12 +1263,12 @@ test.describe('BR-65: Agent & settings at 390', () => {
     page,
   }) => {
     await openAgentPage(page);
-    // The drawer holds the three Agent destinations and, for this owner, the Danger zone link too.
+    // The drawer holds the Agent destinations and, for this owner, the Advance link too.
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
     for (const name of DESTINATIONS) await expect(await agentLink(page, name)).toBeVisible();
     await expect(menu.getByRole('list', { name: 'Configure' })).toBeVisible();
-    await expect(menu.getByRole('list', { name: 'Danger zone' })).toBeVisible();
+    await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
@@ -1285,7 +1285,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     expect(Math.abs(other.x - field.x)).toBeLessThanOrEqual(1);
     await saveLimits(page);
 
-    await openDestination(page, 'Delete project');
+    await openDestination(page, 'Advance');
     const remove = destinationArea(page, 'Danger zone').getByRole('button', { name: 'Delete project', exact: true });
     await remove.scrollIntoViewIfNeeded();
     const removeBox = await boxOf(remove);
@@ -1298,7 +1298,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await expect(confirm).toBeHidden();
   });
 
-  test('TC-65.28: a project admin reaches three destinations, no Danger zone, and ?tab=danger shows Connections', async ({
+  test('TC-65.28: a project admin reaches three destinations, no Advance, and ?tab=danger shows Connections', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
@@ -1309,7 +1309,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     for (const name of ['Connections', 'Repository and board', 'Limits']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
-    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
@@ -1470,7 +1470,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     // The Danger zone keeps its tab on the desk/agent address; the Connections address has no tab.
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=danger`);
     await expect(agentHeading(page)).toBeVisible();
-    await expectAgentDestination(page, 'Delete project');
+    await expectAgentDestination(page, 'Advance');
     await expectFillPageFits(page, [destinationArea(page, 'Danger zone')]);
   });
 });

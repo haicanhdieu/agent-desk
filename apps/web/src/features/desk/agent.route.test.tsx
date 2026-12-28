@@ -63,7 +63,7 @@ const TAB_OF = { Limits: 'limits', 'Repository and board': 'github', 'Danger zon
 
 /** Opens the named destination by its address (`?tab=`); the page marks it in the menu once it is shown. */
 async function openPage(destination: 'Limits' | 'Repository and board' | 'Danger zone' = 'Limits') {
-  const linkName = destination === 'Danger zone' ? 'Delete project' : destination;
+  const linkName = destination === 'Danger zone' ? 'Advance' : destination;
   const rendered = await renderRoute(`${agentPage}?tab=${TAB_OF[destination]}`);
   expect(await screen.findByRole('heading', { level: 1, name: destination })).toBeInTheDocument();
   await waitFor(() => expect(menuLink(linkName)).toHaveAttribute('aria-current', 'page'));
@@ -560,7 +560,7 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
   it('shows no Delete project control to an admin of this project only', async () => {
     await openAs('projectAdmin');
     expect(
-      within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Delete project' }),
+      within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Advance' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
     expect(screen.queryByText('Danger zone')).not.toBeInTheDocument();
@@ -568,7 +568,7 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
 
   it.each(['owner', 'admin'] as const)('still shows Delete project to the %s', async (role) => {
     const { user } = await openAs(role);
-    await user.click(menuLink('Delete project'));
+    await user.click(menuLink('Advance'));
     expect(screen.getByRole('heading', { level: 1, name: 'Danger zone' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
   });
@@ -912,7 +912,7 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     });
     const form = await edit(user, 'repository');
     await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
-    await user.click(menuLink('Delete project'));
+    await user.click(menuLink('Advance'));
     await user.click(await screen.findByRole('button', { name: 'Delete project' }));
     await user.click(
       within(screen.getByRole('dialog', { name: 'Delete project' })).getByRole('button', { name: 'Delete project' }),

@@ -254,7 +254,7 @@ describe('ShellHost: the Agent menu item follows the tab in the address', () => 
     [undefined, [], 'Agents'],
     ['github', ['Repository and board'], 'Repository and board'],
     ['limits', ['Limits'], 'Limits'],
-    ['danger', ['Delete project'], 'Danger zone'],
+    ['danger', ['Advance'], 'Danger zone'],
   ] as const)('a deep link with tab=%s marks %j and titles the page %s', async (tab, names, title) => {
     await renderRoute(`${agentHref}${tab === undefined ? '' : `?tab=${tab}`}`, org());
     await screen.findByRole('navigation', { name: 'Project menu' });

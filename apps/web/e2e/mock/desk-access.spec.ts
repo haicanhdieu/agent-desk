@@ -217,11 +217,14 @@ test.describe('the Danger zone on Agent & settings', () => {
   const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
   const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 
-  test('TC-21.1: a project admin sees no Danger zone and no Delete project control', async ({ page }) => {
+  test('TC-21.1: a project admin sees no Advance item and cannot open Delete project', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await page.goto(agentPage);
     await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
-    await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await expect(projectNav(page).getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
+    await expect(deleteProject(page)).toHaveCount(0);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=danger`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
@@ -240,7 +243,7 @@ test.describe('the Danger zone on Agent & settings', () => {
     test(`${tc}: an org ${role} sees the Danger zone with Delete project`, async ({ page }) => {
       await seedProjectSpace(page, { role });
       await page.goto(agentPage);
-      await openAgentDestination(page, 'Delete project');
+      await openAgentDestination(page, 'Advance');
       await expect(deleteProject(page)).toBeVisible();
     });
   }
@@ -716,22 +719,15 @@ test.describe('Setup markers in the project menu', () => {
     await expect(connectionsHeading(page)).toBeVisible();
   });
 
-  test('Delete project is the last group, in the danger colour, and opens the Danger zone', async ({ page }) => {
+  test('Advance is the last Configure item, with no Danger zone group, and opens Delete project', async ({ page }) => {
     await openWith(page, 'owner', 'repository-only', RUNS);
     const menu = projectNav(page);
-    const del = menu.getByRole('list', { name: 'Danger zone' }).getByRole('link', { name: 'Delete project' });
-    await expect(del).toBeVisible();
-    const fail = await page.evaluate(() => {
-      const probe = document.createElement('span');
-      probe.style.color = 'var(--fail)';
-      document.body.append(probe);
-      const color = getComputedStyle(probe).color;
-      probe.remove();
-      return color;
-    });
-    expect(await del.evaluate((el) => getComputedStyle(el).color)).toBe(fail);
-    await del.click();
+    const configure = menu.getByRole('list', { name: 'Configure' });
+    await expect(configure.getByRole('link').last()).toHaveText('Advance');
+    await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await configure.getByRole('link', { name: 'Advance', exact: true }).click();
     await expect(page).toHaveURL(/tab=danger/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Danger zone' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete project' })).toBeVisible();
   });
 });

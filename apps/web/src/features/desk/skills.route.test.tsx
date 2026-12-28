@@ -147,10 +147,7 @@ describe('desk skills route', () => {
       `${base}/agent?tab=github`,
     );
     expect(within(menu).getByRole('link', { name: 'Limits' })).toHaveAttribute('href', `${base}/agent?tab=limits`);
-    expect(within(menu).getByRole('link', { name: 'Delete project' })).toHaveAttribute(
-      'href',
-      `${base}/agent?tab=danger`,
-    );
+    expect(within(menu).getByRole('link', { name: 'Advance' })).toHaveAttribute('href', `${base}/agent?tab=danger`);
     expect(within(menu).getByRole('link', { name: /Runs/ })).toHaveAttribute('href', `/o/alice/p/${projectId}/runs`);
     expect(within(menu).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/o/alice/projects');
   });

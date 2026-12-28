@@ -1404,14 +1404,14 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
     tab === 'agents' ? connectionsUrl(handle, projectId) : `${deskAgentUrl(handle, projectId)}?tab=${tab}`,
   );
   const menu = page.getByRole('navigation', { name: 'Project menu' });
-  const names = { agents: 'Connections', github: 'Repository and board', limits: 'Limits', danger: 'Delete project' };
-  // A project admin has no Danger zone item: the address falls back to Connections, and the menu marks Connections then.
+  const names = { agents: 'Connections', github: 'Repository and board', limits: 'Limits', danger: 'Advance' };
+  // A project admin has no Advance item: the address falls back to Connections, and the menu marks Connections then.
   const current =
-    tab === 'danger' && (await menu.getByRole('link', { name: 'Delete project', exact: true }).count()) === 0
+    tab === 'danger' && (await menu.getByRole('link', { name: 'Advance', exact: true }).count()) === 0
       ? 'Connections'
       : names[tab];
   await expect(
-    page.getByRole('heading', { name: current === 'Delete project' ? 'Danger zone' : current, level: 1 }),
+    page.getByRole('heading', { name: current === 'Advance' ? 'Danger zone' : current, level: 1 }),
   ).toBeVisible({ timeout: 30_000 });
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }

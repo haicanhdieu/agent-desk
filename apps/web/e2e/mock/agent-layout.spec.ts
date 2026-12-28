@@ -145,12 +145,12 @@ test('TC-61.3: the banner of a failed save stays with Save limits while the pane
 // has no scroll range to prove: it must stay at 0 (an unscrollable panel moves nothing) while the rest stays put.
 for (const [name, overflows, height] of [
   ['Repository and board', true, 360],
-  ['Delete project', false, 420],
+  ['Advance', false, 420],
 ] as const) {
   test(`TC-61.4: only the ${name} panel scrolls`, async ({ page }) => {
     await open(page, height);
     await openAgentDestination(page, name);
-    // The Delete project destination titles its panel "Danger zone".
+    // The Advance destination titles its panel "Danger zone".
     const area = panel(page, agentTitle(name));
     await expect(area).toBeVisible();
     await expectPageFits(page);
@@ -228,9 +228,9 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     });
   });
 
-  test('Delete project', async ({ page }) => {
+  test('Advance', async ({ page }) => {
     await reachesLastControl(page, {
-      destination: 'Delete project',
+      destination: 'Advance',
       area: 'Danger zone',
       last: (p) => p.getByRole('button', { name: 'Delete project' }),
     });

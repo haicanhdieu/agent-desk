@@ -676,14 +676,13 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 }
 
 /** The Agent & settings destinations besides Connections, named as they appear in the project sidebar (no Agents entry). */
-export const AGENT_DESTINATIONS = ['Repository and board', 'Limits', 'Delete project'] as const;
+export const AGENT_DESTINATIONS = ['Repository and board', 'Limits', 'Advance'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
 /** The destinations only a project admin gets: Limits also opens read-only for a member or viewer (hierarchical resource allocation BR-5). */
 export const ADMIN_AGENT_DESTINATIONS = AGENT_DESTINATIONS.filter((name) => name !== 'Limits');
 
-/** The sidebar's Delete project item opens the page titled Danger zone; the other three keep their names. */
-export const agentTitle = (name: AgentDestination | string): string =>
-  name === 'Delete project' ? 'Danger zone' : name;
+/** The sidebar's Advance item opens the page titled Danger zone; the other three keep their names. */
+export const agentTitle = (name: AgentDestination | string): string => (name === 'Advance' ? 'Danger zone' : name);
 
 /** The project sidebar, opened when the window is narrow enough that it lives in the drawer. */
 export const projectNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Project menu' });

@@ -548,8 +548,8 @@ const OWNER_MENU = [
   'All projects',
   'Runs',
   ...CONFIGURE,
+  'Advance',
   ...ADMINISTRATION,
-  'Delete project',
   'harbor-labs / invoicer-api',
   'Same repository',
 ];
@@ -684,7 +684,7 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
 });
 
 test.describe('BR-22: the project menu by role', () => {
-  const WITHOUT_DANGER = [
+  const WITHOUT_ADVANCE = [
     'All projects',
     'Runs',
     ...CONFIGURE,
@@ -694,13 +694,13 @@ test.describe('BR-22: the project menu by role', () => {
   ];
   const FULL = OWNER_MENU;
 
-  test('TC-22.1: an owner, an org admin and the project admin see the project menu in order, with Danger zone only for the first two', async ({
+  test('TC-22.1: an owner, an org admin and the project admin see the project menu in order, with Advance last in Configure only for the first two', async ({
     page,
   }) => {
     for (const [role, expected] of [
       ['owner', FULL],
       ['admin', FULL],
-      ['projectAdmin', WITHOUT_DANGER],
+      ['projectAdmin', WITHOUT_ADVANCE],
     ] as const) {
       await seedProjectSpace(page, { role });
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -708,9 +708,10 @@ test.describe('BR-22: the project menu by role', () => {
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();
       await expect.poll(() => menuLabels(menu)).toEqual(expected);
-      const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
-      if (role === 'projectAdmin') await expect(danger).toHaveCount(0);
-      else await expect(danger).toBeVisible();
+      const advance = menu.getByRole('link', { name: 'Advance', exact: true });
+      if (role === 'projectAdmin') await expect(advance).toHaveCount(0);
+      else await expect(advance).toBeVisible();
+      await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
       const text = await menu.innerText();
       const at = (needle: string) => text.indexOf(needle);
       // Dependency order in Configure, then Administration, then the repository block (its owner/name line) last.
@@ -735,9 +736,9 @@ test.describe('BR-22: the project menu by role', () => {
       await expect(page.getByRole('heading', { level: 1, name: headingOf(name) })).toBeVisible();
       await expect(menu.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       await expect(menu.locator('[aria-current]')).toHaveCount(1);
-      await expect.poll(() => menuLabels(menu)).toEqual(WITHOUT_DANGER);
+      await expect.poll(() => menuLabels(menu)).toEqual(WITHOUT_ADVANCE);
     }
-    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
   });
 
   test('TC-23.1: a member, then a viewer, see "All projects", Runs and the repository block only', async ({ page }) => {
@@ -1476,11 +1477,11 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.5: from Repository and board, Limits and Danger zone, P2 opens on Connections with no tab in the address', async ({
+    test('TC-51.5: from Repository and board, Limits and Advance, P2 opens on Connections with no tab in the address', async ({
       page,
     }) => {
       await page.goto(deskUrl('connections'));
-      for (const name of ['Repository and board', 'Limits', 'Delete project']) {
+      for (const name of ['Repository and board', 'Limits', 'Advance']) {
         await openAgentDestination(page, name);
         await expect(page).toHaveURL(/tab=/);
         await switchTo(page, 'invoicer-web');

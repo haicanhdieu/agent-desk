@@ -178,6 +178,7 @@ export function projectMenuModel(i: {
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
       rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
+      rights.agent && rights.danger && item('agentDanger', current, 'Advance', `${paths.agent}?tab=danger`, 'warning'),
     ].filter((x): x is SubNavItem => x !== false);
     const administration = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),
@@ -185,14 +186,6 @@ export function projectMenuModel(i: {
     ].filter((x): x is SubNavItem => x !== false);
     if (configure.length > 0) groups.push({ heading: 'Configure', items: configure });
     if (administration.length > 0) groups.push({ heading: 'Administration', items: administration });
-    if (rights.agent && rights.danger) {
-      groups.push({
-        heading: 'Danger zone',
-        items: [
-          item('agentDanger', current, 'Delete project', `${paths.agent}?tab=danger`, 'warning', { tone: 'danger' }),
-        ],
-      });
-    }
   }
   // A side that is not working links to Connections only for those who may open it.
   const connectionsHref = ready && rights.connections ? paths.connections : undefined;

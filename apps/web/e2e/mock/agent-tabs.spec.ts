@@ -35,7 +35,7 @@ const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
 const projectBase = `/o/${ORG}/p/${INVOICER_API}`;
 
 /** The destinations of the project sidebar that open `/desk/agent?tab=`, in menu order. */
-const DESTINATIONS = ['Repository and board', 'Limits', 'Delete project'] as const;
+const DESTINATIONS = ['Repository and board', 'Limits', 'Advance'] as const;
 const connectionsPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 /** The page heading of Connections, where the old Agents destination now lives. */
 const connectionsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Connections', exact: true });
@@ -76,7 +76,7 @@ test.describe('BR-55: the Project menu destinations', () => {
     for (const name of DESTINATIONS) await expect(await agentLink(page, name)).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveCount(0);
     await expect(menu.getByRole('list', { name: 'Configure' })).toBeVisible();
-    await expect(menu.getByRole('list', { name: 'Danger zone' })).toBeVisible();
+    await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
     await expect(currentProjectItem(page)).toHaveText('Repository and board');
     await expect(page.getByRole('tablist', { name: 'Agent and project settings' })).toHaveCount(0);
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
@@ -105,8 +105,8 @@ test.describe('BR-55: the Project menu destinations', () => {
     await expect(boardBlock(page)).toHaveCount(0);
     await expect(connectionsHeading(page)).toHaveCount(0);
 
-    await openAgentDestination(page, 'Delete project');
-    await expect(currentProjectItem(page)).toHaveText('Delete project');
+    await openAgentDestination(page, 'Advance');
+    await expect(currentProjectItem(page)).toHaveText('Advance');
     await expect(deleteProject(page).first()).toBeVisible();
     await expect(limitsField(page)).toHaveCount(0);
 
@@ -125,7 +125,7 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
     await openAgentDestination(page, 'Limits');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
-    await openAgentDestination(page, 'Delete project');
+    await openAgentDestination(page, 'Advance');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=danger$/);
     await openAgentDestination(page, 'Repository and board');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
@@ -182,7 +182,7 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
     for (const name of ['Connections', 'Repository and board', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
-    await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await expect(projectNav(page).getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
     await expect(projectNav(page).getByRole('link', { name: 'Agents', exact: true })).toHaveCount(0);
     expect(new URL(page.url()).search).toBe('?tab=github');
 
@@ -190,14 +190,14 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
     for (const name of ['Connections', 'Repository and board', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
-    await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await expect(projectNav(page).getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
     await expect(connectionsHeading(page)).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
   test('TC-57.3: an owner deletes the project from the Danger zone destination', async ({ page }) => {
     await openAgentPage(page);
-    await openAgentDestination(page, 'Delete project');
+    await openAgentDestination(page, 'Advance');
     await deleteProject(page).click();
     const dialog = page.getByRole('dialog', { name: 'Delete project' });
     await dialog.getByRole('button', { name: 'Delete project' }).click();

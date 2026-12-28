@@ -178,12 +178,7 @@ const projectItems = {
   limits: { label: 'Limits', href: `${projectBase}/desk/agent?tab=limits`, icon: 'sliders' as const },
   members: { label: 'Members', href: `${projectBase}/desk/members`, icon: 'users' as const },
   audit: { label: 'Audit log', href: `${projectBase}/desk/audit`, icon: 'clock' as const },
-  danger: {
-    label: 'Delete project',
-    href: `${projectBase}/desk/agent?tab=danger`,
-    icon: 'warning' as const,
-    tone: 'danger' as const,
-  },
+  danger: { label: 'Advance', href: `${projectBase}/desk/agent?tab=danger`, icon: 'warning' as const },
 } satisfies Record<ProjectMenuPage, SubNavItem>;
 const allProjects = { label: 'All projects', href: `${base}/projects` };
 const repoUrl = 'https://github.com/harbor-labs/invoicer-api';
@@ -219,15 +214,14 @@ const projectMenu = (
 });
 const runsOnly: SubNavGroup = { items: [projectItems.runs] };
 const i = projectItems;
-/** Dependency order: connect, choose the repository and board, then runners, skills, spawners and limits. */
-const CONFIGURE_ORDER = ['connections', 'repoBoard', 'setup', 'skills', 'rules', 'limits'] as const;
+/** Dependency order: connect, choose the repository and board, then runners, skills, spawners and limits; Advance last. */
+const CONFIGURE_ORDER = ['connections', 'repoBoard', 'setup', 'skills', 'rules', 'limits', 'danger'] as const;
 const configure = (over: Partial<Record<ProjectMenuPage, Partial<SubNavItem>>> = {}): SubNavGroup => ({
   heading: 'Configure',
   items: CONFIGURE_ORDER.map((key) => ({ ...i[key], ...over[key] })),
 });
 const administration: SubNavGroup = { heading: 'Administration', items: [i.members, i.audit] };
-const dangerZone: SubNavGroup = { heading: 'Danger zone', items: [i.danger] };
-const fullGroups: SubNavGroup[] = [runsOnly, configure(), administration, dangerZone];
+const fullGroups: SubNavGroup[] = [runsOnly, configure(), administration];
 /** Every setup marker at once: a connection to reconnect, no board chosen, a runner whose setup is untested. */
 const markedGroups: SubNavGroup[] = [
   runsOnly,
@@ -243,7 +237,6 @@ const markedGroups: SubNavGroup[] = [
     },
   }),
   administration,
-  dangerZone,
 ];
 
 /**

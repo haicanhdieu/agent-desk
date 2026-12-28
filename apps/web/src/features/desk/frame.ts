@@ -47,7 +47,7 @@ export interface DeskRights {
   members: boolean;
   /** `project-audit:read` on the project: the Audit log page. */
   audit: boolean;
-  /** `project:delete` at org level: the Danger zone item and panel (a project grant never counts). */
+  /** `project:delete` at org level: the Advance item and the Danger zone panel (a project grant never counts). */
   danger: boolean;
 }
 

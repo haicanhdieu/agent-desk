@@ -76,7 +76,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
   it('TC-55.1, TC-20.4: shows the three sidebar items and only the open panel', async () => {
     await open();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    for (const name of ['Repository and board', 'Limits', 'Delete project']) {
+    for (const name of ['Repository and board', 'Limits', 'Advance']) {
       expect(link(name)).toBeInTheDocument();
     }
     expect(within(menu()).queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
@@ -106,7 +106,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     await pick(user, 'Limits');
     expect(liveRuns().getByText('Run time limit')).toBeInTheDocument();
     expect(search(router).tab).toBe('limits');
-    await pick(user, 'Delete project');
+    await pick(user, 'Advance');
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
     expect(search(router).tab).toBe('danger');
   });
@@ -114,7 +114,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
   it.each([
     ['github', 'Repository and board', 'Repository and board'],
     ['limits', 'Limits', 'Limits'],
-    ['danger', 'Delete project', 'Danger zone'],
+    ['danger', 'Advance', 'Danger zone'],
   ])('TC-56.3: ?tab=%s marks %s and titles the page %s', async (value, item, title) => {
     await open(`${agentPage}?tab=${value}`, undefined, title);
     expect(currentItems()).toEqual([item]);
@@ -353,7 +353,7 @@ describe('Agent & settings destinations, fallbacks (BR-57, BR-18)', () => {
   it('TC-57.2: a project admin sees two items and no Danger zone, and ?tab=danger lands on Connections', async () => {
     const role: ProjectSpaceRole = 'projectAdmin';
     const { router } = await open(`${agentPage}?tab=danger`, () => applyProjectSpace(mockDb, { role }), 'Connections');
-    expect(within(menu()).queryByRole('link', { name: 'Delete project' })).not.toBeInTheDocument();
+    expect(within(menu()).queryByRole('link', { name: 'Advance' })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/o/alice/p/${projectId}/desk/connections`);
     await waitFor(() => expect(document.title).toBe('Connections · invoicer-api · Agent Desk'));
   });
@@ -394,7 +394,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
     const variants = [
       [`${agentPage}?tab=github`, 'Repository and board', 'Repository and board'],
       [`${agentPage}?tab=limits`, 'Limits', 'Limits'],
-      [`${agentPage}?tab=danger`, 'Delete project', 'Danger zone'],
+      [`${agentPage}?tab=danger`, 'Advance', 'Danger zone'],
     ] as const;
     for (const [href, item, title] of variants) {
       await act(async () => {
