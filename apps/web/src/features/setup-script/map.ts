@@ -299,7 +299,7 @@ const RESULT_KINDS: Kind[] = ['setup_passed', 'setup_skipped', 'setup_failed', '
  * own. Its time is the first print after setup began: the runner prints it again after the plugins.
  */
 function resultMarker(parsed: Parsed[]): Parsed | undefined {
-  const last = parsed.findLast((x) => RESULT_KINDS.some((k) => k === x.p.kind));
+  const last = parsed.filter((x) => RESULT_KINDS.some((k) => k === x.p.kind)).at(-1);
   if (!last) return undefined;
   const ran = parsed.slice(parsed.findIndex((x) => x.p.kind === 'setup_begin') + 1);
   return { ...last, ts: ran.find((x) => x.p.kind === last.p.kind)?.ts ?? last.ts };
