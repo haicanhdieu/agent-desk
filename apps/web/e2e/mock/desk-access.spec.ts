@@ -214,7 +214,7 @@ test.describe('an admin', () => {
 });
 
 // BR-21: Delete project is an org-level permission, so an admin of this project only never sees it.
-test.describe('the Danger zone on Agent & settings', () => {
+test.describe('Advance on Agent & settings', () => {
   const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
   const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 
@@ -241,7 +241,7 @@ test.describe('the Danger zone on Agent & settings', () => {
     ['TC-21.2', 'owner'],
     ['TC-21.3', 'admin'],
   ] as const) {
-    test(`${tc}: an org ${role} sees the Danger zone with Delete project`, async ({ page }) => {
+    test(`${tc}: an org ${role} sees Advance with Delete project`, async ({ page }) => {
       await seedProjectSpace(page, { role });
       await page.goto(agentPage);
       await openAgentDestination(page, 'Advance');

@@ -1039,6 +1039,31 @@ test.describe('Unsaved changes ask before they are dropped', () => {
     await expect(page).toHaveURL(/desk\/connections/);
     expect(patches).toEqual([]);
   });
+
+  for (const [item, path] of [
+    ['Limits', /desk\/limits/],
+    ['Advance', /desk\/advance/],
+  ] as const) {
+    test(`#736: leaving Sources for ${item} with unsaved picks asks first`, async ({ page }) => {
+      await open(page, 'github-and-jira');
+      const patches = patchesOf(page);
+      const opened = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+      const leave = page
+        .getByRole('navigation', { name: 'Project menu' })
+        .getByRole('link', { name: item, exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
+
+      await leave.click();
+      await dialog.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(page).toHaveURL(/desk\/sources/);
+      await expect(paneSelect(opened, 'Repository')).toContainText('harbor-labs/invoicer-web');
+
+      await leave.click();
+      await dialog.getByRole('button', { name: 'Discard' }).click();
+      await expect(page).toHaveURL(path);
+      expect(patches).toEqual([]);
+    });
+  }
 });
 
 test.describe('#482: the page uses the page width', () => {

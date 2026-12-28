@@ -225,14 +225,14 @@ test.describe('legacy ?tab addresses', () => {
   }
 });
 
-test.describe('BR-57: unknown destination and Danger zone', () => {
+test.describe('BR-57: unknown destination and Advance', () => {
   test('TC-57.1: an unknown tab shows Connections', async ({ page }) => {
     await openAgentPage(page, 'agent?tab=nonsense', 'Connections');
     await expect(page).toHaveURL(/\/desk\/connections(\?|$)/);
     await expect(connectionsHeading(page)).toBeVisible();
   });
 
-  test('TC-57.2: a project admin sees two destinations and no Danger zone, and /desk/advance shows Connections', async ({
+  test('TC-57.2: a project admin sees two destinations and no Advance, and /desk/advance shows Connections', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
@@ -253,7 +253,7 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
-  test('TC-57.3: an owner deletes the project from the Danger zone destination', async ({ page }) => {
+  test('TC-57.3: an owner deletes the project from the Advance destination', async ({ page }) => {
     await openAgentPage(page);
     await openAgentDestination(page, 'Advance');
     await deleteProject(page).click();
