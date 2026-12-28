@@ -98,6 +98,8 @@ const DISPLAY_VALUES_KEY = 'displayValues';
 
 /** The key of `connections.config` that holds the id of the start that last connected the row. */
 const CONNECT_REQUEST_KEY = 'connectRequest';
+/** The start whose `connection.connected` entry is written; set in the same transaction as the entry. */
+const CONNECT_AUDITED_KEY = 'connectAudited';
 /** How long a started connect waits for the person, or for an owner's approval at the provider. */
 const REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -854,17 +856,30 @@ export class ConnectionsService {
   }): Promise<ConnectionRow> {
     const { orgId, userId, projectId, method, requestId } = i;
     const providerId = i.provider.manifest.id;
-    const { row, repeated } = await this.save(i);
+    const row = await this.save(i);
     if (method.setup && (await this.stillWaiting(orgId, projectId, providerId, requestId))) {
       await this.host.deleteConnectSetup(orgId, projectId, providerId);
     }
-    // The page that waits and the provider's return can both complete one start: the second changes nothing new.
-    if (repeated) return row;
     // BR-37: the project's audit shows the connect. Ids and names only, never a value.
     // The connection is already saved and the setup Secret gone: a failed audit write must not turn that into a 500.
     try {
-      await withOrg(this.db, orgId, (tx) =>
-        writeAuditEntry(tx, {
+      await withOrg(this.db, orgId, async (tx) => {
+        // The page that waits and the provider's return can both complete one start, and a completion can be retried
+        // after a later step failed: one entry per start. Locked, so that only one of two writes it.
+        const [current] = await tx
+          .select({ config: connections.config })
+          .from(connections)
+          .where(eq(connections.id, row.id))
+          .limit(1)
+          .for('update');
+        if (requestId !== undefined && current) {
+          if (configString(current.config, CONNECT_AUDITED_KEY) === requestId) return;
+          await tx
+            .update(connections)
+            .set({ config: { ...current.config, [CONNECT_AUDITED_KEY]: requestId } })
+            .where(eq(connections.id, row.id));
+        }
+        await writeAuditEntry(tx, {
           orgId,
           actorUserId: userId,
           actorKind: 'member',
@@ -873,8 +888,8 @@ export class ConnectionsService {
           targetId: row.id,
           payload: { provider: providerId, method: method.id, reconnect: i.connectionId !== undefined },
           projectIds: [projectId],
-        }),
-      );
+        });
+      });
     } catch (e) {
       this.logger.error(`connect audit write failed provider=${providerId} connectionId=${row.id} code=${codeOf(e)}`);
     }
@@ -913,7 +928,7 @@ export class ConnectionsService {
     const provider = await this.requireProvider(orgId, body.provider);
     const method = this.formMethod(provider, body.method);
     const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields));
-    const { row } = await this.save({ orgId, userId, projectId, provider, method, completed });
+    const row = await this.save({ orgId, userId, projectId, provider, method, completed });
     return this.dtoOf(orgId, projectId, row.id);
   }
 
@@ -935,7 +950,7 @@ export class ConnectionsService {
     );
     const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields));
     try {
-      const { row: saved } = await this.save({ orgId, userId, projectId, provider, method, completed, connectionId });
+      const saved = await this.save({ orgId, userId, projectId, provider, method, completed, connectionId });
       return this.dtoOf(orgId, projectId, saved.id);
     } catch (e) {
       if (e instanceof ConnectRefused) throw new ConflictException('The details belong to a different account');
@@ -1060,7 +1075,7 @@ export class ConnectionsService {
     connectionId?: string | undefined;
     /** The start this completes; kept on the row, so a second completion of it finds the connection. */
     requestId?: string | undefined;
-  }): Promise<{ row: ConnectionRow; repeated: boolean }> {
+  }): Promise<ConnectionRow> {
     const { orgId, userId, projectId, provider, method, completed } = i;
     const fresh: ConnectionRow['config'] = {
       ...completed.config,
@@ -1074,8 +1089,6 @@ export class ConnectionsService {
     const ownApp = 'setup' in method && method.setup !== undefined;
     let row: ConnectionRow;
     let existed: boolean;
-    /** Another completion of this start saved the row first. */
-    let repeated: boolean;
     const write = {
       ownApp,
       orgId,
@@ -1088,7 +1101,7 @@ export class ConnectionsService {
       requestId: i.requestId,
     };
     try {
-      ({ row, existed, repeated } = await this.upsert(write).catch((err: unknown) => {
+      ({ row, existed } = await this.upsert(write).catch((err: unknown) => {
         // The waiting page and the provider's return completed one start at the same moment: the row is there now.
         if (i.requestId && !i.connectionId && isUniqueViolation(err)) return this.upsert(write);
         throw err;
@@ -1113,7 +1126,7 @@ export class ConnectionsService {
     }
     await this.host.saveCredential(orgId, row.id, completed.credential, completed.webhookSecret);
     await this.resumeRevokedPolling(orgId, row.id);
-    return { row, repeated };
+    return row;
   }
 
   /**
@@ -1171,7 +1184,7 @@ export class ConnectionsService {
     connectionId?: string | undefined;
     ownApp: boolean;
     requestId?: string | undefined;
-  }): Promise<{ row: ConnectionRow; existed: boolean; repeated: boolean }> {
+  }): Promise<{ row: ConnectionRow; existed: boolean }> {
     const { orgId, userId, projectId, providerId, completed, fresh } = i;
     return withOrg(this.db, orgId, async (tx) => {
       // Only this project's own rows: the same account in another project is another connection.
@@ -1204,9 +1217,7 @@ export class ConnectionsService {
           })
           .where(eq(connections.id, existing.id))
           .returning();
-        const repeated =
-          i.requestId !== undefined && configString(existing.config, CONNECT_REQUEST_KEY) === i.requestId;
-        return { row: updated ?? existing, existed: true, repeated };
+        return { row: updated ?? existing, existed: true };
       }
       const [inserted] = await tx
         .insert(connections)
@@ -1222,7 +1233,7 @@ export class ConnectionsService {
         })
         .returning();
       if (!inserted) throw new Error('connection insert returned no row');
-      return { row: inserted, existed: false, repeated: false };
+      return { row: inserted, existed: false };
     });
   }
 

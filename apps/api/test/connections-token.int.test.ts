@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { connectionSecretName } from '@agentdesk/core';
 import { auditLog, connections, withOrg } from '@agentdesk/db';
 import type { ConnectionDto, ConnectionRequestDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
+import type { PluginHost } from '@agentdesk/core';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -488,6 +490,26 @@ describe('a first connection that GitHub never sends back', () => {
     expect(String(both[1].headers['location'])).toContain('connected=github');
     expect(await listOf(third)).toHaveLength(1);
     expect(await audited(third, 'connection.connected')).toHaveLength(1);
+  });
+
+  it('a retry after a failure that follows the saved row still writes the one audit entry', async () => {
+    app.listed = [11];
+    const o = await owner();
+    const { path, state } = await begin(o);
+    const save = vi
+      .spyOn(t.app.get<PluginHost>(PLUGIN_HOST), 'saveCredential')
+      .mockRejectedValueOnce(new Error('secret store is down'));
+    try {
+      expect((await complete(o, path, '11')).statusCode).toBe(500);
+      expect(await audited(o, 'connection.connected')).toHaveLength(0);
+      expect(done(await complete(o, path, '11')).status).toBe('connected');
+    } finally {
+      save.mockRestore();
+    }
+    expect(await listOf(o)).toHaveLength(1);
+    expect(await audited(o, 'connection.connected')).toHaveLength(1);
+    await callback(o, { installation_id: '11', state });
+    expect(await audited(o, 'connection.connected')).toHaveLength(1);
   });
 
   it('a start made while an earlier one completes keeps its own values', async () => {
