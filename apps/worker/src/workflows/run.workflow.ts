@@ -77,7 +77,7 @@ import {
   type UnexpectedEnd,
   type AutoResumeDecision,
 } from './park';
-import { ACTIVITY_RETRY as RETRY, CLUSTER_RETRY } from './retry';
+import { ACTIVITY_RETRY as RETRY, CLUSTER_RETRY, SLOT_REQUEST_OPTIONS } from './retry';
 import { historyTooLong, refreshWaitSeconds, type RunStartPlan, type TokenRefreshPlan } from './token-refresh';
 
 export { TOKEN_REFRESH_INTERVAL_SECONDS_DEFAULT } from './token-refresh';
@@ -251,9 +251,13 @@ const clusterAct = proxyActivities<Pick<RunActivities, 'deleteJob' | 'endSession
  * finalize's `deleteJob` would be orphaned with live credentials, and a slot request landing after `releaseSlot` would
  * re-queue a dead run. Cancelling still stops retries.
  */
-const settled = proxyActivities<Pick<RunActivities, 'requestSlot' | 'createRunSecretAndJob' | 'postComment'>>({
+const settled = proxyActivities<Pick<RunActivities, 'createRunSecretAndJob' | 'postComment'>>({
   startToCloseTimeout: '2 minutes',
   retry: RETRY,
+  cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+});
+const slots = proxyActivities<Pick<RunActivities, 'requestSlot'>>({
+  ...SLOT_REQUEST_OPTIONS,
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
 });
 /**
@@ -824,10 +828,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     if (!resourceGate) {
       // A run from before the resource gate keeps asking its own project gate (ADR 0109, rollout): its load result has
       // no allocation, so the platform gate would know no limits for it. Same activity name as its recorded calls.
-      return settled.requestSlot({ projectId: c.projectId, runId, limit: c.maxConcurrentRuns });
+      return slots.requestSlot({ projectId: c.projectId, runId, limit: c.maxConcurrentRuns });
     }
     const { runner, ...seed } = c.allocation;
-    return settled.requestSlot({ orgId, projectId: c.projectId, runId, vector: runner, kind, seed });
+    return slots.requestSlot({ orgId, projectId: c.projectId, runId, vector: runner, kind, seed });
   }
 
   /** A run too big for any maximum fails at once; a queued run records why it waits. */
@@ -1836,7 +1840,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   try {
     outcome = await body.run(run);
   } catch (err) {
-    if (isCancellation(err)) {
+    // A step that was waited for can fail after the run was stopped (a slot request's try): the stop decides the status.
+    if (isCancellation(err) || stopReason !== undefined) {
       outcome = { status: stoppedStatus(stopReason, phaseAtTimeout), podExited: false };
     } else {
       outcome = {
