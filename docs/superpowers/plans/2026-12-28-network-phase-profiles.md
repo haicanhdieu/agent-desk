@@ -711,13 +711,13 @@ Part of WI-7: BR-23.
 - Consumes: `NetworkProfile`, `AuditEntryDto.networkProfile` (Task 2).
 - Produces: `runnerNetworkAuditEntry({ projectId, runner, profile, before, after })`, payload plus `networkProfile: NetworkProfile`; `toAuditEntry` fills `networkProfile`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `audit-changes.test.ts` "the entry names the profile": for each option, payload `networkProfile` is that option; the changes are still exactly `networkLevel`, `allowedRules`, `allowPackageManagers`.
   - `audit-view.test.ts` "reads the profile of a network change only": action `project.runner_network.updated` with `setup` gives `setup`; the same action without the key, with `post-run` or with `5` gives null; any other action whose stored body holds `networkProfile: 'setup'` gives null.
-- [ ] **Step 2:** Run with `pnpm --filter @agentdesk/api exec vitest run src/audit/<file> -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Hide the request rows of both `PUT runners.networkAccess` and `PUT runners.networkProfile` in every list that hides the first one today, project and org. Task 13 proves the hiding through the API.
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): name the network profile in audit entries`.
+- [x] **Step 2:** Run with `pnpm --filter @agentdesk/api exec vitest run src/audit/<file> -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Hide the request rows of both `PUT runners.networkAccess` and `PUT runners.networkProfile` in every list that hides the first one today, project and org. Task 13 proves the hiding through the API.
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): name the network profile in audit entries`.
 
 ### Task 13: API: save, create, duplicate and read profiles
 
