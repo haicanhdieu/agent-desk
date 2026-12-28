@@ -79,6 +79,20 @@ describe.each([
   );
 });
 
+describe.each(['sources', 'limits', 'advance'])("another org's project at /desk/%s", (page) => {
+  it.each(['alice', FOREIGN.orgSlug])(
+    'TC-82.4: under the %s slug is Page not found without its name or a delete button',
+    async (org) => {
+      await renderRoute(`${base(FOREIGN.projectId, org)}/desk/${page}`, {
+        scenario: () => applyShellScenario('foreignOrg'),
+      });
+      expect(await screen.findByText('Page not found')).toBeInTheDocument();
+      expect(screen.queryByText(FOREIGN.projectName)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('Back after the bare /desk redirect (TC-82.2)', () => {
   it('returns to the page before and stays there', async () => {
     const { router } = await renderRoute('/o/alice/projects', { scenario: asRole('owner') });
