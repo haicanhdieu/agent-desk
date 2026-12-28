@@ -450,6 +450,24 @@ describe('plugin host credentials', () => {
     expect(await host.readConnectSetup(ORG, P, 'alpha')).toBeNull();
   });
 
+  it('the waiting start is kept beside its setup values and never read as one of them', async () => {
+    const { host, secrets } = setup();
+    const P = '55555555-5555-4555-8555-555555555555';
+    const request = { id: 'r1', userId: 'u1', methodId: 'app', startedAt: '2026-12-27T00:00:00.000Z' };
+    await host.putConnectSetup(ORG, P, 'alpha', { appId: '1' }, request);
+    expect(await host.readConnectSetup(ORG, P, 'alpha')).toEqual({ appId: '1' });
+    expect(await host.readConnectRequest(ORG, P, 'alpha')).toEqual({ request, setup: { appId: '1' } });
+    expect(await host.readConnectRequest(OTHER_ORG, P, 'alpha')).toBeNull();
+    // Values stored without a start, or with a broken one, name no start.
+    await host.putConnectSetup(ORG, P, 'alpha', { appId: '2' });
+    expect(await host.readConnectRequest(ORG, P, 'alpha')).toBeNull();
+    for (const broken of ['{', '{"id":""}']) {
+      await secrets.put(connectSetupSecretName(ORG, P, 'alpha'), { appId: '3', _request: broken });
+      expect(await host.readConnectRequest(ORG, P, 'alpha')).toBeNull();
+      expect(await host.readConnectSetup(ORG, P, 'alpha')).toEqual({ appId: '3' });
+    }
+  });
+
   it('setWebhookSecret stores the secret under the webhook secret name only and replaces an older one', async () => {
     const { host, secrets } = setup();
     await host.setWebhookSecret(ORG, CONN, 'first-secret-123456');

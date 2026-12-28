@@ -109,8 +109,37 @@ export type WebhookConfigurationDto = z.infer<typeof WebhookConfigurationDto>;
 export const InstallResponse = z.object({ url: z.string() });
 export type InstallResponse = z.infer<typeof InstallResponse>;
 
-export const ConnectStartResponse = InstallResponse;
-export type ConnectStartResponse = InstallResponse;
+/**
+ * `url` is the provider's page. With `requestId` the provider may never send the person back, so the web opens `url` in
+ * a new tab and reads the request until it can be completed.
+ */
+export const ConnectStartResponse = InstallResponse.extend({ requestId: Id.optional() });
+export type ConnectStartResponse = z.infer<typeof ConnectStartResponse>;
+
+/** An account of the provider a started connect can be completed on. */
+export const ConnectAccountDto = z.object({ id: z.string().min(1).max(200), name: z.string().min(1) });
+export type ConnectAccountDto = z.infer<typeof ConnectAccountDto>;
+
+/**
+ * Where a started connect is: `waiting` for the person (or, with `approval`, for somebody who has to approve it at the
+ * provider), `found` once it can be completed (`accountId` is the account to use without asking; null when the person
+ * has to choose), `confirm` while the person has to prove at `url` that they may use it, then `connected`.
+ */
+export const ConnectionRequestDto = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('waiting'), approval: z.boolean() }),
+  z.object({
+    status: z.literal('found'),
+    accounts: z.array(ConnectAccountDto).min(1),
+    accountId: z.string().nullable(),
+  }),
+  z.object({ status: z.literal('confirm'), url: z.string() }),
+  z.object({ status: z.literal('connected'), connectionId: Id }),
+]);
+export type ConnectionRequestDto = z.infer<typeof ConnectionRequestDto>;
+
+/** Completes a started connect on one of the accounts it was found on. */
+export const ConnectionCompletionBody = z.object({ accountId: ConnectAccountDto.shape.id });
+export type ConnectionCompletionBody = z.infer<typeof ConnectionCompletionBody>;
 
 export const InstallRequest = z.object({ method: z.string().min(1).optional() });
 export type InstallRequest = z.infer<typeof InstallRequest>;

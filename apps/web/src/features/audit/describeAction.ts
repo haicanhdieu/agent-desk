@@ -65,6 +65,7 @@ const KEY_NOUN: Record<string, string> = {
   'pendingTriggers.runsCreate': 'run',
   'runners.setDefault': 'default runner',
   'runners.size': 'runner',
+  'projectConnections.requestCompletionsCreate': 'connection request',
   'runners.networkAccess': 'runner',
   'projectConnections.webhookConfigurationReplace': 'connection webhook',
   'projectConnections.webhookCreate': 'connection webhook',
@@ -78,6 +79,8 @@ const KEY_PAST: Record<string, string> = {
   'runners.size': 'resized',
   'runners.networkAccess': 'updated the network access on',
   'projectConnections.remove': 'disconnected',
+  // The answer may only ask for a confirmation: the entry does not say the request is finished.
+  'projectConnections.requestCompletionsCreate': 'continued',
   'projectConnections.webhookConfigurationReplace': 'configured',
   'projectConnections.webhookCreate': 'created',
   'projectConnections.webhookRemove': 'removed',

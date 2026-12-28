@@ -1554,6 +1554,13 @@ const impl: Impl = {
     const { orgId } = session();
     return startProjectConnection(orgId, projectRow(params.projectId), body);
   },
+  // The mock's start never names a request (it connects at once), so there is none to read or complete.
+  'projectConnections.requestsGet': () => {
+    throw notFound('Connection request');
+  },
+  'projectConnections.requestCompletionsCreate': () => {
+    throw notFound('Connection request');
+  },
   'projectConnections.credentialUpdate': ({ params, body }) => {
     const { orgId } = session();
     return replaceProjectCredential(orgId, projectRow(params.projectId), params.connectionId, body);
@@ -2610,6 +2617,7 @@ const impl: Impl = {
 const STATUS: Partial<Record<RouteKey, number>> = {
   'projectConnections.connect': 201,
   'projectConnections.requestsCreate': 201,
+  'projectConnections.requestCompletionsCreate': 201,
   'projectConnections.userMappingsCreate': 201,
   'projectConnections.remove': 204,
   'projectConnections.webhookCreate': 201,

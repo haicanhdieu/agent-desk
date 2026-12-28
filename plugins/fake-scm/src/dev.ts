@@ -15,7 +15,7 @@ import type {
   StoredManagedHook,
   StoredTicket,
 } from './store';
-import { accountNumber } from './connect';
+import { accountNumber, APPROVAL_APP, FAKE_CONFIRM_CODE } from './connect';
 import { FAKE_BOT, formatTicketRef, parseTicketNumber } from './store';
 
 /** The state store the controls act on: the api builds one over the same folder and clock as the plugins. */
@@ -69,6 +69,22 @@ export function fakeDevControls(store: FakeStore) {
     posted: (): Promise<PostedComment[]> => store.listPosted(),
     ...fakeHostReadBacks(store),
     /**
+     * Installs an App that sends nobody back on an account number (1 when none): `lookupConnect` finds it from now on.
+     * An App that needs an owner's approval is only asked for: `approveApp` installs it.
+     */
+    async installApp(appId: string, account?: string): Promise<'installed' | 'requested'> {
+      const n = accountNumber(account);
+      if (APPROVAL_APP.test(appId)) {
+        await store.recordAppRequest(appId, n);
+        return 'requested';
+      }
+      await store.recordAppInstall(appId, n);
+      return 'installed';
+    },
+    /** The owner approves the install a member asked for. */
+    approveApp: (appId: string, account?: string): Promise<void> =>
+      store.recordAppInstall(appId, accountNumber(account)),
+    /**
      * Where the dev authorize page sends the browser back to: the `redirect_uri` the plugin put in the start URL,
      * carrying the `state` and the chosen `account` number (1 when none).
      */
@@ -78,6 +94,7 @@ export function fakeDevControls(store: FakeStore) {
       const url = new URL(redirectUri);
       url.searchParams.set('state', state);
       url.searchParams.set('account', String(accountNumber(query.account)));
+      if (query.confirm === '1') url.searchParams.set('code', FAKE_CONFIRM_CODE);
       return url.toString();
     },
   };

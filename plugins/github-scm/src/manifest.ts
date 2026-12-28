@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const githubManifest: ProviderManifest = {
   id: 'github',
-  contractVersion: '2.1.0',
+  contractVersion: '2.19.0',
   displayName: 'GitHub',
   // simple-icons 13.21.0 "github" (https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/github.svg), CC0.
   logo: {
@@ -17,7 +17,7 @@ export const githubManifest: ProviderManifest = {
       id: 'app',
       label: 'GitHub App',
       description:
-        'Create a GitHub App for this project, then enter its App ID, URL slug, and downloaded private key. Agent Desk uses the App installation to access only repositories where you install the App. After you continue, GitHub will open the installation page. Select the account and repositories the App should access, then authorize the installation.',
+        'Create a GitHub App for this project, then enter its App ID, URL slug, and downloaded private key. Agent Desk uses the App installation to access only repositories where you install the App. If the App is not installed yet, GitHub opens in a new tab: select the account and repositories the App should access, then install it. Agent Desk connects by itself when that is done.',
       note: 'The App must be installed on the GitHub account that owns the repositories you want to use. Grant the App these repository permissions: Contents (Read and write), Issues (Read and write), and Pull requests (Read and write). Subscribe to the Issue comment webhook event if you want webhook-based updates.',
       kind: 'redirect',
       actsAsPerson: false,

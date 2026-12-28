@@ -1,11 +1,21 @@
 import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
-import { PluginError, type CompletedConnection, type ConnectionContext, type ConnectPart } from '@agentdesk/plugin-sdk';
+import {
+  PluginError,
+  type CompletedConnection,
+  type ConnectAccount,
+  type ConnectionContext,
+  type ConnectPart,
+} from '@agentdesk/plugin-sdk';
 import { normalizePem, splitRepoPath, type GithubClient } from './client';
 
 const APP_ID = /^[0-9]+$/;
 const AppInfo = z.object({ id: z.number().int(), slug: z.string().min(1) });
-const AppInstallations = z.array(z.object({ id: z.number().int() }));
+const AppInstallations = z.array(
+  z.object({ id: z.number().int(), account: z.object({ login: z.string().min(1) }).nullish() }),
+);
+/** Requests that wait for an organization owner: a member asked for the install and may not do it alone. */
+const InstallationRequests = z.array(z.object({ id: z.number().int() }));
 const InstallationInfo = z.object({
   app_id: z.number().int().optional(),
   account: z
@@ -20,6 +30,15 @@ interface AppSetup {
   privateKey: string;
   clientId?: string;
   clientSecret?: string;
+}
+
+/** The user authorization page: it always sends the browser back to `redirectUri`, with a code or an error. */
+function authorizeUrl(clientId: string, redirectUri: string, state: string): string {
+  const url = new URL('https://github.com/login/oauth/authorize');
+  url.searchParams.set('client_id', clientId);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('state', state);
+  return url.toString();
 }
 
 /** A setup value to fix: the error names the field and never carries the value. */
@@ -72,14 +91,16 @@ export function createConnectPart(client: GithubClient): ConnectPart {
    * The callback of the project's own App. The installation is read with the App's own JWT, so an installation of any
    * other App is refused. With a client id and secret in the setup, the callback also runs its user authorization: the
    * code is exchanged, the user's token proves which installations they can see, and is dropped. It is never a sign-in
-   * token, and nothing of it is stored (BR-38).
+   * token, and nothing of it is stored (BR-38). `account` is the installation chosen from `lookupApp`, for a connect
+   * GitHub sent nobody back from; the App's own JWT and the user authorization check it the same way.
    */
   async function completeApp(
     params: Record<string, string> | undefined,
     setup: Record<string, string> | undefined,
     redirectUri: string,
+    account: string | undefined,
   ): Promise<CompletedConnection> {
-    const given = params?.installation_id;
+    const given = params?.installation_id ?? account;
     if (given !== undefined && !DIGITS.test(given)) throw new PluginError('reauth');
     let s: AppSetup;
     try {
@@ -87,11 +108,18 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     } catch {
       throw new PluginError('reauth');
     }
+    // GitHub's answer when a member asked and an owner of the organization has to install the App.
+    if (!given && params?.setup_action === 'request') throw new PluginError('conflict', { reason: 'approval_pending' });
     let installationId = given;
     if (s.clientId && s.clientSecret) {
       // A stored client id means the user authorization must run: a callback without a code cannot prove it.
       const code = params?.code;
-      if (!code) throw new PluginError('reauth');
+      if (!code) {
+        // The Setup URL brings an installation and no code: the authorization has not run yet. A person who declined it
+        // comes back with `error`, which is a refusal.
+        if (given && !params?.error) throw new PluginError('conflict', { reason: 'confirmation_required' });
+        throw new PluginError('reauth');
+      }
       const tokens = await client.oauthExchange({
         clientId: s.clientId,
         clientSecret: s.clientSecret,
@@ -151,15 +179,16 @@ export function createConnectPart(client: GithubClient): ConnectPart {
   /**
    * Checks the project's App before the redirect: the key signs for the App id, and the slug is the App's own.
    *
-   * GitHub calls back after a new install only: for an App that is already installed, the install page is the
-   * installation's settings and the person is left there. So with exactly one installation the connect goes on to the
-   * callback, directly or through the user authorization when the setup has a client id and secret.
+   * GitHub calls back after a new install only, and only when the App has a Setup URL, which is optional and not ours to
+   * set: without one the person is left on GitHub. So every start asks the host to look the installation up (`lookup`).
+   * With exactly one installation the URL is the callback, directly or through the user authorization when the setup has
+   * a client id and secret.
    */
   async function startApp(
     state: string,
     setup: Record<string, string> | undefined,
     redirectUri: string,
-  ): Promise<{ url: string }> {
+  ): Promise<{ url: string; lookup: true }> {
     if (!setup) throw new PluginError('unavailable');
     const s = readSetup(setup);
     const auth = { kind: 'app', appId: s.appId, privateKey: s.privateKey } as const;
@@ -180,15 +209,46 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     if (!installed || another) {
       url = new URL(`https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`);
     } else if (s.clientId && s.clientSecret) {
-      url = new URL('https://github.com/login/oauth/authorize');
-      url.searchParams.set('client_id', s.clientId);
-      url.searchParams.set('redirect_uri', redirectUri);
+      return { url: authorizeUrl(s.clientId, redirectUri, state), lookup: true };
     } else {
       url = new URL(redirectUri);
       url.searchParams.set('installation_id', String(installed.id));
     }
     url.searchParams.set('state', state);
-    return { url: url.toString() };
+    return { url: url.toString(), lookup: true };
+  }
+
+  /** The App's installations, read with its own key. An empty list may be a request an owner has not answered yet. */
+  async function lookupApp(setup: Record<string, string>): Promise<{ accounts: ConnectAccount[]; approval?: boolean }> {
+    const s = readSetup(setup);
+    const auth = { kind: 'app', appId: s.appId, privateKey: s.privateKey } as const;
+    const listed = await client.request(auth, 'GET', '/app/installations', { query: { per_page: 100 } });
+    const accounts = client
+      .parse(AppInstallations, listed.data)
+      .map((i) => ({ id: String(i.id), name: i.account?.login ?? String(i.id) }));
+    if (accounts.length > 0) return { accounts };
+    try {
+      const asked = await client.request(auth, 'GET', '/app/installation-requests', { query: { per_page: 1 } });
+      return { accounts, approval: client.parse(InstallationRequests, asked.data).length > 0 };
+    } catch {
+      // Only a hint for the person: without it they see the plain waiting text.
+      return { accounts };
+    }
+  }
+
+  /** With a client id and secret in the setup the user authorization must run before an installation is used. */
+  function confirmApp(i: {
+    state: string;
+    redirectUri: string;
+    setup: Record<string, string>;
+    account?: string;
+    params?: Record<string, string>;
+  }): { url: string; account: string } | null {
+    const s = readSetup(i.setup);
+    if (!s.clientId || !s.clientSecret) return null;
+    const account = i.account ?? i.params?.installation_id;
+    if (account === undefined || !DIGITS.test(account)) throw new PluginError('reauth');
+    return { url: authorizeUrl(s.clientId, i.redirectUri, i.state), account };
   }
 
   async function completeToken(fields: Record<string, string> | undefined): Promise<CompletedConnection> {
@@ -223,8 +283,19 @@ export function createConnectPart(client: GithubClient): ConnectPart {
       return Promise.reject(new PluginError('not_found'));
     },
 
-    completeConnect({ methodId, params, fields, setup, redirectUri }) {
-      if (methodId === 'app') return completeApp(params, setup, redirectUri);
+    lookupConnect({ methodId, setup }) {
+      if (methodId === 'app') return lookupApp(setup);
+      return Promise.reject(new PluginError('not_found'));
+    },
+
+    confirmConnect({ methodId, ...i }) {
+      // Inside `then`, so that a bad value rejects instead of throwing.
+      if (methodId === 'app') return Promise.resolve().then(() => confirmApp(i));
+      return Promise.reject(new PluginError('not_found'));
+    },
+
+    completeConnect({ methodId, params, fields, setup, redirectUri, account }) {
+      if (methodId === 'app') return completeApp(params, setup, redirectUri, account);
       if (methodId === 'token') return completeToken(fields);
       return Promise.reject(new PluginError('not_found'));
     },

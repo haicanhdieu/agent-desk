@@ -103,7 +103,7 @@ describe('manifest', () => {
     expect(token).toMatchObject({ fields: [{ key: 'token', type: 'secret' }] });
     expect(githubManifest.connect.find((m) => m.id === 'app')?.label).toBe('GitHub App');
     expect(githubManifest.connect.find((m) => m.id === 'app')?.description).toBe(
-      'Create a GitHub App for this project, then enter its App ID, URL slug, and downloaded private key. Agent Desk uses the App installation to access only repositories where you install the App. After you continue, GitHub will open the installation page. Select the account and repositories the App should access, then authorize the installation.',
+      'Create a GitHub App for this project, then enter its App ID, URL slug, and downloaded private key. Agent Desk uses the App installation to access only repositories where you install the App. If the App is not installed yet, GitHub opens in a new tab: select the account and repositories the App should access, then install it. Agent Desk connects by itself when that is done.',
     );
     expect(githubManifest.connect.find((m) => m.id === 'token')?.label).toBe('Personal access token');
   });
@@ -275,6 +275,119 @@ describe('startConnect', () => {
   });
 });
 
+// An App without a Setup URL never sends the person back: the host finds the installation with the entered values.
+describe('lookupConnect', () => {
+  const list = (body: unknown, status = 200): RecordedExchange => ({
+    method: 'GET',
+    url: `${API}/app/installations?per_page=100`,
+    status,
+    body,
+  });
+  const requests = (body: unknown, status = 200): RecordedExchange => ({
+    method: 'GET',
+    url: `${API}/app/installation-requests?per_page=1`,
+    status,
+    body,
+  });
+  const lookup = async (...exchanges: RecordedExchange[]) => {
+    const t = spied(exchanges);
+    return { t, found: await connectOf(t.fetch).lookupConnect?.({ methodId: 'app', setup: SETUP }) };
+  };
+
+  it('every start of the App asks the host to look the installation up', async () => {
+    for (const ids of [[], [4242], [4242, 4343]]) {
+      const started = await connectOf(spied([appInfo, installedOn(...ids)]).fetch).startConnect({
+        methodId: 'app',
+        state: 'S1',
+        redirectUri: REDIRECT,
+        setup: SETUP,
+      });
+      expect(started.lookup).toBe(true);
+    }
+  });
+
+  it('gives no account while the App is not installed', async () => {
+    const { t, found } = await lookup(list([]), requests([]));
+    expect(found).toEqual({ accounts: [], approval: false });
+    expect(jwtPayload(t.seen[0])).toMatchObject({ iss: '123' });
+  });
+
+  it('says when an owner has to approve the install', async () => {
+    expect((await lookup(list([]), requests([{ id: 1 }]))).found).toEqual({ accounts: [], approval: true });
+  });
+
+  it('a failed read of the requests is no failure of the lookup', async () => {
+    expect((await lookup(list([]), requests({}, 404))).found).toEqual({ accounts: [] });
+  });
+
+  it('gives every installation of the App by its account name', async () => {
+    const { t, found } = await lookup(
+      list([
+        { id: 4242, account: { login: 'acme' } },
+        { id: 4343, account: null },
+      ]),
+    );
+    expect(found).toEqual({
+      accounts: [
+        { id: '4242', name: 'acme' },
+        { id: '4343', name: '4343' },
+      ],
+    });
+    expect(t.seen).toHaveLength(1);
+  });
+
+  it('an outage is unavailable, and another method is unknown', async () => {
+    await expect(lookup(list({}, 502))).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(connectOf(spied([]).fetch).lookupConnect?.({ methodId: 'token', setup: SETUP })).rejects.toMatchObject(
+      { code: 'not_found' },
+    );
+  });
+});
+
+describe('confirmConnect', () => {
+  const confirm = (setup: Record<string, string>, over: { account?: string; params?: Record<string, string> }) =>
+    connectOf(spied([]).fetch).confirmConnect?.({
+      methodId: 'app',
+      state: 'S9',
+      redirectUri: REDIRECT,
+      setup,
+      ...over,
+    });
+  const withClient = { ...SETUP, clientId: 'cid', clientSecret: 'csecret' };
+
+  it('asks nothing without a client id and secret', async () => {
+    expect(await confirm(SETUP, { account: '4242' })).toBeNull();
+    expect(await confirm({ ...SETUP, clientId: 'cid' }, { account: '4242' })).toBeNull();
+  });
+
+  it.each([{ account: '4242' }, { params: { installation_id: '4242' } }])(
+    'goes to the user authorization with a client id and secret (%j)',
+    async (over) => {
+      const out = await confirm(withClient, over);
+      const url = new URL(out?.url ?? '');
+      expect(`${url.origin}${url.pathname}`).toBe('https://github.com/login/oauth/authorize');
+      expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: 'cid', redirect_uri: REDIRECT, state: 'S9' });
+      expect(out?.account).toBe('4242');
+      expect(out?.url).not.toContain('csecret');
+    },
+  );
+
+  it.each([{}, { account: '../x' }])('refuses a return without a usable installation (%j)', async (over) => {
+    await expect(confirm(withClient, over)).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('another method is unknown', async () => {
+    await expect(
+      connectOf(spied([]).fetch).confirmConnect?.({
+        methodId: 'token',
+        state: 's',
+        redirectUri: REDIRECT,
+        setup: SETUP,
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
 describe('completeConnect', () => {
   const complete = (
     t: { fetch: typeof fetch },
@@ -414,11 +527,67 @@ describe('completeConnect', () => {
     ).rejects.toMatchObject({ code: 'reauth', message: 'reauth' });
   });
 
-  it('completeConnect(app) refuses a callback without a code when the App has a client id', async () => {
+  it('completeConnect(app) uses no installation without a code when the App has a client id: it asks for the authorization', async () => {
     const t = spied([installationOf(123)]);
+    const setup = { ...SETUP, clientId: 'cid', clientSecret: 'csecret' };
+    for (const i of [{ params: { installation_id: '4242' } }, { account: '4242' }]) {
+      await expect(
+        connectOf(t.fetch).completeConnect({ methodId: 'app', setup, redirectUri: REDIRECT, ...i }),
+      ).rejects.toMatchObject({ code: 'conflict', reason: 'confirmation_required' });
+    }
+    expect(t.seen).toEqual([]);
+    // Declining the authorization is a refusal, not a reason to ask again.
     await expect(
-      complete(t, { installation_id: '4242' }, { ...SETUP, clientId: 'cid', clientSecret: 'csecret' }),
+      connectOf(t.fetch).completeConnect({
+        methodId: 'app',
+        setup,
+        redirectUri: REDIRECT,
+        account: '4242',
+        params: { error: 'access_denied' },
+      }),
     ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('completeConnect(app) takes the chosen installation, read with the App own key', async () => {
+    const t = spied([installationOf(123)]);
+    const done = await connectOf(t.fetch).completeConnect({
+      methodId: 'app',
+      account: '4242',
+      setup: SETUP,
+      redirectUri: REDIRECT,
+    });
+    expect(done).toMatchObject({ externalId: '4242', accountName: 'acme' });
+    expect(jwtPayload(t.seen[0])).toMatchObject({ iss: '123' });
+    await expect(
+      connectOf(spied([installationOf(999)]).fetch).completeConnect({
+        methodId: 'app',
+        account: '4242',
+        setup: SETUP,
+        redirectUri: REDIRECT,
+      }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('completeConnect(app) refuses a chosen installation the authorized person cannot see', async () => {
+    const seen = { ...installations, body: { installations: [{ id: 7, account: { login: 'other' } }] } };
+    await expect(
+      connectOf(spied([oauthOk, seen]).fetch).completeConnect({
+        methodId: 'app',
+        account: '4242',
+        params: { code: 'the-code' },
+        setup: { ...SETUP, clientId: 'cid', clientSecret: 'csecret' },
+        redirectUri: REDIRECT,
+      }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('a return that only says an owner was asked is an approval that waits', async () => {
+    const t = spied([]);
+    await expect(complete(t, { setup_action: 'request' })).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'approval_pending',
+    });
+    expect(t.seen).toEqual([]);
   });
 
   it('completeConnect(token) checks the token and stores it as credential.token', async () => {

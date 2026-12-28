@@ -69,6 +69,7 @@ describe('fake plugins contract', () => {
         boardPath: 'dev/demo',
         ticketRef: '#5',
         repoPath: 'dev/demo',
+        redirect: { methodId: 'app', setup: { appId: '971', privateKey: 'pem' }, account: '2' },
         form: { methodId: 'token', fields: { token: 'fake-secret-abc123' } },
         directory: { scope: '' },
       },

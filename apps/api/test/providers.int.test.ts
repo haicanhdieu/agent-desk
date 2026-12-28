@@ -189,6 +189,8 @@ describe('access to the project connection routes', () => {
   const someId = '11111111-1111-4111-8111-111111111111';
   const calls: [string, 'GET' | 'POST' | 'PUT', (projectId: string) => string, unknown?][] = [
     ['requestsCreate', 'POST', requestsUrl, { provider: 'fake' }],
+    ['requestsGet', 'GET', (p) => `${requestsUrl(p)}/${someId}`],
+    ['requestCompletionsCreate', 'POST', (p) => `${requestsUrl(p)}/${someId}/completion`, { accountId: '1' }],
     ['connect', 'POST', connectionsUrl, { provider: 'fake-board', method: 'key', fields: BOARD_FIELDS }],
     [
       'credentialUpdate',
