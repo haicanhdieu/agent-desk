@@ -614,9 +614,9 @@ Copy (all other copy, level descriptions included, stays):
 | Dropdown label | "Profile" |
 | Option Setup | "Setup": "Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run." |
 | Option Agent run | "Agent run": "Runs the agent and its tools." |
-| Setup, when a change applies | "Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting." |
+| Setup, when a change applies | "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." |
 | Agent run, when a change applies | "Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it." |
-| Setup, always reachable: heading | "At every level, the setup phase can reach:" |
+| Setup, always reachable: heading | "At every level, the setup script can reach:" |
 | Setup, always reachable: list | Today's four lines, the ticket line with "(a setup test has none)" |
 | Setup, below the list | "Setup tests use this profile too, but do not get the Gateway secrets or the agent's credential." |
 | Agent run, always reachable: heading | "At every level, the agent can reach:" |
@@ -1169,9 +1169,9 @@ Equal pairs are the existing #697 BR-20 cases (spec ## Testing).
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-28.1 | positive | mock | Signed in as project admin; a runner with Setup at Limited | 1. Open the runner's "Network access" tab. 2. Pick "Setup" in "Profile". | The text "Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting." is shown |
+| TC-28.1 | positive | mock | Signed in as project admin; a runner with Setup at Limited | 1. Open the runner's "Network access" tab. 2. Pick "Setup" in "Profile". | The text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
 | TC-28.2 | positive | mock | Signed in as project admin; a runner with Agent run at Limited | 1. Open the runner's "Network access" tab. 2. Pick "Agent run" in "Profile". | The text "Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it." is shown |
-| TC-28.3 | positive | mock | Signed in as project admin; a runner with Setup at Full | 1. Open the runner's "Network access" tab. 2. Pick "Setup" in "Profile". | The text "Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting." is shown |
+| TC-28.3 | positive | mock | Signed in as project admin; a runner with Setup at Full | 1. Open the runner's "Network access" tab. 2. Pick "Setup" in "Profile". | The text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
 | TC-28.4 | positive | mock | Signed in as project admin; a runner with Agent run at None | 1. Open the runner's "Network access" tab. 2. Pick "Agent run" in "Profile". | The text "Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it." is shown |
 
 ### Open questions

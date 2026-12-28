@@ -754,7 +754,7 @@ Copy ("given" = the issue's wording):
 | Level None (given) | "Sessions can't reach the internet." |
 | Level Limited (given) | "Sessions reach only what you allow below." |
 | Level Full (given) | "Sessions can reach any domain." |
-| When a change applies, Setup | "Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting." |
+| When a change applies, Setup | "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." |
 | When a change applies, Agent run | "Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it." |
 | Rules field (the human's pick) | "Allowed sites" |
 | Rules help | "One rule per line. example.com allows that site only. *.example.com allows its subdomains. Add a path to narrow a rule: example.com/my-team/* allows everything below my-team." |
@@ -762,7 +762,7 @@ Copy ("given" = the issue's wording):
 | Checkbox (given) | "Allow package managers" |
 | Checkbox description | "Adds the default list of package registries, code hosts and tool downloads." |
 | Checkbox button; dialog title; dialog close button | "View the list"; "Package manager list"; "Close" |
-| Always reachable | Setup: "At every level, the setup phase can reach:". Agent run: "At every level, the agent can reach:". Then "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source" (on Setup followed by "(a setup test has none)"), "The sites of this runner's Gateway secrets" |
+| Always reachable | Setup: "At every level, the setup script can reach:". Agent run: "At every level, the agent can reach:". Then "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source" (on Setup followed by "(a setup test has none)"), "The sites of this runner's Gateway secrets" |
 | Under that list, Setup only | "Setup tests use this profile too, but do not get the Gateway secrets or the agent's credential." |
 | Note at None and Limited, other repositories | "If the code host token can open other repositories, a run can still reach them through the code host's GraphQL API. A token limited to one repository prevents this." |
 | Note at None and Limited, what is checked | "Every request is checked, so Agent Desk reads HTTPS traffic. Only HTTP and HTTPS work. Tools that keep their own list of trusted certificates can fail." |
@@ -1114,7 +1114,7 @@ In the cases below, "a None, Limited or Full runner", and a setting given or sav
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-1.1 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup; the level dropdown is closed and shows only Limited with "Sessions reach only what you allow below."; the None and Full descriptions are not shown; the text "At every level, the setup phase can reach:" followed by "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source (a setup test has none)", "The sites of this runner's Gateway secrets" is shown |
+| TC-1.1 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup; the level dropdown is closed and shows only Limited with "Sessions reach only what you allow below."; the None and Full descriptions are not shown; the text "At every level, the setup script can reach:" followed by "The agent's model API", "Its repository on the code host", "The run's ticket on the ticket source (a setup test has none)", "The sites of this runner's Gateway secrets" is shown |
 | TC-1.2 | positive | mock | Signed in as project admin; a Limited runner, tab open | 1. Open the level dropdown. | Three levels are listed: None with "Sessions can't reach the internet.", Limited with "Sessions reach only what you allow below.", Full with "Sessions can reach any domain."; Limited is the picked one and has focus |
 | TC-1.3 | positive | mock | Signed in as project admin; a Limited runner, dropdown open | 1. Click None. | The list closes; only None with "Sessions can't reach the internet." shows; the Limited and Full descriptions are gone; the always-reachable text is still shown |
 | TC-1.4 | negative | mock | Signed in as project admin; a Limited runner, dropdown open | 1. Click Limited (already picked). | The list closes and Limited is still the only level shown |
@@ -1422,9 +1422,9 @@ Not e2e: needs real tools; proved by integration on the built image (spec ## Tes
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-45.1 | positive | mock | Signed in as project admin; a None runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting." is shown |
-| TC-45.2 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting." is shown |
-| TC-45.3 | positive | mock | Signed in as project admin; a Full runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting." is shown |
+| TC-45.1 | positive | mock | Signed in as project admin; a None runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
+| TC-45.2 | positive | mock | Signed in as project admin; a Limited runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
+| TC-45.3 | positive | mock | Signed in as project admin; a Full runner | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). | The Profile dropdown shows Setup and the text "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." is shown |
 
 #### BR-46: some paths
 
