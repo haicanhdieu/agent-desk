@@ -437,7 +437,7 @@ Second half of WI-4.
 - Consumes: Task 4's types; `startGateway` as it is, one call per profile.
 - Produces: `runGateway(env, write, start?)` and `probeGateway(env)` with unchanged signatures. For each profile in the policy file: the folder `${GATEWAY_SHARED_DIR}/<profile>` with `ca.crt`, `ca-bundle.crt`, `proxy.sock`.
 
-- [ ] **Step 1: Write the failing tests** in `main.test.ts`:
+- [x] **Step 1: Write the failing tests** in `main.test.ts`:
   - "serves each profile on its own socket with its own rules": Setup allows `pkg.test`, Agent run does not. The call through `setup/proxy.sock` is answered, through `agent/proxy.sock` gets 403, and the one line written has `"profile":"agent"`.
   - "serves only the profiles in the policy": with `agent` alone there is no `setup` folder.
   - "one socket failing ends the start": `start` rejects on its second call; `runGateway` rejects and the first gateway's `close` was called.
@@ -445,10 +445,10 @@ Second half of WI-4.
   - "keeps its certificate over a restart, over both stale sockets" (Review Focus; extends the existing restart case): both sockets answer after the restart, and `ca.crt` is the same file content in both folders.
   - `probeGateway` "fails while one socket is silent": both up gives true; with `agent/proxy.sock` closed, false; with an unreadable policy file, false.
   - `runner-context.test.ts`: the built bundle starts with a version 2 policy holding `agent`; the test looks for the socket under `agent/` and expects `{"blocked":{"host":"blocked.test","kind":"site","profile":"agent"}}`.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3: Implement.** Load the CA once and share it. Create each folder with `mkdir` recursive (the mount already exists in a pod), write the CA files before the socket, `chmod 0666` each socket. `close()` closes all. The probe reads the profile names from `GATEWAY_POLICY_FILE` and passes only when every socket's `/healthz` answers 200.
-- [ ] **Step 4:** Run by case; `runner-context.test.ts` with `pnpm exec vitest run --root scripts runner-context.test.ts -t "<case>"`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): serve one gateway socket per network profile`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3: Implement.** Load the CA once and share it. Create each folder with `mkdir` recursive (the mount already exists in a pod), write the CA files before the socket, `chmod 0666` each socket. `close()` closes all. The probe reads the profile names from `GATEWAY_POLICY_FILE` and passes only when every socket's `/healthz` answers 200.
+- [x] **Step 4:** Run by case; `runner-context.test.ts` with `pnpm exec vitest run --root scripts runner-context.test.ts -t "<case>"`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): serve one gateway socket per network profile`.
 
 ### Task 6: The profile reader and the policy builder
 
