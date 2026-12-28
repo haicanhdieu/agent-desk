@@ -39,6 +39,7 @@ import {
   type ProjectDto,
   type RunDto,
   type RunnerNetworkAccess,
+  type RunnerNetworkProfiles,
   type RunListFilter,
   type RunnerDto,
   RUNNERS_MAX_PER_PROJECT,
@@ -99,8 +100,8 @@ import { promptPreviewFixture, ruleFixtures } from '../dto/rules';
 import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
 import { agentPluginDtos } from '../dto/plugins';
 import { noPlugins, environmentFixtures, setupScriptFixtures } from '../dto/setup';
-import { migratedRunnerFixtures, runnerFixtures } from '../dto/runners';
-import { blockedSiteFixtures, blockedSitesRun } from '../dto/runs';
+import { migratedRunnerFixtures, profileRunnerFixtures, runnerFixtures } from '../dto/runners';
+import { blockedProfileRunFixtures, blockedSiteFixtures, blockedSitesRun } from '../dto/runs';
 import {
   NO_ROLE,
   concurrencyFor,
@@ -937,6 +938,7 @@ const newRunnerNetwork = (): RunnerNetworkAccess => ({
   allowedRules: [],
   allowPackageManagers: true,
 });
+const newRunnerProfiles = (): RunnerNetworkProfiles => ({ setup: newRunnerNetwork(), agent: newRunnerNetwork() });
 
 /** The project's runners; a project the store has none for (made after the seed) starts with its Default. */
 function runnersOf(projectId: string): RunnerDto[] {
@@ -960,6 +962,7 @@ function runnersOf(projectId: string): RunnerDto[] {
     exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
+    networkProfiles: newRunnerProfiles(),
     networkAccess: newRunnerNetwork(),
     createdAt,
     updatedAt: createdAt,
@@ -1428,7 +1431,8 @@ function createRunner(
     exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
-    networkAccess: source ? structuredClone(source.networkAccess) : newRunnerNetwork(),
+    networkProfiles: source ? structuredClone(source.networkProfiles) : newRunnerProfiles(),
+    networkAccess: source ? structuredClone(source.networkProfiles.agent) : newRunnerNetwork(),
     createdAt: at,
     updatedAt: at,
   };
@@ -1485,7 +1489,7 @@ function removeRunner(row: RunnerDto): null {
 }
 
 /** The mock scenarios of the Runners page (sessionStorage key seeded by a mocked e2e spec before the first load). */
-export const RUNNERS_SCENARIOS = ['runners-migrated'] as const;
+export const RUNNERS_SCENARIOS = ['runners-migrated', 'network-profiles'] as const;
 export type RunnersScenario = (typeof RUNNERS_SCENARIOS)[number];
 export const RUNNERS_SCENARIO_KEY = 'agentdesk.mock.runners';
 export function parseRunnersScenario(raw: string | null): RunnersScenario | undefined {
@@ -1495,11 +1499,17 @@ export function parseRunnersScenario(raw: string | null): RunnersScenario | unde
 /**
  * `runners-migrated`: invoicer-api as migration 0082 leaves a project from before runners: one Default runner holding the
  * project's size (4 cores / 16 GB), its environment and script version 1, and no spawner naming a runner.
+ *
+ * `network-profiles`: adds the runners and runs of the network profile cases to invoicer-api.
  */
 export function applyRunnersScenario(scenario: RunnersScenario): void {
-  if (scenario !== 'runners-migrated') return;
   const s = db();
   const projectId = ids.project.invoicerApi;
+  if (scenario === 'network-profiles') {
+    runnersOf(projectId).push(...structuredClone(profileRunnerFixtures));
+    mockDb.addRuns(blockedProfileRunFixtures, {});
+    return;
+  }
   for (const r of s.runners[projectId] ?? []) {
     delete s.runnerEnv[r.id];
     delete s.runnerScripts[r.id];
@@ -2075,9 +2085,10 @@ const impl: Impl = {
     if (row.isDefault) mirrorDefaultRunner(row.projectId);
     return toRunnerDto(row);
   },
-  'runners.networkAccess': ({ params, body }) => {
+  'runners.networkProfile': ({ params, body }) => {
     const row = runnerRow(params.runnerId);
-    row.networkAccess = structuredClone(body);
+    row.networkProfiles = { ...row.networkProfiles, [params.profile]: structuredClone(body) };
+    row.networkAccess = structuredClone(row.networkProfiles.agent);
     row.updatedAt = now();
     return toRunnerDto(row);
   },

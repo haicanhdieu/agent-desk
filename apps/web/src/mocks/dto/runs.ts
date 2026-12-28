@@ -1,5 +1,12 @@
 import { withPodTime } from './podTime';
-import type { BlockedSite, RunDto, TicketDto, WaitReason } from '@agentdesk/contracts';
+import type {
+  BlockedSite,
+  BlockedSiteProfile,
+  NetworkProfile,
+  RunDto,
+  TicketDto,
+  WaitReason,
+} from '@agentdesk/contracts';
 import { TRIAGE_PROMPT, promptSystemLines } from '../rules';
 import { runsById } from '../runs';
 import type { RunSummary, Ticket } from '../types';
@@ -400,15 +407,46 @@ const runFixturesRaw: MockRun[] = [
   ),
 ];
 /** invoicer-api run numbers by blocked sites case: 0, 2 and 150 sites, and a list that fails to load. */
-export const blockedSitesRun = { none: 54, few: 55, many: 56, error: 57 } as const;
+export const blockedSitesRun = {
+  none: 54,
+  few: 55,
+  many: 56,
+  error: 57,
+  // Runs with phases, added by the mock scenario `network-profiles` only (`blockedProfileRunFixtures`).
+  phases: 200,
+  both: 201,
+  marks: 202,
+  agentPaths: 203,
+  beforeProfiles: 204,
+} as const;
+
+type Kind = BlockedSite['kind'];
+const blockedIn = (profile: NetworkProfile, kind: Kind = 'site'): BlockedSiteProfile => ({ profile, kind });
+/** The site's `kind` is the widest of its phases'. */
+const phased = (host: string, ...profiles: BlockedSiteProfile[]): BlockedSite => ({
+  host,
+  kind: profiles.some((p) => p.kind === 'site') ? 'site' : 'path',
+  profiles,
+});
+/** A site stored before profiles. */
+const unphased = (host: string, kind: Kind): BlockedSite => ({ host, kind, profiles: [] });
 
 /** The blocked sites of invoicer-api's runs, by run number, first blocked first. */
 export const blockedSiteFixtures: Record<number, BlockedSite[]> = {
-  [blockedSitesRun.few]: [
-    { host: 'example.com', kind: 'path' },
-    { host: 'other.example.com', kind: 'site' },
+  [blockedSitesRun.few]: [unphased('example.com', 'path'), unphased('other.example.com', 'site')],
+  [blockedSitesRun.many]: Array.from({ length: 150 }, (_, i) => unphased(`s${i + 1}.example.com`, 'site')),
+  [blockedSitesRun.phases]: [
+    phased('setup.example.com', blockedIn('setup')),
+    phased('agent.example.com', blockedIn('agent')),
   ],
-  [blockedSitesRun.many]: Array.from({ length: 150 }, (_, i) => ({ host: `s${i + 1}.example.com`, kind: 'site' })),
+  [blockedSitesRun.both]: [phased('example.com', blockedIn('setup'), blockedIn('agent', 'path'))],
+  [blockedSitesRun.marks]: [
+    phased('a.example.com', blockedIn('setup', 'path'), blockedIn('agent')),
+    phased('b.example.com', blockedIn('setup', 'path'), blockedIn('agent', 'path')),
+    phased('c.example.com', blockedIn('setup'), blockedIn('agent')),
+  ],
+  [blockedSitesRun.agentPaths]: [phased('example.com', blockedIn('agent', 'path'))],
+  [blockedSitesRun.beforeProfiles]: [unphased('old.example.com', 'site'), unphased('paths.example.com', 'path')],
 };
 
 /** The count each run carries; the failing list still says there is something to load. */
@@ -421,6 +459,25 @@ export const runFixtures: MockRun[] = runFixturesRaw
   .map(withPodTime)
   .map(withIdleDeadline)
   .map((run) => ({ ...run, blockedSiteCount: blockedCountOf(run) }));
+
+/** The runs of the blocked sites cases with phases. Not in `runFixtures`, so its lists and counts stay. */
+export const blockedProfileRunFixtures: RunDto[] = [
+  blockedSitesRun.phases,
+  blockedSitesRun.both,
+  blockedSitesRun.marks,
+  blockedSitesRun.agentPaths,
+  blockedSitesRun.beforeProfiles,
+].map((number) => {
+  const run = ended(
+    1,
+    ids.project.invoicerApi,
+    repoPath,
+    number,
+    '2026-11-12T11:00:00.000Z',
+    issue(number, 'Cache the build dependencies'),
+  );
+  return withIdleDeadline(withPodTime({ ...run, blockedSiteCount: blockedCountOf(run) }));
+});
 
 /** The provider names a ref is drawn with (the provider's own words, never a hardcoded "PR"). */
 export const refProviders = {

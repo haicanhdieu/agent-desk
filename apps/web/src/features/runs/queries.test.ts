@@ -128,7 +128,7 @@ describe('runsQueries.blockedSites', () => {
   it('keeps the last page of the same run while another loads, never that of another run', () => {
     const { placeholderData } = runsQueries.blockedSites(org, 'r1', q);
     if (typeof placeholderData !== 'function') throw new Error('no placeholder function');
-    const last = { items: [{ host: 'a.test', kind: 'site' as const }], page: 1, pageSize: 20, total: 21 };
+    const last = { items: [{ host: 'a.test', kind: 'site' as const, profiles: [] }], page: 1, pageSize: 20, total: 21 };
     // Only the key of the previous query is read.
     const from = (runId: string) =>
       ({ queryKey: runsQueries.blockedSites(org, runId, { ...q, page: 1 }).queryKey }) as unknown as Parameters<

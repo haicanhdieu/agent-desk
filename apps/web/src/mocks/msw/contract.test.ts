@@ -65,8 +65,8 @@ import {
   tenantAccessFixtures,
   tenantMemberFixtures,
 } from '../dto/access';
-import { networkRunners } from '../dto/runners';
-import { blockedSitesRun } from '../dto/runs';
+import { networkRunners, profileRunnerFixtures } from '../dto/runners';
+import { blockedProfileRunFixtures, blockedSiteFixtures, blockedSitesRun } from '../dto/runs';
 import { statusMessage } from './live';
 import {
   platformAuditFixtures,
@@ -113,10 +113,13 @@ import { scenarios } from './scenarios';
 import {
   AgentPluginDto,
   AvailablePluginsDto,
+  BlockedSite,
   LoginMethodDto,
   LoginPluginDto,
   PluginSettingDto,
   SignInMethodsDto,
+  type NetworkProfile,
+  type RunnerNetworkAccess,
 } from '@agentdesk/contracts';
 import { loginMethodDtos, loginPluginDtos } from '../dto/loginMethods';
 import { agentPluginDtos, orgPluginDtos, platformPluginDtos } from '../dto/plugins';
@@ -3559,49 +3562,103 @@ describe('runners', () => {
 
 describe('runner network access and blocked sites', () => {
   const runNumber = (number: number) => api.runs.byNumber({ params: { projectId: P, number } });
-  const limitedByDefault = { level: 'limited', allowedRules: [], allowPackageManagers: true };
+  const limitedByDefault = { level: 'limited' as const, allowedRules: [], allowPackageManagers: true };
+  const both = <T>(value: T) => ({ setup: value, agent: value });
+  const profiles = async (runnerId: string) => (await api.runners.get({ params: { runnerId } })).networkProfiles;
+  const save = (runnerId: string, profile: NetworkProfile, body: RunnerNetworkAccess) =>
+    api.runners.networkProfile({ params: { runnerId, profile }, body });
+  const listed = (host: string, allowPackageManagers: boolean): RunnerNetworkAccess => ({
+    level: 'limited',
+    allowedRules: [host],
+    allowPackageManagers,
+  });
 
-  it('serves the network access setting', async () => {
+  it.each(['setup', 'agent'] as const)(
+    'a save of the %s profile leaves the other, for each option',
+    async (profile) => {
+      applyRunnersScenario('network-profiles');
+      const runnerId = networkRunners.differs;
+      const other = profile === 'setup' ? 'agent' : 'setup';
+      const untouched = (await profiles(runnerId))[other];
+      for (const level of ['none', 'limited', 'full'] as const) {
+        for (const allowPackageManagers of [true, false]) {
+          const body = { level, allowedRules: ['EXAMPLE.com', ''], allowPackageManagers };
+          const saved = await save(runnerId, profile, body);
+          const wanted = { level, allowedRules: ['example.com'], allowPackageManagers };
+          expect(saved.networkProfiles[profile]).toEqual(wanted);
+          expect(saved.networkProfiles[other]).toEqual(untouched);
+          expect(saved.networkAccess).toEqual(saved.networkProfiles.agent);
+          expect(await profiles(runnerId)).toEqual(saved.networkProfiles);
+        }
+      }
+    },
+  );
+
+  it('a bad line is 400 and stores nothing', async () => {
     const runnerId = networkRunners.limited;
-    const saved = await api.runners.networkAccess({
-      params: { runnerId },
-      body: { level: 'none', allowedRules: ['EXAMPLE.com', ''], allowPackageManagers: false },
-    });
-    const wanted = { level: 'none', allowedRules: ['example.com'], allowPackageManagers: false };
-    expect(saved.networkAccess).toEqual(wanted);
-    expect((await api.runners.get({ params: { runnerId } })).networkAccess).toEqual(wanted);
-
-    const refused = await rejection(
-      api.runners.networkAccess({
-        params: { runnerId },
-        body: { level: 'limited', allowedRules: ['example.com', '*'], allowPackageManagers: true },
-      }),
-    );
+    const body = { level: 'limited' as const, allowedRules: ['example.com', '*'], allowPackageManagers: false };
+    const refused = await rejection(save(runnerId, 'setup', body));
     expect(refused.status).toBe(400);
     expect(refused.errors?.[0]?.pointer).toBe('/allowedRules/1');
-    expect((await api.runners.get({ params: { runnerId } })).networkAccess).toEqual(wanted);
+    expect(await profiles(runnerId)).toEqual(both(limitedByDefault));
+  });
+
+  it('without setup:update it is 403', async () => {
+    const seat = mockDb.state.memberships.find(
+      (m) => m.userId === ids.user.alice && m.orgId === mockDb.auth.activeOrganizationId,
+    );
+    if (!seat) throw new Error('alice has no seat');
+    // Reads a project's setup, changes none of it.
+    seat.roleKey = 'setup-reader';
+    delete seat.projectRoles;
+    const refused = await rejection(save(networkRunners.limited, 'agent', { ...limitedByDefault, level: 'none' }));
+    expect(refused.status).toBe(403);
+    expect(await profiles(networkRunners.limited)).toEqual(both(limitedByDefault));
   });
 
   it('seeds one runner per network access case', async () => {
-    const access = async (runnerId: string) => (await api.runners.get({ params: { runnerId } })).networkAccess;
-    expect(await access(networkRunners.none)).toMatchObject({ level: 'none' });
-    expect(await access(networkRunners.limited)).toEqual(limitedByDefault);
-    expect(await access(networkRunners.full)).toMatchObject({ level: 'full' });
-    expect(await access(networkRunners.withPaths)).toEqual({
-      level: 'limited',
-      allowedRules: ['example.com', 'api.example.com/repos/*/issues'],
-      allowPackageManagers: false,
+    applyRunnersScenario('network-profiles');
+    expect(await profiles(networkRunners.none)).toMatchObject(both({ level: 'none' }));
+    expect(await profiles(networkRunners.limited)).toEqual(both(limitedByDefault));
+    expect(await profiles(networkRunners.full)).toEqual(both({ ...limitedByDefault, level: 'full' }));
+    expect(await profiles(networkRunners.withPaths)).toEqual(
+      both({
+        level: 'limited',
+        allowedRules: ['example.com', 'api.example.com/repos/*/issues'],
+        allowPackageManagers: false,
+      }),
+    );
+    expect(await profiles(networkRunners.differs)).toEqual({
+      setup: listed('setup.example.com', true),
+      agent: listed('agent.example.com', false),
     });
+    expect(await profiles(networkRunners.fullNone)).toMatchObject({
+      setup: { level: 'full' },
+      agent: { level: 'none' },
+    });
+    expect(await profiles(networkRunners.fullLimited)).toMatchObject({
+      setup: { level: 'full' },
+      agent: listed('agent.example.com', false),
+    });
+    expect(await profiles(networkRunners.oldLimited)).toEqual(both(listed('old.example.com', false)));
+    for (const runner of profileRunnerFixtures) {
+      expect(() => RunnerDto.parse(runner)).not.toThrow();
+      expect(runner.networkAccess).toEqual(runner.networkProfiles.agent);
+    }
   });
 
-  it('a new runner is Limited and a duplicate copies the setting', async () => {
+  it('a new and a duplicated runner', async () => {
+    applyRunnersScenario('network-profiles');
     const create = (name: string, sourceRunnerId?: string) =>
       api.runners.create({ params: { projectId: P }, body: { name, sourceRunnerId } });
-    expect((await create('Fresh')).networkAccess).toEqual(limitedByDefault);
-    expect((await create('Copy of none', networkRunners.none)).networkAccess.level).toBe('none');
-    expect((await create('Copy with paths', networkRunners.withPaths)).networkAccess).toEqual(
-      (await api.runners.get({ params: { runnerId: networkRunners.withPaths } })).networkAccess,
-    );
+    const added = await create('Fresh');
+    expect(added.networkProfiles).toEqual(both(limitedByDefault));
+    expect(added.networkAccess).toEqual(limitedByDefault);
+    const copy = await create('Copy of differs', networkRunners.differs);
+    expect(copy.networkProfiles).toEqual(await profiles(networkRunners.differs));
+    expect(copy.networkAccess).toEqual(copy.networkProfiles.agent);
+    await save(copy.id, 'setup', { ...limitedByDefault, level: 'none' });
+    expect((await profiles(networkRunners.differs)).setup.level).toBe('limited');
   });
 
   it('pages blocked sites', async () => {
@@ -3611,15 +3668,45 @@ describe('runner network access and blocked sites', () => {
     const second = await page(blockedSitesRun.many, { page: 2 });
     expect(first.total).toBe(150);
     expect(new Set([...first.items, ...second.items].map((s) => s.host)).size).toBe(150);
-    expect(first.items[0]).toEqual({ host: 's1.example.com', kind: 'site' });
+    expect(first.items[0]).toEqual({ host: 's1.example.com', kind: 'site', profiles: [] });
     expect((await page(blockedSitesRun.few)).items).toEqual([
-      { host: 'example.com', kind: 'path' },
-      { host: 'other.example.com', kind: 'site' },
+      { host: 'example.com', kind: 'path', profiles: [] },
+      { host: 'other.example.com', kind: 'site', profiles: [] },
     ]);
     expect((await page(blockedSitesRun.none)).total).toBe(0);
     const failed = await rejection(page(blockedSitesRun.error));
     expect(failed.status).toBe(500);
     expect(failed.requestId).toBeTruthy();
+  });
+
+  it.each([
+    ['phases', ['setup.example.com site setup:site', 'agent.example.com site agent:site']],
+    ['both', ['example.com site setup:site agent:path']],
+    [
+      'marks',
+      [
+        'a.example.com site setup:path agent:site',
+        'b.example.com path setup:path agent:path',
+        'c.example.com site setup:site agent:site',
+      ],
+    ],
+    ['agentPaths', ['example.com path agent:path']],
+    ['beforeProfiles', ['old.example.com site', 'paths.example.com path']],
+  ] as const)('serves the blocked sites of the %s run with their phases', async (name, wanted) => {
+    applyRunnersScenario('network-profiles');
+    const run = await runNumber(blockedSitesRun[name]);
+    expect(run.blockedSiteCount).toBe(wanted.length);
+    const { items } = await api.runs.blockedSites({ params: { runId: run.id }, query: { pageSize: 100 } });
+    const drawn = items.map((s) => [s.host, s.kind, ...s.profiles.map((p) => `${p.profile}:${p.kind}`)].join(' '));
+    expect(drawn).toEqual(wanted);
+  });
+
+  it('every blocked site fixture parses, the new runs included', () => {
+    for (const sites of Object.values(blockedSiteFixtures)) {
+      expect(() => BlockedSite.array().parse(sites)).not.toThrow();
+    }
+    expect(blockedProfileRunFixtures).toHaveLength(5);
+    for (const run of blockedProfileRunFixtures) expect(() => RunDto.parse(run)).not.toThrow();
   });
 
   it('carries the blocked site count on a run and its stream, not on a list item', async () => {

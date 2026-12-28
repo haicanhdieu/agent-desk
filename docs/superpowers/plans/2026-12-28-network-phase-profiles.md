@@ -865,11 +865,11 @@ Part of WI-8: the fixtures Tasks 17 to 19 need.
   - `blockedSitesRun` gains `phases` (`setup.example.com` in setup, `agent.example.com` in agent), `both`, `marks`, `agentPaths` and `beforeProfiles`, with the sites of TC-20.1 to TC-20.4 and TC-21.1.
   - The MSW handler for `runners.networkProfile` saves one profile; `networkAccess` in answers equals `agent`; a new runner has both Limited with package managers on; duplicate copies both.
 
-- [ ] **Step 1: Write the failing tests** in `contract.test.ts`, rewriting the `runners.networkAccess` cases (3560-3605): "a save of one profile leaves the other", for each option; "a bad line is 400 and stores nothing"; "without setup:update it is 403"; "a new and a duplicated runner"; "every blocked site fixture parses", the new runs included.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Add new fixtures as new runners and runs; do not change what existing ones mean, since other specs count and read them. If the added runners break an exact list in a named test, seed them only in the mock scenario the new cases use. Update this task's gap files (typed fixtures only).
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `test(web): mock network profiles and phases of blocked sites`.
+- [x] **Step 1: Write the failing tests** in `contract.test.ts`, rewriting the `runners.networkAccess` cases (3560-3605): "a save of one profile leaves the other", for each option; "a bad line is 400 and stores nothing"; "without setup:update it is 403"; "a new and a duplicated runner"; "every blocked site fixture parses", the new runs included.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Add new fixtures as new runners and runs; do not change what existing ones mean, since other specs count and read them. If the added runners break an exact list in a named test, seed them only in the mock scenario the new cases use. Update this task's gap files (typed fixtures only).
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `test(web): mock network profiles and phases of blocked sites`.
 
 ### Task 17: Web: the tab reads and saves one profile
 
