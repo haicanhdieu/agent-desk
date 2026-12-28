@@ -1061,11 +1061,11 @@ Rest of WI-11. It waits for Task 22 because its case titles must match the test 
 
 **Interfaces:** consumes the final behaviour, copy and titles; produces nothing.
 
-- [ ] **Step 1:** Go through the table in this spec's "The #697 spec" row by row and correct each part. Ids stay. Rewrite nothing that is still true. The business rules stand in two places; change both alike.
-- [ ] **Step 2:** TC-26.2 gets the title and steps of Task 22, TC-40.1 and TC-40.4 the new audit sentence, and TC-41.3, TC-41.4, TC-42.1 and TC-42.2 the new route for both profiles.
-- [ ] **Step 3:** Search the file for "setting", "same rules", "network-access", "networkAccess" and "network access on"; every hit is true now.
-- [ ] **Step 4:** Run `node .agent/skills/dev-plan/scripts/dev-plan.mjs stamp docs/superpowers/specs/2026-12-27-run-network-access-design.md`, then `check` on the same file. Never edit the marker by hand. The script now calls the #697 plan `stale`; that plan is built and stays as it is.
-- [ ] **Step 5:** Commit `docs: update the run network access spec for profiles`.
+- [x] **Step 1:** Go through the table in this spec's "The #697 spec" row by row and correct each part. Ids stay. Rewrite nothing that is still true. The business rules stand in two places; change both alike.
+- [x] **Step 2:** TC-26.2 gets the title and steps of Task 22, TC-40.1 and TC-40.4 the new audit sentence, and TC-41.3, TC-41.4, TC-42.1 and TC-42.2 the new route for both profiles.
+- [x] **Step 3:** Search the file for "setting", "same rules", "network-access", "networkAccess" and "network access on"; every hit is true now.
+- [x] **Step 4:** Run `node .agent/skills/dev-plan/scripts/dev-plan.mjs stamp docs/superpowers/specs/2026-12-27-run-network-access-design.md`, then `check` on the same file. Never edit the marker by hand. The script now calls the #697 plan `stale`; that plan is built and stays as it is.
+- [x] **Step 5:** Commit `docs: update the run network access spec for profiles`.
 
 ## Before the PR
 
