@@ -599,7 +599,11 @@ describe('DeskAgent', () => {
   it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
     render(<DeskAgent {...base} tab="github" />);
     const header = screen.getByRole('heading', { level: 1, name: 'Sources' }).closest('header')!;
-    expect(header).toContainElement(screen.getByText('A command in a comment on either one can start a run.'));
+    expect(header).toContainElement(
+      screen.getByText(
+        'Choose the repository agents work in and, if you like, a board where jobs are described. A command in a comment on either one can start a run.',
+      ),
+    );
     expect(screen.queryByRole('heading', { level: 2, name: 'Sources' })).toBeNull();
     // The two blocks still follow it, inside the destination's scroll area.
     const area = screen.getByRole('region', { name: 'Sources' });

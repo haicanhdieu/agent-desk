@@ -97,13 +97,25 @@ test.describe('BR-55: the Project menu destinations', () => {
     await expect(page.getByText('Repository and board', { exact: true })).toHaveCount(0);
   });
 
+  test('the line under the Sources title says what the page is for (#736)', async ({ page }) => {
+    await openAgentPage(page);
+    const title = page.getByRole('heading', { level: 1, name: 'Sources', exact: true });
+    const header = title.locator('xpath=ancestor::header[1]');
+    await expect(
+      header.getByText(
+        'Choose the repository agents work in and, if you like, a board where jobs are described. A command in a comment on either one can start a run.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
   test('TC-55.2: each destination shows only its own content (TC-20.1, TC-20.2, TC-20.3)', async ({ page }) => {
     await openAgentPage(page);
     await expect(currentProjectItem(page)).toHaveText('Sources');
     // #365: the supporting copy is the page header's row, above the details, and the panel draws no heading of its own.
     const connectionTitle = page.getByRole('heading', { level: 1, name: 'Sources', exact: true });
     await expect(connectionTitle.locator('xpath=ancestor::header[1]')).toContainText(
-      'A command in a comment on either one can start a run.',
+      'Choose the repository agents work in and, if you like, a board where jobs are described. A command in a comment on either one can start a run.',
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Sources' })).toHaveCount(0);
     await expect(boardBlock(page)).toBeVisible();
