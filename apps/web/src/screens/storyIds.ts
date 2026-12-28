@@ -1378,6 +1378,8 @@ export const screenStories = {
   'runDetail.RunBlockedSitesError': { title: 'Screens/Run detail', exportName: 'RunBlockedSitesError' },
   'runDetail.RunNetworkStartFailed': { title: 'Screens/Run detail', exportName: 'RunNetworkStartFailed' },
   'runDetail.RunNetworkResumeFailed': { title: 'Screens/Run detail', exportName: 'RunNetworkResumeFailed' },
+  'desk.DeskRunnerNetworkAgent': { title: 'Screens/Desk', exportName: 'DeskRunnerNetworkAgent' },
+  'desk.DeskRunnerNetworkProfileOpen': { title: 'Screens/Desk', exportName: 'DeskRunnerNetworkProfileOpen' },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

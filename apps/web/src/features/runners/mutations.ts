@@ -1,6 +1,7 @@
 import {
   PutRunnerNetworkAccessRequest,
   type CreateRunnerRequest,
+  type NetworkProfile,
   type RunnerDto,
   type RunnerNetworkAccess,
   type RunnerSize,
@@ -204,12 +205,20 @@ export function networkRequest(
   return { ok: false, ruleError: parsed.error.issues[0]?.message ?? GENERIC_FORM_ERROR };
 }
 
-/** Puts a runner's network access. No optimistic update: the list and the runner are read again. */
-export function useSaveRunnerNetwork(org: string, projectId: string, runnerId: string) {
+/** Puts one profile of a runner's network access. No optimistic update: the list and the runner are read again. */
+export function useSaveRunnerNetwork(org: string, projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RunnerNetworkAccess) => api.runners.networkAccess({ params: { runnerId }, body }),
-    onSuccess: () =>
+    mutationFn: ({
+      runnerId,
+      profile,
+      body,
+    }: {
+      runnerId: string;
+      profile: NetworkProfile;
+      body: RunnerNetworkAccess;
+    }) => api.runners.networkProfile({ params: { runnerId, profile }, body }),
+    onSuccess: (_, { runnerId }) =>
       Promise.all([
         qc.invalidateQueries({ queryKey: runnersKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: ['org', org, 'runners', runnerId] }),

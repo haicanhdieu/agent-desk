@@ -15,6 +15,7 @@ import {
   grantHosts,
   createAgentRegistry,
   createRunCa,
+  fitsSecret,
   grantSecretName,
   hashProxyKey,
   newPlaceholder,
@@ -26,6 +27,7 @@ import {
   type Clock,
   type BrokerInput,
   type Config,
+  type ContainerProfiles,
   type Grant,
   type GrantReader,
   type GrantWriter,
@@ -38,10 +40,12 @@ import {
   alwaysReachable,
   credentialMatchesAddress,
   credentialSecretName,
-  networkAccessOfRunner,
+  lockedContainers,
   networkPolicyOf,
+  networkProfilesOfRunner,
   parseCredentialSecret,
   parsePodAccess,
+  readNetworkProfiles,
   redact,
   type ReachPart,
   type RunPod,
@@ -251,6 +255,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           endedAt: setupTests.endedAt,
           projectId: setupTests.projectId,
           runnerId: setupTests.runnerId,
+          // Null when no runner of this project has that id.
+          joinedRunnerId: runners.id,
           runnerSize: runners.size,
           reservedCpu: setupTests.reservedCpuMillicores,
           reservedMemory: setupTests.reservedMemoryMib,
@@ -268,7 +274,15 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         .leftJoin(runners, and(eq(runners.id, setupTests.runnerId), eq(runners.projectId, setupTests.projectId)))
         .leftJoin(agents, and(eq(agents.projectId, projects.id), eq(agents.isDefault, true)))
         .where(eq(setupTests.id, ref.setupTestId));
-      return r;
+      if (!r) return undefined;
+      const { joinedRunnerId: id, networkLevel, allowedRules, allowPackageManagers } = r;
+      // No runner of this project to read the setting from: None.
+      let networkProfiles = networkProfilesOfRunner(null);
+      if (id !== null && networkLevel !== null && allowedRules !== null && allowPackageManagers !== null) {
+        const columns = { id, networkLevel, allowedRules, allowPackageManagers };
+        networkProfiles = (await readNetworkProfiles(tx, r.projectId, [columns])).get(id) ?? networkProfiles;
+      }
+      return { ...r, networkProfiles };
     });
     if (!row) throw ApplicationFailure.nonRetryable('setup test not found');
     // Ended (or already finished) while the workflow was starting: nothing to create, and no token to mint.
@@ -278,14 +292,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     // A project whose repository was removed has nothing to check out.
     if (row.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     if (!row.defaultBranch) throw ApplicationFailure.nonRetryable('the project has no default branch to check out');
-    const { networkLevel: level, allowedRules, allowPackageManagers } = row;
-    // No runner of this project to read the setting from: None.
-    const networkAccess =
-      level === null || allowedRules === null || allowPackageManagers === null
-        ? networkAccessOfRunner(null)
-        : { level, allowedRules, allowPackageManagers };
-    const locked = networkAccess.level !== 'full';
     const script = row.script ?? '';
+    // A setup test follows Setup in every container it has; with no script there is no `setup` container.
+    const containers: ContainerProfiles = script ? { setup: 'setup', agent: 'setup' } : { agent: 'setup' };
+    const lockedProfiles = lockedContainers(containers, row.networkProfiles);
+    const locked = lockedProfiles !== null;
     const name = setupTestJobName(ref.setupTestId);
     // Redaction list for any error below: the script is untrusted text and must not leak through one either.
     let known = script.length >= MIN_SECRET_LENGTH ? [script] : [];
@@ -408,7 +419,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
                 via: 'direct' as const,
               })),
             ];
-            const policy = networkPolicyOf(networkAccess, alwaysReachable(reach, run));
+            const policy = networkPolicyOf({ setup: row.networkProfiles.setup }, alwaysReachable(reach, run));
             if (policy !== null) brokerKeys[NETWORK_POLICY_KEY] = JSON.stringify(policy);
           }
           Object.assign(secretData, brokerKeys);
@@ -449,10 +460,19 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
         ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
         ...(broker ? { broker } : {}),
-        ...(locked ? { locked: { allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS.join(',') } } : {}),
+        ...(lockedProfiles
+          ? { locked: { allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS.join(','), profiles: lockedProfiles } }
+          : {}),
       });
       // Asked before anything is written, so a refusal leaves nothing. A pod that is there already keeps its own lock.
-      if (locked && !grantKept && !(await kube.keepsPodResources(job))) throw networkRefused();
+      if (locked && !grantKept) {
+        if (!(await kube.keepsPodResources(job))) throw networkRefused();
+        // The Secret as the writes below leave it: a key that is there keeps its value, this grant's keys replace theirs.
+        const there = (await kube.readSecret(name)) ?? {};
+        if (!fitsSecret({ ...projectEnv.secrets, ...setupOnlyData, ...secretData, ...there, ...brokerKeys })) {
+          throw networkRefused();
+        }
+      }
       // Repo URL and workspace token only (plus project env): a setup test never gets the agent credential. It is not
       // refreshed; the test lives well under the token's hour.
       // Written before the Job exists.

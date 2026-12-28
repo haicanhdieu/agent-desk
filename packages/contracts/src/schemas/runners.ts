@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Id, Timestamp } from './common';
-import { RunnerNetworkAccess } from './network-access';
+import { RunnerNetworkAccess, RunnerNetworkProfiles } from './network-access';
 import { RunnerSizeSchema } from './resources';
 import { SetupTestStatus } from './setup';
 
@@ -46,7 +46,9 @@ export const RunnerDto = z.strictObject({
   exposedSecrets: z.number().int().nonnegative(),
   setupState: RunnerSetupState,
   usage: z.strictObject({ rules: z.number().int(), blockingRuns: z.number().int() }),
-  /** What the runner's pods may reach. */
+  /** What the runner's pods may reach, per phase. */
+  networkProfiles: RunnerNetworkProfiles,
+  /** @deprecated The agent profile, for Runners pages opened before profiles. It goes with the old columns. */
   networkAccess: RunnerNetworkAccess,
   createdAt: Timestamp,
   updatedAt: Timestamp,

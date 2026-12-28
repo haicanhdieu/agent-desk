@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { projectEnvSecretName } from '@agentdesk/core';
 import { projectEnvVars, rules, runners, runs, setupScriptVersions, setupTests, withOrg, type Db } from '@agentdesk/db';
 import {
+  NetworkProfile,
   RUNNERS_MAX_PER_PROJECT,
   type Page,
   type ProjectDto,
@@ -18,7 +19,13 @@ import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { customRole, loginWithRole } from './helpers/project-env';
-import { createRunner, defaultRunnerId, putRunnerNetwork, putRunnerSize } from './helpers/runners';
+import {
+  createRunner,
+  defaultRunnerId,
+  dropNetworkProfileRows,
+  putRunnerNetwork,
+  putRunnerSize,
+} from './helpers/runners';
 
 let t: TestApp;
 let orgA: string;
@@ -1122,14 +1129,56 @@ describe('runners access', () => {
 describe('runners network access', () => {
   const NEW_DEFAULT: RunnerNetworkAccess = { level: 'limited', allowedRules: [], allowPackageManagers: true };
   const NONE: RunnerNetworkAccess = { level: 'none', allowedRules: ['example.com'], allowPackageManagers: false };
+  const FULL: RunnerNetworkAccess = { level: 'full', allowedRules: [], allowPackageManagers: false };
+
+  /** Every profile with the same value. */
+  const both = (value: RunnerNetworkAccess) =>
+    Object.fromEntries(NetworkProfile.options.map((profile) => [profile, value]));
+  const otherThan = (profile: NetworkProfile) => NetworkProfile.options.filter((name) => name !== profile);
 
   const readRunner = async (runnerId: string): Promise<RunnerDto> =>
     expectContract('runners.get', await send('GET', `/api/runners/${runnerId}`, owner)) as RunnerDto;
 
-  const save = async (runnerId: string, body: RunnerNetworkAccess): Promise<RunnerDto> => {
-    const res = await putRunnerNetwork(t, owner, runnerId, body);
+  const save = async (runnerId: string, profile: NetworkProfile, body: RunnerNetworkAccess): Promise<RunnerDto> => {
+    const res = await putRunnerNetwork(t, owner, runnerId, body, profile);
     expect(res.statusCode, res.body).toBe(200);
-    return expectContract('runners.networkAccess', res) as RunnerDto;
+    return expectContract('runners.networkProfile', res) as RunnerDto;
+  };
+
+  const rowsOf = async (runnerId: string) =>
+    (
+      await asOrg(
+        orgA,
+        `select profile_code, level, allowed_rules, allow_package_managers from runner_network_profiles
+         where runner_id = $1 order by profile_code`,
+        [runnerId],
+      )
+    ).rows;
+  const rowsAs = (values: Partial<Record<NetworkProfile, RunnerNetworkAccess>>) =>
+    Object.entries(values)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([profile, value]) => ({
+        profile_code: profile,
+        level: value.level,
+        allowed_rules: value.allowedRules,
+        allow_package_managers: value.allowPackageManagers,
+      }));
+
+  const columnsOf = async (runnerId: string) =>
+    (
+      await asOrg(orgA, 'select network_level, allowed_rules, allow_package_managers from runners where id = $1', [
+        runnerId,
+      ])
+    ).rows[0];
+
+  /** A runner from before the release: only the old columns, holding `value`. */
+  const makeOld = async (runnerId: string, value: RunnerNetworkAccess): Promise<void> => {
+    await dropNetworkProfileRows(t, orgA, runnerId);
+    await asOrg(
+      orgA,
+      'update runners set network_level = $2, allowed_rules = $3, allow_package_managers = $4 where id = $1',
+      [runnerId, value.level, value.allowedRules, value.allowPackageManagers],
+    );
   };
 
   const networkAudit = async (projectId: string) =>
@@ -1142,49 +1191,169 @@ describe('runners network access', () => {
       )
     ).rows;
 
-  it("stores a new runner and a new project's Default runner as Limited with package managers", async () => {
+  it('create, the Default runner and duplicate write one row per NetworkProfile.options', async () => {
     const p = await newProject();
-    expect((await createRunner(t, owner, p, { name: 'New' })).networkAccess).toEqual(NEW_DEFAULT);
-    expect((await readRunner(await defaultRunnerId(t, orgA, p))).networkAccess).toEqual(NEW_DEFAULT);
+    const made = await createRunner(t, owner, p, { name: 'New' });
+    for (const id of [made.id, await defaultRunnerId(t, orgA, p)]) {
+      expect(await rowsOf(id)).toEqual(rowsAs(both(NEW_DEFAULT)));
+      expect((await readRunner(id)).networkProfiles).toEqual(both(NEW_DEFAULT));
+      expect(await columnsOf(id)).toMatchObject({ network_level: 'limited' });
+    }
+    const values = Object.fromEntries(
+      NetworkProfile.options.map((profile, i) => [profile, i === 0 ? NONE : FULL]),
+    ) as Record<NetworkProfile, RunnerNetworkAccess>;
+    for (const profile of NetworkProfile.options) await save(made.id, profile, values[profile]);
+    const copy = await createRunner(t, owner, p, { name: 'Copy', sourceRunnerId: made.id });
+    expect(copy.networkProfiles).toEqual(values);
+    expect(await rowsOf(copy.id)).toEqual(rowsAs(values));
   });
 
-  it('refuses a bad line and saves nothing', async () => {
+  it('a duplicate of a runner from before the release gets its old values in both', async () => {
+    const p = await newProject();
+    const source = await createRunner(t, owner, p, { name: 'Old source' });
+    await makeOld(source.id, NONE);
+    const copy = await createRunner(t, owner, p, { name: 'Old copy', sourceRunnerId: source.id });
+    expect(copy.networkProfiles).toEqual(both(NONE));
+    expect(await rowsOf(copy.id)).toEqual(rowsAs(both(NONE)));
+    expect(await rowsOf(source.id)).toEqual([]);
+  });
+
+  it('a runner with only the old columns shows them in both', async () => {
     const p = await newProject();
     const id = await defaultRunnerId(t, orgA, p);
-    const res = await putRunnerNetwork(t, owner, id, {
-      level: 'none',
-      allowedRules: ['example.com', '*'],
-      allowPackageManagers: false,
-    });
-    expect(res.statusCode).toBe(400);
-    expect(res.json<{ errors: object[] }>().errors[0]).toMatchObject({ pointer: '/allowedRules/1' });
-    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+    await makeOld(id, NONE);
+    expect((await readRunner(id)).networkProfiles).toEqual(both(NONE));
+    expect((await readRunner(id)).networkAccess).toEqual(NONE);
+    expect((await listOf(p))[0]?.networkProfiles).toEqual(both(NONE));
+  });
+
+  it.each(NetworkProfile.options)('saves one profile and leaves the other: %s', async (profile) => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const want = { ...both(NEW_DEFAULT), [profile]: NONE };
+    expect((await save(id, profile, NONE)).networkProfiles).toEqual(want);
+    expect((await readRunner(id)).networkProfiles).toEqual(want);
+    expect(await rowsOf(id)).toEqual(rowsAs(want));
+  });
+
+  it.each(NetworkProfile.options)('the first save writes both rows and leaves the old columns: %s', async (profile) => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    await makeOld(id, NONE);
+    const columns = await columnsOf(id);
+    const want = { ...both(NONE), [profile]: FULL };
+    expect((await save(id, profile, FULL)).networkProfiles).toEqual(want);
+    expect(await rowsOf(id)).toEqual(rowsAs(want));
+    expect(await columnsOf(id)).toEqual(columns);
+  });
+
+  it.each(NetworkProfile.options)(
+    'a save never fills another missing profile from the columns: %s saved last',
+    async (missing) => {
+      const p = await newProject();
+      const id = await defaultRunnerId(t, orgA, p);
+      await asOrg(orgA, 'delete from runner_network_profiles where runner_id = $1 and profile_code = $2', [
+        id,
+        missing,
+      ]);
+      await asOrg(orgA, `update runners set network_level = 'full' where id = $1`, [id]);
+      const none = { level: 'none', allowedRules: [], allowPackageManagers: false };
+      expect((await readRunner(id)).networkProfiles[missing]).toEqual(none);
+      for (const other of otherThan(missing)) {
+        expect((await save(id, other, FULL)).networkProfiles[missing]).toEqual(none);
+      }
+      expect((await rowsOf(id)).map((row) => row['profile_code'] as string)).not.toContain(missing);
+      await save(id, missing, NONE);
+      expect(await rowsOf(id)).toEqual(rowsAs({ ...both(FULL), [missing]: NONE }));
+    },
+  );
+
+  it('networkAccess equals Agent run', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const afterSetup = await save(id, 'setup', NONE);
+    expect(afterSetup.networkAccess).toEqual(NEW_DEFAULT);
+    const afterAgent = await save(id, 'agent', FULL);
+    expect(afterAgent.networkAccess).toEqual(FULL);
+    expect((await readRunner(id)).networkAccess).toEqual(FULL);
+  });
+
+  it('a bad or over-limit body changes neither profile', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const bad = [
+      ['example.com', '*'],
+      ['example.com', `example.com/${'a'.repeat(1000)}`],
+      Array.from({ length: 501 }, (_, i) => `example.com/${i}`),
+    ];
+    for (const allowedRules of bad) {
+      for (const profile of NetworkProfile.options) {
+        const res = await putRunnerNetwork(t, owner, id, { ...NONE, allowedRules }, profile);
+        expect(res.statusCode).toBe(400);
+        expect(res.json<{ errors: { pointer: string }[] }>().errors[0]?.pointer).toMatch(/^\/allowedRules/);
+      }
+    }
+    expect((await readRunner(id)).networkProfiles).toEqual(both(NEW_DEFAULT));
+    expect(await rowsOf(id)).toEqual(rowsAs(both(NEW_DEFAULT)));
+    expect(await networkAudit(p)).toEqual([]);
+  });
+
+  it('an unknown profile name is 400', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    await makeOld(id, NONE);
+    for (const name of ['post-run', 'Setup']) {
+      expect((await putRunnerNetwork(t, owner, id, FULL, name)).statusCode, name).toBe(400);
+    }
+    expect(await rowsOf(id)).toEqual([]);
+    expect(await networkAudit(p)).toEqual([]);
+  });
+
+  it('the old route answers 404 and stores nothing', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const columns = await columnsOf(id);
+    const res = await send('PUT', `/api/runners/${id}/network-access`, owner, FULL);
+    expect(res.statusCode).toBe(404);
+    expect(await columnsOf(id)).toEqual(columns);
+    expect(await rowsOf(id)).toEqual(rowsAs(both(NEW_DEFAULT)));
     expect(await networkAudit(p)).toEqual([]);
   });
 
   it('keeps the rules and the box across None and back', async () => {
     const p = await newProject();
     const id = await defaultRunnerId(t, orgA, p);
-    expect((await save(id, NONE)).networkAccess).toEqual(NONE);
-    expect((await readRunner(id)).networkAccess).toEqual(NONE);
-    await save(id, { ...NONE, level: 'limited' });
+    expect((await save(id, 'agent', NONE)).networkAccess).toEqual(NONE);
+    await save(id, 'agent', { ...NONE, level: 'limited' });
     expect((await readRunner(id)).networkAccess).toEqual({ ...NONE, level: 'limited' });
   });
 
   it('answers without blank and double lines', async () => {
     const p = await newProject();
     const id = await defaultRunnerId(t, orgA, p);
-    const dto = await save(id, { ...NEW_DEFAULT, allowedRules: ['example.com', '', '  ', ' Example.com ', 'a.test'] });
+    const dto = await save(id, 'agent', {
+      ...NEW_DEFAULT,
+      allowedRules: ['example.com', '', '  ', ' Example.com ', 'a.test'],
+    });
     expect(dto.networkAccess.allowedRules).toEqual(['example.com', 'a.test']);
     expect((await readRunner(id)).networkAccess).toEqual(dto.networkAccess);
   });
 
-  it('audits who, when, old and new values, and an unchanged save adds none', async () => {
+  it('accepts 500 rules of 1,000 characters', async () => {
+    const p = await newProject();
+    const id = await defaultRunnerId(t, orgA, p);
+    const allowedRules = Array.from({ length: 500 }, (_, i) => `example.com/${i}/`.padEnd(1000, 'a'));
+    const dto = await save(id, 'setup', { ...NEW_DEFAULT, allowedRules });
+    expect(dto.networkProfiles.setup.allowedRules).toHaveLength(500);
+  });
+
+  it('a changed save adds one entry naming the profile, an unchanged save none', async () => {
     const p = await newProject();
     const r = await createRunner(t, owner, p, { name: 'Audited net' });
     const before = Date.now();
-    await save(r.id, NONE);
-    await save(r.id, { ...NONE, allowedRules: ['', 'example.com'] });
+    await save(r.id, 'setup', NONE);
+    await save(r.id, 'setup', { ...NONE, allowedRules: ['', 'example.com'] });
+    await save(r.id, 'agent', NEW_DEFAULT);
     const rows = await networkAudit(p);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -1195,6 +1364,7 @@ describe('runners network access', () => {
         projectId: p,
         runnerId: r.id,
         runnerName: 'Audited net',
+        networkProfile: 'setup',
         before: { networkLevel: 'limited', allowedRules: null, allowPackageManagers: true },
         after: { networkLevel: 'none', allowedRules: 'example.com', allowPackageManagers: false },
       },
@@ -1202,55 +1372,106 @@ describe('runners network access', () => {
     expect((rows[0]?.['at'] as Date).getTime()).toBeGreaterThan(before - 60_000);
   });
 
-  it('shows one audit entry per change in the project and org audit logs, none for an unchanged save', async () => {
+  it('the request rows of the old and the new route are hidden, project and org', async () => {
     const p = await newProject();
     const r = await createRunner(t, owner, p, { name: 'Viewed net' });
-    await save(r.id, NONE);
-    await save(r.id, NONE);
-    await save(r.id, { ...NONE, level: 'full' });
+    await save(r.id, 'setup', NONE);
+    await save(r.id, 'setup', NONE);
+    await save(r.id, 'agent', FULL);
+    // Rows of before the release: a request row of the removed route, and an entry that names no profile.
+    const insert = `insert into audit_log (org_id, actor_user_id, action, target_type, target_id, project_ids, payload)
+      values ($1, $2, $3, 'runners', $4, array[$5]::uuid[], $6)`;
+    const actor = await userIdOf(t, 'rn-owner');
+    await asOrg(orgA, insert, [orgA, actor, 'PUT runners.networkAccess', r.id, p, {}]);
+    const fields = { networkLevel: 'full', allowedRules: null, allowPackageManagers: true };
+    await asOrg(orgA, insert, [
+      orgA,
+      actor,
+      'project.runner_network.updated',
+      r.id,
+      p,
+      { projectId: p, runnerId: r.id, runnerName: 'Viewed net', before: fields, after: fields },
+    ]);
+    // The request rows are still written (security.md: every mutating call).
+    const requests = await asOrg(
+      orgA,
+      `select action from audit_log where action like 'PUT runners.%' and target_id = $1`,
+      [r.id],
+    );
+    expect(requests.rows.map((row) => row['action'] as string).sort()).toEqual([
+      'PUT runners.networkAccess',
+      'PUT runners.networkProfile',
+      'PUT runners.networkProfile',
+      'PUT runners.networkProfile',
+    ]);
     for (const url of [`/api/projects/${p}/audit?pageSize=100`, `/api/orgs/${orgA}/audit?pageSize=100`]) {
       const res = await send('GET', url, owner);
       expect(res.statusCode, res.body).toBe(200);
-      const { items } = res.json<{ items: { action: string; target: { id: string | null } }[] }>();
-      expect(
-        items.filter((e) => e.target.id === r.id && /network/i.test(e.action)).map((e) => e.action),
-        url,
-      ).toEqual(['project.runner_network.updated', 'project.runner_network.updated']);
+      const { items } = res.json<{
+        items: { action: string; target: { id: string | null }; networkProfile: string | null }[];
+      }>();
+      const shown = items.filter((e) => e.target.id === r.id && /network/i.test(e.action));
+      expect(shown.map((e) => e.action).sort(), url).toEqual([
+        'project.runner_network.updated',
+        'project.runner_network.updated',
+        'project.runner_network.updated',
+      ]);
+      expect(shown.map((e) => e.networkProfile).sort(), url).toEqual(['agent', null, 'setup'].sort());
     }
-    // The request row is still written (security.md: every mutating call).
-    const requests = await asOrg(orgA, `select 1 from audit_log where action = $1 and target_id = $2`, [
-      'PUT runners.networkAccess',
-      r.id,
-    ]);
-    expect(requests.rows).toHaveLength(3);
   });
 
-  it('keeps the last of two saves and audits both', async () => {
+  it('two admins at once: different profiles are both kept', async () => {
     const p = await newProject();
     const id = await defaultRunnerId(t, orgA, p);
-    await save(id, NONE);
-    await save(id, { ...NONE, level: 'full' });
-    expect((await readRunner(id)).networkAccess).toEqual({ ...NONE, level: 'full' });
-    expect((await networkAudit(p)).map((row) => row['payload'] as unknown)).toMatchObject([
-      { before: { networkLevel: 'limited' }, after: { networkLevel: 'none' } },
-      { before: { networkLevel: 'none' }, after: { networkLevel: 'full' } },
+    await makeOld(id, NEW_DEFAULT);
+    const admin = await inviteAndLogin(t, orgA, 'rn-net-second', 'admin', { type: 'project', projectIds: [p] });
+    const results = await Promise.all([
+      putRunnerNetwork(t, owner, id, NONE, 'setup'),
+      putRunnerNetwork(t, admin, id, FULL, 'agent'),
     ]);
+    expect(results.map((res) => res.statusCode)).toEqual([200, 200]);
+    expect((await readRunner(id)).networkProfiles).toEqual({ setup: NONE, agent: FULL });
+    expect(await networkAudit(p)).toHaveLength(2);
   });
 
-  it('copies a None runner as None with its rules and box', async () => {
-    const p = await newProject();
-    const source = await createRunner(t, owner, p, { name: 'Source net' });
-    await save(source.id, NONE);
-    const copy = await createRunner(t, owner, p, { name: 'Copy net', sourceRunnerId: source.id });
-    expect(copy.networkAccess).toEqual(NONE);
+  it('two admins at once: the same profile keeps the last save and audits both', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const p = await newProject();
+      const id = await defaultRunnerId(t, orgA, p);
+      const results = await Promise.all([
+        putRunnerNetwork(t, owner, id, NONE, 'agent'),
+        putRunnerNetwork(t, owner, id, FULL, 'agent'),
+      ]);
+      expect(results.map((res) => res.statusCode)).toEqual([200, 200]);
+      type Side = { networkLevel: string };
+      const entries = (await networkAudit(p)).map((row) => row['payload'] as { before: Side; after: Side });
+      expect(entries).toHaveLength(2);
+      // The old values form a chain: one replaced the new-runner value, the other replaced what that one stored.
+      const first = entries.find((e) => e.before.networkLevel === 'limited');
+      const last = entries.find((e) => e !== first);
+      expect(last?.before).toEqual(first?.after);
+      const stored = (await readRunner(id)).networkProfiles.agent;
+      expect(stored.level).toBe(last?.after.networkLevel);
+      const answered = results.map((res) => res.json<RunnerDto>().networkProfiles.agent);
+      expect(answered).toContainEqual(stored);
+    }
   });
 
-  it('accepts 500 rules of 1,000 characters', async () => {
+  it('a list of runners loads its profiles in one query', async () => {
     const p = await newProject();
-    const id = await defaultRunnerId(t, orgA, p);
-    const allowedRules = Array.from({ length: 500 }, (_, i) => `example.com/${i}/`.padEnd(1000, 'a'));
-    const dto = await save(id, { ...NEW_DEFAULT, allowedRules });
-    expect(dto.networkAccess.allowedRules).toHaveLength(500);
+    await createRunner(t, owner, p, { name: 'Second' });
+    await createRunner(t, owner, p, { name: 'Third' });
+    const spy = vi.spyOn(pg.Client.prototype, 'query');
+    try {
+      expect(await listOf(p)).toHaveLength(3);
+      const texts = spy.mock.calls.map(([query]) => {
+        const q = query as unknown as string | { text: string };
+        return typeof q === 'string' ? q : q.text;
+      });
+      expect(texts.filter((text) => text.includes('runner_network_profiles'))).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('lets owner and project admin read and save, and refuses member and viewer with 403', async () => {
@@ -1263,7 +1484,7 @@ describe('runners network access', () => {
       expect((await send('GET', `/api/runners/${id}`, cookie)).statusCode).toBe(403);
       expect((await putRunnerNetwork(t, cookie, id, NONE)).statusCode).toBe(403);
     }
-    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+    expect((await readRunner(id)).networkProfiles).toEqual(both(NEW_DEFAULT));
     for (const cookie of [owner, admin]) {
       expect((await send('GET', `/api/runners/${id}`, cookie)).statusCode).toBe(200);
       expect((await putRunnerNetwork(t, cookie, id, NONE)).statusCode).toBe(200);
@@ -1275,9 +1496,9 @@ describe('runners network access', () => {
     const id = await defaultRunnerId(t, orgA, p);
     const reader = await loginWithRole(t, orgA, 'rn-net-reader', await customRole(t, orgA, ['setup:read']));
     const got = await send('GET', `/api/runners/${id}`, reader);
-    expect(got.json<RunnerDto>().networkAccess).toEqual(NEW_DEFAULT);
+    expect(got.json<RunnerDto>().networkProfiles).toEqual(both(NEW_DEFAULT));
     expect((await putRunnerNetwork(t, reader, id, NONE)).statusCode).toBe(403);
-    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+    expect((await readRunner(id)).networkProfiles).toEqual(both(NEW_DEFAULT));
   });
 
   it("answers 404 for another project's or org's runner and 401 signed out, changing nothing", async () => {
@@ -1290,7 +1511,7 @@ describe('runners network access', () => {
       expect((await putRunnerNetwork(t, cookie, id, NONE)).statusCode).toBe(404);
     }
     expect((await putRunnerNetwork(t, '', id, NONE)).statusCode).toBe(401);
-    expect((await readRunner(id)).networkAccess).toEqual(NEW_DEFAULT);
+    expect((await readRunner(id)).networkProfiles).toEqual(both(NEW_DEFAULT));
     expect(await networkAudit(p2)).toEqual([]);
   });
 });

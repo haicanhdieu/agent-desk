@@ -1,13 +1,14 @@
-import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { pathToFileURL } from 'node:url';
+import { NetworkProfile } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { systemClock } from '../clock';
 import { createBlockedLog } from './blocked-log';
 import { loadOrCreateCa } from './ca-store';
-import { NetworkPolicySchema } from './policy';
+import { NetworkPolicySchema, type NetworkPolicy } from './policy';
 import { startGateway } from './server';
 
 // The process of the `gateway` container (ADR 0107), shipped in the runner image as one bundled file. It logs nothing
@@ -38,6 +39,9 @@ async function readPolicy(file: string) {
   }
 }
 
+const profilesOf = (policy: NetworkPolicy) => NetworkProfile.options.filter((name) => policy.profiles[name]);
+
+/** One gateway per profile of the policy, each on a socket in its profile's own folder. */
 export async function runGateway(
   env: NodeJS.ProcessEnv,
   write: (line: string) => void,
@@ -49,40 +53,61 @@ export async function runGateway(
     throw new Error('the broker CA cannot be read');
   });
   const ca = await loadOrCreateCa(config.GATEWAY_STATE_DIR, systemClock);
-  // Written before the socket, so they are there when the startup probe passes and the other containers start.
-  await share(join(config.GATEWAY_SHARED_DIR, 'ca.crt'), ca.certPem);
-  await share(join(config.GATEWAY_SHARED_DIR, 'ca-bundle.crt'), [...rootCertificates, ca.certPem].join('\n'));
-  const socketPath = join(config.GATEWAY_SHARED_DIR, SOCKET);
-  await rm(socketPath, { force: true }); // left by the gateway before a restart
-  const gateway = await start({
-    policy,
-    listen: { socketPath },
-    ca,
-    broker: { url: config.GATEWAY_BROKER_URL, ca: brokerCa },
-    allowCidrs: config.GATEWAY_ALLOW_CIDRS,
-    onBlocked: createBlockedLog(write),
-  });
-  // The room's relay runs as another user.
-  await chmod(socketPath, 0o666);
-  return gateway;
+  const gateways: Awaited<ReturnType<typeof startGateway>>[] = [];
+  const close = async () => {
+    await Promise.all(gateways.map((gateway) => gateway.close()));
+  };
+  try {
+    for (const name of NetworkProfile.options) {
+      const profile = policy.profiles[name];
+      if (!profile) continue;
+      const folder = join(config.GATEWAY_SHARED_DIR, name);
+      await mkdir(folder, { recursive: true });
+      // Written before the socket, so they are there when the startup probe passes and the other containers start.
+      await share(join(folder, 'ca.crt'), ca.certPem);
+      await share(join(folder, 'ca-bundle.crt'), [...rootCertificates, ca.certPem].join('\n'));
+      const socketPath = join(folder, SOCKET);
+      await rm(socketPath, { force: true }); // left by the gateway before a restart
+      gateways.push(
+        await start({
+          policy: profile,
+          listen: { socketPath },
+          ca,
+          broker: { url: config.GATEWAY_BROKER_URL, ca: brokerCa },
+          allowCidrs: config.GATEWAY_ALLOW_CIDRS,
+          onBlocked: createBlockedLog(write, name),
+        }),
+      );
+      // The room's relay runs as another user.
+      await chmod(socketPath, 0o666);
+    }
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  return { close };
 }
 
-/** The startup probe: asks the running gateway, which checks that the broker answers. */
-export function probeGateway(env: NodeJS.ProcessEnv): Promise<boolean> {
-  const shared = env.GATEWAY_SHARED_DIR;
-  if (!shared) return Promise.resolve(false);
+function healthy(socketPath: string): Promise<boolean> {
   return new Promise((done) => {
-    const req = httpRequest(
-      { socketPath: join(shared, SOCKET), path: '/healthz', headers: { host: 'gateway' }, timeout: 5000 },
-      (res) => {
-        res.resume();
-        done(res.statusCode === 200);
-      },
-    );
+    const req = httpRequest({ socketPath, path: '/healthz', headers: { host: 'gateway' }, timeout: 5000 }, (res) => {
+      res.resume();
+      done(res.statusCode === 200);
+    });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', () => done(false));
     req.end();
   });
+}
+
+/** The startup probe: asks every running gateway, each of which checks that the broker answers. */
+export async function probeGateway(env: NodeJS.ProcessEnv): Promise<boolean> {
+  const { GATEWAY_SHARED_DIR: shared, GATEWAY_POLICY_FILE: policyFile } = env;
+  if (!shared || !policyFile) return false;
+  const policy = await readPolicy(policyFile).catch(() => null);
+  if (!policy) return false;
+  const answers = await Promise.all(profilesOf(policy).map((name) => healthy(join(shared, name, SOCKET))));
+  return answers.every(Boolean);
 }
 
 export const isEntry = (moduleUrl: string, script: string | undefined): boolean =>

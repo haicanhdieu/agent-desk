@@ -2,12 +2,23 @@ import { Banner, Button, Skeleton } from '@/ds';
 import { Pagination, type PaginationProps } from './Pagination';
 import { Note } from './RunFacts';
 import { Section } from './Section';
+import { NETWORK_PROFILE_TEXTS, NETWORK_PROFILES, type NetworkProfile } from './networkProfiles';
 import styles from './RunBlockedSites.module.css';
 
 export interface BlockedSiteView {
   host: string;
   /** `path`: only some paths of the site were refused. */
   kind: 'host' | 'path';
+  /** The phases that blocked it. None for a site stored before profiles: `kind` then gives the mark. */
+  profiles?: { profile: NetworkProfile; kind: 'host' | 'path' }[];
+}
+
+/** ", Setup, Agent run (some paths)": the phases in profile order, or the old mark when there are none. */
+function markOf({ kind, profiles = [] }: BlockedSiteView) {
+  if (profiles.length === 0) return kind === 'path' ? ', some paths' : '';
+  return NETWORK_PROFILES.flatMap((name) => profiles.filter((p) => p.profile === name))
+    .map((p) => `, ${NETWORK_PROFILE_TEXTS[p.profile].name}${p.kind === 'path' ? ' (some paths)' : ''}`)
+    .join('');
 }
 
 export interface RunBlockedSitesProps {
@@ -65,7 +76,7 @@ export function RunBlockedSites({ count, state, onRetry, pagination, defaultOpen
                     <span className={styles.host} title={site.host}>
                       {site.host}
                     </span>
-                    {site.kind === 'path' && <span className={styles.mark}>, some paths</span>}
+                    <span className={styles.mark}>{markOf(site)}</span>
                   </li>
                 ))}
               </ul>

@@ -323,6 +323,7 @@ describe('toAuditEntry', () => {
       'at',
       'changes',
       'id',
+      'networkProfile',
       'projects',
       'target',
     ]);
@@ -545,6 +546,19 @@ describe('toAuditEntry invitation redaction per viewer', () => {
   it('names the project on a runner network access change', () => {
     const out = toAuditEntry(row({ action: 'project.runner_network.updated', projectIds: [P1] }), lookups, owner);
     expect(out.projects).toEqual([{ id: P1, name: 'Alpha' }]);
+  });
+
+  it('reads the profile of a network change only', () => {
+    const read = (action: string, payload: Record<string, unknown>) =>
+      toAuditEntry(row({ action, payload }), lookups, owner).networkProfile;
+    const network = 'project.runner_network.updated';
+    expect(read(network, { networkProfile: 'setup' })).toBe('setup');
+    expect(read(network, {})).toBeNull();
+    expect(read(network, { networkProfile: 'post-run' })).toBeNull();
+    expect(read(network, { networkProfile: 5 })).toBeNull();
+    for (const other of ['project.runner_size.updated', 'PUT runners.networkProfile', 'GET x.y']) {
+      expect(read(other, { networkProfile: 'setup' })).toBeNull();
+    }
   });
 
   it('emailFor and seesProject follow the viewer access', () => {

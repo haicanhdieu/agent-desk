@@ -105,11 +105,12 @@ interface Start {
   resolve?: GatewayOptions['resolve'];
   allowCidrs?: string;
   limits?: Partial<BrokerLimits>;
+  onBlocked?: GatewayOptions['onBlocked'];
 }
 
 async function start(o: Start = {}) {
   const up = o.up ?? (await upstreams());
-  const blocked: BlockedSite[] = [];
+  const blocked: Pick<BlockedSite, 'host' | 'kind'>[] = [];
   const dial: GatewayOptions['dial'] = (_host, port) => ({
     address: '127.0.0.1',
     port: port === 80 ? up.plain.port : up.tls.port,
@@ -117,12 +118,17 @@ async function start(o: Start = {}) {
     ca: upstreamCa.certPem,
   });
   const gateway = await startGateway({
-    policy: { version: 1, rules: o.rules ?? ['allowed.test', 'paths.test/status'], always: o.always ?? [] },
+    policy: { rules: o.rules ?? ['allowed.test', 'paths.test/status'], always: o.always ?? [] },
     listen: { host: '127.0.0.1', port: 0 },
     ca: gatewayCa,
     broker: { url: o.broker?.url ?? 'http://g:k@127.0.0.1:1', ca: brokerCa.certPem },
     allowCidrs: o.allowCidrs ?? '',
-    onBlocked: createBlockedLog((line) => blocked.push((JSON.parse(line) as { blocked: BlockedSite }).blocked)),
+    onBlocked:
+      o.onBlocked ??
+      createBlockedLog((line) => {
+        const { host, kind } = (JSON.parse(line) as { blocked: BlockedSite }).blocked;
+        blocked.push({ host, kind });
+      }, 'agent'),
     ...(o.dial === null ? {} : { dial: o.dial ?? dial }),
     ...(o.resolve ? { resolve: o.resolve } : {}),
     limits: { ...DEFAULT_BROKER_LIMITS, ...o.limits },
@@ -285,6 +291,15 @@ describe('gateway: blocked sites', () => {
     const { port } = await start({ up });
     expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(302);
     expect(await via(port, 'other.test:443', { target: '/' })).toEqual(blockedAnswer('other.test'));
+  });
+});
+
+describe('gateway: the profile of a request', () => {
+  it('a request cannot name its profile', async () => {
+    const onBlocked = vi.fn<GatewayOptions['onBlocked']>();
+    const { port } = await start({ onBlocked });
+    await plain(port, 'http://other.test/', { host: 'agent', headers: ['X-Profile: agent', 'X-Room: agent'] });
+    expect(onBlocked.mock.calls).toStrictEqual([[{ host: 'agent', kind: 'site' }]]);
   });
 });
 

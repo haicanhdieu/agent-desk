@@ -42,6 +42,7 @@ import {
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
 import {
+  NEW_RUNNER_NETWORK,
   BUILTIN_AGENT_PACKAGES,
   boardIsRepository,
   SIGNAL,
@@ -69,6 +70,7 @@ import {
   type SecretStore,
 } from '@agentdesk/core';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
+import { writeNetworkProfiles } from '../runners/runner-duplicate';
 import { loadLimits, sameSize, writeRunnerSizeAudit } from '../runners/runners.service';
 import { CLOCK } from '../common/clock';
 import { recordAuditChange } from '../audit/audit-changes';
@@ -928,16 +930,25 @@ export class ProjectsService {
         .returning();
       if (!row) throw new Error('project insert returned no row');
       // The project's Default runner: size null (the platform default), so the mirror columns stay null.
-      await tx.insert(runners).values({
-        orgId: org.orgId,
-        projectId: row.id,
-        name: 'Default',
-        isDefault: true,
-        size: null,
-        // As any new runner: limited. The column default stays 'full' for rows an older API inserts.
-        networkLevel: 'limited',
-        createdBy: org.userId,
-      });
+      const [runner] = await tx
+        .insert(runners)
+        .values({
+          orgId: org.orgId,
+          projectId: row.id,
+          name: 'Default',
+          isDefault: true,
+          size: null,
+          // As any new runner: limited. The column default stays 'full' for rows an older API inserts.
+          networkLevel: 'limited',
+          createdBy: org.userId,
+        })
+        .returning({ id: runners.id });
+      if (!runner) throw new Error('runner insert returned no row');
+      await writeNetworkProfiles(
+        tx,
+        { orgId: org.orgId, projectId: row.id, runnerId: runner.id },
+        () => NEW_RUNNER_NETWORK,
+      );
       // The placeholder default agent (no credential): the project's setup starts at the agent step. It is the first
       // installed agent plugin (with none installed, the first built-in one), so setup always has an agent to configure.
       const placeholder = (this.registry.list()[0] ?? BUILTIN_AGENT_PACKAGES[0])?.manifest;

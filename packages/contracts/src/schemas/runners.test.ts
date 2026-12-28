@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreateRunnerRequest,
+  NetworkProfile,
   PutRunnerSizeRequest,
   RUNNERS_MAX_PER_PROJECT,
   RunnerDescription,
@@ -10,6 +11,8 @@ import {
 } from '../index';
 
 const ID = '00000000-0000-4000-8000-000000000001';
+const access = { level: 'limited', allowedRules: [], allowPackageManagers: true };
+const networkProfiles = Object.fromEntries(NetworkProfile.options.map((profile) => [profile, access]));
 const dto = {
   id: ID,
   projectId: ID,
@@ -25,6 +28,7 @@ const dto = {
   setupState: { version: null, lastTest: null },
   usage: { rules: 0, blockingRuns: 0 },
   networkAccess: { level: 'limited', allowedRules: [], allowPackageManagers: true },
+  networkProfiles,
   createdAt: '2026-12-18T00:00:00.000Z',
   updatedAt: '2026-12-18T00:00:00.000Z',
 };
@@ -43,6 +47,16 @@ describe('runner contract', () => {
     const { networkAccess: _omit, ...without } = dto;
     expect(RunnerDto.safeParse(without).success).toBe(false);
     expect(RunnerDto.safeParse({ ...dto, networkAccess: { ...dto.networkAccess, level: 'open' } }).success).toBe(false);
+  });
+
+  it('networkProfiles needs every profile', () => {
+    expect(Object.keys(RunnerDto.parse(dto).networkProfiles)).toEqual(NetworkProfile.options);
+    for (const profile of NetworkProfile.options) {
+      const partial = Object.fromEntries(Object.entries(networkProfiles).filter(([key]) => key !== profile));
+      expect(RunnerDto.safeParse({ ...dto, networkProfiles: partial }).success).toBe(false);
+    }
+    const { networkAccess: _omit, ...without } = dto;
+    expect(RunnerDto.safeParse(without).success).toBe(false);
   });
 
   it('allows 20 runners per project', () => {

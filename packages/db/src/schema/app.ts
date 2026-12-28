@@ -319,6 +319,37 @@ export const runners = pgTable(
   ],
 );
 
+/**
+ * The network access of a runner's pods, one row per profile. A runner with no row still reads its three columns on
+ * `runners`. `profile_code` mirrors the contracts `NetworkProfile` enum.
+ */
+export const runnerNetworkProfiles = pgTable(
+  'runner_network_profiles',
+  {
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    runnerId: uuid('runner_id')
+      .notNull()
+      .references(() => runners.id, { onDelete: 'cascade' }),
+    profileCode: text('profile_code').$type<'setup' | 'agent'>().notNull(),
+    /** No default: a writer must choose. */
+    level: text('level').$type<'none' | 'limited' | 'full'>().notNull(),
+    allowedRules: text('allowed_rules')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    allowPackageManagers: boolean('allow_package_managers').notNull().default(true),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'runner_network_profiles_pkey', columns: [t.runnerId, t.profileCode] }),
+    index('runner_network_profiles_org_idx').on(t.orgId),
+    check('runner_network_profiles_profile_code_check', sql`${t.profileCode} in ('setup','agent')`),
+    check('runner_network_profiles_level_check', sql`${t.level} in ('none','limited','full')`),
+    orgPolicy(),
+  ],
+);
+
 // jsonb shapes of rules.trigger_config and runs.trigger_config. db cannot import contracts, so these mirror the
 // contracts CommandTriggerConfig, ScheduleTriggerConfig, CommandRunTriggerConfig and ScheduleRunTriggerConfig; every
 // read is parsed with the contracts union (parseTriggerConfig / parseRunTriggerConfig).
@@ -881,6 +912,8 @@ export const runBlockedSites = pgTable(
     host: text('host').notNull(),
     kind: text('kind').$type<'site' | 'path'>().notNull(),
     firstBlockedAt: ts('first_blocked_at').notNull().defaultNow(),
+    /** The kind per network profile, keyed by profile code; `{}` for a row from before profiles. Parse on read. */
+    profileKinds: jsonb('profile_kinds').$type<unknown>().notNull().default({}),
   },
   (t) => [
     primaryKey({ name: 'run_blocked_sites_pkey', columns: [t.runId, t.host] }),

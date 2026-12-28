@@ -383,14 +383,15 @@ describe('networkRequest', () => {
 });
 
 describe('useSaveRunnerNetwork', () => {
-  it('puts the setting and refreshes the runner list and the runner', async () => {
+  it('puts one profile and refreshes the runner list and the runner', async () => {
     const sent = writes();
     const { qc, wrapper } = withClient();
     const keys = invalidations(qc);
-    const { result } = renderHook(() => useSaveRunnerNetwork('alice', projectId, runnerIds.largeBuild), { wrapper });
+    const { result } = renderHook(() => useSaveRunnerNetwork('alice', projectId), { wrapper });
     const body = { level: 'none' as const, allowedRules: [], allowPackageManagers: false };
-    await act(() => result.current.mutateAsync(body));
-    expect(sent).toEqual([{ call: `PUT /api/runners/${runnerIds.largeBuild}/network-access`, body }]);
+    await act(() => result.current.mutateAsync({ runnerId: runnerIds.largeBuild, profile: 'agent', body }));
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    expect(sent).toEqual([{ call: `PUT /api/runners/${runnerIds.largeBuild}/network-profiles/agent`, body }]);
     expect(keys).toEqual([runnersKey('alice', projectId), ['org', 'alice', 'runners', runnerIds.largeBuild]]);
   });
 });
