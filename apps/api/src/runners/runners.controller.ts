@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Pu
 import {
   routes,
   type CreateRunnerRequest,
+  type NetworkProfile,
   type Page,
   type PageQuery,
   type PutRunnerNetworkAccessRequest,
@@ -18,10 +19,11 @@ import { RunnersService } from './runners.service';
 const ProjectParam = new ZodPipe(routes.runners.list.params);
 const RunnerParam = new ZodPipe(routes.runners.get.params);
 const ListQuery = new ZodPipe(routes.runners.list.query);
+const ProfileParam = new ZodPipe(routes.runners.networkProfile.params);
 const CreateBody = new ZodPipe(routes.runners.create.body);
 const UpdateBody = new ZodPipe(routes.runners.update.body);
 const SizeBody = new ZodPipe(routes.runners.size.body);
-const NetworkAccessBody = new ZodPipe(routes.runners.networkAccess.body);
+const NetworkProfileBody = new ZodPipe(routes.runners.networkProfile.body);
 
 /** The guard has already decided 403 (permission) and 404 (project or runner scope) for every route here. */
 @Controller()
@@ -71,13 +73,13 @@ export class RunnersController {
     return this.service.putSize(org, p.runnerId, body);
   }
 
-  @Put(routePath(routes.runners.networkAccess))
-  networkAccess(
+  @Put(routePath(routes.runners.networkProfile))
+  networkProfile(
     @CurrentOrg() org: OrgContext,
-    @Param(RunnerParam) p: { runnerId: string },
-    @Body(NetworkAccessBody) body: PutRunnerNetworkAccessRequest,
+    @Param(ProfileParam) p: { runnerId: string; profile: NetworkProfile },
+    @Body(NetworkProfileBody) body: PutRunnerNetworkAccessRequest,
   ): Promise<RunnerDto> {
-    return this.service.putNetworkAccess(org, p.runnerId, body);
+    return this.service.putNetworkProfile(org, p.runnerId, p.profile, body);
   }
 
   @Post(routePath(routes.runners.setDefault))

@@ -743,7 +743,7 @@ Part of WI-7: BR-3, BR-5 to BR-8, BR-23 to BR-27.
   - `RunnersService.putNetworkProfile(org, runnerId, profile: NetworkProfile, body: RunnerNetworkAccess): Promise<RunnerDto>`; `putNetworkAccess` goes.
   - Test helpers: `putRunnerNetwork(t, cookie, runnerId, body, profile?)`, where no profile saves both; `dropNetworkProfileRows(t, orgId, runnerId)`, which deletes the rows as the owner inside the org's context, for a runner with only the old columns.
 
-- [ ] **Step 1: Write the failing tests** in `runners.int.test.ts`:
+- [x] **Step 1: Write the failing tests** in `runners.int.test.ts`:
   - "saves one profile and leaves the other", for each option.
   - "a bad or over-limit body changes neither profile": 400 and no audit entry.
   - "an unknown profile name is 400", with no row and no audit entry.
@@ -758,11 +758,11 @@ Part of WI-7: BR-3, BR-5 to BR-8, BR-23 to BR-27.
   - "the request rows of the old and the new route are hidden, project and org": the change entries show, and an old entry without a profile reads null.
   - "two admins at once": different profiles, both kept; same profile, the stored value equals the answer of the save whose audit entry is newest, and there are two entries whose old values form a chain.
   - "a list of runners loads its profiles in one query".
-- [ ] **Step 2: Rewrite the access tests, never weaken them.** In `authz.int.test.ts` and `scope.int.test.ts` the `runners.networkAccess` entries become `runners.networkProfile`, run for each option: owner and admin allowed; member and viewer 403, also for an unknown runner id; admin of P1 on a runner of P2 404; org B 404; signed out 401; a role with `setup:read` alone cannot save. The same list for `runners.list` and `runners.get`, which carry the profiles.
-- [ ] **Step 3:** Run by case with `pnpm --filter @agentdesk/api exec vitest run test/<file> -t "<case>"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** One transaction: find the runner, `lockProject`, read again, take `before` from the reader, insert `firstSaveRows` when the runner has no row, upsert the saved profile, touch `runners.updated_at`, write the audit entry only when `sameNetworkAccess` is false. Every query on the new table filters `project_id`. The DTO's `networkAccess` is `networkProfiles.agent`. The list reads all profiles with one `readNetworkProfiles` call. `runner-duplicate.ts` reads the source through the reader, in the transaction that reads the rest.
-- [ ] **Step 5:** Run the same cases. Expected: PASS.
-- [ ] **Step 6:** Commit `feat(api): save and read network profiles per runner`.
+- [x] **Step 2: Rewrite the access tests, never weaken them.** In `authz.int.test.ts` and `scope.int.test.ts` the `runners.networkAccess` entries become `runners.networkProfile`, run for each option: owner and admin allowed; member and viewer 403, also for an unknown runner id; admin of P1 on a runner of P2 404; org B 404; signed out 401; a role with `setup:read` alone cannot save. The same list for `runners.list` and `runners.get`, which carry the profiles.
+- [x] **Step 3:** Run by case with `pnpm --filter @agentdesk/api exec vitest run test/<file> -t "<case>"`. Expected: FAIL.
+- [x] **Step 4: Implement.** One transaction: find the runner, `lockProject`, read again, take `before` from the reader, insert `firstSaveRows` when the runner has no row, upsert the saved profile, touch `runners.updated_at`, write the audit entry only when `sameNetworkAccess` is false. Every query on the new table filters `project_id`. The DTO's `networkAccess` is `networkProfiles.agent`. The list reads all profiles with one `readNetworkProfiles` call. `runner-duplicate.ts` reads the source through the reader, in the transaction that reads the rest.
+- [x] **Step 5:** Run the same cases. Expected: PASS.
+- [x] **Step 6:** Commit `feat(api): save and read network profiles per runner`.
 
 ### Task 14: API: blocked sites with their phases
 

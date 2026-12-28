@@ -1,10 +1,39 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException, type Logger } from '@nestjs/common';
-import { count, desc, eq, inArray } from 'drizzle-orm';
-import { projectEnvVars, projects, runners, setupScriptVersions, withOrg, type Db } from '@agentdesk/db';
-import { RUNNERS_MAX_PER_PROJECT } from '@agentdesk/contracts';
-import { projectEnvSecretName, type SecretStore } from '@agentdesk/core';
+import { count, desc, eq, inArray, sql } from 'drizzle-orm';
+import {
+  projectEnvVars,
+  projects,
+  runnerNetworkProfiles,
+  runners,
+  setupScriptVersions,
+  withOrg,
+  type Db,
+  type Tx,
+} from '@agentdesk/db';
+import { NetworkProfile, RUNNERS_MAX_PER_PROJECT, type RunnerNetworkAccess } from '@agentdesk/contracts';
+import { projectEnvSecretName, readNetworkProfiles, type SecretStore } from '@agentdesk/core';
 import { ConflictProblemException } from '../common/zod-validation';
+
+/** Writes the runner's rows of the profiles `of` has a value for; a row already there takes the new value. */
+export async function writeNetworkProfiles(
+  tx: Tx,
+  runner: { orgId: string; projectId: string; runnerId: string },
+  of: (profile: NetworkProfile) => RunnerNetworkAccess | undefined,
+): Promise<void> {
+  for (const profile of NetworkProfile.options) {
+    const access = of(profile);
+    if (!access) continue;
+    await tx
+      .insert(runnerNetworkProfiles)
+      .values({ ...runner, profileCode: profile, ...access })
+      .onConflictDoUpdate({
+        target: [runnerNetworkProfiles.runnerId, runnerNetworkProfiles.profileCode],
+        set: { ...access, updatedAt: sql`now()` },
+        setWhere: eq(runnerNetworkProfiles.projectId, runner.projectId),
+      });
+  }
+}
 
 /** Secret copies in flight at once. */
 const COPY_CONCURRENCY = 10;
@@ -57,6 +86,7 @@ export async function duplicateRunner(
   const source = await withOrg(db, orgId, async (tx) => {
     const [row] = await tx
       .select({
+        id: runners.id,
         size: runners.size,
         networkLevel: runners.networkLevel,
         allowedRules: runners.allowedRules,
@@ -83,7 +113,11 @@ export async function duplicateRunner(
       .where(eq(setupScriptVersions.runnerId, input.source.id))
       .orderBy(desc(setupScriptVersions.version))
       .limit(1);
-    return { runner: row, entries, script };
+    // With no row of its own the source reads its old columns, so the copy gets those values in every profile.
+    const networkProfiles = (await readNetworkProfiles(tx, input.projectId, [row])).get(row.id);
+    if (!networkProfiles) throw new Error('runner has no network profiles');
+    const { id: _id, ...columns } = row;
+    return { runner: columns, networkProfiles, entries, script };
   });
 
   const planned = source.entries.map((entry) => ({ entry, newId: randomUUID() }));
@@ -168,6 +202,11 @@ export async function duplicateRunner(
         })
         .returning({ id: runners.id, name: runners.name });
       if (!row) throw new Error('runner insert returned no row');
+      await writeNetworkProfiles(
+        tx,
+        { orgId, projectId: input.projectId, runnerId: row.id },
+        (profile) => source.networkProfiles[profile],
+      );
       if (planned.length > 0) {
         await tx.insert(projectEnvVars).values(
           planned.map(({ entry, newId }) => ({
