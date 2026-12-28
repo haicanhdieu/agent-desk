@@ -23,7 +23,8 @@
 //     AGENTDESK_BROKER_HOSTS (comma list of host:port) is set and does not list the URL's host:port (443 when it has no
 //     port), the call goes direct, trusting the PEM at FAKE_DIRECT_CA_PATH when set. Otherwise it goes through HTTPS_PROXY
 //     (an HTTP CONNECT tunnel), even for a host in NO_PROXY (the one known difference from a real pod), trusting
-//     BROKER_CA_PATH. Calls of one list with the same `session` go in order over one TLS connection; a `Host` in
+//     BROKER_CA_PATH. A direct call to *.e2e.test dials FAKE_DEV_HOSTS_PORT on loopback when set (server name
+//     localhost), as the gateway does. Calls of one list with the same `session` go in order over one TLS connection; a `Host` in
 //     `headers` is sent as given. A call with `h2: true` goes over HTTP/2. Each logs `agentdesk: broker-call <name> <status|error> <b64 body>`; a setup test also writes
 //     `setup| broker-call <name> <status|error>` to its prepare log. The prompt is data, never executed;
 //   - FAKE_SETUP_ROUTE (JSON of HTTPS_PROXY, BROKER_CA_PATH and AGENTDESK_BROKER_HOSTS, each optional; set for a Job
@@ -397,24 +398,33 @@ const tunnelTo = (proxyUrl, target) =>
     req.setTimeout(5000, () => req.destroy(new Error('proxy timeout')));
     req.end();
   });
-// How a call reaches its host: the TLS trust, and the CONNECT tunnel's socket unless the host is called direct.
+// How a call reaches its host: the TLS trust and server name, where to connect (the CONNECT tunnel's socket unless
+// the host is called direct), and `ownDial` when a plain request to the URL would connect somewhere else.
 const routeTo = async (target) => {
   if (target.protocol !== 'https:') throw new Error('https only');
   const listed = route.AGENTDESK_BROKER_HOSTS;
   const direct = listed !== undefined && !listed.split(',').includes(`${target.hostname}:${target.port || '443'}`);
   const caPath = (direct ? process.env.FAKE_DIRECT_CA_PATH : route.BROKER_CA_PATH) ?? '';
   const trust = caPath !== '' ? { ca: readFileSync(caPath) } : {};
-  if (direct) return { trust };
+  if (direct) {
+    // As the gateway dials a dev host: on loopback, with the `localhost` leaf of the dev CA (FAKE_DIRECT_CA_PATH).
+    const devPort = Number(process.env.FAKE_DEV_HOSTS_PORT ?? 0);
+    if (devPort > 0 && target.hostname.endsWith('.e2e.test')) {
+      return { trust, to: { host: '127.0.0.1', port: devPort }, servername: 'localhost', ownDial: true };
+    }
+    const to = { host: target.hostname, port: Number(target.port || 443) };
+    return { trust, to, servername: target.hostname, ownDial: false };
+  }
   const proxyUrl = route.HTTPS_PROXY ?? '';
   if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
-  return { trust, socket: await tunnelTo(proxyUrl, target) };
+  const to = { socket: await tunnelTo(proxyUrl, target) };
+  return { trust, to, servername: target.hostname, ownDial: true };
 };
 // An agent that has one TLS connection for every call it is given; once that closes, its calls fail.
 const oneConnection = async (target) => {
   const openedOn = route;
-  const { trust, socket } = await routeTo(target);
-  const to = socket ? { socket } : { host: target.hostname, port: Number(target.port || 443) };
-  const connection = tlsConnect({ ...to, servername: target.hostname, ...trust });
+  const { trust, to, servername } = await routeTo(target);
+  const connection = tlsConnect({ ...to, servername, ...trust });
   const agent = new HttpsAgent({ keepAlive: true, maxSockets: 1 });
   agent.createConnection = () => {
     if (connection.destroyed) throw new Error('connection closed'); // a request on it would never end
@@ -428,10 +438,9 @@ const oneConnection = async (target) => {
 };
 // One HTTP/2 request on a TLS connection of its own. It has no total limit: only 15 s without data ends it.
 const h2Call = async (call, target) => {
-  const { trust, socket } = await routeTo(target);
-  const to = socket ? { socket } : { host: target.hostname, port: Number(target.port || 443) };
+  const { trust, to, servername } = await routeTo(target);
   const session = h2Connect(target.origin, {
-    createConnection: () => tlsConnect({ ...to, servername: target.hostname, ALPNProtocols: ['h2'], ...trust }),
+    createConnection: () => tlsConnect({ ...to, servername, ALPNProtocols: ['h2'], ...trust }),
   });
   return new Promise((resolve, reject) => {
     session.on('error', reject);
@@ -457,8 +466,9 @@ const brokerCall = async (call, agent) => {
   if (call.h2 === true) return h2Call(call, target);
   let route = { agent };
   if (!agent) {
-    const { trust, socket } = await routeTo(target);
-    route = socket ? { createConnection: () => tlsConnect({ socket, servername: target.hostname, ...trust }) } : trust;
+    const { trust, to, servername, ownDial } = await routeTo(target);
+    // A connection of our own leaves the URL's host in the Host header; without an agent Node takes 80 as the default port.
+    route = ownDial ? { createConnection: () => tlsConnect({ ...to, servername, ...trust }), defaultPort: 443 } : trust;
   }
   return new Promise((resolve, reject) => {
     const req = httpsRequest(target, { method: call.method, headers: call.headers ?? {}, ...route }, (res) => {

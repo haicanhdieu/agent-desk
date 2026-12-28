@@ -487,6 +487,8 @@ export class FakeKubeGateway implements KubeGateway {
       delete env.AGENTDESK_BROKER_HOSTS;
       delete env.NODE_USE_ENV_PROXY;
     }
+    // A pod with a gateway may have a Full phase too: its direct calls reach the dev fake hosts, as the gateway's do.
+    if (sidecar) env.FAKE_DEV_HOSTS_PORT = String(this.hostsPort());
     // The fake pod is one process: setup's route goes beside the agent container's env, which stays the pod's own.
     if (setupContainer) {
       const route = setupProfile !== undefined ? locked.get(setupProfile) : undefined;
@@ -546,6 +548,10 @@ export class FakeKubeGateway implements KubeGateway {
     return env;
   }
 
+  private hostsPort(): number {
+    return this.opts.hostsPort ?? (Number(process.env.FAKE_HOSTS_PORT) || 3443);
+  }
+
   /** How a Full container reaches the broker itself: the variables of its own env that decide a call's route. */
   private async directRoute(container: V1Container, caFile: string | undefined): Promise<Record<string, string>> {
     const { HTTPS_PROXY, AGENTDESK_BROKER_HOSTS } = await this.containerEnv(container);
@@ -598,7 +604,7 @@ export class FakeKubeGateway implements KubeGateway {
     if (policy === undefined || url === undefined || brokerCa === undefined) {
       throw new Error('fake kube: the gateway Secret is incomplete');
     }
-    const hostsPort = this.opts.hostsPort ?? (Number(process.env.FAKE_HOSTS_PORT) || 3443);
+    const hostsPort = this.hostsPort();
     const gatewayHostPort = this.opts.gatewayHostPort ?? (Number(process.env.FAKE_GATEWAY_HOST_PORT) || 3444);
     const devCa = join(dirname(this.dir), 'dev-hosts', 'ca.crt');
     /** A dev host is served on loopback with a `localhost` leaf of the dev CA. */

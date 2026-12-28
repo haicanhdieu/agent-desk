@@ -55,6 +55,7 @@ const POD_ENV = [
   'BROKER_CA_PATH',
   'AGENTDESK_BROKER_HOSTS',
   'FAKE_DIRECT_CA_PATH',
+  'FAKE_DEV_HOSTS_PORT',
   'FAKE_SETUP_ROUTE',
   'AGENTDESK_AGENT_ENDPOINT',
 ];
@@ -363,6 +364,39 @@ describe('fake-pod.mjs', () => {
       expect(brokerLines()[0]).toBe('agentdesk: broker-call gw 401 ');
       expect(proxy.seen).toEqual([]);
       expect(direct.requests()).toBe(1);
+    });
+
+    it('dials an unlisted *.e2e.test host on the dev hosts, keeping its Host, when the pod has their port', async () => {
+      const { proxy, direct, env } = await bothDoubles();
+      const seen: (string | undefined)[] = [];
+      const clock = { now: () => new Date() };
+      const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+      const leaf = await issueLeaf(ca, 'localhost', { clock });
+      writeFileSync(join(dir, 'dev-ca.crt'), ca.certPem);
+      const hosts = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, (req, res) => {
+        seen.push(req.headers.host);
+        res.writeHead(200, { connection: 'close' }).end();
+      });
+      await new Promise<void>((resolve) => hosts.listen(0, '127.0.0.1', resolve));
+      closers.push(() => hosts.close());
+      const get = (name: string, extra: { session?: string } = {}) => ({
+        name,
+        method: 'GET',
+        url: `https://${name}.e2e.test/`,
+        ...extra,
+      });
+      await boot({
+        ...env,
+        FAKE_DIRECT_CA_PATH: join(dir, 'dev-ca.crt'),
+        FAKE_DEV_HOSTS_PORT: String((hosts.address() as AddressInfo).port),
+        AGENTDESK_BROKER_HOSTS: 'localhost:3443',
+        PROMPT: callsArg([get('one'), get('two', { session: 's' })]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(2));
+      expect(brokerLines().sort()).toEqual(['agentdesk: broker-call one 200 ', 'agentdesk: broker-call two 200 ']);
+      expect(seen.sort()).toEqual(['one.e2e.test', 'two.e2e.test']);
+      expect(proxy.seen).toEqual([]);
+      expect(direct.requests()).toBe(0);
     });
 
     it("a setup test shows each call's result in its setup output (BR-4)", async () => {

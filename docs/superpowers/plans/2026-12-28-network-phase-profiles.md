@@ -1010,13 +1010,13 @@ Rest of WI-12. Covers BR-9 (TC-9.1, TC-9.2), BR-10 (TC-10.1 to TC-10.3), BR-12 (
 - Consumes: Task 21's helpers; existing `startOn`, `callFrom`, `startSetupTest`, `openTestLog`, `stopWaitingRun`, `resumeRun`, `expectListed`.
 - Produces: `startHeldRun(profiles, { flags?, script? }): Promise<string>`: saves both profiles and a script with `--fake-setup-hold`, starts a run and waits until `${FAKE_STATE_DIR}/kube/run-<id>/setup-log` holds `agentdesk: setup begin`. `releaseSetup(runId)`: writes `release-setup` in that folder and waits for the setup result. Neither sleeps.
 
-- [ ] **Step 1: Write the held-setup cases** (TC-9.x, 10.x, 12.x, 14.2, 15.1, 16.1, 20.6). A call queued with `callFrom` before `releaseSetup` is setup's; one after it is the agent's. TC-12.x share a table of four pairs. TC-14.2 adds `--fake-setup-fail`. TC-15.1 reads both saves back before the next call.
-- [ ] **Step 2: Write TC-14.1:** the script has `--fake-setup-fail` and the prompt has `--fake-broker-calls`. Wait for the failed state, then assert from the pod's files that there is no result of the prompt call and no agent output.
-- [ ] **Step 3: Write the continued runs** (TC-15.2, 15.3, 16.2, 17.x), on the seams of the #697 BR-32 and BR-38 cases. TC-17.x also assert that the new pod has no `setup begin` line. TC-17.3 uses the requeue describe's project settings.
-- [ ] **Step 4: Write the setup test cases** (TC-13.x, 16.3, 22.x) with `startSetupTest`. TC-22.1 and TC-22.2 extend TC-31.1 and TC-31.2 of #697 and carry both ids. Rewrite #697 TC-26.2 as "TC-26.2: a setup test follows Setup and the agent follows Agent run": Setup allows `pkg.e2e.test`, Agent run does not; the setup test's call is answered and the run's agent is refused. Task 24 puts the same title in the #697 spec.
-- [ ] **Step 5: Write TC-18.1 and TC-18.2** by giving the body of the #697 BR-20 loop a pair of levels and a setup script with no hold. Assert that no code host, ticket source or model API is listed.
-- [ ] **Step 6:** Poll Blocked sites to the expected count, then compare as a set of site and phase. Run each new or changed case by id, as in Task 21. Expected: PASS, or listed as not run.
-- [ ] **Step 7:** Commit `test(web): local e2e for the network of each phase`.
+- [x] **Step 1: Write the held-setup cases** (TC-9.x, 10.x, 12.x, 14.2, 15.1, 16.1, 20.6). A call queued with `callFrom` before `releaseSetup` is setup's; one after it is the agent's. TC-12.x share a table of four pairs. TC-14.2 adds `--fake-setup-fail`. TC-15.1 reads both saves back before the next call.
+- [x] **Step 2: Write TC-14.1:** the script has `--fake-setup-fail` and the prompt has `--fake-broker-calls`. Wait for the failed state, then assert from the pod's files that there is no result of the prompt call and no agent output.
+- [x] **Step 3: Write the continued runs** (TC-15.2, 15.3, 16.2, 17.x), on the seams of the #697 BR-32 and BR-38 cases. TC-17.x also assert that the new pod has no `setup begin` line. TC-17.3 uses the requeue describe's project settings.
+- [x] **Step 4: Write the setup test cases** (TC-13.x, 16.3, 22.x) with `startSetupTest`. TC-22.1 and TC-22.2 extend TC-31.1 and TC-31.2 of #697 and carry both ids. Rewrite #697 TC-26.2 as "TC-26.2: a setup test follows Setup and the agent follows Agent run": Setup allows `pkg.e2e.test`, Agent run does not; the setup test's call is answered and the run's agent is refused. Task 24 puts the same title in the #697 spec.
+- [x] **Step 5: Write TC-18.1 and TC-18.2** by giving the body of the #697 BR-20 loop a pair of levels and a setup script with no hold. Assert that no code host, ticket source or model API is listed.
+- [x] **Step 6:** Poll Blocked sites to the expected count, then compare as a set of site and phase. Run each new or changed case by id, as in Task 21. Expected: PASS, or listed as not run.
+- [x] **Step 7:** Commit `test(web): local e2e for the network of each phase`.
 
 ### Task 23: ADRs, security rules and runbooks
 

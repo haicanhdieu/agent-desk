@@ -1123,6 +1123,8 @@ describe('FakeKubeGateway with a locked pod', () => {
     profiles?: LockedPodInput['profiles'];
     setupScript?: string;
     brokerUrl?: string;
+    /** The job's credential hosts; unset sends every call of a Full phase to the broker. */
+    brokerHosts?: string[];
     isLocked?: boolean;
     allowCidrs?: string;
   }
@@ -1156,7 +1158,7 @@ describe('FakeKubeGateway with a locked pod', () => {
   const lockedJob = (id: string, calls: Call[], o: LockedOptions) =>
     buildRunJob({
       ...jobBase,
-      broker: { placeholderEnv: [] },
+      broker: { placeholderEnv: [], ...(o.brokerHosts ? { hosts: o.brokerHosts } : {}) },
       ...lockOf(o),
       runId: id,
       prompt: `--fake-broker-calls=${b64(JSON.stringify(calls))}`,
@@ -1489,13 +1491,15 @@ describe('FakeKubeGateway with a locked pod', () => {
       profiles: { agent: 'agent' },
       setupScript: 'x --fake-setup-hold',
       brokerUrl: broker.url,
+      brokerHosts: ['allowed.e2e.test:443'],
     });
     expect((await setupRoute(name)).HTTPS_PROXY).toBe(broker.url);
     expect((await locked.podEnv(name))?.HTTPS_PROXY).not.toBe(broker.url);
-    await queue(name, [get('held', 'https://allowed.e2e.test/')]);
-    expect((await results(name, 1)).held?.status).toBe('error');
+    await queue(name, [get('held', 'https://allowed.e2e.test/'), get('direct', 'https://other.e2e.test/')]);
+    const got = await results(name, 2);
+    expect([got.held?.status, got.direct?.status]).toEqual(['error', '200']);
     await releaseSetup(name);
-    expect((await results(name, 2)).later?.status).toBe('200');
+    expect((await results(name, 3)).later?.status).toBe('200');
     expect(broker.asked).toEqual(['allowed.e2e.test:443']);
     await locked.deleteJob(name);
     await broker.close();
@@ -1503,16 +1507,18 @@ describe('FakeKubeGateway with a locked pod', () => {
 
   it('a mixed pod: the Full phase goes the direct way, when the agent is Full', async () => {
     const broker = await brokerDouble();
-    const { name } = await start([get('later', 'https://setup.e2e.test/')], {
+    const { name } = await start([get('later', 'https://setup.e2e.test/'), get('direct', 'https://other.e2e.test/')], {
       profiles: { setup: 'setup' },
       setupScript: 'x --fake-setup-hold',
       brokerUrl: broker.url,
+      brokerHosts: ['setup.e2e.test:443'],
     });
     expect((await locked.podEnv(name))?.HTTPS_PROXY).toBe(broker.url);
     await queue(name, [get('held', 'https://setup.e2e.test/')]);
     expect((await results(name, 1)).held?.status).toBe('200');
     await releaseSetup(name);
-    expect((await results(name, 2)).later?.status).toBe('error');
+    const got = await results(name, 3);
+    expect([got.later?.status, got.direct?.status]).toEqual(['error', '200']);
     expect(broker.asked).toEqual(['setup.e2e.test:443']);
     await locked.deleteJob(name);
     await broker.close();
