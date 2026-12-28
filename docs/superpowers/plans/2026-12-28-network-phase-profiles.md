@@ -911,11 +911,11 @@ Part of WI-12. Covers BR-1 (TC-1.1), BR-2 (TC-2.1, TC-2.2), BR-3 (TC-3.1), BR-4 
 - Consumes: the fixtures of Task 16, the page of Task 17.
 - Produces: nothing for later tasks.
 
-- [ ] **Step 1:** Update the shared helpers: `watchPuts` matches `/network-profiles/(setup|agent)$`; the saved toast takes the profile's name; `expectAlwaysReachable` and `APPLIES` take the profile. Add `pickProfile(page, 'Setup' | 'Agent run')` and `expectProfile(page, name, { level, rules, packages })`. #697 cases keep their ids and now run on Setup, the first profile.
-- [ ] **Step 2: Write the cases** with the Given, Steps and Expected of the spec. The file's header explains that the mock store is seeded on every load, so "reload" is going to another runner and back; keep that. TC-5.1 to TC-5.6 share one table. TC-24.1, TC-24.2 and TC-7.1 extend the #697 cases TC-41.1, TC-41.2 and TC-6.1 and carry both ids.
-- [ ] **Step 3: Write the two Review Focus cases:** "#733: ?profile=junk shows Setup" (also `?profile=post-run`) and "#733: a refused save is dropped when the profile changes" (refused on Setup with `https://example.com`; on Agent run no error and no Setup text; back on Setup the saved rules).
-- [ ] **Step 4:** Build with `vite build --mode mock` and run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/runners-network.spec.ts -g "#733"`, then the changed #697 cases by id. Expected: PASS.
-- [ ] **Step 5:** Commit `test(web): mock e2e for network profiles`.
+- [x] **Step 1:** Update the shared helpers: `watchPuts` matches `/network-profiles/(setup|agent)$`; the saved toast takes the profile's name; `expectAlwaysReachable` and `APPLIES` take the profile. Add `pickProfile(page, 'Setup' | 'Agent run')` and `expectProfile(page, name, { level, rules, packages })`. #697 cases keep their ids and now run on Setup, the first profile.
+- [x] **Step 2: Write the cases** with the Given, Steps and Expected of the spec. The file's header explains that the mock store is seeded on every load, so "reload" is going to another runner and back; keep that. TC-5.1 to TC-5.6 share one table. TC-24.1, TC-24.2 and TC-7.1 extend the #697 cases TC-41.1, TC-41.2 and TC-6.1 and carry both ids.
+- [x] **Step 3: Write the two Review Focus cases:** "#733: ?profile=junk shows Setup" (also `?profile=post-run`) and "#733: a refused save is dropped when the profile changes" (refused on Setup with `https://example.com`; on Agent run no error and no Setup text; back on Setup the saved rules).
+- [x] **Step 4:** Build with `vite build --mode mock` and run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/runners-network.spec.ts -g "#733"`, then the changed #697 cases by id. Expected: PASS.
+- [x] **Step 5:** Commit `test(web): mock e2e for network profiles`.
 
 ### Task 19: Mock e2e: the run page and the audit page
 

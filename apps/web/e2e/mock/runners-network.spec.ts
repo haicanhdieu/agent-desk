@@ -1,7 +1,8 @@
 import { PACKAGE_MANAGER_SITES } from '@agentdesk/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
-import { networkRunners, runnerFixtures } from '../../src/mocks/dto/runners';
+import { networkRunners, profileRunnerFixtures, runnerFixtures } from '../../src/mocks/dto/runners';
+import { RUNNERS_SCENARIO_KEY } from '../../src/mocks/msw/handlers';
 import { INVOICER_API, ORG, seedOnboarding } from './mock';
 
 /*
@@ -9,6 +10,10 @@ import { INVOICER_API, ORG, seedOnboarding } from './mock';
  * checkbox, the package manager list, rule validation, the role fixtures and the notes. Mock env. The mock store is
  * seeded on every page load, so a Given that is not a fixture is saved in the app and "after a reload" is going to
  * another runner and back (the form is keyed by the runner and takes what the server holds).
+ *
+ * The "#733" cases are those of the network phase profiles spec: one setting per profile, "Setup" (the one a tab opens
+ * on, and the one the other cases run on) and "Agent run". The runners whose profiles differ exist only in the mock
+ * scenario `network-profiles`.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -16,7 +21,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const RUNNERS = `/o/${ORG}/p/${INVOICER_API}/desk/runners`;
 const ACME_RUNNERS = `/o/acme/p/${ids.project.invoicerApi}/desk/runners`;
 
-const nameOf = (id: string): string => runnerFixtures.find((r) => r.id === id)!.name;
+const nameOf = (id: string): string => [...runnerFixtures, ...profileRunnerFixtures].find((r) => r.id === id)!.name;
 /** Limited, no rules, package managers on. */
 const LIMITED = nameOf(networkRunners.limited);
 const NONE = nameOf(networkRunners.none);
@@ -25,11 +30,40 @@ const FULL = nameOf(networkRunners.full);
 /** Limited, `example.com` and `api.example.com/repos/*\/issues`, package managers off. */
 const WITH_PATHS = nameOf(networkRunners.withPaths);
 
+/** Setup at Limited with `setup.example.com`, package managers on; Agent run at Limited with `agent.example.com`, off. */
+const DIFFERS = nameOf(networkRunners.differs);
+/** Setup at Full, Agent run at None. */
+const FULL_NONE = nameOf(networkRunners.fullNone);
+/** Setup at Full; Agent run at Limited with `agent.example.com`, package managers off. */
+const FULL_LIMITED = nameOf(networkRunners.fullLimited);
+/** From before the release: both Limited with `old.example.com`, package managers off. */
+const OLD_LIMITED = nameOf(networkRunners.oldLimited);
+
+type Level = 'None' | 'Limited' | 'Full';
+type Profile = 'Setup' | 'Agent run';
+
 const NONE_TEXT = "Sessions can't reach the internet.";
 const LIMITED_TEXT = 'Sessions reach only what you allow below.';
 const FULL_TEXT = 'Sessions can reach any domain.';
-const APPLIES =
-  'Runs and setup tests that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change.';
+const PROFILE_DESCRIPTIONS: Record<Profile, string> = {
+  Setup: 'Runs the setup script and setup tests. Installs packages and tools.',
+  'Agent run': 'Runs the agent and its tools.',
+};
+/** When a saved change applies. */
+const APPLIES: Record<Profile, string> = {
+  Setup:
+    'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.',
+  'Agent run':
+    'Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it.',
+};
+/** The heading of the always-reachable list and its ticket line. */
+const REACH: Record<Profile, { heading: string; ticket: string }> = {
+  Setup: {
+    heading: 'At every level, the setup script can reach:',
+    ticket: "The run's ticket on the ticket source (a setup test has none)",
+  },
+  'Agent run': { heading: 'At every level, the agent can reach:', ticket: "The run's ticket on the ticket source" },
+};
 const GRAPHQL =
   "If the code host token can open other repositories, a run can still reach them through the code host's GraphQL API. A token limited to one repository prevents this.";
 const ADD_UP =
@@ -51,15 +85,22 @@ const levelRadio = (page: Page, level: string): Locator =>
 const rulesBox = (page: Page): Locator => page.getByRole('textbox', { name: 'Allowed sites' });
 const packagesBox = (page: Page): Locator => page.getByRole('checkbox', { name: 'Allow package managers' });
 const saveChanges = (page: Page): Locator => page.getByRole('button', { name: 'Save changes', exact: true });
-const savedToast = (page: Page): Locator => page.getByText('Network access saved', { exact: true });
+const savedToast = (page: Page, profile: Profile = 'Setup'): Locator =>
+  page.getByText(`${profile} network access saved`, { exact: true });
+const anySavedToast = (page: Page): Locator => page.getByText(/network access saved$/i);
+const profileButton = (page: Page): Locator => page.getByRole('button', { name: /^Profile/ });
+const profileList = (page: Page): Locator => page.getByRole('dialog', { name: 'Profile' });
 const text = (page: Page, value: string): Locator => page.getByText(value, { exact: true });
 const packageDialog = (page: Page): Locator => page.getByRole('dialog', { name: 'Package manager list' });
 
-/** The PUTs of the setting sent from now on. */
+/** The PUTs of either profile sent from now on. */
 function watchPuts(page: Page): string[] {
   const puts: string[] = [];
   page.on('request', (r) => {
-    if (r.method() === 'PUT' && /\/api\/runners\/[^/]+\/network-access$/.test(new URL(r.url()).pathname))
+    if (
+      r.method() === 'PUT' &&
+      /\/api\/runners\/[^/]+\/network-profiles\/(setup|agent)$/.test(new URL(r.url()).pathname)
+    )
       puts.push(r.url());
   });
   return puts;
@@ -88,21 +129,36 @@ async function reopen(page: Page, runner: string): Promise<void> {
 }
 
 /** Opens the dropdown and presses a level. */
-async function pickLevel(page: Page, level: 'None' | 'Limited' | 'Full'): Promise<void> {
+async function pickLevel(page: Page, level: Level): Promise<void> {
   await levelButton(page).click();
   await levelRadio(page, level).click();
   await expect(levelList(page)).toHaveCount(0);
 }
 
-async function save(page: Page): Promise<void> {
+async function save(page: Page, profile: Profile = 'Setup'): Promise<void> {
   await saveChanges(page).click();
-  await expect(savedToast(page).first()).toBeVisible();
+  await expect(savedToast(page, profile).first()).toBeVisible();
   // The form restarts from the saved values: nothing left to save.
   await expect(saveChanges(page)).toBeDisabled();
 }
 
+/** The closed "Profile" dropdown shows this profile. */
+async function expectPicked(page: Page, profile: Profile): Promise<void> {
+  await expect(profileButton(page)).toHaveAccessibleName(`Profile ${profile} ${PROFILE_DESCRIPTIONS[profile]}`);
+}
+
+/** Opens the "Profile" dropdown and presses a profile. */
+async function pickProfile(page: Page, profile: Profile): Promise<void> {
+  await profileButton(page).click();
+  await profileList(page)
+    .getByRole('radio', { name: new RegExp(`^${profile}`) })
+    .click();
+  await expect(profileList(page)).toHaveCount(0);
+  await expectPicked(page, profile);
+}
+
 /** Only this level shows, and the other levels' descriptions do not. */
-async function expectOnlyLevel(page: Page, level: 'None' | 'Limited' | 'Full'): Promise<void> {
+async function expectOnlyLevel(page: Page, level: Level): Promise<void> {
   const texts = { None: NONE_TEXT, Limited: LIMITED_TEXT, Full: FULL_TEXT };
   await expect(levelList(page)).toHaveCount(0);
   await expect(levelButton(page)).toHaveAccessibleName(`Network access ${level} ${texts[level]}`);
@@ -110,15 +166,15 @@ async function expectOnlyLevel(page: Page, level: 'None' | 'Limited' | 'Full'): 
     await expect(text(page, description)).toHaveCount(name === level ? 1 : 0);
 }
 
-async function expectAlwaysReachable(page: Page): Promise<void> {
-  await expect(text(page, 'At every level, a run or setup test can reach:')).toBeVisible();
+async function expectAlwaysReachable(page: Page, profile: Profile): Promise<void> {
+  await expect(text(page, REACH[profile].heading)).toBeVisible();
   for (const item of [
     "The agent's model API",
     'Its repository on the code host',
-    "The run's ticket on the ticket source (a setup test has none)",
+    REACH[profile].ticket,
     "The sites of this runner's Gateway secrets",
   ])
-    await expect(page.getByRole('listitem').filter({ hasText: item })).toBeVisible();
+    await expect(page.getByRole('listitem').and(text(page, item))).toBeVisible();
 }
 
 async function expectNoLimitedFields(page: Page): Promise<void> {
@@ -126,11 +182,29 @@ async function expectNoLimitedFields(page: Page): Promise<void> {
   await expect(packagesBox(page)).toHaveCount(0);
 }
 
+/** The picked profile shows this level and, at Limited, these rules and this checkbox. */
+async function expectProfile(
+  page: Page,
+  profile: Profile,
+  { level, rules = '', packages = true }: { level: Level; rules?: string; packages?: boolean },
+): Promise<void> {
+  await expectPicked(page, profile);
+  await expectOnlyLevel(page, level);
+  if (level !== 'Limited') return expectNoLimitedFields(page);
+  await expect(rulesBox(page)).toHaveValue(rules);
+  await expect(packagesBox(page)).toBeChecked({ checked: packages });
+}
+
+/** Adds the runners whose two profiles differ. Call before the first `page.goto`. */
+async function seedProfiles(page: Page): Promise<void> {
+  await page.addInitScript((key) => sessionStorage.setItem(key, 'network-profiles'), RUNNERS_SCENARIO_KEY);
+}
+
 test.describe('BR-1: picker and descriptions', () => {
   test('BR-1: TC-1.1: a Limited runner shows only Limited and what is always reachable', async ({ page }) => {
     await open(page, LIMITED);
     await expectOnlyLevel(page, 'Limited');
-    await expectAlwaysReachable(page);
+    await expectAlwaysReachable(page, 'Setup');
   });
 
   test('BR-1: TC-1.2: the dropdown lists the three levels, Limited picked and focused', async ({ page }) => {
@@ -153,7 +227,7 @@ test.describe('BR-1: picker and descriptions', () => {
     await open(page, LIMITED);
     await pickLevel(page, 'None');
     await expectOnlyLevel(page, 'None');
-    await expectAlwaysReachable(page);
+    await expectAlwaysReachable(page, 'Setup');
   });
 
   test('BR-1: TC-1.4: pressing the picked level only closes the list', async ({ page }) => {
@@ -263,10 +337,13 @@ test.describe('BR-5: new runner defaults', () => {
 });
 
 test.describe('BR-6: runners from before the release', () => {
-  test('BR-6: TC-6.1: a runner from before the release shows Full only', async ({ page }) => {
+  test('BR-6: TC-6.1, #733 BR-7: TC-7.1: a runner from before the release shows Full in both profiles', async ({
+    page,
+  }) => {
     await open(page, FULL);
-    await expectOnlyLevel(page, 'Full');
-    await expectNoLimitedFields(page);
+    await expectProfile(page, 'Setup', { level: 'Full' });
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Full' });
   });
 });
 
@@ -509,14 +586,15 @@ test.describe('BR-13: rule limits', () => {
 });
 
 test.describe('BR-41: member and viewer', () => {
-  for (const [tc, role] of [
-    ['TC-41.1', 'member'],
-    ['TC-41.2', 'viewer'],
+  for (const [tc, phaseTc, role] of [
+    ['TC-41.1', 'TC-24.1', 'member'],
+    ['TC-41.2', 'TC-24.2', 'viewer'],
   ] as const) {
-    test(`BR-41: ${tc}: a ${role} opening the tab's URL gets Forbidden`, async ({ page }) => {
+    test(`BR-41: ${tc}, #733 BR-24: ${phaseTc}: a ${role} opening the tab's URL gets Forbidden`, async ({ page }) => {
       await seedOnboarding(page, role);
       await page.goto(`${ACME_RUNNERS}?runner=${networkRunners.limited}&tab=network`);
       await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
+      await expect(profileButton(page)).toHaveCount(0);
       await expect(levelButton(page)).toHaveCount(0);
       await expect(text(page, LIMITED_TEXT)).toHaveCount(0);
       await expectNoLimitedFields(page);
@@ -530,23 +608,29 @@ async function openReadOnly(page: Page): Promise<void> {
   await open(page, LIMITED, ACME_RUNNERS);
 }
 
+/** Tries to change the level, the rules and the checkbox of the shown Limited profile: nothing changes. */
+async function expectReadOnly(page: Page, rules: string, packages: boolean): Promise<void> {
+  await expectOnlyLevel(page, 'Limited');
+  await expect(levelButton(page)).toBeDisabled();
+  await levelButton(page).click({ force: true });
+  await expectOnlyLevel(page, 'Limited');
+  await expect(rulesBox(page)).toHaveValue(rules);
+  await expect(rulesBox(page)).not.toBeEditable();
+  await rulesBox(page).focus();
+  await page.keyboard.type('typed.example.com');
+  await expect(rulesBox(page)).toHaveValue(rules);
+  await expect(packagesBox(page)).toBeDisabled();
+  await packagesBox(page).click({ force: true });
+  await expect(packagesBox(page)).toBeChecked({ checked: packages });
+  await expect(text(page, 'You can see these but not change them.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  await expect(saveChanges(page)).toHaveCount(0);
+}
+
 test.describe('BR-43: read-only', () => {
   test('BR-43: TC-43.1: without setup:update the setting cannot be changed', async ({ page }) => {
     await openReadOnly(page);
-    await expectOnlyLevel(page, 'Limited');
-    await expect(levelButton(page)).toBeDisabled();
-    await levelButton(page).click({ force: true });
-    await expectOnlyLevel(page, 'Limited');
-    await expect(rulesBox(page)).not.toBeEditable();
-    await rulesBox(page).focus();
-    await page.keyboard.type('example.com');
-    await expect(rulesBox(page)).toHaveValue('');
-    await expect(packagesBox(page)).toBeDisabled();
-    await packagesBox(page).click({ force: true });
-    await expect(packagesBox(page)).toBeChecked();
-    await expect(text(page, 'You can see these but not change them.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
-    await expect(saveChanges(page)).toHaveCount(0);
+    await expectReadOnly(page, '', true);
   });
 
   test('BR-43: TC-43.2: without setup:update the package manager list still opens', async ({ page }) => {
@@ -564,7 +648,252 @@ test.describe('BR-45: when a change applies', () => {
   ] as const) {
     test(`BR-45: ${tc}: a ${level} runner says when a change applies`, async ({ page }) => {
       await open(page, runner);
-      await expect(text(page, APPLIES)).toBeVisible();
+      await expect(text(page, APPLIES.Setup)).toBeVisible();
     });
   }
+});
+
+/* Network phase profiles (#733). */
+
+test.describe('#733 BR-1: profile dropdown', () => {
+  test('#733: TC-1.1: the dropdown shows Setup and lists Setup and Agent run', async ({ page }) => {
+    await open(page, LIMITED);
+    await expectPicked(page, 'Setup');
+    await profileButton(page).click();
+    const radios = profileList(page).getByRole('radio');
+    await expect(radios).toHaveCount(2);
+    await expect(radios.nth(0)).toHaveAccessibleName(/^Setup/);
+    await expect(radios.nth(1)).toHaveAccessibleName(/^Agent run/);
+    for (const description of Object.values(PROFILE_DESCRIPTIONS))
+      await expect(profileList(page).getByText(description, { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('#733 BR-2: the form follows the picked profile', () => {
+  test('#733: TC-2.1: each profile shows its own rules and checkbox', async ({ page }) => {
+    await seedProfiles(page);
+    await open(page, DIFFERS);
+    await expectProfile(page, 'Setup', { level: 'Limited', rules: 'setup.example.com', packages: true });
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited', rules: 'agent.example.com', packages: false });
+  });
+
+  test('#733: TC-2.2: each profile shows its own level', async ({ page }) => {
+    await seedProfiles(page);
+    await open(page, FULL_NONE);
+    await expectProfile(page, 'Setup', { level: 'Full' });
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'None' });
+    await pickProfile(page, 'Setup');
+    await expectProfile(page, 'Setup', { level: 'Full' });
+  });
+});
+
+test.describe('#733 BR-3: one profile is saved, the other is unchanged', () => {
+  test('#733: TC-3.1: a save on Setup leaves Agent run as it was', async ({ page }) => {
+    await open(page, LIMITED);
+    await rulesBox(page).fill('pkg.example.com');
+    await save(page, 'Setup');
+    await reopen(page, LIMITED);
+    await expectProfile(page, 'Setup', { level: 'Limited', rules: 'pkg.example.com' });
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited', rules: '' });
+  });
+});
+
+test.describe('#733 BR-4: unsaved edits are dropped on a switch', () => {
+  test('#733: TC-4.1: unsaved rules and checkbox are gone after switching profiles', async ({ page }) => {
+    await open(page, LIMITED);
+    await rulesBox(page).fill('saved.example.com');
+    await save(page);
+    await expect(anySavedToast(page)).toHaveCount(0, { timeout: 15_000 });
+    const saved = { level: 'Limited', rules: 'saved.example.com', packages: true } as const;
+
+    await rulesBox(page).fill('unsaved.example.com');
+    await packagesBox(page).uncheck();
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited', rules: '' });
+    await pickProfile(page, 'Setup');
+    await expectProfile(page, 'Setup', saved);
+    await reopen(page, LIMITED);
+    await expectProfile(page, 'Setup', saved);
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited', rules: '' });
+    await expect(anySavedToast(page)).toHaveCount(0);
+  });
+
+  test('#733: TC-4.2: an unsaved level is gone after switching profiles', async ({ page }) => {
+    await open(page, LIMITED);
+    await pickProfile(page, 'Agent run');
+    await pickLevel(page, 'Full');
+    await pickProfile(page, 'Setup');
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited' });
+  });
+});
+
+/** Given: a runner with Setup rule `a.example.com` and Agent run rule `b.example.com`, both Limited; tab on Setup. */
+async function givenRuleInEach(page: Page): Promise<void> {
+  await open(page, LIMITED);
+  await rulesBox(page).fill('a.example.com');
+  await save(page, 'Setup');
+  await pickProfile(page, 'Agent run');
+  await rulesBox(page).fill('b.example.com');
+  await save(page, 'Agent run');
+  await pickProfile(page, 'Setup');
+  await expect(anySavedToast(page)).toHaveCount(0, { timeout: 15_000 });
+}
+
+test.describe('#733 BR-5: a bad or over-limit line changes neither profile', () => {
+  const cases: { tc: string; profile: Profile; title: string; typed: string; error?: string }[] = [
+    {
+      tc: 'TC-5.1',
+      profile: 'Setup',
+      title: 'a line with https:// is refused',
+      typed: 'a.example.com\nhttps://example.com',
+      error: 'Line 2: "https://example.com" is not a valid rule. Leave out https://.',
+    },
+    {
+      tc: 'TC-5.2',
+      profile: 'Agent run',
+      title: 'a line with a port is refused',
+      typed: 'b.example.com\nexample.com:8080',
+      error: 'Line 2: "example.com:8080" is not a valid rule. Leave out the port.',
+    },
+    { tc: 'TC-5.3', profile: 'Setup', title: '500 rules are saved', typed: hosts(500) },
+    {
+      tc: 'TC-5.4',
+      profile: 'Setup',
+      title: '501 rules are refused',
+      typed: hosts(501),
+      error: 'Use 500 rules or fewer.',
+    },
+    {
+      tc: 'TC-5.5',
+      profile: 'Agent run',
+      title: 'a line of 1,000 characters is saved',
+      typed: `b.example.com\n${longRule(1000)}`,
+    },
+    {
+      tc: 'TC-5.6',
+      profile: 'Agent run',
+      title: 'a line of 1,001 characters is refused',
+      typed: `b.example.com\n${longRule(1001)}`,
+      error: 'Line 2 is longer than 1,000 characters.',
+    },
+  ];
+  for (const { tc, profile, title, typed, error } of cases) {
+    test(`#733: ${tc}: ${title}`, async ({ page }) => {
+      await givenRuleInEach(page);
+      if (profile !== 'Setup') await pickProfile(page, profile);
+      await rulesBox(page).fill(typed);
+      if (error === undefined) await save(page, profile);
+      else {
+        await saveChanges(page).click();
+        await expect(text(page, error)).toBeVisible();
+        await expect(anySavedToast(page)).toHaveCount(0);
+      }
+      await reopen(page, LIMITED);
+      const after = (of: Profile, before: string): string => (error === undefined && of === profile ? typed : before);
+      await expectProfile(page, 'Setup', { level: 'Limited', rules: after('Setup', 'a.example.com') });
+      await pickProfile(page, 'Agent run');
+      await expectProfile(page, 'Agent run', { level: 'Limited', rules: after('Agent run', 'b.example.com') });
+    });
+  }
+});
+
+test.describe('#733 BR-6: a new runner', () => {
+  test('#733: TC-6.1: both profiles are Limited with package managers and no sites', async ({ page }) => {
+    await page.goto(RUNNERS);
+    await page.getByRole('button', { name: 'New runner' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New runner' });
+    await dialog.getByLabel('Name', { exact: true }).fill('Fresh');
+    await dialog.getByRole('button', { name: 'Create runner' }).click();
+    await expect(paneTitle(page)).toHaveText('Fresh');
+    await tabOf(page, 'Network access').click();
+    await expectProfile(page, 'Setup', { level: 'Limited', rules: '', packages: true });
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited', rules: '', packages: true });
+  });
+});
+
+test.describe('#733 BR-7: a runner from before the release', () => {
+  test('#733: TC-7.2: a Limited runner shows its values in both profiles', async ({ page }) => {
+    await seedProfiles(page);
+    await open(page, OLD_LIMITED);
+    const stored = { level: 'Limited', rules: 'old.example.com', packages: false } as const;
+    await expectProfile(page, 'Setup', stored);
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', stored);
+  });
+});
+
+test.describe('#733 BR-8: duplicate', () => {
+  test('#733: TC-8.1: the copy has both profiles', async ({ page }) => {
+    await seedProfiles(page);
+    await open(page, FULL_LIMITED);
+    await duplicate(page, FULL_LIMITED, 'Online copy');
+    await expectProfile(page, 'Setup', { level: 'Full' });
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited', rules: 'agent.example.com', packages: false });
+  });
+});
+
+test.describe('#733 BR-26: read-only with profile switching', () => {
+  test('#733: TC-26.1: without setup:update both profiles can be read and neither changed', async ({ page }) => {
+    await seedProfiles(page);
+    await seedOnboarding(page, 'setupReader');
+    await open(page, DIFFERS, ACME_RUNNERS);
+    await expectPicked(page, 'Setup');
+    await expectReadOnly(page, 'setup.example.com', true);
+    await pickProfile(page, 'Agent run');
+    await expectReadOnly(page, 'agent.example.com', false);
+  });
+});
+
+test.describe('#733 BR-28: when a change applies', () => {
+  for (const [tc, profile, level, runner] of [
+    ['TC-28.1', 'Setup', 'Limited', LIMITED],
+    ['TC-28.2', 'Agent run', 'Limited', LIMITED],
+    ['TC-28.3', 'Setup', 'Full', FULL],
+    ['TC-28.4', 'Agent run', 'None', NONE],
+  ] as const) {
+    test(`#733: ${tc}: ${profile} at ${level} says when a change applies`, async ({ page }) => {
+      await open(page, runner);
+      await pickProfile(page, profile);
+      await expectOnlyLevel(page, level);
+      await expect(text(page, APPLIES[profile])).toBeVisible();
+      await expectAlwaysReachable(page, profile);
+    });
+  }
+});
+
+test.describe('#733: the profile in the URL and a refused save', () => {
+  for (const junk of ['junk', 'post-run']) {
+    test(`#733: ?profile=${junk} shows Setup`, async ({ page }) => {
+      await seedProfiles(page);
+      await page.goto(`${RUNNERS}?runner=${networkRunners.differs}&tab=network&profile=${junk}`);
+      await expect(paneTitle(page)).toHaveText(DIFFERS);
+      await expectProfile(page, 'Setup', { level: 'Limited', rules: 'setup.example.com' });
+    });
+  }
+
+  test('#733: a refused save is dropped when the profile changes', async ({ page }) => {
+    const error = 'Line 1: "https://example.com" is not a valid rule. Leave out https://.';
+    await open(page, LIMITED);
+    await rulesBox(page).fill('saved.example.com');
+    await save(page);
+    await rulesBox(page).fill('https://example.com');
+    await saveChanges(page).click();
+    await expect(text(page, error)).toBeVisible();
+
+    await pickProfile(page, 'Agent run');
+    await expectProfile(page, 'Agent run', { level: 'Limited', rules: '' });
+    await expect(text(page, error)).toHaveCount(0);
+    await expect(rulesBox(page)).not.toHaveAttribute('aria-invalid', 'true');
+
+    await pickProfile(page, 'Setup');
+    await expectProfile(page, 'Setup', { level: 'Limited', rules: 'saved.example.com' });
+    await expect(text(page, error)).toHaveCount(0);
+  });
 });
