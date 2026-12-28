@@ -1,7 +1,7 @@
 # 0104. Access control (RBAC)
 
 - Status: Accepted
-- Last verified: the hidden runner network profile request rows (Audit) on 2026-12-28 against b66e1dc4; the rest 2026-12-23 against cf45e5f4
+- Last verified: the hidden runner network profile request rows (Audit) on 2026-12-28 against 69beb109; the rest 2026-12-23 against cf45e5f4
 - Replaces: ADR-0036, ADR-0031 (roles and assignments), ADR-0037 (platform permissions)
 
 ## Scope

@@ -1,7 +1,7 @@
 # 0110. Live view: terminal, SSE and transcript
 
 - Status: Accepted
-- Last verified: the phases on blocked sites on 2026-12-28 against b66e1dc4; 2026-12-27 against 22a7e67a plus the Markdown in typed messages change; only the Transcript section re-checked (earlier: 2026-12-26 against cfbd2656 for the typing signal, idle time and status frame rules; 2026-12-19 against 9f71664b); the terminal of a locked pod, the blocked site count and its route on 2026-12-27 against the #697 branch
+- Last verified: the phases on blocked sites on 2026-12-28 against 69beb109; 2026-12-27 against 22a7e67a plus the Markdown in typed messages change; only the Transcript section re-checked (earlier: 2026-12-26 against cfbd2656 for the typing signal, idle time and status frame rules; 2026-12-19 against 9f71664b); the terminal of a locked pod, the blocked site count and its route on 2026-12-27 against the #697 branch
 - Replaces: ADR-0014, ADR-0015, ADR-0027 (old numbers, for search)
 
 ## Scope

@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: the broker gate's locked cases (mixed pods not yet run) and the deploy order of the network profiles on 2026-12-28 against b66e1dc4; 2026-12-26 against 92837032; only the broker gate rule re-checked, the rest as of 2026-12-25; the collect address, its Service and the deploy order, the change request commands of the broker gate and deploying the worker and runner images together on 2026-12-26 with the #703 change; the deploy order of the change request record on 2026-12-27 with the #714 change; the gateway bundle, node setup, the deploy order of the network limit, the broker gate's locked cases (not yet run) and the gateway's coverage group on 2026-12-27 against the #697 branch
+- Last verified: the broker gate's locked cases (mixed pods passed in CI on 60a396e8) and the deploy order of the network profiles on 2026-12-28 against 69beb109; 2026-12-26 against 92837032; only the broker gate rule re-checked, the rest as of 2026-12-25; the collect address, its Service and the deploy order, the change request commands of the broker gate and deploying the worker and runner images together on 2026-12-26 with the #703 change; the deploy order of the change request record on 2026-12-27 with the #714 change; the gateway bundle, node setup, the deploy order of the network limit, the broker gate's locked cases and the gateway's coverage group on 2026-12-27 against the #697 branch
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
