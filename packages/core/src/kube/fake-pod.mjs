@@ -680,7 +680,7 @@ if (prompt.includes('--fake-pending')) {
   // The fake installs nothing: the script names the results a test wants to see.
   const named = [...setupScript.matchAll(/--fake-plugin-(installed|failed)=([A-Za-z0-9._@-]+)/g)];
   const pluginsInSetup = twoPhase && process.env.AGENTDESK_PLUGINS_IN_SETUP === '1';
-  const pluginUrl = /--fake-plugin-fetch=(\S+)/.exec(prompt)?.[1];
+  const pluginUrl = /--fake-plugin-fetch=(https:\/\/[A-Za-z0-9._/-]+)/.exec(prompt)?.[1];
   // Synchronous unless the step has a URL to fetch: the caller awaits only then.
   const logPlugins = (write, fetched) => {
     write('agentdesk: plugins begin');
