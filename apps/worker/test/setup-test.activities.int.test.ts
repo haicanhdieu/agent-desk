@@ -1983,7 +1983,11 @@ describe("a setup test takes its runner's network access", () => {
     const ref = await seedTest('make setup');
     const name = setupTestJobName(ref.setupTestId);
     // What a Limited attempt that died before its Job leaves behind.
-    await kube.ensureSecret(name, { [NETWORK_POLICY_KEY]: '{"version":1,"rules":[],"always":[]}' }, {});
+    await kube.ensureSecret(
+      name,
+      { [NETWORK_POLICY_KEY]: '{"version":2,"profiles":{"setup":{"rules":[],"always":[]}}}' },
+      {},
+    );
     const acts = createSetupTestActivities(on());
     await acts.createSetupTestJob(ref);
     expect((await kube.readSecret(name))?.[NETWORK_POLICY_KEY]).toBe('');
@@ -2044,7 +2048,7 @@ describe("a setup test takes its runner's network access", () => {
         exitCode: null,
         ...pod,
       }),
-      readSecret: async () => ({ [NETWORK_POLICY_KEY]: '{"version":1,"rules":[],"always":[]}' }),
+      readSecret: async () => ({ [NETWORK_POLICY_KEY]: '{"version":2,"profiles":{"setup":{"rules":[],"always":[]}}}' }),
       streamLogs: (_name, signal, container) =>
         container === 'gateway'
           ? gatewayLog(signal)
@@ -2123,7 +2127,7 @@ describe("a setup test takes its runner's network access", () => {
   it('names a blocked host that the network policy also names', async () => {
     await setNetwork('limited');
     const ref = await seedTest('make setup');
-    const policy = JSON.stringify({ version: 1, rules: ['allowed.test'], always: [] });
+    const policy = JSON.stringify({ version: 2, profiles: { setup: { rules: ['allowed.test'], always: [] } } });
     const gw = lockedKube(
       GOOD_LINES,
       {},
