@@ -11,7 +11,7 @@ import {
   BoardInfoSchema,
   WebhookTargetResultSchema,
 } from '../values';
-import { ProviderManifestSchema } from '../manifest';
+import { ProviderManifestSchema, type ProviderManifest } from '../manifest';
 import type { PluginDeps, ProviderPackage, ProviderRuntime } from '../plugins';
 import { PodAccessSchema, type PodAccessRun } from '../pod-access';
 import { CONTRACT_VERSION } from '../version';
@@ -31,8 +31,8 @@ export interface ContractFixtures {
   branch?: string;
   form?: { methodId: string; fields: Record<string, string> };
   /**
-   * A redirect method with setup fields: needed by a plugin with `lookupConnect` or `confirmConnect`. `account` is one
-   * the setup values can be completed on.
+   * A redirect method with setup fields: needed by a plugin that has one, or has `lookupConnect` or `confirmConnect`.
+   * `account` is one the setup values can be completed on.
    */
   redirect?: { methodId: string; setup: Record<string, string>; account: string };
   link?: { params: Record<string, string> };
@@ -260,11 +260,15 @@ function failingTransports(): { name: string; fetch: typeof fetch }[] {
 async function redirectChecks(
   connect: ProviderRuntime['connect'],
   redirect: ContractFixtures['redirect'],
+  methods: ProviderManifest['connect'],
   add: (name: string, ok: boolean, detail: string) => void,
 ): Promise<void> {
   if (!redirect) {
     if (connect.lookupConnect || connect.confirmConnect) {
       add('redirect fixture for lookupConnect and confirmConnect', false, 'fixtures.redirect is missing');
+    } else if (methods.some((m) => m.kind === 'redirect' && m.setup !== undefined)) {
+      // Without it a start that answers `lookup: true` is never seen.
+      add('redirect fixture for redirect methods with setup fields', false, 'fixtures.redirect is missing');
     }
     return;
   }
@@ -374,7 +378,7 @@ export async function runContractChecks(i: {
     );
   }
 
-  await redirectChecks(rt.connect, fixtures.redirect, add);
+  await redirectChecks(rt.connect, fixtures.redirect, manifest.connect, add);
 
   const wh = fixtures.webhook;
   if (rt.webhook && wh) {

@@ -669,4 +669,28 @@ describe('redirect connect checks: lookupConnect, lookup: true and confirmConnec
   it('a plugin with these members and no redirect fixture fails', async () => {
     expect(failed(await run(conforming, false))).toEqual(['redirect fixture for lookupConnect and confirmConnect']);
   });
+
+  it('a redirect method with setup fields and no redirect fixture fails, without either member', async () => {
+    const report = await runContractChecks({
+      pkg: {
+        ...stubPackage(),
+        manifest: {
+          ...manifest,
+          connect: [
+            {
+              kind: 'redirect',
+              id: 'app',
+              label: 'App',
+              description: 'Bring your own App',
+              actsAsPerson: false,
+              setup: [{ key: 'appId', label: 'App ID', type: 'text' }],
+            },
+          ],
+        },
+      },
+      deps,
+      fixtures: { ...fixtures, form: undefined },
+    });
+    expect(failed(report)).toContain('redirect fixture for redirect methods with setup fields');
+  });
 });
