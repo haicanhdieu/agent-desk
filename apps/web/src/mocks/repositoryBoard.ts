@@ -1,7 +1,7 @@
 // Fixtures of the "Sources" page: a GitHub repository on Webhook and a Jira board on Polling.
 import type { SideBlockProps } from '@/components/SideBlock';
 import type { SideEditPaneProps } from '@/components/SideEditPane';
-import type { RepositoryBoardProps, RepositoryBoardStatus } from '@/screens/RepositoryBoard';
+import type { RepositoryBoardProps } from '@/screens/RepositoryBoard';
 import { projectConnectionItems } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
 import { repositoryBoardCopy as copy } from '@/mocks/connection';
@@ -9,7 +9,6 @@ import { repositoryBoardCopy as copy } from '@/mocks/connection';
 const noop = () => undefined;
 const connectionsHref = '/o/harbor/p/invoicer/connections';
 const runsHref = '/o/harbor/p/invoicer/runs';
-const ignoredHref = `${runsHref}?tab=ignored`;
 const docsHref = 'https://docs.example.com/webhooks';
 
 export const repositoryBlock = (over: Partial<SideBlockProps> = {}): SideBlockProps => ({
@@ -39,14 +38,7 @@ export const boardBlock = (over: Partial<SideBlockProps> = {}): SideBlockProps =
   ...over,
 });
 
-export const status = (text: string, tone: RepositoryBoardStatus['tone'] = 'warn'): RepositoryBoardStatus => ({
-  text,
-  tone,
-  ignoredHref,
-});
-
 export const page = (over: Partial<RepositoryBoardProps> = {}): RepositoryBoardProps => ({
-  status: status(copy.status.working, 'ok'),
   repository: repositoryBlock(),
   board: boardBlock(),
   ...over,

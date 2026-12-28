@@ -30,7 +30,6 @@ import { checkNowMessage, failedPollMessage } from '@/features/desk/checkNow';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
 import { triggerBodyOf, useCheckNow, useSaveProjectSide } from '@/features/desk/mutations';
 import {
-  boardStatusOf,
   oldWebhookNoteOf,
   pollIntervalLabel,
   sharedNoteOf,
@@ -493,7 +492,6 @@ function useRepositoryBoard(org: string, projectId: string) {
   const error = connections.error ?? providers.error;
   if (error instanceof ApiError && (error.status === 403 || error.status === 404)) throw error;
 
-  const status = boardStatusOf(facts);
   const board: RepositoryBoardProps = {
     state:
       connections.isError || providers.isError
@@ -506,7 +504,6 @@ function useRepositoryBoard(org: string, projectId: string) {
       if (connections.isError) void connections.refetch();
       if (providers.isError) void providers.refetch();
     },
-    status: { tone: status.tone, text: status.text, ignoredHref: `${paths.runs}?filter=ignored` },
     repository: blockOf('code'),
     board: blockOf('board'),
     ...(editing && { pane: paneOf(editing) }),

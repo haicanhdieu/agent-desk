@@ -19,7 +19,6 @@ import {
   repositoryBlock,
   repositoryPane,
   runsHref,
-  status,
 } from '@/mocks/repositoryBoard';
 
 const meta = { title: 'Screens/RepositoryBoard', parameters: { layout: 'fullscreen' } } satisfies Meta;
@@ -65,7 +64,6 @@ export const AllGoodPhone: Story = phone(AllGood);
 export const NothingConnected: Story = wide(
   'Nothing connected',
   page({
-    status: status(copy.status.notSetUp),
     repository: emptyBlock('code', copy.code.connectFirst, copy.openConnections, connectionsHref),
     board: emptyBlock('board', copy.board.connectFirst, copy.openConnections, connectionsHref),
   }),
@@ -75,7 +73,6 @@ export const NothingConnectedPhone: Story = phone(NothingConnected);
 export const NoRepository: Story = wide(
   'No repository',
   page({
-    status: status(copy.status.noRepository, 'err'),
     repository: emptyBlock('code', copy.code.required, copy.code.choose),
   }),
 );
@@ -87,22 +84,15 @@ export const NoBoard: Story = wide(
 );
 export const NoBoardPhone: Story = phone(NoBoard);
 
-export const RepositoryNeedsReconnect: Story = wide(
-  'Repository needs reconnect',
-  page({ status: status(copy.status.repositoryReconnect('GitHub'), 'err'), repository: reconnectRepo }),
-);
+export const RepositoryNeedsReconnect: Story = wide('Repository needs reconnect', page({ repository: reconnectRepo }));
 export const RepositoryNeedsReconnectPhone: Story = phone(RepositoryNeedsReconnect);
 
-export const BoardNeedsReconnect: Story = wide(
-  'Board needs reconnect',
-  page({ status: status(copy.status.boardReconnect('Jira'), 'err'), board: reconnectBoard }),
-);
+export const BoardNeedsReconnect: Story = wide('Board needs reconnect', page({ board: reconnectBoard }));
 export const BoardNeedsReconnectPhone: Story = phone(BoardNeedsReconnect);
 
 export const PluginNotInstalled: Story = wide(
   'Plugin not installed',
   page({
-    status: status(copy.status.unavailable('Jira'), 'err'),
     board: boardBlock({
       choice: { name: 'Acme product board', provider: 'Jira', account: 'acme.atlassian.net', health: 'unavailable' },
       problems: [{ tone: 'off', text: copy.notInstalled('Jira') }],
@@ -114,7 +104,6 @@ export const PluginNotInstalledPhone: Story = phone(PluginNotInstalled);
 export const WebhookNotSetUp: Story = wide(
   'Webhook chosen, not set up',
   page({
-    status: status(copy.status.webhookNotSetUp('board')),
     board: boardBlock({
       trigger: trigger('board', 'ticket comments', copy.webhook),
       problems: [
@@ -132,7 +121,6 @@ export const WebhookNotSetUpPhone: Story = phone(WebhookNotSetUp);
 export const NobodyMatched: Story = wide(
   'Nobody matched to a member',
   page({
-    status: status(copy.status.nobodyMatched('Jira')),
     board: boardProblem(copy.status.nobodyMatched('Jira'), action(copy.matchPeople, true)),
   }),
 );
@@ -141,7 +129,6 @@ export const NobodyMatchedPhone: Story = phone(NobodyMatched);
 export const PollingPaused: Story = wide(
   'Polling paused by a rate limit',
   page({
-    status: status(copy.status.delayed('board')),
     board: boardBlock({
       trigger: trigger('board', 'ticket comments', copy.polling('10 min'), 'Last checked 12 min ago'),
       problems: [{ tone: 'warn', text: copy.paused('Jira', '14:40') }],
@@ -153,7 +140,6 @@ export const PollingPausedPhone: Story = phone(PollingPaused);
 export const LastCheckFailed: Story = wide(
   'Last check failed',
   page({
-    status: status(copy.status.delayed('board')),
     board: boardProblem(copy.checkFailed('14 min')),
   }),
 );
@@ -188,7 +174,6 @@ export const CheckNowRefusedPhone: Story = phone(CheckNowRefused);
 export const WaitingForFirstComment: Story = wide(
   'Webhook, no comment yet',
   page({
-    status: status(copy.status.waitingComment('repository'), 'ok'),
     repository: repositoryBlock({
       trigger: trigger('code', 'issue and pull request comments', copy.webhook, copy.noCommentYet),
     }),
@@ -199,7 +184,6 @@ export const WaitingForFirstCommentPhone: Story = phone(WaitingForFirstComment);
 export const FirstCheckPending: Story = wide(
   'Polling, first check not done',
   page({
-    status: status(copy.status.firstCheck('10 min'), 'ok'),
     board: boardBlock({ trigger: trigger('board', 'ticket comments', copy.polling('10 min')) }),
   }),
 );
@@ -221,7 +205,6 @@ export const SharedConnectionPhone: Story = phone(SharedConnection);
 export const SharedConnectionNeedsReconnect: Story = wide(
   'One connection for both needs reconnect (shown once)',
   page({
-    status: status(copy.status.repositoryReconnect('GitHub'), 'err'),
     repository: reconnectRepo,
     board: {
       ...sharedBoard,

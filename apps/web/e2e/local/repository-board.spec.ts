@@ -353,11 +353,14 @@ test('Match people: an admin follows the link to the people of a connection with
   await expect(page).toHaveURL(new RegExp(`/desk/connections/${p.connectionId}/people$`));
 });
 
-test('See ignored commands: an admin opens Runs > Ignored from the page; a viewer sees no page and no link to it', async () => {
+test('No status banner: the page has no See ignored commands link and Runs keeps Ignored; a viewer sees no page', async () => {
   const p = await pollingProject();
   const page = await open(p.id);
-  await repositoryBoard(page).getByRole('link', { name: 'See ignored commands', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${p.id}/runs\\?.*filter=ignored`));
+  await expect(sideBlock(page, 'Repository')).toBeVisible();
+  await expect(repositoryBoard(page).getByText(/^(Working\.|Ready\.) /)).toHaveCount(0);
+  await expect(repositoryBoard(page).getByRole('link', { name: 'See ignored commands' })).toHaveCount(0);
+  await page.goto(`/o/${w().slug}/p/${p.id}/runs?filter=ignored`);
+  await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
 
   await expectViewerSeesNoPage(p.id);
   const { viewer, slug } = w();

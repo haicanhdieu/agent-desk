@@ -347,7 +347,7 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     const board = sideBlock(page, 'Board');
 
     await expect(board).toContainText(WARNING(await providerNameOf(page, 'fake-board')));
-    await expect(repositoryBoard(page).getByText('Commands on the board may not arrive.')).toBeVisible();
+    await expect(repositoryBoard(page).getByText('Commands on the board may not arrive.')).toHaveCount(0);
     await expect(board.getByRole('button', { name: 'Set up webhook', exact: true })).toBeVisible();
     await expect(usePolling(page)).toBeVisible();
     await expect(shownMode(page, 'Board', 'Webhook')).toBeVisible();

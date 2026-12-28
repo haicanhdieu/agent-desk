@@ -932,21 +932,34 @@ describe('Sources: one block per side and one Edit pane', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('BR-14: the page and the side menu mark say the same', async () => {
+  it('BR-14: the side menu mark names the problem and the Board block shows it with its fix', async () => {
     await open(() => {
       seeded()();
       projectRow().boardHealth = 'needs_reconnect';
     });
     const text = "Tickets aren't picked up. Reconnect Jira. Comments in the repository still work.";
-    const page = within(screen.getByRole('region', { name: 'Sources' }));
-    expect(page.getByText(text)).toBeInTheDocument();
     const menuNav = within(screen.getByRole('navigation', { name: 'Project menu' }));
     const item = menuNav.getByRole('link', { name: 'Sources' });
     await waitFor(() => expect(item).toHaveAccessibleDescription(text));
-    expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute(
+    expect(block('Board').getByText('Jira no longer accepts this connection.')).toBeInTheDocument();
+    expect(block('Board').getByRole('link', { name: 'Reconnect' })).toHaveAttribute(
       'href',
       `/o/alice/p/${projectId}/desk/connections?reconnect=${jira.id}`,
     );
+  });
+
+  it.each([
+    ['healthy', 'working'],
+    ['warning', 'needs_reconnect'],
+  ] as const)('has no status banner and no See ignored commands link: %s', async (_name, health) => {
+    await open(() => {
+      seeded()();
+      projectRow().boardHealth = health;
+    });
+    const page = within(screen.getByRole('region', { name: 'Sources' }));
+    expect(page.queryByText('Working. New comments reach Agent Desk.')).toBeNull();
+    expect(page.queryByText(/^Tickets aren't picked up/)).toBeNull();
+    expect(page.queryByRole('link', { name: 'See ignored commands' })).toBeNull();
   });
 
   it('#672: the board block keeps the stored board name when the board list fails', async () => {

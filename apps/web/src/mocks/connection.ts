@@ -293,12 +293,10 @@ export const sidePickerCopy = {
   board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found', choose: 'Choose a board' },
 } as const;
 
-/** The copy of the redesigned "Sources" page: two blocks, a status line and one Edit pane per side. */
+/** The copy of the redesigned "Sources" page: two blocks and one Edit pane per side. */
 export const repositoryBoardCopy = {
   pageTitle: 'Sources',
   meta: 'Choose the repository agents work in and, if you like, a board where jobs are described. A command in a comment on either one can start a run.',
-  ignoredLead: "A command didn't start a run?",
-  ignoredLink: 'See ignored commands',
   code: {
     title: 'Repository',
     description: 'the skills, code and tools agents use',
