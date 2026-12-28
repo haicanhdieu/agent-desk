@@ -933,11 +933,11 @@ Part of WI-12. Covers BR-19 (TC-19.1 to TC-19.3), BR-20 (TC-20.1 to TC-20.5), BR
 - Consumes: `blockedSitesRun` (Task 16), the wording of Task 15.
 - Produces: nothing for later tasks.
 
-- [ ] **Step 1:** `openStatedRun` passes sites with `profiles`; the #697 expectations of a listed site take the new text where the fixture has a phase.
-- [ ] **Step 2: Write the cases.** TC-19.1, TC-19.2 and TC-19.3 extend TC-39.1, TC-39.2 and TC-39.5 of #697 and carry both ids. TC-20.5 runs once as member and once as viewer and asserts no link in the section. TC-20.4 and TC-21.1 also assert that no path text is shown.
-- [ ] **Step 3:** In `project-audit.spec.ts`, TC-40.4's entry gets a profile and the new sentence. TC-23.1 has three entries (Setup, Agent run, one with `networkProfile: null`): the bold parts, and exactly three rows in each changes table.
-- [ ] **Step 4:** Run both files with `-g "#733"`, then TC-40.4 and the changed #697 cases by id. Expected: PASS.
-- [ ] **Step 5:** Commit `test(web): mock e2e for the phase of blocked sites and audit entries`.
+- [x] **Step 1:** `openStatedRun` passes sites with `profiles`; the #697 expectations of a listed site take the new text where the fixture has a phase.
+- [x] **Step 2: Write the cases.** TC-19.1, TC-19.2 and TC-19.3 extend TC-39.1, TC-39.2 and TC-39.5 of #697 and carry both ids. TC-20.5 runs once as member and once as viewer and asserts no link in the section. TC-20.4 and TC-21.1 also assert that no path text is shown.
+- [x] **Step 3:** In `project-audit.spec.ts`, TC-40.4's entry gets a profile and the new sentence. TC-23.1 has three entries (Setup, Agent run, one with `networkProfile: null`): the bold parts, and exactly three rows in each changes table.
+- [x] **Step 4:** Run both files with `-g "#733"`, then TC-40.4 and the changed #697 cases by id. Expected: PASS.
+- [x] **Step 5:** Commit `test(web): mock e2e for the phase of blocked sites and audit entries`.
 
 ### Task 20: Built-image check with mixed pods
 

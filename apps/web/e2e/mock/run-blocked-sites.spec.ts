@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from '@pla
 import type { BlockedSite, RunDto, RunEventDto, SetupTestDto } from '@agentdesk/contracts';
 import { ids } from '../../src/mocks/dto/ids';
 import { runnerFixtures } from '../../src/mocks/dto/runners';
+import { RUNNERS_SCENARIO_KEY } from '../../src/mocks/msw/handlers';
 import { blockedSitesRun, queuedRunFixtures, tooBigRunFixture } from '../../src/mocks/dto/runs';
 import { INVOICER_API, ORG, answerJson, seedProjectSpace, type JsonAnswer } from './mock';
 
@@ -10,6 +11,9 @@ import { INVOICER_API, ORG, answerJson, seedProjectSpace, type JsonAnswer } from
  * page (BR-29, BR-30, BR-46), "the network limit could not be set up" on a run (BR-39) and on a setup test (BR-47).
  * Mock env. Runs 54 (none blocked), 55 (two sites) and 56 (150 sites) of invoicer-api are fixtures (dto/runs.ts). The
  * mock cannot refuse a lock, so the refused runs and setup tests are stated here, as the API would answer them.
+ *
+ * The "#733" cases are those of the network phase profiles spec (BR-19 to BR-21): the phase that blocked each site. Their
+ * runs (200 to 204) exist only in the mock scenario `network-profiles`.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US', viewport: { width: 1440, height: 900 } });
@@ -32,6 +36,12 @@ async function openRun(page: Page, number: number, role: 'projectAdmin' | 'membe
   await seedProjectSpace(page, { role });
   await page.goto(runUrl(number));
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(`Run ${number}\\b`) })).toBeVisible();
+}
+
+/** `openRun` for the runs whose blocked sites name their phase. */
+async function openPhasedRun(page: Page, number: number, role: 'projectAdmin' | 'member' | 'viewer' = 'projectAdmin') {
+  await page.addInitScript((key) => sessionStorage.setItem(key, 'network-profiles'), RUNNERS_SCENARIO_KEY);
+  await openRun(page, number, role);
 }
 
 /** Opens a run that exists only in this test: the run and its log, and its blocked sites when it has some. */
@@ -106,10 +116,10 @@ test.describe('BR-29: the Blocked sites list of a run', () => {
       301,
       { ...queuedRunFixtures.project_full, id: ids.run(1, 301), number: 301, blockedSiteCount: 1 },
       [{ ts: '2026-11-12T14:30:00.000Z', type: 'lifecycle', payload: { kind: 'auto_requeue' } }],
-      [{ host: 'blocked.example.com', kind: 'site' }],
+      [{ host: 'blocked.example.com', kind: 'site', profiles: [{ profile: 'agent', kind: 'site' }] }],
     );
     await expect(section(page)).toBeVisible();
-    await expect(items(page)).toHaveText(['blocked.example.com']);
+    await expect(items(page)).toHaveText(['blocked.example.com, Agent run']);
   });
 });
 
@@ -117,6 +127,62 @@ test.describe('BR-46: a site blocked only on some paths', () => {
   test('TC-46.1: the list marks it "some paths", leaves the other unmarked and shows no path', async ({ page }) => {
     await openRun(page, blockedSitesRun.few);
     await expect(items(page)).toHaveText(['example.com, some paths', 'other.example.com']);
+    await expect(sites(page)).not.toContainText('/');
+  });
+});
+
+test.describe('#733 BR-20: each blocked site names its phase', () => {
+  test('TC-20.1: a site blocked in setup reads "Setup" and one blocked in the agent phase "Agent run"', async ({
+    page,
+  }) => {
+    await openPhasedRun(page, blockedSitesRun.phases);
+    await expect(items(page)).toHaveText(['setup.example.com, Setup', 'agent.example.com, Agent run']);
+  });
+
+  test('TC-20.2: a site blocked in both phases is one entry naming both, with "some paths" on its phase', async ({
+    page,
+  }) => {
+    await openPhasedRun(page, blockedSitesRun.both);
+    await expect(items(page)).toHaveText(['example.com, Setup, Agent run (some paths)']);
+  });
+
+  test('TC-20.3: "some paths" marks only the phases it applies to, whether one, both or neither', async ({ page }) => {
+    await openPhasedRun(page, blockedSitesRun.marks);
+    await expect(items(page)).toHaveText([
+      'a.example.com, Setup (some paths), Agent run',
+      'b.example.com, Setup (some paths), Agent run (some paths)',
+      'c.example.com, Setup, Agent run',
+    ]);
+  });
+
+  test('TC-20.4: a site blocked on some paths in the agent phase only says so and shows no path', async ({ page }) => {
+    await openPhasedRun(page, blockedSitesRun.agentPaths);
+    await expect(items(page)).toHaveText(['example.com, Agent run (some paths)']);
+    await expect(sites(page)).not.toContainText('/');
+  });
+
+  for (const role of ['member', 'viewer'] as const) {
+    test(`TC-20.5: a ${role} sees each site with its phase, with no rule and no link to the runner setting`, async ({
+      page,
+    }) => {
+      await openPhasedRun(page, blockedSitesRun.marks, role);
+      await expect(items(page)).toHaveText([
+        'a.example.com, Setup (some paths), Agent run',
+        'b.example.com, Setup (some paths), Agent run (some paths)',
+        'c.example.com, Setup, Agent run',
+      ]);
+      await expect(section(page).getByRole('link')).toHaveCount(0);
+      await expect(page.locator('a[href*="tab=network"]')).toHaveCount(0);
+      await expect(page.getByText('Allowed sites')).toHaveCount(0);
+      await expect(sites(page)).not.toContainText('/');
+    });
+  }
+});
+
+test.describe('#733 BR-21: blocked sites from before the release', () => {
+  test('TC-21.1: the sites are listed with no phase, keeping the "some paths" mark', async ({ page }) => {
+    await openPhasedRun(page, blockedSitesRun.beforeProfiles);
+    await expect(items(page)).toHaveText(['old.example.com', 'paths.example.com, some paths']);
     await expect(sites(page)).not.toContainText('/');
   });
 });
@@ -186,6 +252,7 @@ test.describe('BR-30: many blocked sites', () => {
   });
 });
 
+// The cases that also carry a TC-19 id are #733's BR-19: a limit of either profile that cannot be put in place.
 test.describe('BR-39: a limit that cannot be put in place, on the run page', () => {
   const at = (seconds: number) => new Date(Date.parse('2026-11-12T14:20:00.000Z') + seconds * 1000).toISOString();
   const resumeFailed = (reason: string) => ({
@@ -201,7 +268,9 @@ test.describe('BR-39: a limit that cannot be put in place, on the run page', () 
     sessionExpiresAt: '2099-01-01T00:00:00.000Z',
   };
 
-  test('TC-39.1: a refused new run reads "Failed after 3s: ..." with "The agent did not start."', async ({ page }) => {
+  test('TC-39.1, #733 TC-19.1: a refused new run reads "Failed after 3s: ..." with "The agent did not start."', async ({
+    page,
+  }) => {
     await openStatedRun(page, 310, {
       status: 'failed',
       failureReason: REASON,
@@ -216,7 +285,7 @@ test.describe('BR-39: a limit that cannot be put in place, on the run page', () 
     await expect(page.getByText('The agent did not start.')).toBeVisible();
   });
 
-  test('TC-39.2: a refused resume leaves the run paused with "Resume failed: ..."', async ({ page }) => {
+  test('TC-39.2, #733 TC-19.2: a refused resume leaves the run paused with "Resume failed: ..."', async ({ page }) => {
     await openStatedRun(page, 311, paused, [resumeFailed(REASON)]);
     await expect(page.getByRole('main').getByText('Paused', { exact: true }).first()).toBeVisible();
     await expect(page.getByText(`Resume failed: ${REASON}`)).toBeVisible();
@@ -243,7 +312,9 @@ test.describe('BR-39: a limit that cannot be put in place, on the run page', () 
     await expect(page.getByText(REASON)).toBeVisible();
   });
 
-  test('TC-39.5: a resume that failed for another reason does not mention the network limit', async ({ page }) => {
+  test('TC-39.5, #733 TC-19.3: a resume that failed for another reason does not mention the network limit', async ({
+    page,
+  }) => {
     await openStatedRun(page, 314, paused, [resumeFailed('the pod could not start')]);
     // The other reason is shown, so the failure banner is there to be read.
     await expect(page.getByText('Resume failed: the pod could not start')).toBeVisible();
