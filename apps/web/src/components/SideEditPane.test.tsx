@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { boardPane, notSetUp } from '@/mocks/repositoryBoard';
+import { boardPane, notSetUp, repositoryPane } from '@/mocks/repositoryBoard';
 import { SideEditPane } from './SideEditPane';
 
 describe('SideEditPane', () => {
@@ -50,5 +50,13 @@ describe('SideEditPane', () => {
     const trigger = { ...notSetUp('polling'), webhookNote: 'Only one side of this connection can use Webhook.' };
     render(<SideEditPane {...boardPane({ trigger })} />);
     expect(screen.getByText('Only one side of this connection can use Webhook.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['board', boardPane],
+    ['repository', repositoryPane],
+  ])('styles Remove from project as the danger action in the %s pane', (_side, props) => {
+    render(<SideEditPane {...props({ onRemove: vi.fn() })} />);
+    expect(screen.getByRole('button', { name: 'Remove from project' })).toHaveClass('danger');
   });
 });

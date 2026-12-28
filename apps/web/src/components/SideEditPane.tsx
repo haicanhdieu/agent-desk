@@ -48,7 +48,7 @@ export function SideEditPane({
       footer={
         <div className={`${styles.row} ${styles.spread}`}>
           {onRemove ? (
-            <Button variant="ghost" size="sm" disabled={saving} onClick={onRemove}>
+            <Button variant="danger" size="sm" disabled={saving} onClick={onRemove}>
               {copy.pane.remove}
             </Button>
           ) : (
