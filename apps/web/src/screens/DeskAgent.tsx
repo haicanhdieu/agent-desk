@@ -34,8 +34,9 @@ const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
 };
 
 export function DeskAgent({ frame, tab, repositoryBoard, limitsPage, onDeleteProject }: DeskAgentProps) {
-  // The destinations live in the project sidebar, each at its own address: this screen only draws the one given. Danger
-  // without the right (a project admin) falls back to Sources.
+  // The destinations live in the project sidebar, each at its own address: this screen only draws the one given. The
+  // Advance route redirects a person without the right before it gets here; drawn without `onDeleteProject` anyway,
+  // the screen still shows Sources and no delete panel.
   const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'github' : (tab ?? 'github');
 
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;

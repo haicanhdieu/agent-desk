@@ -17,7 +17,7 @@ export interface SubNavItem {
   badge?: number;
   /** Shown only when something needs fixing; absent otherwise. */
   marker?: SubNavMarker;
-  /** `danger`: a destructive destination (Delete project). */
+  /** `danger`: a destructive destination. */
   tone?: 'danger';
 }
 
