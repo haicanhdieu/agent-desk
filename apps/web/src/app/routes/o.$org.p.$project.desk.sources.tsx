@@ -477,7 +477,7 @@ function useRepositoryBoard(org: string, projectId: string) {
     if (leaving.status === 'blocked' && !save.isPending && !dirty) leaving.proceed();
   }, [leaving, save.isPending, dirty]);
   const discard: RepositoryBoardProps['discard'] =
-    leaving.status === 'blocked' && !save.isPending
+    leaving.status === 'blocked' && !save.isPending && dirty
       ? {
           onKeep: leaving.reset,
           onDiscard: () => {

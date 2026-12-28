@@ -143,8 +143,16 @@ describe('Sources page: leaving while a save is in flight', () => {
     const { router, held } = await saveThenLeave();
     expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
     expect(router.state.location.pathname).toBe(sourcesPage);
+    // The question must not be drawn even once on the way out: it would flash and take focus.
+    let asked = false;
+    const watch = new MutationObserver(() => {
+      asked ||= screen.queryByRole('dialog', { name: 'Discard changes?' }) !== null;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
     held.succeed();
     await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${projectId}/desk/limits`));
+    watch.disconnect();
+    expect(asked).toBe(false);
     expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
     expect(projectRow().repoPath).toBe('harbor-labs/invoicer-web');
   });
