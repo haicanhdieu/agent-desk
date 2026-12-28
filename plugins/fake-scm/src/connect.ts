@@ -5,9 +5,14 @@ import { sha1, type FakeStore } from './store';
 const REDIRECT_METHODS = new Set(['app']);
 /**
  * An `appId` that starts with these digits stands for an App the provider never sends the browser back from: its page
- * records the install and stops there, so only `lookupConnect` can find it.
+ * records the install and stops there, so only `lookupConnect` can find it. `97` also asks the person to confirm on the
+ * provider before an account is used, and `96` needs an owner to approve the install.
  */
-const NO_RETURN_APP = /^99[0-9]+$/;
+const NO_RETURN_APP = /^9[679][0-9]+$/;
+const CONFIRM_APP = /^97[0-9]+$/;
+export const APPROVAL_APP = /^96[0-9]+$/;
+/** What the authorize page sends back once the person confirmed. */
+export const FAKE_CONFIRM_CODE = 'fake-confirm-code';
 const ACCOUNT = /^[1-9]\d{0,5}$/;
 
 /** The fake account number a dev callback carries: 1 when absent, `unavailable` when it is not a small number. */
@@ -49,7 +54,7 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
         return Promise.reject(new PluginError('conflict', { reason: 'setup_field_invalid', field: 'appId' }));
       }
       if (setup?.appId !== undefined && NO_RETURN_APP.test(setup.appId)) {
-        const q = new URLSearchParams({ app: setup.appId });
+        const q = new URLSearchParams({ app: setup.appId, state });
         return Promise.resolve({ url: `${deps.publicOrigin}/dev/fake/install?${q.toString()}`, lookup: true });
       }
       const q = new URLSearchParams({ kind: 'connect', state, account: '1', redirect_uri: redirectUri });
@@ -57,7 +62,22 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
     },
     async lookupConnect({ setup }) {
       const installs = await store.appInstalls(setup.appId ?? '');
-      return { accounts: installs.map((n) => ({ id: String(n), name: `Fake account ${n}` })) };
+      const accounts = installs.map((n) => ({ id: String(n), name: `Fake account ${n}` }));
+      if (accounts.length > 0) return { accounts };
+      return { accounts, approval: (await store.appRequests(setup.appId ?? '')).length > 0 };
+    },
+    confirmConnect({ state, redirectUri, setup, account, params }) {
+      if (!CONFIRM_APP.test(setup.appId ?? '')) return Promise.resolve(null);
+      const chosen = account ?? params?.account;
+      if (chosen === undefined || !ACCOUNT.test(chosen)) return Promise.reject(new PluginError('reauth'));
+      const q = new URLSearchParams({
+        kind: 'connect',
+        state,
+        account: chosen,
+        redirect_uri: redirectUri,
+        confirm: '1',
+      });
+      return Promise.resolve({ url: `${deps.publicOrigin}/dev/fake/authorize?${q.toString()}`, account: chosen });
     },
     completeConnect({ methodId, params, fields, setup, account }): Promise<CompletedConnection> {
       const base = { capabilities: { code: true, board: true }, config: {}, manageUrl: null };
@@ -73,6 +93,13 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
         });
       }
       if (!REDIRECT_METHODS.has(methodId)) return Promise.reject(new PluginError('unavailable'));
+      // The return of a member who may only ask for the install.
+      if (params?.setup_action === 'request' && params.account === undefined) {
+        return Promise.reject(new PluginError('conflict', { reason: 'approval_pending' }));
+      }
+      if (CONFIRM_APP.test(setup?.appId ?? '') && params?.code !== FAKE_CONFIRM_CODE) {
+        return Promise.reject(new PluginError('conflict', { reason: 'confirmation_required' }));
+      }
       let n: number;
       try {
         n = accountNumber(params?.account ?? account);

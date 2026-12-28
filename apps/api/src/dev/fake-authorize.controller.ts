@@ -18,6 +18,8 @@ const AuthorizeQuery = z.object({
     .regex(/^[1-9]\d{0,5}$/, 'must be a small number')
     .optional(),
   select_account: z.literal('1').optional(),
+  /** The page asks for a confirmation: the redirect carries its proof. */
+  confirm: z.literal('1').optional(),
   /** Set by the Continue button: redirect instead of rendering the page. */
   continue: z.literal('1').optional(),
 });
@@ -55,6 +57,7 @@ export class FakeAuthorizeController {
         state: query.state,
         redirect_uri: query.redirect_uri,
         ...(query.account ? { account: query.account } : {}),
+        ...(query.confirm ? { confirm: query.confirm } : {}),
       });
       void reply.status(302).header('location', to).send();
       return;
@@ -68,6 +71,7 @@ export class FakeAuthorizeController {
       .map((account) => {
         const params = new URLSearchParams({ kind: query.kind, state: query.state, redirect_uri: query.redirect_uri });
         if (query.provider) params.set('provider', query.provider);
+        if (query.confirm) params.set('confirm', query.confirm);
         params.set('account', account);
         params.set('continue', '1');
         return `<li><a role="button" data-account="${account}" href="/dev/fake/authorize?${escapeHtml(params.toString())}">Continue as account ${account}</a></li>`;

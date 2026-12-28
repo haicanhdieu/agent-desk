@@ -127,8 +127,8 @@ describe('fake connect', () => {
       redirectUri: 'https://desk.test/cb',
       setup,
     });
-    expect(started).toEqual({ url: 'https://desk.test/dev/fake/install?app=991', lookup: true });
-    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup })).toEqual({ accounts: [] });
+    expect(started).toEqual({ url: 'https://desk.test/dev/fake/install?app=991&state=s-1', lookup: true });
+    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup })).toEqual({ accounts: [], approval: false });
 
     const controls = fakeDevControls(new FakeStore(dir));
     await controls.installApp('991', '2');
@@ -140,7 +140,10 @@ describe('fake connect', () => {
         { id: '1', name: 'Fake account 1' },
       ],
     });
-    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup: { appId: '992' } })).toEqual({ accounts: [] });
+    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup: { appId: '992' } })).toEqual({
+      accounts: [],
+      approval: false,
+    });
     const done = await rt.connect.completeConnect({
       methodId: 'app',
       account: '2',
@@ -148,6 +151,50 @@ describe('fake connect', () => {
       redirectUri: 'https://desk.test/cb',
     });
     expect(done).toMatchObject({ externalId: 'fake-2', config: { appId: '991' } });
+  });
+
+  it('an App id that starts with 97 asks for a confirmation, and only its return completes', async () => {
+    const setup = { appId: '971', privateKey: 'pem' };
+    const redirectUri = 'https://desk.test/cb';
+    const confirm = await rt.connect.confirmConnect?.({
+      methodId: 'app',
+      state: 's-1',
+      redirectUri,
+      setup,
+      account: '2',
+    });
+    expect(confirm?.account).toBe('2');
+    await expect(
+      rt.connect.completeConnect({ methodId: 'app', account: '2', setup, redirectUri }),
+    ).rejects.toMatchObject({ code: 'conflict', reason: 'confirmation_required' });
+    const page = new URL(confirm?.url ?? '');
+    const back = new URL(fakeDevControls(new FakeStore(dir)).authorizeRedirect(Object.fromEntries(page.searchParams)));
+    const done = await rt.connect.completeConnect({
+      methodId: 'app',
+      params: Object.fromEntries(back.searchParams),
+      setup,
+      redirectUri,
+    });
+    expect(done.externalId).toBe('fake-2');
+  });
+
+  it('an App id that starts with 96 waits for an owner to approve the install', async () => {
+    const setup = { appId: '961', privateKey: 'pem' };
+    const controls = fakeDevControls(new FakeStore(dir));
+    expect(await controls.installApp('961', '2')).toBe('requested');
+    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup })).toEqual({ accounts: [], approval: true });
+    await expect(
+      rt.connect.completeConnect({
+        methodId: 'app',
+        params: { setup_action: 'request' },
+        setup,
+        redirectUri: 'https://desk.test/cb',
+      }),
+    ).rejects.toMatchObject({ reason: 'approval_pending' });
+    await controls.approveApp('961', '2');
+    expect(await rt.connect.lookupConnect?.({ methodId: 'app', setup })).toEqual({
+      accounts: [{ id: '2', name: 'Fake account 2' }],
+    });
   });
 
   it('startConnect with a non-digit appId fails on field appId', async () => {

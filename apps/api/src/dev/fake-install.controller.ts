@@ -15,6 +15,8 @@ const InstallQuery = z.object({
     .optional(),
   /** Set by an Install link: record the install instead of offering it. */
   install: z.literal('1').optional(),
+  /** Set by the owner's link: approve an install that waits. */
+  approve: z.literal('1').optional(),
 });
 const InstallPipe = new ZodPipe(InstallQuery);
 
@@ -36,14 +38,19 @@ export class FakeInstallController {
 
   @Get()
   async install(@Query(InstallPipe) query: z.output<typeof InstallQuery>, @Res() reply: FastifyReply): Promise<void> {
-    if (query.install) await this.controls.installApp(query.app, query.account);
+    const account = query.account ?? '1';
+    const asked = query.install ? await this.controls.installApp(query.app, query.account) : undefined;
+    if (query.approve) await this.controls.approveApp(query.app, query.account);
     const links = OFFERED_ACCOUNTS.map(
       (n) =>
         `<li><a role="button" href="/dev/fake/install?app=${query.app}&amp;account=${n}&amp;install=1">Install on account ${n}</a></li>`,
     ).join('');
-    const body = query.install
-      ? `<p>App ${query.app} was installed on account ${query.account ?? '1'}. This page sends nobody back.</p>`
-      : `<p>Install App ${query.app}.</p><ul>${links}</ul>`;
+    let body = `<p>Install App ${query.app}.</p><ul>${links}</ul>`;
+    if (asked === 'installed' || query.approve) {
+      body = `<p>App ${query.app} was installed on account ${account}. This page sends nobody back.</p>`;
+    } else if (asked === 'requested') {
+      body = `<p>An owner of account ${account} has to approve App ${query.app}.</p><a role="button" href="/dev/fake/install?app=${query.app}&amp;account=${account}&amp;approve=1">Approve as an owner</a>`;
+    }
     void reply
       .type('text/html; charset=utf-8')
       .send(
