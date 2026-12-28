@@ -716,6 +716,15 @@ test.describe('Setup markers in the project menu', () => {
     await expect(connectionsHeading(page)).toBeVisible();
   });
 
+  test('the Advance item draws a gear icon', async ({ page }) => {
+    await openWith(page, 'owner', 'repository-only', RUNS);
+    const icon = projectNav(page).getByRole('link', { name: 'Advance', exact: true }).locator('svg');
+    await expect(icon).toBeVisible();
+    // The gear is a toothed outline around a hub; the warning triangle it replaces has no circle.
+    await expect(icon.locator('circle')).toHaveCount(1);
+    await expect(icon.locator('path')).toHaveCount(1);
+  });
+
   test('Advance is the last Configure item, with no Danger zone group, and opens Delete project', async ({ page }) => {
     await openWith(page, 'owner', 'repository-only', RUNS);
     const menu = projectNav(page);
