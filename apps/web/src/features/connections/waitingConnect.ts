@@ -23,8 +23,9 @@ interface Started {
 }
 
 /** The provider or the network did not answer: the start still stands, so the page keeps reading. */
-// Status 0: the request never reached the API (the laptop woke, or the Wi-Fi or VPN switched).
-const isTransient = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || e.status >= 500 || e.status === 429;
+/** Status 0: the request never reached the API (the laptop woke, or the Wi-Fi or VPN switched). */
+const isUnsent = (e: unknown) => e instanceof ApiError && e.status === 0;
+const isTransient = (e: unknown) => !(e instanceof ApiError) || isUnsent(e) || e.status >= 500 || e.status === 429;
 const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429;
 
 /** How long until the request is read again; false ends the reading. */
@@ -126,7 +127,9 @@ export function useWaitingConnect(i: {
   const data = request.data;
   useEffect(() => {
     if (started === null) return;
-    const readFailed = request.error !== null && !isTransient(request.error);
+    // A first read the API answered with a failure ends the start: the details have not been tried at all.
+    const readFailed =
+      request.error !== null && (!isTransient(request.error) || (data === undefined && !isUnsent(request.error)));
     const refused = completion.error !== null && !unanswered;
     if (refused || readFailed) {
       once('failed', () => {
