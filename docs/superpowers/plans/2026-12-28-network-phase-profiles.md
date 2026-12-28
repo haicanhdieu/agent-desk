@@ -643,7 +643,7 @@ Part of WI-6: BR-9, BR-10, BR-12, BR-14 to BR-19.
 - Consumes: `networkProfilesOfRunner`, `lockedContainers`, `networkPolicyOf`, `alwaysReachable` (Task 6); `LockedPodInput`, `fitsSecret` (Task 7).
 - Produces: no new export. `UNSET_NETWORK` becomes Full for each profile.
 
-- [ ] **Step 1: Write the failing tests.** The describe "a run takes its runner's network access" is rewritten per profile. A test helper there writes profile rows (as the owner in the org's context); the columns are set only in the fallback case.
+- [x] **Step 1: Write the failing tests.** The describe "a run takes its runner's network access" is rewritten per profile. A test helper there writes profile rows (as the owner in the org's context); the columns are set only in the fallback case.
   - "each container is held by its own profile": for the pairs Limited/Limited with different rules, Full/None, Full/Limited, None/Full, Limited/Full. Assert the Job's mounts, the profiles in the Secret's policy, and a call per phase through the fake pod.
   - "no setup script: one container under Agent run"; "a resumed run with Setup Limited and Agent run Full is a Full pod": no `gateway` container, no policy.
   - "first start, retry, resume, requeue and reopen read the saved profiles": save other values between each.
@@ -654,14 +654,14 @@ Part of WI-6: BR-9, BR-10, BR-12, BR-14 to BR-19.
   - "setup fails: the run ends as a setup failure and the agent makes no call".
   - "Setup is Full and the agent cannot be locked: the agent does not start and the reason is shown".
   - "a run at a mixed pair reads its ticket, clones, calls the model, pushes and opens a pull request", both orders.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3: Implement** in `createRunSecretAndJob`:
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3: Implement** in `createRunSecretAndJob`:
   - Pod containers: `{ setup: 'setup', agent: 'agent' }` for a fresh run with a script, else `{ agent: 'agent' }`.
   - Build the always-reachable list once. Give `networkPolicyOf` only the profiles of containers the pod has.
   - Pass `locked: { allowCidrs, profiles: lockedContainers(…) }` when it is not null; `isLocked`, `grantKept` and the emptying of a leftover policy keep reading the one key.
   - Before anything is written, next to the `keepsPodResources` question and also skipped when `grantKept`: a locked start whose merged Secret (what is there, plus what will be written) does not pass `fitsSecret` throws `networkRefused()`.
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): start runs with a network profile per phase`.
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): start runs with a network profile per phase`.
 
 ### Task 11: Worker: a setup test follows Setup
 
