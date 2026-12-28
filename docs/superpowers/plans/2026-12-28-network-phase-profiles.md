@@ -358,7 +358,7 @@ Delivers WI-2. Check first that 0104 and 0105 are still free on `main`; if not, 
   - `runnerNetworkProfiles` with `orgId`, `projectId`, `runnerId`, `profileCode`, `level`, `allowedRules`, `allowPackageManagers`, `updatedAt`. Columns, defaults, checks, index and key exactly as the spec's Data model table; `level` has no default.
   - `runBlockedSites.profileKinds`: jsonb, not null, default `{}`, typed `unknown` (readers parse it).
 
-- [ ] **Step 1: Write the failing tests** in `migrate.int.test.ts`, describe "migrations 0104 and 0105", with the existing `startPgAt('0103_run_blocked_sites')`, `migrateRest()` and `asOrg` pattern and two orgs:
+- [x] **Step 1: Write the failing tests** in `migrate.int.test.ts`, describe "migrations 0104 and 0105", with the existing `startPgAt('0103_run_blocked_sites')`, `migrateRest()` and `asOrg` pattern and two orgs:
   - "starts empty": existing runners get no row.
   - "takes only the listed codes": `setup` and `agent` insert; `post-run`, `Setup` and `''` fail with `runner_network_profiles_profile_code_check`.
   - "checks the level and wants one": `open` fails; an insert without `level` fails.
@@ -367,10 +367,10 @@ Delivers WI-2. Check first that 0104 and 0105 are still free on `main`; if not, 
   - "is held by RLS and granted to the app": org B sees no row of org A and cannot insert one for it; `relforcerowsecurity` is true; `agentdesk_app` has SELECT, INSERT, UPDATE, DELETE.
   - "gives old blocked sites an empty profile_kinds, and an old worker's upsert still works": a row written before the migration reads `{}`; the 0103-era `insert … on conflict (run_id, host)` without the new column succeeds.
   - Add the table to the tenant table lists in `migrate.int.test.ts`, `tenant-isolation-catalog.int.test.ts` and the two-org leak case of `rls.int.test.ts`; `run-blocked-sites-schema.test.ts` expects `profile_kinds`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "takes only the listed codes"`, then the others by name. Expected: FAIL, relation does not exist.
-- [ ] **Step 3: Implement.** Change `app.ts`, run `pnpm --filter @agentdesk/db db:generate` once per migration, name the files as above, then add by hand to 0104 `FORCE ROW LEVEL SECURITY` and the grants, as 0103 does. No backfill. Add one `sha  file` line per migration to `applied-migrations.sha256`.
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(db): store network profiles per runner and per blocked site`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "takes only the listed codes"`, then the others by name. Expected: FAIL, relation does not exist.
+- [x] **Step 3: Implement.** Change `app.ts`, run `pnpm --filter @agentdesk/db db:generate` once per migration, name the files as above, then add by hand to 0104 `FORCE ROW LEVEL SECURITY` and the grants, as 0103 does. No backfill. Add one `sha  file` line per migration to `applied-migrations.sha256`.
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(db): store network profiles per runner and per blocked site`.
 
 ### Task 4: Gateway policy version 2 and the blocked report
 

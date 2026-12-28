@@ -46,6 +46,9 @@ beforeAll(async () => {
     await tx.execute(
       sql`insert into run_change_requests (org_id, project_id, run_id, url, ref, source) values (${ORG_A}, ${a.projectId}, ${a.runId}, 'https://x.test/pr/seed', '1', 'broker')`,
     );
+    // The RLS loop reads at least one runner network profile as org A.
+    await tx.execute(sql`insert into runner_network_profiles (org_id, project_id, runner_id, profile_code, level)
+      select org_id, project_id, id, 'setup', 'limited' from runners where name = 'Seed runner'`);
     // The RLS loop reads at least one org secret policy as org A.
     await tx.execute(sql`insert into org_secret_policies (org_id, exposed_secrets) values (${ORG_A}, 'owner_only')`);
   });
@@ -101,6 +104,9 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
   runners: (tx, o) =>
     tx.execute(sql`insert into runners (org_id, project_id, name)
       values (${o}, ${a.projectId}, ${`rn-${Math.random()}`})`),
+  runner_network_profiles: (tx, o) =>
+    tx.execute(sql`insert into runner_network_profiles (org_id, project_id, runner_id, profile_code, level)
+      select ${o}, project_id, id, 'agent', 'limited' from runners where name = 'Seed runner'`),
   run_activity: (tx, o) =>
     tx.execute(sql`insert into run_activity (org_id, project_id, run_id, kind, item_id, text, status, source, src_seq, rev)
       values (${o}, ${a.projectId}, ${a.runId}, 'task', ${`i-${Math.random()}`}, 'x', 'running', 'declared', 1, 1)`),
@@ -217,6 +223,24 @@ describe('RLS on run_blocked_sites', () => {
 
     const asA = await withOrg(db, ORG_A, (tx) => tx.execute(sql`select host, kind from run_blocked_sites`));
     expect(asA.rows).toEqual([{ host: 'a.example.com', kind: 'site' }]);
+  });
+});
+
+describe('RLS on runner_network_profiles', () => {
+  it('runner_network_profiles does not leak between orgs', async () => {
+    const asB = await withOrg(db, ORG_B, async (tx) => ({
+      read: await tx.execute(sql`select profile_code from runner_network_profiles`),
+      updated: await tx.execute(sql`update runner_network_profiles set level = 'full'`),
+      deleted: await tx.execute(sql`delete from runner_network_profiles`),
+    }));
+    expect(asB.read.rows).toEqual([]);
+    expect(asB.updated.rowCount).toBe(0);
+    expect(asB.deleted.rowCount).toBe(0);
+
+    const asA = await withOrg(db, ORG_A, (tx) =>
+      tx.execute(sql`select profile_code, level from runner_network_profiles`),
+    );
+    expect(asA.rows).toEqual([{ profile_code: 'setup', level: 'limited' }]);
   });
 });
 

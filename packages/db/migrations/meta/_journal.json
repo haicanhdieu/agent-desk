@@ -722,6 +722,20 @@
       "when": 1798356422755,
       "tag": "0103_run_blocked_sites",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798447038515,
+      "tag": "0104_runner_network_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1798447039184,
+      "tag": "0105_run_blocked_sites_profiles",
+      "breakpoints": true
     }
   ]
 }
