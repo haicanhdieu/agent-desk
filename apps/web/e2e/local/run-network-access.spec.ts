@@ -228,11 +228,24 @@ test.beforeAll(async ({ browser, request }) => {
 test.afterEach(async () => {
   if (world === undefined) return;
   for (const runId of started.splice(0)) await cancelRun(world.page, runId).catch(() => null);
-  if (!scripted) return;
-  // A script left behind would hold the next case's run in setup.
-  await saveScript(world.runnerId, '');
-  scripted = false;
+  if (scripted) {
+    // A script left behind would hold the next case's run in setup.
+    await saveScript(world.runnerId, '');
+    scripted = false;
+  }
+  await deleteCaseRunners();
 });
+
+/** The cases share one project, which has a limit of runners, so a case's own runners go when it ends. */
+async function deleteCaseRunners(): Promise<void> {
+  const api = world.page.request;
+  // The first page holds them all: its default size is the runner limit.
+  const { items } = RunnerList.parse(
+    await ok(await api.get(`/api/projects/${world.projectId}/runners`), 200, 'runners'),
+  );
+  // A runner whose run is still being cancelled answers 409 and goes after a later case.
+  for (const runner of items.filter((r) => r.id !== world.runnerId)) await api.delete(`/api/runners/${runner.id}`);
+}
 
 test.afterAll(async () => {
   for (const ctx of contexts.splice(0)) await ctx.close().catch(() => null);
