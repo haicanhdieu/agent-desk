@@ -679,7 +679,7 @@ Rest of WI-6: BR-13, BR-16, BR-22.
 - Consumes: `readNetworkProfiles`, `lockedContainers`, `networkPolicyOf` (Task 6); `LockedPodInput`, `fitsSecret` (Task 7).
 - Produces: nothing new.
 
-- [ ] **Step 1: Write the failing tests** in "a setup test takes its runner's network access", rewritten per profile:
+- [x] **Step 1: Write the failing tests** in "a setup test takes its runner's network access", rewritten per profile:
   - "both containers follow Setup": Setup Limited with a rule, Agent run Full. The policy holds `setup` only, both containers mount `gateway-shared-setup`, the allowed call is answered and another is refused.
   - "Setup Full with Agent run None is a Full pod".
   - "a test with no script has one container, under Setup".
@@ -687,10 +687,10 @@ Rest of WI-6: BR-13, BR-16, BR-22.
   - "its log names a blocked site without a phase": the event payload has exactly `kind`, `host`, `scope`, `text`.
   - "its always-reachable list has no ticket" (existing assertion, kept).
   - "a Secret that does not fit is refused with the same reason".
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3: Implement.** Replace the direct read of the three columns by the reader. Containers: `{ setup: 'setup', agent: 'setup' }` with a script, `{ agent: 'setup' }` without. `UNSET_NETWORK` and the deleted-runner None stay for this one profile.
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): hold setup tests to the Setup profile`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3: Implement.** Replace the direct read of the three columns by the reader. Containers: `{ setup: 'setup', agent: 'setup' }` with a script, `{ agent: 'setup' }` without. `UNSET_NETWORK` and the deleted-runner None stay for this one profile.
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): hold setup tests to the Setup profile`.
 
 ### Task 12: API: the audit entry names the profile
 
