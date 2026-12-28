@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { ConnectionRequestDto } from '@agentdesk/contracts';
 import { providerFixtures } from '../../src/mocks/dto/providers';
-import { INVOICER_API, ORG, answerJson } from './mock';
+import { INVOICER_API, ORG, SESSION_MOCK_NOW, answerJson } from './mock';
 
 /*
  * A first connection to an App made outside Agent Desk (mocked API). Such an App may have no return address, so the
@@ -251,6 +251,7 @@ test.describe('a first connection to an App with no return address', () => {
   });
 
   test('Back while offline drops the completion: nothing is sent when the network returns', async ({ page }) => {
+    await page.clock.install({ time: new Date(SESSION_MOCK_NOW) });
     await scriptRequest(page, { reads: [found('harbor-labs')], completion: connected, unanswered: 1 });
     const pane = await fillApp(page);
     await submit(pane);
@@ -260,18 +261,19 @@ test.describe('a first connection to an App with no return address', () => {
       page.evaluate((type) => void window.dispatchEvent(new Event(type)), state);
     await network('offline');
     // Longer than the time until the completion is sent again.
-    await page.waitForTimeout(5000);
+    await page.clock.runFor(5000);
     await pane.getByRole('button', { name: 'Back to the details' }).click();
     const sent = async () => (await callsOf(page)).filter((c) => c.includes('/completion')).length;
     const before = await sent();
     await network('online');
-    await page.waitForTimeout(5000);
+    await page.clock.runFor(5000);
     expect(await sent()).toBe(before);
     await expect(page.getByText('Connected GitHub.', { exact: true })).toHaveCount(0);
     await expect(pane.getByLabel('App ID')).toHaveValue('1234567');
   });
 
   test('closing the pane ends the wait: nothing is read or connected after it', async ({ page }) => {
+    await page.clock.install({ time: new Date(SESSION_MOCK_NOW) });
     await scriptRequest(page, { reads: [waiting, waiting, found('harbor-labs')], completion: connected });
     const pane = await fillApp(page);
     await submit(pane);
@@ -282,7 +284,7 @@ test.describe('a first connection to an App with no return address', () => {
     await expect(page.getByRole('complementary')).toHaveCount(0);
     const before = (await callsOf(page)).length;
     // Longer than two reads apart.
-    await page.waitForTimeout(7000);
+    await page.clock.runFor(7000);
     expect(await callsOf(page)).toHaveLength(before);
   });
 

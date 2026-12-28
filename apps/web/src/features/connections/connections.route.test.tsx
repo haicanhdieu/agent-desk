@@ -755,19 +755,25 @@ describe('project Connections page', () => {
           return HttpResponse.json(connectedAnswer, { status: 201 });
         }),
       );
-      const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-      const { user } = await startApp();
-      expect(await screen.findByText('GitHub is not answering. Agent Desk keeps trying.')).toBeInTheDocument();
+      // In place before the retry timer is set. Time still passes by itself, for userEvent and `findBy*`.
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+      const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
       try {
-        act(() => onlineManager.setOnline(false));
-        // Longer than the time until the completion is sent again.
-        await wait(3500);
-        await user.click(screen.getByRole('button', { name: 'Back to the details' }));
+        const { user } = await startApp();
+        expect(await screen.findByText('GitHub is not answering. Agent Desk keeps trying.')).toBeInTheDocument();
+        try {
+          act(() => onlineManager.setOnline(false));
+          // Longer than the time until the completion is sent again.
+          await wait(3500);
+          await user.click(screen.getByRole('button', { name: 'Back to the details' }));
+        } finally {
+          act(() => onlineManager.setOnline(true));
+        }
+        await wait(500);
+        expect(accepted).toBe(0);
       } finally {
-        act(() => onlineManager.setOnline(true));
+        vi.useRealTimers();
       }
-      await wait(500);
-      expect(accepted).toBe(0);
     }, 15_000);
 
     it('reads the connections list again when a completion fails', async () => {
