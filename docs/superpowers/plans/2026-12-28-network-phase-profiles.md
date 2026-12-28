@@ -989,11 +989,11 @@ Part of WI-12. Covers BR-3 (TC-3.2, TC-3.3), BR-6 (TC-6.2, TC-6.3), BR-23 (TC-23
   - `helpers.ts`: `setRunnerNetworkById(api, runnerId, access, profile?)` and `setRunnerNetwork(api, projectId, access, profile?)`; no profile sets both, so other specs keep their meaning.
   - In the spec file: `setProfiles(runnerId, { setup, agent })`, `pickProfile(page, name)`, `expectBoth(page, { setup, agent })`, and `auditRows(page, runner, profile)`, `openEntry(page, who, runner, profile)`.
 
-- [ ] **Step 1:** Change the helpers. `networkOf` reads `networkProfiles`. `auditRows` and `openEntry` find rows by the new sentence.
-- [ ] **Step 2:** Update the #697 cases: listed sites now read "<host>, Agent run", or "<host>, Agent run (some paths)"; save toasts name the profile; the refused PUTs of TC-41.3, TC-41.4, TC-42.1 and TC-42.2 go to the new route for both profiles. TC-24.3, TC-24.4, TC-25.1 and TC-25.2 extend those four and carry both ids. Weaken nothing: every 403 and 404 stays, and so does the check that nothing was stored.
-- [ ] **Step 3: Write the other cases** from the spec. TC-27.1 uses two browser contexts. TC-27.2 sends both PUTs with `Promise.all` and compares the stored level with the newest Setup audit entry, not with a fixed winner. TC-23.4 counts entries before and after.
-- [ ] **Step 4:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-network-access.spec.ts -g "<TC id>"` for each new and changed case (config and flags: `docs/runbooks/tests-and-e2e.md` §3a). Expected: PASS. If the stack cannot start, list the cases in the PR as written, not run.
-- [ ] **Step 5:** Commit `test(web): local e2e for saving and guarding network profiles`.
+- [x] **Step 1:** Change the helpers. `networkOf` reads `networkProfiles`. `auditRows` and `openEntry` find rows by the new sentence.
+- [x] **Step 2:** Update the #697 cases: listed sites now read "<host>, Agent run", or "<host>, Agent run (some paths)"; save toasts name the profile; the refused PUTs of TC-41.3, TC-41.4, TC-42.1 and TC-42.2 go to the new route for both profiles. TC-24.3, TC-24.4, TC-25.1 and TC-25.2 extend those four and carry both ids. Weaken nothing: every 403 and 404 stays, and so does the check that nothing was stored.
+- [x] **Step 3: Write the other cases** from the spec. TC-27.1 uses two browser contexts. TC-27.2 sends both PUTs with `Promise.all` and compares the stored level with the newest Setup audit entry, not with a fixed winner. TC-23.4 counts entries before and after.
+- [x] **Step 4:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-network-access.spec.ts -g "<TC id>"` for each new and changed case (config and flags: `docs/runbooks/tests-and-e2e.md` §3a). Expected: PASS. If the stack cannot start, list the cases in the PR as written, not run.
+- [x] **Step 5:** Commit `test(web): local e2e for saving and guarding network profiles`.
 
 ### Task 22: Local e2e: phases, setup tests and continued runs
 
