@@ -459,6 +459,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             : (row.runnerSize ?? null),
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
         ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
+        // As a run (ADR 0107), on the runner's whole Setup only set, not only the secrets the script names.
+        ...(runtimeOf(row.agent?.provider ?? null)?.installsPluginsWithoutRunningCode === true &&
+        Object.keys(loadedEnv.setupOnly).length === 0
+          ? { pluginsInSetup: true }
+          : {}),
         ...(broker ? { broker } : {}),
         ...(lockedProfiles
           ? { locked: { allowCidrs: deps.config.RUN_EGRESS_ALLOW_CIDRS.join(','), profiles: lockedProfiles } }

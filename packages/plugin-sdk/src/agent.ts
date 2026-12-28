@@ -119,6 +119,11 @@ export const AgentManifestSchema = z.object({
 export type AgentManifest = z.infer<typeof AgentManifestSchema>;
 
 export interface AgentRuntime {
+  /**
+   * True when installing the repository's plugins with this agent's CLI runs no plugin code and puts no env value into
+   * an address the repository chose. Such a run installs them in the setup phase. Re-check on every CLI version bump.
+   */
+  readonly installsPluginsWithoutRunningCode?: boolean;
   /** The runner env var for a credential type, or null for a type the agent delivers as a file. */
   credentialEnv(type: AgentCredentialType): string | null;
   /** What the credential broker may send on for the agent's own API; null when the agent needs none. */

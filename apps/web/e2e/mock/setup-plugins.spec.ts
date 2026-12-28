@@ -86,8 +86,38 @@ test('the onboarding workspace step lists what its test installed and what faile
   await expect(page.getByText('Will install')).toHaveCount(0);
 });
 
+/** A runner with a Setup only secret installs its plugins after the script, away from that secret. */
+async function addSetupOnlySecret(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'Environment' }).click();
+  const secrets = page.getByRole('region', { name: 'Secrets' });
+  await secrets.getByRole('button', { name: 'Add secret' }).click();
+  const form = secrets.getByRole('group', { name: 'Add secret' });
+  await form.getByRole('textbox', { name: 'Name' }).fill('DEPLOY_KEY');
+  await form.getByLabel('Value', { exact: true }).fill('test-token-not-real-12');
+  await form.getByRole('radio', { name: /^Setup only/ }).check();
+  await form.getByRole('button', { name: 'Add secret' }).click();
+  await expect(form).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Setup script' }).click();
+}
+
+test('the plugins install before the setup script, with no secret that is for setup only', async ({ page }) => {
+  await openScriptTab(page);
+  const editor = page.getByRole('textbox', { name: 'Setup script' });
+  await editor.press('Control+End');
+  // Holds the test before its setup result, as in the fake pod.
+  await editor.pressSequentially('\n# --fake-setup-hold');
+  await page.getByRole('button', { name: 'Test setup' }).click();
+
+  await expect(page.getByRole('log', { name: 'Test workspace terminal' })).toContainText('Restore complete');
+  const phases = page.getByRole('list', { name: 'Setup phases' }).getByRole('listitem');
+  await expect(phases).toContainText(['Clone', 'Plugins', 'Setup']);
+  await expect(phases.nth(1)).toContainText('3 installed');
+  await expect(page.getByText('Plugins install after setup.')).toHaveCount(0);
+});
+
 test('while setup runs the test says the plugins install after it, not that there are none', async ({ page }) => {
   await openScriptTab(page);
+  await addSetupOnlySecret(page);
   const editor = page.getByRole('textbox', { name: 'Setup script' });
   await editor.press('Control+End');
   // Holds the test before its setup result, as in the fake pod.

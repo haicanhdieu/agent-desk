@@ -136,7 +136,7 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
   const sha = checkout?.p.sha ?? test.checkoutSha ?? undefined;
   const cloned = checkout !== undefined || test.checkoutSha !== null;
   const begin = first('setup_begin');
-  const result = first('setup_skipped', 'setup_passed', 'setup_failed', 'setup_timed_out');
+  const result = resultMarker(parsed);
   const setupFirst = setupRanFirst(parsed);
   const pluginsDone =
     first('plugins_end') !== undefined || (!setupFirst && (begin !== undefined || result !== undefined));
@@ -294,9 +294,22 @@ const sameDay = (a: Date, b: Date) =>
 type Result = 'passed' | 'failed';
 
 const RESULT_KINDS: Kind[] = ['setup_passed', 'setup_skipped', 'setup_failed', 'setup_timed_out'];
-const resultMarker = (parsed: Parsed[]) => parsed.find((x) => RESULT_KINDS.some((k) => k === x.p.kind));
+/**
+ * How setup ended: the last result marker, as the worker reads it, since plugin code can print one before the runner's
+ * own. Its time is the first print after setup began: the runner prints it again after the plugins.
+ */
+function resultMarker(parsed: Parsed[]): Parsed | undefined {
+  const last = parsed.filter((x) => RESULT_KINDS.some((k) => k === x.p.kind)).at(-1);
+  if (!last) return undefined;
+  const ran = parsed.slice(parsed.findIndex((x) => x.p.kind === 'setup_begin') + 1);
+  return { ...last, ts: ran.find((x) => x.p.kind === last.p.kind)?.ts ?? last.ts };
+}
 
-/** With a setup script the runner installs the plugins after setup; without one, and in older logs, before it. */
+/**
+ * With a setup script, the runner installs the plugins after setup only for Setup only secrets, OpenCode or a setup
+ * test with no default agent. Otherwise, without a script, and in older logs, it installs them before setup. The marker
+ * order says which.
+ */
 function setupRanFirst(parsed: Parsed[]): boolean {
   const first = parsed.find((x) => ['plugins_begin', 'plugins_end', 'setup_begin'].includes(x.p.kind));
   return first?.p.kind === 'setup_begin';

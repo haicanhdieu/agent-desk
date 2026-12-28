@@ -521,7 +521,9 @@ describe('runners route: Network access', () => {
     expect(within(list).getByRole('radio', { name: /^Setup/ })).toBeChecked();
     expect(within(list).getByRole('radio', { name: /^Agent run/ })).not.toBeChecked();
     expect(
-      within(list).getByText('Runs the setup script and setup tests. Installs packages and tools.'),
+      within(list).getByText(
+        'Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run.',
+      ),
     ).toBeInTheDocument();
     expect(within(list).getByText('Runs the agent and its tools.')).toBeInTheDocument();
   });

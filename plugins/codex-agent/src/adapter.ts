@@ -6,6 +6,7 @@ import { OPENAI_MODELS_URL, fetchBearerModelList, statusOf } from './models';
 
 export function createCodexRuntime(deps: PluginDeps): AgentRuntime {
   const runtime: AgentRuntime = {
+    installsPluginsWithoutRunningCode: true,
     // auth_json is delivered as $CODEX_HOME/auth.json, not an env var.
     credentialEnv: (type) => (type === 'api_key' ? 'CODEX_API_KEY' : null),
     // Both kinds reach the pod through the credential broker.

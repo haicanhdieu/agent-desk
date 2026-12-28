@@ -350,6 +350,26 @@ describe('codex entrypoint', () => {
     };
     const trust = (repo: string) => ['-c', `projects={"${repo}"={trust_level="trusted"}}`];
 
+    it('plugins in setup: the prepare container installs them and the agent container does not (#743)', async () => {
+      const home = newHome();
+      const env = {
+        ...baseEnv(home),
+        AGENTDESK_PLUGINS_IN_SETUP: '1',
+        STUB_CODEX_PROJECT: JSON.stringify({
+          marketplaces: { acme: { source_type: 'git', source: 'acme/plugins' } },
+          plugins: { 'gate-plugin@acme': { enabled: true } },
+        }),
+      };
+      const adds = (calls: { cmd: string; argv: string[] }[]) =>
+        calls.filter((c) => c.cmd === 'codex' && c.argv.includes('plugin') && c.argv.includes('gate-plugin@acme'));
+      const prep = await runEntrypoint({ ...env, RUN_PHASE: 'prepare' }, CONFIG);
+      expect(adds(prep.calls)).toHaveLength(1);
+      expect(prep.stdout).toContain('agentdesk: plugin installed gate-plugin@acme');
+      const agent = await runEntrypoint({ ...env, RUN_PHASE: 'agent' }, CONFIG);
+      expect(adds(agent.calls)).toEqual([]);
+      expect(agent.stdout).toContain('agentdesk: session started');
+    });
+
     it('adds the declared marketplace and installs its plugin before the session starts', async () => {
       const r = await run({
         marketplaces: { acme: { source_type: 'git', source: 'acme/plugins', ref: 'main' } },

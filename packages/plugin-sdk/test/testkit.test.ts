@@ -500,8 +500,8 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.19.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.19.0');
+  it('the SDK contract version is 2.20.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.20.0');
   });
 
   it('issuedSecret with usesSecret is recorded', async () => {

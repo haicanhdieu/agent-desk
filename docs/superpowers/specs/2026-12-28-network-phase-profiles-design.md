@@ -32,8 +32,8 @@ An admin opens wide access for the setup script only, and the agent keeps less. 
 
 Terms: network profile, setup phase, agent phase. No provider name.
 
-- **Setup phase**: the `setup` init container, which clones, installs the pinned tools and runs the setup script. It exists only on a fresh start of a runner with a setup script.
-- **Agent phase**: everything after it: repository plugins, agent, terminal.
+- **Setup phase**: the `setup` init container, which clones, installs the pinned tools and runs the setup script. It exists only on a fresh start of a runner with a setup script or with plugins in setup (#743: the agent is Claude Code or Codex, the runner has no Setup only secrets and, without a script, Agent run is not Full); with plugins in setup it also installs the repository plugins, before the script.
+- **Agent phase**: everything after it: agent, terminal, and the repository plugins unless they are in setup.
 
 ### Rules
 
@@ -41,7 +41,7 @@ Surface: UI (Runners page, run page, setup test log, project audit page: where e
 
 | Id    | Category            | Rule |
 | ----- | ------------------- | ---- |
-| BR-1  | conditional-display | When an owner or admin opens the Network Access tab and its profile dropdown → they see "Setup" with "Runs the setup script and setup tests. Installs packages and tools." and "Agent run" with "Runs the agent and its tools.". |
+| BR-1  | conditional-display | When an owner or admin opens the Network Access tab and its profile dropdown → they see "Setup" with "Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run." and "Agent run" with "Runs the agent and its tools.". |
 | BR-2  | conditional-display | When an admin picks a profile → the form below shows that profile's own level, allowed sites and package-manager checkbox. |
 | BR-3  | persistence         | When an admin saves one profile → after a reload it shows the saved values and the other profile is unchanged. |
 | BR-4  | persistence         | When an admin edits one profile and switches to the other without saving → the edits are dropped, and switching back shows the saved values. |
@@ -50,7 +50,7 @@ Surface: UI (Runners page, run page, setup test log, project audit page: where e
 | BR-7  | persistence         | When an admin opens a runner from before the release → both profiles show the values the runner had. |
 | BR-8  | persistence         | When an admin duplicates a runner → the copy has both profiles' values. |
 | BR-9  | side-effect         | When a new run's setup script calls a site → it is allowed or blocked by the Setup profile, whatever Agent run says. |
-| BR-10 | side-effect         | When setup has succeeded and the agent, a repository plugin or the terminal user calls a site → it is allowed or blocked by the Agent run profile, from the agent's first call. |
+| BR-10 | side-effect         | When setup has succeeded and the agent, the terminal user or a repository plugin calls a site → it is allowed or blocked by the Agent run profile, from the agent's first call. A plugin install that runs in setup (#743) follows Setup. |
 | BR-11 | permission          | When Setup allows a site that Agent run does not → nothing in the agent phase reaches it, also through something the setup script left behind. |
 | BR-12 | side-effect         | When the two profiles have different levels, Full with None or Limited included, in either order → each phase follows its own level. |
 | BR-13 | side-effect         | When a setup test runs → it follows the Setup profile only, plugin installs included. |
@@ -101,9 +101,9 @@ New runner: both profiles Limited, no allowed sites, package managers on. Any pa
 
 | Case | Outcome |
 | ---- | ------- |
-| No setup script | The run has no setup phase. Everything, the clone and tool install included, follows Agent run. |
+| No setup script | With plugins in setup (#743: the agent is Claude Code or Codex, the runner has no Setup only secrets and Agent run is not Full), a fresh run has a setup phase: the clone, tool install and plugin install follow Setup. Otherwise it has none, and everything, the clone and tool install included, follows Agent run. |
 | Agent run looser than Setup | Allowed. |
-| A setup test passes, but a repository plugin is blocked in a run | Possible: the test uses Setup, the run installs plugins under Agent run. The run warns and goes on. |
+| A setup test passes, but a repository plugin is blocked in a run | Possible only where the run installs plugins under Agent run (Setup only secrets, or OpenCode): the test uses Setup. The run warns and goes on. |
 | Runner deleted before the pod starts | None in both phases, as #697. |
 | Project with no runner row | Full in both phases, as today. |
 | Admin saves Agent run while a run is in setup | That run keeps the old one (BR-15). |
@@ -507,7 +507,8 @@ No new setting, flag, env var or secret. The constant `GATEWAY_SHARED_DIR` now n
 | Pod | `setup` container | `agent` container |
 | --- | ----------------- | ----------------- |
 | Fresh run with a setup script | setup | agent |
-| Fresh run with no setup script | none | agent |
+| Fresh run with no setup script, plugins in setup (#743) | setup | agent |
+| Any other fresh run with no setup script | none | agent |
 | Resume, requeue or reopen that continues the saved session | none | agent |
 | Setup test | setup | setup |
 
@@ -528,7 +529,7 @@ No new setting, flag, env var or secret. The constant `GATEWAY_SHARED_DIR` now n
 - A Full `setup` can see the broker proxy key, as in a Full pod today, and could leave it on the workspace volume. The locked agent still cannot use it to reach the broker directly: its only way out is its gateway socket. This is an escape case in the image check.
 - `BROKER_CA_PATH` lies on a volume both containers share. A Full container mounts a file there; a locked one copies over it.
 - `fetch-tools` runs when the container that installs the tools is locked: `setup` when the pod has one, else `agent`.
-- Repository plugins install in the `agent` container, so under Agent run. They cannot move into setup, which holds Setup only secrets (ADR-0107).
+- Repository plugins install in the `setup` container, under Setup, on a fresh start with plugins in setup (#743: the agent is Claude Code or Codex, the runner has no Setup only secrets and, without a setup script, Agent run is not Full). Otherwise they install in the `agent` container, under Agent run: they never run beside Setup only secrets, and a resume installs nothing (ADR-0107).
 - Rules reach the pod only as a mounted file.
 
 **Policy file and secrets**
@@ -611,7 +612,7 @@ Copy (all other copy, level descriptions included, stays):
 | Where | Text |
 | ----- | ---- |
 | Dropdown label | "Profile" |
-| Option Setup | "Setup": "Runs the setup script and setup tests. Installs packages and tools." |
+| Option Setup | "Setup": "Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run." |
 | Option Agent run | "Agent run": "Runs the agent and its tools." |
 | Setup, when a change applies | "Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting." |
 | Agent run, when a change applies | "Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it." |
@@ -706,7 +707,7 @@ Where tests live:
 | — | The dropdown shows one entry per profile value; a value with no entry in `components/networkProfiles.ts` fails `pnpm typecheck`, pinned with `// @ts-expect-error` | component/story, typecheck | web | — |
 | — | First start, retry, resume, requeue and reopen each read the saved profiles; a retry leaves no policy of the failed attempt | integration | worker int | — |
 | — | Only profiles of containers the pod has count: Setup Limited with Agent run Full, resumed, is a Full pod | integration | worker int | — |
-| — | No setup script: one container under Agent run, the clone and tool install included | unit, integration | core (Job spec), worker int | — |
+| — | No setup script and no plugins in setup: one container under Agent run, the clone and tool install included | unit, integration | core (Job spec), worker int | — |
 | — | Setup Full and the agent cannot be locked: the agent does not start and the reason is shown | integration | worker int, image | — |
 | — | Too large a Secret is refused with BR-19's reason, no Secret and no Job; just under the limit starts | integration | worker int | — |
 | — | A log line with no or an unknown profile stores the site, counted once, with nothing in `profile_kinds`; a later line with a known profile adds it and leaves the count | integration | worker int | — |
@@ -924,7 +925,7 @@ These rules are requirements. Each is what a user can see at the UI (Runners pag
 
 | Id    | Category            | Rule | Source |
 | ----- | ------------------- | ---- | ------ |
-| BR-1  | conditional-display | When an owner or admin opens the Network Access tab and its profile dropdown → they see "Setup" with "Runs the setup script and setup tests. Installs packages and tools." and "Agent run" with "Runs the agent and its tools.". | This spec §Business rules |
+| BR-1  | conditional-display | When an owner or admin opens the Network Access tab and its profile dropdown → they see "Setup" with "Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run." and "Agent run" with "Runs the agent and its tools.". | This spec §Business rules |
 | BR-2  | conditional-display | When an admin picks a profile → the form below shows that profile's own level, allowed sites and package-manager checkbox. | This spec §Business rules |
 | BR-3  | persistence         | When an admin saves one profile → after a reload it shows the saved values and the other profile is unchanged. | This spec §Business rules |
 | BR-4  | persistence         | When an admin edits one profile and switches to the other without saving → the edits are dropped, and switching back shows the saved values. | This spec §Business rules |
@@ -933,7 +934,7 @@ These rules are requirements. Each is what a user can see at the UI (Runners pag
 | BR-7  | persistence         | When an admin opens a runner from before the release → both profiles show the values the runner had. | This spec §Business rules |
 | BR-8  | persistence         | When an admin duplicates a runner → the copy has both profiles' values. | This spec §Business rules |
 | BR-9  | side-effect         | When a new run's setup script calls a site → it is allowed or blocked by the Setup profile, whatever Agent run says. | This spec §Business rules |
-| BR-10 | side-effect         | When setup has succeeded and the agent, a repository plugin or the terminal user calls a site → it is allowed or blocked by the Agent run profile, from the agent's first call. | This spec §Business rules |
+| BR-10 | side-effect         | When setup has succeeded and the agent, the terminal user or a repository plugin calls a site → it is allowed or blocked by the Agent run profile, from the agent's first call. A plugin install that runs in setup (#743) follows Setup. | This spec §Business rules |
 | BR-11 | permission          | When Setup allows a site that Agent run does not → nothing in the agent phase reaches it, also through something the setup script left behind. | This spec §Business rules |
 | BR-12 | side-effect         | When the two profiles have different levels, Full with None or Limited included, in either order → each phase follows its own level. | This spec §Business rules |
 | BR-13 | side-effect         | When a setup test runs → it follows the Setup profile only, plugin installs included. | This spec §Business rules |
@@ -959,7 +960,7 @@ These rules are requirements. Each is what a user can see at the UI (Runners pag
 
 | Case | Type | Env | Given | Steps | Expected |
 | --- | --- | --- | --- | --- | --- |
-| TC-1.1 | positive | mock | Signed in as project admin; a runner, on the Runners page | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). 2. Open the "Profile" dropdown. | Before step 2 the dropdown shows "Setup". Open, it lists "Setup" with "Runs the setup script and setup tests. Installs packages and tools." and then "Agent run" with "Runs the agent and its tools." |
+| TC-1.1 | positive | mock | Signed in as project admin; a runner, on the Runners page | 1. Open the runner's "Network access" tab (Configure > Runners > the runner). 2. Open the "Profile" dropdown. | Before step 2 the dropdown shows "Setup". Open, it lists "Setup" with "Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run." and then "Agent run" with "Runs the agent and its tools." |
 
 #### BR-2: the form follows the picked profile
 

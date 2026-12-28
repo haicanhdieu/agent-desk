@@ -18,7 +18,8 @@ export interface NetworkProfileTexts {
 export const NETWORK_PROFILE_TEXTS = {
   setup: {
     name: 'Setup',
-    description: 'Runs the setup script and setup tests. Installs packages and tools.',
+    description:
+      'Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run.',
     applies:
       'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.',
     reach: 'At every level, the setup script can reach:',

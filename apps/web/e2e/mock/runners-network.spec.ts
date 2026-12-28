@@ -46,7 +46,8 @@ const NONE_TEXT = "Sessions can't reach the internet.";
 const LIMITED_TEXT = 'Sessions reach only what you allow below.';
 const FULL_TEXT = 'Sessions can reach any domain.';
 const PROFILE_DESCRIPTIONS: Record<Profile, string> = {
-  Setup: 'Runs the setup script and setup tests. Installs packages and tools.',
+  Setup:
+    'Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run.',
   'Agent run': 'Runs the agent and its tools.',
 };
 /** When a saved change applies. */
