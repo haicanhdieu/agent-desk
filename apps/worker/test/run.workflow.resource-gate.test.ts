@@ -284,7 +284,7 @@ describe('the run asks the resource gate for its runner size', () => {
 });
 
 describe('a slot request against a slow gate', () => {
-  it('keeps retrying for 15 minutes in total, with no attempt cap', async () => {
+  it('asks to retry for up to 15 minutes, with no attempt cap', async () => {
     const h = start();
     await waitFor('the slot request', () => h.requests.length === 1);
 

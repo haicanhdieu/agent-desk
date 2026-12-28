@@ -1840,7 +1840,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   try {
     outcome = await body.run(run);
   } catch (err) {
-    if (isCancellation(err)) {
+    // A step that was waited for can fail after the run was stopped (a slot request's try): the stop decides the status.
+    if (isCancellation(err) || stopReason !== undefined) {
       outcome = { status: stoppedStatus(stopReason, phaseAtTimeout), podExited: false };
     } else {
       outcome = {

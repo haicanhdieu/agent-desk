@@ -7,7 +7,7 @@ export const ACTIVITY_RETRY: RetryPolicy = { initialInterval: '1s', maximumInter
 export const CLUSTER_RETRY: RetryPolicy = { initialInterval: '1s', maximumInterval: '1m', maximumAttempts: 0 };
 
 /**
- * Asking the capacity gate for a slot: retried for 15 minutes in total (waits of 1, 2, 4, 8, 16, 32 s, then 60 s), so a
+ * Asking the capacity gate for a slot: retried for up to 15 minutes (waits of 1, 2, 4, 8, 16, 32 s, then 60 s), so a
  * gate that is slow to replay does not fail the run. Safe to repeat: the gate keeps one queue entry or lease per run.
  * Cancelling stops the retries.
  */

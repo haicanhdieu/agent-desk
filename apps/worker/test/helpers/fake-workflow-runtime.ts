@@ -91,6 +91,7 @@ export function resetRuntime(): void {
   runtime.unpatched.clear();
   runtime.historyLength = 0;
   runtime.logs = [];
+  for (const name of Object.keys(calledWith)) delete calledWith[name];
 }
 
 const scopes = new AsyncLocalStorage<CancellationScope>();
