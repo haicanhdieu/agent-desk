@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { projectConnectionItems } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
@@ -96,6 +97,65 @@ describe('Sources page: reads and pane', () => {
     expect(screen.queryByRole('dialog', { name: 'Remove the board from this project?' })).toBeNull();
     expect(screen.getByRole('complementary', { name: 'Edit board' })).toBeInTheDocument();
     expect(projectRow().boardConnectionId).toBe(jira.id);
+  });
+});
+
+describe('Sources page: leaving while a save is in flight', () => {
+  /** Holds the save until it is let go: it then reaches the mock API, or answers 500. */
+  const holdSave = () => {
+    let release = () => {};
+    let failing = false;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch('*/api/projects/:projectId', async () => {
+        await gate;
+        return failing ? new HttpResponse(null, { status: 500 }) : undefined;
+      }),
+    );
+    return {
+      succeed: () => release(),
+      fail: () => {
+        failing = true;
+        release();
+      },
+    };
+  };
+
+  const saveThenLeave = async () => {
+    // No run is in progress, or the switch of repository is refused.
+    const rendered = await open(() => {
+      scenarios.projectConnections('github-and-jira');
+      mockDb.state.runs = [];
+    });
+    const held = holdSave();
+    const form = await edit(rendered.user, 'repository');
+    await pickRepository(rendered.user, form);
+    await rendered.user.click(form.getByRole('button', { name: 'Save repository' }));
+    await form.findByRole('button', { name: 'Saving…' });
+    const menu = within(screen.getByRole('navigation', { name: 'Project menu' }));
+    await rendered.user.click(menu.getByRole('link', { name: 'Limits' }));
+    return { ...rendered, held };
+  };
+
+  it('asks nothing and goes on once the save succeeds', async () => {
+    const { router, held } = await saveThenLeave();
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    expect(router.state.location.pathname).toBe(sourcesPage);
+    held.succeed();
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${projectId}/desk/limits`));
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    expect(projectRow().repoPath).toBe('harbor-labs/invoicer-web');
+  });
+
+  it('asks once the save fails, and Keep editing stays with the pick', async () => {
+    const { router, user, held } = await saveThenLeave();
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    held.fail();
+    await user.click(within(await discardDialog()).getByRole('button', { name: 'Keep editing' }));
+    expect(router.state.location.pathname).toBe(sourcesPage);
+    expect(screen.getByRole('complementary', { name: 'Edit repository' })).toBeInTheDocument();
   });
 });
 

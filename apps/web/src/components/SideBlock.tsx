@@ -128,6 +128,7 @@ export function SideBlock({
             <Banner
               key={problem.text}
               tone={problem.tone}
+              live="polite"
               icon={<Icon name={problem.tone === 'off' ? 'info' : 'warning'} size={16} />}
               actionsPlacement="below"
               actions={problem.actions?.map((action) => (

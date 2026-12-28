@@ -471,8 +471,13 @@ function useRepositoryBoard(org: string, projectId: string) {
     disabled: !dirty,
     withResolver: true,
   });
+  // While a save is in flight nothing is asked: the way out waits, as on Limits. Once saved it goes on by itself; a
+  // save that failed leaves the picks unsaved, and then the question is asked.
+  useEffect(() => {
+    if (leaving.status === 'blocked' && !save.isPending && !dirty) leaving.proceed();
+  }, [leaving, save.isPending, dirty]);
   const discard: RepositoryBoardProps['discard'] =
-    leaving.status === 'blocked'
+    leaving.status === 'blocked' && !save.isPending
       ? {
           onKeep: leaving.reset,
           onDiscard: () => {

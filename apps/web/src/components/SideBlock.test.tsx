@@ -5,6 +5,11 @@ import { SideBlock } from './SideBlock';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('SideBlock', () => {
+  it('announces a problem politely, so one that appears after a save is read aloud', () => {
+    render(<SideBlock title="Board" description="d" problems={[{ tone: 'warn', text: 'Webhook is not set up.' }]} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Webhook is not set up.');
+  });
+
   it('keeps the header with the title and Edit a direct child of the settings region', () => {
     render(
       <SideBlock

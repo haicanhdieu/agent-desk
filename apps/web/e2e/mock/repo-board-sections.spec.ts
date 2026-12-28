@@ -371,6 +371,23 @@ test.describe('BR-15: one Save of the pane', () => {
 });
 
 test.describe('BR-16: leaving the pane with unsaved picks asks first', () => {
+  test('leaving for Limits while a save is in flight asks nothing and goes on once it is saved', async ({ page }) => {
+    await answerRequest(page, { method: 'PATCH', path: `/api/projects/${INVOICER_API}$`, times: 1, hold: true });
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Board');
+    await pickOption(opened, 'Trigger mode', 'Polling');
+    await saveButton(opened, 'Board').click();
+    await expect(opened.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+
+    await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Limits' }).click();
+    await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await expect(page).toHaveURL(/\/desk\/limits$/);
+    await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
+  });
+
   test('Escape on a clean pane closes it and focus goes back to Edit', async ({ page }) => {
     await open(page, 'same-connection');
     await edit(page, 'Repository');
@@ -531,6 +548,8 @@ test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not read
     await openShell(page, 'webhookMissing');
     const board = block(page, 'Board');
     await expect(board.getByText('Webhook is not set up for GitHub yet.')).toBeVisible();
+    // The problem is announced to screen readers.
+    await expect(board.getByRole('status').filter({ hasText: 'Webhook is not set up for GitHub yet.' })).toBeVisible();
 
     const opened = await edit(page, 'Board');
     await expect(paneSelect(opened, 'Trigger mode')).toContainText('Webhook');
