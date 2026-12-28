@@ -22,7 +22,7 @@ async function createProject(page: Page, name: string): Promise<void> {
 }
 
 const connectionsUrl = new RegExp(`/o/${ORG}/p/[0-9a-f-]+/desk/connections$`);
-const repoBoardUrl = new RegExp(`/o/${ORG}/p/[0-9a-f-]+/desk/agent\\?tab=github$`);
+const repoBoardUrl = new RegExp(`/o/${ORG}/p/[0-9a-f-]+/desk/sources$`);
 
 /** A new project opens on Connections (BR-19); Repository and board is one click away in the project menu (client-side: a reload reseeds the store). */
 async function openRepoBoard(page: Page): Promise<void> {

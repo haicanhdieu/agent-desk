@@ -1034,7 +1034,7 @@ test.describe('GitLab webhook dialog', () => {
 });
 
 test.describe('GitLab webhook mode', () => {
-  const REPO_BOARD = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
+  const REPO_BOARD = `/o/${ORG}/p/${INVOICER_API}/desk/sources`;
   /** Opens one side's Edit pane. */
   async function editPane(page: Page, side: 'Repository' | 'Board'): Promise<Locator> {
     await page.getByRole('button', { name: `Edit ${side.toLowerCase()}` }).click();

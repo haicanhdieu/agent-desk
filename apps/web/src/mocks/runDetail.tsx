@@ -357,7 +357,7 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
         </>
       ),
       actions: [
-        { label: 'Change time limit', href: '/desk/agent?tab=limits', icon: 'clock' },
+        { label: 'Change time limit', href: '/desk/limits', icon: 'clock' },
         { label: 'Copy /code-e2e', icon: 'copy' },
       ],
     },

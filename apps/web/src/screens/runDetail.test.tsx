@@ -1062,7 +1062,7 @@ describe('RunDetail page header in the shell', () => {
     const links = [
       { label: 'Connection details', href: '/o/acme/p/1/desk/agent#connection' },
       { label: 'Switch to polling', href: '/o/acme/p/1/desk/agent?tab=trigger' },
-      { label: 'Change time limit', href: '/o/acme/p/1/desk/agent?tab=limits' },
+      { label: 'Change time limit', href: '/o/acme/p/1/desk/limits' },
       { label: 'Replace credential', href: '/o/acme/p/1/desk/connections?edit=3' },
     ];
     render(

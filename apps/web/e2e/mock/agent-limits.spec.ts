@@ -18,7 +18,7 @@ import {
 test.describe.configure({ timeout: 60_000 });
 
 const PROJECT = `/o/${ORG}/p/${INVOICER_API}`;
-const LIMITS = `${PROJECT}/desk/agent?tab=limits`;
+const LIMITS = `${PROJECT}/desk/limits`;
 
 type CardName = 'New runs' | 'Live runs' | 'Saved sessions' | 'Capacity';
 const card = (page: Page, name: CardName) => page.getByRole('region', { name, exact: true });
@@ -483,7 +483,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.goto(`${PROJECT}/runs/${TRANSCRIPT_TIMED_OUT_RUN}`);
     await page.getByRole('link', { name: 'Change time limit' }).click();
-    await expect(page).toHaveURL(new RegExp(`tab=limits&run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
+    await expect(page).toHaveURL(new RegExp(`/desk/limits\\?run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
     const note = card(page, 'Live runs');
     await expect(
       note.getByText("This run timed out before its agent started, so it can't be resumed"),
@@ -690,7 +690,7 @@ test('a refused save shows the server message at that field and keeps what was t
 test('a person who may view but not edit sees the four cards and no Edit button', async ({ page }) => {
   // No built-in role reads the agent without project:update; this mock role does.
   await seedOnboarding(page, 'ruleEditorNoSetupRead');
-  await page.goto(`/o/acme/p/${INVOICER_API}/desk/agent?tab=limits`);
+  await page.goto(`/o/acme/p/${INVOICER_API}/desk/limits`);
   await expect(page.getByRole('heading', { level: 2 })).toHaveText([
     'New runs',
     'Live runs',

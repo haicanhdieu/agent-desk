@@ -91,6 +91,13 @@ describe('projectPaths', () => {
     expect(projectPaths('acme', P1).connections).toBe(`/o/acme/p/${P1}/desk/connections`);
   });
 
+  it('gives each Desk destination its own address', () => {
+    const paths = projectPaths('acme', P1);
+    expect(paths.sources).toBe(`/o/acme/p/${P1}/desk/sources`);
+    expect(paths.limits).toBe(`/o/acme/p/${P1}/desk/limits`);
+    expect(paths.advance).toBe(`/o/acme/p/${P1}/desk/advance`);
+  });
+
   it('has the Members and Audit log pages under desk', () => {
     const paths = projectPaths('acme', P1);
     expect(paths.members).toBe(`/o/acme/p/${P1}/desk/members`);

@@ -10,6 +10,7 @@ import {
   createProjectWith,
   deleteFakeManagedHook,
   deskAgentUrl,
+  deskUrl,
   fakeBoardExternalId,
   grant,
   ok,
@@ -90,16 +91,16 @@ test('TC-21.4 A opens P1 Agent & settings and finds no Delete project control', 
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
   await expect(a.page.getByText('Delete project')).toHaveCount(0);
   await expect(menu.getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
-  // The same denial by address: ?tab=danger falls back to Connections, which the menu marks then.
-  await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
+  // The same denial by address: /desk/advance falls back to Connections, which the menu marks then.
+  await a.page.goto(deskUrl(slug, p1, 'advance'));
   await expect(a.page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(menu.getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
 });
 
-test('TC-57.4 A opens ?tab=danger and lands on Connections with no Advance item, and DELETE of P1 answers 403 and P1 stays', async () => {
+test('TC-57.4 A opens /desk/advance and lands on Connections with no Advance item, and DELETE of P1 answers 403 and P1 stays', async () => {
   const { a, o, slug, p1 } = cast;
-  await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
+  await a.page.goto(deskUrl(slug, p1, 'advance'));
   await expect(a.page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   const menu = a.page.getByRole('navigation', { name: 'Project menu' });
   await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');

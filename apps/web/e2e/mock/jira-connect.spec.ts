@@ -15,7 +15,7 @@ const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 const SITE = 'https://your-team.atlassian.net';
 const EMAIL = 'you@example.com';
 const TOKEN = 'test-token-not-real';
-const AGENT_CONNECTION_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
+const AGENT_CONNECTION_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/sources`;
 const JIRA_WEBHOOK_TIP =
   'Creating a webhook in Jira needs the Administer Jira permission. Agent Desk cannot create it for you: you set it up by hand with Configure webhook.';
 const JIRA_RUNBOOK = 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md';

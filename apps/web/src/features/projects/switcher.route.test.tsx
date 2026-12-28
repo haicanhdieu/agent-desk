@@ -326,7 +326,7 @@ describe('switching project from Connections and settings (BR-68)', () => {
   });
 
   it('an unsaved Limits value of P1 is gone: P2 shows its saved limit on Limits', async () => {
-    const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=limits`, { scenario: distinct });
+    const { user, router } = await renderRoute(`${at(P1, 'limits')}`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Limits' });
     const timeout = () => screen.getByLabelText('Run time limit');
     const editLiveRuns = async () => user.click(await screen.findByRole('button', { name: 'Edit live runs' }));
@@ -353,7 +353,7 @@ describe('switching project from Connections and settings (BR-68)', () => {
   });
 
   it("an unsaved trigger pick of P1 on Repository and board shows P2's saved choice, not the pick", async () => {
-    const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
+    const { user, router } = await renderRoute(`${at(P1, 'sources')}`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
     const editBoard = async () => {
       await user.click(await screen.findByRole('button', { name: 'Edit board' }));
@@ -386,11 +386,11 @@ describe('switching project from Connections and settings (BR-68)', () => {
 });
 
 describe('the project layout keeps the page for the same project (BR-68)', () => {
-  it('changing only the search does not remount the page', async () => {
-    const { router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
-    const h1 = await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
+  it('changing only the search does not remount the page (Limits)', async () => {
+    const { router } = await renderRoute(at(P1, 'limits'), { scenario: distinct });
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Limits' });
     await act(async () => {
-      await router.navigate({ to: at(P1, 'agent'), search: { tab: 'limits' } });
+      await router.navigate({ to: at(P1, 'limits'), search: { from: 'paused', run: '1' } });
     });
     const liveRuns = await screen.findByRole('region', { name: 'Live runs' });
     expect(within(liveRuns).getByText('Run time limit')).toBeInTheDocument();
@@ -429,11 +429,11 @@ describe('the switcher keeps the page (BR-48 to BR-52)', () => {
     expect(href(menu, 'invoicer-web')).toBe(at(P2, target));
   });
 
-  it('BR-51: from an Agent destination the target is the agent page with no search', async () => {
-    const { user } = await renderRoute(`${at(P1, 'agent')}?tab=limits`, { scenario: distinct });
+  it('BR-51: from a Desk destination the target is Connections with no search', async () => {
+    const { user } = await renderRoute(`${at(P1, 'limits')}`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Limits' });
     const menu = await openSwitcher(user);
-    expect(href(menu, 'invoicer-web')).toBe(at(P2, 'agent'));
+    expect(href(menu, 'invoicer-web')).toBe(at(P2, 'connections'));
   });
 
   it('BR-51: where the person may not open the page on the target, the target opens on Runs', async () => {

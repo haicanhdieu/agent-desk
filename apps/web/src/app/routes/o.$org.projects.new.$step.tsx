@@ -518,7 +518,7 @@ function RulesStep({ org, projectId }: { org: string; projectId: string }) {
       maxRunsPerTicket={project.maxRunsPerTicket}
       credentialDetail={credentialDetail(agent)}
       backHref={stepHref(org, 'skills', projectId)}
-      {...(mayReadAgent && { agentSettingsHref: `${paths.agent}?tab=limits` })}
+      {...(mayReadAgent && { agentSettingsHref: paths.limits })}
       ignoredHref={`${paths.runs}?filter=ignored`}
       onContinue={(d) => void onContinue(d)}
       onSkip={() => void onSkip()}

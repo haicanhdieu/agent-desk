@@ -302,10 +302,7 @@ describe('setup flow', () => {
   it('BR-72: the rules step guards link Change to the Limits tab and Runs, Ignored to the Ignored filter', async () => {
     const id = seedAt('rules');
     await renderRoute(`${base}/rules?project=${id}`);
-    expect(await screen.findByRole('link', { name: 'Change' })).toHaveAttribute(
-      'href',
-      `/o/alice/p/${id}/desk/agent?tab=limits`,
-    );
+    expect(await screen.findByRole('link', { name: 'Change' })).toHaveAttribute('href', `/o/alice/p/${id}/desk/limits`);
     expect(screen.getByRole('link', { name: 'Runs, Ignored' })).toHaveAttribute(
       'href',
       `/o/alice/p/${id}/runs?filter=ignored`,

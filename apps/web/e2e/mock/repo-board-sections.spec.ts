@@ -26,7 +26,7 @@ import { closeSelect, expectMode, openSelect, paneSelect, pickOption } from '../
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const BASE = `/o/${ORG}/p/${INVOICER_API}`;
-const REPO_BOARD = `${BASE}/desk/agent?tab=github`;
+const REPO_BOARD = `${BASE}/desk/sources`;
 const items = projectConnectionItems;
 
 const GITHUB = { ...items.githubBoth, capabilities: { code: true, board: true } };
@@ -1030,7 +1030,7 @@ test.describe('Unsaved changes ask before they are dropped', () => {
 
     await leave.click();
     await dialog.getByRole('button', { name: 'Keep editing' }).click();
-    await expect(page).toHaveURL(/desk\/agent\?tab=github/);
+    await expect(page).toHaveURL(/desk\/sources/);
     await expect(paneSelect(opened, 'Repository')).toContainText('harbor-labs/invoicer-web');
 
     await leave.click();

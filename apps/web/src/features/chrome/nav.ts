@@ -169,7 +169,7 @@ export function projectMenuModel(i: {
           'agentGithub',
           current,
           'Repository and board',
-          `${paths.agent}?tab=github`,
+          paths.sources,
           'branch',
           withMarker(setup && repoBoardMarker(setup)),
         ),
@@ -177,8 +177,8 @@ export function projectMenuModel(i: {
         item('setup', current, 'Runners', paths.setup, 'terminal', withMarker(setup && runnersMarker(setup))),
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
-      rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
-      rights.agent && rights.danger && item('agentDanger', current, 'Advance', `${paths.agent}?tab=danger`, 'warning'),
+      rights.agent && item('agentLimits', current, 'Limits', paths.limits, 'sliders'),
+      rights.agent && rights.danger && item('agentDanger', current, 'Advance', paths.advance, 'warning'),
     ].filter((x): x is SubNavItem => x !== false);
     const administration = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),

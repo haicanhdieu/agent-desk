@@ -19,7 +19,7 @@ export interface DeskAgentProps {
   repositoryBoard?: RepositoryBoardProps;
   /** The Limits page. */
   limitsPage?: DeskLimitsProps;
-  /** Called after the delete is confirmed in a dialog. Without it there is no Danger zone panel (project admins). */
+  /** Called after the delete is confirmed in a dialog. Without it there is no Advance panel (project admins). */
   onDeleteProject?(): void;
 }
 
@@ -34,13 +34,11 @@ const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
 };
 
 export function DeskAgent({ frame, tab, repositoryBoard, limitsPage, onDeleteProject }: DeskAgentProps) {
-  // The destinations live in the project sidebar now: this screen only draws the one the address selected. Danger
+  // The destinations live in the project sidebar, each at its own address: this screen only draws the one given. Danger
   // without the right (a project admin) falls back to Repository and board.
   const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'github' : (tab ?? 'github');
 
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
-  // Picks stay while another destination is shown, so leaving from there asks too.
-  const leaving = <RepositoryBoardDialogs discard={repositoryBoard?.discard} />;
 
   let shell: DestinationShellProps;
   if (active === 'github' && repositoryBoard !== undefined) {
@@ -58,16 +56,7 @@ export function DeskAgent({ frame, tab, repositoryBoard, limitsPage, onDeletePro
       ),
     };
   } else if (active === 'limits' && limitsPage !== undefined) {
-    const limits = limitsShell({ ...limitsPage, lead });
-    shell = {
-      ...limits,
-      aside: (
-        <>
-          {limits.aside}
-          {leaving}
-        </>
-      ),
-    };
+    shell = limitsShell({ ...limitsPage, lead });
   } else {
     shell = {
       title: agentDestinationTitle(active),
@@ -75,9 +64,8 @@ export function DeskAgent({ frame, tab, repositoryBoard, limitsPage, onDeletePro
       children: active === 'danger' && onDeleteProject !== undefined && (
         <DangerPanel onDeleteProject={onDeleteProject} lead={lead} />
       ),
-      aside: leaving,
     };
   }
-  // The shell draws the bar and the menu. One component for every destination: the header stays mounted between them.
+  // The shell draws the bar and the menu.
   return <DestinationShell {...shell} />;
 }

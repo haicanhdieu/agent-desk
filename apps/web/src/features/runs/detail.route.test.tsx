@@ -1389,7 +1389,7 @@ describe('run detail route, in the app shell', () => {
     await renderRoute(`${base}/runs/87`);
     expect(await screen.findByRole('link', { name: 'Change time limit' })).toHaveAttribute(
       'href',
-      `${base}/desk/agent?tab=limits&run=87&from=timed_out`,
+      `${base}/desk/limits?run=87&from=timed_out`,
     );
     cleanup();
     await renderRoute(`${base}/runs/121`);
@@ -1409,7 +1409,7 @@ describe('run detail route, in the app shell', () => {
     });
     expect(await screen.findByRole('link', { name: 'Open Repository and board' })).toHaveAttribute(
       'href',
-      `${docs}/desk/agent?tab=github`,
+      `${docs}/desk/sources`,
     );
   });
 });

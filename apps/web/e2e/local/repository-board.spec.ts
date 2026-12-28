@@ -13,7 +13,7 @@ import {
   createOrg,
   createProjectWith,
   deleteFakeManagedHook,
-  deskAgentUrl,
+  deskUrl,
   fakeBoardExternalId,
   FAKE_BOARD_SITE,
   inviteAndSignIn,
@@ -142,7 +142,7 @@ async function open(projectId: string): Promise<Page> {
 /** The viewer opens the page by its address and gets no-access, with none of its blocks or buttons. */
 async function expectViewerSeesNoPage(projectId: string): Promise<void> {
   const { viewer, slug } = w();
-  await viewer.page.goto(`${deskAgentUrl(slug, projectId)}?tab=github`);
+  await viewer.page.goto(deskUrl(slug, projectId, 'sources'));
   await expect(viewer.page.getByText("You don't have access")).toBeVisible({ timeout: 30_000 });
   for (const side of ['Repository', 'Board'] as BoardSide[]) {
     await expect(sideBlock(viewer.page, side)).toHaveCount(0);

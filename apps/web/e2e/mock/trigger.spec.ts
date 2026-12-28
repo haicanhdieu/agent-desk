@@ -14,7 +14,7 @@ async function edit(page: Page, side: 'Repository' | 'Board') {
 }
 
 test('switch the trigger from webhook to polling every 5 min', async ({ page }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`);
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/sources`);
   await expect(block(page, 'Board').getByText('Webhook', { exact: true })).toBeVisible();
 
   const pane = await edit(page, 'Board');
@@ -48,7 +48,7 @@ test('switch the trigger from webhook to polling every 5 min', async ({ page }) 
   await expect(row).toContainText('Polling every 5 min');
 });
 
-const AGENT_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
+const AGENT_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/sources`;
 
 /** The save of a side goes to the project's PATCH route; the reads keep answering from the mock. */
 const PROJECT_PATH = '^/api/projects/[^/]+$';

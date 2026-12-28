@@ -193,15 +193,15 @@ describe('projectMenuModel', () => {
   const projectLinks = {
     Runs: `${paths(P1)}/runs`,
     Connections: `${paths(P1)}/desk/connections`,
-    'Repository and board': `${paths(P1)}/desk/agent?tab=github`,
+    'Repository and board': `${paths(P1)}/desk/sources`,
     Runners: `${paths(P1)}/desk/runners`,
     Skills: `${paths(P1)}/desk/skills`,
     Spawners: `${paths(P1)}/desk/spawners`,
-    Limits: `${paths(P1)}/desk/agent?tab=limits`,
+    Limits: `${paths(P1)}/desk/limits`,
     Members: `${paths(P1)}/desk/members`,
     'Audit log': `${paths(P1)}/desk/audit`,
   };
-  const allLinks = { ...projectLinks, Advance: `${paths(P1)}/desk/agent?tab=danger` };
+  const allLinks = { ...projectLinks, Advance: `${paths(P1)}/desk/advance` };
   const linksOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.href]));
   const iconsOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.icon]));
 

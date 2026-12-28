@@ -180,23 +180,23 @@ describe('the rest of /desk is untouched (BR-82)', () => {
     expect(await screen.findByText('Page not found')).toBeInTheDocument();
   });
 
-  it('TC-82.6: /desk/agent?tab=limits keeps its search, opens Limits and does not open Runs', async () => {
-    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=limits`, { scenario: asRole('owner') });
+  it('TC-82.6: /desk/limits keeps its search, opens Limits and does not open Runs', async () => {
+    const { router } = await renderRoute(`${base(P1)}/desk/limits`, { scenario: asRole('owner') });
     const nav = await screen.findByRole('navigation', { name: 'Project menu' });
     await waitFor(() =>
       expect(within(nav).getByRole('link', { name: 'Limits' })).toHaveAttribute('aria-current', 'page'),
     );
     const liveRuns = await screen.findByRole('region', { name: 'Live runs' });
     expect(within(liveRuns).getByText('Run time limit')).toBeInTheDocument();
-    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=limits`));
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/limits`));
   });
 
   it.each([
-    ['github', 'Repository and board'],
-    ['danger', 'Danger zone'],
-  ])('TC-20.1, TC-20.3: /desk/agent?tab=%s stays and opens %s', async (tab, title) => {
-    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=${tab}`, { scenario: asRole('owner') });
+    ['sources', 'Repository and board'],
+    ['advance', 'Advance'],
+  ])('TC-20.1, TC-20.3: /desk/%s stays and opens %s', async (page, title) => {
+    const { router } = await renderRoute(`${base(P1)}/desk/${page}`, { scenario: asRole('owner') });
     expect((await screen.findAllByRole('heading', { level: 1, name: title })).length).toBeGreaterThan(0);
-    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=${tab}`));
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/${page}`));
   });
 });

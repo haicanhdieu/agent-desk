@@ -1342,7 +1342,7 @@ describe('managed webhook on the Connections page', () => {
     await user.click(await screen.findByRole('button', { name: 'Configure webhook' }));
     const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
     const link = await within(dialog).findByRole('link', { name: /Repository and board/ });
-    expect(link.getAttribute('href')).toMatch(/\/desk\/agent\?tab=github$/);
+    expect(link.getAttribute('href')).toMatch(/\/desk\/sources$/);
   });
 
   it('a failed create shows the reason the provider gave and stays Not created', async () => {

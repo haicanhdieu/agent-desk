@@ -344,7 +344,7 @@ describe('runs route', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Repository and board' })).toHaveAttribute(
       'href',
-      `/o/alice/p/${projectId}/desk/agent?tab=github`,
+      `/o/alice/p/${projectId}/desk/sources`,
     );
   });
 
@@ -1091,7 +1091,7 @@ describe('runs route, repository and board health', () => {
     `Tickets aren't picked up. Reconnect ${provider}. Comments in the repository still work.`;
   const menu = () => screen.getByRole('navigation', { name: 'Project menu' });
   const pageLink = () => screen.getByRole('link', { name: 'Open Repository and board' });
-  const pageHref = `/o/alice/p/${projectId}/desk/agent?tab=github`;
+  const pageHref = `/o/alice/p/${projectId}/desk/sources`;
 
   it('BR-14: shows the status of Repository and board for a revoked board connection, with a link to the page', async () => {
     await renderRoute(`${base}/runs`, {

@@ -340,7 +340,7 @@ describe('the setup warning in the app shell', () => {
       endedAt: '2026-11-12T09:20:00.000Z',
     });
 
-  it.each(['desk/spawners', 'desk/skills', 'desk/agent?tab=limits', 'desk/members'])(
+  it.each(['desk/spawners', 'desk/skills', 'desk/limits', 'desk/members'])(
     '%s shows it inside main, once, with a link to the runner',
     async (page) => {
       await renderRoute(`/o/alice/p/${P1}/${page}`, {

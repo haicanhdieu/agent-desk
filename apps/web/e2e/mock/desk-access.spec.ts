@@ -11,6 +11,7 @@ import {
   ORG,
   agentLink,
   answerJson,
+  expectAgentDestination,
   OTHER_PROJECT,
   STOP_RUNNING_RUN,
   openAgentDestination,
@@ -56,7 +57,7 @@ function watchRequests(page: Page): string[] {
  * has no Use Polling. No built-in role is in that state, so the session's access answer is replaced by a role
  * that holds the read permissions (plus `project:update` for the contrast case).
  */
-const CONNECTION_TAB = `/o/${ORG}/p/${P1}/desk/agent?tab=github`;
+const CONNECTION_TAB = `/o/${ORG}/p/${P1}/desk/sources`;
 const READ_PERMISSIONS = ['project:read', 'run:read', 'agent:read', 'connection:read', 'setup:read'] as const;
 
 async function signInWith(page: Page, extra: readonly string[]): Promise<void> {
@@ -223,7 +224,7 @@ test.describe('the Danger zone on Agent & settings', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     await expect(projectNav(page).getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
     await expect(deleteProject(page)).toHaveCount(0);
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=danger`);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/advance`);
     await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
   });
@@ -295,7 +296,7 @@ test.describe('BR-46: Agent & settings access', () => {
 const ACME = 'acme';
 const P2 = OTHER_PROJECT;
 const CONNECTIONS = `/o/${ACME}/p/${P1}/desk/connections`;
-const REPO_BOARD = `/o/${ACME}/p/${P1}/desk/agent?tab=github`;
+const REPO_BOARD = `/o/${ACME}/p/${P1}/desk/sources`;
 const RUNS = `/o/${ACME}/p/${P1}/runs`;
 const RUN_PAGE = `/o/${ACME}/p/${P1}/runs/${STOP_RUNNING_RUN}`;
 type ConnectionsScenario = Parameters<typeof setProjectConnectionsScenario>[1];
@@ -635,7 +636,7 @@ test.describe('BR-57: Open Connections only for who may connect', () => {
     await openWith(page, 'projectAdmin', 'repository-needs-reconnect', RUNS);
     await expect(page.getByRole('main').getByText(RECONNECT)).toBeVisible();
     await repoBoardLink(page).click();
-    await expect(page).toHaveURL(new RegExp(`/o/${ACME}/p/${P1}/desk/agent\\?tab=github$`));
+    await expect(page).toHaveURL(new RegExp(`/o/${ACME}/p/${P1}/desk/sources$`));
     await expect(sideBlock(page, 'Repository').getByRole('link', { name: 'Reconnect' })).toBeVisible();
   });
 
@@ -661,7 +662,7 @@ test.describe('BR-58: the project list and the shell show status, links only for
     await expect(row(page, 'invoicer-web')).toContainText(STATUS_TEXT);
     await expect(row(page, 'invoicer-api')).toContainText('No repository connected');
     await expect(page.getByRole('link', { name: /^Connect a repository for/ })).toHaveCount(0);
-    await expect(page.locator('a[href*="/desk/connections"], a[href*="tab=github"]')).toHaveCount(0);
+    await expect(page.locator('a[href*="/desk/connections"], a[href*="/desk/sources"]')).toHaveCount(0);
   });
 
   test('TC-58.2: an admin of the project with no repository sees No repository connected with a Connect link', async ({
@@ -683,7 +684,7 @@ test.describe('BR-58: the project list and the shell show status, links only for
     await expect(runHeader(page).getByText('Running', { exact: true })).toBeVisible();
     const menu = await openSideMenu(page);
     await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Needs reconnect');
-    await expect(page.locator('a[href*="/desk/connections"], a[href*="tab=github"]')).toHaveCount(0);
+    await expect(page.locator('a[href*="/desk/connections"], a[href*="/desk/sources"]')).toHaveCount(0);
 
     await page.getByRole('button', { name: /^Switch project, currently/ }).click();
     const switcher = page.getByRole('menu').or(page.getByRole('listbox')).or(page.getByRole('dialog')).first();
@@ -691,7 +692,7 @@ test.describe('BR-58: the project list and the shell show status, links only for
     // The switcher shows the status it shows today: each project with its needs-you count.
     await expect(switcher).toContainText('invoicer-api');
     await expect(switcher).toContainText('needs you');
-    await expect(page.locator('a[href*="/desk/connections"], a[href*="tab=github"]')).toHaveCount(0);
+    await expect(page.locator('a[href*="/desk/connections"], a[href*="/desk/sources"]')).toHaveCount(0);
   });
 });
 
@@ -727,7 +728,51 @@ test.describe('Setup markers in the project menu', () => {
     await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
     await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     await configure.getByRole('link', { name: 'Advance', exact: true }).click();
-    await expect(page).toHaveURL(/tab=danger/);
+    await expect(page).toHaveURL(/\/desk\/advance$/);
     await expect(page.getByRole('button', { name: 'Delete project' })).toBeVisible();
   });
+});
+
+// Each Desk destination has its own address and guard (issue 736): allowed, refused and out of scope.
+test.describe('the Desk destination addresses', () => {
+  const desk = (project: string, page: string) => `/o/${ORG}/p/${project}/desk/${page}`;
+  const DESTINATIONS = [
+    ['sources', 'Repository and board'],
+    ['limits', 'Limits'],
+    ['advance', 'Advance'],
+  ] as const;
+
+  for (const [path, title] of DESTINATIONS) {
+    const heading = (page: Page) => page.getByRole('heading', { level: 1, name: title });
+
+    test(`/desk/${path}: an owner opens it, and it stays after a reload, Back and Forward`, async ({ page }) => {
+      await seedProjectSpace(page, { role: 'owner' });
+      await page.goto(desk(INVOICER_API, path));
+      await expect(heading(page)).toBeVisible();
+      await expectAgentDestination(page, title);
+      await page.reload();
+      await expect(heading(page)).toBeVisible();
+      await openAgentDestination(page, path === 'limits' ? 'Advance' : 'Limits');
+      await page.goBack();
+      await expect(heading(page)).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/desk/${path}$`));
+      await page.goForward();
+      await expect(heading(page)).toBeHidden();
+      await expect(page).not.toHaveURL(new RegExp(`/desk/${path}$`));
+    });
+
+    test(`/desk/${path}: a member gets the no-access page`, async ({ page }) => {
+      await seedProjectSpace(page, { role: 'member' });
+      await page.goto(desk(INVOICER_API, path));
+      await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
+      await expect(heading(page)).toHaveCount(0);
+    });
+
+    test(`/desk/${path}: an admin of P1 only gets Page not found on P2`, async ({ page }) => {
+      await seedProjectSpace(page, { role: 'projectAdmin' });
+      await page.goto(desk(OTHER_PROJECT, path));
+      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+      await expect(heading(page)).toHaveCount(0);
+    });
+  }
 });

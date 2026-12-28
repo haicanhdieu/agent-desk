@@ -16,6 +16,7 @@ import { renderRoute } from '@/test/renderRoute';
 
 const projectId = ids.project.invoicerApi;
 const agentPage = `/o/alice/p/${projectId}/desk/agent`;
+const deskPage = `/o/alice/p/${projectId}/desk`;
 const projectPath = `/api/projects/${projectId}`;
 
 interface Sent {
@@ -59,14 +60,13 @@ const projectRow = () => {
 const menuLink = (name: string) =>
   within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
 
-const TAB_OF = { Limits: 'limits', 'Repository and board': 'github', 'Danger zone': 'danger' } as const;
+const PATH_OF = { Limits: 'limits', 'Repository and board': 'sources', Advance: 'advance' } as const;
 
-/** Opens the named destination by its address (`?tab=`); the page marks it in the menu once it is shown. */
-async function openPage(destination: 'Limits' | 'Repository and board' | 'Danger zone' = 'Limits') {
-  const linkName = destination === 'Danger zone' ? 'Advance' : destination;
-  const rendered = await renderRoute(`${agentPage}?tab=${TAB_OF[destination]}`);
+/** Opens the named destination by its address; the page marks it in the menu once it is shown. */
+async function openPage(destination: 'Limits' | 'Repository and board' | 'Advance' = 'Limits') {
+  const rendered = await renderRoute(`${deskPage}/${PATH_OF[destination]}`);
   expect(await screen.findByRole('heading', { level: 1, name: destination })).toBeInTheDocument();
-  await waitFor(() => expect(menuLink(linkName)).toHaveAttribute('aria-current', 'page'));
+  await waitFor(() => expect(menuLink(destination)).toHaveAttribute('aria-current', 'page'));
   return rendered;
 }
 
@@ -315,18 +315,20 @@ describe('desk agent route', () => {
   it('a question answered through browser Back does not come back at the next change', async () => {
     const { user, router } = await openPage('Repository and board');
     await user.click(menuLink('Limits'));
+    await screen.findByRole('heading', { level: 1, name: 'Limits' });
     await dirtyLiveRuns(user);
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await screen.findByRole('dialog', { name: 'Discard changes?' });
     // Browser Back arrives while the question is open. The memory history of tests never blocks Back, so the same
     // navigation is pushed: it goes through the same blocker.
-    await act(async () => router.history.push(`${agentPage}?tab=github`));
+    await act(async () => router.history.push(`${deskPage}/sources`));
     await user.click(
       within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
     );
     expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
 
     await user.click(menuLink('Limits'));
+    await screen.findByRole('heading', { level: 1, name: 'Limits' });
     await dirtyLiveRuns(user);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Run time limit')).toHaveValue('36');
@@ -335,11 +337,12 @@ describe('desk agent route', () => {
   it('Keep editing after browser Back answers the question that was already open too', async () => {
     const { user, router } = await openPage('Repository and board');
     await user.click(menuLink('Limits'));
+    await screen.findByRole('heading', { level: 1, name: 'Limits' });
     await dirtyLiveRuns(user);
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await screen.findByRole('dialog', { name: 'Discard changes?' });
     // Browser Back while the question is open, pushed as in the case above.
-    await act(async () => router.history.push(`${agentPage}?tab=github`));
+    await act(async () => router.history.push(`${deskPage}/sources`));
     await user.click(
       within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Keep editing' }),
     );
@@ -373,7 +376,7 @@ describe('desk agent route', () => {
     ['paused', 'Resume gives this run its old time limit again'],
     ['timed_out', "This run timed out before its agent started, so it can't be resumed"],
   ])('arriving from a %s run shows the note on Live runs and opens no pane', async (from, title) => {
-    await renderRoute(`${agentPage}?tab=limits&run=424&from=${from}`);
+    await renderRoute(`${deskPage}/limits?run=424&from=${from}`);
     expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
     expect(card('Live runs')).toHaveTextContent(title);
     expect(screen.getByRole('link', { name: 'Back to the run' })).toHaveAttribute(
@@ -386,7 +389,7 @@ describe('desk agent route', () => {
   it.each(['run=424&from=other', 'run=abc&from=paused', 'run=0&from=paused', 'from=paused', 'run=424'])(
     'ignores bad arrival values (%s)',
     async (query) => {
-      await renderRoute(`${agentPage}?tab=limits&${query}`);
+      await renderRoute(`${deskPage}/limits?${query}`);
       expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Back to the run' })).toBeNull();
     },
@@ -401,7 +404,7 @@ describe('desk agent route', () => {
   });
 
   it('delete asks to confirm, removes the project and goes to the projects list', async () => {
-    const { user, router } = await openPage('Danger zone');
+    const { user, router } = await openPage('Advance');
     await user.click(screen.getByRole('button', { name: 'Delete project' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete project' });
     // Cancel keeps the project.
@@ -422,7 +425,7 @@ describe('desk agent route', () => {
 
 describe('desk agent route: a delete that races a refetch', () => {
   it('never shows Not found when the project read answers 404 while the delete is landing', async () => {
-    const { user, router, queryClient } = await openPage('Danger zone');
+    const { user, router, queryClient } = await openPage('Advance');
     let sawNotFound = false;
     const watch = new MutationObserver(() => {
       if (screen.queryByRole('heading', { name: 'Page not found' })) sawNotFound = true;
@@ -550,7 +553,7 @@ describe('desk agent route: Check now', () => {
 
 describe('desk agent route: Delete project gate (BR-21)', () => {
   const openAs = async (role: ProjectSpaceRole) => {
-    const rendered = await renderRoute(`${agentPage}?tab=limits`, {
+    const rendered = await renderRoute(`${deskPage}/limits`, {
       scenario: () => applyProjectSpace(mockDb, { role }),
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
@@ -563,20 +566,20 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
       within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Advance' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Danger zone')).not.toBeInTheDocument();
+    expect(screen.queryByText('Advance')).not.toBeInTheDocument();
   });
 
   it.each(['owner', 'admin'] as const)('still shows Delete project to the %s', async (role) => {
     const { user } = await openAs(role);
     await user.click(menuLink('Advance'));
-    expect(screen.getByRole('heading', { level: 1, name: 'Danger zone' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Advance' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
   });
 });
 
 describe('desk agent route: Limits is for project admins and owners only (#444)', () => {
   const COUNTS_RESERVED = /Counts what runs reserve, not what they use\./;
-  const limitsPage = `${agentPage}?tab=limits`;
+  const limitsPage = `${deskPage}/limits`;
   const usagePath = `/api/projects/${projectId}/resources`;
 
   const logGets = () => {
@@ -613,11 +616,11 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
 
   it.each([
     ['member', agentPage],
-    ['member', `${agentPage}?tab=github`],
-    ['member', `${agentPage}?tab=danger`],
+    ['member', `${deskPage}/sources`],
+    ['member', `${deskPage}/advance`],
     ['viewer', agentPage],
-    ['viewer', `${agentPage}?tab=github`],
-    ['viewer', `${agentPage}?tab=danger`],
+    ['viewer', `${deskPage}/sources`],
+    ['viewer', `${deskPage}/advance`],
   ] as const)('%s cannot open %s', async (role, path) => {
     const gets = logGets();
     await openAs(role, path);
@@ -643,11 +646,20 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
   it('a project admin of one project gets nothing for another project', async () => {
     const gets = logGets();
     const other = ids.project.invoicerWeb;
-    await openAs('projectAdmin', `/o/alice/p/${other}/desk/agent?tab=limits`);
+    await openAs('projectAdmin', `/o/alice/p/${other}/desk/limits`);
     await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Limits' })).toBeNull());
     expect(screen.queryByText(COUNTS_RESERVED)).toBeNull();
     expect(gets).not.toContain(`/api/projects/${other}/resources`);
   });
+
+  it.each(['sources', 'limits', 'advance'])(
+    'a project admin of one project gets Page not found on /desk/%s of another project',
+    async (page) => {
+      await openAs('projectAdmin', `/o/alice/p/${ids.project.invoicerWeb}/desk/${page}`);
+      expect(await screen.findByText('Page not found')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
+    },
+  );
 
   it('an admin keeps the full page: Capacity, Edit and the other tabs', async () => {
     await openAs('admin', limitsPage);
@@ -680,7 +692,7 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
 describe('Repository and board: one block per side and one Edit pane', () => {
   const github = projectConnectionItems.githubRepositoryOnly;
   const jira = projectConnectionItems.jiraBoardOnly;
-  const boardPage = `${agentPage}?tab=github`;
+  const boardPage = `${deskPage}/sources`;
 
   /** Both connections on the project; `clear` empties the named sides first. */
   const seeded =
@@ -869,7 +881,7 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     await user.click(form.getByRole('link', { name: 'Open Connections' }));
     const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
-    expect(router.state.location.pathname).toBe(agentPage);
+    expect(router.state.location.pathname).toBe(`${deskPage}/sources`);
     expect(dropdown(form, 'Repository')).toHaveTextContent('harbor-labs/invoicer-web');
 
     await user.click(form.getByRole('link', { name: 'Open Connections' }));
@@ -890,22 +902,18 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
   });
 
-  it('unsaved picks held behind another destination are still asked about on leaving', async () => {
+  it('leaving Sources for Limits with unsaved picks asks first', async () => {
     const { user, router } = await open();
     const form = await edit(user, 'repository');
     await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.click(menuLink('Limits'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await act(async () => {
-      void router.navigate({ to: '/o/$org/projects', params: { org: 'alice' } });
-    });
     const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    expect(router.state.location.pathname).toBe(`${deskPage}/sources`);
     await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/o/alice/projects'));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${deskPage}/limits`));
   });
 
-  it('deleting the project never asks about picks left in the pane', async () => {
+  it('deleting the project after dropping picks asks nothing more', async () => {
     const { user, router } = await open(() => {
       seeded()();
       noRunsInProgress();
@@ -913,6 +921,9 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     const form = await edit(user, 'repository');
     await choose(user, form, 'Repository', 'harbor-labs/invoicer-web');
     await user.click(menuLink('Advance'));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
+    );
     await user.click(await screen.findByRole('button', { name: 'Delete project' }));
     await user.click(
       within(screen.getByRole('dialog', { name: 'Delete project' })).getByRole('button', { name: 'Delete project' }),

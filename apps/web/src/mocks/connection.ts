@@ -222,9 +222,9 @@ export const connectionWarningsFor = (provider: string) => {
       title: copy.webhookSilentTitle('11:42'),
       body: copy.webhookSilentBody,
       actions: [
-        { label: connectionCopy.switchToPolling, href: '/desk/agent?tab=github', variant: 'primary' },
+        { label: connectionCopy.switchToPolling, href: '/desk/sources', variant: 'primary' },
         { label: connectionCopy.checkAgain, icon: 'refresh' },
-        { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
+        { label: connectionCopy.connectionDetails, href: '/desk/sources', variant: 'ghost' },
       ],
     },
     pollingFailed: {
@@ -234,7 +234,7 @@ export const connectionWarningsFor = (provider: string) => {
       body: `The last good check was at 11:42. ${connectionCopy.pollingFailedBody} ${copy.reinstallHint}`,
       actions: [
         { label: connectionCopy.retryNow, icon: 'refresh' },
-        { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
+        { label: connectionCopy.connectionDetails, href: '/desk/sources', variant: 'ghost' },
       ],
     },
   } satisfies Record<string, ConnectionWarning>;

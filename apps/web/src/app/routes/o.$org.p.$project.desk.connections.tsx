@@ -657,7 +657,7 @@ function ConnectionsRoute() {
               alreadyDeleted,
               removeError: removeWebhook.isError && !alreadyDeleted,
               ...(createWebhook.isError && { createError: createWebhookFailureOf(createWebhook.error) }),
-              boardHref: projectPaths(org, projectId).repositoryAndBoard,
+              boardHref: projectPaths(org, projectId).sources,
               ...(managedSetup.messages !== undefined && { messages: managedSetup.messages }),
             })}
           />

@@ -62,7 +62,7 @@ test.describe('BR-27: OAuth connections removed', () => {
  * repository.
  */
 const ACME_RUNS = `/o/acme/p/${INVOICER_API}/runs`;
-const ACME_PAGE = `/o/acme/p/${INVOICER_API}/desk/agent?tab=github`;
+const ACME_PAGE = `/o/acme/p/${INVOICER_API}/desk/sources`;
 const NO_BOARD = 'No board set. No tickets will be picked up.';
 const NO_REPOSITORY = "Runs can't start. Choose a repository.";
 

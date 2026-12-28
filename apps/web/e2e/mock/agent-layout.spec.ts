@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { agentLink, agentTitle, answerRequest, INVOICER_API, ORG, openAgentDestination, seedAgents } from './mock';
+import { agentLink, answerRequest, INVOICER_API, ORG, openAgentDestination, seedAgents } from './mock';
 import { ids } from '../../src/mocks/dto/ids';
 
 /*
@@ -141,7 +141,7 @@ test('TC-61.3: the banner of a failed save stays with Save limits while the pane
   expect((await box(banner)).y).toBe(banner0.y);
 });
 
-// At 360 px the Repository and board panel overflows. The Danger zone panel holds one short card and fits at 420 px, so it
+// At 360 px the Repository and board panel overflows. The Advance panel holds one short card and fits at 420 px, so it
 // has no scroll range to prove: it must stay at 0 (an unscrollable panel moves nothing) while the rest stays put.
 for (const [name, overflows, height] of [
   ['Repository and board', true, 360],
@@ -150,8 +150,7 @@ for (const [name, overflows, height] of [
   test(`TC-61.4: only the ${name} panel scrolls`, async ({ page }) => {
     await open(page, height);
     await openAgentDestination(page, name);
-    // The Advance destination titles its panel "Danger zone".
-    const area = panel(page, agentTitle(name));
+    const area = panel(page, name);
     await expect(area).toBeVisible();
     await expectPageFits(page);
     const h0 = await box(heading(page));
@@ -231,7 +230,7 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
   test('Advance', async ({ page }) => {
     await reachesLastControl(page, {
       destination: 'Advance',
-      area: 'Danger zone',
+      area: 'Advance',
       last: (p) => p.getByRole('button', { name: 'Delete project' }),
     });
   });

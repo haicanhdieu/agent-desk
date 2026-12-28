@@ -538,10 +538,10 @@ test.describe('The project switcher', () => {
 
   test("TC-51.5: from Repository and board, Limits and Advance, P2's Agent & settings opens on Connections with no tab in the address", async () => {
     const page = cast.o.page;
-    await page.goto(projectUrl(cast.p1, 'desk/agent'));
+    await page.goto(projectUrl(cast.p1, 'desk/sources'));
     for (const name of ['Repository and board', 'Limits', 'Advance']) {
       await projectMenu(page).getByRole('link', { name, exact: true }).click();
-      await expect(page).toHaveURL(/tab=/, FIRST);
+      await expect(page).toHaveURL(/\/desk\/(sources|limits|advance)$/, FIRST);
       await expect(projectMenu(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       await switchTo(page, p2Names.project);
       await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/connections$`), FIRST);
@@ -557,7 +557,7 @@ test.describe('The project switcher', () => {
 
   test("TC-51.7: an admin of P1 and member of P2 on a destination of P1's Agent & settings lands on P2's Runs, with no forbidden state", async () => {
     const page = mixed.page;
-    await page.goto(`${projectUrl(cast.p1, 'desk/agent')}?tab=limits`);
+    await page.goto(projectUrl(cast.p1, 'desk/limits'));
     await expect(projectMenu(page).getByRole('link', { name: 'Limits', exact: true })).toHaveAttribute(
       'aria-current',
       'page',

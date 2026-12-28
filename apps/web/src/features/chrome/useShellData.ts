@@ -3,8 +3,6 @@ import { useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tans
 import { can, type Access, type ProjectDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import {
-  agentDestinationTitle,
-  type AgentDestinationKey,
   type OrgSwitchProps,
   type PageCrumb,
   type ProjectSwitchMenu,
@@ -77,13 +75,6 @@ const isStatus = (e: unknown, ...codes: number[]) => e instanceof ApiError && co
 type QueryState = 'loading' | 'error' | 'ready';
 const stateOf = (q: Pick<UseQueryResult, 'data' | 'isError'>): QueryState =>
   q.data !== undefined ? 'ready' : q.isError ? 'error' : 'loading';
-
-/** The shell already resolves `?tab=` into the menu item; the page title follows that validated item. */
-const AGENT_ITEM_DESTINATIONS: Partial<Record<MenuItemKey, AgentDestinationKey>> = {
-  agentGithub: 'github',
-  agentLimits: 'limits',
-  agentDanger: 'danger',
-};
 
 /** The menu to build: where the page is, or (on a not-found or forbidden page) the deepest scope its address names that may open. */
 type Target =
@@ -501,16 +492,7 @@ export function useShellData(input: ShellInput): ShellData {
     titleScope = 'Platform';
   } else {
     const suspended = orgSuspended;
-    const agentDestination = !errorPage && chrome?.item ? AGENT_ITEM_DESTINATIONS[chrome.item] : undefined;
-    // A project admin's `?tab=danger` falls back to Agents, as it does in the page and the menu.
-    const agentTitle =
-      agentDestination === undefined
-        ? undefined
-        : agentDestination === 'danger' && !deskRightsOf(access, projectId ?? '').danger
-          ? agentDestinationTitle('agents')
-          : agentDestinationTitle(agentDestination);
     const label =
-      agentTitle ??
       chrome?.crumb ??
       (chrome?.mode === 'wizard' ? 'New project' : target.scope === 'personal' ? 'My invitations' : undefined);
     if (pageState !== 'notFound' && !suspended) {

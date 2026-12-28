@@ -11,6 +11,7 @@ import { renderRoute } from '@/test/renderRoute';
 
 const projectId = ids.project.invoicerApi;
 const agentPage = `/o/alice/p/${projectId}/desk/agent`;
+const deskPage = `/o/alice/p/${projectId}/desk`;
 
 let stopLog: (() => void) | undefined;
 afterEach(() => {
@@ -37,8 +38,6 @@ const currentItems = () =>
     .getAllByRole('link')
     .filter((a) => a.getAttribute('aria-current') === 'page')
     .map((a) => a.textContent);
-const search = (router: { state: { location: { search: unknown } } }) =>
-  router.state.location.search as Record<string, unknown>;
 /** The one scrolling panel of a destination (#365: the page header names the destination, not a section heading). */
 /**
  * The connection read of a project whose connection offers both modes and saved Webhook.
@@ -60,7 +59,7 @@ const panel = (name: string) => screen.getByRole('region', { name });
 /** The card of the Limits page that says the run time limit. */
 const liveRuns = () => within(panel('Live runs'));
 
-async function open(path = `${agentPage}?tab=limits`, scenario?: () => void, title = 'Limits') {
+async function open(path = `${deskPage}/limits`, scenario?: () => void, title = 'Limits') {
   const rendered = await renderRoute(path, scenario ? { scenario } : {});
   expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
   return rendered;
@@ -85,7 +84,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     expect(screen.queryByRole('region', { name: 'Board settings' })).not.toBeInTheDocument();
   });
 
-  it('TC-55.2, TC-56.1: each item shows its own panel and the URL carries its tab', async () => {
+  it('TC-55.2, TC-56.1: each item shows its own panel at its own address', async () => {
     serveBothModes();
     const { router, user } = await open();
     await pick(user, 'Repository and board');
@@ -95,7 +94,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
       expect(block.getByText(/^Trigger mode for /)).toBeInTheDocument();
       expect(block.getByText('Webhook')).toBeInTheDocument();
     }
-    expect(search(router).tab).toBe('github');
+    expect(router.state.location.pathname).toBe(`${deskPage}/sources`);
     await user.click(screen.getByRole('button', { name: 'Edit board' }));
     const modes = within(await screen.findByRole('group', { name: 'Trigger mode' }));
     await user.click(modes.getByRole('button', { name: /^Trigger mode/ }));
@@ -105,19 +104,19 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await pick(user, 'Limits');
     expect(liveRuns().getByText('Run time limit')).toBeInTheDocument();
-    expect(search(router).tab).toBe('limits');
+    expect(router.state.location.pathname).toBe(`${deskPage}/limits`);
     await pick(user, 'Advance');
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
-    expect(search(router).tab).toBe('danger');
+    expect(router.state.location.pathname).toBe(`${deskPage}/advance`);
   });
 
   it.each([
-    ['github', 'Repository and board', 'Repository and board'],
-    ['limits', 'Limits', 'Limits'],
-    ['danger', 'Advance', 'Danger zone'],
-  ])('TC-56.3: ?tab=%s marks %s and titles the page %s', async (value, item, title) => {
-    await open(`${agentPage}?tab=${value}`, undefined, title);
-    expect(currentItems()).toEqual([item]);
+    ['sources', 'Repository and board'],
+    ['limits', 'Limits'],
+    ['advance', 'Advance'],
+  ])('TC-56.3: /desk/%s marks %s and titles the page with it', async (value, title) => {
+    await open(`${deskPage}/${value}`, undefined, title);
+    expect(currentItems()).toEqual([title]);
     await waitFor(() => expect(panel(title)).toBeInTheDocument());
   });
 
@@ -127,7 +126,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
     expect(panel('Repository and board')).toBeInTheDocument();
     router.history.back();
     await waitFor(() => expect(currentItems()).toEqual(['Limits']));
-    expect(search(router).tab).toBe('limits');
+    expect(router.state.location.pathname).toBe(`${deskPage}/limits`);
   });
 
   it('TC-56.4: the sidebar item is reachable and opens its panel from the keyboard', async () => {
@@ -148,7 +147,7 @@ const boards = (list: { path: string; name: string }[]) =>
 describe('Repository and board destination', () => {
   it('BR-11: shows both blocks, each side with its choice, account and connection health', async () => {
     await open(
-      `${agentPage}?tab=github`,
+      `${deskPage}/sources`,
       () => {
         const row = mockDb.state.projects.find((p) => p.id === projectId);
         if (!row) throw new Error('project missing');
@@ -176,13 +175,13 @@ describe('Repository and board destination', () => {
   });
 
   it('#495: the Board block shows the board name, not its id', async () => {
-    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Repository and board');
     const board = await sideBlock('Board');
     expect(await board.findByText('invoicer-api issues')).toBeInTheDocument();
   });
 
   it('#495: the Board picker offers each board by its name, not its id', async () => {
-    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const { user } = await open(`${deskPage}/sources`, undefined, 'Repository and board');
     await user.click(await screen.findByRole('button', { name: 'Edit board' }));
     await user.click(await screen.findByRole('button', { name: /^Board/ }));
     const list = await screen.findByRole('radiogroup', { name: 'Board' });
@@ -196,7 +195,7 @@ describe('Repository and board destination', () => {
         Response.json({ title: 'Boom', status: 500 }, { status: 500 }),
       ),
     );
-    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Repository and board');
     const board = await sideBlock('Board');
     expect(board.getByText(/invoicer-api/, { selector: '.mono' })).toBeInTheDocument();
   });
@@ -213,7 +212,7 @@ describe('Repository and board destination', () => {
       ),
     );
     const { user } = await open(
-      `${agentPage}?tab=github`,
+      `${deskPage}/sources`,
       () => {
         const row = mockDb.state.projects.find((p) => p.id === projectId);
         if (row) row.boardName = null;
@@ -270,7 +269,7 @@ describe('Repository and board destination, trigger mode per side', () => {
   };
 
   it('#482: the Repository and board content uses the page width, not the 620px cap', async () => {
-    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Repository and board');
     await sideBlock('Board');
     const body = screen
       .getByRole('region', { name: 'Repository and board' })
@@ -280,7 +279,7 @@ describe('Repository and board destination, trigger mode per side', () => {
 
   it('Use Polling PATCHes only that side with 600', async () => {
     serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: sideDto() }));
-    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const { user } = await open(`${deskPage}/sources`, undefined, 'Repository and board');
     const sent = writes();
     const board = await sideBlock('Board');
     await user.click(await board.findByRole('button', { name: 'Use Polling, every 10 min' }));
@@ -290,7 +289,7 @@ describe('Repository and board destination, trigger mode per side', () => {
 
   it("Use Polling with that side's pane open moves the pane to Polling, so Cancel asks nothing", async () => {
     serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: sideDto() }));
-    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const { user } = await open(`${deskPage}/sources`, undefined, 'Repository and board');
     const board = await sideBlock('Board');
     await user.click(screen.getByRole('button', { name: 'Edit board' }));
     const form = within(screen.getByRole('complementary', { name: 'Edit board' }));
@@ -318,7 +317,7 @@ describe('Repository and board destination, trigger mode per side', () => {
       ),
     );
     serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: sideDto() }));
-    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Repository and board');
     const board = await sideBlock('Board');
     expect(board.getByText(/Ask an admin of this project to fix it\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
@@ -330,7 +329,7 @@ describe('Repository and board destination, trigger mode per side', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const calls = serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: null }));
-      await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+      await open(`${deskPage}/sources`, undefined, 'Repository and board');
       await sideBlock('Board');
       const settled = calls.n;
       await act(async () => {
@@ -350,16 +349,16 @@ describe('Agent & settings destinations, fallbacks (BR-57, BR-18)', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
-  it('TC-57.2: a project admin sees two items and no Danger zone, and ?tab=danger lands on Connections', async () => {
+  it('TC-57.2: a project admin sees two items and no Advance, and /desk/advance lands on Connections', async () => {
     const role: ProjectSpaceRole = 'projectAdmin';
-    const { router } = await open(`${agentPage}?tab=danger`, () => applyProjectSpace(mockDb, { role }), 'Connections');
+    const { router } = await open(`${deskPage}/advance`, () => applyProjectSpace(mockDb, { role }), 'Connections');
     expect(within(menu()).queryByRole('link', { name: 'Advance' })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/o/alice/p/${projectId}/desk/connections`);
     await waitFor(() => expect(document.title).toBe('Connections · invoicer-api · Agent Desk'));
   });
 
-  it('TC-57.3: an owner uses the project delete from the Danger zone panel', async () => {
-    const { user } = await open(`${agentPage}?tab=danger`, undefined, 'Danger zone');
+  it('TC-57.3: an owner uses the project delete from the Advance panel', async () => {
+    const { user } = await open(`${deskPage}/advance`, undefined, 'Advance');
     await user.click(screen.getByRole('button', { name: 'Delete project' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
@@ -367,7 +366,7 @@ describe('Agent & settings destinations, fallbacks (BR-57, BR-18)', () => {
 
 describe('Agent & settings destinations, state (BR-58)', () => {
   it('TC-58.4: an unsaved Limits edit is dropped on the way back', async () => {
-    const { user } = await open(`${agentPage}?tab=limits`, undefined, 'Limits');
+    const { user } = await open(`${deskPage}/limits`, undefined, 'Limits');
     const number = () => screen.getByLabelText('Runs per ticket, number') as HTMLInputElement;
     await user.click(screen.getByRole('button', { name: 'Edit new runs' }));
     const saved = number().value;
@@ -392,9 +391,9 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
   it('BR-7, BR-10: each destination has its own h1, breadcrumb and document title', async () => {
     const { router } = await open();
     const variants = [
-      [`${agentPage}?tab=github`, 'Repository and board', 'Repository and board'],
-      [`${agentPage}?tab=limits`, 'Limits', 'Limits'],
-      [`${agentPage}?tab=danger`, 'Advance', 'Danger zone'],
+      [`${deskPage}/sources`, 'Repository and board', 'Repository and board'],
+      [`${deskPage}/limits`, 'Limits', 'Limits'],
+      [`${deskPage}/advance`, 'Advance', 'Advance'],
     ] as const;
     for (const [href, item, title] of variants) {
       await act(async () => {
@@ -410,7 +409,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
   it('BR-10: browser back and forward restore the active destination title', async () => {
     const { router } = await open();
     await act(async () => {
-      await router.navigate({ href: `${agentPage}?tab=github` });
+      await router.navigate({ href: `${deskPage}/sources` });
     });
     await waitFor(() => expect(document.title).toBe('Repository and board · invoicer-api · Agent Desk'));
     router.history.back();
@@ -421,7 +420,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
 
   it('BR-44: the webhook GitHub panel has no Send test ping, no Manage installation and no Check now', async () => {
     serveBothModes();
-    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Repository and board');
     await screen.findByRole('region', { name: 'Board settings' });
     expect(await screen.findAllByText(/^Trigger mode for /)).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Send test ping' })).not.toBeInTheDocument();
@@ -431,7 +430,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
 
   it('BR-44: the polling GitHub panel has Check now and none of the removed controls', async () => {
     await open(
-      `${agentPage}?tab=github`,
+      `${deskPage}/sources`,
       () => {
         const row = mockDb.state.projects.find((p) => p.id === projectId);
         if (!row) throw new Error('project missing');
@@ -461,10 +460,10 @@ describe('Repository and board destination, gating with connection:read', () => 
     );
   };
 
-  it('without connection:read the item is gone, ?tab=github leaves for Connections and no connection is read', async () => {
+  it('without connection:read the item is gone, /desk/sources leaves for Connections and no connection is read', async () => {
     withoutConnectionRead();
     const gets = logGets();
-    const { router } = await renderRoute(`${agentPage}?tab=github`);
+    const { router } = await renderRoute(`${deskPage}/sources`);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${projectId}/desk/connections`));
     expect(within(menu()).queryByRole('link', { name: 'Repository and board' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Repository and board' })).not.toBeInTheDocument();
@@ -473,7 +472,7 @@ describe('Repository and board destination, gating with connection:read', () => 
 
   it('with connection:read the item opens the panel and the project connections are read', async () => {
     const gets = logGets();
-    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Repository and board');
     await screen.findByRole('region', { name: 'Repository and board' });
     await waitFor(() => expect(gets).toContain(`/api/projects/${projectId}/connections`));
   });

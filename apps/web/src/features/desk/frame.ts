@@ -17,9 +17,10 @@ export function projectPaths(org: string, projectId: string) {
     skills: `${projectPath}/desk/skills`,
     /** The Spawners page (the key keeps the old "rules" name; `/desk/rules` redirects here). */
     rules: `${projectPath}/desk/spawners`,
-    agent: `${projectPath}/desk/agent`,
-    /** The Repository and board tab of Agent & settings. */
-    repositoryAndBoard: `${projectPath}/desk/agent?tab=github`,
+    /** The Repository and board page. */
+    sources: `${projectPath}/desk/sources`,
+    limits: `${projectPath}/desk/limits`,
+    advance: `${projectPath}/desk/advance`,
     connections: `${projectPath}/desk/connections`,
     setup: `${projectPath}/desk/runners`,
     /** The Runners page, on `runnerId` (the default runner when omitted) and one of its tabs. */
@@ -47,7 +48,7 @@ export interface DeskRights {
   members: boolean;
   /** `project-audit:read` on the project: the Audit log page. */
   audit: boolean;
-  /** `project:delete` at org level: the Advance item and the Danger zone panel (a project grant never counts). */
+  /** `project:delete` at org level: the Advance item and page (a project grant never counts). */
   danger: boolean;
 }
 

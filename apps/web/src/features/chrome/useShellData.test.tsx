@@ -662,31 +662,4 @@ describe('useShellData: agent destinations (BR-7)', () => {
     await ready(m);
     await waitFor(() => expect(m.result.current.crumbs.map((c) => c.label)).toEqual(['Connections']));
   });
-
-  it.each([
-    ['agentGithub', 'Repository and board'],
-    ['agentLimits', 'Limits'],
-    ['agentDanger', 'Danger zone'],
-  ] as const)('takes the %s crumb and document title from the validated destination', async (item, title) => {
-    const m = await mount(
-      projectInput({
-        chrome: standard({ scope: 'project', item, crumb: 'Agents' }),
-        pathname: `/o/alice/p/${P1}/desk/agent`,
-      }),
-    );
-    await ready(m);
-    await waitFor(() => expect(m.result.current.crumbs.map((c) => c.label)).toEqual([title]));
-  });
-
-  it('keeps Agents as the crumb when the Danger destination has no delete right', async () => {
-    const m = await mount(
-      projectInput({
-        chrome: standard({ scope: 'project', item: 'agentDanger', crumb: 'Agents' }),
-        pathname: `/o/alice/p/${P1}/desk/agent`,
-      }),
-      { scenario: () => applyProjectSpace(mockDb, { role: 'projectAdmin' }) },
-    );
-    await ready(m);
-    await waitFor(() => expect(m.result.current.crumbs.map((c) => c.label)).toEqual(['Agents']));
-  });
 });

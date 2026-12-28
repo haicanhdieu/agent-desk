@@ -102,6 +102,12 @@ function buildTree(): AnyRoute {
       <Page name="Missing" state="notFound" />,
     ),
     route('/o/$org/p/$project/desk/agent', standard({ scope: 'project', item: 'agent', crumb: 'Agents' })),
+    route(
+      '/o/$org/p/$project/desk/sources',
+      standard({ scope: 'project', item: 'agentGithub', crumb: 'Repository and board' }),
+    ),
+    route('/o/$org/p/$project/desk/limits', standard({ scope: 'project', item: 'agentLimits', crumb: 'Limits' })),
+    route('/o/$org/p/$project/desk/advance', standard({ scope: 'project', item: 'agentDanger', crumb: 'Advance' })),
   ]);
 }
 
@@ -242,8 +248,8 @@ describe('ShellHost: the page stays mounted', () => {
   });
 });
 
-describe('ShellHost: the Agent menu item follows the tab in the address', () => {
-  const agentHref = `/o/alice/p/${ids.project.invoicerApi}/desk/agent`;
+describe('ShellHost: each Desk destination marks its own menu item', () => {
+  const base = `/o/alice/p/${ids.project.invoicerApi}/desk`;
   const currentItems = () =>
     within(screen.getByRole('navigation', { name: 'Project menu' }))
       .getAllByRole('link')
@@ -251,46 +257,14 @@ describe('ShellHost: the Agent menu item follows the tab in the address', () => 
       .map((link) => link.textContent);
 
   it.each([
-    [undefined, [], 'Agents'],
-    ['github', ['Repository and board'], 'Repository and board'],
-    ['limits', ['Limits'], 'Limits'],
-    ['danger', ['Advance'], 'Danger zone'],
-  ] as const)('a deep link with tab=%s marks %j and titles the page %s', async (tab, names, title) => {
-    await renderRoute(`${agentHref}${tab === undefined ? '' : `?tab=${tab}`}`, org());
+    ['sources', 'Repository and board', 'Repository and board'],
+    ['limits', 'Limits', 'Limits'],
+    ['advance', 'Advance', 'Advance'],
+  ])('a deep link to /desk/%s marks %s and titles the page %s', async (page, item, title) => {
+    await renderRoute(`${base}/${page}`, org());
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(currentItems()).toEqual(names));
+    await waitFor(() => expect(currentItems()).toEqual([item]));
     await waitFor(() => expect(document.title).toBe(`${title} · invoicer-api · Agent Desk`));
-  });
-
-  it('keeps the chosen item when Agents-only search params accompany the tab', async () => {
-    await renderRoute(`${agentHref}?tab=github&agent=${ids.agent.invoicerApi}&page=2`, org());
-    await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(currentItems()).toEqual(['Repository and board']));
-  });
-
-  it('follows a tab change, back and forward without remounting the page', async () => {
-    const { router } = await renderRoute(agentHref, org());
-    await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(currentItems()).toEqual([]));
-    expect(mounts).toBe(1);
-
-    await act(() => router.navigate({ href: `${agentHref}?tab=limits` }));
-    await waitFor(() => expect(currentItems()).toEqual(['Limits']));
-    await act(async () => router.history.back());
-    await waitFor(() => expect(currentItems()).toEqual([]));
-    await act(async () => router.history.forward());
-    await waitFor(() => expect(currentItems()).toEqual(['Limits']));
-    expect(mounts).toBe(1);
-    expect(unmounts).toBe(0);
-  });
-
-  it('keeps the collapse choice while the tab changes', async () => {
-    const { router, user } = await renderRoute(agentHref, org());
-    await screen.findByRole('navigation', { name: 'Project menu' });
-    await user.click(screen.getByRole('button', { name: 'Collapse menu' }));
-    await act(() => router.navigate({ href: `${agentHref}?tab=limits` }));
-    expect(await screen.findByRole('button', { name: 'Expand menu' })).toBeInTheDocument();
-    expect(mounts).toBe(1);
   });
 });
 

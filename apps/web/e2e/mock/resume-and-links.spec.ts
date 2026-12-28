@@ -37,7 +37,7 @@ test.describe('BR-72: the wizard rule guards', () => {
     const change = page.getByRole('link', { name: 'Change', exact: true });
     await expect(change).toBeVisible();
     await change.click();
-    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent\\?tab=limits$`));
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/limits$`));
     await expectAgentDestination(page, 'Limits');
   });
 

@@ -31,10 +31,10 @@ import { closeSelect, expectMode, openSelect, paneSelect } from '../select';
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
-const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+const deskPage = `/o/${ORG}/p/${INVOICER_API}/desk`;
 const projectBase = `/o/${ORG}/p/${INVOICER_API}`;
 
-/** The destinations of the project sidebar that open `/desk/agent?tab=`, in menu order. */
+/** The destinations of the project sidebar that have their own `/desk/` address, in menu order. */
 const DESTINATIONS = ['Repository and board', 'Limits', 'Advance'] as const;
 const connectionsPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 /** The page heading of Connections, where the old Agents destination now lives. */
@@ -46,9 +46,9 @@ const addConnector = (page: Page) => page.getByRole('button', { name: 'Add conne
 const editLive = (page: Page) => page.getByRole('button', { name: 'Edit live runs', exact: true });
 const idleField = (page: Page) => page.getByLabel('Pause after no activity', { exact: true });
 
-async function openAgentPage(page: Page, search = '?tab=github', title = 'Repository and board'): Promise<void> {
-  await page.goto(`${agentPage}${search}`);
-  // Each destination titles the page (#365): the address with tab=limits opens the page titled Limits.
+async function openAgentPage(page: Page, path = 'sources', title = 'Repository and board'): Promise<void> {
+  await page.goto(`${deskPage}/${path}`);
+  // Each destination titles the page (#365): /desk/limits opens the page titled Limits.
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 }
 
@@ -118,30 +118,30 @@ test.describe('BR-55: the Project menu destinations', () => {
 });
 
 test.describe('BR-56: destination URLs and keyboard', () => {
-  test('TC-56.1: the address shows tab=github, tab=limits, tab=danger and then tab=github again (TC-20.1, TC-20.2, TC-20.3)', async ({
+  test('TC-56.1: the address shows /desk/sources, /desk/limits, /desk/advance and then /desk/sources again (TC-20.1, TC-20.2, TC-20.3)', async ({
     page,
   }) => {
     await openAgentPage(page);
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
     await openAgentDestination(page, 'Limits');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
+    await expect(page).toHaveURL(/\/desk\/limits$/);
     await openAgentDestination(page, 'Advance');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=danger$/);
+    await expect(page).toHaveURL(/\/desk\/advance$/);
     await openAgentDestination(page, 'Repository and board');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
   });
 
-  test('TC-56.2: Back from Limits shows Repository and board and the address has tab=github', async ({ page }) => {
+  test('TC-56.2: Back from Limits shows Repository and board and the address is /desk/sources', async ({ page }) => {
     await openAgentPage(page);
     await openAgentDestination(page, 'Limits');
     await expectAgentDestination(page, 'Limits');
     await page.goBack();
     await expectAgentDestination(page, 'Repository and board');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
   });
 
-  test('TC-56.3: the address with tab=limits opens Limits (TC-20.2)', async ({ page }) => {
-    await openAgentPage(page, '?tab=limits', 'Limits');
+  test('TC-56.3: the address /desk/limits opens Limits (TC-20.2)', async ({ page }) => {
+    await openAgentPage(page, 'limits', 'Limits');
     await expectAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
   });
@@ -162,19 +162,19 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     const limits = menu.getByRole('link', { name: 'Limits', exact: true });
     await expect(limits).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
+    await expect(page).toHaveURL(/\/desk\/limits$/);
     await expectAgentDestination(page, 'Limits');
   });
 });
 
 test.describe('BR-57: unknown destination and Danger zone', () => {
   test('TC-57.1: an unknown tab shows Connections', async ({ page }) => {
-    await openAgentPage(page, '?tab=nonsense', 'Connections');
+    await openAgentPage(page, 'agent?tab=nonsense', 'Connections');
     await expect(page).toHaveURL(/\/desk\/connections(\?|$)/);
     await expect(connectionsHeading(page)).toBeVisible();
   });
 
-  test('TC-57.2: a project admin sees two destinations and no Danger zone, and tab=danger shows Connections', async ({
+  test('TC-57.2: a project admin sees two destinations and no Danger zone, and /desk/advance shows Connections', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
@@ -184,9 +184,9 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
     }
     await expect(projectNav(page).getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
     await expect(projectNav(page).getByRole('link', { name: 'Agents', exact: true })).toHaveCount(0);
-    expect(new URL(page.url()).search).toBe('?tab=github');
+    expect(new URL(page.url()).pathname).toMatch(/\/desk\/sources$/);
 
-    await openAgentPage(page, '?tab=danger', 'Connections');
+    await openAgentPage(page, 'advance', 'Connections');
     for (const name of ['Connections', 'Repository and board', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
@@ -238,12 +238,12 @@ test.describe('BR-58: changing destination drops the pane', () => {
     await expect(page).toHaveURL(/[?&]edit=/);
     await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
     await openAgentDestination(page, 'Limits');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
+    await expect(page).toHaveURL(/\/desk\/limits$/);
     await expect(page).not.toHaveURL(/edit=/);
   });
 
   test('TC-58.4: an unsaved Limits edit is dropped on the way back; saved values stay', async ({ page }) => {
-    await openAgentPage(page, '?tab=limits', 'Limits');
+    await openAgentPage(page, 'limits', 'Limits');
     await editLive(page).click();
     await expect(idleField(page)).toHaveValue('5');
     await idleField(page).fill('9');
@@ -277,7 +277,7 @@ test.describe('BR-59: per-destination errors', () => {
   test('TC-59.3: a refused Limits value shows its message and leaves Connections loading and saving agents', async ({
     page,
   }) => {
-    await openAgentPage(page, '?tab=limits', 'Limits');
+    await openAgentPage(page, 'limits', 'Limits');
     await editLive(page).click();
     await idleField(page).fill('20');
     await idleField(page).blur();
@@ -306,7 +306,7 @@ test.describe('BR-60: links land on the right destination', () => {
     await page.goto(`${projectBase}/runs?filter=ignored`);
     await page.getByRole('link', { name: 'Open Repository and board' }).click();
     await expectAgentDestination(page, 'Repository and board');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
   });
 
   test('TC-60.2: "Open Repository and board" on the runs page opens Repository and board', async ({ page }) => {
@@ -339,7 +339,7 @@ test.describe('BR-60: links land on the right destination', () => {
     await page.getByRole('link', { name: 'Change time limit' }).click();
     await expectAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`tab=limits&run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
+    await expect(page).toHaveURL(new RegExp(`/desk/limits\\?run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
     await expect(page.getByRole('link', { name: 'Back to the run' })).toBeVisible();
   });
 
@@ -385,7 +385,7 @@ test.describe('BR-60: links land on the right destination', () => {
  * Trigger mode per side (ADR-0106): what the Edit pane of each side offers, from what the project connection and the
  * provider catalog say. The stock mock serves one mode per side, so each case states the answers it needs.
  */
-const connectionTab = `${agentPage}?tab=github`;
+const connectionTab = `${deskPage}/sources`;
 const CONNECTION_PATH = '^/api/projects/[^/]+/connection$';
 const PROJECT_PATH = '^/api/projects/[^/]+$';
 const tabPanel = (page: Page) => page.getByRole('region', { name: 'Repository and board', exact: true });

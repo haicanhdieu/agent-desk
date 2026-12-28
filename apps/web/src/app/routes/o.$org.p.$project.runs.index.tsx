@@ -104,7 +104,7 @@ function useBoardNotice(
   const target = { projectId };
   const href =
     access !== undefined && can(access, 'agent:read', target) && can(access, 'connection:read', target)
-      ? paths.repositoryAndBoard
+      ? paths.sources
       : undefined;
   return { access, providers, status, href };
 }

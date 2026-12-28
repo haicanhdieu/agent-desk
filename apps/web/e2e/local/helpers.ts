@@ -1388,7 +1388,10 @@ export async function readIdentityLine(runId: string): Promise<{ name: string; e
 
 export type AgentTab = 'agents' | 'github' | 'limits' | 'danger';
 
+/** The old Agents address, which only redirects to Connections. */
 export const deskAgentUrl = (handle: string, projectId: string) => `/o/${handle}/p/${projectId}/desk/agent`;
+export const deskUrl = (handle: string, projectId: string, page: 'sources' | 'limits' | 'advance') =>
+  `/o/${handle}/p/${projectId}/desk/${page}`;
 export const modelSelect = (page: Page) => page.getByRole('combobox', { name: 'Default model' });
 export const addressInput = (page: Page) => page.getByRole('textbox', { name: 'API address' });
 /** The pane's credential entry: its label is the authentication's name ("Subscription token" for Claude Code). */
@@ -1397,11 +1400,13 @@ export const newTokenValue = () => `sk-ant-e2e-${randomBytes(8).toString('hex')}
 /** The Edit agent pane (a side pane on the Agents destination). */
 export const agentPane = (page: Page) => page.getByRole('complementary', { name: 'Edit agent' });
 
-/** Desk → Agent & settings on one destination (the address carries `?tab=` for every item but Agents). */
+const DESTINATION_PATH = { github: 'sources', limits: 'limits', danger: 'advance' } as const;
+
+/** One Desk destination, by its own address. */
 export async function openAgent(page: Page, handle: string, projectId: string, tab: AgentTab = 'agents') {
   // The Agents destination is gone (its list is the Connections page): `agents` opens Connections.
   await page.goto(
-    tab === 'agents' ? connectionsUrl(handle, projectId) : `${deskAgentUrl(handle, projectId)}?tab=${tab}`,
+    tab === 'agents' ? connectionsUrl(handle, projectId) : deskUrl(handle, projectId, DESTINATION_PATH[tab]),
   );
   const menu = page.getByRole('navigation', { name: 'Project menu' });
   const names = { agents: 'Connections', github: 'Repository and board', limits: 'Limits', danger: 'Advance' };
@@ -1410,9 +1415,7 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
     tab === 'danger' && (await menu.getByRole('link', { name: 'Advance', exact: true }).count()) === 0
       ? 'Connections'
       : names[tab];
-  await expect(
-    page.getByRole('heading', { name: current === 'Advance' ? 'Danger zone' : current, level: 1 }),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: current, level: 1 })).toBeVisible({ timeout: 30_000 });
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
