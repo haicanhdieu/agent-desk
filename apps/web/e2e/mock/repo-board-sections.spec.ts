@@ -14,7 +14,7 @@ import {
 import { closeSelect, expectMode, openSelect, paneSelect, pickOption } from '../select';
 
 /*
- * The Repository and Board blocks of the project's Repository and board page, and the Edit pane of each side, mocked
+ * The Repository and Board blocks of the project's Sources page, and the Edit pane of each side, mocked
  * (BR-6, BR-8 to BR-20, BR-23, BR-32, BR-42, BR-43, BR-46, BR-47, BR-48, BR-50, BR-51, BR-52, BR-53). The mock API
  * holds the state of one page load, so a case that changes a side stays on the page (a reload starts the scenario
  * again). The scenarios are in src/mocks/msw/connections.ts: `repository-only`, `board-only`, `same-connection`,
@@ -58,7 +58,7 @@ const refuseOnce = (page: Page, n: number) =>
 type Scenario = Parameters<typeof setProjectConnectionsScenario>[1];
 type Side = 'Repository' | 'Board';
 
-const panel = (page: Page): Locator => page.getByRole('region', { name: 'Repository and board', exact: true });
+const panel = (page: Page): Locator => page.getByRole('region', { name: 'Sources', exact: true });
 const block = (page: Page, side: Side): Locator => page.getByRole('region', { name: `${side} settings`, exact: true });
 const pane = (page: Page, side: Side): Locator =>
   page.getByRole('complementary', { name: `Edit ${side.toLowerCase()}` });
@@ -673,7 +673,7 @@ test.describe('BR-42: a repository with no board', () => {
     await page.goto(`${BASE}/runs`);
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
     await expect(page.getByText('No board set. No tickets will be picked up.')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Open Repository and board' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open Sources' })).toHaveCount(0);
   });
 });
 

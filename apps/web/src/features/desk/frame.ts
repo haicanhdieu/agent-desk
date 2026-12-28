@@ -17,7 +17,7 @@ export function projectPaths(org: string, projectId: string) {
     skills: `${projectPath}/desk/skills`,
     /** The Spawners page (the key keeps the old "rules" name; `/desk/rules` redirects here). */
     rules: `${projectPath}/desk/spawners`,
-    /** The Repository and board page. */
+    /** The Sources page. */
     sources: `${projectPath}/desk/sources`,
     limits: `${projectPath}/desk/limits`,
     advance: `${projectPath}/desk/advance`,
@@ -41,7 +41,7 @@ export interface DeskRights {
   rules: boolean;
   skills: boolean;
   agent: boolean;
-  /** `connection:read` on the project: the Connections page, and with `agent` the Repository and board section. */
+  /** `connection:read` on the project: the Connections page, and with `agent` the Sources section. */
   connections: boolean;
   setup: boolean;
   /** `assignment:read` on the project: the Members page. */

@@ -37,7 +37,7 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
       await seedProjectSpace(page, { role });
       await page.goto(`/o/${ORG}/p/${P}/runs`);
       const menu = sideMenu(page);
-      for (const name of ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits']) {
+      for (const name of ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits']) {
         await expect(menu.getByRole('link', { name })).toBeVisible();
       }
       const advance = menu.getByRole('link', { name: 'Advance', exact: true });

@@ -117,7 +117,7 @@ test('TC-57.5 O opens P1 Agent & settings and sees four destinations, Advance am
   const { o, slug, p1 } = cast;
   await openAgent(o.page, slug, p1);
   const menu = o.page.getByRole('navigation', { name: 'Project menu' });
-  for (const name of ['Connections', 'Repository and board', 'Limits', 'Advance']) {
+  for (const name of ['Connections', 'Sources', 'Limits', 'Advance']) {
     await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
   }
   await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');

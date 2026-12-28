@@ -1399,7 +1399,7 @@ describe('run detail route, in the app shell', () => {
     );
   });
 
-  it('BR-41: the Runs warning links to the Repository and board page', async () => {
+  it('BR-41: the Runs warning links to the Sources page', async () => {
     const docs = `/o/alice/p/${ids.project.docsSite}`;
     await renderRoute(`${docs}/runs?filter=ignored`, {
       scenario: () => {
@@ -1407,10 +1407,7 @@ describe('run detail route, in the app shell', () => {
         if (row) row.codeHealth = 'needs_reconnect';
       },
     });
-    expect(await screen.findByRole('link', { name: 'Open Repository and board' })).toHaveAttribute(
-      'href',
-      `${docs}/desk/sources`,
-    );
+    expect(await screen.findByRole('link', { name: 'Open Sources' })).toHaveAttribute('href', `${docs}/desk/sources`);
   });
 });
 

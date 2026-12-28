@@ -18,7 +18,7 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const CONFIGURE = ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits'];
 const ADMINISTRATION = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Advance item is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ADMINISTRATION];

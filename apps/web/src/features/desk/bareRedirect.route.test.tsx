@@ -157,7 +157,7 @@ describe.each(['member', 'viewer'] as const)('the old Agents address for a %s (B
 
 describe('legacy ?tab addresses land on their own routes', () => {
   const LEGACY = [
-    ['github', 'sources', 'Repository and board'],
+    ['github', 'sources', 'Sources'],
     ['limits', 'limits', 'Limits'],
     ['danger', 'advance', 'Advance'],
   ] as const;
@@ -252,7 +252,7 @@ describe('the rest of /desk is untouched (BR-82)', () => {
   });
 
   it.each([
-    ['sources', 'Repository and board'],
+    ['sources', 'Sources'],
     ['advance', 'Advance'],
   ])('TC-20.1, TC-20.3: /desk/%s stays and opens %s', async (page, title) => {
     const { router } = await renderRoute(`${base(P1)}/desk/${page}`, { scenario: asRole('owner') });

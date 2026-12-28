@@ -38,7 +38,7 @@ import {
 import { expectMode, pickOption } from '../select';
 
 /*
- * One case per action of "Repository and board", by role (ADR-0104): an org admin does it on the page, and a viewer,
+ * One case per action of Sources, by role (ADR-0104): an org admin does it on the page, and a viewer,
  * who has no `agent:read` or `connection:read`, can neither see the page nor do the same over the API. Every case builds
  * its own project on a fake connection of its own.
  */
@@ -363,7 +363,7 @@ test('See ignored commands: an admin opens Runs > Ignored from the page; a viewe
   const { viewer, slug } = w();
   await viewer.page.goto(`/o/${slug}/p/${p.id}/runs?filter=ignored`);
   await expect(viewer.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-  await expect(viewer.page.getByRole('link', { name: 'Open Repository and board' })).toHaveCount(0);
+  await expect(viewer.page.getByRole('link', { name: 'Open Sources' })).toHaveCount(0);
 });
 
 test("a user of another org gets 404 on this page's PATCH and Check now", async ({ browser }) => {

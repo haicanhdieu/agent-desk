@@ -433,7 +433,7 @@ const WAYS_OUT: [string, (page: Page) => Promise<unknown>][] = [
   ['Escape', (page) => page.keyboard.press('Escape')],
   ["another card's Edit", (page) => editButton(page, 'new runs').click()],
   ['a menu item', (page) => page.getByRole('link', { name: 'Spawners', exact: true }).click()],
-  ['Repository and board', (page) => page.getByRole('link', { name: 'Repository and board', exact: true }).click()],
+  ['Sources', (page) => page.getByRole('link', { name: 'Sources', exact: true }).click()],
   ['browser Back', (page) => page.evaluate(() => window.history.back())],
 ];
 

@@ -38,7 +38,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await expect(page).toHaveURL(/\/sign-in\?redirect=/);
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
 
-  // Step 1: the name only. The project opens on Repository and board; the wizard goes on from the project list.
+  // Step 1: the name only. The project opens on Sources; the wizard goes on from the project list.
   await expect(page.getByRole('heading', { name: 'Name your project', level: 1 })).toBeVisible();
   await expect(page.getByText('Step 1 of 5')).toBeVisible();
   await createProject(page);

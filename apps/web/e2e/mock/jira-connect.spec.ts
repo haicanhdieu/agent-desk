@@ -302,7 +302,7 @@ test.describe('Jira BR-8: a valid connect', () => {
   }
 
   async function expectProjectsPickable(page: Page): Promise<void> {
-    await page.getByRole('link', { name: 'Repository and board' }).click();
+    await page.getByRole('link', { name: 'Sources', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
     await page.getByRole('region', { name: 'Board settings' }).getByRole('button', { name: 'Choose board' }).click();
     const board = page.getByRole('complementary', { name: 'Edit board' });

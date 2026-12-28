@@ -25,7 +25,7 @@ export type ProjectNoticeKind = 'no_repository' | 'no_board' | 'git_access';
 
 export interface ProjectNoticesProps {
   /**
-   * What "Repository and board" says is wrong. `href` is that page, for people who may open it; without it the banner
+   * What "Sources" says is wrong. `href` is that page, for people who may open it; without it the banner
    * says who to ask.
    */
   status?: { text: string; href?: string | undefined };

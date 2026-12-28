@@ -82,7 +82,7 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/')({
   component: RunsRoute,
 });
 
-/** The status of "Repository and board" and the page's address for who may open it; the same decision as the page. */
+/** The status of "Sources" and the page's address for who may open it; the same decision as the page. */
 function useBoardNotice(
   org: string,
   projectId: string,
@@ -268,7 +268,7 @@ function ListView({
     );
   };
 
-  // What "Repository and board" says is wrong, and the connections that were removed; "Open Connections" (the
+  // What "Sources" says is wrong, and the connections that were removed; "Open Connections" (the
   // project's Connections page) only for who may connect on this project (`connection:create`, project level).
   const board = useBoardNotice(org, projectId, page);
   const { providers } = board;

@@ -13,9 +13,9 @@ export type DeskAgentTab = 'github' | 'limits' | 'danger';
 export interface DeskAgentProps {
   /** The project, its connection and the setup warning. */
   frame: DeskFrameData;
-  /** The open destination; without it the screen shows Repository and board. */
+  /** The open destination; without it the screen shows Sources. */
   tab?: DeskAgentTab;
-  /** The "Repository and board" page. */
+  /** The "Sources" page. */
   repositoryBoard?: RepositoryBoardProps;
   /** The Limits page. */
   limitsPage?: DeskLimitsProps;
@@ -35,7 +35,7 @@ const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
 
 export function DeskAgent({ frame, tab, repositoryBoard, limitsPage, onDeleteProject }: DeskAgentProps) {
   // The destinations live in the project sidebar, each at its own address: this screen only draws the one given. Danger
-  // without the right (a project admin) falls back to Repository and board.
+  // without the right (a project admin) falls back to Sources.
   const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'github' : (tab ?? 'github');
 
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;

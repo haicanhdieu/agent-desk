@@ -218,7 +218,7 @@ describe('useShellData: the Provider users page crumbs', () => {
     );
     await ready(m);
     expect(m.result.current.crumbs).toEqual([{ label: 'Connections' }]);
-    // The list itself is not read; the menu mark only counts matched people, as the Repository and board page does.
+    // The list itself is not read; the menu mark only counts matched people, as the Sources page does.
     expect(m.requests(`/api/projects/${P1}/connections`).filter((r) => r.path.endsWith('/connections'))).toEqual([]);
     expect(m.requests('/api/connections')).toEqual([]);
   });
@@ -360,7 +360,7 @@ describe('useShellData: project pages', () => {
     expect(d.projectSwitch?.status).toBe('loading');
     expect(d.projectSwitch?.allProjectsHref).toBe('/o/alice/projects');
     expect(d.projectSwitch?.newProjectHref).toBe('/o/alice/projects/new/repo');
-    // Detail, connection and access, plus the matched-people count behind the Repository and board mark: no list.
+    // Detail, connection and access, plus the matched-people count behind the Sources mark: no list.
     expect(
       m
         .requests('/api/projects')

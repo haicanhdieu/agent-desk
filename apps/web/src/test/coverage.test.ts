@@ -10,7 +10,7 @@ const canvas = JSON.parse(
 // connect-with-credentials modal with a pane; the sign-in redesign (login provider plugins design, "Visual design")
 // drops the "Proof of concept." footer and the sample pane, so these boards have no story.
 // The merged Connections page replaces the Agents destination (list, add, edit, delete and phone boards).
-// The redesigned Repository and board page (#688) replaces the GitHub connection and two-section boards
+// The redesigned Sources page (#688) replaces the GitHub connection and two-section boards
 // (`DeskAgentGitHub*`, `DeskAgentConnection*`); its states are in `repositoryBoard.stories.tsx`.
 const RETIRED_BOARDS = new Set([
   'ProjectConnectionsConnecting',

@@ -154,7 +154,7 @@ export function webhookReasonCopy(
   }
 }
 
-/** The per-side copy of the Repository and board tab. */
+/** The per-side copy of the Sources tab. */
 export const triggerSideCopy = {
   unavailable: (reason: string) => `Webhook is not available for this connection: ${reason}.`,
   setupGuide: 'Setup guide',
@@ -271,7 +271,7 @@ export const disconnectCopy = {
 /** Notices on a project's runs about its repository and board. */
 export const projectNoticeCopy = {
   askAdmin: 'Ask an admin of this project to fix it.',
-  openRepositoryAndBoard: 'Open Repository and board',
+  openRepositoryAndBoard: 'Open Sources',
   commandsMissed: 'Commands may not start runs until this is fixed.',
   no_repository: { title: 'No repository connected', body: 'No repository set. Runs cannot start.' },
   no_board: { title: 'No board connected', body: 'No board set. No tickets will be picked up.' },
@@ -293,9 +293,9 @@ export const sidePickerCopy = {
   board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found', choose: 'Choose a board' },
 } as const;
 
-/** The copy of the redesigned "Repository and board" page: two blocks, a status line and one Edit pane per side. */
+/** The copy of the redesigned "Sources" page: two blocks, a status line and one Edit pane per side. */
 export const repositoryBoardCopy = {
-  pageTitle: 'Repository and board',
+  pageTitle: 'Sources',
   meta: 'A command in a comment on either one can start a run.',
   ignoredLead: "A command didn't start a run?",
   ignoredLink: 'See ignored commands',

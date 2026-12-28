@@ -1919,7 +1919,7 @@ export const DeskRulesSideMenuSetupWarning: Story = deskShellStory({
 export const DeskAgentSideMenu: Story = deskShellStory({
   name: 'Agent & settings, side menu',
   render: () => (
-    <ProjectShellFrame page="repoBoard" fill crumbs={[{ label: 'Repository and board' }]}>
+    <ProjectShellFrame page="repoBoard" fill crumbs={[{ label: 'Sources' }]}>
       <DeskAgentScreen frame={deskFrame} tab="github" repositoryBoard={repositoryBoardPage()} />
     </ProjectShellFrame>
   ),

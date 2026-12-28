@@ -72,7 +72,7 @@ export function orgMenu(i: {
 export interface ProjectSetupState {
   codeHealth: ConnectionHealth;
   boardHealth: ConnectionHealth;
-  /** What "Repository and board" says now; absent while it is not known. */
+  /** What "Sources" says now; absent while it is not known. */
   boardStatus?: BoardStatus;
   /** A side whose connection was removed from the org: it has no health to report. */
   codeConnectionMissing?: boolean;
@@ -165,14 +165,7 @@ export function projectMenuModel(i: {
         ),
       rights.agent &&
         rights.connections &&
-        item(
-          'agentGithub',
-          current,
-          'Repository and board',
-          paths.sources,
-          'branch',
-          withMarker(setup && repoBoardMarker(setup)),
-        ),
+        item('agentGithub', current, 'Sources', paths.sources, 'branch', withMarker(setup && repoBoardMarker(setup))),
       rights.setup &&
         item('setup', current, 'Runners', paths.setup, 'terminal', withMarker(setup && runnersMarker(setup))),
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),

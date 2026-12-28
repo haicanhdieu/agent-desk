@@ -141,10 +141,10 @@ test('TC-61.3: the banner of a failed save stays with Save limits while the pane
   expect((await box(banner)).y).toBe(banner0.y);
 });
 
-// At 360 px the Repository and board panel overflows. The Advance panel holds one short card and fits at 420 px, so it
+// At 360 px the Sources panel overflows. The Advance panel holds one short card and fits at 420 px, so it
 // has no scroll range to prove: it must stay at 0 (an unscrollable panel moves nothing) while the rest stays put.
 for (const [name, overflows, height] of [
-  ['Repository and board', true, 360],
+  ['Sources', true, 360],
   ['Advance', false, 420],
 ] as const) {
   test(`TC-61.4: only the ${name} panel scrolls`, async ({ page }) => {
@@ -175,7 +175,7 @@ for (const [name, overflows, height] of [
 for (const [name, height] of [
   ['Connectors list', 420],
   ['Limits', 420],
-  ['Repository and board', 360],
+  ['Sources', 360],
 ] as const) {
   test(`TC-61.5: Tab reaches the ${name} panel and PageDown scrolls it`, async ({ page }) => {
     await open(page, height);
@@ -235,13 +235,13 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     });
   });
 
-  test('Repository and board', async ({ page }) => {
+  test('Sources', async ({ page }) => {
     await reachesLastControl(page, {
-      destination: 'Repository and board',
-      area: 'Repository and board',
+      destination: 'Sources',
+      area: 'Sources',
       // Only that the last block's last button can be on screen at the end of the scroll. It can be the header's Edit (in
       // view because the header is pinned), so this says nothing about the body controls.
-      last: (p) => p.getByRole('region', { name: 'Repository and board' }).getByRole('button').last(),
+      last: (p) => p.getByRole('region', { name: 'Sources', exact: true }).getByRole('button').last(),
     });
   });
 });
@@ -250,8 +250,8 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
 async function openPinnedBlock(page: Page, width: number) {
   await page.setViewportSize({ width: 1280, height: 240 });
   await page.goto(`/o/${ORG}/p/${ids.project.invoicerWeb}/desk/connections`);
-  await openAgentDestination(page, 'Repository and board');
-  const area = panel(page, 'Repository and board');
+  await openAgentDestination(page, 'Sources');
+  const area = panel(page, 'Sources');
   const repository = area.getByRole('region', { name: 'Repository settings' });
   const header = repository.locator('> div').first();
   const check = repository.getByRole('button', { name: 'Check now' });
@@ -313,8 +313,8 @@ test('a control focused by keyboard is not covered by its pinned block header', 
   await page.setViewportSize({ width: 1280, height: 240 });
   // A polling project: its Repository block ends with "Check now".
   await page.goto(`/o/${ORG}/p/${ids.project.invoicerWeb}/desk/connections`);
-  await openAgentDestination(page, 'Repository and board');
-  const area = panel(page, 'Repository and board');
+  await openAgentDestination(page, 'Sources');
+  const area = panel(page, 'Sources');
   const repository = area.getByRole('region', { name: 'Repository settings' });
   const header = repository.locator('> div').first();
   const check = repository.getByRole('button', { name: 'Check now' });
@@ -371,11 +371,11 @@ async function menuScroller(page: Page) {
 for (const height of [420, 240]) {
   test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no heading or footer`, async ({ page }) => {
     await open(page, height);
-    await openAgentDestination(page, 'Repository and board');
-    await expect(panel(page, 'Repository and board')).toBeVisible();
+    await openAgentDestination(page, 'Sources');
+    await expect(panel(page, 'Sources')).toBeVisible();
     await expectPageFits(page);
     const h0 = await box(heading(page));
-    const area0 = await box(panel(page, 'Repository and board'));
+    const area0 = await box(panel(page, 'Sources'));
     expect(area0.height).toBeGreaterThanOrEqual(120);
 
     const scroller = await menuScroller(page);
@@ -386,7 +386,7 @@ for (const height of [420, 240]) {
     // The menu's scrollbar can change the main column width; what matters is that its contents stay put.
     const h1 = await box(heading(page));
     expect([h1.x, h1.y, h1.height]).toEqual([h0.x, h0.y, h0.height]);
-    expect((await box(panel(page, 'Repository and board'))).height).toBe(area0.height);
+    expect((await box(panel(page, 'Sources'))).height).toBe(area0.height);
 
     // The Limits page's heading stays too.
     await openAgentDestination(page, 'Limits');

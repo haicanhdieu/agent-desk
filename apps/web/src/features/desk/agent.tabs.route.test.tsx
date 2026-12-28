@@ -75,7 +75,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
   it('TC-55.1, TC-20.4: shows the three sidebar items and only the open panel', async () => {
     await open();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    for (const name of ['Repository and board', 'Limits', 'Advance']) {
+    for (const name of ['Sources', 'Limits', 'Advance']) {
       expect(link(name)).toBeInTheDocument();
     }
     expect(within(menu()).queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
@@ -87,7 +87,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
   it('TC-55.2, TC-56.1: each item shows its own panel at its own address', async () => {
     serveBothModes();
     const { router, user } = await open();
-    await pick(user, 'Repository and board');
+    await pick(user, 'Sources');
     // Each side's block shows its own trigger mode; the control that changes it is in that side's Edit pane (BR-15).
     for (const side of ['Repository', 'Board'] as const) {
       const block = await sideBlock(side);
@@ -111,7 +111,7 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
   });
 
   it.each([
-    ['sources', 'Repository and board'],
+    ['sources', 'Sources'],
     ['limits', 'Limits'],
     ['advance', 'Advance'],
   ])('TC-56.3: /desk/%s marks %s and titles the page with it', async (value, title) => {
@@ -122,8 +122,8 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
 
   it('TC-56.2: Back restores the item before', async () => {
     const { router, user } = await open();
-    await pick(user, 'Repository and board');
-    expect(panel('Repository and board')).toBeInTheDocument();
+    await pick(user, 'Sources');
+    expect(panel('Sources')).toBeInTheDocument();
     router.history.back();
     await waitFor(() => expect(currentItems()).toEqual(['Limits']));
     expect(router.state.location.pathname).toBe(`${deskPage}/limits`);
@@ -131,20 +131,20 @@ describe('Agent & settings destinations (BR-55, BR-56, BR-20)', () => {
 
   it('TC-56.4: the sidebar item is reachable and opens its panel from the keyboard', async () => {
     const { user } = await open();
-    link('Repository and board').focus();
+    link('Sources').focus();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(currentItems()).toEqual(['Repository and board']));
-    expect(panel('Repository and board')).toBeInTheDocument();
+    await waitFor(() => expect(currentItems()).toEqual(['Sources']));
+    expect(panel('Sources')).toBeInTheDocument();
   });
 });
 
-/** The block of one side of "Repository and board". */
+/** The block of one side of Sources. */
 const sideBlock = async (side: 'Repository' | 'Board') =>
   within(await screen.findByRole('region', { name: `${side} settings` }));
 const boards = (list: { path: string; name: string }[]) =>
   list.map((b) => ({ ...b, openTickets: null, triggerModes: ['polling'], webhookReason: null }));
 
-describe('Repository and board destination', () => {
+describe('Sources destination', () => {
   it('BR-11: shows both blocks, each side with its choice, account and connection health', async () => {
     await open(
       `${deskPage}/sources`,
@@ -161,7 +161,7 @@ describe('Repository and board destination', () => {
           codeAccountName: 'harbor-labs',
         });
       },
-      'Repository and board',
+      'Sources',
     );
     const repository = await sideBlock('Repository');
     expect(repository.getByText('the skills, code and tools agents use')).toBeInTheDocument();
@@ -175,13 +175,13 @@ describe('Repository and board destination', () => {
   });
 
   it('#495: the Board block shows the board name, not its id', async () => {
-    await open(`${deskPage}/sources`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Sources');
     const board = await sideBlock('Board');
     expect(await board.findByText('invoicer-api issues')).toBeInTheDocument();
   });
 
   it('#495: the Board picker offers each board by its name, not its id', async () => {
-    const { user } = await open(`${deskPage}/sources`, undefined, 'Repository and board');
+    const { user } = await open(`${deskPage}/sources`, undefined, 'Sources');
     await user.click(await screen.findByRole('button', { name: 'Edit board' }));
     await user.click(await screen.findByRole('button', { name: /^Board/ }));
     const list = await screen.findByRole('radiogroup', { name: 'Board' });
@@ -195,7 +195,7 @@ describe('Repository and board destination', () => {
         Response.json({ title: 'Boom', status: 500 }, { status: 500 }),
       ),
     );
-    await open(`${deskPage}/sources`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Sources');
     const board = await sideBlock('Board');
     expect(board.getByText(/invoicer-api/, { selector: '.mono' })).toBeInTheDocument();
   });
@@ -217,7 +217,7 @@ describe('Repository and board destination', () => {
         const row = mockDb.state.projects.find((p) => p.id === projectId);
         if (row) row.boardName = null;
       },
-      'Repository and board',
+      'Sources',
     );
     const board = await sideBlock('Board');
     expect(board.getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
@@ -228,7 +228,7 @@ describe('Repository and board destination', () => {
   });
 });
 
-describe('Repository and board destination, trigger mode per side', () => {
+describe('Sources destination, trigger mode per side', () => {
   const ready = { ready: true, reason: null } as const;
   const notReady = { ready: false, reason: 'not_configured' } as const;
   const sideDto = (over: Record<string, unknown> = {}) => ({
@@ -268,18 +268,16 @@ describe('Repository and board destination, trigger mode per side', () => {
     return sent;
   };
 
-  it('#482: the Repository and board content uses the page width, not the 620px cap', async () => {
-    await open(`${deskPage}/sources`, undefined, 'Repository and board');
+  it('#482: the Sources content uses the page width, not the 620px cap', async () => {
+    await open(`${deskPage}/sources`, undefined, 'Sources');
     await sideBlock('Board');
-    const body = screen
-      .getByRole('region', { name: 'Repository and board' })
-      .querySelector('[class*="agentPanelBody"]');
+    const body = screen.getByRole('region', { name: 'Sources' }).querySelector('[class*="agentPanelBody"]');
     expect(body?.className).toMatch(/agentPanelBodyUncapped/);
   });
 
   it('Use Polling PATCHes only that side with 600', async () => {
     serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: sideDto() }));
-    const { user } = await open(`${deskPage}/sources`, undefined, 'Repository and board');
+    const { user } = await open(`${deskPage}/sources`, undefined, 'Sources');
     const sent = writes();
     const board = await sideBlock('Board');
     await user.click(await board.findByRole('button', { name: 'Use Polling, every 10 min' }));
@@ -289,7 +287,7 @@ describe('Repository and board destination, trigger mode per side', () => {
 
   it("Use Polling with that side's pane open moves the pane to Polling, so Cancel asks nothing", async () => {
     serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: sideDto() }));
-    const { user } = await open(`${deskPage}/sources`, undefined, 'Repository and board');
+    const { user } = await open(`${deskPage}/sources`, undefined, 'Sources');
     const board = await sideBlock('Board');
     await user.click(screen.getByRole('button', { name: 'Edit board' }));
     const form = within(screen.getByRole('complementary', { name: 'Edit board' }));
@@ -317,7 +315,7 @@ describe('Repository and board destination, trigger mode per side', () => {
       ),
     );
     serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: sideDto() }));
-    await open(`${deskPage}/sources`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Sources');
     const board = await sideBlock('Board');
     expect(board.getByText(/Ask an admin of this project to fix it\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
@@ -329,7 +327,7 @@ describe('Repository and board destination, trigger mode per side', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const calls = serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: null }));
-      await open(`${deskPage}/sources`, undefined, 'Repository and board');
+      await open(`${deskPage}/sources`, undefined, 'Sources');
       await sideBlock('Board');
       const settled = calls.n;
       await act(async () => {
@@ -372,9 +370,9 @@ describe('Agent & settings destinations, state (BR-58)', () => {
     const saved = number().value;
     fireEvent.change(number(), { target: { value: '7' } });
     // The unsaved value is asked about, and dropped.
-    await user.click(link('Repository and board'));
+    await user.click(link('Sources'));
     await user.click(await screen.findByRole('button', { name: 'Discard' }));
-    await waitFor(() => expect(currentItems()).toEqual(['Repository and board']));
+    await waitFor(() => expect(currentItems()).toEqual(['Sources']));
     await pick(user, 'Limits');
     await user.click(screen.getByRole('button', { name: 'Edit new runs' }));
     expect(number()).toHaveValue(saved);
@@ -391,7 +389,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
   it('BR-7, BR-10: each destination has its own h1, breadcrumb and document title', async () => {
     const { router } = await open();
     const variants = [
-      [`${deskPage}/sources`, 'Repository and board', 'Repository and board'],
+      [`${deskPage}/sources`, 'Sources', 'Sources'],
       [`${deskPage}/limits`, 'Limits', 'Limits'],
       [`${deskPage}/advance`, 'Advance', 'Advance'],
     ] as const;
@@ -411,16 +409,16 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
     await act(async () => {
       await router.navigate({ href: `${deskPage}/sources` });
     });
-    await waitFor(() => expect(document.title).toBe('Repository and board · invoicer-api · Agent Desk'));
+    await waitFor(() => expect(document.title).toBe('Sources · invoicer-api · Agent Desk'));
     router.history.back();
     await waitFor(() => expect(document.title).toBe('Limits · invoicer-api · Agent Desk'));
     router.history.forward();
-    await waitFor(() => expect(document.title).toBe('Repository and board · invoicer-api · Agent Desk'));
+    await waitFor(() => expect(document.title).toBe('Sources · invoicer-api · Agent Desk'));
   });
 
   it('BR-44: the webhook GitHub panel has no Send test ping, no Manage installation and no Check now', async () => {
     serveBothModes();
-    await open(`${deskPage}/sources`, undefined, 'Repository and board');
+    await open(`${deskPage}/sources`, undefined, 'Sources');
     await screen.findByRole('region', { name: 'Board settings' });
     expect(await screen.findAllByText(/^Trigger mode for /)).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Send test ping' })).not.toBeInTheDocument();
@@ -436,7 +434,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
         if (!row) throw new Error('project missing');
         Object.assign(row, { triggerMode: 'polling', pollIntervalSeconds: 300 });
       },
-      'Repository and board',
+      'Sources',
     );
     expect(await screen.findByRole('button', { name: 'Check now' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send test ping' })).not.toBeInTheDocument();
@@ -444,7 +442,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
   });
 });
 
-describe('Repository and board destination, gating with connection:read', () => {
+describe('Sources destination, gating with connection:read', () => {
   const withoutConnectionRead = () => {
     const access = tenantAccessFixtures.admin;
     server.use(
@@ -465,15 +463,15 @@ describe('Repository and board destination, gating with connection:read', () => 
     const gets = logGets();
     const { router } = await renderRoute(`${deskPage}/sources`);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${projectId}/desk/connections`));
-    expect(within(menu()).queryByRole('link', { name: 'Repository and board' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Repository and board' })).not.toBeInTheDocument();
+    expect(within(menu()).queryByRole('link', { name: 'Sources' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Sources' })).not.toBeInTheDocument();
     expect(gets.filter((p) => p === `/api/projects/${projectId}/connections`)).toEqual([]);
   });
 
   it('with connection:read the item opens the panel and the project connections are read', async () => {
     const gets = logGets();
-    await open(`${deskPage}/sources`, undefined, 'Repository and board');
-    await screen.findByRole('region', { name: 'Repository and board' });
+    await open(`${deskPage}/sources`, undefined, 'Sources');
+    await screen.findByRole('region', { name: 'Sources' });
     await waitFor(() => expect(gets).toContain(`/api/projects/${projectId}/connections`));
   });
 });

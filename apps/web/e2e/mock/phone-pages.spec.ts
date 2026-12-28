@@ -430,7 +430,7 @@ async function expectUsable(page: Page, controls: Locator[]): Promise<void> {
 async function toAgentStep(page: Page): Promise<void> {
   await page.goto(`/o/${ORG}/projects`);
   await page.getByRole('link', { name: 'New project' }).click();
-  // The wizard has no repository step (BR-22): step 1 names the project, which then opens on Repository and board.
+  // The wizard has no repository step (BR-22): step 1 names the project, which then opens on Sources.
   await expect(heading(page, 'Name your project')).toBeVisible();
   await expectPageFits(page, 390);
   await nameProjectAndResumeSetup(page);
@@ -809,12 +809,12 @@ test.describe('BR-65: the run page at 390', () => {
     await expect(page).toHaveURL(new RegExp(`/desk/connections\\?edit=${agentListId(1)}$`));
     await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
 
-    // "Open Repository and board" on a project's Runs, Ignored, when the status is not fine.
+    // "Open Sources" on a project's Runs, Ignored, when the status is not fine.
     await seedShell(page, 'webhookMissing');
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ignored`);
-    await page.getByRole('link', { name: 'Open Repository and board' }).tap();
+    await page.getByRole('link', { name: 'Open Sources' }).tap();
     await expect(page).toHaveURL(/\/desk\/sources$/);
-    await expectAgentDestination(page, 'Repository and board');
+    await expectAgentDestination(page, 'Sources');
   });
 });
 
@@ -1304,14 +1304,14 @@ test.describe('BR-65: Agent & settings at 390', () => {
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
     await page.getByRole('button', { name: 'Open menu' }).click();
-    for (const name of ['Connections', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Sources', 'Limits']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await expect(menu.getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
-    for (const name of ['Connections', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Sources', 'Limits']) {
       await openDestination(page, name);
       await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }

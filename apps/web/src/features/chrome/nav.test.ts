@@ -193,7 +193,7 @@ describe('projectMenuModel', () => {
   const projectLinks = {
     Runs: `${paths(P1)}/runs`,
     Connections: `${paths(P1)}/desk/connections`,
-    'Repository and board': `${paths(P1)}/desk/sources`,
+    Sources: `${paths(P1)}/desk/sources`,
     Runners: `${paths(P1)}/desk/runners`,
     Skills: `${paths(P1)}/desk/skills`,
     Spawners: `${paths(P1)}/desk/spawners`,
@@ -205,11 +205,11 @@ describe('projectMenuModel', () => {
   const linksOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.href]));
   const iconsOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.icon]));
 
-  it('uses the destination icons: branch for Repository and board, sliders for Limits, clock only for Audit log', () => {
+  it('uses the destination icons: branch for Sources, sliders for Limits, clock only for Audit log', () => {
     const icons = iconsOf(menu(tenantAccessFixtures.owner, P1, { repo }));
     expect(icons['Agents']).toBeUndefined();
     expect(icons['Connections']).toBe('key');
-    expect(icons['Repository and board']).toBe('branch');
+    expect(icons['Sources']).toBe('branch');
     expect(icons['Limits']).toBe('sliders');
     expect(icons['Audit log']).toBe('clock');
     expect(icons['Advance']).toBe('warning');
@@ -219,7 +219,7 @@ describe('projectMenuModel', () => {
     const m = menu(tenantAccessFixtures.owner, P1, { repo });
     expect(m.groups.map((g) => [g.heading, g.items?.map((i) => i.label)])).toEqual([
       [undefined, ['Runs']],
-      ['Configure', ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits', 'Advance']],
+      ['Configure', ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits', 'Advance']],
       ['Administration', ['Members', 'Audit log']],
     ]);
   });
@@ -232,7 +232,7 @@ describe('projectMenuModel', () => {
     expect(labels(m.groups)).toEqual([
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
@@ -251,7 +251,7 @@ describe('projectMenuModel', () => {
     expect(labels(m.groups)).toEqual([
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
@@ -317,15 +317,15 @@ describe('projectMenuModel', () => {
     expect(labels(m.groups)).toEqual(['Runs', 'Skills', 'Members', 'Audit log']);
   });
 
-  it('BR-55: shows Repository and board only with agent:read and connection:read together', () => {
+  it('BR-55: shows Sources only with agent:read and connection:read together', () => {
     expect(labels(menu(onP1('agent:read', 'connection:read')).groups)).toEqual([
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Limits',
     ]);
-    expect(labels(menu(onP1('agent:read')).groups)).not.toContain('Repository and board');
-    expect(labels(menu(onP1('connection:read')).groups)).not.toContain('Repository and board');
+    expect(labels(menu(onP1('agent:read')).groups)).not.toContain('Sources');
+    expect(labels(menu(onP1('connection:read')).groups)).not.toContain('Sources');
   });
 
   it.each([
@@ -334,10 +334,10 @@ describe('projectMenuModel', () => {
     ['projectAdmin', true],
     ['member', false],
     ['viewer', false],
-  ] as const)('BR-55: gives the %s Connections and Repository and board: %s', (role, shown) => {
+  ] as const)('BR-55: gives the %s Connections and Sources: %s', (role, shown) => {
     const found = labels(menu(tenantAccessFixtures[role]).groups);
     expect(found.includes('Connections')).toBe(shown);
-    expect(found.includes('Repository and board')).toBe(shown);
+    expect(found.includes('Sources')).toBe(shown);
   });
 
   it('adds Advance only when agent:read and org-level project:delete are both held', () => {
@@ -424,7 +424,7 @@ describe('projectMenuModel', () => {
   });
 
   it.each([
-    ['agentGithub', 'Repository and board'],
+    ['agentGithub', 'Sources'],
     ['agentLimits', 'Limits'],
     ['agentDanger', 'Advance'],
   ] as const)('marks only the %s item as current', (item, label) => {
@@ -437,7 +437,7 @@ describe('projectMenuModel', () => {
   });
 
   it.each([
-    ['agentGithub', 'Repository and board'],
+    ['agentGithub', 'Sources'],
     ['agentLimits', 'Limits'],
     ['agentDanger', 'Advance'],
   ] as const)('keeps the %s address whatever item is current', (item, label) => {
@@ -507,10 +507,10 @@ describe('projectMenuModel', () => {
       ['nobody_matched', 'Match people'],
       ['paused', 'Delayed'],
       ['check_failed', 'Delayed'],
-    ] as const)('marks Repository and board with the status of the page: %s', (kind, text) => {
+    ] as const)('marks Sources with the status of the page: %s', (kind, text) => {
       const boardStatus = { kind, tone: 'warn', text: 'The status line' };
       expect(markersOf(owner({ ...healthy, boardStatus }))).toEqual({
-        'Repository and board': { tone: 'warn', text, label: 'The status line' },
+        Sources: { tone: 'warn', text, label: 'The status line' },
       });
     });
 

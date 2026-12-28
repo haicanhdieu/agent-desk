@@ -352,9 +352,9 @@ describe('switching project from Connections and settings (BR-68)', () => {
     expect(timeout()).toHaveValue('2');
   });
 
-  it("an unsaved trigger pick of P1 on Repository and board shows P2's saved choice, not the pick", async () => {
+  it("an unsaved trigger pick of P1 on Sources shows P2's saved choice, not the pick", async () => {
     const { user, router } = await renderRoute(`${at(P1, 'sources')}`, { scenario: distinct });
-    await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
+    await screen.findByRole('heading', { level: 1, name: 'Sources' });
     const editBoard = async () => {
       await user.click(await screen.findByRole('button', { name: 'Edit board' }));
       return within(await screen.findByRole('complementary', { name: 'Edit board' }));
@@ -375,9 +375,9 @@ describe('switching project from Connections and settings (BR-68)', () => {
     await user.click(within(ask).getByRole('button', { name: 'Discard' }));
     await connectionsHeading();
     expect(selectedItem()).toEqual(['Connections']);
-    await user.click(menuLink('Repository and board'));
+    await user.click(menuLink('Sources'));
 
-    await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
+    await screen.findByRole('heading', { level: 1, name: 'Sources' });
     expect(screen.queryByRole('complementary', { name: 'Edit board' })).toBeNull();
     pane = await editBoard();
     expect(trigger()).toHaveAccessibleName(/^Trigger mode Polling/);

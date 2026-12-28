@@ -35,7 +35,7 @@ const deskPage = `/o/${ORG}/p/${INVOICER_API}/desk`;
 const projectBase = `/o/${ORG}/p/${INVOICER_API}`;
 
 /** The destinations of the project sidebar that have their own `/desk/` address, in menu order. */
-const DESTINATIONS = ['Repository and board', 'Limits', 'Advance'] as const;
+const DESTINATIONS = ['Sources', 'Limits', 'Advance'] as const;
 const connectionsPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 /** The page heading of Connections, where the old Agents destination now lives. */
 const connectionsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Connections', exact: true });
@@ -46,7 +46,7 @@ const addConnector = (page: Page) => page.getByRole('button', { name: 'Add conne
 const editLive = (page: Page) => page.getByRole('button', { name: 'Edit live runs', exact: true });
 const idleField = (page: Page) => page.getByLabel('Pause after no activity', { exact: true });
 
-async function openAgentPage(page: Page, path = 'sources', title = 'Repository and board'): Promise<void> {
+async function openAgentPage(page: Page, path = 'sources', title = 'Sources'): Promise<void> {
   await page.goto(`${deskPage}/${path}`);
   // Each destination titles the page (#365): /desk/limits opens the page titled Limits.
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -68,7 +68,7 @@ async function pickAgentPlugin(page: Page): Promise<void> {
 }
 
 test.describe('BR-55: the Project menu destinations', () => {
-  test('TC-55.1: opens on Repository and board with three destinations in the sidebar, no Agents entry and only its panel (TC-20.1, TC-20.4)', async ({
+  test('TC-55.1: opens on Sources with three destinations in the sidebar, no Agents entry and only its panel (TC-20.1, TC-20.4)', async ({
     page,
   }) => {
     await openAgentPage(page);
@@ -77,24 +77,35 @@ test.describe('BR-55: the Project menu destinations', () => {
     await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveCount(0);
     await expect(menu.getByRole('list', { name: 'Configure' })).toBeVisible();
     await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
-    await expect(currentProjectItem(page)).toHaveText('Repository and board');
+    await expect(currentProjectItem(page)).toHaveText('Sources');
     await expect(page.getByRole('tablist', { name: 'Agent and project settings' })).toHaveCount(0);
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
-    await expect(agentPanel(page, 'Repository and board')).toBeVisible();
+    await expect(agentPanel(page, 'Sources')).toBeVisible();
     await expect(limitsField(page)).toHaveCount(0);
     await expect(boardBlock(page)).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
+  test('the page is named Sources in the sidebar, page title, breadcrumb and region label (#736)', async ({ page }) => {
+    await openAgentPage(page);
+    await expect(currentProjectItem(page)).toHaveText('Sources');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sources', exact: true })).toBeVisible();
+    await expect(page).toHaveTitle('Sources · invoicer-api · Agent Desk');
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.getByText('Sources', { exact: true })).toBeVisible();
+    await expect(agentPanel(page, 'Sources')).toBeVisible();
+    await expect(page.getByText('Repository and board', { exact: true })).toHaveCount(0);
+  });
+
   test('TC-55.2: each destination shows only its own content (TC-20.1, TC-20.2, TC-20.3)', async ({ page }) => {
     await openAgentPage(page);
-    await expect(currentProjectItem(page)).toHaveText('Repository and board');
+    await expect(currentProjectItem(page)).toHaveText('Sources');
     // #365: the supporting copy is the page header's row, above the details, and the panel draws no heading of its own.
-    const connectionTitle = page.getByRole('heading', { level: 1, name: 'Repository and board', exact: true });
+    const connectionTitle = page.getByRole('heading', { level: 1, name: 'Sources', exact: true });
     await expect(connectionTitle.locator('xpath=ancestor::header[1]')).toContainText(
       'A command in a comment on either one can start a run.',
     );
-    await expect(page.getByRole('heading', { level: 2, name: 'Repository and board' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 2, name: 'Sources' })).toHaveCount(0);
     await expect(boardBlock(page)).toBeVisible();
     await expect(connectionsHeading(page)).toHaveCount(0);
     await expect(limitsField(page)).toHaveCount(0);
@@ -110,8 +121,8 @@ test.describe('BR-55: the Project menu destinations', () => {
     await expect(deleteProject(page).first()).toBeVisible();
     await expect(limitsField(page)).toHaveCount(0);
 
-    await openAgentDestination(page, 'Repository and board');
-    await expect(currentProjectItem(page)).toHaveText('Repository and board');
+    await openAgentDestination(page, 'Sources');
+    await expect(currentProjectItem(page)).toHaveText('Sources');
     await expect(boardBlock(page)).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
   });
@@ -127,16 +138,16 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     await expect(page).toHaveURL(/\/desk\/limits$/);
     await openAgentDestination(page, 'Advance');
     await expect(page).toHaveURL(/\/desk\/advance$/);
-    await openAgentDestination(page, 'Repository and board');
+    await openAgentDestination(page, 'Sources');
     await expect(page).toHaveURL(/\/desk\/sources$/);
   });
 
-  test('TC-56.2: Back from Limits shows Repository and board and the address is /desk/sources', async ({ page }) => {
+  test('TC-56.2: Back from Limits shows Sources and the address is /desk/sources', async ({ page }) => {
     await openAgentPage(page);
     await openAgentDestination(page, 'Limits');
     await expectAgentDestination(page, 'Limits');
     await page.goBack();
-    await expectAgentDestination(page, 'Repository and board');
+    await expectAgentDestination(page, 'Sources');
     await expect(page).toHaveURL(/\/desk\/sources$/);
   });
 
@@ -149,10 +160,10 @@ test.describe('BR-56: destination URLs and keyboard', () => {
   test('TC-56.4: Tab and Enter move through the destination links and open one', async ({ page }) => {
     await openAgentPage(page);
     const menu = projectNav(page);
-    // The project Connections entry sits right before Repository and board in the menu.
+    // The project Connections entry sits right before Sources in the menu.
     await menu.getByRole('link', { name: 'Connections', exact: true }).focus();
     await page.keyboard.press('Tab');
-    await expect(menu.getByRole('link', { name: 'Repository and board', exact: true })).toBeFocused();
+    await expect(menu.getByRole('link', { name: 'Sources', exact: true })).toBeFocused();
     // Dependency order: Runners, Skills and Spawners come before Limits.
     for (const name of ['Runners', 'Skills', 'Spawners']) {
       await page.keyboard.press('Tab');
@@ -169,7 +180,7 @@ test.describe('BR-56: destination URLs and keyboard', () => {
 
 test.describe('legacy ?tab addresses', () => {
   for (const [tab, path, title] of [
-    ['github', 'sources', 'Repository and board'],
+    ['github', 'sources', 'Sources'],
     ['limits', 'limits', 'Limits'],
     ['danger', 'advance', 'Advance'],
   ] as const) {
@@ -214,7 +225,7 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await openAgentPage(page);
-    for (const name of ['Connections', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Sources', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
     await expect(projectNav(page).getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
@@ -222,7 +233,7 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
     expect(new URL(page.url()).pathname).toMatch(/\/desk\/sources$/);
 
     await openAgentPage(page, 'advance', 'Connections');
-    for (const name of ['Connections', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Sources', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
     await expect(projectNav(page).getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
@@ -286,7 +297,7 @@ test.describe('BR-58: changing destination drops the pane', () => {
     await expect(page.getByText('Limits saved')).toBeVisible();
     await editLive(page).click();
     await idleField(page).fill('7');
-    await (await agentLink(page, 'Repository and board')).click();
+    await (await agentLink(page, 'Sources')).click();
     await page.getByRole('button', { name: 'Discard' }).click();
     await openAgentDestination(page, 'Limits');
     await editLive(page).click();
@@ -303,7 +314,7 @@ test.describe('BR-59: per-destination errors', () => {
     const list = page.getByRole('region', { name: 'Connectors list' });
     await expect(list.getByText('Agents could not be loaded.')).toBeVisible({ timeout: 15_000 });
     await expect(list.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await openAgentDestination(page, 'Repository and board');
+    await openAgentDestination(page, 'Sources');
     await expect(boardBlock(page)).toBeVisible();
     await openAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
@@ -336,19 +347,19 @@ test.describe('BR-59: per-destination errors', () => {
 });
 
 test.describe('BR-60: links land on the right destination', () => {
-  test('TC-60.1: "Open Repository and board" on Runs, Ignored opens Repository and board', async ({ page }) => {
+  test('TC-60.1: "Open Sources" on Runs, Ignored opens Sources', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'repository-needs-reconnect');
     await page.goto(`${projectBase}/runs?filter=ignored`);
-    await page.getByRole('link', { name: 'Open Repository and board' }).click();
-    await expectAgentDestination(page, 'Repository and board');
+    await page.getByRole('link', { name: 'Open Sources' }).click();
+    await expectAgentDestination(page, 'Sources');
     await expect(page).toHaveURL(/\/desk\/sources$/);
   });
 
-  test('TC-60.2: "Open Repository and board" on the runs page opens Repository and board', async ({ page }) => {
+  test('TC-60.2: "Open Sources" on the runs page opens Sources', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'webhook-not-ready');
     await page.goto(`${projectBase}/runs`);
-    await page.getByRole('link', { name: 'Open Repository and board' }).click();
-    await expectAgentDestination(page, 'Repository and board');
+    await page.getByRole('link', { name: 'Open Sources' }).click();
+    await expectAgentDestination(page, 'Sources');
     await expect(boardBlock(page)).toBeVisible();
   });
 
@@ -423,7 +434,7 @@ test.describe('BR-60: links land on the right destination', () => {
 const connectionTab = `${deskPage}/sources`;
 const CONNECTION_PATH = '^/api/projects/[^/]+/connection$';
 const PROJECT_PATH = '^/api/projects/[^/]+$';
-const tabPanel = (page: Page) => page.getByRole('region', { name: 'Repository and board', exact: true });
+const tabPanel = (page: Page) => page.getByRole('region', { name: 'Sources', exact: true });
 type Side = 'Repository' | 'Board';
 const sideBlock = (page: Page, side: Side) => page.getByRole('region', { name: `${side} settings`, exact: true });
 
@@ -605,7 +616,7 @@ test.describe('BR-9: the plugin tip and the Setup guide link', () => {
   });
 });
 
-test.describe('the Repository and board tab: loading and error', () => {
+test.describe('the Sources tab: loading and error', () => {
   test('shows a loading state while the provider catalog is read, then both sides', async ({ page }) => {
     await answerRequest(page, { method: 'GET', path: '^/api/providers$', times: 1, hold: true });
     await page.goto(connectionTab);

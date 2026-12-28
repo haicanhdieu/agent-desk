@@ -533,11 +533,8 @@ describe('WebhookConfigDialog managed body', () => {
         {...mprops({ config: managed({ board: null }), boardHref: '/o/acme/p/p1/desk/connections' })}
       />,
     );
-    expect(screen.getByText(/^Pick a board on/)).toHaveTextContent('Pick a board on Repository and board first.');
-    expect(screen.getByRole('link', { name: 'Repository and board' })).toHaveAttribute(
-      'href',
-      '/o/acme/p/p1/desk/connections',
-    );
+    expect(screen.getByText(/^Pick a board on/)).toHaveTextContent('Pick a board on Sources first.');
+    expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute('href', '/o/acme/p/p1/desk/connections');
     expect(screen.getByRole('button', { name: 'Create webhook' })).toBeDisabled();
   });
 
@@ -547,7 +544,7 @@ describe('WebhookConfigDialog managed body', () => {
   });
 
   it.each([
-    ['webhook_board_missing', 'Pick a board on Repository and board first.'],
+    ['webhook_board_missing', 'Pick a board on Sources first.'],
     ['webhook_secret_missing', 'The signing secret is not set. Reconnect to set it, then create the webhook.'],
     ['webhook_unreachable', 'Example Board Provider could not reach Agent Desk. Check the public URL and try again.'],
     ['reauth', 'The connection needs to be reconnected before a webhook can be created.'],

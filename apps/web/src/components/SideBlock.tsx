@@ -57,7 +57,7 @@ function Action({ action }: { action: BlockAction }) {
   );
 }
 
-/** One side of "Repository and board": what is chosen, how comments are noticed, and each problem with its fix. */
+/** One side of "Sources": what is chosen, how comments are noticed, and each problem with its fix. */
 export function SideBlock({
   title,
   description,

@@ -54,7 +54,7 @@ import type { RepositoryBoardProps } from '@/screens/RepositoryBoard';
 
 export const Route = createFileRoute('/o/$org/p/$project/desk/sources')({
   staticData: {
-    chrome: { mode: 'standard', scope: 'project', item: 'agentGithub', crumb: 'Repository and board', fill: true },
+    chrome: { mode: 'standard', scope: 'project', item: 'agentGithub', crumb: 'Sources', fill: true },
   },
   // Desk config is for roles that hold `agent:read` on this project (owner and admin); the guard runs before any
   // loader. The API stays the authority.
@@ -206,7 +206,7 @@ function useSideCheck(org: string, projectId: string, side: TriggerSide) {
 }
 
 /**
- * "Repository and board": the two blocks, the Edit pane of one side with its one Save, the remove confirm and the
+ * "Sources": the two blocks, the Edit pane of one side with its one Save, the remove confirm and the
  * webhook setup.
  */
 function useRepositoryBoard(org: string, projectId: string) {

@@ -62,7 +62,7 @@ export const WithMarkers: Story = {
             marker: { tone: 'warn', text: 'Needs reconnect', label: 'A connection needs reconnecting' },
           },
           {
-            label: 'Repository and board',
+            label: 'Sources',
             href: '#',
             icon: 'branch',
             marker: { tone: 'warn', text: 'Not chosen', label: 'Board not chosen' },

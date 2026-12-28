@@ -38,7 +38,7 @@ import {
 import { paneSelect, pickOption } from '../select';
 
 /*
- * BR-44: the Repository and board tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
+ * BR-44: the Sources tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
  * installation", no "Check now" and no empty action row. Polling: "Check now" only.
  */
 test.describe.configure({ timeout: 60_000 });
@@ -58,7 +58,7 @@ async function editSide(page: Page, side: 'Repository' | 'Board') {
 async function openGithubTab(page: Page, project: string) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/o/${ORG}/p/${project}/desk/sources`);
-  const connection = page.getByRole('region', { name: 'Repository and board' });
+  const connection = page.getByRole('region', { name: 'Sources', exact: true });
   await expect(connection.getByText(/^Trigger mode for /)).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
   return connection;
@@ -541,7 +541,7 @@ const withUntestedDefaultRunner = (page: Page) =>
     RUNNERS_SCENARIO_KEY,
     'runners-migrated',
   ] as const);
-const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const CONFIGURE = ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits'];
 const ADMINISTRATION = ['Members', 'Audit log'];
 const OWNER_MENU = [
   'All projects',
@@ -1473,11 +1473,11 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.5: from Repository and board, Limits and Advance, P2 opens on Connections with no tab in the address', async ({
+    test('TC-51.5: from Sources, Limits and Advance, P2 opens on Connections with no tab in the address', async ({
       page,
     }) => {
       await page.goto(deskUrl('connections'));
-      for (const name of ['Repository and board', 'Limits', 'Advance']) {
+      for (const name of ['Sources', 'Limits', 'Advance']) {
         await openAgentDestination(page, name);
         await expect(page).toHaveURL(/\/desk\/(sources|limits|advance)$/);
         await switchTo(page, 'invoicer-web');
@@ -1649,7 +1649,7 @@ test.describe('The project switcher', () => {
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
-      await openAgentDestination(page, 'Repository and board');
+      await openAgentDestination(page, 'Sources');
       await expect(page.getByRole('complementary', { name: 'Edit board' })).toHaveCount(0);
       await expect(sideBlock(page, 'Board').getByText('Polling every 30 min')).toBeVisible();
       pane = await editSide(page, 'Board');
@@ -2050,15 +2050,13 @@ test.describe('BR-41: the run page header', () => {
     );
   });
 
-  test('TC-41.4: "Open Repository and board" on a warning opens the Repository and board destination', async ({
-    page,
-  }) => {
+  test('TC-41.4: "Open Sources" on a warning opens the Sources destination', async ({ page }) => {
     await seedShell(page, 'webhookMissing');
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ignored`);
     await expect(page.getByText(/^Commands on the (board|repository) may not arrive\.$/).first()).toBeVisible();
-    await page.getByRole('link', { name: 'Open Repository and board' }).click();
+    await page.getByRole('link', { name: 'Open Sources' }).click();
     await expect(page).toHaveURL(/\/desk\/sources$/);
-    await expectAgentDestination(page, 'Repository and board');
+    await expectAgentDestination(page, 'Sources');
   });
 
   test('TC-41.5: "Change time limit" on a timed-out run opens the Limits destination', async ({ page }) => {

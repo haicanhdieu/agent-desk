@@ -331,7 +331,7 @@ describe('runs route', () => {
     expect(screen.queryByText(/No webhooks from GitHub/)).toBeNull();
   });
 
-  it('BR-14: the problems view shows the status line of Repository and board', async () => {
+  it('BR-14: the problems view shows the status line of Sources', async () => {
     await renderRoute(`${base}/runs?filter=ignored`, {
       scenario: () => {
         const row = mockDb.state.projects.find((p) => p.id === projectId);
@@ -342,7 +342,7 @@ describe('runs route', () => {
     expect(
       await within(screen.getByRole('main')).findByText("Runs can't start. Reconnect GitHub."),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Repository and board' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Open Sources' })).toHaveAttribute(
       'href',
       `/o/alice/p/${projectId}/desk/sources`,
     );
@@ -1090,10 +1090,10 @@ describe('runs route, repository and board health', () => {
   const boardReconnect = (provider: string) =>
     `Tickets aren't picked up. Reconnect ${provider}. Comments in the repository still work.`;
   const menu = () => screen.getByRole('navigation', { name: 'Project menu' });
-  const pageLink = () => screen.getByRole('link', { name: 'Open Repository and board' });
+  const pageLink = () => screen.getByRole('link', { name: 'Open Sources' });
   const pageHref = `/o/alice/p/${projectId}/desk/sources`;
 
-  it('BR-14: shows the status of Repository and board for a revoked board connection, with a link to the page', async () => {
+  it('BR-14: shows the status of Sources for a revoked board connection, with a link to the page', async () => {
     await renderRoute(`${base}/runs`, {
       scenario: sicken({ ...jiraBoard, boardHealth: 'needs_reconnect', boardPath: 'OPS' }),
     });
@@ -1116,11 +1116,11 @@ describe('runs route, repository and board health', () => {
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
       expect(await within(screen.getByRole('main')).findByText(boardReconnect('Jira'))).toBeInTheDocument();
       expect(screen.getByText(/Ask an admin of this project to fix it\./)).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Open Repository and board' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Open Sources' })).toBeNull();
     },
   );
 
-  it('BR-57: a project admin gets the link to Repository and board', async () => {
+  it('BR-57: a project admin gets the link to Sources', async () => {
     await renderRoute(`${base}/runs`, {
       scenario: () => {
         applyProjectSpace(mockDb, { role: 'projectAdmin' });
@@ -1149,7 +1149,7 @@ describe('runs route, repository and board health', () => {
     });
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
     expect(screen.queryByText(/No board/)).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Open Repository and board' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open Sources' })).toBeNull();
   });
 
   it('shows "{Provider} is unavailable" for a board whose plugin is no longer installed', async () => {

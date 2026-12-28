@@ -29,7 +29,7 @@ export interface RepositoryBoardProps {
   discard?: { onKeep(): void; onDiscard(): void };
 }
 
-/** The content of "Repository and board": a status line and one block per side. */
+/** The content of "Sources": a status line and one block per side. */
 export function RepositoryBoardPanel({
   state = 'ready',
   error,

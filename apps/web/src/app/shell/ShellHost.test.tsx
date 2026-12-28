@@ -102,10 +102,7 @@ function buildTree(): AnyRoute {
       <Page name="Missing" state="notFound" />,
     ),
     route('/o/$org/p/$project/desk/agent', standard({ scope: 'project', item: 'agent', crumb: 'Agents' })),
-    route(
-      '/o/$org/p/$project/desk/sources',
-      standard({ scope: 'project', item: 'agentGithub', crumb: 'Repository and board' }),
-    ),
+    route('/o/$org/p/$project/desk/sources', standard({ scope: 'project', item: 'agentGithub', crumb: 'Sources' })),
     route('/o/$org/p/$project/desk/limits', standard({ scope: 'project', item: 'agentLimits', crumb: 'Limits' })),
     route('/o/$org/p/$project/desk/advance', standard({ scope: 'project', item: 'agentDanger', crumb: 'Advance' })),
   ]);
@@ -257,7 +254,7 @@ describe('ShellHost: each Desk destination marks its own menu item', () => {
       .map((link) => link.textContent);
 
   it.each([
-    ['sources', 'Repository and board', 'Repository and board'],
+    ['sources', 'Sources', 'Sources'],
     ['limits', 'Limits', 'Limits'],
     ['advance', 'Advance', 'Advance'],
   ])('a deep link to /desk/%s marks %s and titles the page %s', async (page, item, title) => {

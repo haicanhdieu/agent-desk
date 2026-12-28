@@ -504,7 +504,7 @@ export async function holdReads(page: Page, config: HoldConfig): Promise<void> {
 
 /** Step 1 of the new-project wizard (the name), then the wizard on to the Agent step from the project list. */
 export async function nameProjectAndResumeSetup(page: Page, name = 'demo'): Promise<void> {
-  // The wizard has no repository step (BR-22): step 1 names the project, which opens on Repository and board; the
+  // The wizard has no repository step (BR-22): step 1 names the project, which opens on Sources; the
   // wizard goes on from "Resume setup" on the project list.
   await page.getByRole('textbox', { name: 'Project name' }).fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
@@ -676,7 +676,7 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 }
 
 /** The Agent & settings destinations besides Connections, named as they appear in the project sidebar (no Agents entry). */
-export const AGENT_DESTINATIONS = ['Repository and board', 'Limits', 'Advance'] as const;
+export const AGENT_DESTINATIONS = ['Sources', 'Limits', 'Advance'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
 /** The destinations only a project admin gets: Limits also opens read-only for a member or viewer (hierarchical resource allocation BR-5). */
 export const ADMIN_AGENT_DESTINATIONS = AGENT_DESTINATIONS.filter((name) => name !== 'Limits');

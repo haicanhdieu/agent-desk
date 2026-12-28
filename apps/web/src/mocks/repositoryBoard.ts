@@ -1,4 +1,4 @@
-// Fixtures of the "Repository and board" page: a GitHub repository on Webhook and a Jira board on Polling.
+// Fixtures of the "Sources" page: a GitHub repository on Webhook and a Jira board on Polling.
 import type { SideBlockProps } from '@/components/SideBlock';
 import type { SideEditPaneProps } from '@/components/SideEditPane';
 import type { RepositoryBoardProps, RepositoryBoardStatus } from '@/screens/RepositoryBoard';

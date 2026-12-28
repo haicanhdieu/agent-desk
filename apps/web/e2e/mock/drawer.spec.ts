@@ -144,7 +144,7 @@ test.describe('BR-61: drawer content and picking', () => {
       'All projects',
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
@@ -161,7 +161,7 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     expect(await labelsOf(nav)).toEqual(desktop);
-    for (const name of ['Connections', 'Repository and board', 'Limits', 'Advance']) {
+    for (const name of ['Connections', 'Sources', 'Limits', 'Advance']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     const runs = nav.getByRole('link', { name: /^Runs/ });

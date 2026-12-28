@@ -1332,7 +1332,7 @@ describe('managed webhook on the Connections page', () => {
     expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeEnabled();
   });
 
-  it('with no board the link goes to the Repository and board tab, not the Agents tab', async () => {
+  it('with no board the link goes to the Sources tab, not the Agents tab', async () => {
     const { user } = await open('owner', PATH, () => {
       applyManagedWebhookScenario({});
       scenarios.projectConnections('managed-board-no-board', P);
@@ -1341,7 +1341,7 @@ describe('managed webhook on the Connections page', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
     await user.click(await screen.findByRole('button', { name: 'Configure webhook' }));
     const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
-    const link = await within(dialog).findByRole('link', { name: /Repository and board/ });
+    const link = await within(dialog).findByRole('link', { name: /Sources/ });
     expect(link.getAttribute('href')).toMatch(/\/desk\/sources$/);
   });
 

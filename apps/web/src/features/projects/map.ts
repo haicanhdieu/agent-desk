@@ -257,7 +257,7 @@ export function repoSideStatus(health: ConnectionHealth, working: RepoBlockProps
   return working;
 }
 
-/** What the status of "Repository and board" is decided from. */
+/** What the status of "Sources" is decided from. */
 export interface BoardFacts {
   project: ProjectDto;
   connection: ProjectConnectionDto;
@@ -369,7 +369,7 @@ function problemStatus(facts: BoardFacts, kind: SideProblemKind, side: TriggerSi
 }
 
 /**
- * The one decision of what "Repository and board" says: the first state that applies (BR-14). The page, the side menu
+ * The one decision of what "Sources" says: the first state that applies (BR-14). The page, the side menu
  * mark and the Runs banner all use it.
  */
 export function boardStatusOf(facts: BoardFacts): BoardStatus {
@@ -495,7 +495,7 @@ function problemOf(facts: BoardFacts, side: TriggerSide, kind: SideProblemKind, 
   }
 }
 
-/** One block of "Repository and board": the choice, its trigger mode and its problems with their fixes (BR-11). */
+/** One block of "Sources": the choice, its trigger mode and its problems with their fixes (BR-11). */
 export function sideBlockOf(facts: BoardFacts, side: TriggerSide, input: SideBlockInput): SideBlockProps {
   const copy = repositoryBoardCopy;
   const own = sideOf(facts.project, side);

@@ -719,7 +719,7 @@ test.describe('BR-4, BR-5: a revoked connection on the pages of its project', ()
 
     await page.goto(runsUrl());
     await expect(reconnectWarning(page).first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('main').getByRole('link', { name: 'Open Repository and board' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Open Sources' })).toBeVisible();
   });
 
   test('TC-5.1: Reconnect on the row makes it Working and the project stops warning', async () => {

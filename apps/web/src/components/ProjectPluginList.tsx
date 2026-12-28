@@ -142,7 +142,7 @@ export function ProjectPluginList({
       <header className={styles.head}>
         <p className={styles.text}>
           Agents, repositories and boards this project is connected to.
-          <span className={rowStyles.phoneHide}> Pick the repository and board from them on Repository and board.</span>
+          <span className={rowStyles.phoneHide}> Pick the repository and board from them on Sources.</span>
         </p>
         <p className={styles.hint} id="kind-filter-hint">
           Show: select one or more kinds

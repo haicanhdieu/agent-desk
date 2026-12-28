@@ -35,7 +35,7 @@ const wide = (
   name,
   globals: viewport(1440, 900),
   render: () => (
-    <ProjectShellFrame page="connections" fill crumbs={[{ label: 'Repository and board' }]}>
+    <ProjectShellFrame page="connections" fill crumbs={[{ label: 'Sources' }]}>
       <DeskAgent frame={{ ...deskFrame, ...(warning && { warning }) }} tab="github" repositoryBoard={repositoryBoard} />
     </ProjectShellFrame>
   ),

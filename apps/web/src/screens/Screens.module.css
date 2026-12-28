@@ -905,7 +905,7 @@
   gap: 14px;
   max-width: 620px;
 }
-/* Limits and Repository and board: no cap on the whole panel. The Repository and board panel fills the page width, so the segmented
+/* Limits and Sources: no cap on the whole panel. The Sources panel fills the page width, so the segmented
    trigger-mode labels stay on one line; do not re-add a cap (#381, #482). */
 .agentPanelBodyUncapped {
   max-width: none;

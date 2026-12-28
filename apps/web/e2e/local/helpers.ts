@@ -1409,7 +1409,7 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
     tab === 'agents' ? connectionsUrl(handle, projectId) : deskUrl(handle, projectId, DESTINATION_PATH[tab]),
   );
   const menu = page.getByRole('navigation', { name: 'Project menu' });
-  const names = { agents: 'Connections', github: 'Repository and board', limits: 'Limits', danger: 'Advance' };
+  const names = { agents: 'Connections', github: 'Sources', limits: 'Limits', danger: 'Advance' };
   // A project admin has no Advance item: the address falls back to Connections, and the menu marks Connections then.
   const current =
     tab === 'danger' && (await menu.getByRole('link', { name: 'Advance', exact: true }).count()) === 0
@@ -1419,12 +1419,12 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
-// ---- "Repository and board": one block and one Edit pane per side ----
+// ---- Sources: one block and one Edit pane per side ----
 
 export type BoardSide = 'Repository' | 'Board';
 
-/** The content of "Repository and board" (the side menu repeats the status text, so status assertions start here). */
-export const repositoryBoard = (page: Page) => page.getByRole('region', { name: 'Repository and board', exact: true });
+/** The content of Sources (the side menu repeats the status text, so status assertions start here). */
+export const repositoryBoard = (page: Page) => page.getByRole('region', { name: 'Sources', exact: true });
 export const sideBlock = (page: Page, side: BoardSide) =>
   page.getByRole('region', { name: `${side} settings`, exact: true });
 export const sidePane = (page: Page, side: BoardSide) =>

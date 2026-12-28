@@ -36,7 +36,7 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const CONFIGURE = ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits'];
 const ADMINISTRATION = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Advance item is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ADMINISTRATION];
@@ -536,10 +536,10 @@ test.describe('The project switcher', () => {
     await expect(forbidden(page)).toHaveCount(0);
   });
 
-  test("TC-51.5: from Repository and board, Limits and Advance, P2's Agent & settings opens on Connections with no tab in the address", async () => {
+  test("TC-51.5: from Sources, Limits and Advance, P2's Agent & settings opens on Connections with no tab in the address", async () => {
     const page = cast.o.page;
     await page.goto(projectUrl(cast.p1, 'desk/sources'));
-    for (const name of ['Repository and board', 'Limits', 'Advance']) {
+    for (const name of ['Sources', 'Limits', 'Advance']) {
       await projectMenu(page).getByRole('link', { name, exact: true }).click();
       await expect(page).toHaveURL(/\/desk\/(sources|limits|advance)$/, FIRST);
       await expect(projectMenu(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');

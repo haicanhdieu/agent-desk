@@ -171,7 +171,7 @@ const projectBase = `${base}/p/invoicer-api`;
 const projectItems = {
   runs: { label: 'Runs', href: `${projectBase}/runs`, icon: 'runs' as const, badge: 1 },
   connections: { label: 'Connections', href: `${projectBase}/desk/connections`, icon: 'key' as const },
-  repoBoard: { label: 'Repository and board', href: `${projectBase}/desk/sources`, icon: 'branch' as const },
+  repoBoard: { label: 'Sources', href: `${projectBase}/desk/sources`, icon: 'branch' as const },
   setup: { label: 'Runners', href: `${projectBase}/desk/runners`, icon: 'terminal' as const },
   skills: { label: 'Skills', href: `${projectBase}/desk/skills`, icon: 'skill-file' as const },
   rules: { label: 'Spawners', href: `${projectBase}/desk/spawners`, icon: 'rule' as const },

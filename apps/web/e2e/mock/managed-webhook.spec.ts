@@ -66,7 +66,7 @@ async function openDialog(page: Page, managed: Managed, project: Project = 'mana
 }
 
 async function goToRepoBoard(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Repository and board' }).click();
+  await page.getByRole('link', { name: 'Sources', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
 }
 
@@ -529,16 +529,16 @@ test.describe('BR-16: no board picked', () => {
     await seed(page, {}, 'managed-board-no-board');
     await openConnections(page);
     const dialog = await openWebhook(page);
-    await expect(dialog.getByText('Pick a board on Repository and board first.')).toBeVisible();
-    await expect(dialog.getByRole('link', { name: /Repository and board/ })).toBeVisible();
+    await expect(dialog.getByText('Pick a board on Sources first.')).toBeVisible();
+    await expect(dialog.getByRole('link', { name: /Sources/ })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Create webhook' })).toBeDisabled();
   });
 
-  test('TC-16.2: the link opens Repository and board', async ({ page }) => {
+  test('TC-16.2: the link opens Sources', async ({ page }) => {
     await seed(page, {}, 'managed-board-no-board');
     await openConnections(page);
     const dialog = await openWebhook(page);
-    await dialog.getByRole('link', { name: /Repository and board/ }).click();
+    await dialog.getByRole('link', { name: /Sources/ }).click();
     await expect(page).toHaveURL(/\/desk\/agent/);
     await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
   });

@@ -229,14 +229,14 @@ describe('the project pages in the app shell', () => {
       'All projects',
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
       'Limits',
+      'Advance',
       'Members',
       'Audit log',
-      'Delete project',
       'harbor-labs / invoicer-api',
       'Same repository',
     ]);
@@ -292,9 +292,7 @@ describe('the project pages in the app shell', () => {
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
     await renderRoute(`/o/alice/p/${P1}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() =>
-      expect(links()).toEqual(expect.arrayContaining(['Connections', 'Repository and board', 'Limits'])),
-    );
+    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Connections', 'Sources', 'Limits'])));
     cleanup();
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });

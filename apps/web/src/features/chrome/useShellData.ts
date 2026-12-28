@@ -147,7 +147,7 @@ function repoOf(
 }
 
 /**
- * The reads the status of "Repository and board" needs besides the project and its connection: the project's
+ * The reads the status of "Sources" needs besides the project and its connection: the project's
  * connections (only to tell "nothing connected" apart, unless `listAlways`) and how many people each chosen
  * connection maps. Each is sent only for a reader who may make it.
  */
@@ -260,7 +260,7 @@ export function useShellData(input: ShellInput): ShellData {
     ...projectConnectionsQuery(tenantSlug ?? '', projectId ?? ''),
     enabled: connectionOn,
   });
-  // The side menu mark says what the Repository and board page says, from the same reads.
+  // The side menu mark says what the Sources page says, from the same reads.
   const boardReads = useBoardReads(tenantSlug ?? '', projectId ?? '', {
     project: projectOn && deskRightsOf(access, projectId ?? '').agent ? detailQ.data : undefined,
     access,

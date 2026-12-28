@@ -60,10 +60,10 @@ const projectRow = () => {
 const menuLink = (name: string) =>
   within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
 
-const PATH_OF = { Limits: 'limits', 'Repository and board': 'sources', Advance: 'advance' } as const;
+const PATH_OF = { Limits: 'limits', Sources: 'sources', Advance: 'advance' } as const;
 
 /** Opens the named destination by its address; the page marks it in the menu once it is shown. */
-async function openPage(destination: 'Limits' | 'Repository and board' | 'Advance' = 'Limits') {
+async function openPage(destination: 'Limits' | 'Sources' | 'Advance' = 'Limits') {
   const rendered = await renderRoute(`${deskPage}/${PATH_OF[destination]}`);
   expect(await screen.findByRole('heading', { level: 1, name: destination })).toBeInTheDocument();
   await waitFor(() => expect(menuLink(destination)).toHaveAttribute('aria-current', 'page'));
@@ -94,9 +94,9 @@ describe('desk agent route', () => {
     // Runs at once is derived from a runner's size, so it lives on that runner's General tab, never on Limits.
     expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
     expect(screen.queryByRole('status', { name: 'Runs at once' })).toBeNull();
-    await user.click(menuLink('Repository and board'));
+    await user.click(menuLink('Sources'));
     // The project reads its tickets from its own repository, so the Repository and the Board block both name it.
-    const panel = screen.getByRole('region', { name: 'Repository and board' });
+    const panel = await screen.findByRole('region', { name: 'Sources' });
     expect(await within(panel).findAllByText('harbor-labs/invoicer-api', { selector: '.mono' })).toHaveLength(2);
     expect(within(panel).getAllByText('Webhook')).toHaveLength(2);
   });
@@ -293,7 +293,7 @@ describe('desk agent route', () => {
     ['Escape', (user: User) => user.keyboard('{Escape}')],
     ["another card's Edit", (user: User) => user.click(screen.getByRole('button', { name: 'Edit new runs' }))],
     ['a menu item', (user: User) => user.click(menuLink('Runners'))],
-    ['Repository and board', (user: User) => user.click(menuLink('Repository and board'))],
+    ['Sources', (user: User) => user.click(menuLink('Sources'))],
   ])('asks before dropping changes on %s', async (_, leave) => {
     const { user } = await openPage();
     await dirtyLiveRuns(user);
@@ -313,7 +313,7 @@ describe('desk agent route', () => {
   });
 
   it('a question answered through browser Back does not come back at the next change', async () => {
-    const { user, router } = await openPage('Repository and board');
+    const { user, router } = await openPage('Sources');
     await user.click(menuLink('Limits'));
     await screen.findByRole('heading', { level: 1, name: 'Limits' });
     await dirtyLiveRuns(user);
@@ -325,7 +325,7 @@ describe('desk agent route', () => {
     await user.click(
       within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }),
     );
-    expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
 
     await user.click(menuLink('Limits'));
     await screen.findByRole('heading', { level: 1, name: 'Limits' });
@@ -335,7 +335,7 @@ describe('desk agent route', () => {
   });
 
   it('Keep editing after browser Back answers the question that was already open too', async () => {
-    const { user, router } = await openPage('Repository and board');
+    const { user, router } = await openPage('Sources');
     await user.click(menuLink('Limits'));
     await screen.findByRole('heading', { level: 1, name: 'Limits' });
     await dirtyLiveRuns(user);
@@ -366,7 +366,7 @@ describe('desk agent route', () => {
   it('closes without asking when nothing changed, and the pane does not follow to another destination', async () => {
     const { user } = await openPage();
     await editCard(user, 'live runs');
-    await user.click(menuLink('Repository and board'));
+    await user.click(menuLink('Sources'));
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(menuLink('Limits'));
     expect(screen.queryByRole('complementary', { name: 'Edit live runs' })).toBeNull();
@@ -488,7 +488,7 @@ describe('desk agent route: Check now', () => {
         return new HttpResponse(null, { status: 202 });
       }),
     );
-    await openPage('Repository and board');
+    await openPage('Sources');
     expect(await screen.findByText('Last checked 3 hours ago')).toBeInTheDocument();
     const button = checkNow();
     fireEvent.click(button);
@@ -519,7 +519,7 @@ describe('desk agent route: Check now', () => {
         return new HttpResponse(null, { status: 202 });
       }),
     );
-    const { user } = await openPage('Repository and board');
+    const { user } = await openPage('Sources');
     // Repository comes first on the page, then Board.
     const [repository, board] = await screen.findAllByRole('button', { name: 'Check now' });
     if (!repository || !board) throw new Error('both sides poll, so both have Check now');
@@ -535,7 +535,7 @@ describe('desk agent route: Check now', () => {
 
   it('a refused check shows the reason on the block and the button is usable again', async () => {
     pollingProject({ pausedReason: 'rate_limited' });
-    const { user } = await openPage('Repository and board');
+    const { user } = await openPage('Sources');
     await user.click(await screen.findByRole('button', { name: 'Check now' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Polling is paused: rate_limited');
     expect(checkNow()).toBeEnabled();
@@ -543,7 +543,7 @@ describe('desk agent route: Check now', () => {
 
   it('a server error shows a message and the button is usable again', async () => {
     pollingProject();
-    const { user } = await openPage('Repository and board');
+    const { user } = await openPage('Sources');
     scenarios.serverError('projects.pollNow');
     await user.click(await screen.findByRole('button', { name: 'Check now' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not start the check');
@@ -670,7 +670,7 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
     expect(
       within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Agents' }),
     ).toBeNull();
-    expect(menuLink('Repository and board')).toBeInTheDocument();
+    expect(menuLink('Sources')).toBeInTheDocument();
   });
 
   it('an organization admin gets the link to the organization Resources on Capacity', async () => {
@@ -689,7 +689,7 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
   });
 });
 
-describe('Repository and board: one block per side and one Edit pane', () => {
+describe('Sources: one block per side and one Edit pane', () => {
   const github = projectConnectionItems.githubRepositoryOnly;
   const jira = projectConnectionItems.jiraBoardOnly;
   const boardPage = `${deskPage}/sources`;
@@ -703,7 +703,7 @@ describe('Repository and board: one block per side and one Edit pane', () => {
     };
   const open = async (scenario: () => void = seeded()) => {
     const rendered = await renderRoute(boardPage, { scenario });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
     await screen.findByRole('region', { name: 'Board settings' });
     return rendered;
   };
@@ -938,10 +938,10 @@ describe('Repository and board: one block per side and one Edit pane', () => {
       projectRow().boardHealth = 'needs_reconnect';
     });
     const text = "Tickets aren't picked up. Reconnect Jira. Comments in the repository still work.";
-    const page = within(screen.getByRole('region', { name: 'Repository and board' }));
+    const page = within(screen.getByRole('region', { name: 'Sources' }));
     expect(page.getByText(text)).toBeInTheDocument();
     const menuNav = within(screen.getByRole('navigation', { name: 'Project menu' }));
-    const item = menuNav.getByRole('link', { name: 'Repository and board' });
+    const item = menuNav.getByRole('link', { name: 'Sources' });
     await waitFor(() => expect(item).toHaveAccessibleDescription(text));
     expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute(
       'href',
