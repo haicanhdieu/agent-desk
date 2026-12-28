@@ -133,7 +133,7 @@ const HTTPS = /Every request is checked, so Agent Desk reads HTTPS traffic/;
 const MEMORY = "The gateway that checks requests shares this runner's memory.";
 const ADD_UP = /Rules only add up/;
 const WHEN =
-  'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.';
+  'Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting.';
 
 describe('RunnerNetworkFields: the notes of each level', () => {
   it.each(['none', 'limited'] as const)('%s shows the GraphQL, HTTPS and memory notes', (level) => {
@@ -166,7 +166,7 @@ describe('RunnerNetworkFields: the notes of each level', () => {
     (level) => {
       render(<Controlled level={level} />);
       expect(screen.getByText(WHEN)).toBeInTheDocument();
-      expect(screen.getByText('At every level, the setup script can reach:')).toBeInTheDocument();
+      expect(screen.getByText('At every level, the setup phase can reach:')).toBeInTheDocument();
       expect(screen.getAllByRole('listitem')).toHaveLength(4);
     },
   );
@@ -179,7 +179,7 @@ describe('RunnerNetworkFields: the texts of each profile', () => {
   it('Setup says when a change applies, what it reaches and what tests do not get', () => {
     render(<Controlled profile="setup" />);
     expect(screen.getByText(WHEN)).toBeInTheDocument();
-    expect(screen.getByText('At every level, the setup script can reach:')).toBeInTheDocument();
+    expect(screen.getByText('At every level, the setup phase can reach:')).toBeInTheDocument();
     expect(reachList()).toEqual([
       "The agent's model API",
       'Its repository on the code host',

@@ -53,14 +53,14 @@ const PROFILE_DESCRIPTIONS: Record<Profile, string> = {
 /** When a saved change applies. */
 const APPLIES: Record<Profile, string> = {
   Setup:
-    'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.',
+    'Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting.',
   'Agent run':
     'Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it.',
 };
 /** The heading of the always-reachable list and its ticket line. */
 const REACH: Record<Profile, { heading: string; ticket: string }> = {
   Setup: {
-    heading: 'At every level, the setup script can reach:',
+    heading: 'At every level, the setup phase can reach:',
     ticket: "The run's ticket on the ticket source (a setup test has none)",
   },
   'Agent run': { heading: 'At every level, the agent can reach:', ticket: "The run's ticket on the ticket source" },

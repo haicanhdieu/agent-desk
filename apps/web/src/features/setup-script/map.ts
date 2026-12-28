@@ -296,7 +296,10 @@ type Result = 'passed' | 'failed';
 const RESULT_KINDS: Kind[] = ['setup_passed', 'setup_skipped', 'setup_failed', 'setup_timed_out'];
 const resultMarker = (parsed: Parsed[]) => parsed.find((x) => RESULT_KINDS.some((k) => k === x.p.kind));
 
-/** With a setup script the runner installs the plugins after setup; without one, and in older logs, before it. */
+/**
+ * With a setup script, the runner installs the plugins after setup only for Setup only secrets or OpenCode. Otherwise,
+ * without a script, and in older logs, it installs them before setup. The marker order says which.
+ */
 function setupRanFirst(parsed: Parsed[]): boolean {
   const first = parsed.find((x) => ['plugins_begin', 'plugins_end', 'setup_begin'].includes(x.p.kind));
   return first?.p.kind === 'setup_begin';

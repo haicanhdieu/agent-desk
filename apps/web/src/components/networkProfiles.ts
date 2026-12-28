@@ -21,8 +21,8 @@ export const NETWORK_PROFILE_TEXTS = {
     description:
       'Runs the setup script and setup tests. Installs packages, tools and plugins. With Setup only secrets or OpenCode, a run installs plugins under Agent run.',
     applies:
-      'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.',
-    reach: 'At every level, the setup script can reach:',
+      'Runs and setup tests that start after you save use the new setting for their setup phase (clone, plugins and setup script). A resumed run does not run the setup phase again: it uses only the Agent run setting.',
+    reach: 'At every level, the setup phase can reach:',
     ticket: "The run's ticket on the ticket source (a setup test has none)",
     tests: "Setup tests use this profile too, but do not get the Gateway secrets or the agent's credential.",
   },
