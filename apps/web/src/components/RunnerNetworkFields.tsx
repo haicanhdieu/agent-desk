@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Button, Checkbox, Field, TextArea } from '@/ds';
 import { CardSelect } from './CardSelect';
-import type { NetworkProfile } from './networkProfiles';
+import { NETWORK_PROFILE_TEXTS, type NetworkProfile, type NetworkProfileTexts } from './networkProfiles';
 import styles from './RunnerNetworkFields.module.css';
 
 export type NetworkLevel = 'none' | 'limited' | 'full';
@@ -18,23 +18,6 @@ const LEVELS: { value: NetworkLevel; title: string; description: string }[] = [
   { value: 'limited', title: 'Limited', description: 'Sessions reach only what you allow below.' },
   { value: 'full', title: 'Full', description: 'Sessions can reach any domain.' },
 ];
-
-/** The texts that would be wrong for the other profile. */
-const PROFILE_TEXT: Record<NetworkProfile, { applies: string; reach: string; ticket: string; tests?: string }> = {
-  setup: {
-    applies:
-      'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.',
-    reach: 'At every level, the setup script can reach:',
-    ticket: "The run's ticket on the ticket source (a setup test has none)",
-    tests: "Setup tests use this profile too, but do not get the Gateway secrets or the agent's credential.",
-  },
-  agent: {
-    applies:
-      'Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it.',
-    reach: 'At every level, the agent can reach:',
-    ticket: "The run's ticket on the ticket source",
-  },
-};
 
 export interface RunnerNetworkFieldsProps {
   /** The profile these values belong to. */
@@ -60,7 +43,7 @@ export function RunnerNetworkFields({
   ruleError,
   onViewList,
 }: RunnerNetworkFieldsProps) {
-  const text = PROFILE_TEXT[profile];
+  const text: NetworkProfileTexts = NETWORK_PROFILE_TEXTS[profile];
   const rulesBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (ruleError) rulesBox.current?.querySelector('textarea')?.focus();

@@ -802,9 +802,18 @@ export function toRunDetail(
   };
 }
 
-/** The API's blocked sites as the section draws them: a whole site is a `host`. */
+/** A whole site is a `host` in the section. */
+function toBlockedKind(kind: BlockedSite['kind']): BlockedSiteView['kind'] {
+  return kind === 'site' ? 'host' : 'path';
+}
+
+/** The API's blocked sites as the section draws them, each with the phases that blocked it. */
 export function toBlockedSiteViews(sites: BlockedSite[]): BlockedSiteView[] {
-  return sites.map(({ host, kind }) => ({ host, kind: kind === 'site' ? 'host' : 'path' }));
+  return sites.map(({ host, kind, profiles }) => ({
+    host,
+    kind: toBlockedKind(kind),
+    profiles: profiles.map((p) => ({ profile: p.profile, kind: toBlockedKind(p.kind) })),
+  }));
 }
 
 /** The run's ticket, every chain step's ticket and the Pull request section's ticket, through withPrState. */

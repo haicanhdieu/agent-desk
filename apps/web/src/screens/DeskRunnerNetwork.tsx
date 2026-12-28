@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Banner, Button, Icon } from '@/ds';
 import {
   CardSelect,
-  NETWORK_PROFILE_LABELS,
+  NETWORK_PROFILE_TEXTS,
   NETWORK_PROFILES,
   PackageManagerListDialog,
   RunnerNetworkFields,
@@ -12,14 +12,10 @@ import {
 } from '@/components';
 import styles from './DeskRunners.module.css';
 
-const PROFILE_DESCRIPTIONS: Record<NetworkProfile, string> = {
-  setup: 'Runs the setup script and setup tests. Installs packages and tools.',
-  agent: 'Runs the agent and its tools.',
-};
 const PROFILE_OPTIONS = NETWORK_PROFILES.map((value) => ({
   value,
-  title: NETWORK_PROFILE_LABELS[value],
-  description: PROFILE_DESCRIPTIONS[value],
+  title: NETWORK_PROFILE_TEXTS[value].name,
+  description: NETWORK_PROFILE_TEXTS[value].description,
 }));
 
 export interface DeskRunnerNetworkProps {

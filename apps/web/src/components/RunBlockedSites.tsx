@@ -2,7 +2,7 @@ import { Banner, Button, Skeleton } from '@/ds';
 import { Pagination, type PaginationProps } from './Pagination';
 import { Note } from './RunFacts';
 import { Section } from './Section';
-import { NETWORK_PROFILE_LABELS, NETWORK_PROFILES, type NetworkProfile } from './networkProfiles';
+import { NETWORK_PROFILE_TEXTS, NETWORK_PROFILES, type NetworkProfile } from './networkProfiles';
 import styles from './RunBlockedSites.module.css';
 
 export interface BlockedSiteView {
@@ -17,7 +17,7 @@ export interface BlockedSiteView {
 function markOf({ kind, profiles = [] }: BlockedSiteView) {
   if (profiles.length === 0) return kind === 'path' ? ', some paths' : '';
   return NETWORK_PROFILES.flatMap((name) => profiles.filter((p) => p.profile === name))
-    .map((p) => `, ${NETWORK_PROFILE_LABELS[p.profile]}${p.kind === 'path' ? ' (some paths)' : ''}`)
+    .map((p) => `, ${NETWORK_PROFILE_TEXTS[p.profile].name}${p.kind === 'path' ? ' (some paths)' : ''}`)
     .join('');
 }
 

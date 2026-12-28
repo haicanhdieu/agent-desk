@@ -26,6 +26,7 @@ function dto(action: string, changes: AuditChange[]): AuditEntryDto {
     target: { type: 'org', id: 'o1', label: 'Harbor' },
     changes,
     projects: [],
+    networkProfile: null,
   };
 }
 

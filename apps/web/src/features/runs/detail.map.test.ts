@@ -1584,12 +1584,36 @@ describe('toBlockedSiteViews', () => {
   it('names a whole site `host` and keeps `path`, in the order given', () => {
     expect(
       toBlockedSiteViews([
-        { host: 'a.test', kind: 'site' },
-        { host: 'b.test', kind: 'path' },
+        { host: 'a.test', kind: 'site', profiles: [] },
+        { host: 'b.test', kind: 'path', profiles: [] },
       ]),
     ).toEqual([
-      { host: 'a.test', kind: 'host' },
-      { host: 'b.test', kind: 'path' },
+      { host: 'a.test', kind: 'host', profiles: [] },
+      { host: 'b.test', kind: 'path', profiles: [] },
+    ]);
+  });
+
+  it('maps the phases of a blocked site', () => {
+    expect(
+      toBlockedSiteViews([
+        {
+          host: 'a.test',
+          kind: 'site',
+          profiles: [
+            { profile: 'setup', kind: 'site' },
+            { profile: 'agent', kind: 'path' },
+          ],
+        },
+      ]),
+    ).toEqual([
+      {
+        host: 'a.test',
+        kind: 'host',
+        profiles: [
+          { profile: 'setup', kind: 'host' },
+          { profile: 'agent', kind: 'path' },
+        ],
+      },
     ]);
   });
 });

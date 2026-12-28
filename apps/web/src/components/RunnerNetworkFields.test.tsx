@@ -2,16 +2,20 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { NetworkProfile } from '@agentdesk/contracts';
+import { NETWORK_PROFILE_TEXTS, NETWORK_PROFILES, type NetworkProfileTexts } from './networkProfiles';
 import { RunnerNetworkFields, type NetworkDraft, type NetworkLevel } from './RunnerNetworkFields';
 
 const draft = (level: NetworkLevel): NetworkDraft => ({ level, rules: '', packageManagers: true });
 
 function Controlled({
   level = 'limited',
+  profile = 'setup',
   onPick,
   ...props
 }: {
   level?: NetworkLevel;
+  profile?: NetworkProfile;
   onPick?: (level: NetworkLevel) => void;
   readOnly?: boolean;
   disabled?: boolean;
@@ -20,7 +24,7 @@ function Controlled({
   return (
     <RunnerNetworkFields
       {...props}
-      profile="setup"
+      profile={profile}
       value={value}
       onViewList={() => undefined}
       onChange={(next) => {
@@ -128,7 +132,8 @@ const GRAPHQL = /GraphQL API/;
 const HTTPS = /Every request is checked, so Agent Desk reads HTTPS traffic/;
 const MEMORY = "The gateway that checks requests shares this runner's memory.";
 const ADD_UP = /Rules only add up/;
-const WHEN = /Runs and setup tests that start after you save use the new setting/;
+const WHEN =
+  'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.';
 
 describe('RunnerNetworkFields: the notes of each level', () => {
   it.each(['none', 'limited'] as const)('%s shows the GraphQL, HTTPS and memory notes', (level) => {
@@ -161,8 +166,51 @@ describe('RunnerNetworkFields: the notes of each level', () => {
     (level) => {
       render(<Controlled level={level} />);
       expect(screen.getByText(WHEN)).toBeInTheDocument();
-      expect(screen.getByText('At every level, a run or setup test can reach:')).toBeInTheDocument();
+      expect(screen.getByText('At every level, the setup script can reach:')).toBeInTheDocument();
       expect(screen.getAllByRole('listitem')).toHaveLength(4);
     },
   );
+});
+
+const reachList = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+const TESTS_NOTE = "Setup tests use this profile too, but do not get the Gateway secrets or the agent's credential.";
+
+describe('RunnerNetworkFields: the texts of each profile', () => {
+  it('Setup says when a change applies, what it reaches and what tests do not get', () => {
+    render(<Controlled profile="setup" />);
+    expect(screen.getByText(WHEN)).toBeInTheDocument();
+    expect(screen.getByText('At every level, the setup script can reach:')).toBeInTheDocument();
+    expect(reachList()).toEqual([
+      "The agent's model API",
+      'Its repository on the code host',
+      "The run's ticket on the ticket source (a setup test has none)",
+      "The sites of this runner's Gateway secrets",
+    ]);
+    expect(screen.getByText(TESTS_NOTE)).toBeInTheDocument();
+  });
+
+  it('Agent run says a resumed run uses only this profile and has no setup test paragraph', () => {
+    render(<Controlled profile="agent" />);
+    expect(
+      screen.getByText(
+        'Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('At every level, the agent can reach:')).toBeInTheDocument();
+    expect(reachList()).toEqual([
+      "The agent's model API",
+      'Its repository on the code host',
+      "The run's ticket on the ticket source",
+      "The sites of this runner's Gateway secrets",
+    ]);
+    expect(screen.queryByText(TESTS_NOTE)).toBeNull();
+  });
+
+  it('every profile has its texts', () => {
+    expect(Object.keys(NETWORK_PROFILE_TEXTS)).toEqual(NetworkProfile.options);
+    expect(NETWORK_PROFILES).toEqual(NetworkProfile.options);
+    // @ts-expect-error a profile without an entry does not compile
+    const partial = { setup: NETWORK_PROFILE_TEXTS.setup } satisfies Record<NetworkProfile, NetworkProfileTexts>;
+    expect(Object.keys(partial)).toEqual(['setup']);
+  });
 });

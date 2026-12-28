@@ -833,15 +833,15 @@ export const NETWORK_PROFILES: readonly NetworkProfile[]; // NetworkProfile.opti
 
 `toBlockedSiteViews` in `detail.map.ts` maps the DTO's `profiles`, `site` to `host`.
 
-- [ ] **Step 1: Write the failing tests.** Exact strings from the Copy table.
+- [x] **Step 1: Write the failing tests.** Exact strings from the Copy table.
   - `RunnerNetworkFields.test.tsx`: "Setup says when a change applies, what it reaches and what tests do not get"; "Agent run says a resumed run uses only this profile and has no setup test paragraph"; "every profile has its texts": keys of `NETWORK_PROFILE_TEXTS` and `NETWORK_PROFILES` equal `NetworkProfile.options`, and a record without `agent` is pinned with `// @ts-expect-error` on `satisfies Record<NetworkProfile, NetworkProfileTexts>`.
   - `RunBlockedSites.test.tsx`: the item texts "example.com, Setup"; "example.com, Agent run (some paths)"; "example.com, Setup, Agent run (some paths)"; with the profiles given in the other order the same text; no profiles: "example.com" and "example.com, some paths".
   - `describeAction.test.ts`: for `setup` and `agent`, each with and without a runner name, the sentence of the Copy table with the profile and the runner name as bold parts. `networkProfile: null` keeps today's words, with and without a name (the existing cases at lines 95-96 and 100-101 stay).
-- [ ] **Step 2:** Run with `pnpm --filter @agentdesk/web exec vitest run <file> -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Move `PROFILE_DESCRIPTIONS` and `PROFILE_TEXT` into the record and delete them, the local enum and `NETWORK_PROFILE_LABELS`. The dropdown, the fields, Blocked sites and the audit wording read the record. In `describeAction.ts` add the key `PUT runners.networkProfile` beside the old one. `kind` gives the "some paths" mark only when `profiles` is empty.
-- [ ] **Step 4:** Update the gap files named in "Spec gaps" for this task: `detail.map.test.ts` "maps the phases of a blocked site", and `networkProfile: null` in the typed audit fixtures.
-- [ ] **Step 5:** Run the same cases; open the stories of the three components. Expected: PASS, and they look as approved.
-- [ ] **Step 6:** Commit `feat(web): keep all texts of a network profile in one entry`.
+- [x] **Step 2:** Run with `pnpm --filter @agentdesk/web exec vitest run <file> -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Move `PROFILE_DESCRIPTIONS` and `PROFILE_TEXT` into the record and delete them, the local enum and `NETWORK_PROFILE_LABELS`. The dropdown, the fields, Blocked sites and the audit wording read the record. In `describeAction.ts` add the key `PUT runners.networkProfile` beside the old one. `kind` gives the "some paths" mark only when `profiles` is empty.
+- [x] **Step 4:** Update the gap files named in "Spec gaps" for this task: `detail.map.test.ts` "maps the phases of a blocked site", and `networkProfile: null` in the typed audit fixtures.
+- [x] **Step 5:** Run the same cases; open the stories of the three components. Expected: PASS, and they look as approved.
+- [x] **Step 6:** Commit `feat(web): keep all texts of a network profile in one entry`.
 
 ### Task 16: Web mocks per profile
 
