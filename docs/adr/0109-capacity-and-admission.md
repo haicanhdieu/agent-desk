@@ -1,7 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-- Last verified: 2026-12-27 against 313a810a plus this change, the locked run pod's limit only; 2026-12-26 against 95936ad6 plus PR #702's review fixes; only the over-limit yield rule re-checked (earlier: 2026-12-26 against c43168a6, the gate's signal list; 2026-12-26 against 2fadb516 for the over-limit yield rules; 2026-12-22 against 793d8d2b)
+- Last verified: 2026-12-28 against a2dc9d7d plus PR #739, only the slot request retry; 2026-12-27 against 313a810a plus this change, the locked run pod's limit only; 2026-12-26 against 95936ad6 plus PR #702's review fixes; only the over-limit yield rule re-checked (earlier: 2026-12-26 against c43168a6, the gate's signal list; 2026-12-26 against 2fadb516 for the over-limit yield rules; 2026-12-22 against 793d8d2b)
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
@@ -58,7 +58,9 @@ CPU and RAM are what the cluster runs out of, and a per-project run count let ad
 
 ## Consequences and known gaps
 
-- If the gate cannot be reached, `requestSlot` gives up after 5 attempts and the run fails; a resume attempt is given up and the run stays parked.
+- If the gate cannot be reached, a run's `requestSlot` is retried for up to 15 minutes (waits of 1 s doubling to 1 min, no attempt cap; a try that would start past the limit is not made, so quick failures end at about 14 minutes); after that the run fails, and a resume attempt is given up and the run stays parked. Cancelling stops the retries. A setup test's first request still gives up after 5 attempts. `apps/worker/src/workflows/retry.ts`
+- The 15 minutes also count the time a try waits for a worker, so a worker outage that long while a slot is being asked for fails the run.
+- Every try signals the gate again, so a gate that is slow to answer gets more history while it is being asked.
 - An automatic crash restart and a reopen are admitted without waiting for capacity (rule above); this is under human review.
 - The singleton serializes every admission, a throughput hotspot at larger scale.
 - Runs that were only queued when a gate was reset or terminated are not restored, and nothing in the code makes their run workflow ask again; such a run waits until it is cancelled.
