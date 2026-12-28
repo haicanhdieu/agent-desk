@@ -323,9 +323,10 @@ test('a control focused by keyboard is not covered by its pinned block header', 
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 240 });
-    // The column first, so the whole area is in the window.
-    const h = await box(heading(page));
-    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    // The column first, so the whole area is in the window. The wheel goes over the column's top edge: after the
+    // first width the column stays scrolled, and the heading can be above it, under the top bar.
+    const column = await box(page.locator('main').filter({ has: heading(page) }));
+    await page.mouse.move(column.x + column.width / 2, column.y + 4);
     for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
     // Under half a pixel of the area may stay below the window (subpixel layout).
     await expect.poll(async () => (await box(area)).y + (await box(area)).height).toBeLessThan(241);

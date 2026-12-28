@@ -539,7 +539,7 @@ test.describe('BR-16: no board picked', () => {
     await openConnections(page);
     const dialog = await openWebhook(page);
     await dialog.getByRole('link', { name: /Sources/ }).click();
-    await expect(page).toHaveURL(/\/desk\/agent/);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
     await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
   });
 });
