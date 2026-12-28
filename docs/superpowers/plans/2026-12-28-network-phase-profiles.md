@@ -270,12 +270,12 @@ The list is the output of `next-stories.mjs files network-phase-profiles`.
   - `components/networkProfiles.ts`: `NetworkProfile`, `NETWORK_PROFILES`, `NETWORK_PROFILE_LABELS`. Task 15 changes what stands behind these names.
   - Fixtures in `@/mocks`: `networkDrafts.agent`, `runnerAuditRows.networkChanged`, `runnerAuditRows.networkChangedBeforeProfiles`, `blockedSites` with phases.
 
-- [ ] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote network-phase-profiles`. Never copy or retype a next file.
-- [ ] **Step 2:** If it prints `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `promote network-phase-profiles --finish`.
-- [ ] **Step 3:** `git status --short` lists only the files above. Some `features/runs` files may come back unchanged; that is fine.
-- [ ] **Step 4:** Run the cases the promoted components touch: `pnpm --filter @agentdesk/web exec vitest run src/screens/runDetail.test.tsx -t "the side panel has"`, and in `src/components/RunnerNetworkFields.test.tsx` and `src/components/RunBlockedSites.test.tsx` one existing render case each by name. A case that fails only because it asserts a text the Copy table replaces is listed in the commit body; Task 15 rewrites it. Any other failure is fixed here.
-- [ ] **Step 5:** Open the promoted stories in Storybook: every one renders and no `Next/` title is left.
-- [ ] **Step 6:** Commit `feat(web): promote the network profile stories`.
+- [x] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote network-phase-profiles`. Never copy or retype a next file.
+- [x] **Step 2:** If it prints `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `promote network-phase-profiles --finish`.
+- [x] **Step 3:** `git status --short` lists only the files above. Some `features/runs` files may come back unchanged; that is fine.
+- [x] **Step 4:** Run the cases the promoted components touch: `pnpm --filter @agentdesk/web exec vitest run src/screens/runDetail.test.tsx -t "the side panel has"`, and in `src/components/RunnerNetworkFields.test.tsx` and `src/components/RunBlockedSites.test.tsx` one existing render case each by name. A case that fails only because it asserts a text the Copy table replaces is listed in the commit body; Task 15 rewrites it. Any other failure is fixed here.
+- [x] **Step 5:** Open the promoted stories in Storybook: every one renders and no `Next/` title is left.
+- [x] **Step 6:** Commit `feat(web): promote the network profile stories`.
 
 ### Task 2: Contracts: profile enum, DTOs, route and access
 

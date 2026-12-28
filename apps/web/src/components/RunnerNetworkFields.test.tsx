@@ -20,6 +20,7 @@ function Controlled({
   return (
     <RunnerNetworkFields
       {...props}
+      profile="setup"
       value={value}
       onViewList={() => undefined}
       onChange={(next) => {
