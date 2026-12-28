@@ -723,6 +723,8 @@ test.describe('Setup markers in the project menu', () => {
     // The gear is a toothed outline around a hub; the warning triangle it replaces has no circle.
     await expect(icon.locator('circle')).toHaveCount(1);
     await expect(icon.locator('path')).toHaveCount(1);
+    // Other glyphs also have one circle and one path, so check where the toothed outline starts.
+    await expect(icon.locator('path')).toHaveAttribute('d', /^M10\.2 5\.2L/);
   });
 
   test('Advance is the last Configure item, with no Danger zone group, and opens Delete project', async ({ page }) => {

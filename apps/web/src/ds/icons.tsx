@@ -47,7 +47,7 @@ export type IconName =
   | 'gear'
   | 'users';
 
-/** Stroke glyph contents, 24 viewBox. Path data copied from the prototype boards. */
+/** Stroke glyph contents, 24 viewBox. Path data mostly copied from the prototype boards. */
 export const iconPaths: Record<IconName, ReactNode> = {
   brand: (
     <>
