@@ -600,3 +600,73 @@ describe('sign-in file methods', () => {
     expect(signInFileProblems(type(false), {})).toEqual([]);
   });
 });
+
+describe('redirect connect checks: lookupConnect, lookup: true and confirmConnect', () => {
+  type Connect = ProviderRuntime['connect'];
+  const redirect = { methodId: 'app', setup: { appId: '1' }, account: '7' };
+  const conforming: Partial<Connect> = {
+    startConnect: () => Promise.resolve({ url: 'https://x.test/install', lookup: true }),
+    lookupConnect: () => Promise.resolve({ accounts: [{ id: '7', name: 'Seven' }] }),
+    confirmConnect: (i) =>
+      Promise.resolve({ url: `https://x.test/authorize?state=${i.state}`, account: i.account ?? '' }),
+    completeConnect: () => Promise.reject(new PluginError('conflict', { reason: 'confirmation_required' })),
+  };
+  const run = (connect: Partial<Connect>, withFixture = true) => {
+    const pkg = stubPackage();
+    return runContractChecks({
+      pkg: {
+        ...pkg,
+        create(d: PluginDeps): ProviderRuntime {
+          const rt = pkg.create(d);
+          return { ...rt, connect: { ...rt.connect, ...connect } };
+        },
+      },
+      deps,
+      // No form fixture: the stubbed completeConnect stands for the redirect one.
+      fixtures: { ...fixtures, form: undefined, ...(withFixture ? { redirect } : {}) },
+    });
+  };
+
+  it('a conforming plugin passes them', async () => {
+    const report = await run(conforming);
+    expect(report.failures).toEqual([]);
+    expect(report.checks.map((c) => c.name)).toEqual(
+      expect.arrayContaining([
+        'output parses: connect.lookupConnect',
+        'lookup: true has lookupConnect',
+        'confirmConnect keeps the account and the state',
+        'completeConnect refuses an account without its proof',
+      ]),
+    );
+  });
+
+  it('lookup: true without lookupConnect fails', async () => {
+    const { lookupConnect: _none, ...without } = conforming;
+    expect(failed(await run(without))).toEqual(['lookup: true has lookupConnect']);
+  });
+
+  it('a lookupConnect answer of another shape fails', async () => {
+    const report = await run({
+      ...conforming,
+      lookupConnect: () => Promise.resolve({ accounts: [{ id: 7 }] } as never),
+    });
+    expect(failed(report)).toContain('output parses: connect.lookupConnect');
+  });
+
+  it('a confirmConnect that drops the state or swaps the account fails', async () => {
+    const report = await run({
+      ...conforming,
+      confirmConnect: () => Promise.resolve({ url: 'https://x.test/authorize', account: '8' }),
+    });
+    expect(failed(report)).toEqual(['confirmConnect keeps the account and the state']);
+  });
+
+  it('a plugin that asks for a confirmation and connects without it fails', async () => {
+    const report = await run({ ...conforming, completeConnect: stubPackage().create(deps).connect.completeConnect });
+    expect(failed(report)).toEqual(['completeConnect refuses an account without its proof']);
+  });
+
+  it('a plugin with these members and no redirect fixture fails', async () => {
+    expect(failed(await run(conforming, false))).toEqual(['redirect fixture for lookupConnect and confirmConnect']);
+  });
+});

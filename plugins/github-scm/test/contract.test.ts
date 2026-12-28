@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ProviderManifestSchema, type PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
@@ -8,6 +8,10 @@ import { githubManifest, githubProvider } from '../src/index';
 
 const API = 'https://api.github.com';
 const SECRET = 'whsec-contract';
+/** A throwaway App key, made per run. */
+const PEM = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  .privateKey.export({ type: 'pkcs8', format: 'pem' })
+  .toString();
 const text = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const json = (name: string): unknown => JSON.parse(text(name));
 
@@ -53,6 +57,14 @@ describe('GitHub provider contract', () => {
       },
       { method: 'GET', url: `${API}/repos/acme/widgets/issues/5`, status: 200, body: json('issue.json') },
       { method: 'GET', url: `${API}/user/orgs?per_page=5`, status: 200, body: [] },
+      { method: 'GET', url: `${API}/app`, status: 200, body: { id: 12345, slug: 'desk' } },
+      { method: 'GET', url: `${API}/app/installations?per_page=2`, status: 200, body: [] },
+      {
+        method: 'GET',
+        url: `${API}/app/installations?per_page=100`,
+        status: 200,
+        body: [{ id: 11, account: { login: 'acme' } }],
+      },
       {
         method: 'GET',
         url: `${API}/users/agent-desk-contract-unknown-ref`,
@@ -118,6 +130,11 @@ describe('GitHub provider contract', () => {
         branch: 'agent/fix-5',
         ticketRef: '#5',
         form: { methodId: 'token', fields: { token: `ghp_${'a'.repeat(36)}` } },
+        redirect: {
+          methodId: 'app',
+          setup: { appId: '12345', slug: 'desk', privateKey: PEM, clientId: 'cid', clientSecret: 'csecret' },
+          account: '11',
+        },
         directory: { scope: '' },
       },
     });
