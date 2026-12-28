@@ -167,6 +167,41 @@ test.describe('BR-56: destination URLs and keyboard', () => {
   });
 });
 
+test.describe('legacy ?tab addresses', () => {
+  for (const [tab, path, title] of [
+    ['github', 'sources', 'Repository and board'],
+    ['limits', 'limits', 'Limits'],
+    ['danger', 'advance', 'Advance'],
+  ] as const) {
+    test(`/desk/agent?tab=${tab} lands on /desk/${path}, also after a reload`, async ({ page }) => {
+      await openAgentPage(page, `agent?tab=${tab}`, title);
+      await expect(page).toHaveURL(new RegExp(`/desk/${path}$`));
+      await expectAgentDestination(page, title);
+      await page.reload();
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/desk/${path}$`));
+    });
+
+    test(`a member opening ?tab=${tab} gets the no-access page`, async ({ page }) => {
+      await seedProjectSpace(page, { role: 'member' });
+      await page.goto(`${deskPage}/agent?tab=${tab}`);
+      await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: title })).toHaveCount(0);
+    });
+  }
+
+  for (const from of ['paused', 'timed_out']) {
+    test(`a legacy Limits link keeps run and from=${from}`, async ({ page }) => {
+      await openAgentPage(page, `agent?tab=limits&run=424&from=${from}`, 'Limits');
+      await expect(page).toHaveURL(new RegExp(`/desk/limits\\?run=424&from=${from}$`));
+      await expect(page.getByRole('link', { name: 'Back to the run' })).toHaveAttribute(
+        'href',
+        `${projectBase}/runs/424`,
+      );
+    });
+  }
+});
+
 test.describe('BR-57: unknown destination and Danger zone', () => {
   test('TC-57.1: an unknown tab shows Connections', async ({ page }) => {
     await openAgentPage(page, 'agent?tab=nonsense', 'Connections');

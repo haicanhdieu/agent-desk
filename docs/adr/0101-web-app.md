@@ -1,7 +1,7 @@
 # 0101. Web app
 
 - Status: Accepted
-- Last verified: 2026-12-27 against 22a7e67a plus the Markdown in typed messages change; only the Untrusted text rules on the two Markdown renderers re-checked (earlier: 2026-12-14 against e03d69ee)
+- Last verified: 2026-12-28 against ccd14a92 plus the legacy `?tab` redirects; only the legacy address in the provider names rule re-checked (earlier: 2026-12-27 against 22a7e67a plus the Markdown in typed messages change)
 - Replaces: ADR-0003, ADR-0028 (UI side), ADR-0054 (web stays provider-agnostic)
 
 ## Scope
@@ -69,7 +69,7 @@ The SPA in `apps/web`: routing, org pinning, serving, the shell, layers, lists a
 
 ## Consequences and known gaps
 
-- The web still names providers outside the guarded files: GitHub sign-in and profile, provider logos, the `?tab=github` address and related component names, and GitHub as the fallback ticket link label.
+- The web still names providers outside the guarded files: GitHub sign-in and profile, provider logos, the legacy `?tab=github` redirect and related component names, and GitHub as the fallback ticket link label.
 - Repository and issue links are built as `https://github.com/…` whatever the provider, so they are wrong for other code hosts. `apps/web/src/features/runs/map.ts`, `apps/web/src/screens/SetupReady.tsx`
 - `docs/conventions/frontend.md` forbids contracts imports in presentational folders; the code has them and no lint rule checks the layers.
 - The CSP allows `'unsafe-inline'` styles and sets `connect-src 'self'`, which assumes the API is on the web origin; it is not checked against the real proxy setup. `apps/web/nginx.conf`

@@ -78,7 +78,7 @@ A comment starts a run only when its author is mapped to an Agent Desk user.
 
 ## 6. Verify a run starts
 
-1. Polling check: on the project's **Repository and board** page (`https://<your-agent-desk-host>/o/<your-org-slug>/p/<project-id>/desk/agent?tab=github`) select **Edit** on the Repository block, choose **Polling** with the shortest interval and **Save repository**. As a mapped GitLab user, post a comment that starts a run on an issue or merge request of a throwaway GitLab project. The run starts on the next poll.
+1. Polling check: on the project's **Repository and board** page (`https://<your-agent-desk-host>/o/<your-org-slug>/p/<project-id>/desk/sources`) select **Edit** on the Repository block, choose **Polling** with the shortest interval and **Save repository**. As a mapped GitLab user, post a comment that starts a run on an issue or merge request of a throwaway GitLab project. The run starts on the next poll.
 2. Webhook check: complete **Configure webhook** (below), select **Edit** on that side of the same **Repository and board** page, choose **Webhook** and save (each side has its own trigger mode), then post a comment as a mapped user: the run starts at once. With an unmapped user nothing starts.
 
 ## Webhooks and polling
