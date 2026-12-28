@@ -649,6 +649,11 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/networkProfiles.ts",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/features/runs/applyEvents.ts",
       "baseBlob": "73ba3bd094c90020f5243915845e40e6a28a59dc",

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Button, Checkbox, Field, TextArea } from '@/ds';
 import { CardSelect } from '@/components/CardSelect';
+import type { NetworkProfile } from './networkProfiles';
 import styles from './RunnerNetworkFields.module.css';
 
 export type NetworkLevel = 'none' | 'limited' | 'full';
@@ -18,7 +19,26 @@ const LEVELS: { value: NetworkLevel; title: string; description: string }[] = [
   { value: 'full', title: 'Full', description: 'Sessions can reach any domain.' },
 ];
 
+/** The texts that would be wrong for the other profile. */
+const PROFILE_TEXT: Record<NetworkProfile, { applies: string; reach: string; ticket: string; tests?: string }> = {
+  setup: {
+    applies:
+      'Runs and setup tests that start after you save use the new setting for their setup script. A resumed run does not run its setup script again: it uses only the Agent run setting.',
+    reach: 'At every level, the setup script can reach:',
+    ticket: "The run's ticket on the ticket source (a setup test has none)",
+    tests: "Setup tests use this profile too, but do not get the Gateway secrets or the agent's credential.",
+  },
+  agent: {
+    applies:
+      'Runs that start after you save use the new setting. So do runs that come back from a pause, a stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the change. A resumed run does not run setup again, so only this profile applies to it.',
+    reach: 'At every level, the agent can reach:',
+    ticket: "The run's ticket on the ticket source",
+  },
+};
+
 export interface RunnerNetworkFieldsProps {
+  /** The profile these values belong to. */
+  profile: NetworkProfile;
   value: NetworkDraft;
   onChange(value: NetworkDraft): void;
   /** No `setup:update`: the values show and nothing changes. */
@@ -30,8 +50,9 @@ export interface RunnerNetworkFieldsProps {
   onViewList(): void;
 }
 
-/** The network access of one runner: the level, the allowed sites and what every level can reach. */
+/** One network profile of a runner: the level, the allowed sites and what every level can reach. */
 export function RunnerNetworkFields({
+  profile,
   value,
   onChange,
   readOnly = false,
@@ -39,6 +60,7 @@ export function RunnerNetworkFields({
   ruleError,
   onViewList,
 }: RunnerNetworkFieldsProps) {
+  const text = PROFILE_TEXT[profile];
   const rulesBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (ruleError) rulesBox.current?.querySelector('textarea')?.focus();
@@ -46,11 +68,7 @@ export function RunnerNetworkFields({
   const set = (patch: Partial<NetworkDraft>) => onChange({ ...value, ...patch });
   return (
     <div className={styles.root}>
-      <p className={styles.text}>
-        Runs and setup tests that start after you save use the new setting. So do runs that come back from a pause, a
-        stop or the queue. A running run keeps its old one: stop its session to cut it off, and resume it to pick up the
-        change.
-      </p>
+      <p className={styles.text}>{text.applies}</p>
       <CardSelect
         label="Network access"
         value={value.level}
@@ -103,16 +121,14 @@ export function RunnerNetworkFields({
         </>
       )}
       <div className={styles.reach}>
-        <p className={styles.text}>At every level, a run or setup test can reach:</p>
+        <p className={styles.text}>{text.reach}</p>
         <ul className={styles.list}>
           <li>The agent&apos;s model API</li>
           <li>Its repository on the code host</li>
-          <li>The run&apos;s ticket on the ticket source (a setup test has none)</li>
+          <li>{text.ticket}</li>
           <li>The sites of this runner&apos;s Gateway secrets</li>
         </ul>
-        <p className={styles.text}>
-          Setup tests follow the same rules as runs, but do not get the Gateway secrets or the agent&apos;s credential.
-        </p>
+        {text.tests && <p className={styles.text}>{text.tests}</p>}
       </div>
       {value.level !== 'full' && (
         <>

@@ -7,12 +7,13 @@ const meta = {
   title: 'Next/network-phase-profiles/Components/RunnerNetworkFields',
   component: RunnerNetworkFields,
   parameters: { layout: 'padded' },
-  args: { value: networkDrafts.limited, onChange: fn(), onViewList: fn() },
+  args: { profile: 'setup', value: networkDrafts.limited, onChange: fn(), onViewList: fn() },
 } satisfies Meta<typeof RunnerNetworkFields>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Limited: Story = {};
+export const Agent: Story = { args: { profile: 'agent', value: networkDrafts.agent } };
 export const LevelOpen: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: /^Network access/ }));

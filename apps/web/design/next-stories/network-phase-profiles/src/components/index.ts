@@ -265,6 +265,7 @@ export {
   type NetworkLevel,
   type RunnerNetworkFieldsProps,
 } from './RunnerNetworkFields';
+export { NETWORK_PROFILES, NETWORK_PROFILE_LABELS, type NetworkProfile } from './networkProfiles';
 export {
   PackageManagerListDialog,
   type PackageManagerGroup,
