@@ -11,6 +11,15 @@
   gap: 8px;
   padding: 16px;
 }
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Empty, it stays for screen readers and takes no gap of the block. */
+.problems:empty {
+  position: absolute;
+}
 .head + .part {
   padding-top: 12px;
 }

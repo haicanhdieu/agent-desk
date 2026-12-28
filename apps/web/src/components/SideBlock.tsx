@@ -123,21 +123,23 @@ export function SideBlock({
             </div>
           </>
         )}
-        {state === 'ready' &&
-          problems?.map((problem) => (
-            <Banner
-              key={problem.text}
-              tone={problem.tone}
-              live="polite"
-              icon={<Icon name={problem.tone === 'off' ? 'info' : 'warning'} size={16} />}
-              actionsPlacement="below"
-              actions={problem.actions?.map((action) => (
-                <Action key={action.label} action={action} />
-              ))}
-            >
-              {problem.text}
-            </Banner>
-          ))}
+        {/* Always on the page: a screen reader reads what is put into a region it already knows, not a new one. */}
+        <div role="status" className={styles.problems}>
+          {state === 'ready' &&
+            problems?.map((problem) => (
+              <Banner
+                key={problem.text}
+                tone={problem.tone}
+                icon={<Icon name={problem.tone === 'off' ? 'info' : 'warning'} size={16} />}
+                actionsPlacement="below"
+                actions={problem.actions?.map((action) => (
+                  <Action key={action.label} action={action} />
+                ))}
+              >
+                {problem.text}
+              </Banner>
+            ))}
+        </div>
       </div>
       {state === 'ready' && choice && trigger && (
         <div className={styles.part}>

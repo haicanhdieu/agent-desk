@@ -10,6 +10,17 @@ describe('SideBlock', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Webhook is not set up.');
   });
 
+  it('has its status region on the page before a problem, and puts the problem into that same region', () => {
+    const { rerender } = render(<SideBlock title="Board" description="d" />);
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+
+    rerender(<SideBlock title="Board" description="d" problems={[{ tone: 'warn', text: 'Webhook is not set up.' }]} />);
+
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Webhook is not set up.');
+  });
+
   it('keeps the header with the title and Edit a direct child of the settings region', () => {
     render(
       <SideBlock

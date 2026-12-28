@@ -388,6 +388,35 @@ test.describe('BR-16: leaving the pane with unsaved picks asks first', () => {
     await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
   });
 
+  test('leaving for Limits while a save is in flight asks once it fails, and Keep editing keeps the pick', async ({
+    page,
+  }) => {
+    await answerRequest(page, {
+      method: 'PATCH',
+      path: `/api/projects/${INVOICER_API}$`,
+      times: 1,
+      hold: true,
+      problem: { status: 500, title: 'Internal server error' },
+    });
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Board');
+    await pickOption(opened, 'Trigger mode', 'Polling');
+    await saveButton(opened, 'Board').click();
+    await expect(opened.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+
+    await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Limits' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
+    await expect(dialog).toHaveCount(0);
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/desk\/sources$/);
+    await expect(opened.getByRole('button', { name: /^Trigger mode/ })).toContainText('Polling');
+    await expect(saveButton(opened, 'Board')).toBeEnabled();
+  });
+
   test('Escape on a clean pane closes it and focus goes back to Edit', async ({ page }) => {
     await open(page, 'same-connection');
     await edit(page, 'Repository');
@@ -570,6 +599,8 @@ test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not read
     await expect(board.getByText('Webhook is not set up for GitHub yet.')).toHaveCount(0);
     await expect(board.getByRole('button', { name: 'Use Polling, every 10 min' })).toHaveCount(0);
     await expect(board.getByRole('button', { name: 'Edit board' })).toBeFocused();
+    // The block's status region stays on the page, empty, so the next problem is read aloud.
+    await expect(board.getByRole('status')).toBeEmpty();
   });
 });
 
