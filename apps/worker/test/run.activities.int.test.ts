@@ -2793,13 +2793,20 @@ describe('followPodLogs', () => {
       expect(run?.status).toBe('starting');
       expect(await statuses(runId)).toEqual([]);
       const lifecycle = events.filter((e) => e.type === 'lifecycle');
-      // Plugins install after setup, in the agent container: a run whose setup failed never reaches them.
-      expect(lifecycle.map((e) => e.payload.kind)).toEqual(['checkout', 'setup_begin', 'setup_output', 'setup_failed']);
-      const out = lifecycle[2]?.payload;
+      // Claude Code with no Setup only secrets: plugins install in `setup`, after checkout and before the script.
+      expect(lifecycle.map((e) => e.payload.kind)).toEqual([
+        'checkout',
+        'plugins_begin',
+        'plugins_end',
+        'setup_begin',
+        'setup_output',
+        'setup_failed',
+      ]);
+      const out = lifecycle[4]?.payload;
       expect(out?.text).toBe('npm ERR! token *** rejected\nsecond line');
       expect(out?.truncated).toBe(false);
       expect(JSON.stringify(events)).not.toContain(CRED);
-      expect(lifecycle[3]?.payload).toMatchObject({ kind: 'setup_failed', exitCode: 1 });
+      expect(lifecycle[5]?.payload).toMatchObject({ kind: 'setup_failed', exitCode: 1 });
       await acts.deleteJob(ctx);
     });
 

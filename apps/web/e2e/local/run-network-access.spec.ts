@@ -2101,14 +2101,21 @@ test.describe('#743: plugins install while the agent network stays closed', () =
   test('#743: a setup test installs the plugins before the script and keeps the script result', async () => {
     const runner = await testRunner(NONE);
     await setProfiles(runner.id, CLOSED_AGENT);
-    await saveScript(runner.id, '# --fake-plugin-installed=superpowers@claude-plugins-official\n');
+    await saveScript(runner.id, '# --fake-setup-hold --fake-plugin-installed=superpowers@claude-plugins-official\n');
     await world.page.goto(scriptTabUrl(runner.id));
     await world.page.getByRole('button', { name: 'Test setup' }).click();
-    await expect(world.page.getByText(/1 plugin installed/)).toBeVisible({ timeout: 90_000 });
-    const test = await latestTest(runner.id);
-    expect(test?.status).toBe('passed');
-    const log = await setupTestPodLog(test?.id ?? '');
+    let id = '';
+    await expect.poll(async () => (id = (await latestTest(runner.id))?.id ?? ''), { timeout: 30_000 }).not.toBe('');
+    // The pod's log goes with its Job: read it while setup is held.
+    await expect
+      .poll(() => setupTestPodLog(id), { timeout: 90_000, intervals: [200, 500, 1000] })
+      .toContain('agentdesk: setup begin');
+    const log = await setupTestPodLog(id);
     expect(log).toContain('agentdesk: plugins begin');
+    expect(log).toContain('agentdesk: plugins end');
     expect(log.indexOf('agentdesk: plugins end')).toBeLessThan(log.indexOf('agentdesk: setup begin'));
+    await writeFile(`${FAKE_STATE_DIR}/kube/setup-test-${id}/release-setup`, '');
+    await expect(world.page.getByText(/1 plugin installed/)).toBeVisible({ timeout: 90_000 });
+    expect((await latestTest(runner.id))?.status).toBe('passed');
   });
 });

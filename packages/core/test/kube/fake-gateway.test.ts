@@ -49,8 +49,10 @@ const jobFor = (
   author = { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
   projectEnv?: ProjectEnvInput,
   broker?: { placeholderEnv: { name: string; value: string }[] },
+  pluginsInSetup = false,
 ) =>
   buildRunJob({
+    pluginsInSetup,
     ...(broker ? { broker } : {}),
     runId: id,
     orgId: ORG,
@@ -809,6 +811,14 @@ describe('FakeKubeGateway', () => {
       owned.mockRestore();
       await gw.deleteJob(name);
     }
+  });
+
+  it('--fake-pending with a setup container keeps that container pending, as a cluster does', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    await gw.ensureJob(jobFor(id, 'please --fake-pending', false, undefined, undefined, undefined, true));
+    expect(await gw.getRunPod(name)).toMatchObject({ phase: 'Pending', setup: 'pending' });
+    await gw.deleteJob(name);
   });
 
   it('streamLogs serves each container of a pod with a setup container: setup until the agent starts, then agent', async () => {
