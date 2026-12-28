@@ -785,6 +785,24 @@ test.describe('BR-48: Remove empties one side only', () => {
   });
 });
 
+test.describe('Remove from project is a danger action (issue 735)', () => {
+  for (const side of ['Repository', 'Board'] as const) {
+    test(`Remove from project has the danger style in the Edit ${side.toLowerCase()} pane`, async ({ page }) => {
+      await open(page, 'github-and-jira');
+      const button = (await edit(page, side)).getByRole('button', { name: 'Remove from project' });
+      const fail = await page.evaluate(() => {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--fail)';
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      await expect(button).toHaveCSS('color', fail);
+    });
+  }
+});
+
 test.describe('BR-50: no plugin of the side type is connected', () => {
   test('TC-50.1: Repository says to connect a repository plugin, and Open Connections opens Connections', async ({
     page,
