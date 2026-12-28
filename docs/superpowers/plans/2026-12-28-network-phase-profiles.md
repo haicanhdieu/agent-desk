@@ -888,13 +888,13 @@ Rest of WI-8: BR-1 to BR-5, BR-26, BR-28. Its tests are in two gap files, `runne
 - Consumes: `NETWORK_PROFILE_TEXTS`, `NETWORK_PROFILES`, `DeskRunnerNetworkProps` (Tasks 1, 15); MSW (Task 16).
 - Produces: search param `profile`; `toNetworkDraft(access: RunnerNetworkAccess): NetworkDraft`; `networkRequest(draft, saved: RunnerNetworkAccess)`; `useSaveRunnerNetwork` with variables `{ runnerId, profile, body }`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `mutations.test.ts`: the PUT goes to `/api/runners/<id>/network-profiles/<profile>` and refreshes `runnersKey` and the runner key.
   - `runners.route.test.tsx`: "the dropdown has one entry per profile"; "picking Agent run puts it in the URL, and Setup takes it out"; "a save sends only the shown profile", toast "Agent run network access saved"; "a refusal stays on its profile and is gone after a switch"; "opening another runner or leaving the tab drops profile"; "the dropdown is disabled while saving"; "arrow keys in the open list keep it open and focused while the form changes".
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3: Implement.** `RunnersSearch` gains `profile`, an optional `NetworkProfile` that falls back to none on a bad value; the first profile is left out. The form, the save state map and the `reload` remount are keyed by runner and profile. Read `networkProfiles`, never `networkAccess`. No optimistic update.
-- [ ] **Step 4:** Run the same cases, then `pnpm typecheck`. Expected: PASS and clean.
-- [ ] **Step 5:** Commit `feat(web): edit a runner's network access per profile`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3: Implement.** `RunnersSearch` gains `profile`, an optional `NetworkProfile` that falls back to none on a bad value; the first profile is left out. The form, the save state map and the `reload` remount are keyed by runner and profile. Read `networkProfiles`, never `networkAccess`. No optimistic update.
+- [x] **Step 4:** Run the same cases, then `pnpm typecheck`. Expected: PASS and clean.
+- [x] **Step 5:** Commit `feat(web): edit a runner's network access per profile`.
 
 ### Task 18: Mock e2e: the Network access tab
 
