@@ -1186,15 +1186,19 @@ test.describe('#733 BR-27: two admins save at once', () => {
     const page = a.page;
     const rows = await auditRows(page, runner.name, 'Setup');
     await expect(rows).toHaveCount(2);
-    for (const admin of [a, b])
-      await expect(rows.filter({ has: page.locator('td:nth-child(2)', { hasText: admin.handle }) })).toHaveCount(1);
-    // Newest first: the first row is the save that was applied last.
-    await rows
-      .first()
-      .getByRole('button', { name: /^Show changes/ })
-      .click();
-    const changes = page.getByRole('table', { name: 'Changes' });
-    await expect(changeCells(changes, 'Network access').last()).toHaveText(LEVEL_NAMES[stored]);
+    const saves: { from: string; to: string }[] = [];
+    for (const admin of [a, b]) {
+      const row = rows.filter({ has: page.locator('td:nth-child(2)', { hasText: admin.handle }) });
+      await expect(row).toHaveCount(1);
+      await row.getByRole('button', { name: /^Show changes/ }).click();
+      const cells = changeCells(row.getByRole('table', { name: 'Changes' }), 'Network access');
+      await expect(cells).toHaveCount(3);
+      const [, from = '', to = ''] = await cells.allTextContents();
+      saves.push({ from, to });
+    }
+    // Rows sort by when each save began, not by when it was applied: the last applied one replaced the other's level.
+    const last = saves.filter((save) => saves.some((other) => other !== save && other.to === save.from));
+    expect(last.map((save) => save.to)).toEqual([LEVEL_NAMES[stored]]);
   });
 });
 

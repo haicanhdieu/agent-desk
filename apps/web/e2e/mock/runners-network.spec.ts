@@ -333,6 +333,10 @@ test.describe('BR-5: new runner defaults', () => {
     await expectOnlyLevel(page, 'Limited');
     await expect(packagesBox(page)).toBeChecked();
     await expect(rulesBox(page)).toHaveValue('');
+    await pickProfile(page, 'Agent run');
+    await expectOnlyLevel(page, 'Limited');
+    await expect(packagesBox(page)).toBeChecked();
+    await expect(rulesBox(page)).toHaveValue('');
   });
 });
 
@@ -367,11 +371,17 @@ test.describe('BR-7: duplicate', () => {
     await expectOnlyLevel(page, 'Limited');
     await expect(rulesBox(page)).toHaveValue('example.com\napi.example.com/repos/*/issues');
     await expect(packagesBox(page)).not.toBeChecked();
+    await pickProfile(page, 'Agent run');
+    await expectOnlyLevel(page, 'Limited');
+    await expect(rulesBox(page)).toHaveValue('example.com\napi.example.com/repos/*/issues');
+    await expect(packagesBox(page)).not.toBeChecked();
   });
 
   test('BR-7: TC-7.2: the copy of a None runner is None, not the new-runner default', async ({ page }) => {
     await open(page, NONE);
     await duplicate(page, NONE, 'None copy');
+    await expectOnlyLevel(page, 'None');
+    await pickProfile(page, 'Agent run');
     await expectOnlyLevel(page, 'None');
   });
 });
@@ -664,6 +674,8 @@ test.describe('#733 BR-1: profile dropdown', () => {
     await expect(radios).toHaveCount(2);
     await expect(radios.nth(0)).toHaveAccessibleName(/^Setup/);
     await expect(radios.nth(1)).toHaveAccessibleName(/^Agent run/);
+    await expect(radios.nth(0)).toHaveAccessibleDescription(PROFILE_DESCRIPTIONS.Setup);
+    await expect(radios.nth(1)).toHaveAccessibleDescription(PROFILE_DESCRIPTIONS['Agent run']);
     for (const description of Object.values(PROFILE_DESCRIPTIONS))
       await expect(profileList(page).getByText(description, { exact: true })).toBeVisible();
   });
