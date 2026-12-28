@@ -319,7 +319,7 @@ export function blockedSiteProfiles(stored: unknown): z.infer<typeof BlockedSite
 // route access: 'runners.networkProfile': project('setup:update', 'runnerId')
 ```
 
-- [ ] **Step 1: Write the failing tests.** Compare keys with `NetworkProfile.options`, never a typed-out pair.
+- [x] **Step 1: Write the failing tests.** Compare keys with `NetworkProfile.options`, never a typed-out pair.
   - `network-access.test.ts`
     - "every profile is a valid container name": each value matches `/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/`, has at most 32 characters, and `gateway-shared-<value>` has at most 63.
     - "BlockedSite.profiles takes its names from NetworkProfile": each option parses; `post-run` is refused.
@@ -328,10 +328,10 @@ export function blockedSiteProfiles(stored: unknown): z.infer<typeof BlockedSite
   - `audit.test.ts` "networkProfile is a profile or null": each option and `null` parse; `Setup` is refused.
   - `routes.test.ts` "a runner network profile is saved by name": method, path and params as above; each option is accepted, `post-run` and an empty text are refused; `routes.runners` has no `networkAccess`.
   - `route-access.test.ts` and `role-matrix.test.ts`: the existing `runners.networkAccess` entries become `runners.networkProfile` with the same permission and the same `ADMINS` row.
-- [ ] **Step 2:** Run each by case, for example `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/network-access.test.ts -t "every profile is a valid container name"`. Expected: FAIL, `NetworkProfile` is not exported.
-- [ ] **Step 3: Implement** the block above. `RunnerDto.networkAccess` carries `@deprecated The agent profile, for Runners pages opened before profiles. It goes with the old columns.`
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): add network profiles per phase`.
+- [x] **Step 2:** Run each by case, for example `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/network-access.test.ts -t "every profile is a valid container name"`. Expected: FAIL, `NetworkProfile` is not exported.
+- [x] **Step 3: Implement** the block above. `RunnerDto.networkAccess` carries `@deprecated The agent profile, for Runners pages opened before profiles. It goes with the old columns.`
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): add network profiles per phase`.
 
 ### Task 3: Table, column and migrations
 

@@ -99,7 +99,7 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'runners.get': project('setup:read', 'runnerId'),
   'runners.update': project('setup:update', 'runnerId'),
   'runners.size': project('project:update', 'runnerId'),
-  'runners.networkAccess': project('setup:update', 'runnerId'),
+  'runners.networkProfile': project('setup:update', 'runnerId'),
   'runners.setDefault': project('setup:update', 'runnerId'),
   'runners.remove': project('setup:update', 'runnerId'),
   'runnerEnv.list': project('setup:read', 'runnerId'),
