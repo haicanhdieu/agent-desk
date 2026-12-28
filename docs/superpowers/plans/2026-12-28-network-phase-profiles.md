@@ -553,7 +553,7 @@ export const gatewaySharedVolume = (profile: NetworkProfile): string => `gateway
 export function fitsSecret(data: Readonly<Record<string, string>>): boolean;
 ```
 
-- [ ] **Step 1: Write the failing tests** in `job-spec.test.ts`:
+- [x] **Step 1: Write the failing tests** in `job-spec.test.ts`:
   - "each container mounts only its own profile's volume": both locked. `setup` has `gateway-shared-setup` at `/run/agentdesk-gateway` read-only and over the system CA file, and no volume of `agent`; `agent` the reverse; `gateway` has both, at `/run/agentdesk-gateway/<profile>`, writable. No container but `gateway` mounts `gateway-config` or `gateway-state` (BR-11).
   - "a mixed pod: <locked> locked, <other> Full", for both orders. The Full container: `RuntimeDefault` seccomp, broker proxy env, broker CA mount, no room command, no `AGENTDESK_LOCKED`, no gateway volume. The locked one: `agentdesk/room.json`, room command, no proxy key and no `AGENTDESK_BROKER_HOSTS`.
   - "a mixed pod keeps its cpu and memory limit on the pod only": `spec.resources.limits` set, none on `setup` or `agent`; `ndots:1`; the reserved env names are those of both shapes.
@@ -565,10 +565,10 @@ export function fitsSecret(data: Readonly<Record<string, string>>): boolean;
   - "all Full is today's pod": equal to the Job built without `locked`.
   - "fitsSecret counts the bytes of the values": 1,048,576 fits, one more does not, a two-byte letter counts two.
   - `real-gateway.test.ts` "a mixed pod's dropped limit is found": `keepsPodResources` is false when the answer lacks `spec.resources`, true for a mixed pod that kept it.
-- [ ] **Step 2:** Run by case with `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Replace the single `locked` flag inside `podJob` by a per-container question. `brokerEnvVars`, the sandbox block, volume mounts and room env are built per container; pod-level resources, `ndots` and reserved names follow "any container is locked". Existing locked fixtures pass `profiles`. The broker requirement and exit codes stay.
-- [ ] **Step 4:** Run the same cases plus the existing locked-pod cases by name. Expected: PASS. The `run-sandbox` coverage group (86 lines, 65 branches) must still hold.
-- [ ] **Step 5:** Commit `feat(core): lock each run container by its own network profile`.
+- [x] **Step 2:** Run by case with `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement.** Replace the single `locked` flag inside `podJob` by a per-container question. `brokerEnvVars`, the sandbox block, volume mounts and room env are built per container; pod-level resources, `ndots` and reserved names follow "any container is locked". Existing locked fixtures pass `profiles`. The broker requirement and exit codes stay.
+- [x] **Step 4:** Run the same cases plus the existing locked-pod cases by name. Expected: PASS. The `run-sandbox` coverage group (86 lines, 65 branches) must still hold.
+- [x] **Step 5:** Commit `feat(core): lock each run container by its own network profile`.
 
 ### Task 8: Fake cluster with a route per phase
 

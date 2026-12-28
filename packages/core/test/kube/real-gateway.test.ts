@@ -18,6 +18,7 @@ import {
   type KubeLogApi,
 } from '../../src/kube/real-gateway';
 import { FakeKubeGateway } from '../../src/kube/fake-gateway';
+import { buildRunJob } from '../../src/kube/job-spec';
 
 const NS = 'agentdesk-runs';
 const apiErr = (code: number) => new ApiException(code, `HTTP ${code}`, {}, {});
@@ -682,6 +683,48 @@ describe('RealKubeGateway lock states', () => {
       [{ namespace: NS, body: job, dryRun: 'All' }],
       [{ namespace: NS, body: job, dryRun: 'All' }],
     ]);
+  });
+
+  it("a mixed pod's dropped limit is found", async () => {
+    const mixed = buildRunJob({
+      runId: '11111111-1111-4111-8111-111111111111',
+      orgId: '22222222-2222-4222-8222-222222222222',
+      projectId: '33333333-3333-4333-8333-333333333333',
+      image: 'i',
+      prompt: 'p',
+      checkoutRef: 'main',
+      credentialEnvKeys: [],
+      gitUsername: 'x-access-token',
+      gitHost: 'fake.invalid',
+      cliTokenEnvName: 'GH_TOKEN',
+      maxTurns: null,
+      agentEnv: [],
+      deadlineSeconds: 60,
+      resume: false,
+      botName: 'bot',
+      botEmail: 'bot@x.invalid',
+      author: { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
+      setupTimeoutSeconds: 600,
+      setupScript: 'npm ci',
+      pod: {
+        cpuRequest: '250m',
+        cpuLimit: '2',
+        memoryRequest: '256Mi',
+        memoryLimit: '3Gi',
+        ephemeralStorageLimit: '1Gi',
+        workspaceSizeLimit: '1Gi',
+      },
+      broker: { placeholderEnv: [] },
+      locked: { allowCidrs: '', profiles: { agent: 'agent' } },
+    });
+    const spec = mixed.spec?.template.spec;
+    expect(spec?.initContainers?.find((c) => c.name === 'setup')?.command).toBeUndefined();
+    const withoutResources = { ...spec, containers: spec?.containers ?? [], resources: undefined };
+    const m = mocks();
+    m.batch.createNamespacedJob.mockResolvedValueOnce({ spec: { template: { spec: withoutResources } } });
+    expect(await m.gw.keepsPodResources(mixed)).toBe(false);
+    m.batch.createNamespacedJob.mockResolvedValueOnce(mixed);
+    expect(await m.gw.keepsPodResources(mixed)).toBe(true);
   });
 
   it('a dry run of a Job that already exists passes; another error propagates', async () => {
