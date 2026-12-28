@@ -142,6 +142,67 @@ test('a return from the provider while the page waits makes one connection', asy
   expect((await listConnections(admin, projectId)).map((c) => c.accountName)).toEqual(['Fake account 2']);
 });
 
+/** Where a provider with a return address sends its own tab: the callback, with the state its page was opened with. */
+const callbackOf = (tab: Page, query: Record<string, string>) => {
+  const state = new URL(tab.url()).searchParams.get('state') ?? '';
+  return `/api/connections/fake/callback?${new URLSearchParams({ state, ...query }).toString()}`;
+};
+
+test('a return that still needs a confirmation is sent on to the provider and connects after it', async ({
+  browser,
+}) => {
+  const { admin, projectId, url } = await cast(browser);
+  const popup = admin.waitForEvent('popup');
+  const pane = await submitApp(admin, url, newAppId('97'));
+  const tab = await popup;
+  await expect(pane.getByRole('heading', { name: 'Waiting for Fake' })).toBeVisible();
+
+  await tab.goto(callbackOf(tab, { account: '2' }));
+  await expect(tab.getByRole('button', { name: 'Continue as account 2' })).toBeVisible();
+  expect(await listConnections(admin, projectId)).toEqual([]);
+
+  await tab.getByRole('button', { name: 'Continue as account 2' }).click();
+  await expect(tab.getByText('Connected Fake.', { exact: true })).toBeVisible();
+  await expect(admin.getByText('Connected Fake.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect((await listConnections(admin, projectId)).map((c) => c.accountName)).toEqual(['Fake account 2']);
+});
+
+test('a return that only asked an owner says so, and connects once it is approved', async ({ browser }) => {
+  const { admin, projectId, url } = await cast(browser);
+  const appId = newAppId('96');
+  const popup = admin.waitForEvent('popup');
+  const pane = await submitApp(admin, url, appId);
+  const tab = await popup;
+  await expect(pane.getByRole('heading', { name: 'Waiting for Fake' })).toBeVisible();
+  const back = callbackOf(tab, { setup_action: 'request' });
+  await tab.getByRole('button', { name: 'Install on account 1' }).click();
+  await expect(tab.getByRole('button', { name: 'Approve as an owner' })).toBeVisible();
+
+  await tab.goto(back);
+  await expect(tab.getByText('Fake waits for an approval')).toBeVisible();
+  expect(await listConnections(admin, projectId)).toEqual([]);
+
+  await tab.goto(`/dev/fake/install?app=${appId}&account=1&approve=1`);
+  await expect(admin.getByText('Connected Fake.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect((await listConnections(admin, projectId)).map((c) => c.accountName)).toEqual(['Fake account 1']);
+});
+
+test('a return that arrives after the page already connected lands on that connection', async ({ browser }) => {
+  const { admin, projectId, url } = await cast(browser);
+  const popup = admin.waitForEvent('popup');
+  await submitApp(admin, url, newAppId());
+  const tab = await popup;
+  const back = callbackOf(tab, { account: '2' });
+  await tab.getByRole('button', { name: 'Install on account 2' }).click();
+  await expect(admin.getByText('Connected Fake.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  const before = await listConnections(admin, projectId);
+
+  await tab.goto(back);
+  await expect(tab.getByText('Connected Fake.', { exact: true })).toBeVisible();
+  expect((await listConnections(admin, projectId)).map((c) => c.id)).toEqual(before.map((c) => c.id));
+  expect(before).toHaveLength(1);
+});
+
 test('a reconnect waits for the provider too and keeps the same connection', async ({ browser }) => {
   const { admin, projectId, url } = await cast(browser);
   // An account of this test's own: revoking it must not touch another spec's connection.
