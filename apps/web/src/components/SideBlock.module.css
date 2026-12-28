@@ -1,4 +1,6 @@
 .block {
+  /* The pinned header's z-index stays inside the block: it must not paint over the top bar's popovers. */
+  isolation: isolate;
   border: 1px solid var(--line);
   border-radius: var(--radius-10);
   background: var(--bg);

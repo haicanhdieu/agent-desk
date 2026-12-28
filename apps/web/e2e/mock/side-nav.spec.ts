@@ -1473,6 +1473,26 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
+    test('#736: the open project switcher is not covered by the pinned block headers of Sources', async ({ page }) => {
+      await page.goto(deskUrl('connections'));
+      await openAgentDestination(page, 'Sources');
+      await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
+      const menu = await openSwitcher(page);
+      await expect(menu.getByRole('link', { name: /invoicer-web/ })).toBeVisible();
+      // Every point of the popover is the popover's own: nothing of the page is painted over it.
+      const covered = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        let count = 0;
+        for (let y = r.top + 4; y < r.bottom - 4; y += 8) {
+          for (let x = r.left + 4; x < r.right - 4; x += 8) {
+            if (!el.contains(document.elementFromPoint(x, y))) count += 1;
+          }
+        }
+        return count;
+      });
+      expect(covered).toBe(0);
+    });
+
     test('TC-51.5: from Sources, Limits and Advance, P2 opens on Connections with no tab in the address', async ({
       page,
     }) => {
