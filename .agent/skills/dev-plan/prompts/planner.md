@@ -49,6 +49,8 @@ F. Stories first. When the spec has a "## UI and Storybook" section:
 
 G. Any new dependency goes under "## Needs approval", undecided. Every decision you made for the human is marked "Agent call:" with a one-line reason. Add no scope the spec does not state.
 
+H. Work items. When the spec has a "## Today and what to build" section, every WI-<n> in it is delivered by at least one task. Build on what its "### Reuse" names instead of writing it again, follow its "### Order and size" where rules B and C allow, and give each "### Could break" and "### Rollout and setup" line a step in the task that causes it.
+
 Before you reply, check your own graph: for each task, could it start the moment its listed dependencies are merged, and does any other task that could run at the same time touch one of its files? Is any wait on the longest chain one that needs only an interface? Move that interface into the foundation.
 
 Reply with:
@@ -56,6 +58,7 @@ Reply with:
 ```text
 PLAN: <path>
 TASKS: <count>
+WORK ITEMS: <one line per WI-<n> of the spec: "WI-<n>: Task <n>, …"; or "none in the spec">
 AGENT CALLS: <one line each, or "none">
 NEEDS APPROVAL: <one line each, or "none">
 OPEN: <anything in the spec you could not plan, and why; or "none">

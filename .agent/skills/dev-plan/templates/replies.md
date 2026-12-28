@@ -4,7 +4,7 @@ What each subagent replies with. `<…>` are slots; no slot survives.
 
 ## Analyst reply
 
-Exactly one of the three. `<area>` is `business`, `architecture`, `ui-ux` or `testing`.
+Exactly one of these. `<area>` is `business`, `architecture`, `ui-ux`, `testing` or `developer`. `surveyed` and `findings` are for the `developer` only. The `FINDINGS:` field is there only when you were sent developer findings.
 
 ```text
 STATUS: questions
@@ -19,6 +19,7 @@ Q1: <one question, plain words>
   PICK: <the option you would choose and why, one line; or "none">
   DEPENDS ON: <another area's decision this waits for; or "none">
 Q2: …
+FINDINGS: <one line per F<n> you were sent: "F<n>: accepted: <what changed>" | "F<n>: rejected: <why, with evidence>" | "F<n>: asked in Q<n>">
 CONFLICTS: <as in the design reply; or "none">
 ```
 
@@ -31,6 +32,7 @@ CHANGES: <update mode only: "none" when the existing spec already covers your ar
 FOLLOWS: <one line per decision the project constraints settled, with the file § it follows; or "none">
 AGENT CALLS: <one line per decision you made for the human, with its reason; or "none">
 NEEDS APPROVAL: <one line per proposed new dependency; or "none">
+FINDINGS: <as in the questions reply>
 CONFLICTS: <one line per disagreement with another area's findings: "<other area>: <the point> | MINE: <your option> | THEIRS: <their option> | PICK: <which and why>"; or "none">
 ```
 
@@ -39,6 +41,27 @@ STATUS: not-applicable
 AREA: <area>
 REASON: <one line: why nothing in this area changes>
 ```
+
+```text
+STATUS: surveyed
+AREA: developer
+UNDERSTANDING: <what is wanted and what the code does about it today; at most 4 lines>
+TODAY: <as in the design fields>
+DOUBTS: <one line per thing to check once the other areas' designs are in; or "none">
+```
+
+```text
+STATUS: findings
+AREA: developer
+F1 → <area>: <what is missing, wrong or contradicts another area, one line>
+  EVIDENCE: <path:line, or the area file's line, that shows it>
+  IMPACT: <what would be built wrong, or could not be built, one line>
+  SUGGEST: <the fix, or the answer the code gives; one line>
+F2 → …
+CHECKED: <one line per item 7 to 20: "<n>: ok" or the F<n> it raised>
+```
+
+Finding ids run on across rounds and are never reused. The developer holds its own questions until it has no more findings to send.
 
 Order questions by how much the answer changes what gets built, most first. Ask only what the requirement, the project's constraints, the repo and the earlier answers do not settle.
 

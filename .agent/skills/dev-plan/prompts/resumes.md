@@ -20,6 +20,37 @@ Update <workdir>/areas/<area>.md, then reply in one of the shapes as before.
 still open and mark it "Agent call:".>
 ```
 
+## Developer, review
+
+The second part of every round, and after any later change to an area file. Send it once the other analysts have replied:
+
+```text
+STEP: review. The other analysts have replied. Their findings files: <workdir>/areas/<each other
+active area>.md, one per line. Not applicable: <area: its REASON; or "none">.
+Their open questions, not yet asked: <area Q<n>: <question>, one per line; or "none">
+<after an exchange:> Answers to your findings, word for word:
+<area>: <its FINDINGS: lines>
+<in round 2 or later, or after a design change:> The human's answers so far: <workdir>/answers.md
+Update <workdir>/areas/developer.md, then reply in one of your shapes.
+<You have <2 - e> exchange(s) of findings left in this round. | No exchange is left: put what is
+still disputed under CONFLICTS and reply with questions or your design.>
+<You have <3 - k> round(s) of questions left. | No more questions are possible: decide what is
+still open and mark it "Agent call:".>
+```
+
+## Analyst, developer findings
+
+To each analyst a finding is addressed to, with only its own findings:
+
+```text
+The developer analyst checked the designs against today's code and has findings for your area,
+word for word:
+<F<n> lines with their EVIDENCE, IMPACT and SUGGEST lines>
+Its survey of today's code: <workdir>/areas/developer.md
+Open the evidence, then accept or reject each one. Update <workdir>/areas/<area>.md and reply in
+one of the shapes as before, with the FINDINGS field and every question of yours that is still open.
+```
+
 ## Analyst, design change
 
 For a gate AR change, a coverage gap answered "add" or "change", or a spec gap answer. Only to the analysts whose area it touches (all of them when unsure):

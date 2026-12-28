@@ -17,9 +17,10 @@ Write the spec in the "Spec outline" of {MAIN}/.agent/skills/dev-plan/templates/
 2. "## Architecture" holds the architecture area's confirmed design, with no part dropped. Its "### Folder structure" tree has every line of the area's `FILES:` field. Every path in "### API" follows {WORKTREE}/docs/conventions/backend.md §12; a path in the area file that breaks it goes under OPEN, never silently renamed.
 3. "## UI and Storybook" is present exactly when the ui-ux area is active, with its Storybook-first blocker. Until you are told otherwise its next-stories line reads "skipped by the human at planning time".
 4. "## Testing" holds the testing area's strategy. The business rules keep the business area's BR-<n> ids, categories and surface unchanged, and every BR-<n> has its row in the Testing table; a rule with no row, or a row citing a rule that does not exist, goes under OPEN.
-5. Every "Agent call:" line from the area files is kept with its reason. "Follows:" lines become plain statements of the decision.
-6. Every new dependency is listed under "## Needs approval" with the human's answer when answers.md has one, else "undecided".
-7. The status line says whether it touches a sensitive path (run Job/runner, webhooks, secrets/tokens, auth, terminal, RLS/withOrg, migrations).
+5. "## Today and what to build" holds the developer area's confirmed design, with its WI-<n> ids unchanged and none left out. A work item that no other section's decision needs, or a decision that changes code and has no work item, goes under OPEN.
+6. Every "Agent call:" line from the area files is kept with its reason. "Follows:" lines become plain statements of the decision.
+7. Every new dependency is listed under "## Needs approval" with the human's answer when answers.md has one, else "undecided".
+8. The status line says whether it touches a sensitive path (run Job/runner, webhooks, secrets/tokens, auth, terminal, RLS/withOrg, migrations).
 
 Before you reply, read the spec once as a reviewer: no placeholder or "TBD", no section that contradicts another, nothing that could be read two ways, nothing beyond the area files. Fix what you find.
 
