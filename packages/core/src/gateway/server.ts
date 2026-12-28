@@ -12,12 +12,12 @@ import { createServer as createH2Server, type Http2ServerRequest, type Http2Serv
 import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { pipeline, Transform, type Duplex, type Readable, type TransformCallback } from 'node:stream';
 import { connect as tlsConnect, createSecureContext, TLSSocket, type SecureContext } from 'node:tls';
-import type { BlockedSite } from '@agentdesk/contracts';
 import { issueLeaf, type PemPair } from '../broker/ca';
 import { DEFAULT_BROKER_LIMITS, type BrokerLimits } from '../broker/proxy-server';
 import { systemClock, type Clock } from '../clock';
 import { answerDns, createNameBook, isHostName, resolveChecked } from './dns';
-import { compilePolicy, type NetworkPolicy } from './policy';
+import type { BlockedReport } from './blocked-log';
+import { compilePolicy, type ProfilePolicy } from './policy';
 
 export interface DialTarget {
   address: string;
@@ -27,13 +27,13 @@ export interface DialTarget {
 }
 
 export interface GatewayOptions {
-  policy: NetworkPolicy;
+  policy: ProfilePolicy;
   listen: { socketPath: string } | { host: '127.0.0.1'; port: number };
   ca: PemPair;
   /** URL with the grant name and proxy key, and the broker's run CA. */
   broker: { url: string; ca: string };
   allowCidrs: string;
-  onBlocked(site: BlockedSite): void;
+  onBlocked(site: Pick<BlockedReport, 'host' | 'kind'>): void;
   limits?: BrokerLimits;
   resolve?: (host: string) => Promise<string[]>;
   /** Only the fake cluster passes one: answers before the lookup and the private-address check. */

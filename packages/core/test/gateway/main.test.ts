@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { createSecureContext, rootCertificates, TLSSocket } from 'node:tls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRunCa, issueLeaf } from '../../src/broker/ca';
-import { createBlockedLog } from '../../src/gateway/blocked-log';
+import { BlockedReport, createBlockedLog } from '../../src/gateway/blocked-log';
 import { loadOrCreateCa } from '../../src/gateway/ca-store';
 import { startGateway } from '../../src/gateway';
 import { isEntry, probeGateway, runGateway } from '../../src/gateway/main';
@@ -205,18 +205,46 @@ describe('loadOrCreateCa', () => {
 describe('createBlockedLog', () => {
   it('writes each host and kind once among the last 10,000', () => {
     const lines: string[] = [];
-    const log = createBlockedLog((line) => lines.push(line));
+    const log = createBlockedLog((line) => lines.push(line), 'agent');
     log({ host: 'a.test', kind: 'site' });
     log({ host: 'a.test', kind: 'site' });
     log({ host: 'a.test', kind: 'path' });
     expect(lines).toEqual([
-      '{"blocked":{"host":"a.test","kind":"site"}}',
-      '{"blocked":{"host":"a.test","kind":"path"}}',
+      '{"blocked":{"host":"a.test","kind":"site","profile":"agent"}}',
+      '{"blocked":{"host":"a.test","kind":"path","profile":"agent"}}',
     ]);
     for (let i = 0; i < 9_999; i++) log({ host: `n${i}.test`, kind: 'site' });
     log({ host: 'a.test', kind: 'path' });
     expect(lines).toHaveLength(10_001);
     log({ host: 'a.test', kind: 'site' });
     expect(lines).toHaveLength(10_002);
+  });
+
+  it('names its profile', () => {
+    const lines: string[] = [];
+    const write = (line: string) => lines.push(line);
+    const setup = createBlockedLog(write, 'setup');
+    const agent = createBlockedLog(write, 'agent');
+    setup({ host: 'a.test', kind: 'site' });
+    setup({ host: 'a.test', kind: 'site' });
+    agent({ host: 'a.test', kind: 'site' });
+    agent({ host: 'a.test', kind: 'site' });
+    expect(lines).toEqual([
+      '{"blocked":{"host":"a.test","kind":"site","profile":"setup"}}',
+      '{"blocked":{"host":"a.test","kind":"site","profile":"agent"}}',
+    ]);
+  });
+});
+
+describe('BlockedReport', () => {
+  it('reads a line with no or an unknown profile as none', () => {
+    const site = { host: 'a.test', kind: 'site' };
+    expect(BlockedReport.parse({ ...site, profile: 'setup' })).toEqual({ ...site, profile: 'setup' });
+    for (const line of [site, { ...site, profile: 'post-run' }, { ...site, profile: 5 }]) {
+      const report = BlockedReport.parse(line);
+      expect(report).toMatchObject(site);
+      expect(report.profile).toBeUndefined();
+    }
+    expect(BlockedReport.safeParse({ ...site, kind: 'other' }).success).toBe(false);
   });
 });

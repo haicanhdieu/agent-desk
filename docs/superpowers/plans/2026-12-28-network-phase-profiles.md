@@ -410,15 +410,15 @@ export function createBlockedLog(
 ): (site: Pick<BlockedReport, 'host' | 'kind'>) => void;
 ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `policy.test.ts` "takes version 2 only": a policy with `setup` alone, `agent` alone and both parse; `{version:1,rules:[],always:[]}`, `{version:2,profiles:{}}` and a `post-run` key are refused.
   - `main.test.ts`, describe `createBlockedLog`: "names its profile": `createBlockedLog(write, 'setup')({host:'a.test',kind:'site'})` writes `{"blocked":{"host":"a.test","kind":"site","profile":"setup"}}`; two logs with different profiles each write the same host once. The existing 10,000 case passes a profile.
   - `main.test.ts`, describe `BlockedReport`: "reads a line with no or an unknown profile as none": no `profile`, `post-run` and `5` all give `profile` undefined; a bad `kind` fails.
   - `server.test.ts` "a request cannot name its profile": a refused request with `Host`, `X-Profile` and `X-Room` headers that say `agent` calls `onBlocked` with exactly `{host, kind}`.
-- [ ] **Step 2:** Run each by case with `pnpm --filter @agentdesk/core exec vitest run test/gateway/<file> -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement** the block above. Existing policy and server fixtures lose `version`, since `compilePolicy` and `startGateway` take one profile. Nothing in the gateway uses the contracts `BlockedSite` any more.
-- [ ] **Step 4:** Run the same cases, and `server.test.ts -t` for the existing cases whose fixture changed. Expected: PASS. The `runGateway` cases of `main.test.ts` stay red until Task 5; say so in the commit body.
-- [ ] **Step 5:** Commit `feat(core): policy version 2 and blocked reports with a profile`.
+- [x] **Step 2:** Run each by case with `pnpm --filter @agentdesk/core exec vitest run test/gateway/<file> -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement** the block above. Existing policy and server fixtures lose `version`, since `compilePolicy` and `startGateway` take one profile. Nothing in the gateway uses the contracts `BlockedSite` any more.
+- [x] **Step 4:** Run the same cases, and `server.test.ts -t` for the existing cases whose fixture changed. Expected: PASS. The `runGateway` cases of `main.test.ts` stay red until Task 5; say so in the commit body.
+- [x] **Step 5:** Commit `feat(core): policy version 2 and blocked reports with a profile`.
 
 ### Task 5: One gateway process, one socket per profile
 
