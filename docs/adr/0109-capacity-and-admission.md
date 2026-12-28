@@ -1,7 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-- Last verified: 2026-12-28 against 69beb109, the locked run pod's limit only; 2026-12-28 against a2dc9d7d plus PR #739, only the slot request retry; 2026-12-27 against 313a810a plus this change, the locked run pod's limit only; 2026-12-26 against 95936ad6 plus PR #702's review fixes; only the over-limit yield rule re-checked (earlier: 2026-12-26 against c43168a6, the gate's signal list; 2026-12-26 against 2fadb516 for the over-limit yield rules; 2026-12-22 against 793d8d2b)
+- Last verified: 2026-12-28 against 031e8864, the locked run pod's limit only; 2026-12-28 against a2dc9d7d plus PR #739, only the slot request retry; 2026-12-27 against 313a810a plus this change, the locked run pod's limit only; 2026-12-26 against 95936ad6 plus PR #702's review fixes; only the over-limit yield rule re-checked (earlier: 2026-12-26 against c43168a6, the gate's signal list; 2026-12-26 against 2fadb516 for the over-limit yield rules; 2026-12-22 against 793d8d2b)
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
