@@ -430,7 +430,7 @@ async function expectUsable(page: Page, controls: Locator[]): Promise<void> {
 async function toAgentStep(page: Page): Promise<void> {
   await page.goto(`/o/${ORG}/projects`);
   await page.getByRole('link', { name: 'New project' }).click();
-  // The wizard has no repository step (BR-22): step 1 names the project, which then opens on Repository and board.
+  // The wizard has no repository step (BR-22): step 1 names the project, which then opens on Sources.
   await expect(heading(page, 'Name your project')).toBeVisible();
   await expectPageFits(page, 390);
   await nameProjectAndResumeSetup(page);
@@ -794,9 +794,7 @@ test.describe('BR-65: the run page at 390', () => {
     await expectRunPageFits(page);
     await page.getByRole('radiogroup', { name: 'Run view switch' }).getByRole('radio', { name: 'Terminal' }).tap();
     await page.getByRole('link', { name: 'Change time limit' }).tap();
-    await expect(page).toHaveURL(
-      new RegExp(`/desk/agent\\?tab=limits&run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/desk/limits\\?run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
     await expectAgentDestination(page, 'Limits');
     await expect(page.getByRole('link', { name: 'Back to the run' })).toBeInViewport();
     await expectPageFits(page, 390);
@@ -811,12 +809,12 @@ test.describe('BR-65: the run page at 390', () => {
     await expect(page).toHaveURL(new RegExp(`/desk/connections\\?edit=${agentListId(1)}$`));
     await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
 
-    // "Open Repository and board" on a project's Runs, Ignored, when the status is not fine.
+    // "Open Sources" on a project's Runs, Ignored, when the status is not fine.
     await seedShell(page, 'webhookMissing');
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ignored`);
-    await page.getByRole('link', { name: 'Open Repository and board' }).tap();
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expectAgentDestination(page, 'Repository and board');
+    await page.getByRole('link', { name: 'Open Sources' }).tap();
+    await expect(page).toHaveURL(/\/desk\/sources$/);
+    await expectAgentDestination(page, 'Sources');
   });
 });
 
@@ -1263,12 +1261,12 @@ test.describe('BR-65: Agent & settings at 390', () => {
     page,
   }) => {
     await openAgentPage(page);
-    // The drawer holds the three Agent destinations and, for this owner, the Danger zone link too.
+    // The drawer holds the Agent destinations and, for this owner, the Advance link too.
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
     for (const name of DESTINATIONS) await expect(await agentLink(page, name)).toBeVisible();
     await expect(menu.getByRole('list', { name: 'Configure' })).toBeVisible();
-    await expect(menu.getByRole('list', { name: 'Danger zone' })).toBeVisible();
+    await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
@@ -1285,8 +1283,8 @@ test.describe('BR-65: Agent & settings at 390', () => {
     expect(Math.abs(other.x - field.x)).toBeLessThanOrEqual(1);
     await saveLimits(page);
 
-    await openDestination(page, 'Delete project');
-    const remove = destinationArea(page, 'Danger zone').getByRole('button', { name: 'Delete project', exact: true });
+    await openDestination(page, 'Advance');
+    const remove = destinationArea(page, 'Advance').getByRole('button', { name: 'Delete project', exact: true });
     await remove.scrollIntoViewIfNeeded();
     const removeBox = await boxOf(remove);
     expect(removeBox.x + removeBox.width).toBeLessThanOrEqual(390 + 1);
@@ -1298,7 +1296,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await expect(confirm).toBeHidden();
   });
 
-  test('TC-65.28: a project admin reaches three destinations, no Danger zone, and ?tab=danger shows Connections', async ({
+  test('TC-65.28: a project admin reaches three destinations, no Advance, and /desk/advance shows Connections', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
@@ -1306,20 +1304,20 @@ test.describe('BR-65: Agent & settings at 390', () => {
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
     await page.getByRole('button', { name: 'Open menu' }).click();
-    for (const name of ['Connections', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Sources', 'Limits']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
-    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
-    for (const name of ['Connections', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Sources', 'Limits']) {
       await openDestination(page, name);
       await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }
     await saveLimits(page);
 
-    await openAgentPage(page, '?tab=danger');
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/advance`);
     await expectAgentDestination(page, 'Connections');
     await expect(page.getByRole('button', { name: 'Delete project', exact: true })).toHaveCount(0);
   });
@@ -1464,14 +1462,13 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await expect(agentsList(page).getByText('Claude - Phone', { exact: true })).toBeVisible();
   });
 
-  test('TC-65.34: ?tab=danger opens the Danger zone destination and the page is not wider than the window', async ({
+  test('TC-65.34: /desk/advance opens the Advance destination and the page is not wider than the window', async ({
     page,
   }) => {
-    // The Danger zone keeps its tab on the desk/agent address; the Connections address has no tab.
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=danger`);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/advance`);
     await expect(agentHeading(page)).toBeVisible();
-    await expectAgentDestination(page, 'Delete project');
-    await expectFillPageFits(page, [destinationArea(page, 'Danger zone')]);
+    await expectAgentDestination(page, 'Advance');
+    await expectFillPageFits(page, [destinationArea(page, 'Advance')]);
   });
 });
 

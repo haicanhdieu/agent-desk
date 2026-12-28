@@ -40,7 +40,7 @@ const managedNotes = {
   clear: (p: string) => `The webhook stays at ${p}. Remove it with Configure webhook on Connections.`,
 } as const;
 
-/** The confirm of Disconnect (Connections) and of "Remove from project" (Repository and board). A refusal keeps it open. */
+/** The confirm of Disconnect (Connections) and of "Remove from project" (Sources). A refusal keeps it open. */
 export function DisconnectDialog({
   open,
   mode,

@@ -117,7 +117,7 @@ export const scenarios = {
     for (const handler of boardSetupOverrides(name)) override(handler);
   },
   /**
-   * The project's Connections page and its Repository and board sections (`no-plugin`, `plugin-without-repositories`,
+   * The project's Connections page and its Sources sections (`no-plugin`, `plugin-without-repositories`,
    * `repository-only`, `board-only`, `same-connection`, `github-and-jira`, `repository-needs-reconnect`,
    * `board-needs-reconnect`, `webhook-ready`, `webhook-not-ready`): replaces the org's connections with the project's own
    * and points its sides at them, until the store resets.

@@ -842,7 +842,7 @@ export function removeProjectConnection(orgId: string, project: ProjectRow, conn
   return null;
 }
 
-/** The shapes the project's Connections page and its Repository and board sections draw. */
+/** The shapes the project's Connections page and its Sources sections draw. */
 export type ProjectConnectionsScenario =
   | 'no-plugin'
   | 'plugin-without-repositories'

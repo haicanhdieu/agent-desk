@@ -119,7 +119,7 @@ describe('Setup1, name only', () => {
     render(<Setup1 nameOnly projectName="invoicer-api" onCreate={onCreate} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Name your project' })).toBeInTheDocument();
     expect(
-      screen.getByText('You connect the repository and board after the project is created, on Repository and board.'),
+      screen.getByText('You connect the repository and board after the project is created, on Sources.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Project name')).toHaveValue('invoicer-api');
     // No repository, board, plugin or trigger question on this step.

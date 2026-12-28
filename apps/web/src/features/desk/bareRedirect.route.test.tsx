@@ -79,6 +79,20 @@ describe.each([
   );
 });
 
+describe.each(['sources', 'limits', 'advance'])("another org's project at /desk/%s", (page) => {
+  it.each(['alice', FOREIGN.orgSlug])(
+    'TC-82.4: under the %s slug is Page not found without its name or a delete button',
+    async (org) => {
+      await renderRoute(`${base(FOREIGN.projectId, org)}/desk/${page}`, {
+        scenario: () => applyShellScenario('foreignOrg'),
+      });
+      expect(await screen.findByText('Page not found')).toBeInTheDocument();
+      expect(screen.queryByText(FOREIGN.projectName)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('Back after the bare /desk redirect (TC-82.2)', () => {
   it('returns to the page before and stays there', async () => {
     const { router } = await renderRoute('/o/alice/projects', { scenario: asRole('owner') });
@@ -155,6 +169,66 @@ describe.each(['member', 'viewer'] as const)('the old Agents address for a %s (B
   );
 });
 
+describe('legacy ?tab addresses land on their own routes', () => {
+  const LEGACY = [
+    ['github', 'sources', 'Sources'],
+    ['limits', 'limits', 'Limits'],
+    ['danger', 'advance', 'Advance'],
+  ] as const;
+
+  it.each(LEGACY)('/desk/agent?tab=%s lands on /desk/%s without the tab', async (tab, page, title) => {
+    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=${tab}`, { scenario: asRole('owner') });
+    expect((await screen.findAllByRole('heading', { level: 1, name: title })).length).toBeGreaterThan(0);
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/${page}`));
+  });
+
+  it.each(['paused', 'timed_out'])('keeps run and from=%s on the way to Limits', async (from) => {
+    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=limits&run=424&from=${from}`, {
+      scenario: asRole('owner'),
+    });
+    expect((await screen.findAllByRole('heading', { level: 1, name: 'Limits' })).length).toBeGreaterThan(0);
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/limits?run=424&from=${from}`));
+    expect(screen.getByRole('link', { name: 'Back to the run' })).toHaveAttribute('href', `${base(P1)}/runs/424`);
+  });
+
+  it('drops bad run and from values on the way to Limits', async () => {
+    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=limits&run=abc&from=other`, {
+      scenario: asRole('owner'),
+    });
+    expect((await screen.findAllByRole('heading', { level: 1, name: 'Limits' })).length).toBeGreaterThan(0);
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/limits`));
+  });
+
+  it('Back after a legacy link returns to the page before and stays there', async () => {
+    const { router } = await renderRoute('/o/alice/projects', { scenario: asRole('owner') });
+    await screen.findByRole('heading', { level: 1, name: 'Projects' });
+    await router.navigate({ to: `${base(P1)}/desk/agent?tab=limits` });
+    expect((await screen.findAllByRole('heading', { level: 1, name: 'Limits' })).length).toBeGreaterThan(0);
+    router.history.back();
+    await screen.findByRole('heading', { level: 1, name: 'Projects' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(router.state.location.pathname).toBe('/o/alice/projects');
+  });
+
+  it.each(LEGACY)('a member opening ?tab=%s gets the no-access page and is not redirected', async (tab) => {
+    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=${tab}`, { scenario: asRole('member') });
+    expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`${base(P1)}/desk/agent`);
+  });
+
+  it.each(LEGACY)('a P1 admin opening ?tab=%s on P2 gets Page not found', async (tab) => {
+    await renderRoute(`${base(P2)}/desk/agent?tab=${tab}`, { scenario: asRole('projectAdmin') });
+    expect(await screen.findByText('Page not found')).toBeInTheDocument();
+  });
+
+  it('a project admin opening ?tab=danger ends on Connections, as on /desk/advance', async () => {
+    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=danger`, { scenario: asRole('projectAdmin') });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connections' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`${base(P1)}/desk/connections`);
+    expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
+  });
+});
+
 describe('the rest of /desk is untouched (BR-82)', () => {
   // /desk/rules is the old bookmark: it lands on /desk/spawners (BR-2).
   it.each([
@@ -180,23 +254,23 @@ describe('the rest of /desk is untouched (BR-82)', () => {
     expect(await screen.findByText('Page not found')).toBeInTheDocument();
   });
 
-  it('TC-82.6: /desk/agent?tab=limits keeps its search, opens Limits and does not open Runs', async () => {
-    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=limits`, { scenario: asRole('owner') });
+  it('TC-82.6: /desk/limits keeps its search, opens Limits and does not open Runs', async () => {
+    const { router } = await renderRoute(`${base(P1)}/desk/limits`, { scenario: asRole('owner') });
     const nav = await screen.findByRole('navigation', { name: 'Project menu' });
     await waitFor(() =>
       expect(within(nav).getByRole('link', { name: 'Limits' })).toHaveAttribute('aria-current', 'page'),
     );
     const liveRuns = await screen.findByRole('region', { name: 'Live runs' });
     expect(within(liveRuns).getByText('Run time limit')).toBeInTheDocument();
-    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=limits`));
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/limits`));
   });
 
   it.each([
-    ['github', 'Repository and board'],
-    ['danger', 'Danger zone'],
-  ])('TC-20.1, TC-20.3: /desk/agent?tab=%s stays and opens %s', async (tab, title) => {
-    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=${tab}`, { scenario: asRole('owner') });
+    ['sources', 'Sources'],
+    ['advance', 'Advance'],
+  ])('TC-20.1, TC-20.3: /desk/%s stays and opens %s', async (page, title) => {
+    const { router } = await renderRoute(`${base(P1)}/desk/${page}`, { scenario: asRole('owner') });
     expect((await screen.findAllByRole('heading', { level: 1, name: title })).length).toBeGreaterThan(0);
-    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=${tab}`));
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/${page}`));
   });
 });

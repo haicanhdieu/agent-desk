@@ -193,72 +193,65 @@ describe('projectMenuModel', () => {
   const projectLinks = {
     Runs: `${paths(P1)}/runs`,
     Connections: `${paths(P1)}/desk/connections`,
-    'Repository and board': `${paths(P1)}/desk/agent?tab=github`,
+    Sources: `${paths(P1)}/desk/sources`,
     Runners: `${paths(P1)}/desk/runners`,
     Skills: `${paths(P1)}/desk/skills`,
     Spawners: `${paths(P1)}/desk/spawners`,
-    Limits: `${paths(P1)}/desk/agent?tab=limits`,
+    Limits: `${paths(P1)}/desk/limits`,
     Members: `${paths(P1)}/desk/members`,
     'Audit log': `${paths(P1)}/desk/audit`,
   };
-  const allLinks = { ...projectLinks, 'Delete project': `${paths(P1)}/desk/agent?tab=danger` };
+  const allLinks = { ...projectLinks, Advance: `${paths(P1)}/desk/advance` };
   const linksOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.href]));
   const iconsOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.icon]));
 
-  it('uses the destination icons: branch for Repository and board, sliders for Limits, clock only for Audit log', () => {
+  it('uses the destination icons: branch for Sources, sliders for Limits, clock only for Audit log', () => {
     const icons = iconsOf(menu(tenantAccessFixtures.owner, P1, { repo }));
     expect(icons['Agents']).toBeUndefined();
     expect(icons['Connections']).toBe('key');
-    expect(icons['Repository and board']).toBe('branch');
+    expect(icons['Sources']).toBe('branch');
     expect(icons['Limits']).toBe('sliders');
     expect(icons['Audit log']).toBe('clock');
-    expect(icons['Delete project']).toBe('warning');
+    expect(icons['Advance']).toBe('warning');
   });
 
-  it('groups the project menu as Configure, Administration and Danger zone', () => {
+  it('groups the project menu as Configure, ending with Advance, and Administration', () => {
     const m = menu(tenantAccessFixtures.owner, P1, { repo });
     expect(m.groups.map((g) => [g.heading, g.items?.map((i) => i.label)])).toEqual([
       [undefined, ['Runs']],
-      ['Configure', ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits']],
+      ['Configure', ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits', 'Advance']],
       ['Administration', ['Members', 'Audit log']],
-      ['Danger zone', ['Delete project']],
     ]);
   });
 
-  it('names the last group Danger zone and its item Delete project', () => {
-    const m = menu(tenantAccessFixtures.owner, P1, { repo });
-    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration', 'Danger zone']);
-    expect(m.groups.find((g) => g.heading === 'Danger zone')?.items?.map((i) => i.label)).toEqual(['Delete project']);
-  });
-
-  it.each(['owner', 'admin'] as const)('gives the %s every group including Danger zone on P1', (role) => {
+  it.each(['owner', 'admin'] as const)('gives the %s every group and Advance on P1', (role) => {
     const m = menu(tenantAccessFixtures[role], P1, { repo });
     expect(m.label).toBe('Project menu');
     expect(m.back).toEqual({ label: 'All projects', href: `/o/${SLUG}/projects` });
-    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration', 'Danger zone']);
+    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration']);
     expect(labels(m.groups)).toEqual([
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
       'Limits',
+      'Advance',
       'Members',
       'Audit log',
-      'Delete project',
     ]);
     expect(linksOf(m)).toEqual(allLinks);
     expect(m.footer).toEqual({ kind: 'repo', repo: { ...repo, connectionsHref: `${paths(P1)}/desk/connections` } });
   });
 
-  it('gives a project admin the three Agent destinations but no Danger zone group', () => {
+  it('gives a project admin the Agent destinations but no Advance item', () => {
     const m = menu(tenantAccessFixtures.projectAdmin, P1, { repo });
     expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration']);
     expect(labels(m.groups)).toEqual([
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
@@ -324,15 +317,15 @@ describe('projectMenuModel', () => {
     expect(labels(m.groups)).toEqual(['Runs', 'Skills', 'Members', 'Audit log']);
   });
 
-  it('BR-55: shows Repository and board only with agent:read and connection:read together', () => {
+  it('BR-55: shows Sources only with agent:read and connection:read together', () => {
     expect(labels(menu(onP1('agent:read', 'connection:read')).groups)).toEqual([
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Limits',
     ]);
-    expect(labels(menu(onP1('agent:read')).groups)).not.toContain('Repository and board');
-    expect(labels(menu(onP1('connection:read')).groups)).not.toContain('Repository and board');
+    expect(labels(menu(onP1('agent:read')).groups)).not.toContain('Sources');
+    expect(labels(menu(onP1('connection:read')).groups)).not.toContain('Sources');
   });
 
   it.each([
@@ -341,17 +334,18 @@ describe('projectMenuModel', () => {
     ['projectAdmin', true],
     ['member', false],
     ['viewer', false],
-  ] as const)('BR-55: gives the %s Connections and Repository and board: %s', (role, shown) => {
+  ] as const)('BR-55: gives the %s Connections and Sources: %s', (role, shown) => {
     const found = labels(menu(tenantAccessFixtures[role]).groups);
     expect(found.includes('Connections')).toBe(shown);
-    expect(found.includes('Repository and board')).toBe(shown);
+    expect(found.includes('Sources')).toBe(shown);
   });
 
-  it('adds Danger zone only when agent:read and org-level project:delete are both held', () => {
+  it('adds Advance only when agent:read and org-level project:delete are both held', () => {
     const withBoth = menu(orgOnly('agent:read', 'project:delete'));
-    expect(headings(withBoth.groups)).toEqual([undefined, 'Configure', 'Danger zone']);
-    expect(labels(withBoth.groups)).toEqual(['Runs', 'Limits', 'Delete project']);
-    expect(labels(menu(onP1('agent:read', 'project:delete')).groups)).not.toContain('Delete project');
+    expect(headings(withBoth.groups)).toEqual([undefined, 'Configure']);
+    expect(labels(withBoth.groups)).toEqual(['Runs', 'Limits', 'Advance']);
+    expect(labels(menu(onP1('agent:read', 'project:delete')).groups)).not.toContain('Advance');
+    expect(labels(menu(orgOnly('agent:read')).groups)).not.toContain('Advance');
   });
 
   it('gives nothing gated while the grants are not loaded', () => {
@@ -430,9 +424,9 @@ describe('projectMenuModel', () => {
   });
 
   it.each([
-    ['agentGithub', 'Repository and board'],
+    ['agentGithub', 'Sources'],
     ['agentLimits', 'Limits'],
-    ['agentDanger', 'Delete project'],
+    ['agentDanger', 'Advance'],
   ] as const)('marks only the %s item as current', (item, label) => {
     const m = menu(tenantAccessFixtures.owner, P1, { item });
     expect(
@@ -443,9 +437,9 @@ describe('projectMenuModel', () => {
   });
 
   it.each([
-    ['agentGithub', 'Repository and board'],
+    ['agentGithub', 'Sources'],
     ['agentLimits', 'Limits'],
-    ['agentDanger', 'Delete project'],
+    ['agentDanger', 'Advance'],
   ] as const)('keeps the %s address whatever item is current', (item, label) => {
     const m = menu(tenantAccessFixtures.owner, P1, { item });
     const link = itemsOf(m).find((i) => i.label === label);
@@ -461,7 +455,7 @@ describe('projectMenuModel', () => {
     ).toEqual(['Connections']);
   });
 
-  it('marks nothing when the Danger item is hidden from a project admin', () => {
+  it('marks nothing when the Advance item is hidden from a project admin', () => {
     const m = menu(tenantAccessFixtures.projectAdmin, P1, { item: 'agentDanger' });
     expect(itemsOf(m).some((i) => i.active)).toBe(false);
   });
@@ -476,13 +470,9 @@ describe('projectMenuModel', () => {
     expect(itemsOf(menu(tenantAccessFixtures.owner)).some((i) => i.active)).toBe(false);
   });
 
-  it('draws Delete project in the danger tone, and no other item', () => {
+  it('draws no item in the danger tone', () => {
     const m = menu(tenantAccessFixtures.owner, P1, { repo });
-    expect(
-      itemsOf(m)
-        .filter((i) => i.tone === 'danger')
-        .map((i) => i.label),
-    ).toEqual(['Delete project']);
+    expect(itemsOf(m).filter((i) => i.tone === 'danger')).toEqual([]);
   });
 
   describe('setup markers', () => {
@@ -517,10 +507,10 @@ describe('projectMenuModel', () => {
       ['nobody_matched', 'Match people'],
       ['paused', 'Delayed'],
       ['check_failed', 'Delayed'],
-    ] as const)('marks Repository and board with the status of the page: %s', (kind, text) => {
+    ] as const)('marks Sources with the status of the page: %s', (kind, text) => {
       const boardStatus = { kind, tone: 'warn', text: 'The status line' };
       expect(markersOf(owner({ ...healthy, boardStatus }))).toEqual({
-        'Repository and board': { tone: 'warn', text, label: 'The status line' },
+        Sources: { tone: 'warn', text, label: 'The status line' },
       });
     });
 

@@ -1388,7 +1388,10 @@ export async function readIdentityLine(runId: string): Promise<{ name: string; e
 
 export type AgentTab = 'agents' | 'github' | 'limits' | 'danger';
 
+/** The old Agents address, which only redirects to Connections. */
 export const deskAgentUrl = (handle: string, projectId: string) => `/o/${handle}/p/${projectId}/desk/agent`;
+export const deskUrl = (handle: string, projectId: string, page: 'sources' | 'limits' | 'advance') =>
+  `/o/${handle}/p/${projectId}/desk/${page}`;
 export const modelSelect = (page: Page) => page.getByRole('combobox', { name: 'Default model' });
 export const addressInput = (page: Page) => page.getByRole('textbox', { name: 'API address' });
 /** The pane's credential entry: its label is the authentication's name ("Subscription token" for Claude Code). */
@@ -1397,31 +1400,31 @@ export const newTokenValue = () => `sk-ant-e2e-${randomBytes(8).toString('hex')}
 /** The Edit agent pane (a side pane on the Agents destination). */
 export const agentPane = (page: Page) => page.getByRole('complementary', { name: 'Edit agent' });
 
-/** Desk → Agent & settings on one destination (the address carries `?tab=` for every item but Agents). */
+const DESTINATION_PATH = { github: 'sources', limits: 'limits', danger: 'advance' } as const;
+
+/** One Desk destination, by its own address. */
 export async function openAgent(page: Page, handle: string, projectId: string, tab: AgentTab = 'agents') {
   // The Agents destination is gone (its list is the Connections page): `agents` opens Connections.
   await page.goto(
-    tab === 'agents' ? connectionsUrl(handle, projectId) : `${deskAgentUrl(handle, projectId)}?tab=${tab}`,
+    tab === 'agents' ? connectionsUrl(handle, projectId) : deskUrl(handle, projectId, DESTINATION_PATH[tab]),
   );
   const menu = page.getByRole('navigation', { name: 'Project menu' });
-  const names = { agents: 'Connections', github: 'Repository and board', limits: 'Limits', danger: 'Delete project' };
-  // A project admin has no Danger zone item: the address falls back to Connections, and the menu marks Connections then.
+  const names = { agents: 'Connections', github: 'Sources', limits: 'Limits', danger: 'Advance' };
+  // A project admin has no Advance item: the address falls back to Connections, and the menu marks Connections then.
   const current =
-    tab === 'danger' && (await menu.getByRole('link', { name: 'Delete project', exact: true }).count()) === 0
+    tab === 'danger' && (await menu.getByRole('link', { name: 'Advance', exact: true }).count()) === 0
       ? 'Connections'
       : names[tab];
-  await expect(
-    page.getByRole('heading', { name: current === 'Delete project' ? 'Danger zone' : current, level: 1 }),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: current, level: 1 })).toBeVisible({ timeout: 30_000 });
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
-// ---- "Repository and board": one block and one Edit pane per side ----
+// ---- Sources: one block and one Edit pane per side ----
 
 export type BoardSide = 'Repository' | 'Board';
 
-/** The content of "Repository and board" (the side menu repeats the status text, so status assertions start here). */
-export const repositoryBoard = (page: Page) => page.getByRole('region', { name: 'Repository and board', exact: true });
+/** The content of Sources (the side menu repeats the status text, so status assertions start here). */
+export const repositoryBoard = (page: Page) => page.getByRole('region', { name: 'Sources', exact: true });
 export const sideBlock = (page: Page, side: BoardSide) =>
   page.getByRole('region', { name: `${side} settings`, exact: true });
 export const sidePane = (page: Page, side: BoardSide) =>

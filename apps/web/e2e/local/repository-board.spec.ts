@@ -13,7 +13,7 @@ import {
   createOrg,
   createProjectWith,
   deleteFakeManagedHook,
-  deskAgentUrl,
+  deskUrl,
   fakeBoardExternalId,
   FAKE_BOARD_SITE,
   inviteAndSignIn,
@@ -38,7 +38,7 @@ import {
 import { expectMode, pickOption } from '../select';
 
 /*
- * One case per action of "Repository and board", by role (ADR-0104): an org admin does it on the page, and a viewer,
+ * One case per action of Sources, by role (ADR-0104): an org admin does it on the page, and a viewer,
  * who has no `agent:read` or `connection:read`, can neither see the page nor do the same over the API. Every case builds
  * its own project on a fake connection of its own.
  */
@@ -142,7 +142,7 @@ async function open(projectId: string): Promise<Page> {
 /** The viewer opens the page by its address and gets no-access, with none of its blocks or buttons. */
 async function expectViewerSeesNoPage(projectId: string): Promise<void> {
   const { viewer, slug } = w();
-  await viewer.page.goto(`${deskAgentUrl(slug, projectId)}?tab=github`);
+  await viewer.page.goto(deskUrl(slug, projectId, 'sources'));
   await expect(viewer.page.getByText("You don't have access")).toBeVisible({ timeout: 30_000 });
   for (const side of ['Repository', 'Board'] as BoardSide[]) {
     await expect(sideBlock(viewer.page, side)).toHaveCount(0);
@@ -353,17 +353,20 @@ test('Match people: an admin follows the link to the people of a connection with
   await expect(page).toHaveURL(new RegExp(`/desk/connections/${p.connectionId}/people$`));
 });
 
-test('See ignored commands: an admin opens Runs > Ignored from the page; a viewer sees no page and no link to it', async () => {
+test('No status banner: the page has no See ignored commands link and Runs keeps Ignored; a viewer sees no page', async () => {
   const p = await pollingProject();
   const page = await open(p.id);
-  await repositoryBoard(page).getByRole('link', { name: 'See ignored commands', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${p.id}/runs\\?.*filter=ignored`));
+  await expect(sideBlock(page, 'Repository')).toBeVisible();
+  await expect(repositoryBoard(page).getByText(/^(Working\.|Ready\.) /)).toHaveCount(0);
+  await expect(repositoryBoard(page).getByRole('link', { name: 'See ignored commands' })).toHaveCount(0);
+  await page.goto(`/o/${w().slug}/p/${p.id}/runs?filter=ignored`);
+  await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
 
   await expectViewerSeesNoPage(p.id);
   const { viewer, slug } = w();
   await viewer.page.goto(`/o/${slug}/p/${p.id}/runs?filter=ignored`);
   await expect(viewer.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-  await expect(viewer.page.getByRole('link', { name: 'Open Repository and board' })).toHaveCount(0);
+  await expect(viewer.page.getByRole('link', { name: 'Open Sources' })).toHaveCount(0);
 });
 
 test("a user of another org gets 404 on this page's PATCH and Check now", async ({ browser }) => {

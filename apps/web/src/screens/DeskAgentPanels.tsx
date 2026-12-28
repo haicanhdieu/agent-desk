@@ -14,11 +14,11 @@ function PanelScroll({ label, lead, children }: { label: string; lead?: ReactNod
   );
 }
 
-/** The Danger zone tab: Delete project, behind a confirm dialog. */
+/** The Advance page: Delete project, behind a confirm dialog. */
 export function DangerPanel({ onDeleteProject, lead }: { onDeleteProject(): void; lead?: ReactNode }) {
   const [confirming, setConfirming] = useState(false);
   return (
-    <PanelScroll label="Danger zone" lead={lead}>
+    <PanelScroll label="Advance" lead={lead}>
       <div className={styles.dangerCol}>
         <DangerZone
           title="Delete project"

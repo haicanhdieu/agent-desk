@@ -229,14 +229,14 @@ describe('the project pages in the app shell', () => {
       'All projects',
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
       'Limits',
+      'Advance',
       'Members',
       'Audit log',
-      'Delete project',
       'harbor-labs / invoicer-api',
       'Same repository',
     ]);
@@ -292,9 +292,7 @@ describe('the project pages in the app shell', () => {
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
     await renderRoute(`/o/alice/p/${P1}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() =>
-      expect(links()).toEqual(expect.arrayContaining(['Connections', 'Repository and board', 'Limits'])),
-    );
+    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Connections', 'Sources', 'Limits'])));
     cleanup();
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
@@ -340,7 +338,7 @@ describe('the setup warning in the app shell', () => {
       endedAt: '2026-11-12T09:20:00.000Z',
     });
 
-  it.each(['desk/spawners', 'desk/skills', 'desk/agent?tab=limits', 'desk/members'])(
+  it.each(['desk/spawners', 'desk/skills', 'desk/limits', 'desk/members'])(
     '%s shows it inside main, once, with a link to the runner',
     async (page) => {
       await renderRoute(`/o/alice/p/${P1}/${page}`, {

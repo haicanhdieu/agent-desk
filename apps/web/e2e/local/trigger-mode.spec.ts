@@ -63,7 +63,7 @@ import { closeSelect, expectMode, openSelect, pickOption } from '../select';
  *
  * Connections belong to a project (ADR-0105), so the cases that drove the retired org Connections page, the retired
  * wizard repository step, or two projects on one connection are not here; the mock specs cover the
- * Connections page, the Repository and board sections and the wizard.
+ * Connections page, the Sources sections and the wizard.
  *
  * Open points: the audit log's row labels are not fixed, so TC-21.x assert the changed
  * field, its old value and its new value through the project audit API; `failed:unavailable` stands for an unreachable

@@ -56,13 +56,13 @@ test.describe('BR-27: OAuth connections removed', () => {
 });
 
 /*
- * The Runs page shows the status line of the "Repository and board" page: a missing repository stops every run, while a
+ * The Runs page shows the status line of the Sources page: a missing repository stops every run, while a
  * missing board is no problem (comments in the repository still start runs). Org is Acme (the onboarding scenarios); the
  * project's sides come from the project connections scenario: `repository-only` has no board, `board-only` has no
  * repository.
  */
 const ACME_RUNS = `/o/acme/p/${INVOICER_API}/runs`;
-const ACME_PAGE = `/o/acme/p/${INVOICER_API}/desk/agent?tab=github`;
+const ACME_PAGE = `/o/acme/p/${INVOICER_API}/desk/sources`;
 const NO_BOARD = 'No board set. No tickets will be picked up.';
 const NO_REPOSITORY = "Runs can't start. Choose a repository.";
 
@@ -80,15 +80,13 @@ test.describe('BR-42: a repository with no board', () => {
 });
 
 test.describe('BR-43: a board with no repository', () => {
-  test('TC-43.3: a project admin sees that runs cannot start, with a link to Repository and board', async ({
-    page,
-  }) => {
+  test('TC-43.3: a project admin sees that runs cannot start, with a link to Sources', async ({ page }) => {
     await seedOnboarding(page, 'projectAdmin');
     await setProjectConnectionsScenario(page, 'board-only');
     await page.goto(ACME_RUNS);
 
     await expect(page.getByRole('main').getByText(NO_REPOSITORY)).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Open Repository and board' })).toHaveAttribute('href', ACME_PAGE);
+    await expect(page.getByRole('link', { name: 'Open Sources' })).toHaveAttribute('href', ACME_PAGE);
   });
 });
 

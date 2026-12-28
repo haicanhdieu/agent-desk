@@ -31,7 +31,7 @@ const local = (h: number, m: number, s = 0) => new Date(2026, 10, 12, h, m, s).t
 const now = new Date(2026, 10, 12, 14, 12, 50);
 const links = {
   runs: '/o/alice/p/p1/runs',
-  agent: '/o/alice/p/p1/desk/agent',
+  limits: '/o/alice/p/p1/desk/limits',
   connections: '/o/alice/p/p1/desk/connections',
 };
 
@@ -924,7 +924,7 @@ describe('toRunDetail', () => {
       const d = detail(r);
       expect(d.endNote?.title).toBe('Timed out at the 30 min limit');
       expect(d.endNote?.actions).toEqual([
-        { label: 'Change time limit', href: `${links.agent}?tab=limits&run=${r.number}&from=timed_out`, icon: 'clock' },
+        { label: 'Change time limit', href: `${links.limits}?run=${r.number}&from=timed_out`, icon: 'clock' },
       ]);
       expect(d.time).toEqual({ elapsed: '30:00', limit: '30 min', percent: 100 });
     });
@@ -1515,7 +1515,7 @@ describe('toRunDetail, idle release', () => {
       state: 'paused',
       headline: 'Paused: reached the 30 min time limit. Can be resumed for 5 days.',
       detail: 'Paused 2 min ago, at the run time limit',
-      timeLimitHref: `/o/alice/p/p1/desk/agent?tab=limits&run=${paused().number}&from=paused`,
+      timeLimitHref: `/o/alice/p/p1/desk/limits?run=${paused().number}&from=paused`,
     });
   });
 

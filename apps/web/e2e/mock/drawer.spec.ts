@@ -144,14 +144,14 @@ test.describe('BR-61: drawer content and picking', () => {
       'All projects',
       'Runs',
       'Connections',
-      'Repository and board',
+      'Sources',
       'Runners',
       'Skills',
       'Spawners',
       'Limits',
+      'Advance',
       'Members',
       'Audit log',
-      'Delete project',
       'harbor-labs / invoicer-api',
       'Same repository',
     ]);
@@ -161,7 +161,7 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     expect(await labelsOf(nav)).toEqual(desktop);
-    for (const name of ['Connections', 'Repository and board', 'Limits', 'Delete project']) {
+    for (const name of ['Connections', 'Sources', 'Limits', 'Advance']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     const runs = nav.getByRole('link', { name: /^Runs/ });
@@ -218,10 +218,10 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     const limits = nav.getByRole('link', { name: 'Limits', exact: true });
-    await expect(limits).toHaveAttribute('href', new RegExp(`/desk/agent\\?tab=limits$`));
+    await expect(limits).toHaveAttribute('href', new RegExp(`/desk/limits$`));
     await limits.tap();
 
-    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent\\?tab=limits$`));
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/limits$`));
     await expect(page.getByRole('region', { name: 'Limits' })).toBeVisible();
     await expect(drawer(page)).toHaveCount(0);
     await expect(page.getByRole('main')).toBeFocused();

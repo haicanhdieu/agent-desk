@@ -504,7 +504,7 @@ export async function holdReads(page: Page, config: HoldConfig): Promise<void> {
 
 /** Step 1 of the new-project wizard (the name), then the wizard on to the Agent step from the project list. */
 export async function nameProjectAndResumeSetup(page: Page, name = 'demo'): Promise<void> {
-  // The wizard has no repository step (BR-22): step 1 names the project, which opens on Repository and board; the
+  // The wizard has no repository step (BR-22): step 1 names the project, which opens on Sources; the
   // wizard goes on from "Resume setup" on the project list.
   await page.getByRole('textbox', { name: 'Project name' }).fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
@@ -676,14 +676,10 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 }
 
 /** The Agent & settings destinations besides Connections, named as they appear in the project sidebar (no Agents entry). */
-export const AGENT_DESTINATIONS = ['Repository and board', 'Limits', 'Delete project'] as const;
+export const AGENT_DESTINATIONS = ['Sources', 'Limits', 'Advance'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
 /** The destinations only a project admin gets: Limits also opens read-only for a member or viewer (hierarchical resource allocation BR-5). */
 export const ADMIN_AGENT_DESTINATIONS = AGENT_DESTINATIONS.filter((name) => name !== 'Limits');
-
-/** The sidebar's Delete project item opens the page titled Danger zone; the other three keep their names. */
-export const agentTitle = (name: AgentDestination | string): string =>
-  name === 'Delete project' ? 'Danger zone' : name;
 
 /** The project sidebar, opened when the window is narrow enough that it lives in the drawer. */
 export const projectNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Project menu' });
@@ -704,12 +700,12 @@ export async function agentLink(page: Page, name: AgentDestination | string): Pr
   throw new Error(`unreachable: the ${name} menu item never became visible`);
 }
 
-/** The one sidebar item marked as current; for `?tab=danger` without delete rights this is Connections. */
+/** The one sidebar item marked as current; for `/desk/advance` without delete rights this is Connections. */
 export const currentProjectItem = (page: Page): Locator => projectNav(page).locator('[aria-current="page"]');
 
 /** The one scrolling panel of a destination (the Connections panel names its list region). */
 export const agentPanel = (page: Page, name: AgentDestination | string): Locator =>
-  page.getByRole('region', { name: name === 'Connections' ? 'Connectors list' : agentTitle(name), exact: true });
+  page.getByRole('region', { name: name === 'Connections' ? 'Connectors list' : name, exact: true });
 
 /** Asserts that the sidebar marks the destination current and its own panel is showing. */
 export async function expectAgentDestination(page: Page, name: AgentDestination | string): Promise<void> {
@@ -743,7 +739,7 @@ export async function openAgentDestination(page: Page, name: AgentDestination | 
     await page.waitForURL((url) => url.pathname === target.pathname && url.search === target.search);
     break;
   }
-  await expect(page.getByRole('heading', { level: 1, name: agentTitle(name) })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expectAgentDestination(page, name);
 }
 

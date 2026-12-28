@@ -215,7 +215,7 @@ export function triggerBodyOf(
 }
 
 /**
- * Saves one side of "Repository and board" with one PATCH: the choice and the trigger mode together, or the removal. No
+ * Saves one side of "Sources" with one PATCH: the choice and the trigger mode together, or the removal. No
  * optimistic update: the page keeps the saved values until the server answers. Saves run one after another.
  */
 export function useSaveProjectSide(org: string, projectId: string) {

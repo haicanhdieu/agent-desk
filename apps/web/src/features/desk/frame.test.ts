@@ -40,16 +40,16 @@ describe('deskRightsOf (BR-1, BR-26)', () => {
 });
 
 describe('deskRightsOf: project deletion needs an org-level grant', () => {
-  it.each(['owner', 'admin'] as const)('lets the %s see Danger zone on P1', (role) => {
+  it.each(['owner', 'admin'] as const)('lets the %s see Advance on P1', (role) => {
     expect(danger(tenantAccessFixtures[role], P1)).toBe(true);
   });
 
-  it('does not let a project-level admin see Danger zone, even with agent:read on P1', () => {
+  it('does not let a project-level admin see Advance, even with agent:read on P1', () => {
     expect(rights(tenantAccessFixtures.projectAdmin, P1).agent).toBe(true);
     expect(danger(tenantAccessFixtures.projectAdmin, P1)).toBe(false);
   });
 
-  it.each(['member', 'viewer', 'noRole', undefined] as const)('does not let %s see Danger zone', (role) => {
+  it.each(['member', 'viewer', 'noRole', undefined] as const)('does not let %s see Advance', (role) => {
     expect(danger(role === undefined ? undefined : tenantAccessFixtures[role], P1)).toBe(false);
   });
 });
@@ -89,6 +89,13 @@ describe('deskRightsOf: connections (BR-55)', () => {
 describe('projectPaths', () => {
   it('has the Connections page under desk', () => {
     expect(projectPaths('acme', P1).connections).toBe(`/o/acme/p/${P1}/desk/connections`);
+  });
+
+  it('gives each Desk destination its own address', () => {
+    const paths = projectPaths('acme', P1);
+    expect(paths.sources).toBe(`/o/acme/p/${P1}/desk/sources`);
+    expect(paths.limits).toBe(`/o/acme/p/${P1}/desk/limits`);
+    expect(paths.advance).toBe(`/o/acme/p/${P1}/desk/advance`);
   });
 
   it('has the Members and Audit log pages under desk', () => {

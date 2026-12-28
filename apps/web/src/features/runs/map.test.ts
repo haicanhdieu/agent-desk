@@ -1043,13 +1043,13 @@ describe('toRunSummary, usage', () => {
   });
 });
 
-describe('toBoardWarning: the Runs banner says what Repository and board says (BR-14)', () => {
+describe('toBoardWarning: the Runs banner says what Sources says (BR-14)', () => {
   const failing = { kind: 'check_failed', tone: 'warn', text: 'Commands on the board are delayed.' } as const;
 
   it('takes the status line and links to the page', () => {
-    const w = toBoardWarning(failing, '/o/alice/p/p1/desk/agent?tab=github');
+    const w = toBoardWarning(failing, '/o/alice/p/p1/desk/sources');
     expect(w?.title).toBe(failing.text);
-    expect(w?.actions).toEqual([{ label: 'Open Repository and board', href: '/o/alice/p/p1/desk/agent?tab=github' }]);
+    expect(w?.actions).toEqual([{ label: 'Open Sources', href: '/o/alice/p/p1/desk/sources' }]);
   });
 
   it("keeps the status line's tone, so the banner and the page agree", () => {

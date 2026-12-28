@@ -20,7 +20,7 @@ import {
   REPO,
   asPlatformAdmin,
   createOrg,
-  deskAgentUrl,
+  deskUrl,
   inviteAndSignIn,
   mappedAuthorOn,
   ok,
@@ -313,7 +313,7 @@ test.describe('BR-14: a project borrows its idle sibling capacity', () => {
     expect(figures.memory.borrowed).toBe(UNIT.memoryMiB);
 
     const { page } = org.owner;
-    await page.goto(`${deskAgentUrl(org.name, p1.id)}?tab=limits`);
+    await page.goto(deskUrl(org.name, p1.id, 'limits'));
     await expect(page.getByRole('meter', { name: meterName('CPU', figures.cpu) }).first()).toBeVisible();
 
     await page.goto(`/o/${org.name}/settings/resources`);

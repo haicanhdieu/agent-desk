@@ -64,7 +64,7 @@ export interface WebhookConfigDialogProps {
   alreadyDeleted?: boolean;
   /** The provider's own text per reason (from its manifest); it replaces the generic text. */
   messages?: Partial<Record<ManagedWebhookReason, string>>;
-  /** Managed webhook: where the person picks the board (the Repository and board screen), for the "no board" text. */
+  /** Managed webhook: where the person picks the board (the Sources screen), for the "no board" text. */
   boardHref?: string;
   /** For the last event time; the screen passes its clock (stories and tests pass a fixed one). */
   now?: Date;
@@ -120,13 +120,13 @@ const managedCopy = {
   leftover: (board: string) => `A webhook is still on ${board}.`,
   checking: (provider: string) => `Checking ${provider}…`,
   checkFailed: (provider: string) => `Could not check the webhook at ${provider}.`,
-  pickBoard: { before: 'Pick a board on ', link: 'Repository and board', after: ' first.' },
+  pickBoard: { before: 'Pick a board on ', link: 'Sources', after: ' first.' },
   confirmCurrent: (provider: string) => `Remove the webhook from ${provider}? The board goes back to Polling.`,
   confirmOld: (board: string, provider: string) => `Remove the webhook on ${board} from ${provider}?`,
   removeError: 'Could not remove the webhook. Nothing was changed. Try again.',
   alreadyDeleted: (provider: string) => `This webhook was already deleted in ${provider}`,
   reasons: {
-    webhook_board_missing: 'Pick a board on Repository and board first.',
+    webhook_board_missing: 'Pick a board on Sources first.',
     webhook_secret_missing: 'The signing secret is not set. Reconnect to set it, then create the webhook.',
     webhook_unreachable: (provider: string) =>
       `${provider} could not reach Agent Desk. Check the public URL and try again.`,

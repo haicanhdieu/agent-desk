@@ -154,7 +154,7 @@ export function webhookReasonCopy(
   }
 }
 
-/** The per-side copy of the Repository and board tab. */
+/** The per-side copy of the Sources tab. */
 export const triggerSideCopy = {
   unavailable: (reason: string) => `Webhook is not available for this connection: ${reason}.`,
   setupGuide: 'Setup guide',
@@ -222,9 +222,9 @@ export const connectionWarningsFor = (provider: string) => {
       title: copy.webhookSilentTitle('11:42'),
       body: copy.webhookSilentBody,
       actions: [
-        { label: connectionCopy.switchToPolling, href: '/desk/agent?tab=github', variant: 'primary' },
+        { label: connectionCopy.switchToPolling, href: '/desk/sources', variant: 'primary' },
         { label: connectionCopy.checkAgain, icon: 'refresh' },
-        { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
+        { label: connectionCopy.connectionDetails, href: '/desk/sources', variant: 'ghost' },
       ],
     },
     pollingFailed: {
@@ -234,7 +234,7 @@ export const connectionWarningsFor = (provider: string) => {
       body: `The last good check was at 11:42. ${connectionCopy.pollingFailedBody} ${copy.reinstallHint}`,
       actions: [
         { label: connectionCopy.retryNow, icon: 'refresh' },
-        { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
+        { label: connectionCopy.connectionDetails, href: '/desk/sources', variant: 'ghost' },
       ],
     },
   } satisfies Record<string, ConnectionWarning>;
@@ -271,7 +271,7 @@ export const disconnectCopy = {
 /** Notices on a project's runs about its repository and board. */
 export const projectNoticeCopy = {
   askAdmin: 'Ask an admin of this project to fix it.',
-  openRepositoryAndBoard: 'Open Repository and board',
+  openRepositoryAndBoard: 'Open Sources',
   commandsMissed: 'Commands may not start runs until this is fixed.',
   no_repository: { title: 'No repository connected', body: 'No repository set. Runs cannot start.' },
   no_board: { title: 'No board connected', body: 'No board set. No tickets will be picked up.' },
@@ -293,12 +293,10 @@ export const sidePickerCopy = {
   board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found', choose: 'Choose a board' },
 } as const;
 
-/** The copy of the redesigned "Repository and board" page: two blocks, a status line and one Edit pane per side. */
+/** The copy of the redesigned "Sources" page: two blocks and one Edit pane per side. */
 export const repositoryBoardCopy = {
-  pageTitle: 'Repository and board',
-  meta: 'A command in a comment on either one can start a run.',
-  ignoredLead: "A command didn't start a run?",
-  ignoredLink: 'See ignored commands',
+  pageTitle: 'Sources',
+  meta: 'Choose the repository agents work in and, if you like, a board where jobs are described. A command in a comment on either one can start a run.',
   code: {
     title: 'Repository',
     description: 'the skills, code and tools agents use',

@@ -142,15 +142,9 @@ describe('desk skills route', () => {
     expect(within(menu).getByRole('link', { name: /Spawners/ })).toHaveAttribute('href', `${base}/spawners`);
     expect(within(menu).getByRole('link', { name: 'Connections' })).toHaveAttribute('href', `${base}/connections`);
     expect(within(menu).queryByRole('link', { name: 'Agents' })).toBeNull();
-    expect(within(menu).getByRole('link', { name: 'Repository and board' })).toHaveAttribute(
-      'href',
-      `${base}/agent?tab=github`,
-    );
-    expect(within(menu).getByRole('link', { name: 'Limits' })).toHaveAttribute('href', `${base}/agent?tab=limits`);
-    expect(within(menu).getByRole('link', { name: 'Delete project' })).toHaveAttribute(
-      'href',
-      `${base}/agent?tab=danger`,
-    );
+    expect(within(menu).getByRole('link', { name: 'Sources' })).toHaveAttribute('href', `${base}/sources`);
+    expect(within(menu).getByRole('link', { name: 'Limits' })).toHaveAttribute('href', `${base}/limits`);
+    expect(within(menu).getByRole('link', { name: 'Advance' })).toHaveAttribute('href', `${base}/advance`);
     expect(within(menu).getByRole('link', { name: /Runs/ })).toHaveAttribute('href', `/o/alice/p/${projectId}/runs`);
     expect(within(menu).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/o/alice/projects');
   });

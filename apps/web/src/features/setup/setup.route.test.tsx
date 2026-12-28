@@ -181,7 +181,7 @@ describe('setup flow', () => {
     const { router, queryClient, user } = await renderRoute(`${base}/repo`);
 
     // Step 1 asks only for the name (BR-22): the project is created with no repository and no board and the browser
-    // lands on Repository and board.
+    // lands on Sources.
     await user.type(await screen.findByLabelText('Project name'), 'infra-k8s');
     await user.click(screen.getByRole('button', { name: 'Create project' }));
 
@@ -200,7 +200,7 @@ describe('setup flow', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${created.id}/desk/connections`));
     expect(router.state.location.search).toEqual({});
 
-    // The repository and board are connected on Repository and board; the wizard goes on from the Agent step.
+    // The repository and board are connected on Sources; the wizard goes on from the Agent step.
     Object.assign(projectRow(created.id), {
       codeConnectionId: setupConnections.githubCodeOnly.id,
       codeProvider: 'github',
@@ -302,10 +302,7 @@ describe('setup flow', () => {
   it('BR-72: the rules step guards link Change to the Limits tab and Runs, Ignored to the Ignored filter', async () => {
     const id = seedAt('rules');
     await renderRoute(`${base}/rules?project=${id}`);
-    expect(await screen.findByRole('link', { name: 'Change' })).toHaveAttribute(
-      'href',
-      `/o/alice/p/${id}/desk/agent?tab=limits`,
-    );
+    expect(await screen.findByRole('link', { name: 'Change' })).toHaveAttribute('href', `/o/alice/p/${id}/desk/limits`);
     expect(screen.getByRole('link', { name: 'Runs, Ignored' })).toHaveAttribute(
       'href',
       `/o/alice/p/${id}/runs?filter=ignored`,
