@@ -2068,6 +2068,17 @@ test.describe('#743: plugins install while the agent network stays closed', () =
     await expectInstalledInSetup(runId);
   });
 
+  test('#743: with Agent run at Full a run with no setup script stays one container and installs there', async () => {
+    await setProfiles(world.runnerId, { setup: limited([]), agent: FULL });
+    // No fetch here: a pod with no locked container has no route to the fake hosts.
+    const { runId } = await startOn('code', '');
+    await expect
+      .poll(() => podFile(runId, 'log'), { timeout: 60_000, intervals: [200, 500, 1000] })
+      .toContain('agentdesk: plugins end');
+    expect(await podFile(runId, 'setup-log')).toBe('');
+    await expectNothingBlocked(runId);
+  });
+
   test('#743: with a setup script the plugins install before it, and the agent installs nothing', async () => {
     const runId = await startHeldRun(CLOSED_AGENT, { flags: `--fake-plugin-fetch=${PKG}` });
     const setup = await podFile(runId, 'setup-log');

@@ -1384,19 +1384,13 @@ export async function postBotComment(
   return postFakeComment(api, opts);
 }
 
-/** The `setup` container's lines, then the agent's: a pod with that container logs its git identity and checkout there. */
-export async function allPodLogLines(runId: string): Promise<string[]> {
-  const setup = await readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/setup-log`, 'utf8').catch(() => '');
-  return [...setup.split('\n').filter((l) => l !== ''), ...(await podLogLines(runId))];
-}
-
 /**
  * The git identity a run's pod was given (the fake pod logs `agentdesk: git identity <name> <email>`); the last
  * such line, since a resume logs it again. The email is the last word, the name is the rest.
  */
 export async function readIdentityLine(runId: string): Promise<{ name: string; email: string }> {
   const prefix = 'agentdesk: git identity ';
-  const line = (await allPodLogLines(runId)).filter((l) => l.startsWith(prefix)).at(-1);
+  const line = (await podLogLines(runId)).filter((l) => l.startsWith(prefix)).at(-1);
   expect(line, `run ${runId} logged a git identity line`).toBeTruthy();
   const text = (line ?? '').slice(prefix.length).trim();
   const at = text.lastIndexOf(' ');

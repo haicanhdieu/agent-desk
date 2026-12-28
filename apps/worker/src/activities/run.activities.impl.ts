@@ -1425,9 +1425,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       });
       known = [...known, ...secretValues(projectEnv.secrets), ...secretValues(projectEnv.setupOnly)];
       // Plugins install in `setup`, under the Setup profile, only where no Setup only secret is beside them and the
-      // agent's install runs no code; such a fresh start has that container also without a script (ADR 0107).
+      // agent's install runs no code. Without a script such a fresh start gets that container only when Agent run is not
+      // Full: a Full agent installs them itself, and the pod stays the plain one (ADR 0107).
       const pluginsInSetup =
-        !resume && adapter.installsPluginsWithoutRunningCode === true && Object.keys(projectEnv.setupOnly).length === 0;
+        !resume &&
+        adapter.installsPluginsWithoutRunningCode === true &&
+        Object.keys(projectEnv.setupOnly).length === 0 &&
+        (setupScript !== null || networkProfiles.agent.level !== 'full');
       // Only the containers this pod has: a profile no container runs under locks nothing and stays out of the policy.
       const containers: ContainerProfiles =
         setupScript !== null || pluginsInSetup ? { setup: 'setup', agent: 'agent' } : { agent: 'agent' };

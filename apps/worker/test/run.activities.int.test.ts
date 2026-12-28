@@ -1001,8 +1001,7 @@ describe('createRunSecretAndJob', () => {
     expect(env?.ANTHROPIC_BASE_URL).toBeUndefined();
     expect(env).not.toHaveProperty('AGENTDESK_CREDENTIAL_PROXY_PORT');
     const pod = jobs[0]?.spec?.template.spec;
-    // The only init container is `setup`, which installs the plugins (#743): no proxy sidecar.
-    expect(pod?.initContainers?.map((c) => c.name)).toEqual(['setup']);
+    expect(pod?.initContainers ?? []).toEqual([]);
     expect(pod?.containers).toHaveLength(1);
     await acts.deleteJob(ctx);
     await acts.deleteRunVolume(ctx);
@@ -2111,67 +2110,6 @@ describe('createRunSecretAndJob secret modes', () => {
     expect(JSON.stringify(jobs)).not.toContain('E2E_SETUP');
     expect(await delivered(runId)).toEqual([]);
     await acts.deleteJob(ctx);
-  });
-
-  describe('which container installs the plugins (#743)', () => {
-    const PLUGINS = 'AGENTDESK_PLUGINS_IN_SETUP';
-
-    afterEach(async () => {
-      await asOwner((c) => c.query(`update agents set provider = 'claude', model = '' where id = $1`, [AGENT]));
-    });
-
-    /** The Job of a fresh start, or of its resume, for the project's agent of `provider`. */
-    const jobFor = async (provider: string, { resume = false } = {}) => {
-      await asOwner((c) => c.query(`update agents set provider = $2, model = 'm' where id = $1`, [AGENT, provider]));
-      const runId = await seedRun('x');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps({ kube: capturing() }));
-      jobs.length = 0;
-      await acts.createRunSecretAndJob(ctx, resume ? { resume: true } : {});
-      await acts.deleteJob(ctx);
-      const pod = jobs[0]?.spec?.template.spec;
-      return { setup: pod?.initContainers?.find((c) => c.name === 'setup'), agent: pod?.containers[0] };
-    };
-
-    it.each(['claude', 'codex'])('%s with no script and no Setup only secret: setup installs', async (provider) => {
-      await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
-      const { setup, agent } = await jobFor(provider);
-      expect(envNames(setup)).toContain(PLUGINS);
-      expect(envNames(agent)).toContain(PLUGINS);
-    });
-
-    it.each(['claude', 'codex'])('%s with a script and no Setup only secret: setup installs', async (provider) => {
-      await saveScript('echo hi');
-      const { setup, agent } = await jobFor(provider);
-      expect(envNames(setup)).toContain(PLUGINS);
-      expect(envNames(agent)).toContain(PLUGINS);
-    });
-
-    it('a Setup only secret keeps the install in the agent container, with or without a script', async () => {
-      await addSecret('E2E_SETUP', SETUP, 'setup_only');
-      const scriptless = await jobFor('claude');
-      expect(scriptless.setup).toBeUndefined();
-      expect(envNames(scriptless.agent)).not.toContain(PLUGINS);
-      await saveScript('echo hi');
-      const scripted = await jobFor('claude');
-      expect(envNames(scripted.setup)).not.toContain(PLUGINS);
-      expect(envNames(scripted.agent)).not.toContain(PLUGINS);
-    });
-
-    it('OpenCode keeps the install in the agent container', async () => {
-      const scriptless = await jobFor('opencode');
-      expect(scriptless.setup).toBeUndefined();
-      await saveScript('echo hi');
-      const scripted = await jobFor('opencode');
-      expect(envNames(scripted.setup)).not.toContain(PLUGINS);
-      expect(envNames(scripted.agent)).not.toContain(PLUGINS);
-    });
-
-    it('a resume adds no install', async () => {
-      const { setup, agent } = await jobFor('claude', { resume: true });
-      expect(setup).toBeUndefined();
-      expect(envNames(agent)).not.toContain(PLUGINS);
-    });
   });
 
   it('records the delivered names and modes, never values, and unions them across a resume', async () => {
@@ -8226,6 +8164,109 @@ describe('credential broker grants', () => {
       expect(gatewayMounts(jobs[0], 'setup')).toEqual([gatewaySharedVolume('setup'), gatewaySharedVolume('setup')]);
       expect(await rulesOf(runId)).toEqual({ setup: ['setup.e2e.test'], agent: [] });
       await cleanUp(ctx);
+    });
+
+    // Without a script the setup container exists only to get round a closed agent network: a Full one gets none (#743).
+    it('no setup script and Agent run Full: a plain one-container pod on a cluster that cannot lock one', async () => {
+      await saveProfiles(own('setup', 'limited'), own('agent', 'full'));
+      const runId = await seedBrokerRun('board', 'FB-53');
+      const ctx = await ctxFor(runId);
+      const jobs: V1Job[] = [];
+      const unable = recording(jobs, { keepsPodResources: async () => false });
+      await acts({ kube: unable }).createRunSecretAndJob(ctx);
+      expect(containerOf(jobs[0], 'setup')).toBeUndefined();
+      expect((containerOf(jobs[0], 'agent')?.env ?? []).map((e) => e.name)).not.toContain('AGENTDESK_PLUGINS_IN_SETUP');
+      expect(hasGateway(jobs[0])).toBe(false);
+      await cleanUp(ctx);
+    });
+
+    describe('which container installs the plugins (#743)', () => {
+      const PLUGINS = 'AGENTDESK_PLUGINS_IN_SETUP';
+      const VALUE = 'invented-secret-value-743';
+      const secretIds: string[] = [];
+      let n = 0;
+
+      afterEach(async () => {
+        await asOwner(async (c) => {
+          await c.query(`update agents set provider = 'claude', model = '' where id = $1`, [AGENT]);
+          await c.query('delete from project_env_vars where project_id = $1', [splitProject]);
+        });
+        for (const id of secretIds) await secrets.delete(projectEnvSecretName(ORG, id));
+        secretIds.length = 0;
+      });
+
+      const addSecret = async (name: string, mode: 'setup_only' | 'exposed'): Promise<void> => {
+        const id = await asOwner(async (c) => {
+          const r = await c.query<{ id: string }>(
+            `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by, mode)
+             values ($1, $2, $3, $4, 'secret', 10, 'tester', $5) returning id`,
+            [ORG, splitProject, runnerId, name, mode],
+          );
+          return r.rows[0]?.id ?? '';
+        });
+        secretIds.push(id);
+        await secrets.put(projectEnvSecretName(ORG, id), { value: VALUE });
+      };
+      const closeAgentNetwork = () => saveProfiles(own('setup', 'limited'), own('agent', 'limited'));
+
+      /** The two containers of a fresh start, or of its resume, for the project's agent of `provider`. */
+      const jobFor = async (provider: string, { resume = false } = {}) => {
+        await asOwner((c) => c.query(`update agents set provider = $2, model = 'm' where id = $1`, [AGENT, provider]));
+        const runId = await seedBrokerRun('board', `FB-743-${(n += 1)}`);
+        const ctx = await ctxFor(runId);
+        const jobs: V1Job[] = [];
+        await acts({ kube: recording(jobs) }).createRunSecretAndJob(ctx, resume ? { resume: true } : {});
+        await cleanUp(ctx);
+        const envOf = (name: string) => (containerOf(jobs[0], name)?.env ?? []).map((e) => e.name);
+        return { hasSetup: containerOf(jobs[0], 'setup') !== undefined, setup: envOf('setup'), agent: envOf('agent') };
+      };
+
+      it.each(['claude', 'codex'])('%s with no script and a closed agent network: setup installs', async (provider) => {
+        await closeAgentNetwork();
+        await addSecret('E2E_EXPOSED', 'exposed');
+        const { setup, agent } = await jobFor(provider);
+        expect(setup).toContain(PLUGINS);
+        expect(agent).toContain(PLUGINS);
+      });
+
+      it.each(['claude', 'codex'])('%s with a script and no Setup only secret: setup installs', async (provider) => {
+        await saveProfiles(own('setup', 'limited'), own('agent', 'full'));
+        await saveScript('echo hi');
+        const { setup, agent } = await jobFor(provider);
+        expect(setup).toContain(PLUGINS);
+        expect(agent).toContain(PLUGINS);
+      });
+
+      it('a Setup only secret keeps the install in the agent container, with or without a script', async () => {
+        await closeAgentNetwork();
+        await addSecret('E2E_SETUP', 'setup_only');
+        const scriptless = await jobFor('claude');
+        expect(scriptless.hasSetup).toBe(false);
+        expect(scriptless.agent).not.toContain(PLUGINS);
+        await saveScript('echo hi');
+        const scripted = await jobFor('claude');
+        expect(scripted.hasSetup).toBe(true);
+        expect(scripted.setup).not.toContain(PLUGINS);
+        expect(scripted.agent).not.toContain(PLUGINS);
+      });
+
+      it('OpenCode keeps the install in the agent container', async () => {
+        await closeAgentNetwork();
+        const scriptless = await jobFor('opencode');
+        expect(scriptless.hasSetup).toBe(false);
+        await saveScript('echo hi');
+        const scripted = await jobFor('opencode');
+        expect(scripted.hasSetup).toBe(true);
+        expect(scripted.setup).not.toContain(PLUGINS);
+        expect(scripted.agent).not.toContain(PLUGINS);
+      });
+
+      it('a resume adds no install', async () => {
+        await closeAgentNetwork();
+        const { hasSetup, agent } = await jobFor('claude', { resume: true });
+        expect(hasSetup).toBe(false);
+        expect(agent).not.toContain(PLUGINS);
+      });
     });
 
     it('a resumed run with Setup Limited and Agent run Full is a Full pod', async () => {

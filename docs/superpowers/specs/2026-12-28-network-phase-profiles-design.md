@@ -32,7 +32,7 @@ An admin opens wide access for the setup script only, and the agent keeps less. 
 
 Terms: network profile, setup phase, agent phase. No provider name.
 
-- **Setup phase**: the `setup` init container, which clones, installs the pinned tools and runs the setup script. It exists only on a fresh start of a runner with a setup script or with plugins in setup (#743: the agent is Claude Code or Codex and the runner has no Setup only secrets); with plugins in setup it also installs the repository plugins, before the script.
+- **Setup phase**: the `setup` init container, which clones, installs the pinned tools and runs the setup script. It exists only on a fresh start of a runner with a setup script or with plugins in setup (#743: the agent is Claude Code or Codex, the runner has no Setup only secrets and, without a script, Agent run is not Full); with plugins in setup it also installs the repository plugins, before the script.
 - **Agent phase**: everything after it: agent, terminal, and the repository plugins unless they are in setup.
 
 ### Rules
@@ -101,7 +101,7 @@ New runner: both profiles Limited, no allowed sites, package managers on. Any pa
 
 | Case | Outcome |
 | ---- | ------- |
-| No setup script | With plugins in setup (#743: the agent is Claude Code or Codex and the runner has no Setup only secrets), a fresh run has a setup phase: the clone, tool install and plugin install follow Setup. Otherwise it has none, and everything, the clone and tool install included, follows Agent run. |
+| No setup script | With plugins in setup (#743: the agent is Claude Code or Codex, the runner has no Setup only secrets and Agent run is not Full), a fresh run has a setup phase: the clone, tool install and plugin install follow Setup. Otherwise it has none, and everything, the clone and tool install included, follows Agent run. |
 | Agent run looser than Setup | Allowed. |
 | A setup test passes, but a repository plugin is blocked in a run | Possible only where the run installs plugins under Agent run (Setup only secrets, or OpenCode): the test uses Setup. The run warns and goes on. |
 | Runner deleted before the pod starts | None in both phases, as #697. |
@@ -529,7 +529,7 @@ No new setting, flag, env var or secret. The constant `GATEWAY_SHARED_DIR` now n
 - A Full `setup` can see the broker proxy key, as in a Full pod today, and could leave it on the workspace volume. The locked agent still cannot use it to reach the broker directly: its only way out is its gateway socket. This is an escape case in the image check.
 - `BROKER_CA_PATH` lies on a volume both containers share. A Full container mounts a file there; a locked one copies over it.
 - `fetch-tools` runs when the container that installs the tools is locked: `setup` when the pod has one, else `agent`.
-- Repository plugins install in the `setup` container, under Setup, on a fresh start with plugins in setup (#743: the agent is Claude Code or Codex and the runner has no Setup only secrets). Otherwise they install in the `agent` container, under Agent run: they never run beside Setup only secrets, and a resume installs nothing (ADR-0107).
+- Repository plugins install in the `setup` container, under Setup, on a fresh start with plugins in setup (#743: the agent is Claude Code or Codex, the runner has no Setup only secrets and, without a setup script, Agent run is not Full). Otherwise they install in the `agent` container, under Agent run: they never run beside Setup only secrets, and a resume installs nothing (ADR-0107).
 - Rules reach the pod only as a mounted file.
 
 **Policy file and secrets**
