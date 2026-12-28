@@ -751,6 +751,39 @@ describe('project Connections page', () => {
       await waitFor(() => expect(seen.filter((s) => s === list).length).toBeGreaterThanOrEqual(2));
     });
 
+    it('a reconnect waits here too and completes on the connection it reconnects', async () => {
+      vi.spyOn(redirects, 'open').mockReturnValue(true);
+      script([foundOn('harbor-labs')]);
+      let sent: unknown;
+      server.use(
+        http.post('*/api/projects/:projectId/connection-requests', async ({ request }) => {
+          sent = await request.json();
+          return HttpResponse.json({ url: PAGE, requestId: REQUEST }, { status: 201 });
+        }),
+      );
+      const { user } = await open('owner', PATH, () =>
+        mockDb.state.connections.push({
+          ...connectionShowcase.githubWorking,
+          health: 'needs_reconnect',
+          orgId: ids.org.acme,
+          projectId: P,
+        }),
+      );
+      await heading();
+      // Only the connection that needs it offers Reconnect on its row.
+      await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
+      const pane = await reconnectPane();
+      await user.type(within(pane).getByLabelText('App ID'), '1234567');
+      await user.type(within(pane).getByLabelText('App slug'), 'harbor-labs-desk');
+      await user.upload(
+        within(pane).getByLabelText(/Private key/),
+        new File(['-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n'], 'app.pem'),
+      );
+      await user.click(within(pane).getByRole('button', { name: 'Continue to GitHub' }));
+      expect(await screen.findByText('Connected GitHub.')).toBeInTheDocument();
+      expect(sent).toMatchObject({ connectionId: connectionShowcase.githubWorking.id });
+    });
+
     it.each([
       ['a completion the API refuses', [foundOn('harbor-labs')], 409],
       ['a request that is gone', [404], 409],
