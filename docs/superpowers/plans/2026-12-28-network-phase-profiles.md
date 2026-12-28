@@ -780,15 +780,15 @@ Rest of WI-7: BR-20, BR-21.
 - Consumes: `blockedSiteProfiles` (Task 2), `runBlockedSites.profileKinds` (Task 3).
 - Produces: `GET /api/runs/:runId/blocked-sites` items with `profiles`.
 
-- [ ] **Step 1: Write the failing tests** beside the existing blocked-site cases:
+- [x] **Step 1: Write the failing tests** beside the existing blocked-site cases:
   - "names the phases of each site, in profile order": `{"agent":"path","setup":"site"}` gives `[{setup,site},{agent,path}]`, one item, `total` 1.
   - "a site from before profiles has none": `{}` gives `[]` and keeps `kind`.
   - "a stored profile it does not know is left out": `{"setup":"site","post-run":"site"}` gives `setup` alone, no error.
   - The existing role, scope and cross-org cases of this route also assert `profiles` for the allowed roles and no body data for 403 and 404.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3: Implement**: select `profile_kinds` and map it with `blockedSiteProfiles`. Order and paging do not change.
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): return the phase of each blocked site`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3: Implement**: select `profile_kinds` and map it with `blockedSiteProfiles`. Order and paging do not change.
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): return the phase of each blocked site`.
 
 ### Task 15: Web: one entry per profile, its texts, and the audit wording
 

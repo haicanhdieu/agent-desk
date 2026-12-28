@@ -59,6 +59,7 @@ import {
   type RunActivitySummary,
   type RunUsageDetail,
   type BlockedSite,
+  blockedSiteProfiles,
   type RunListQuery,
   type RunListFilter,
   type RunListResponse,
@@ -981,13 +982,14 @@ export class RunsService {
         .from(runBlockedSites)
         .where(where);
       const rows = await tx
-        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind })
+        .select({ host: runBlockedSites.host, kind: runBlockedSites.kind, profileKinds: runBlockedSites.profileKinds })
         .from(runBlockedSites)
         .where(where)
         .orderBy(asc(runBlockedSites.firstBlockedAt), asc(runBlockedSites.host))
         .limit(limit)
         .offset(offset);
-      return toPage(rows, counted?.total ?? 0, q);
+      const sites = rows.map(({ profileKinds, ...site }) => ({ ...site, profiles: blockedSiteProfiles(profileKinds) }));
+      return toPage(sites, counted?.total ?? 0, q);
     });
   }
 
