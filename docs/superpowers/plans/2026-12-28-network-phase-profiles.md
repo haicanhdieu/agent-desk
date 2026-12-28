@@ -503,7 +503,7 @@ export function networkPolicyOf(
 ): NetworkPolicy | null;
 ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `network-profiles.int.test.ts`:
     - "a runner with no row reads its columns for both": Full; Limited with rules and package managers off; None.
     - "with one row the other profile is None, whatever the columns say": columns Full, only a `setup` row, then only an `agent` row. Also asked for `['setup']` alone on a runner that has only an `agent` row: None.
@@ -519,10 +519,10 @@ export function networkPolicyOf(
     - "lockedContainers": Limited/Full with both containers gives `{setup:'setup'}`; the same with `{agent:'agent'}` only gives null; `{setup:'setup',agent:'setup'}` at Limited keeps both.
     - The existing deleted-runner case expects None for every option.
   - `resolve.int.test.ts`: the existing expectations use `networkProfiles`; add "a picked, a default and a recorded runner carry their saved profiles".
-- [ ] **Step 2:** Run by case with `pnpm --filter @agentdesk/core exec vitest run test/runners/<file> -t "<case>"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The row query is `inArray(runnerId, …)` and `project_id`, with no filter on `profile_code`: any row, known or not, means the columns are stale. Parse `level` with `NetworkLevel`. `NO_NETWORK` and `alwaysReachable` stay as they are; `networkAccessOfRunner` goes.
-- [ ] **Step 4:** Run the same cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): read a runner's network profiles in one place`.
+- [x] **Step 2:** Run by case with `pnpm --filter @agentdesk/core exec vitest run test/runners/<file> -t "<case>"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The row query is `inArray(runnerId, …)` and `project_id`, with no filter on `profile_code`: any row, known or not, means the columns are stale. Parse `level` with `NetworkLevel`. `NO_NETWORK` and `alwaysReachable` stay as they are; `networkAccessOfRunner` goes.
+- [x] **Step 4:** Run the same cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): read a runner's network profiles in one place`.
 
 ### Task 7: Job spec: lock per container
 
