@@ -1133,6 +1133,54 @@ describe('setup init container for Setup only secrets', () => {
     expect(JSON.stringify(pod)).not.toContain('registry-pass');
   });
 
+  const PLUGINS_ENV = { name: 'AGENTDESK_PLUGINS_IN_SETUP', value: '1' };
+  const inSetup = { pluginsInSetup: true, setupOnlySecrets: [] };
+
+  it('plugins in setup: a fresh start without a setup script gets a setup container, and both containers are told', () => {
+    const pod = podOf(buildRunJob(withScript({ ...inSetup, setupScript: null })));
+    expect(pod?.initContainers?.map((c) => c.name)).toEqual(['setup']);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual(PLUGINS_ENV);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({ name: 'RUN_PHASE', value: 'prepare' });
+    expect(pod?.containers[0]?.env).toContainEqual(PLUGINS_ENV);
+    expect(pod?.containers[0]?.env).toContainEqual({ name: 'RUN_PHASE', value: 'agent' });
+    expect(JSON.stringify(pod)).not.toContain('SETUP_SCRIPT');
+  });
+
+  it('plugins in setup: a fresh start with a setup script tells both containers, and only when asked', () => {
+    const pod = podOf(buildRunJob(withScript(inSetup)));
+    expect(pod?.initContainers?.[0]?.env).toContainEqual(PLUGINS_ENV);
+    expect(pod?.containers[0]?.env).toContainEqual(PLUGINS_ENV);
+    expect(JSON.stringify(podOf(buildRunJob(withScript({ setupOnlySecrets: [] }))))).not.toContain(PLUGINS_ENV.name);
+  });
+
+  it('plugins in setup: never on a resume, and never in a container that holds Setup only secrets', () => {
+    const resumed = podOf(buildRunJob(withScript({ ...inSetup, resume: true, setupScript: null })));
+    expect(resumed?.initContainers).toBeUndefined();
+    expect(JSON.stringify(resumed)).not.toContain(PLUGINS_ENV.name);
+    const withSecrets = buildRunJob(withScript({ pluginsInSetup: true }));
+    expect(JSON.stringify(withSecrets)).not.toContain(PLUGINS_ENV.name);
+    const noScript = buildRunJob(withScript({ pluginsInSetup: true, setupScript: null }));
+    expect(podOf(noScript)?.initContainers).toBeUndefined();
+  });
+
+  it('plugins in setup: a project env cannot set the platform variable, whether it is on or off', () => {
+    const projectEnv = { plain: [{ name: PLUGINS_ENV.name, value: '1' }], secretNames: [] };
+    for (const pluginsInSetup of [true, false]) {
+      expect(() => buildRunJob(withScript({ projectEnv, pluginsInSetup, setupOnlySecrets: [] }))).toThrow(
+        ProjectEnvClashError,
+      );
+    }
+  });
+
+  it('plugins in setup: a setup test with a script follows the rule, a scriptless one stays one container', () => {
+    const pod = podOf(buildSetupTestJob(setupInput(inSetup)));
+    expect(pod?.initContainers?.[0]?.env).toContainEqual(PLUGINS_ENV);
+    expect(pod?.containers[0]?.env).toContainEqual(PLUGINS_ENV);
+    const scriptless = podOf(buildSetupTestJob(setupInput({ ...inSetup, script: '' })));
+    expect(scriptless?.initContainers).toBeUndefined();
+    expect(JSON.stringify(scriptless)).not.toContain(PLUGINS_ENV.name);
+  });
+
   it('Setup only secrets are secretKeyRefs only in the setup container', () => {
     const pod = podOf(buildRunJob(withScript()));
     expect(pod?.initContainers?.[0]?.env).toContainEqual({
@@ -1581,6 +1629,16 @@ describe('locked pod of a None or Limited run', () => {
     expect(sharedVolumes(job)).toEqual(['gateway-shared-agent']);
     expectLocked(job, 'agent');
     expect(envOf(job, 'agent')).toContainEqual({ name: 'AGENTDESK_TOOLS_LOCAL_DIR', value: '/run/agentdesk-tools' });
+  });
+
+  it('plugins in setup: a run without a script locks setup under Setup and fetches the tools for it', () => {
+    const job = lockedRun({
+      setupScript: null,
+      pluginsInSetup: true,
+      locked: { allowCidrs: '', profiles: { setup: 'setup' } },
+    });
+    expect(initNames(job)).toEqual(['gateway', 'fetch-tools', 'setup']);
+    expectLocked(job, 'setup');
   });
 
   it('fetch-tools runs when the container that installs the tools is locked', () => {

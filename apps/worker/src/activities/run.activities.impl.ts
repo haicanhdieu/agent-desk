@@ -1414,9 +1414,27 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // The setup script does not run again on resume.
       const { id: runnerId, networkProfiles } = await runnerOf(ctx);
       const setupScript = resume ? null : await recordedSetupScript(ctx, runnerId);
+      // Read fresh on every attempt and on resume. A value saved between attempts is picked up only for keys the
+      // surviving Secret lacks; keys it already has keep their first value, so the Secret always matches what a live pod
+      // already read (and what redaction knows). The values stay in this activity: secrets go into the run Secret,
+      // plain values into the Job env.
+      const projectEnv = await loadProjectEnv(db, deps.secrets, {
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        runnerId,
+      });
+      known = [...known, ...secretValues(projectEnv.secrets), ...secretValues(projectEnv.setupOnly)];
+      // Plugins install in `setup`, under the Setup profile, only where no Setup only secret is beside them and the
+      // agent's install runs no code. Without a script such a fresh start gets that container only when Agent run is not
+      // Full: a Full agent installs them itself, and the pod stays the plain one (ADR 0107).
+      const pluginsInSetup =
+        !resume &&
+        adapter.installsPluginsWithoutRunningCode === true &&
+        Object.keys(projectEnv.setupOnly).length === 0 &&
+        (setupScript !== null || networkProfiles.agent.level !== 'full');
       // Only the containers this pod has: a profile no container runs under locks nothing and stays out of the policy.
       const containers: ContainerProfiles =
-        setupScript === null ? { agent: 'agent' } : { setup: 'setup', agent: 'agent' };
+        setupScript !== null || pluginsInSetup ? { setup: 'setup', agent: 'agent' } : { agent: 'agent' };
       const lockedProfiles = lockedContainers(containers, networkProfiles);
       const locked = lockedProfiles !== null;
       // The script is untrusted text: keep it out of an error too (the failure reason is posted to the ticket).
@@ -1474,16 +1492,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       plan = { nextRefreshSeconds: nextRefreshDelaySeconds(new Date(expiresAt), clock.now()) };
       await warnPodEnvSkipped(ctx.orgId, ctx.runId, d, codeBound);
       const repoUrl = await codeHost.repoUrl({ repoPath: d.repoPath });
-      // Read fresh on every attempt and on resume. A value saved between attempts is picked up only for keys the
-      // surviving Secret lacks; keys it already has keep their first value, so the Secret always matches what a live pod
-      // already read (and what redaction knows). The values stay in this activity: secrets go into the run Secret,
-      // plain values into the Job env.
-      const projectEnv = await loadProjectEnv(db, deps.secrets, {
-        orgId: ctx.orgId,
-        projectId: ctx.projectId,
-        runnerId,
-      });
-      known = [...known, ...secretValues(projectEnv.secrets), ...secretValues(projectEnv.setupOnly)];
       // Setup only secrets reach the `setup` init container of a fresh start with a setup script, and nothing else.
       const setupOnlyDelivered = !resume && Boolean(setupScript) ? projectEnv.setupOnly : {};
       const setupOnlySecrets = Object.keys(setupOnlyDelivered).map((n) => ({ name: n, key: setupOnlyKey(n) }));
@@ -1742,6 +1750,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         runnerSize: reservedRunnerSize(ctx.allocation) ?? d.runnerSize,
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
         ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
+        ...(pluginsInSetup ? { pluginsInSetup } : {}),
       });
       // Asked before anything is written, so a refusal leaves nothing. A pod that is there already keeps its own lock.
       if (locked && !grantKept) {

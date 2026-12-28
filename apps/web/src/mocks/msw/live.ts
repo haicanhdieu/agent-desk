@@ -236,9 +236,22 @@ export function notifySetupTest(test: SetupTestDto): void {
 /** A setup script with a line `exit <non-zero>` fails in the mock; every other script passes. */
 const failsInMock = (script: string) => /^\s*exit\s+[1-9]/m.test(script);
 
+/** Whether the runner would install this test's plugins before the script (the worker's two conditions, ADR-0107). */
+function pluginsInSetup(testId: string): boolean {
+  const test = setupTestRow(testId);
+  if (!test) return false;
+  const { state } = mockDb;
+  const agent = state.agents.find((a) => a.projectId === test.projectId && a.isDefault);
+  const runner = Object.values(state.runners)
+    .flat()
+    .find((r) => r.id === test.runnerId);
+  const env = runner && !runner.isDefault ? state.runnerEnv[runner.id] : state.environment[test.projectId];
+  return (agent?.provider === 'claude' || agent?.provider === 'codex') && !env?.some((e) => e.mode === 'setup_only');
+}
+
 /**
  * Plays a short setup on the queued test: checkout, a few lines of script output, the plugins the project's repo
- * enables (the runner's order with a setup script), then passed or failed, after which the workspace is deleted (the test ends, its result stays). Once per test; a store reset drops it.
+ * enables (before the script or after it, as the runner orders them), then passed or failed, after which the workspace is deleted (the test ends, its result stays). Once per test; a store reset drops it.
  */
 export function playSetupTest(testId: string): void {
   if (playedSetupTests.has(testId)) return;
@@ -268,8 +281,23 @@ export function playSetupTest(testId: string): void {
     marker('checkout', `agentdesk: checkout ${sha}`, { sha });
     notifySetupTest(t);
   });
-  step(400, () => marker('setup_begin', 'agentdesk: setup begin'));
   const fails = failsInMock(script);
+  // As the runner: with Claude Code or Codex and no Setup only secret the plugins install before the script.
+  const pluginsFirst = pluginsInSetup(testId);
+  const playPlugins = () => {
+    step(300, () => marker('plugins_begin', 'agentdesk: plugins begin'));
+    for (const id of plugins) {
+      step(300, (t) => {
+        const state = refused.has(id) ? 'failed' : 'installed';
+        t.plugins[state].push(id);
+        marker(`plugin_${state}`, `agentdesk: plugin ${state} ${id}`, { pluginId: id });
+        notifySetupTest(t);
+      });
+    }
+    step(300, () => marker('plugins_end', 'agentdesk: plugins end'));
+  };
+  if (pluginsFirst) playPlugins();
+  step(400, () => marker('setup_begin', 'agentdesk: setup begin'));
   step(500, () =>
     appendSetupTestEvent(testId, { kind: 'setup_output', text: '+ set -euo pipefail\n', truncated: false }),
   );
@@ -288,19 +316,10 @@ export function playSetupTest(testId: string): void {
   // `--fake-setup-hold` holds the result, so a spec can look at the live test (as in the fake pod).
   if (script.includes('--fake-setup-hold')) return;
   step(400, setupResult);
-  step(300, () => marker('plugins_begin', 'agentdesk: plugins begin'));
-  for (const id of plugins) {
-    step(300, (t) => {
-      const state = refused.has(id) ? 'failed' : 'installed';
-      t.plugins[state].push(id);
-      marker(`plugin_${state}`, `agentdesk: plugin ${state} ${id}`, { pluginId: id });
-      notifySetupTest(t);
-    });
-  }
-  step(300, () => marker('plugins_end', 'agentdesk: plugins end'));
+  if (!pluginsFirst) playPlugins();
   step(300, (t) => {
-    // As the runner: the result again, after plugin code ran.
-    if (plugins.length > 0) setupResult();
+    // As the runner: the result again, once a plugin was tried or with the plugins installed before the script.
+    if (pluginsFirst || plugins.length > 0) setupResult();
     const finished = now();
     t.status = fails ? 'failed' : 'passed';
     // As the backend stores it: only a failed script has an exit code; a pass has none.
