@@ -34,6 +34,8 @@ const app = {
   listed: [] as number[],
   /** Whether a member asked an owner to install the App. */
   requested: false,
+  /** Runs while GitHub is asked about one installation, so a test can act in the middle of a completion. */
+  onInstallation: undefined as (() => Promise<void>) | undefined,
 };
 const api: { seen: string[]; user: { id: number; login: string } } = { seen: [], user: { id: 7, login: 'tokenuser' } };
 
@@ -68,6 +70,7 @@ beforeAll(async () => {
       const installation = /^\/app\/installations\/(\d+)$/.exec(url.pathname);
       if (installation) {
         api.seen.push(url.pathname);
+        await app.onInstallation?.();
         const login = app.installations.get(installation[1] ?? '');
         return login
           ? json({
@@ -98,6 +101,7 @@ beforeEach(() => {
   app.installations = new Map([['11', 'me']]);
   app.listed = [];
   app.requested = false;
+  app.onInstallation = undefined;
 });
 
 const inject = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, cookie: string, payload?: object) =>
@@ -466,6 +470,16 @@ describe('a first connection that GitHub never sends back', () => {
 
     const third = await owner();
     const c = await begin(third);
+    // Both wait for each other at GitHub, so that they save at the same moment.
+    let arrived = 0;
+    let release: () => void = () => undefined;
+    const together = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    app.onInstallation = () => {
+      if (++arrived === 2) release();
+      return together;
+    };
     const both = await Promise.all([
       complete(third, c.path, '11'),
       callback(third, { installation_id: '11', state: c.state }),
@@ -473,6 +487,20 @@ describe('a first connection that GitHub never sends back', () => {
     expect(both[0].statusCode, both[0].body).toBe(201);
     expect(String(both[1].headers['location'])).toContain('connected=github');
     expect(await listOf(third)).toHaveLength(1);
+    expect(await audited(third, 'connection.connected')).toHaveLength(1);
+  });
+
+  it('a start made while an earlier one completes keeps its own values', async () => {
+    app.listed = [11];
+    const o = await owner();
+    const first = await begin(o);
+    let next: Awaited<ReturnType<typeof begin>> | undefined;
+    app.onInstallation = async () => {
+      app.onInstallation = undefined;
+      next = await begin(o);
+    };
+    done(await complete(o, first.path, '11'));
+    expect(await read(o, next?.path ?? '')).toMatchObject({ status: 'found' });
   });
 
   it('a start is only for the person who made it, in its own project, until another start takes its place', async () => {
