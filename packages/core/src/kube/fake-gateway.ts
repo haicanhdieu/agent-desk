@@ -76,6 +76,8 @@ const JobFile = z.object({
   limits: z.object({ cpuMillicores: z.number(), memoryMiB: z.number() }).optional(),
   /** The Job has a `setup` init container (its log is `setup-log`, ended once the pod has `started` or `exit`). */
   setup: z.boolean().optional(),
+  /** `--fake-pending`: the pod never starts, so its `setup` container never does either. */
+  neverStarts: z.boolean().optional(),
 });
 const GatewayFile = z.object({
   secretName: z.string(),
@@ -414,6 +416,9 @@ export class FakeKubeGateway implements KubeGateway {
         createdAt: new Date().toISOString(),
         limits,
         ...(spec.spec?.template.spec?.initContainers?.some((c) => c.name === SETUP_CONTAINER) ? { setup: true } : {}),
+        ...(container?.env?.some((e) => e.name === 'PROMPT' && e.value?.includes('--fake-pending'))
+          ? { neverStarts: true }
+          : {}),
       }),
     );
 
@@ -685,10 +690,11 @@ export class FakeKubeGateway implements KubeGateway {
   async getRunPod(jobName: string): Promise<RunPod | null> {
     const pod = await this.readRunPod(jobName);
     if (pod === null) return null;
-    // The fake has no init phase of its own: a setup container counts as started as soon as the Job exists.
+    // The fake has no init phase of its own: a setup container counts as started as soon as the Job exists, unless
+    // the pod never starts.
     const raw = await readOrNull(join(this.jobDir(jobName), 'job.json'));
-    const hasSetup = raw !== null && JobFile.safeParse(JSON.parse(raw)).data?.setup === true;
-    return hasSetup ? { ...pod, setup: 'started' } : pod;
+    const job = raw === null ? undefined : JobFile.safeParse(JSON.parse(raw)).data;
+    return job?.setup === true ? { ...pod, setup: job.neverStarts ? 'pending' : 'started' } : pod;
   }
 
   private async readRunPod(jobName: string): Promise<RunPod | null> {

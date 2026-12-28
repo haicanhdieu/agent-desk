@@ -2043,3 +2043,90 @@ test.describe('#733 BR-20: blocked sites name their phase', () => {
       .toEqual(['both.e2e.test, Setup, Agent run']);
   });
 });
+
+// The fake pod installs nothing: `--fake-plugin-fetch=<url>` in the prompt makes its plugin step GET that address over
+// the route of the phase it runs in, and report the plugin installed only on a 200 (#743).
+test.describe('#743: plugins install while the agent network stays closed', () => {
+  const CLOSED_AGENT = { setup: limited(['pkg.e2e.test']), agent: NONE };
+  const INSTALLED = 'agentdesk: plugin installed fetched@e2e';
+  const FAILED = 'agentdesk: plugin failed fetched@e2e';
+
+  /** The plugin step is in the setup container only, installed there, and the agent is still refused the site. */
+  async function expectInstalledInSetup(runId: string): Promise<void> {
+    await expect
+      .poll(() => podFile(runId, 'setup-log'), { timeout: 60_000, intervals: [200, 500, 1000] })
+      .toContain(INSTALLED);
+    expect(await podFile(runId, 'log')).not.toContain('agentdesk: plugins begin');
+    await expectNothingBlocked(runId);
+    expectBlockedCall((await callFrom(runId, { agent: PKG }))['agent'], 'pkg.e2e.test');
+    await expectListed(runId, ['pkg.e2e.test, Agent run']);
+  }
+
+  test('#743: with Agent run at None a run with no setup script installs its plugins under Setup', async () => {
+    await setProfiles(world.runnerId, CLOSED_AGENT);
+    const { runId } = await startOn('code', `--fake-plugin-fetch=${PKG}`);
+    await expectInstalledInSetup(runId);
+  });
+
+  test('#743: with Agent run at Full a run with no setup script stays one container and installs there', async () => {
+    await setProfiles(world.runnerId, { setup: limited([]), agent: FULL });
+    // No fetch here: a pod with no locked container has no route to the fake hosts.
+    const { runId } = await startOn('code', '');
+    await expect
+      .poll(() => podFile(runId, 'log'), { timeout: 60_000, intervals: [200, 500, 1000] })
+      .toContain('agentdesk: plugins end');
+    expect(await podFile(runId, 'setup-log')).toBe('');
+    await expectNothingBlocked(runId);
+  });
+
+  test('#743: with a setup script the plugins install before it, and the agent installs nothing', async () => {
+    const runId = await startHeldRun(CLOSED_AGENT, { flags: `--fake-plugin-fetch=${PKG}` });
+    const setup = await podFile(runId, 'setup-log');
+    expect(setup).toContain(INSTALLED);
+    expect(setup.indexOf(INSTALLED)).toBeLessThan(setup.indexOf('agentdesk: setup begin'));
+    await releaseSetup(runId);
+    await expectInstalledInSetup(runId);
+  });
+
+  test('#743: with a Setup only secret the plugins stay in Agent run and a closed agent network fails them', async () => {
+    const name = 'E2E_SETUP_ONLY';
+    const secrets = `/api/runners/${world.runnerId}/env-secrets`;
+    await ok(
+      await world.page.request.post(secrets, {
+        data: { name, value: `setup-only-${randomBytes(6).toString('hex')}`, mode: 'setup_only' },
+      }),
+      201,
+      'add setup only secret',
+    );
+    try {
+      await setProfiles(world.runnerId, CLOSED_AGENT);
+      const { runId } = await startOn('code', `--fake-plugin-fetch=${PKG}`);
+      expect(await podFile(runId, 'log')).toContain(FAILED);
+      expect(await podFile(runId, 'setup-log')).not.toContain('agentdesk: plugins begin');
+      await expectListed(runId, ['pkg.e2e.test, Agent run']);
+    } finally {
+      await world.page.request.delete(`${secrets}/${name}`);
+    }
+  });
+
+  test('#743: a setup test installs the plugins before the script and keeps the script result', async () => {
+    const runner = await testRunner(NONE);
+    await setProfiles(runner.id, CLOSED_AGENT);
+    await saveScript(runner.id, '# --fake-setup-hold --fake-plugin-installed=superpowers@claude-plugins-official\n');
+    await world.page.goto(scriptTabUrl(runner.id));
+    await world.page.getByRole('button', { name: 'Test setup' }).click();
+    let id = '';
+    await expect.poll(async () => (id = (await latestTest(runner.id))?.id ?? ''), { timeout: 30_000 }).not.toBe('');
+    // The pod's log goes with its Job: read it while setup is held.
+    await expect
+      .poll(() => setupTestPodLog(id), { timeout: 90_000, intervals: [200, 500, 1000] })
+      .toContain('agentdesk: setup begin');
+    const log = await setupTestPodLog(id);
+    expect(log).toContain('agentdesk: plugins begin');
+    expect(log).toContain('agentdesk: plugins end');
+    expect(log.indexOf('agentdesk: plugins end')).toBeLessThan(log.indexOf('agentdesk: setup begin'));
+    await writeFile(`${FAKE_STATE_DIR}/kube/setup-test-${id}/release-setup`, '');
+    await expect(world.page.getByText(/1 plugin installed/)).toBeVisible({ timeout: 90_000 });
+    expect((await latestTest(runner.id))?.status).toBe('passed');
+  });
+});

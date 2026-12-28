@@ -91,6 +91,10 @@
 //     (a failed setup exits 78 with no `started`), and `log` holds the agent's lines (launch line, env hashes, plugins,
 //     session started, turns). `prepare` alone writes only the prepare lines, no launch line, and exits 0 (no `started`). Unset keeps one
 //     log and `started` at once. A resume ignores it.
+//   - AGENTDESK_PLUGINS_IN_SETUP=1 (two phases only): the plugin step is in `setup-log`, after the checkout and before the
+//     setup markers, and not in `log`, as in the runner. `--fake-plugin-fetch=<https URL>` in PROMPT makes the plugin step
+//     GET the URL over the route of the phase it runs in (nothing else is downloaded) and log
+//     `agentdesk: plugin installed|failed fetched@e2e`: installed on a 200 answer only.
 // PROMPT is untrusted text: it is only written to files and searched with `includes`, never executed.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -675,11 +679,20 @@ if (prompt.includes('--fake-pending')) {
   let settleSetup = () => {}; // logs the setup result (and ends a failed real run); held by `--fake-setup-hold`
   // The fake installs nothing: the script names the results a test wants to see.
   const named = [...setupScript.matchAll(/--fake-plugin-(installed|failed)=([A-Za-z0-9._@-]+)/g)];
-  const logPlugins = (write) => {
+  const pluginsInSetup = twoPhase && process.env.AGENTDESK_PLUGINS_IN_SETUP === '1';
+  const pluginUrl = /--fake-plugin-fetch=(https:\/\/[A-Za-z0-9._/-]+)/.exec(prompt)?.[1];
+  // Synchronous unless the step has a URL to fetch: the caller awaits only then.
+  const logPlugins = (write, fetched) => {
     write('agentdesk: plugins begin');
     for (const [, state, id] of named) write(`agentdesk: plugin ${state} ${id}`);
+    if (fetched !== undefined) write(`agentdesk: plugin ${fetched} fetched@e2e`);
     write('agentdesk: plugins end');
   };
+  const fetchPlugin = () =>
+    brokerCall({ name: 'plugin', method: 'GET', url: pluginUrl }).then(
+      (r) => (r.status === 200 ? 'installed' : 'failed'),
+      () => 'failed',
+    );
   let setupResult = '';
   let startFresh = null; // the fresh start's tail, from the volume marker to the pane banner
   if (!setupTest && phase !== 'prepare') launchLine();
@@ -713,8 +726,11 @@ if (prompt.includes('--fake-pending')) {
     if (phase !== 'prepare') logEnv();
     const echoToPane = echoEnv();
     prepLog(`agentdesk: checkout ${'0'.repeat(40)}`);
-    // With a setup container the plugins step runs in the agent container, after setup (the runner's order).
-    if (!twoPhase) logPlugins(log);
+    // With a setup container the plugins step runs in the agent container, after setup, unless the Job says `setup`
+    // installs them (the runner's order).
+    if (!twoPhase || pluginsInSetup) {
+      logPlugins(pluginsInSetup ? prepLog : log, pluginUrl === undefined ? undefined : await fetchPlugin());
+    }
     if (setupScript === '') {
       prepLog('agentdesk: setup skipped (no script)');
     } else {
@@ -894,12 +910,18 @@ if (prompt.includes('--fake-pending')) {
     }
     switchToAgentRoute();
     runPromptCalls();
-    if (twoPhase) {
-      writeFileSync(file('started'), new Date().toISOString());
-      logPlugins(log);
+    if (!twoPhase) return startAgent();
+    writeFileSync(file('started'), new Date().toISOString());
+    const afterPlugins = (fetched) => {
+      if (!pluginsInSetup) logPlugins(log, fetched);
       // As the runner: a setup test prints its result again after plugin code ran.
-      if (setupTest && named.length > 0 && setupResult !== '') log(setupResult);
-    }
+      if (setupTest && (named.length > 0 || pluginsInSetup) && setupResult !== '') log(setupResult);
+      startAgent();
+    };
+    if (pluginsInSetup || pluginUrl === undefined) afterPlugins();
+    else void fetchPlugin().then(afterPlugins);
+  };
+  const startAgent = () => {
     if (!resume && prompt.includes('--fake-hold-start')) {
       // Held after the setup markers until the test releases it (a pod that is Running but has not started the agent).
       const hold = setInterval(() => {

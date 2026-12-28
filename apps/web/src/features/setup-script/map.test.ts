@@ -387,6 +387,22 @@ describe('toRunnerSetupScriptProps', () => {
         });
       });
 
+      // Plugin code can write a result marker to the log before the runner's own, so the last one decides, as in the
+      // worker. The time is the runner's first print of it, not the reprint after the plugins.
+      it('the last result marker wins over one a plugin printed, timed at its first print', () => {
+        const events = [
+          ...begin.slice(0, 5),
+          ev(local(14, 29, 5), { kind: 'setup_passed', text: 'agentdesk: setup passed' }),
+          ...begin.slice(5),
+          ev(local(14, 29, 54), { kind: 'setup_failed', text: 'agentdesk: setup failed exit=3', exitCode: 3 }),
+          ev(local(14, 29, 59), { kind: 'setup_failed', text: 'agentdesk: setup failed exit=3', exitCode: 3 }),
+        ];
+        const view = props({ latest: test({ status: 'running', checkoutSha: null }), events });
+        expect(view.test?.phases[2]).toEqual({ label: 'Setup', state: 'failed', detail: 'exit 3 after 48s' });
+        expect(view.test?.status).toBe('failed');
+        expect(view.lastTest?.summary).toContain('setup exited 3');
+      });
+
       // With a setup script the runner installs plugins after setup, in the container without the Setup only secrets.
       describe('setup before the plugins', () => {
         const setupFirst = [

@@ -104,15 +104,15 @@ describe('scripted setup tests', () => {
     const kinds = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['kind']);
     expect(kinds).toEqual([
       'checkout',
-      'setup_begin',
-      'setup_output',
-      'setup_output',
-      'setup_passed',
       'plugins_begin',
       'plugin_installed',
       'plugin_installed',
       'plugin_installed',
       'plugins_end',
+      'setup_begin',
+      'setup_output',
+      'setup_output',
+      'setup_passed',
       'setup_passed',
     ]);
     // The workspace is deleted as soon as the result is recorded: the test is ended and the result stays.
@@ -133,6 +133,18 @@ describe('scripted setup tests', () => {
     });
     const texts = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['text']);
     expect(texts).toContain('agentdesk: plugin failed acme-lint@acme-tools');
+  });
+
+  it('with a Setup only secret the plugins install after setup', async () => {
+    const vars = mockDb.state.environment[P] ?? [];
+    mockDb.state.environment[P] = vars.map((e) => (e.kind === 'secret' ? { ...e, mode: 'setup_only' } : e));
+    const test = await create('npm ci');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    playSetupTest(test.id);
+    vi.advanceTimersByTime(60_000);
+    const kinds = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['kind']);
+    expect(kinds.indexOf('setup_passed')).toBeLessThan(kinds.indexOf('plugins_begin'));
+    expect(kinds.at(-1)).toBe('setup_passed');
   });
 
   it('a script with `exit 1` fails; an ended test stops playing; a reset drops it', async () => {

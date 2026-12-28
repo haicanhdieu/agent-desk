@@ -1753,6 +1753,50 @@ describe('entrypoint prepare and agent phases', () => {
     expect(at('agentdesk: plugins end')).toBeLessThan(at('agentdesk: session started'));
   });
 
+  // The worker sets this only when the run has no Setup only secrets and the agent's install runs no code (#743).
+  const IN_SETUP = { AGENTDESK_PLUGINS_IN_SETUP: '1' };
+
+  it('plugins in setup: the prepare container installs them after checkout and before the script, the agent does not', async () => {
+    const vol = { ...shared(), ...IN_SETUP };
+    const repo = settings({ 'superpowers@claude-plugins-official': true });
+    const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo once' }, repo);
+    expect(prep.exitCode).toBe(0);
+    expect(claudeCalls(prep)).toContainEqual(['plugin', 'install', 'superpowers@claude-plugins-official']);
+    const at = (line: string) => prep.stdout.findIndex((l) => l.startsWith(line));
+    expect(at('agentdesk: checkout ')).toBeLessThan(at('agentdesk: plugins begin'));
+    expect(at('agentdesk: plugin installed superpowers@claude-plugins-official')).toBeGreaterThan(-1);
+    expect(at('agentdesk: plugins end')).toBeLessThan(at('agentdesk: setup begin'));
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'echo once' }, {});
+    expect(claudeCalls(r)).toEqual([]);
+    expect(r.stdout).not.toContain('agentdesk: plugins begin');
+    expect(started(r)).toBe(true);
+  });
+
+  it('plugins in setup with no script: the prepare container installs them and a failed install only warns', async () => {
+    const vol = { ...shared(), ...IN_SETUP };
+    const prep = await runEntrypoint(
+      { ...vol, RUN_PHASE: 'prepare', STUB_FAIL_PLUGIN: 'broken' },
+      settings({ 'broken@claude-plugins-official': true }),
+    );
+    expect(prep.exitCode).toBe(0);
+    expect(prep.stdout).toContain('agentdesk: plugin failed broken@claude-plugins-official');
+    expect(prep.stdout).toContain('agentdesk: setup skipped (no script)');
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent' }, {});
+    expect(claudeCalls(r)).toEqual([]);
+    expect(started(r)).toBe(true);
+  });
+
+  it('plugins in setup, setup_test: the agent container prints the setup result again and installs nothing', async () => {
+    const vol = { ...shared(), ...IN_SETUP, RUN_MODE: 'setup_test' };
+    const repo = settings({ 'superpowers@claude-plugins-official': true });
+    await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'exit 3' }, repo);
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'exit 3' }, {});
+    expect(claudeCalls(r)).toEqual([]);
+    expect(r.stdout.filter((l) => /^agentdesk: setup (passed|failed|timed out)/.test(l))).toEqual([
+      'agentdesk: setup failed exit=3',
+    ]);
+  });
+
   it('setup_test: the setup result is the last result marker even after plugin code prints one', async () => {
     const lib = makeLib({
       codex: {

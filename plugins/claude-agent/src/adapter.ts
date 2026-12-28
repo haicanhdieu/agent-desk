@@ -4,6 +4,7 @@ import { AgentModelsError, listClaudeModels } from './models';
 
 export function createClaudeRuntime(deps: PluginDeps): AgentRuntime {
   const runtime: AgentRuntime = {
+    installsPluginsWithoutRunningCode: true,
     credentialEnv: (type) => (type === 'oauth_token' ? 'CLAUDE_CODE_OAUTH_TOKEN' : 'ANTHROPIC_API_KEY'),
     podAccess: ({ credential, baseUrl }) => claudePodAccess(credential, baseUrl),
     launchEnv: ({ model, baseUrl, effort }) => [
