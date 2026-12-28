@@ -969,7 +969,7 @@ test.describe('BR-19: in-app links', () => {
   });
 
   /*
-   * A health warning on the Runs page points at Repository and board, so this case follows the Open Connections action of
+   * A health warning on the Runs page points at Sources, so this case follows the Open Connections action of
    * a connection notice. The removed-board notice is one the mock can show. Only the landing is asserted.
    */
   test('TC-19.6: the Open Connections action of a connection notice lands on Connections', async ({ page }) => {

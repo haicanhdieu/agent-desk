@@ -33,9 +33,9 @@ describe('switchTargetHref (BR-51, BR-52)', () => {
     ['setup', paths.setup],
     ['connections', paths.connections],
     ['agent', paths.connections],
-    ['agentGithub', paths.agent],
-    ['agentLimits', paths.agent],
-    ['agentDanger', paths.agent],
+    ['agentGithub', paths.connections],
+    ['agentLimits', paths.connections],
+    ['agentDanger', paths.connections],
     ['projectMembers', paths.members],
     ['projectAudit', paths.audit],
   ] as const)('keeps the %s page when the target allows it', (item, href) => {
@@ -67,7 +67,7 @@ describe('switchTargetHref (BR-51, BR-52)', () => {
   it('without agent:read on the target, every Agent destination gives Runs', () => {
     const access = toAccess(adminP1ViewerP2());
     for (const item of ['agentGithub', 'agentLimits', 'agentDanger'] as const) {
-      expect(switchTargetHref('acme', P1, item, false, access)).toBe(projectPaths('acme', P1).agent);
+      expect(switchTargetHref('acme', P1, item, false, access)).toBe(projectPaths('acme', P1).connections);
       expect(switchTargetHref('acme', P2, item, false, access)).toBe(paths.runs);
     }
   });

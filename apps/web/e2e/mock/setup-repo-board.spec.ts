@@ -3,7 +3,7 @@ import { ORG, openAgentDestination, setProjectConnectionsScenario } from './mock
 
 /*
  * The new-project wizard's first step, mocked (BR-22). The step asks for the project's name only: the repository and the
- * board are connected after the project exists, on its Repository and board page, from the plugins the project connects
+ * board are connected after the project exists, on its Sources page, from the plugins the project connects
  * on its Connections page.
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
@@ -22,12 +22,12 @@ async function createProject(page: Page, name: string): Promise<void> {
 }
 
 const connectionsUrl = new RegExp(`/o/${ORG}/p/[0-9a-f-]+/desk/connections$`);
-const repoBoardUrl = new RegExp(`/o/${ORG}/p/[0-9a-f-]+/desk/agent\\?tab=github$`);
+const repoBoardUrl = new RegExp(`/o/${ORG}/p/[0-9a-f-]+/desk/sources$`);
 
-/** A new project opens on Connections (BR-19); Repository and board is one click away in the project menu (client-side: a reload reseeds the store). */
+/** A new project opens on Connections (BR-19); Sources is one click away in the project menu (client-side: a reload reseeds the store). */
 async function openRepoBoard(page: Page): Promise<void> {
   await expect(page).toHaveURL(connectionsUrl);
-  await openAgentDestination(page, 'Repository and board');
+  await openAgentDestination(page, 'Sources');
   await expect(page).toHaveURL(repoBoardUrl);
 }
 
@@ -38,7 +38,7 @@ const section = (page: Page, name: 'Repository' | 'Board'): Locator =>
     .filter({ has: page.getByRole('heading', { level: 2, name, exact: true }) });
 
 test.describe('BR-22: a new project is created with no repository and no board', () => {
-  test('TC-22.1: the wizard has no repository or board step, and creating opens Connections, and Repository and board has both sections asking for a plugin', async ({
+  test('TC-22.1: the wizard has no repository or board step, and creating opens Connections, and Sources has both sections asking for a plugin', async ({
     page,
   }) => {
     await openWizard(page);

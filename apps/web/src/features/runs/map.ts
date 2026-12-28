@@ -542,7 +542,7 @@ export const repoUrlOf = (repoPath: string | null): string | null =>
     : `https://github.com/${repoPath.split('/').map(encodeURIComponent).join('/')}`;
 
 /**
- * The banner above the ignored commands when something is wrong: the status line of "Repository and board", so the two
+ * The banner above the ignored commands when something is wrong: the status of "Sources", so the two
  * never disagree (BR-14). `pageHref` is that page; without it (the caller may not open it, issue 216) there is no link.
  */
 export function toBoardWarning(status: BoardStatus, pageHref: string | undefined): ConnectionWarning | undefined {

@@ -57,7 +57,7 @@ function Action({ action }: { action: BlockAction }) {
   );
 }
 
-/** One side of "Repository and board": what is chosen, how comments are noticed, and each problem with its fix. */
+/** One side of "Sources": what is chosen, how comments are noticed, and each problem with its fix. */
 export function SideBlock({
   title,
   description,
@@ -123,20 +123,23 @@ export function SideBlock({
             </div>
           </>
         )}
-        {state === 'ready' &&
-          problems?.map((problem) => (
-            <Banner
-              key={problem.text}
-              tone={problem.tone}
-              icon={<Icon name={problem.tone === 'off' ? 'info' : 'warning'} size={16} />}
-              actionsPlacement="below"
-              actions={problem.actions?.map((action) => (
-                <Action key={action.label} action={action} />
-              ))}
-            >
-              {problem.text}
-            </Banner>
-          ))}
+        {/* Always on the page: a screen reader reads what is put into a region it already knows, not a new one. */}
+        <div role="status" className={styles.problems}>
+          {state === 'ready' &&
+            problems?.map((problem) => (
+              <Banner
+                key={problem.text}
+                tone={problem.tone}
+                icon={<Icon name={problem.tone === 'off' ? 'info' : 'warning'} size={16} />}
+                actionsPlacement="below"
+                actions={problem.actions?.map((action) => (
+                  <Action key={action.label} action={action} />
+                ))}
+              >
+                {problem.text}
+              </Banner>
+            ))}
+        </div>
       </div>
       {state === 'ready' && choice && trigger && (
         <div className={styles.part}>

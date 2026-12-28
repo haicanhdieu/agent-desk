@@ -279,7 +279,7 @@ function RunDetailRoute() {
         now,
         {
           runs: paths.runs,
-          ...(page.desk.agent && { agent: paths.agent }),
+          ...(page.desk.agent && { limits: paths.limits }),
           ...(page.desk.connections && { connections: paths.connections }),
           ...(page.desk.setup && {
             setup: scriptTab,

@@ -1,6 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
 
-/** The dropdowns of an Edit pane of "Repository and board" (#729): closed, each shows the picked item only. */
+/** The dropdowns of an Edit pane of Sources (#729): closed, each shows the picked item only. */
 export type PaneSelect = 'Repository' | 'Board' | 'Trigger mode';
 
 /** The closed control. Its text is the picked item. */

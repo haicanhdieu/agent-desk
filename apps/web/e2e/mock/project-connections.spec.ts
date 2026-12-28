@@ -114,7 +114,7 @@ async function failUntilRecovered(page: Page, path: string): Promise<void> {
     };
   }, path);
 }
-/** One section of the Repository and board page: its heading and what follows it (the side menu has its own "Repository" region). */
+/** One section of the Sources page: its heading and what follows it (the side menu has its own "Repository" region). */
 const section = (page: Page, name: 'Repository' | 'Board'): Locator =>
   page
     .getByRole('main')
@@ -142,7 +142,7 @@ async function openAddPane(page: Page): Promise<Locator> {
 
 /** The side menu of the project, so a case moves between pages without a reload (a reload starts the scenario again). */
 async function goToRepoBoard(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Repository and board' }).click();
+  await page.getByRole('link', { name: 'Sources', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
 }
 
@@ -786,7 +786,7 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await expect(addButton(page)).toBeVisible();
     const text = descriptionRow(page).getByText(/^Agents, repositories and boards this project is connected to\./);
     await expect(text).toContainText(
-      'Agents, repositories and boards this project is connected to. Pick the repository and board from them on Repository and board.',
+      'Agents, repositories and boards this project is connected to. Pick the repository and board from them on Sources.',
     );
     await expect(descriptionRow(page).getByRole('button', { name: 'Add connector' })).toHaveCount(0);
     const title = await page.getByRole('heading', { name: 'Connections', level: 1 }).boundingBox();
@@ -835,7 +835,7 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
       descriptionRow(page).getByText('Agents, repositories and boards this project is connected to.'),
     ).toBeVisible();
     await expect(addButton(page)).toBeVisible();
-    await expect(page.getByText('Pick the repository and board from them on Repository and board.')).toBeHidden();
+    await expect(page.getByText('Pick the repository and board from them on Sources.')).toBeHidden();
   });
 });
 
@@ -1561,7 +1561,7 @@ test.describe('BR-49: the Connections page contents', () => {
     await pane.getByRole('button', { name: 'Close' }).click();
     await expect(
       page.getByText(
-        'Agents, repositories and boards this project is connected to. Pick the repository and board from them on Repository and board.',
+        'Agents, repositories and boards this project is connected to. Pick the repository and board from them on Sources.',
       ),
     ).toBeVisible();
   });
@@ -1807,7 +1807,7 @@ test.describe('BR-4: saving a secret', () => {
     await expect(page.getByText(SECRET)).toHaveCount(0);
     await reopened.getByRole('button', { name: 'Cancel' }).click();
 
-    // Ready: the Repository and board page has no warning and offers Webhook.
+    // Ready: the Sources page has no warning and offers Webhook.
     await goToRepoBoard(page);
     await expect(page.getByText(/^Webhook is not set up for /)).toHaveCount(0);
     await section(page, 'Board').getByRole('button', { name: 'Edit board' }).click();

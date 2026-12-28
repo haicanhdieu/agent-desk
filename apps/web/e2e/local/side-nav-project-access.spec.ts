@@ -36,11 +36,11 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const CONFIGURE = ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits'];
 const ADMINISTRATION = ['Members', 'Audit log'];
-/** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
+/** A project admin has agent:read but no org-level project:delete, so the Advance item is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ADMINISTRATION];
-const FULL = [...PROJECT_MENU, 'Delete project'];
+const FULL = ['All projects', 'Runs', ...CONFIGURE, 'Advance', ...ADMINISTRATION];
 const RUNS_ONLY = ['All projects', 'Runs'];
 const RUN_ACTION = /^(Finish run|Finish|Stop session|Cancel run|Resume|Close session)$/;
 
@@ -180,7 +180,7 @@ const linkNames = async (menu: Locator): Promise<string[]> =>
   (await menu.getByRole('link').allInnerTexts()).map((t) => t.replace(/\s*\d+ needs you\s*$/, '').trim());
 
 test.describe('BR-22: the project menu for owner, org admin and project admin', () => {
-  test('TC-22.1: an owner, an org admin and the admin of P1 see the project menu in order, with Danger zone only for the first two', async () => {
+  test('TC-22.1: an owner, an org admin and the admin of P1 see the project menu in order, with Advance only for the first two', async () => {
     for (const [who, expected] of [
       [cast.o, FULL],
       [cast.d, FULL],
@@ -192,9 +192,9 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible(FIRST);
       await expect.poll(() => menuLabels(menu), FIRST).toEqual(expected);
-      const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
-      if (who === cast.a) await expect(danger).toHaveCount(0);
-      else await expect(danger).toBeVisible();
+      const advance = menu.getByRole('link', { name: 'Advance', exact: true });
+      if (who === cast.a) await expect(advance).toHaveCount(0);
+      else await expect(advance).toBeVisible();
       const text = await menu.innerText();
       const at = (needle: string): number => text.indexOf(needle);
       // Dependency order in Configure, then Administration; the repository block is checked by its region below.
@@ -536,12 +536,12 @@ test.describe('The project switcher', () => {
     await expect(forbidden(page)).toHaveCount(0);
   });
 
-  test("TC-51.5: from Repository and board, Limits and Danger zone, P2's Agent & settings opens on Connections with no tab in the address", async () => {
+  test("TC-51.5: from Sources, Limits and Advance, P2's Agent & settings opens on Connections with no tab in the address", async () => {
     const page = cast.o.page;
-    await page.goto(projectUrl(cast.p1, 'desk/agent'));
-    for (const name of ['Repository and board', 'Limits', 'Delete project']) {
+    await page.goto(projectUrl(cast.p1, 'desk/sources'));
+    for (const name of ['Sources', 'Limits', 'Advance']) {
       await projectMenu(page).getByRole('link', { name, exact: true }).click();
-      await expect(page).toHaveURL(/tab=/, FIRST);
+      await expect(page).toHaveURL(/\/desk\/(sources|limits|advance)$/, FIRST);
       await expect(projectMenu(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       await switchTo(page, p2Names.project);
       await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/connections$`), FIRST);
@@ -557,7 +557,7 @@ test.describe('The project switcher', () => {
 
   test("TC-51.7: an admin of P1 and member of P2 on a destination of P1's Agent & settings lands on P2's Runs, with no forbidden state", async () => {
     const page = mixed.page;
-    await page.goto(`${projectUrl(cast.p1, 'desk/agent')}?tab=limits`);
+    await page.goto(projectUrl(cast.p1, 'desk/limits'));
     await expect(projectMenu(page).getByRole('link', { name: 'Limits', exact: true })).toHaveAttribute(
       'aria-current',
       'page',

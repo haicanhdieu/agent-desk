@@ -1,6 +1,6 @@
 import { DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
 
-/** What deleting a project removes; shown by the Agent & settings Danger zone and the project list's confirmation. */
+/** What deleting a project removes; shown by the project Advance page and the project list's confirmation. */
 export const deleteProjectBodyFor = (provider: string) =>
   `Removes rules, run history and the stored credential. Skills stay in the repo. The ${provider} App stays installed until you remove it on ${provider}.`;
 

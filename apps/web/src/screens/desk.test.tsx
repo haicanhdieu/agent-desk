@@ -584,12 +584,12 @@ describe('DeskAgent', () => {
     expect(screen.getByRole('searchbox', { name: 'Search repositories' })).toHaveValue('');
   });
 
-  const panels = ['Repository and board', 'Limits', 'Danger zone'];
+  const panels = ['Sources', 'Limits', 'Advance'];
 
-  it('has one main, the h1 and no tab strip; Repository and board is the panel without a tab', () => {
+  it('has one main, the h1 and no tab strip; Sources is the panel without a tab', () => {
     render(<DeskAgent {...base} onDeleteProject={vi.fn()} />);
     expect(screen.getAllByRole('main')).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
   });
@@ -598,11 +598,15 @@ describe('DeskAgent', () => {
   // supporting line as one full-width row under it, then the content. No destination draws an intro column any more.
   it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
     render(<DeskAgent {...base} tab="github" />);
-    const header = screen.getByRole('heading', { level: 1, name: 'Repository and board' }).closest('header')!;
-    expect(header).toContainElement(screen.getByText('A command in a comment on either one can start a run.'));
-    expect(screen.queryByRole('heading', { level: 2, name: 'Repository and board' })).toBeNull();
+    const header = screen.getByRole('heading', { level: 1, name: 'Sources' }).closest('header')!;
+    expect(header).toContainElement(
+      screen.getByText(
+        'Choose the repository agents work in and, if you like, a board where jobs are described. A command in a comment on either one can start a run.',
+      ),
+    );
+    expect(screen.queryByRole('heading', { level: 2, name: 'Sources' })).toBeNull();
     // The two blocks still follow it, inside the destination's scroll area.
-    const area = screen.getByRole('region', { name: 'Repository and board' });
+    const area = screen.getByRole('region', { name: 'Sources' });
     expect(area).toContainElement(screen.getByRole('heading', { name: 'Repository' }));
   });
 
@@ -615,18 +619,16 @@ describe('DeskAgent', () => {
     expect(screen.getByRole('button', { name: 'Edit live runs' })).toBeInTheDocument();
   });
 
-  it('Limits shows the setup warning of the shell first, and asks about repository picks held behind it', () => {
+  it('Limits shows the setup warning of the shell first', () => {
     const frame = { ...deskFrame, warning: runnerSetupWarnings.failed };
-    const discard = { onKeep: vi.fn(), onDiscard: vi.fn() };
-    render(<DeskAgent {...base} frame={frame} tab="limits" repositoryBoard={page({ discard })} />);
+    render(<DeskAgent {...base} frame={frame} tab="limits" />);
     const region = screen.getByRole('region', { name: 'Limits' });
     expect(within(region).getByText(runnerSetupWarnings.failed.title)).toBeInTheDocument();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   /** Each destination's one scrolling region; the page header names the destination (#365 dropped the section headings). */
   it.each(panels)('shows only the %s panel when that destination is selected', (name) => {
-    const tab = { 'Repository and board': 'github', Limits: 'limits', 'Danger zone': 'danger' }[name];
+    const tab = { Sources: 'github', Limits: 'limits', Advance: 'danger' }[name];
     render(<DeskAgent {...base} tab={tab as 'github' | 'limits' | 'danger'} onDeleteProject={vi.fn()} />);
     expect(screen.getByRole('heading', { level: 1, name })).toBeInTheDocument();
     expect(screen.getByRole('region', { name })).toBeInTheDocument();
@@ -635,20 +637,20 @@ describe('DeskAgent', () => {
     }
   });
 
-  it('has no Danger zone panel without onDeleteProject, even when asked for', () => {
+  it('has no Advance panel without onDeleteProject, even when asked for', () => {
     render(<DeskAgent {...base} tab="danger" />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Advance' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  describe('Danger zone destination', () => {
-    it('names the region Danger zone once and the card and button Delete project', () => {
+  describe('Advance destination', () => {
+    it('names the region Advance once and the card and button Delete project', () => {
       render(<DeskAgent {...base} tab="danger" onDeleteProject={vi.fn()} />);
-      expect(screen.getByRole('heading', { level: 1, name: 'Danger zone' })).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
-      const region = screen.getByRole('region', { name: 'Danger zone' });
+      expect(screen.getByRole('heading', { level: 1, name: 'Advance' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: 'Advance' })).toBeNull();
+      const region = screen.getByRole('region', { name: 'Advance' });
       expect(within(region).getByText('Delete project', { selector: 'b' })).toBeInTheDocument();
       expect(within(region).getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
     });
@@ -664,10 +666,10 @@ describe('DeskAgent', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('a Danger zone address asked for without the right falls back to Repository and board', () => {
+    it('an Advance address asked for without the right falls back to Sources', () => {
       render(<DeskAgent {...base} tab="danger" />);
-      expect(screen.getByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
-      expect(screen.getAllByRole('heading', { name: 'Repository and board' })).toHaveLength(1);
+      expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { name: 'Sources' })).toHaveLength(1);
       expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     });
   });
@@ -784,7 +786,7 @@ describe('DeskAgent and DeskRules in the shell', () => {
     );
   const menu = 'Project menu';
   const column = () => screen.getByRole('heading', { level: 1 }).closest('header')!.parentElement!;
-  const titles = { github: 'Repository and board', limits: 'Limits', danger: 'Danger zone' };
+  const titles = { github: 'Sources', limits: 'Limits', danger: 'Advance' };
 
   it.each(['github', 'limits', 'danger'] as const)(
     'the %s destination has one h1, no tab strip, and the setup warning first in the panel',
@@ -796,7 +798,7 @@ describe('DeskAgent and DeskRules in the shell', () => {
       expect(screen.queryByRole('tablist')).toBeNull();
       const panel = header.nextElementSibling as HTMLElement;
       const scroll = within(panel).getAllByRole('region', {
-        name: /^(Repository and board|Limits|Danger zone)$/,
+        name: /^(Sources|Limits|Advance)$/,
       })[0]!;
       expect(scroll.contains(header)).toBe(false);
       expect(scroll.firstElementChild).toContainElement(screen.getByText(warning.title));
@@ -804,12 +806,12 @@ describe('DeskAgent and DeskRules in the shell', () => {
     },
   );
 
-  it('a project admin sees no Danger zone panel, and a Danger address falls back to Repository and board', () => {
+  it('a project admin sees no Advance panel, and an Advance address falls back to Sources', () => {
     agentInShell({ tab: 'danger' });
-    expect(screen.getByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Advance' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
-    expect(screen.getAllByRole('heading', { name: 'Repository and board' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: 'Sources' })).toHaveLength(1);
   });
 
   it('Spawners: one h1 with the help line and New spawner in the header, the warning first in the scroll area', () => {

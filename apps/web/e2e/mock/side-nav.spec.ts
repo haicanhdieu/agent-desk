@@ -20,7 +20,6 @@ import {
   answerJson,
   chooseAction,
   answerRequest,
-  agentTitle,
   currentProjectItem,
   expectAgentDestination,
   holdReads,
@@ -39,7 +38,7 @@ import {
 import { paneSelect, pickOption } from '../select';
 
 /*
- * BR-44: the Repository and board tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
+ * BR-44: the Sources tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
  * installation", no "Check now" and no empty action row. Polling: "Check now" only.
  */
 test.describe.configure({ timeout: 60_000 });
@@ -58,8 +57,8 @@ async function editSide(page: Page, side: 'Repository' | 'Board') {
 
 async function openGithubTab(page: Page, project: string) {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`/o/${ORG}/p/${project}/desk/agent?tab=github`);
-  const connection = page.getByRole('region', { name: 'Repository and board' });
+  await page.goto(`/o/${ORG}/p/${project}/desk/sources`);
+  const connection = page.getByRole('region', { name: 'Sources', exact: true });
   await expect(connection.getByText(/^Trigger mode for /)).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
   return connection;
@@ -542,21 +541,18 @@ const withUntestedDefaultRunner = (page: Page) =>
     RUNNERS_SCENARIO_KEY,
     'runners-migrated',
   ] as const);
-const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const CONFIGURE = ['Connections', 'Sources', 'Runners', 'Skills', 'Spawners', 'Limits'];
 const ADMINISTRATION = ['Members', 'Audit log'];
 const OWNER_MENU = [
   'All projects',
   'Runs',
   ...CONFIGURE,
+  'Advance',
   ...ADMINISTRATION,
-  'Delete project',
   'harbor-labs / invoicer-api',
   'Same repository',
 ];
-/** Each Agent destination has its own h1; other menu items keep their name. */
-const headingOf = (name: string): string =>
-  (AGENT_DESTINATIONS as readonly string[]).includes(name) ? agentTitle(name) : name;
-/** The destinations of Agent & settings in menu order: Connections, then the three that keep their tab (no Agents entry). */
+/** The destinations of Agent & settings in menu order: Connections, then the three with their own address (no Agents entry). */
 const DESTINATIONS = ['Connections', ...AGENT_DESTINATIONS] as const;
 
 /** The box of an element in the window; throws when it has none. */
@@ -684,7 +680,7 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
 });
 
 test.describe('BR-22: the project menu by role', () => {
-  const WITHOUT_DANGER = [
+  const WITHOUT_ADVANCE = [
     'All projects',
     'Runs',
     ...CONFIGURE,
@@ -694,13 +690,13 @@ test.describe('BR-22: the project menu by role', () => {
   ];
   const FULL = OWNER_MENU;
 
-  test('TC-22.1: an owner, an org admin and the project admin see the project menu in order, with Danger zone only for the first two', async ({
+  test('TC-22.1: an owner, an org admin and the project admin see the project menu in order, with Advance last in Configure only for the first two', async ({
     page,
   }) => {
     for (const [role, expected] of [
       ['owner', FULL],
       ['admin', FULL],
-      ['projectAdmin', WITHOUT_DANGER],
+      ['projectAdmin', WITHOUT_ADVANCE],
     ] as const) {
       await seedProjectSpace(page, { role });
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -708,9 +704,10 @@ test.describe('BR-22: the project menu by role', () => {
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();
       await expect.poll(() => menuLabels(menu)).toEqual(expected);
-      const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
-      if (role === 'projectAdmin') await expect(danger).toHaveCount(0);
-      else await expect(danger).toBeVisible();
+      const advance = menu.getByRole('link', { name: 'Advance', exact: true });
+      if (role === 'projectAdmin') await expect(advance).toHaveCount(0);
+      else await expect(advance).toBeVisible();
+      await expect(menu.getByRole('list', { name: 'Danger zone' })).toHaveCount(0);
       const text = await menu.innerText();
       const at = (needle: string) => text.indexOf(needle);
       // Dependency order in Configure, then Administration, then the repository block (its owner/name line) last.
@@ -732,12 +729,12 @@ test.describe('BR-22: the project menu by role', () => {
     const menu = projectMenu(page);
     for (const name of [...CONFIGURE, ...ADMINISTRATION]) {
       await menu.getByRole('link', { name, exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1, name: headingOf(name) })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: name })).toBeVisible();
       await expect(menu.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       await expect(menu.locator('[aria-current]')).toHaveCount(1);
-      await expect.poll(() => menuLabels(menu)).toEqual(WITHOUT_DANGER);
+      await expect.poll(() => menuLabels(menu)).toEqual(WITHOUT_ADVANCE);
     }
-    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Advance', exact: true })).toHaveCount(0);
   });
 
   test('TC-23.1: a member, then a viewer, see "All projects", Runs and the repository block only', async ({ page }) => {
@@ -1070,7 +1067,7 @@ test.describe('Agent & settings in the shell', () => {
     };
     for (const name of DESTINATIONS) {
       await openAgentDestination(page, name);
-      await same(agentTitle(name));
+      await same(name);
     }
     await openAgentDestination(page, 'Connections');
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
@@ -1095,7 +1092,7 @@ test.describe('Agent & settings in the shell', () => {
     await expectTitle('Connections');
     for (const name of DESTINATIONS) {
       await openAgentDestination(page, name);
-      await expectTitle(agentTitle(name));
+      await expectTitle(name);
     }
     await openAgentDestination(page, 'Connections');
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
@@ -1250,12 +1247,12 @@ test.describe('BR-29, BR-82: the bare project URL and the bare /desk URL', () =>
     await expect(notFound(page)).toBeVisible();
   });
 
-  test('TC-82.6: /desk/agent?tab=limits keeps its search, opens Limits and not Runs', async ({ page }) => {
+  test('TC-82.6: /desk/limits keeps its search, opens Limits and not Runs', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
-    await page.goto(`${deskUrl('agent')}?tab=limits`);
+    await page.goto(deskUrl('limits'));
     await expect(page.getByRole('heading', { name: 'Limits', level: 1 })).toBeVisible();
     await expectAgentDestination(page, 'Limits');
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
+    await expect(page).toHaveURL(/\/desk\/limits$/);
     await expect(runsH1(page)).toHaveCount(0);
   });
 });
@@ -1476,13 +1473,33 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.5: from Repository and board, Limits and Danger zone, P2 opens on Connections with no tab in the address', async ({
+    test('#736: the open project switcher is not covered by the pinned block headers of Sources', async ({ page }) => {
+      await page.goto(deskUrl('connections'));
+      await openAgentDestination(page, 'Sources');
+      await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
+      const menu = await openSwitcher(page);
+      await expect(menu.getByRole('link', { name: /invoicer-web/ })).toBeVisible();
+      // Every point of the popover is the popover's own: nothing of the page is painted over it.
+      const covered = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        let count = 0;
+        for (let y = r.top + 4; y < r.bottom - 4; y += 8) {
+          for (let x = r.left + 4; x < r.right - 4; x += 8) {
+            if (!el.contains(document.elementFromPoint(x, y))) count += 1;
+          }
+        }
+        return count;
+      });
+      expect(covered).toBe(0);
+    });
+
+    test('TC-51.5: from Sources, Limits and Advance, P2 opens on Connections with no tab in the address', async ({
       page,
     }) => {
       await page.goto(deskUrl('connections'));
-      for (const name of ['Repository and board', 'Limits', 'Delete project']) {
+      for (const name of ['Sources', 'Limits', 'Advance']) {
         await openAgentDestination(page, name);
-        await expect(page).toHaveURL(/tab=/);
+        await expect(page).toHaveURL(/\/desk\/(sources|limits|advance)$/);
         await switchTo(page, 'invoicer-web');
         await expect(page).toHaveURL(agentUrl(P2));
         await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
@@ -1506,7 +1523,7 @@ test.describe('The project switcher', () => {
       page,
     }) => {
       await seedShell(page, 'adminP1ViewerP2');
-      await page.goto(`${deskUrl('agent')}?tab=limits`);
+      await page.goto(deskUrl('limits'));
       await expectAgentDestination(page, 'Limits');
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/runs$`));
@@ -1639,7 +1656,7 @@ test.describe('The project switcher', () => {
       // P1's trigger save never answers, so the pick stays unsaved.
       await answerRequest(page, { method: 'PATCH', path: `^/api/projects/${P1}$`, times: 1, hold: true });
       await seedShell(page, 'distinctProjects');
-      await page.goto(`${deskUrl('agent')}?tab=github`);
+      await page.goto(deskUrl('sources'));
       let pane = await editSide(page, 'Board');
       await expect(paneSelect(pane, 'Trigger mode')).toContainText('Webhook');
       await pickOption(pane, 'Trigger mode', 'Polling');
@@ -1652,7 +1669,7 @@ test.describe('The project switcher', () => {
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
-      await openAgentDestination(page, 'Repository and board');
+      await openAgentDestination(page, 'Sources');
       await expect(page.getByRole('complementary', { name: 'Edit board' })).toHaveCount(0);
       await expect(sideBlock(page, 'Board').getByText('Polling every 30 min')).toBeVisible();
       pane = await editSide(page, 'Board');
@@ -1699,7 +1716,7 @@ test.describe('The project switcher', () => {
       page,
     }) => {
       await seedShell(page, 'distinctProjects');
-      await page.goto(`${deskUrl('agent')}?tab=limits`);
+      await page.goto(deskUrl('limits'));
       const timeout = page.getByRole('textbox', { name: 'Run time limit' });
       await page.getByRole('button', { name: 'Edit live runs' }).click();
       await expect(timeout).toHaveValue('24');
@@ -2053,23 +2070,19 @@ test.describe('BR-41: the run page header', () => {
     );
   });
 
-  test('TC-41.4: "Open Repository and board" on a warning opens the Repository and board destination', async ({
-    page,
-  }) => {
+  test('TC-41.4: "Open Sources" on a warning opens the Sources destination', async ({ page }) => {
     await seedShell(page, 'webhookMissing');
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ignored`);
     await expect(page.getByText(/^Commands on the (board|repository) may not arrive\.$/).first()).toBeVisible();
-    await page.getByRole('link', { name: 'Open Repository and board' }).click();
-    await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expectAgentDestination(page, 'Repository and board');
+    await page.getByRole('link', { name: 'Open Sources' }).click();
+    await expect(page).toHaveURL(/\/desk\/sources$/);
+    await expectAgentDestination(page, 'Sources');
   });
 
   test('TC-41.5: "Change time limit" on a timed-out run opens the Limits destination', async ({ page }) => {
     await page.goto(runUrl(TRANSCRIPT_TIMED_OUT_RUN));
     await page.getByRole('link', { name: 'Change time limit' }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`/desk/agent\\?tab=limits&run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/desk/limits\\?run=${TRANSCRIPT_TIMED_OUT_RUN}&from=timed_out$`));
     await expectAgentDestination(page, 'Limits');
   });
 

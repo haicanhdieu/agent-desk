@@ -15,7 +15,7 @@ const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 const SITE = 'https://your-team.atlassian.net';
 const EMAIL = 'you@example.com';
 const TOKEN = 'test-token-not-real';
-const AGENT_CONNECTION_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
+const AGENT_CONNECTION_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/sources`;
 const JIRA_WEBHOOK_TIP =
   'Creating a webhook in Jira needs the Administer Jira permission. Agent Desk cannot create it for you: you set it up by hand with Configure webhook.';
 const JIRA_RUNBOOK = 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md';
@@ -302,7 +302,7 @@ test.describe('Jira BR-8: a valid connect', () => {
   }
 
   async function expectProjectsPickable(page: Page): Promise<void> {
-    await page.getByRole('link', { name: 'Repository and board' }).click();
+    await page.getByRole('link', { name: 'Sources', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible();
     await page.getByRole('region', { name: 'Board settings' }).getByRole('button', { name: 'Choose board' }).click();
     const board = page.getByRole('complementary', { name: 'Edit board' });

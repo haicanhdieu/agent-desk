@@ -10,7 +10,7 @@ export function Setup1(props: Setup1Props) {
   return <Setup1NameOnly {...props} />;
 }
 
-/** Step 1 asks only for the project's name; the repository and board are set later, on Repository and board. */
+/** Step 1 asks only for the project's name; the repository and board are set later, on Sources. */
 export interface Setup1NameOnlyProps extends SetupNav {
   nameOnly: true;
   projectName: string;
@@ -40,7 +40,7 @@ function Setup1NameOnly({
       current={-1}
       stepLabel="Step 1 of 5"
       title="Name your project"
-      intro="You connect the repository and board after the project is created, on Repository and board."
+      intro="You connect the repository and board after the project is created, on Sources."
       footer={{
         next: onCreate
           ? { label: 'Create project', onClick: () => onCreate({ name }), pending: saving }

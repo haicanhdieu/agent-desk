@@ -13,7 +13,7 @@ import {
 } from './mock';
 
 const runUrl = (number: number) => `/o/${ORG}/p/${INVOICER_API}/runs/${number}`;
-const limitsUrl = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`;
+const limitsUrl = `/o/${ORG}/p/${INVOICER_API}/desk/limits`;
 type Page = import('@playwright/test').Page;
 const field = (page: Page) => page.getByRole('textbox', { name: 'Automatic resumes after a crash, times in a row' });
 const liveCard = (page: Page) => page.getByRole('region', { name: 'Live runs', exact: true });
