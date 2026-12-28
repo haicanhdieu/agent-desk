@@ -1,6 +1,14 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { asPlatformAdmin, createBareProject, createOrg, inviteAndSignIn, listConnections } from './helpers';
+import {
+  asPlatformAdmin,
+  createBareProject,
+  createOrg,
+  inviteAndSignIn,
+  listConnections,
+  restoreConnection,
+  revokeConnection,
+} from './helpers';
 
 /*
  * A first connection to an App that the provider never sends the browser back from, against the stack. The fake
@@ -136,25 +144,36 @@ test('a return from the provider while the page waits makes one connection', asy
 
 test('a reconnect waits for the provider too and keeps the same connection', async ({ browser }) => {
   const { admin, projectId, url } = await cast(browser);
+  // An account of this test's own: revoking it must not touch another spec's connection.
+  const account = randomInt(1000, 999_999);
   const first = newAppId();
-  await admin.goto(`/dev/fake/install?app=${first}&account=2&install=1`);
+  await admin.goto(`/dev/fake/install?app=${first}&account=${account}&install=1`);
   await submitApp(admin, url, first);
   await expect(admin.getByText('Connected Fake.', { exact: true })).toBeVisible({ timeout: 30_000 });
   const before = await listConnections(admin, projectId);
+  const id = before[0]?.id ?? '';
+  await revokeConnection(admin, `fake-${account}`);
+  // Listing is a provider call: its refusal marks the connection Needs reconnect.
+  await admin.request.get(`/api/projects/${projectId}/connections/${id}/repos`);
+  await expect
+    .poll(async () => (await listConnections(admin, projectId))[0]?.health, { timeout: 30_000 })
+    .toBe('needs_reconnect');
+  await restoreConnection(admin, `fake-${account}`);
 
-  // Another App of the project's own, not installed yet.
   await admin.goto(url);
   await admin.getByRole('button', { name: 'Reconnect', exact: true }).click();
   const pane = admin.getByRole('complementary');
   const popup = admin.waitForEvent('popup');
-  await fillAndContinue(pane, newAppId());
+  // Another App of the project's own, not installed yet.
+  const second = newAppId();
+  await fillAndContinue(pane, second);
   const tab = await popup;
   await expect(pane.getByRole('heading', { name: 'Waiting for Fake' })).toBeVisible();
 
-  await tab.getByRole('button', { name: 'Install on account 2' }).click();
+  await tab.goto(`/dev/fake/install?app=${second}&account=${account}&install=1`);
   await expect(admin.getByText('Connected Fake.', { exact: true })).toBeVisible({ timeout: 30_000 });
   const after = await listConnections(admin, projectId);
-  expect(after.map((c) => [c.id, c.accountName])).toEqual(before.map((c) => [c.id, c.accountName]));
+  expect(after.map((c) => [c.id, c.health])).toEqual([[id, 'working']]);
 });
 
 test('a member can neither read nor complete a started connection', async ({ browser }) => {
