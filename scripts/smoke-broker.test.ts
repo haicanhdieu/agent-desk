@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -119,6 +119,64 @@ describe('scripts/smoke-broker.sh without wrappers', () => {
     expect(script).toContain('rotated-two');
     expect(script.indexOf('\ncheck_token_env\n')).toBeGreaterThan(-1);
     expect(script.indexOf('\ncheck_token_env\n')).toBeLessThan(script.indexOf('passed=1'));
+  });
+});
+
+// check_token_env as the script has it, run against a `docker` shell function: `exec` is what the pod's shell does.
+function runTokenCheck(exec: string) {
+  const fn = /^check_token_env\(\) \{\n[\s\S]*?^\}$/m.exec(script)?.[0];
+  const program = `set -euo pipefail
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+pod=pod runner=runner
+fail() { echo "smoke(broker): $*" >&2; exit 1; }
+docker() {
+  [ "$1" = exec ] || return 0
+  local value
+  value="$(cat "$work/token-env/token")"
+  ${exec}
+}
+${fn}
+check_token_env
+`;
+  return spawnSync('/bin/bash', ['-c', program], { encoding: 'utf8' });
+}
+
+describe('scripts/smoke-broker.sh token check', () => {
+  // An interactive shell without a terminal warns on stderr, which docker exec may deliver after the token line.
+  it('passes when the shell writes more after the token line', () => {
+    const r = runTokenCheck(`sh -c "echo token=$value; sleep 0.2; echo late-warning >&2"`);
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('ok token env without the broker');
+  });
+
+  it('fails with the output of the shell when the token is not in it', () => {
+    const r = runTokenCheck(`echo token=; echo shell-warning >&2`);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('bash -c does not show the token rotated-one');
+    expect(r.stderr).toContain('token=\nshell-warning');
+  });
+
+  it('fails when the shell fails, even after it printed the token', () => {
+    const r = runTokenCheck(`echo "token=$value"; return 1`);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('does not show the token rotated-one');
+  });
+});
+
+describe('the smoke scripts', () => {
+  // Under pipefail, grep -q exits at its first match and the command feeding it dies of SIGPIPE: a match reads as none.
+  it('never pipe a command into grep -q', () => {
+    const names = readdirSync(__dirname).filter((name) => /^smoke-.*\.sh$/.test(name));
+    expect(names).toContain('smoke-broker.sh');
+    const piped = names.flatMap((name) =>
+      readFileSync(resolve(__dirname, name), 'utf8')
+        .split('\n')
+        .filter((line) => /(?<!\|)\|\s*grep\s+-[a-zA-Z]*q/.test(line))
+        .map((line) => `${name}: ${line.trim()}`),
+    );
+    expect(piped).toEqual([]);
   });
 });
 

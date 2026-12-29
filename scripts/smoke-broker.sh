@@ -107,7 +107,7 @@ wait_health() {
 wait_setup() {
   local _
   for _ in $(seq 1 "$1"); do
-    if docker logs "$pod" 2>&1 | grep -qE '^agentdesk: setup (passed|failed|timed out)'; then return 0; fi
+    if grep -qE '^agentdesk: setup (passed|failed|timed out)' <<< "$(docker logs "$pod" 2>&1)"; then return 0; fi
     if [ "$(docker inspect "$pod" --format '{{.State.Running}}')" != true ]; then return 0; fi
     sleep 1
   done
@@ -118,7 +118,7 @@ wait_setup() {
 wait_session() {
   local _
   for _ in $(seq 1 "$1"); do
-    if docker logs "$pod" 2>&1 | grep -q '^agentdesk: session started'; then return 0; fi
+    if grep -q '^agentdesk: session started' <<< "$(docker logs "$pod" 2>&1)"; then return 0; fi
     if [ "$(docker inspect "$pod" --format '{{.State.Running}}')" != true ]; then return 1; fi
     sleep 1
   done
@@ -130,7 +130,7 @@ wait_session() {
 wait_turn() {
   local _
   for _ in $(seq 1 "$1"); do
-    if docker logs "$pod" 2>&1 | grep -qE '^agentdesk: state done declared|^agentdesk: state needs_input'; then return 0; fi
+    if grep -qE '^agentdesk: state done declared|^agentdesk: state needs_input' <<< "$(docker logs "$pod" 2>&1)"; then return 0; fi
     if [ "$(docker inspect "$pod" --format '{{.State.Running}}')" != true ]; then return 0; fi
     sleep 1
   done
@@ -238,7 +238,7 @@ old_volume() {
 # With a plain token file and no broker, every new shell reads the current token. BASH_ENV is what the entrypoint
 # exports; the login and interactive shells drop it, so only the image's /etc files can give them the variable.
 check_token_env() {
-  local token value shell
+  local token value shell out
   token="$work/token-env"
   mkdir -p "$token"
   chmod 755 "$token"
@@ -249,8 +249,11 @@ check_token_env() {
   for value in rotated-one rotated-two; do
     printf '%s\n' "$value" > "$token/token"
     for shell in "bash -c '" "env -u BASH_ENV bash -lc '" "env -u BASH_ENV bash -ic '"; do
-      docker exec "$pod" sh -c "${shell}echo token=\$GATE_TOKEN'" 2>&1 | grep -qx "token=$value" ||
-        fail "no broker: ${shell%" '"} does not show the token $value"
+      # Read all the output first: grep -q on the pipe would end docker exec with SIGPIPE, which pipefail reports.
+      if ! out="$(docker exec "$pod" sh -c "${shell}echo token=\$GATE_TOKEN'" 2>&1)" ||
+        ! grep -qx "token=$value" <<< "$out"; then
+        fail "no broker: ${shell%" '"} does not show the token $value: $out"
+      fi
     done
   done
   docker rm -f "$pod" > /dev/null
@@ -483,7 +486,7 @@ broken_pod() {
     "$@" "${args[@]}" --entrypoint /usr/local/bin/room.sh "$runner" /usr/local/bin/entrypoint.sh > /dev/null 2>&1 || rc=$?
   [ "$rc" != 0 ] || fail "$what: the pod ended with success"
   [ "$rc" != 124 ] || fail "$what: the pod did not end"
-  if docker logs "$pod" 2>&1 | grep -q 'session started'; then fail "$what: the agent ran"; fi
+  if grep -q 'session started' <<< "$(docker logs "$pod" 2>&1)"; then fail "$what: the agent ran"; fi
   docker rm -f "$pod" > /dev/null 2>&1 || true
   broken_code="$rc"
   echo "smoke(broker): ok a pod $what ends with code $rc"
