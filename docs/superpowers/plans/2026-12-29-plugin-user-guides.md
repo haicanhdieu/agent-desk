@@ -601,12 +601,12 @@ for (const g of [endpoint, free]) expect(g).not.toContain('auth export');
 
 - Consumes: `GuideLink`, `GuideDialog`, `GuideMarkdownModule` (Task 1). Use `findBy*` for the lazy body.
 
-- [ ] **Step 1: Write the cases.**
+- [x] **Step 1: Write the cases.**
   - GuideLink: `shows the line and calls onOpen` (name "Acme": "Not sure what to set up at Acme?", button "Read the setup guide").
   - GuideDialog: `titles the dialog with and without a choice`; `renders headings from h3, a list, a table and code with no raw marks` (BR-3); `opens https links in a new tab with noopener` (BR-15); `runs no raw HTML and no javascript: link and fetches no image` (guide `<script>x</script> <img src=x onerror=alert(1)> [a](javascript:alert(1)) ![alt](https://x.test/a.png)`: no `script`, `img` or `javascript:` href); `shows a loading status`; `shows an error with Try again and loads on retry` (`load` rejects once then resolves; BR-18); `shows only the guide text it is given` (BR-12); `labels the scroll region Guide and puts it first in tab order`.
   - Guard: add `'GuideDialog'` to `COMPONENTS` and `'components/GuideDialog.tsx'` to the expected list.
-- [ ] **Step 2:** Run each file with `-t` naming these cases. They test promoted code: a failure is a bug to report in that component, not a reason to weaken the case. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): cover the guide link and dialog`.
+- [x] **Step 2:** Run each file with `-t` naming these cases. They test promoted code: a failure is a bug to report in that component, not a reason to weaken the case. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): cover the guide link and dialog`.
 
 ---
 
