@@ -21,7 +21,7 @@ Work through every item of the step's parts. An item the change does not touch g
 
 ### Part A: today (survey)
 
-1. **Today, per part of the requirement.** Split the requirement into its parts. For each, follow the real path through the code (web → contracts → api → core → db → worker → runner, as far as it goes) and mark it `exists`, `partial` (what works, what does not) or `missing`.
+1. **Today, per part of the requirement.** Split the requirement into its parts. For each, follow the real path through the code (web → contracts → api → core → db → worker → runner, as far as it goes) and mark it `exists`, `partial` (what works, what does not) or `missing`. Then write `Path today`: every hop in order from the user or trigger to the last place the data or request reaches, outside services included, with `path:line` for each. Do not stop where the change stops, and include what traffic only passes through (gateway sidecar, credential broker) and each branch.
 2. **Reuse.** Existing services, helpers, components, hooks, tables, activities, fakes and fixtures that already do part of the job, and the nearest similar feature to copy the shape of.
 3. **Callers and what could break.** Everything else that uses the code, table, route, event or component likely to change, and what each caller relies on.
 4. **Unfinished or misleading code.** Placeholders, TODOs, unused code, flags, skipped tests and fakes that behave differently from the real thing, on the paths of item 1.
@@ -41,7 +41,7 @@ Work through every item of the step's parts. An item the change does not touch g
 
 ### Part C: ready to build (review)
 
-15. **Work items.** The gap between today and the confirmed design, as `WI-<n>` lines: what exists today, what must be built or changed, where, and the `BR-<n>` or design decision that needs it. Each design decision that changes code is in at least one work item; each work item traces back to a decision. Ids are stable: never renumber or reuse one.
+15. **Work items.** The gap between today and the confirmed design, as `WI-<n>` lines: what exists today, what must be built or changed, where, and the `BR-<n>` or design decision that needs it. Each design decision that changes code is in at least one work item; each work item traces back to a decision. Ids are stable: never renumber or reuse one. Then write `Path after the change`: `Path today` with the design applied, each component and hop marked `existing`, `modified` or `new`. The Spec writer draws it.
 16. **Rollout.** Existing rows, workflows already running when the worker is replaced (Temporal replay), pods and runner images from before the change, open browser tabs, and api, worker and web not being replaced at the same moment.
 17. **Setup and operations.** New env vars, Helm values, secrets by name, `devbox run dev` and `db-reset`, the fake pod, runbooks: what a developer or operator must have before this runs.
 18. **Order and size.** Shared interfaces that come first, files several work items need, and whether it fits one PR (about 5,000 lines) or where it would split.
