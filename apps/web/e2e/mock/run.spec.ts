@@ -982,6 +982,8 @@ test.describe('run detail Usage section', () => {
     page,
   }) => {
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+    // The list holds more runs than one page of 20, and this run is on the second.
+    await page.getByRole('navigation', { name: 'Pagination' }).getByRole('button', { name: 'Next' }).click();
     const link = page.getByRole('link', { name: new RegExp(`^Run ${USAGE_RUNS.zeroUsage}\\b`) });
     await expect(link).toBeVisible();
     const heads = await page.getByRole('columnheader').allTextContents();
