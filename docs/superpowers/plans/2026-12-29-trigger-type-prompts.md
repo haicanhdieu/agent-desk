@@ -641,15 +641,15 @@ Delivers WI-7 (BR-10, BR-11, BR-17).
 
 Covers BR-1 (TC-1.1 to TC-1.4), BR-2 (TC-2.1, TC-2.2), BR-3 (TC-3.1 to TC-3.5), BR-4 (TC-4.1, TC-4.2), BR-5 (TC-5.1 to TC-5.10), BR-6 (TC-6.1 to TC-6.5), BR-12 (TC-12.1, TC-12.2), BR-13 (TC-13.1, TC-13.2), BR-14 (TC-14.1, TC-14.2), BR-18 (TC-18.1 to TC-18.3), BR-19 (TC-19.1 to TC-19.3) and BR-20 (TC-20.1 to TC-20.9).
 
-- [ ] **Step 1: Write the cases**, one test per TC with the spec's Given, Steps and Expected, titled `#750 TC-<n.m>: …`, in one `#750` describe per rule. The nine refused texts of TC-5.1, TC-5.2 and TC-5.5 to TC-5.9 may share one table-driven body, but each keeps its own title.
+- [x] **Step 1: Write the cases**, one test per TC with the spec's Given, Steps and Expected, titled `#750 TC-<n.m>: …`, in one `#750` describe per rule. The nine refused texts of TC-5.1, TC-5.2 and TC-5.5 to TC-5.9 may share one table-driven body, but each keeps its own title.
   - `tag` takes the region name (`Ticket-execution prompt` or `Scheduled-run prompt`); a `tab(page, name)` helper uses `getByRole('tab', { name, exact: true })`. Assert the mark by that name, never by color.
   - "Saved as" Givens and every reload use `keepPromptTemplates(page, …)`. The scenario `saveServerError` gives TC-18.1 and TC-20.9; `answerJson` gives TC-18.2; the fail-once fetch wrapper of the old TC-7.2 gives TC-18.3.
   - After Save, wait for "System prompt saved" before checking the mark.
   - The Scheduled default comes from `DEFAULT_SCHEDULE_PROMPT` in `e2e/ticket-prompt.ts`.
   - Spec open questions, closed by today's code: Q1 `DEFAULT_PROMPT`; Q2 `The template must not be blank.` and `The template must be at most 8000 characters.`; Q3 `acme/widgets`; Q4 assert only that nothing is saved.
-- [ ] **Step 2:** Existing cases change only where the page changed; update the file's header comment to name both prompts. Do not delete a case.
-- [ ] **Step 3:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `E2E_TARGET=mock pnpm --filter @agentdesk/web exec playwright test e2e/mock/platform-system-prompt.spec.ts -g "#750"`. Expected: PASS. Then the old cases this page change touches: `-g "TC-2.1: the Platform menu|TC-8.2|TC-8.3|TC-9.1|TC-12.2"`.
-- [ ] **Step 4:** Commit: `test(web): prove the two system prompts in the mocked app`.
+- [x] **Step 2:** Existing cases change only where the page changed; update the file's header comment to name both prompts. Do not delete a case.
+- [x] **Step 3:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `E2E_TARGET=mock pnpm --filter @agentdesk/web exec playwright test e2e/mock/platform-system-prompt.spec.ts -g "#750"`. Expected: PASS. Then the old cases this page change touches: `-g "TC-2.1: the Platform menu|TC-8.2|TC-8.3|TC-9.1|TC-12.2"`.
+- [x] **Step 4:** Commit: `test(web): prove the two system prompts in the mocked app`.
 
 ---
 
