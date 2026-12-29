@@ -5,6 +5,9 @@ import userEvent from '@testing-library/user-event';
 import { agentKindViews, agentSettings, providerPickerChoices, rules, skillTemplates } from '@/mocks';
 import { toModelList } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
+import { agentKindViewsOf } from '@/mocks/agent';
+import type { AgentPluginDto } from '@agentdesk/contracts';
 import { Setup1 } from './Setup1';
 import { Setup2 } from './Setup2';
 import { Setup3 } from './Setup3';
@@ -881,5 +884,54 @@ describe('setup screens in the shell frame', () => {
       expect(screen.queryByText(/Step \d+ of/)).toBeNull();
     }
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+});
+
+describe('Setup2 setup guide', () => {
+  const guideButton = () => screen.getByRole('button', { name: 'Read the setup guide' });
+  /** Opens the guide, checks its title and the heading of its sample text, then closes it. */
+  async function expectGuide(title: string, subject: string) {
+    await userEvent.click(guideButton());
+    const dialog = screen.getByRole('dialog', { name: title });
+    expect(await within(dialog).findByRole('heading', { name: `${subject} sample guide` })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  }
+
+  it('agent step shows the guide line under Credential type and follows the type', async () => {
+    render(s2());
+    expect(screen.queryByRole('button', { name: 'Read the setup guide' })).toBeNull();
+    await pick('Claude Code');
+    const line = screen.getByText('Not sure what to set up at Claude Code?').parentElement;
+    expect(line?.previousElementSibling).toContainElement(screen.getByRole('radiogroup', { name: 'Credential type' }));
+    await expectGuide('Claude Code setup guide: Subscription token', 'Claude Code subscription token');
+    await userEvent.click(screen.getByRole('radio', { name: 'API key' }));
+    await expectGuide('Claude Code setup guide: API key', 'Claude Code API key');
+    await userEvent.click(screen.getByRole('radio', { name: 'Subscription token' }));
+    await expectGuide('Claude Code setup guide: Subscription token', 'Claude Code subscription token');
+    await pick('OpenCode');
+    await expectGuide('OpenCode setup guide: No sign-in', 'OpenCode no sign-in');
+  });
+
+  it('guide button stays enabled when agents cannot be changed', async () => {
+    // What the route passes for a person who may not change agents: only the saved kind is available, read-only.
+    const providers = providerPickerChoices.map((p) => ({ ...p, available: p.kind === 'codex' }));
+    render(s2({ providers, savedProvider: 'codex', credentialType: 'api_key', credentialSaved: true }));
+    expect(screen.getByRole('radio', { name: 'OpenAI Codex' })).toBeDisabled();
+    expect(guideButton()).toBeEnabled();
+    await expectGuide('OpenAI Codex setup guide: API key', 'Codex API key');
+  });
+
+  it('agentKindViewsOf carries guide and noCredentialGuide', () => {
+    const plugins: AgentPluginDto[] = agentPluginDtos.map((p) => ({
+      ...p,
+      capabilities: {
+        ...p.capabilities,
+        credentialTypes: p.capabilities.credentialTypes.map((t) => ({ ...t, guide: `${p.id} ${t.type} guide` })),
+        noCredentialGuide: `${p.id} no sign-in guide`,
+      },
+    }));
+    const view = agentKindViewsOf(plugins).find((k) => k.kind === 'opencode');
+    expect(view?.credentialTypes.map((t) => t.guide)).toEqual(['opencode auth_json guide', 'opencode api_key guide']);
+    expect(view?.noCredentialGuide).toBe('opencode no sign-in guide');
   });
 });

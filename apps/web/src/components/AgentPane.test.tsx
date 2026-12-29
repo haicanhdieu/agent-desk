@@ -555,3 +555,95 @@ describe('AgentPane add with a sign-in type runs cannot use', () => {
     expect(screen.getByRole('button', { name: 'Save agent' })).toBeDisabled();
   });
 });
+
+describe('AgentPane setup guide', () => {
+  const guideButton = () => screen.getByRole('button', { name: 'Read the setup guide' });
+  const queryGuideButton = () => screen.queryByRole('button', { name: 'Read the setup guide' });
+  /** Opens the guide, checks its title and the heading of its sample text, then closes it. */
+  async function expectGuide(title: string, subject: string) {
+    await userEvent.click(guideButton());
+    const dialog = screen.getByRole('dialog', { name: title });
+    expect(await within(dialog).findByRole('heading', { name: `${subject} sample guide` })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: title })).toBeNull();
+  }
+  const saved = (name: string, type: 'oauth_token' | 'api_key'): AgentPaneAgent => {
+    const a = agent(name);
+    return { ...a, credential: { ...a.credential, type } };
+  };
+
+  it('opens the guide of the picked credential type, and back restores it', async () => {
+    setup();
+    await pick('Claude Code');
+    expect(screen.getByText('Not sure what to set up at Claude Code?')).toBeInTheDocument();
+    await expectGuide('Claude Code setup guide: Subscription token', 'Claude Code subscription token');
+    await userEvent.click(screen.getByRole('radio', { name: 'API key' }));
+    await expectGuide('Claude Code setup guide: API key', 'Claude Code API key');
+    await userEvent.click(screen.getByRole('radio', { name: 'Subscription token' }));
+    await expectGuide('Claude Code setup guide: Subscription token', 'Claude Code subscription token');
+  });
+
+  it('replace type switch changes the guide and Cancel restores the saved one', async () => {
+    setup({ mode: 'edit', agent: agent('Claude - Personal') });
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'API key' }));
+    await expectGuide('Claude Code setup guide: API key', 'Claude Code API key');
+    await userEvent.click(within(screen.getByRole('group', { name: 'Credential' })).getByText('Cancel'));
+    await expectGuide('Claude Code setup guide: Subscription token', 'Claude Code subscription token');
+  });
+
+  it("view opens the saved type's guide with the button enabled outside the fieldset", async () => {
+    setup({ mode: 'view', agent: saved('Claude - Work', 'api_key') });
+    expect(screen.getByLabelText('Name')).toBeDisabled();
+    expect(guideButton()).toBeEnabled();
+    expect(guideButton().closest('fieldset')).toBeNull();
+    await expectGuide('Claude Code setup guide: API key', 'Claude Code API key');
+    expect(screen.getByLabelText('Name')).toBeDisabled();
+  });
+
+  it('OpenCode with nothing selected opens the no sign-in guide', async () => {
+    setup();
+    await pick('OpenCode');
+    await expectGuide('OpenCode setup guide: No sign-in', 'OpenCode no sign-in');
+  });
+
+  it.each(['edit', 'view'] as const)(
+    'a saved OpenCode agent with no credential shows the no sign-in guide in %s',
+    async (mode) => {
+      setup({ mode, agent: agent('OpenCode - No sign-in') });
+      await expectGuide('OpenCode setup guide: No sign-in', 'OpenCode no sign-in');
+    },
+  );
+
+  it('no line before a provider is picked or for a type with no guide', async () => {
+    const partial: AgentKindView[] = agentKindViews.map((k) => ({
+      ...k,
+      credentialTypes: k.credentialTypes.map((t) => (t.type === 'api_key' ? { ...t, guide: undefined } : t)),
+      noCredentialGuide: undefined,
+    }));
+    setup({ kinds: partial });
+    expect(queryGuideButton()).toBeNull();
+    await pick('Claude Code');
+    expect(guideButton()).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'API key' }));
+    expect(queryGuideButton()).toBeNull();
+    expect(screen.queryByText(/Not sure what to set up/)).toBeNull();
+    await pick('OpenCode');
+    expect(queryGuideButton()).toBeNull();
+  });
+
+  it('Escape closes only the guide and keeps the typed credential', async () => {
+    const { onClose } = setup();
+    await pick('Claude Code');
+    await type('Subscription token', 'sk-ant-typed-secret');
+    await userEvent.click(guideButton());
+    const dialog = screen.getByRole('dialog', { name: 'Claude Code setup guide: Subscription token' });
+    await within(dialog).findByRole('heading', { name: 'Claude Code subscription token sample guide' });
+    expect(dialog.innerHTML).not.toContain('sk-ant-typed-secret');
+    await userEvent.keyboard('{Escape}');
+    expect(dialog).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Add agent' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Subscription token')).toHaveValue('sk-ant-typed-secret');
+  });
+});

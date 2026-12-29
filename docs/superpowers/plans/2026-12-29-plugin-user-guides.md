@@ -663,10 +663,10 @@ for (const g of [endpoint, free]) expect(g).not.toContain('auth export');
 
 - Consumes: `agentKindViewsGuided` from `'@/mocks'`, `agentKindViewsOf` from `'@/mocks/agent'`, the promoted `AgentPane` and `Setup2`. For "no guide" cases strip `guide` in the test; do not rely on a fixture lacking it.
 
-- [ ] **Step 1: AgentPane cases:** `opens the guide of the picked credential type, and back restores it` (BR-10, BR-44); `replace type switch changes the guide and Cancel restores the saved one`; `view opens the saved type's guide with the button enabled outside the fieldset` (BR-21); `OpenCode with nothing selected opens the no sign-in guide` (title "OpenCode setup guide: No sign-in", BR-45); `a saved OpenCode agent with no credential shows the no sign-in guide in edit and view`; `no line before a provider is picked or for a type with no guide` (BR-11); `Escape closes only the guide and keeps the typed credential` (BR-4, BR-12).
-- [ ] **Step 2: Setup cases:** `agent step shows the guide line under Credential type and follows the type` (BR-10, BR-44, BR-45); `guide button stays enabled when agents cannot be changed`; `agentKindViewsOf carries guide and noCredentialGuide` (pass an `AgentPluginDto` with both set; assert both on the view).
-- [ ] **Step 3:** Run both files with `-t` naming these cases. A failure in the promoted code is fixed in the component and reported. Expected: PASS, and no route edit is needed (`agentKindViewsOf` spreads capabilities).
-- [ ] **Step 4:** Commit `test(web): cover agent guides`.
+- [x] **Step 1: AgentPane cases:** `opens the guide of the picked credential type, and back restores it` (BR-10, BR-44); `replace type switch changes the guide and Cancel restores the saved one`; `view opens the saved type's guide with the button enabled outside the fieldset` (BR-21); `OpenCode with nothing selected opens the no sign-in guide` (title "OpenCode setup guide: No sign-in", BR-45); `a saved OpenCode agent with no credential shows the no sign-in guide in edit and view`; `no line before a provider is picked or for a type with no guide` (BR-11); `Escape closes only the guide and keeps the typed credential` (BR-4, BR-12).
+- [x] **Step 2: Setup cases:** `agent step shows the guide line under Credential type and follows the type` (BR-10, BR-44, BR-45); `guide button stays enabled when agents cannot be changed`; `agentKindViewsOf carries guide and noCredentialGuide` (pass an `AgentPluginDto` with both set; assert both on the view).
+- [x] **Step 3:** Run both files with `-t` naming these cases. A failure in the promoted code is fixed in the component and reported. Expected: PASS, and no route edit is needed (`agentKindViewsOf` spreads capabilities).
+- [x] **Step 4:** Commit `test(web): cover agent guides`.
 
 ---
 
