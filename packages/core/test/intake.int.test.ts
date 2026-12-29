@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { and, eq, sql } from 'drizzle-orm';
 import {
@@ -960,6 +960,83 @@ describe('processSpawnerFiring', () => {
         outcome: 'paused',
         reason: 'org_suspended',
       });
+    });
+  });
+
+  describe('processSpawnerFiring: prompt template snapshot', () => {
+    const save = (purpose: 'ticket-execution' | 'schedule-execution', template: string) =>
+      db.orm
+        .insert(platformPromptTemplates)
+        .values({ purpose, template, updatedBy: 'seed-admin' })
+        .onConflictDoUpdate({ target: platformPromptTemplates.purpose, set: { template } });
+    const clear = () => db.orm.delete(platformPromptTemplates);
+    afterEach(async () => {
+      await clear();
+    });
+
+    describe.each(['schedule', 'manual'] as const)('source %s', (source) => {
+      async function spawner() {
+        const s = await seed();
+        const id = await addSpawner(s);
+        const h = spawnerHarness();
+        let tick = 0;
+        /** Fires once, returns the stored run id, and ends the run so the next firing can start. */
+        const start = async () => {
+          const scheduledFor = new Date(T0.getTime() + tick++ * 86_400_000);
+          const over: Partial<SpawnerFiringInput> =
+            source === 'manual' ? { source, scheduledFor: null, actorUserId: s.ownerId } : { source, scheduledFor };
+          const r = await fire(h, s, id, over);
+          if (r.outcome !== 'started') throw new Error(`not started: ${r.outcome}`);
+          await finishRuns(s);
+          return r.runId;
+        };
+        const templateOf = async (runId: string) => (await runsOf(s)).find((r) => r.id === runId)?.promptTemplate;
+        return { start, templateOf };
+      }
+
+      it('stores the built-in default when nothing is saved', async () => {
+        await clear();
+        const { start, templateOf } = await spawner();
+        expect(await templateOf(await start())).toBe(DEFAULT_SCHEDULE_PROMPT_TEMPLATE);
+      });
+
+      it('stores the saved schedule template as is', async () => {
+        await save('schedule-execution', 'Scheduled marker A for {{repository}}.');
+        const { start, templateOf } = await spawner();
+        expect(await templateOf(await start())).toBe('Scheduled marker A for {{repository}}.');
+      });
+
+      it('a later save leaves the first run and reaches the second', async () => {
+        await save('schedule-execution', 'Scheduled marker A for {{repository}}.');
+        const { start, templateOf } = await spawner();
+        const first = await start();
+        await save('schedule-execution', 'Scheduled marker B for {{repository}}.');
+        const second = await start();
+        expect(await templateOf(first)).toBe('Scheduled marker A for {{repository}}.');
+        expect(await templateOf(second)).toBe('Scheduled marker B for {{repository}}.');
+      });
+
+      it('after the row is deleted the first run keeps its text and a new run has the default', async () => {
+        await save('schedule-execution', 'Scheduled marker A for {{repository}}.');
+        const { start, templateOf } = await spawner();
+        const first = await start();
+        await clear();
+        const second = await start();
+        expect(await templateOf(first)).toBe('Scheduled marker A for {{repository}}.');
+        expect(await templateOf(second)).toBe(DEFAULT_SCHEDULE_PROMPT_TEMPLATE);
+      });
+    });
+
+    it('with both purposes saved, a ticket run stores the ticket text and a firing the schedule text', async () => {
+      await save('ticket-execution', 'Ticket text {{ticket_url}}');
+      await save('schedule-execution', 'Schedule text {{repository}}');
+      const s = await seed();
+      await processTicketEvent(harness().deps, eventFor(s, { ticketRef: '7' }), 'webhook');
+      const r = await fire(spawnerHarness(), s, await addSpawner(s));
+      expect(r.outcome).toBe('started');
+      const stored = await runsOf(s);
+      expect(stored.find((run) => run.ticketRef === '7')?.promptTemplate).toBe('Ticket text {{ticket_url}}');
+      expect(stored.find((run) => run.triggerType === 'schedule')?.promptTemplate).toBe('Schedule text {{repository}}');
     });
   });
 });

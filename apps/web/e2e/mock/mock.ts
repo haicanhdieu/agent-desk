@@ -14,14 +14,19 @@ import {
   type ProjectConnectionsScenario,
 } from '../../src/mocks/msw/connections';
 import { PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from '../../src/mocks/msw/handlers';
-import type { WaitReason } from '@agentdesk/contracts';
+import type { PromptPurpose, WaitReason } from '@agentdesk/contracts';
 import { ids } from '../../src/mocks/dto/ids';
 import { queuedRunFixtures } from '../../src/mocks/dto/runs';
 import { HOLD_KEY, type HeldRead, type HoldConfig, type ReadMode } from '../../src/mocks/msw/holdScenarios';
 import { MOCK_LISTS_KEY, type MockLists } from '../../src/mocks/msw/e2eLists';
 import { ONBOARDING_SCENARIO_KEY, type OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
 import { PLATFORM_SCENARIO_KEY, type PlatformScenario } from '../../src/mocks/msw/platformScenarios';
-import { PROMPT_TEMPLATE_SCENARIO_KEY, type PromptTemplateScenario } from '../../src/mocks/msw/promptTemplateScenarios';
+import {
+  PROMPT_TEMPLATE_ROWS_KEY,
+  PROMPT_TEMPLATE_SCENARIO_KEY,
+  type PromptTemplateScenario,
+} from '../../src/mocks/msw/promptTemplateScenarios';
+import { promptTemplateDto, scheduledPromptTemplateDto } from '../../src/mocks/dto/promptTemplates';
 import {
   PROJECT_SPACE_KEY,
   type ProjectSpaceRole,
@@ -450,6 +455,26 @@ export async function useMockPromptTemplateScenario(page: Page, scenario: Prompt
       sessionStorage.setItem(key, value);
     },
     [PROMPT_TEMPLATE_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
+ * Makes the mock's prompt template rows survive a reload, starting with `initial` as the saved texts. Call before the
+ * first `page.goto`. The key is set only when absent, so a reload keeps what the test saved since.
+ */
+export async function keepPromptTemplates(
+  page: Page,
+  initial: Partial<Record<PromptPurpose, string>> = {},
+): Promise<void> {
+  const rows = [promptTemplateDto, scheduledPromptTemplateDto].flatMap((row) => {
+    const template = initial[row.purpose];
+    return template === undefined ? [] : [{ ...row, template }];
+  });
+  await page.addInitScript(
+    ([key, value]) => {
+      if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, value);
+    },
+    [PROMPT_TEMPLATE_ROWS_KEY, JSON.stringify(rows)] as const,
   );
 }
 

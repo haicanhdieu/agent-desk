@@ -16,6 +16,7 @@ import {
   seedOnboarding,
   useMockPromptTemplateScenario as seedPromptTemplates,
 } from './mock';
+import { filledSchedulePrompt } from '../ticket-prompt';
 
 /*
  * The Spawners page and its form (spec 2026-12-17-spawners-design, ## E2E requirements: BR-1, 2, 4 to 22, 28, 29, 33,
@@ -1821,11 +1822,159 @@ test('a scheduled spawner previews the schedule lines, not the saved ticket temp
   await p.getByRole('radio', { name: 'Custom prompt' }).click();
 
   const added = p.getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
-  await expect(added).toContainText(
-    'Repository: harbor-labs/invoicer-api. This run was started by a schedule and has no ticket.',
-  );
-  await expect(added).toContainText('RULE: RAM is capped');
-  await expect(added).toContainText('agentdesk-status done');
+  await expect(added).toContainText(filledSchedulePrompt(REPOSITORY));
+  await expect(added).not.toContainText('RULE: RAM');
+  await expect(added).not.toContainText('agentdesk-status');
   await expect(added).not.toContainText('Ticket:');
   await expect(added).not.toContainText(customTemplateText.split('\n')[0] ?? '');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// #750 (spec 2026-12-29-trigger-type-prompts-design): the read-only part of the form follows the trigger type.
+
+const REPOSITORY = 'harbor-labs/invoicer-api';
+const TICKET_LINE = `Ticket: <issue or PR #number> in ${REPOSITORY}.`;
+const ARGUMENTS_LINE = 'Arguments from the user: <text after /command>';
+const LOAD_ERROR = 'Could not load the lines Agent Desk adds';
+
+const addedPart = (p: Locator): Locator => p.getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
+const retryButton = (p: Locator): Locator => addedPart(p).getByRole('button', { name: 'Retry' });
+const chooseTrigger = (p: Locator, name: 'By command' | 'On a schedule'): Promise<void> =>
+  p.getByRole('radio', { name }).check();
+const chooseCustomPrompt = (p: Locator): Promise<void> => p.getByRole('radio', { name: 'Custom prompt' }).check();
+
+async function expectTicketLines(p: Locator): Promise<void> {
+  const added = addedPart(p);
+  await expect(added).toContainText(TICKET_LINE);
+  await expect(added).toContainText(ARGUMENTS_LINE);
+  await expect(added).not.toContainText('started by a schedule');
+  await expect(added).toContainText(
+    'Your prompt comes first. These lines always follow it on runs started by a command.',
+  );
+}
+
+/** The error shows after the load and its two retries, which back off for a few seconds. */
+async function expectLoadError(p: Locator): Promise<void> {
+  await expect(addedPart(p).getByRole('alert')).toContainText(LOAD_ERROR, { timeout: 15_000 });
+  await expect(retryButton(p)).toBeVisible();
+}
+
+test.describe('#750 BR-11: the form follows the trigger', () => {
+  test('#750 TC-11.1: switching to On a schedule shows the scheduled line and keeps the typed prompt', async ({
+    page,
+  }) => {
+    const p = await openNew(page);
+    await chooseCustomPrompt(p);
+    await promptField(p).fill('Keep this.');
+    await expectTicketLines(p);
+
+    await chooseTrigger(p, 'On a schedule');
+
+    const added = addedPart(p);
+    await expect(added.locator('p')).toHaveText(filledSchedulePrompt(REPOSITORY));
+    await expect(added).toContainText('Your prompt comes first. These lines always follow it on scheduled runs.');
+    await expect(promptField(p)).toHaveValue('Keep this.');
+  });
+
+  test('#750 TC-11.2: switching to By command shows the ticket and arguments lines', async ({ page }) => {
+    const p = await openNew(page);
+    await chooseCustomPrompt(p);
+    await chooseTrigger(p, 'On a schedule');
+    await expect(addedPart(p)).toContainText(filledSchedulePrompt(REPOSITORY));
+
+    await chooseTrigger(p, 'By command');
+
+    await expectTicketLines(p);
+  });
+
+  test('#750 TC-11.3: a Skill spawner shows no read-only prompt part for either trigger', async ({ page }) => {
+    const p = await openNew(page);
+    await p.getByRole('radio', { name: 'Skill', exact: true }).check();
+
+    await chooseTrigger(p, 'On a schedule');
+    await expect(repeatsField(p)).toBeVisible();
+    await expect(addedPart(p)).toHaveCount(0);
+
+    await chooseTrigger(p, 'By command');
+    await expect(commandField(p)).toBeVisible();
+    await expect(addedPart(p)).toHaveCount(0);
+  });
+});
+
+/**
+ * Makes the prompt load fail from the moment the test sets the flag, without a reload (a reload would reseed the mock
+ * store). The API client binds `fetch` when the app loads, so the wrapper has to be in place before the first goto.
+ */
+async function wrapPromptPreviewFetch(page: Page): Promise<() => Promise<void>> {
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const path = new URL(url, window.location.href).pathname;
+      if (document.documentElement.dataset.failPromptPreview && /\/rules\/prompt-preview$/.test(path)) {
+        return new Response(JSON.stringify({ type: 'internal', title: 'Internal server error', status: 500 }), {
+          status: 500,
+          headers: { 'content-type': 'application/problem+json' },
+        });
+      }
+      return original(input, init);
+    };
+  });
+  return () =>
+    page.evaluate(() => {
+      document.documentElement.dataset.failPromptPreview = 'yes';
+    });
+}
+
+test.describe('#750 BR-17: the prompt cannot be loaded', () => {
+  const ALWAYS_FAILS: MockLists = { fail: [{ route: 'rules.promptPreview' }] };
+
+  test('#750 TC-17.1: a scheduled spawner shows the error with Retry and no schedule text', async ({ page }) => {
+    const p = await openNew(page, ALWAYS_FAILS);
+    await chooseTrigger(p, 'On a schedule');
+    await chooseCustomPrompt(p);
+
+    await expectLoadError(p);
+    await expect(addedPart(p)).not.toContainText('started by a schedule');
+  });
+
+  test('#750 TC-17.2: a command spawner shows the error with Retry and no ticket lines', async ({ page }) => {
+    const p = await openNew(page, ALWAYS_FAILS);
+    await chooseCustomPrompt(p);
+
+    await expectLoadError(p);
+    await expect(addedPart(p)).not.toContainText('Ticket:');
+    await expect(addedPart(p)).not.toContainText('Arguments from the user');
+  });
+
+  test('#750 TC-17.3: Retry after a failed load shows the prompt for the chosen trigger', async ({ page }) => {
+    // Three failures: the load and its two retries.
+    const p = await openNew(page, { fail: [{ route: 'rules.promptPreview', times: 3 }] });
+    await chooseCustomPrompt(p);
+    await expectLoadError(p);
+
+    await retryButton(p).click();
+
+    await expectTicketLines(p);
+    await expect(addedPart(p).getByRole('alert')).toHaveCount(0);
+  });
+
+  test('#750 TC-17.4: a reopened form shows the error, not the lines seen earlier', async ({ page }) => {
+    const startFailing = await wrapPromptPreviewFetch(page);
+    const first = await openNew(page);
+    await chooseTrigger(first, 'On a schedule');
+    await chooseCustomPrompt(first);
+    await expect(addedPart(first)).toContainText(filledSchedulePrompt(REPOSITORY));
+    await first.getByRole('button', { name: 'Cancel' }).click();
+    await expect(first).toHaveCount(0);
+
+    await startFailing();
+    await page.getByRole('button', { name: 'New spawner' }).click();
+    const p = pane(page);
+    await chooseTrigger(p, 'On a schedule');
+    await chooseCustomPrompt(p);
+
+    await expectLoadError(p);
+    await expect(addedPart(p)).not.toContainText('started by a schedule');
+  });
 });

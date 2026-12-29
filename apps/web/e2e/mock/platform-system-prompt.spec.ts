@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { PromptPurpose } from '@agentdesk/contracts';
 import type { MockLists } from '../../src/mocks/msw/e2eLists';
 import { PROMPT_TEMPLATE_SCENARIO_KEY, type PromptTemplateScenario } from '../../src/mocks/msw/promptTemplateScenarios';
 import { customTemplateText } from '../../src/mocks/dto/promptTemplates';
-import { DEFAULT_PROMPT, DEFAULT_PROMPT_LINES } from '../ticket-prompt';
+import { DEFAULT_PROMPT, DEFAULT_PROMPT_LINES, DEFAULT_SCHEDULE_PROMPT, filledSchedulePrompt } from '../ticket-prompt';
 import {
   answerJson,
+  keepPromptTemplates,
   openSideMenu,
   seedLists,
   seedPlatform,
@@ -13,14 +15,17 @@ import {
 } from './mock';
 
 /*
- * The System prompt page (ADR-0111, mock cases: TC-2.1, TC-2.2,
+ * The System prompt page (ADR-0111): one tab per trigger type, "By command" (the Ticket-execution prompt) and
+ * "Scheduled" (the Scheduled-run prompt). Cases titled `#750 TC-…` are those of the trigger type prompts spec; the
+ * others (ADR-0111, mock cases: TC-2.1, TC-2.2,
  * TC-3.1, TC-3.2, TC-5.1 to TC-5.6, TC-6.1 to TC-6.5, TC-7.1, TC-7.2, TC-8.1 to TC-8.3, TC-9.1 to TC-9.3, TC-10.1 to
- * TC-10.3, TC-10.5, TC-11.1, TC-11.2, TC-12.1 to TC-12.7).
+ * TC-10.3, TC-10.5, TC-11.1, TC-11.2, TC-12.1 to TC-12.7) cover the By command tab.
  *
  * Every test seeds the platform scenario and the prompt template scenario (mock.ts `useMockPromptTemplateScenario`)
  * before its first goto, with a clock fixed at SESSION_MOCK_NOW. `default` has no saved template; `customized` starts with
  * one row. The mock store lives in the page, so a reload starts it again from the scenario (TC-12.2 carries a restore over
- * its reload with `keepRestoreAcrossReload`).
+ * its reload with `keepRestoreAcrossReload`). The `#750` cases that start with saved texts or reload use
+ * `keepPromptTemplates`, which keeps the rows over a reload.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
@@ -35,12 +40,13 @@ const MAX = 8000;
 async function open(
   page: Page,
   scenario: PromptTemplateScenario = 'default',
-  opts: { path?: string; lists?: MockLists } = {},
+  opts: { path?: string; lists?: MockLists; saved?: Partial<Record<PromptPurpose, string>> } = {},
 ): Promise<void> {
   await page.clock.install({ time: new Date(SESSION_MOCK_NOW) });
   await seedPlatform(page, 'platformAdminOrgs');
   await seedPromptTemplates(page, scenario);
   if (opts.lists) await seedLists(page, opts.lists);
+  if (opts.saved) await keepPromptTemplates(page, opts.saved);
   await page.goto(opts.path ?? PAGE_PATH);
 }
 
@@ -51,8 +57,17 @@ const editor = (page: Page): Locator => page.getByLabel('System prompt template'
 const save = (page: Page): Locator => page.getByRole('button', { name: 'Save', exact: true });
 const previewButton = (page: Page): Locator => page.getByRole('button', { name: /^Preview|Previewing/ });
 const restoreButton = (page: Page): Locator => page.getByRole('button', { name: 'Restore default', exact: true });
-const tag = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Ticket-execution prompt' }).locator('span').first();
+const TICKET_CARD = 'Ticket-execution prompt';
+const SCHEDULE_CARD = 'Scheduled-run prompt';
+const CARD_OF = { 'By command': TICKET_CARD, Scheduled: SCHEDULE_CARD } as const;
+type TabName = keyof typeof CARD_OF;
+const card = (page: Page, region: string): Locator => page.getByRole('region', { name: region });
+const tag = (page: Page, region: string): Locator => card(page, region).locator('span').first();
+/** A tab by its whole accessible name, "Unsaved" mark included. */
+const tab = (page: Page, name: string): Locator => page.getByRole('tab', { name, exact: true });
+const tabList = (page: Page): Locator => page.getByRole('tablist', { name: 'Prompt type' });
+const fieldError = (page: Page): Locator => page.getByRole('alert');
+const restoredToast = (page: Page): Locator => page.getByText('Default prompt restored', { exact: true });
 const placeholders = (page: Page): Locator => page.getByRole('region', { name: 'Placeholders' });
 const previewArea = (page: Page): Locator => page.getByRole('region', { name: 'Preview' });
 const restoreDialog = (page: Page): Locator => page.getByRole('dialog', { name: 'Restore the default prompt?' });
@@ -63,6 +78,67 @@ const rowOf = (page: Page, token: string): Locator =>
 
 async function loaded(page: Page): Promise<void> {
   await expect(editor(page)).toBeVisible();
+}
+
+/** Presses a tab, marked or not, and waits for its prompt. */
+async function openTab(page: Page, name: TabName): Promise<void> {
+  await page.getByRole('tab', { name: new RegExp(`^${name}( Unsaved)?$`) }).click();
+  await expect(card(page, CARD_OF[name])).toBeVisible();
+}
+
+async function reloadOn(page: Page, name: TabName): Promise<void> {
+  await page.reload();
+  await openTab(page, name);
+}
+
+/** The tab shows this text with this Default or Customized mark. */
+async function expectPrompt(page: Page, name: TabName, text: string, mark: 'Default' | 'Customized'): Promise<void> {
+  await expect(editor(page)).toHaveValue(text);
+  await expect(tag(page, CARD_OF[name])).toHaveText(mark);
+}
+
+async function saveAndWait(page: Page): Promise<void> {
+  await save(page).click();
+  await expect(savedToast(page)).toBeVisible();
+}
+
+async function confirmRestore(page: Page): Promise<void> {
+  await restoreButton(page).click();
+  await restoreDialog(page).getByRole('button', { name: 'Restore default', exact: true }).click();
+  await expect(restoredToast(page)).toBeVisible();
+}
+
+/** Types at the end of the editor's text, key by key. */
+async function typeAtEnd(page: Page, text: string): Promise<void> {
+  await editor(page).evaluate((el: HTMLTextAreaElement) => {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  });
+  await editor(page).pressSequentially(text);
+}
+
+/**
+ * The first save answers 500, the next one goes through. `lists.fail` only covers GET routes, so the page's own fetch
+ * answers the first POST before the mock sees it. Call before the first goto.
+ */
+async function failFirstSave(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    let failed = false;
+    window.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : undefined;
+      const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+      const path = new URL(req ? req.url : String(input), window.location.href).pathname;
+      if (method === 'POST' && /\/api\/platform\/prompt-templates$/.test(path) && !failed) {
+        failed = true;
+        return new Response(JSON.stringify({ type: 'internal', title: 'Internal server error', status: 500 }), {
+          status: 500,
+          headers: { 'content-type': 'application/problem+json' },
+        });
+      }
+      return original(input, init);
+    };
+  });
 }
 
 /**
@@ -135,7 +211,7 @@ test.describe('BR-3: default shown when nothing is saved', () => {
     await open(page);
     await loaded(page);
     expect(await editor(page).inputValue()).toMatch(/^Ticket: \{\{ticket_url\}\} in \{\{repository\}\}\./);
-    await expect(tag(page)).toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
   });
 
   test('TC-3.1b: with no template the default starts with the new ticket line and names no command-line client', async ({
@@ -150,8 +226,8 @@ test.describe('BR-3: default shown when nothing is saved', () => {
   test('TC-3.2: with a customized template the editor holds it and the tag reads Customized', async ({ page }) => {
     await open(page, 'customized');
     await loaded(page);
-    await expect(tag(page)).toHaveText('Customized');
-    await expect(tag(page)).not.toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Customized');
+    await expect(tag(page, TICKET_CARD)).not.toHaveText('Default');
     await expect(editor(page)).toHaveValue(customTemplateText);
   });
 });
@@ -191,7 +267,7 @@ test.describe('BR-5: missing placeholders block Save', () => {
 
     await loaded(page);
     expect(await editor(page).inputValue()).toBe(before);
-    await expect(tag(page)).toHaveText('Customized');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Customized');
   });
 
   test('TC-5.4: a 400 from the server naming a missing placeholder shows the field error and changes nothing', async ({
@@ -217,7 +293,7 @@ test.describe('BR-5: missing placeholders block Save', () => {
     await save(page).click();
 
     await expect(page.getByRole('alert').filter({ hasText: `Missing required placeholders: ${TICKET}` })).toBeVisible();
-    await expect(tag(page)).toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
     await expect(editor(page)).toHaveValue(before);
   });
 
@@ -309,25 +385,7 @@ test.describe('BR-7: save failure keeps the text', () => {
   });
 
   test('TC-7.2: pressing Save again after the mock recovers shows the saved toast', async ({ page }) => {
-    // The first save answers 500 (one failure); the next one goes through. `lists.fail` only covers GET routes, so the
-    // page's own fetch answers the first POST before the mock sees it.
-    await page.addInitScript(() => {
-      const original = window.fetch.bind(window);
-      let failed = false;
-      window.fetch = async (input, init) => {
-        const req = input instanceof Request ? input : undefined;
-        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
-        const path = new URL(req ? req.url : String(input), window.location.href).pathname;
-        if (method === 'POST' && /\/api\/platform\/prompt-templates$/.test(path) && !failed) {
-          failed = true;
-          return new Response(JSON.stringify({ type: 'internal', title: 'Internal server error', status: 500 }), {
-            status: 500,
-            headers: { 'content-type': 'application/problem+json' },
-          });
-        }
-        return original(input, init);
-      };
-    });
+    await failFirstSave(page);
     await open(page);
     await loaded(page);
     await editor(page).fill(`${await editor(page).inputValue()}\nEDITED-MARK`);
@@ -368,7 +426,7 @@ test.describe('BR-8: loading and load error', () => {
     await page.getByRole('button', { name: 'Retry' }).click();
 
     await loaded(page);
-    await expect(tag(page)).toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
     await expect(editor(page)).toHaveValue(DEFAULT_PROMPT);
   });
 });
@@ -540,13 +598,13 @@ test.describe('BR-12: restore default', () => {
     await restoreDialog(page).getByRole('button', { name: 'Restore default', exact: true }).click();
 
     await expect(page.getByText('Default prompt restored', { exact: true })).toBeVisible();
-    await expect(tag(page)).toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
     await expect(editor(page)).toHaveValue(DEFAULT_PROMPT);
 
     await page.reload();
 
     await loaded(page);
-    await expect(tag(page)).toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
     await expect(editor(page)).toHaveValue(DEFAULT_PROMPT);
   });
 
@@ -560,7 +618,7 @@ test.describe('BR-12: restore default', () => {
 
     await expect(restoreDialog(page)).toHaveCount(0);
     await expect(editor(page)).toHaveValue(custom);
-    await expect(tag(page)).toHaveText('Customized');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Customized');
     await expect(restoreButton(page)).toBeFocused();
   });
 
@@ -577,7 +635,7 @@ test.describe('BR-12: restore default', () => {
 
     await expect(restoreDialog(page)).toHaveCount(0);
     await expect(editor(page)).toHaveValue(before);
-    await expect(tag(page)).toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.getByRole('status').filter({ hasText: /restored|saved/i })).toHaveCount(0);
   });
@@ -587,7 +645,7 @@ test.describe('BR-12: restore default', () => {
   }) => {
     await open(page, 'deleteNotFound');
     await loaded(page);
-    await expect(tag(page)).toHaveText('Customized');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Customized');
 
     await restoreButton(page).click();
     await restoreDialog(page).getByRole('button', { name: 'Restore default', exact: true }).click();
@@ -595,7 +653,7 @@ test.describe('BR-12: restore default', () => {
     await expect(restoreDialog(page)).toHaveCount(0);
     await expect(page.getByText('Could not restore. Nothing was applied.')).toHaveCount(0);
     await expect(editor(page)).toHaveValue(/^Ticket: \{\{ticket_url\}\} in \{\{repository\}\}\./);
-    await expect(tag(page)).toHaveText('Default');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
   });
 
   test('TC-12.6: a server error on delete shows the failure in the dialog and keeps the editor', async ({ page }) => {
@@ -632,5 +690,552 @@ test.describe('BR-12: restore default', () => {
     await restoreDialog(page).getByRole('button', { name: 'Restore default', exact: true }).click();
 
     await expect(restoreDialog(page).getByRole('button', { name: 'Restoring…' })).toBeVisible();
+  });
+});
+
+// #750: one prompt per trigger type.
+
+const SCHEDULE_A = 'Scheduled marker A for {{repository}}.';
+const SCHEDULE_B = 'Scheduled marker B for {{repository}}.';
+const TICKET_MARKER = `Ticket marker: ${ALL_THREE}`;
+const BOTH_SAVED = { 'ticket-execution': TICKET_MARKER, 'schedule-execution': SCHEDULE_A };
+const SCHEDULE_SAVED = { 'schedule-execution': SCHEDULE_A };
+/** The sample repository of a preview. */
+const SAMPLE_REPO = 'acme/widgets';
+
+/** Opens the page with nothing saved, rows kept over a reload, on the Scheduled tab. */
+async function openScheduled(
+  page: Page,
+  scenario: PromptTemplateScenario = 'default',
+  saved: Partial<Record<PromptPurpose, string>> = {},
+): Promise<void> {
+  await open(page, scenario, { saved });
+  await openTab(page, 'Scheduled');
+}
+
+test.describe('#750 BR-1: one prompt per spawner type', () => {
+  test('#750 TC-1.1: the By command and Scheduled tabs each show their own card marked Default', async ({ page }) => {
+    await open(page);
+
+    await expect(tabList(page).getByRole('tab')).toHaveCount(2);
+    await expect(tab(page, 'By command')).toBeVisible();
+    await expect(tab(page, 'Scheduled')).toBeVisible();
+
+    await openTab(page, 'By command');
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
+
+    await openTab(page, 'Scheduled');
+    await expect(tag(page, SCHEDULE_CARD)).toHaveText('Default');
+  });
+
+  test('#750 TC-1.2: with only the schedule prompt saved, only Scheduled is Customized', async ({ page }) => {
+    await open(page, 'default', { saved: SCHEDULE_SAVED });
+    await loaded(page);
+    await expect(tag(page, TICKET_CARD)).toHaveText('Default');
+
+    await openTab(page, 'Scheduled');
+    await expect(tag(page, SCHEDULE_CARD)).toHaveText('Customized');
+  });
+
+  test('#750 TC-1.3: with only the ticket prompt saved, only By command is Customized', async ({ page }) => {
+    await open(page, 'default', { saved: { 'ticket-execution': TICKET_MARKER } });
+    await loaded(page);
+    await expect(tag(page, TICKET_CARD)).toHaveText('Customized');
+
+    await openTab(page, 'Scheduled');
+    await expect(tag(page, SCHEDULE_CARD)).toHaveText('Default');
+  });
+
+  test('#750 TC-1.4: with both saved, each tab shows its own text marked Customized', async ({ page }) => {
+    await open(page, 'default', { saved: BOTH_SAVED });
+    await loaded(page);
+    await expectPrompt(page, 'By command', TICKET_MARKER, 'Customized');
+
+    await openTab(page, 'Scheduled');
+    await expectPrompt(page, 'Scheduled', SCHEDULE_A, 'Customized');
+  });
+});
+
+test.describe('#750 BR-2: a saved schedule prompt persists', () => {
+  test('#750 TC-2.1: a first save shows the message and survives a reload', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(SCHEDULE_A);
+
+    await saveAndWait(page);
+
+    await reloadOn(page, 'Scheduled');
+    await expectPrompt(page, 'Scheduled', SCHEDULE_A, 'Customized');
+  });
+
+  test('#750 TC-2.2: replacing a saved schedule prompt survives a reload', async ({ page }) => {
+    await openScheduled(page, 'default', SCHEDULE_SAVED);
+    await editor(page).fill(SCHEDULE_B);
+
+    await saveAndWait(page);
+
+    await reloadOn(page, 'Scheduled');
+    await expectPrompt(page, 'Scheduled', SCHEDULE_B, 'Customized');
+  });
+});
+
+test.describe('#750 BR-3: the prompts are independent', () => {
+  test('#750 TC-3.1: saving Scheduled leaves By command as it was', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(SCHEDULE_A);
+    await saveAndWait(page);
+
+    await openTab(page, 'By command');
+    await expectPrompt(page, 'By command', DEFAULT_PROMPT, 'Default');
+
+    await reloadOn(page, 'By command');
+    await expectPrompt(page, 'By command', DEFAULT_PROMPT, 'Default');
+  });
+
+  test('#750 TC-3.2: saving By command leaves Scheduled as it was', async ({ page }) => {
+    await open(page, 'default', { saved: {} });
+    await loaded(page);
+    await editor(page).fill(TICKET_MARKER);
+    await saveAndWait(page);
+
+    await openTab(page, 'Scheduled');
+
+    await expectPrompt(page, 'Scheduled', DEFAULT_SCHEDULE_PROMPT, 'Default');
+  });
+
+  test('#750 TC-3.3: restoring Scheduled keeps the saved ticket prompt', async ({ page }) => {
+    await openScheduled(page, 'default', BOTH_SAVED);
+    await confirmRestore(page);
+
+    await openTab(page, 'By command');
+
+    await expectPrompt(page, 'By command', TICKET_MARKER, 'Customized');
+  });
+
+  test('#750 TC-3.4: restoring By command keeps the saved schedule prompt', async ({ page }) => {
+    await open(page, 'default', { saved: BOTH_SAVED });
+    await loaded(page);
+    await confirmRestore(page);
+
+    await openTab(page, 'Scheduled');
+
+    await expectPrompt(page, 'Scheduled', SCHEDULE_A, 'Customized');
+  });
+
+  test('#750 TC-3.5: an unsaved By command draft survives a save on Scheduled', async ({ page }) => {
+    await open(page, 'default', { saved: {} });
+    await loaded(page);
+    await typeAtEnd(page, ' draft');
+
+    await openTab(page, 'Scheduled');
+    await editor(page).fill(SCHEDULE_A);
+    await saveAndWait(page);
+
+    await openTab(page, 'By command');
+    await expectPrompt(page, 'By command', `${DEFAULT_PROMPT} draft`, 'Default');
+    await expect(tab(page, 'By command Unsaved')).toBeVisible();
+  });
+});
+
+test.describe('#750 BR-4: built-in text', () => {
+  test('#750 TC-4.1: the unsaved schedule prompt is the repository line only', async ({ page }) => {
+    await open(page);
+
+    await openTab(page, 'Scheduled');
+
+    await expectPrompt(page, 'Scheduled', DEFAULT_SCHEDULE_PROMPT, 'Default');
+    await expect(editor(page)).not.toHaveValue(/RAM|agentdesk-status/);
+  });
+
+  test('#750 TC-4.2: the unsaved ticket prompt is the built-in ticket and arguments lines', async ({ page }) => {
+    await open(page);
+    await loaded(page);
+
+    await expectPrompt(page, 'By command', DEFAULT_PROMPT, 'Default');
+    for (const token of [TICKET, REPO, ARGS]) expect(await editor(page).inputValue()).toContain(token);
+  });
+});
+
+test.describe('#750 BR-5: schedule prompt validation', () => {
+  const notAvailable = 'Not available in scheduled runs:';
+  const refused: { title: string; text: string; error: string }[] = [
+    { title: '#750 TC-5.1: a blank text is refused', text: '', error: 'The template must not be blank.' },
+    {
+      title: '#750 TC-5.2: 8001 characters are refused',
+      text: REPO + 'a'.repeat(MAX + 1 - REPO.length),
+      error: `The template must be at most ${MAX} characters.`,
+    },
+    {
+      title: '#750 TC-5.5: a text without {{repository}} is refused',
+      text: 'Run the schedule.',
+      error: `Missing required placeholders: ${REPO}`,
+    },
+    {
+      title: '#750 TC-5.6: {{ticket_url}} is refused',
+      text: `${REPO} ${TICKET}`,
+      error: `${notAvailable} ${TICKET}. Remove it.`,
+    },
+    {
+      title: '#750 TC-5.7: {{user_args}} is refused',
+      text: `${REPO} ${ARGS}`,
+      error: `${notAvailable} ${ARGS}. Remove it.`,
+    },
+    {
+      title: '#750 TC-5.8: both ticket placeholders are refused and named',
+      text: `${REPO} ${TICKET} ${ARGS}`,
+      error: `${notAvailable} ${TICKET}, ${ARGS}. Remove them.`,
+    },
+    {
+      title: '#750 TC-5.9: a missing placeholder is told before a not allowed one',
+      text: `${TICKET} ${ARGS}`,
+      error: `Missing required placeholders: ${REPO}`,
+    },
+  ];
+
+  for (const { title, text, error } of refused) {
+    test(title, async ({ page }) => {
+      await openScheduled(page);
+      await editor(page).fill(text);
+
+      await expect(fieldError(page)).toHaveText(error);
+      await expect(save(page)).toBeDisabled();
+
+      await previewButton(page).click();
+
+      await expect(editor(page)).toBeFocused();
+      await expect(previewArea(page).getByLabel('Rendered prompt')).toHaveCount(0);
+
+      await reloadOn(page, 'Scheduled');
+      await expectPrompt(page, 'Scheduled', DEFAULT_SCHEDULE_PROMPT, 'Default');
+    });
+  }
+
+  test('#750 TC-5.3: exactly 8000 characters are saved', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(REPO + 'a'.repeat(MAX - REPO.length));
+    await expect(fieldError(page)).toHaveCount(0);
+
+    await saveAndWait(page);
+
+    await expect(tag(page, SCHEDULE_CARD)).toHaveText('Customized');
+  });
+
+  test('#750 TC-5.4: {{repository}} alone is saved', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(REPO);
+
+    await saveAndWait(page);
+
+    await expect(tag(page, SCHEDULE_CARD)).toHaveText('Customized');
+  });
+
+  test('#750 TC-5.10: any other placeholder stays as literal text', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(`${REPO} {{branch}}`);
+    await expect(fieldError(page)).toHaveCount(0);
+
+    await previewButton(page).click();
+    await expect(previewArea(page).getByLabel('Rendered prompt')).toHaveText(`${SAMPLE_REPO} {{branch}}`);
+
+    await saveAndWait(page);
+  });
+});
+
+test.describe('#750 BR-6: ticket prompt placeholders', () => {
+  const cases: { id: string; text: string; missing: string[] }[] = [
+    { id: 'TC-6.1', text: `${REPO} ${ARGS}`, missing: [TICKET] },
+    { id: 'TC-6.2', text: `${TICKET} ${ARGS}`, missing: [REPO] },
+    { id: 'TC-6.3', text: `${TICKET} ${REPO}`, missing: [ARGS] },
+    { id: 'TC-6.4', text: 'Do the work.', missing: [TICKET, REPO, ARGS] },
+  ];
+
+  for (const { id, text, missing } of cases) {
+    test(`#750 ${id}: the error names ${missing.join(', ')} as missing`, async ({ page }) => {
+      await open(page);
+      await editor(page).fill(text);
+
+      await expect(fieldError(page)).toHaveText(`Missing required placeholders: ${missing.join(', ')}`);
+      await expect(save(page)).toBeDisabled();
+    });
+  }
+
+  test('#750 TC-6.5: a ticket prompt with all three is saved', async ({ page }) => {
+    await open(page);
+    await editor(page).fill(TICKET_MARKER);
+
+    await saveAndWait(page);
+
+    await expect(tag(page, TICKET_CARD)).toHaveText('Customized');
+  });
+});
+
+test.describe('#750 BR-12: placeholder list per prompt', () => {
+  test('#750 TC-12.1: Scheduled lists only {{repository}}', async ({ page }) => {
+    await open(page);
+
+    await openTab(page, 'Scheduled');
+
+    await expect(placeholders(page).getByRole('listitem')).toHaveCount(1);
+    await expect(rowOf(page, REPO)).toBeVisible();
+    await expect(placeholders(page)).not.toContainText(TICKET);
+    await expect(placeholders(page)).not.toContainText(ARGS);
+    await expect(
+      placeholders(page).getByText('Agent Desk fills this in for each run. It is required.', { exact: true }),
+    ).toBeVisible();
+  });
+
+  test('#750 TC-12.2: By command still lists all three', async ({ page }) => {
+    await open(page);
+    await openTab(page, 'Scheduled');
+
+    await openTab(page, 'By command');
+
+    await expect(placeholders(page).getByRole('listitem')).toHaveCount(3);
+    for (const token of [TICKET, REPO, ARGS]) await expect(rowOf(page, token)).toBeVisible();
+    await expect(
+      placeholders(page).getByText('Agent Desk fills these in for each run. All three are required.', { exact: true }),
+    ).toBeVisible();
+  });
+});
+
+test.describe('#750 BR-13: restore the schedule default', () => {
+  test('#750 TC-13.1: confirming restores the built-in text, after a reload too', async ({ page }) => {
+    await openScheduled(page, 'default', SCHEDULE_SAVED);
+
+    await confirmRestore(page);
+    await expectPrompt(page, 'Scheduled', DEFAULT_SCHEDULE_PROMPT, 'Default');
+
+    await reloadOn(page, 'Scheduled');
+    await expectPrompt(page, 'Scheduled', DEFAULT_SCHEDULE_PROMPT, 'Default');
+  });
+
+  test('#750 TC-13.2: cancel changes nothing, after a reload too', async ({ page }) => {
+    await openScheduled(page, 'default', SCHEDULE_SAVED);
+
+    await restoreButton(page).click();
+    await restoreDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    await expect(restoreDialog(page)).toHaveCount(0);
+    await expectPrompt(page, 'Scheduled', SCHEDULE_A, 'Customized');
+    await expect(restoredToast(page)).toHaveCount(0);
+
+    await reloadOn(page, 'Scheduled');
+    await expectPrompt(page, 'Scheduled', SCHEDULE_A, 'Customized');
+  });
+});
+
+test.describe('#750 BR-14: preview the schedule prompt', () => {
+  test('#750 TC-14.1: the built-in text is shown with a sample repository', async ({ page }) => {
+    await openScheduled(page);
+
+    await previewButton(page).click();
+
+    await expect(previewArea(page).getByLabel('Rendered prompt')).toHaveText(filledSchedulePrompt(SAMPLE_REPO));
+    await expect(savedToast(page)).toHaveCount(0);
+  });
+
+  test('#750 TC-14.2: an edited text is previewed and not saved', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(SCHEDULE_A);
+
+    await previewButton(page).click();
+    await expect(previewArea(page).getByLabel('Rendered prompt')).toHaveText(`Scheduled marker A for ${SAMPLE_REPO}.`);
+
+    await reloadOn(page, 'Scheduled');
+    await expectPrompt(page, 'Scheduled', DEFAULT_SCHEDULE_PROMPT, 'Default');
+  });
+});
+
+test.describe('#750 BR-18: a failed save keeps the text', () => {
+  test('#750 TC-18.1: a server error shows the banner and keeps the schedule text', async ({ page }) => {
+    await openScheduled(page, 'saveServerError');
+    await editor(page).fill(SCHEDULE_A);
+
+    await save(page).click();
+
+    await expect(saveFailedBanner(page)).toBeVisible();
+    await expect(page.getByText('Your entries are kept. Try again.')).toBeVisible();
+    await expectPrompt(page, 'Scheduled', SCHEDULE_A, 'Default');
+    await expect(savedToast(page)).toHaveCount(0);
+  });
+
+  test('#750 TC-18.2: a 400 for /template shows the reason under the field', async ({ page }) => {
+    const reason = 'The server refused this template.';
+    await answerJson(page, [
+      {
+        method: 'POST',
+        path: '/api/platform/prompt-templates$',
+        status: 400,
+        body: {
+          type: 'validation',
+          title: 'Validation failed',
+          status: 400,
+          errors: [{ pointer: '/template', detail: reason }],
+        },
+      },
+    ]);
+    await openScheduled(page);
+    await editor(page).fill(SCHEDULE_A);
+
+    await save(page).click();
+
+    await expect(card(page, SCHEDULE_CARD).getByRole('alert')).toHaveText(reason);
+    await expect(editor(page)).toHaveValue(SCHEDULE_A);
+  });
+
+  test('#750 TC-18.3: saving again after one failure saves the text', async ({ page }) => {
+    await failFirstSave(page);
+    await openScheduled(page);
+    await editor(page).fill(SCHEDULE_A);
+    await save(page).click();
+    await expect(saveFailedBanner(page)).toBeVisible();
+
+    await saveAndWait(page);
+
+    await expectPrompt(page, 'Scheduled', SCHEDULE_A, 'Customized');
+  });
+});
+
+test.describe('#750 BR-19: unsaved text survives a tab switch', () => {
+  test('#750 TC-19.1: the schedule draft is kept over a switch and not saved', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(SCHEDULE_A);
+
+    await openTab(page, 'By command');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await openTab(page, 'Scheduled');
+
+    await expect(editor(page)).toHaveValue(SCHEDULE_A);
+    await expect(savedToast(page)).toHaveCount(0);
+
+    await reloadOn(page, 'Scheduled');
+    await expectPrompt(page, 'Scheduled', DEFAULT_SCHEDULE_PROMPT, 'Default');
+  });
+
+  test('#750 TC-19.2: the By command draft is kept over a switch', async ({ page }) => {
+    await open(page);
+    await loaded(page);
+    await typeAtEnd(page, ' draft');
+
+    await openTab(page, 'Scheduled');
+    await openTab(page, 'By command');
+
+    await expectPrompt(page, 'By command', `${DEFAULT_PROMPT} draft`, 'Default');
+  });
+
+  test('#750 TC-19.3: each tab holds only its own addition', async ({ page }) => {
+    await open(page);
+    await loaded(page);
+    await typeAtEnd(page, ' one');
+    await openTab(page, 'Scheduled');
+    await typeAtEnd(page, ' two');
+
+    await openTab(page, 'By command');
+    await expect(editor(page)).toHaveValue(`${DEFAULT_PROMPT} one`);
+
+    await openTab(page, 'Scheduled');
+    await expect(editor(page)).toHaveValue(`${DEFAULT_SCHEDULE_PROMPT} two`);
+  });
+});
+
+test.describe('#750 BR-20: unsaved mark', () => {
+  test('#750 TC-20.1: with nothing edited no tab has a mark', async ({ page }) => {
+    await open(page);
+    await loaded(page);
+    await openTab(page, 'Scheduled');
+    await openTab(page, 'By command');
+
+    await expect(tab(page, 'By command')).toBeVisible();
+    await expect(tab(page, 'Scheduled')).toBeVisible();
+    await expect(tabList(page)).not.toContainText('Unsaved');
+  });
+
+  test('#750 TC-20.2: an edit marks Scheduled, also after a switch', async ({ page }) => {
+    await openScheduled(page);
+
+    await typeAtEnd(page, ' x');
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+
+    await openTab(page, 'By command');
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+    await expect(tab(page, 'By command')).toBeVisible();
+  });
+
+  test('#750 TC-20.3: an edit marks By command while Scheduled is open', async ({ page }) => {
+    await open(page);
+    await loaded(page);
+    await typeAtEnd(page, ' x');
+
+    await openTab(page, 'Scheduled');
+
+    await expect(tab(page, 'By command Unsaved')).toBeVisible();
+    await expect(tab(page, 'Scheduled')).toBeVisible();
+  });
+
+  test('#750 TC-20.4: both tabs can carry a mark', async ({ page }) => {
+    await open(page);
+    await loaded(page);
+    await typeAtEnd(page, ' x');
+    await openTab(page, 'Scheduled');
+    await typeAtEnd(page, ' x');
+
+    await expect(tab(page, 'By command Unsaved')).toBeVisible();
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+  });
+
+  test('#750 TC-20.5: saving removes the mark', async ({ page }) => {
+    await openScheduled(page);
+    await editor(page).fill(SCHEDULE_A);
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+
+    await saveAndWait(page);
+
+    await expect(tab(page, 'Scheduled')).toBeVisible();
+  });
+
+  test('#750 TC-20.6: restoring the default removes the mark and the edit', async ({ page }) => {
+    await openScheduled(page, 'default', SCHEDULE_SAVED);
+    await typeAtEnd(page, ' x');
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+
+    await confirmRestore(page);
+
+    await expect(tab(page, 'Scheduled')).toBeVisible();
+    await expect(editor(page)).toHaveValue(DEFAULT_SCHEDULE_PROMPT);
+  });
+
+  test('#750 TC-20.7: typing the built-in text back removes the mark', async ({ page }) => {
+    await openScheduled(page);
+    await typeAtEnd(page, ' x');
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+
+    await editor(page).press('Backspace');
+    await editor(page).press('Backspace');
+
+    await expect(editor(page)).toHaveValue(DEFAULT_SCHEDULE_PROMPT);
+    await expect(tab(page, 'Scheduled')).toBeVisible();
+  });
+
+  test('#750 TC-20.8: typing the saved text back removes the mark', async ({ page }) => {
+    await openScheduled(page, 'default', SCHEDULE_SAVED);
+    await typeAtEnd(page, ' x');
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+
+    await editor(page).press('Backspace');
+    await editor(page).press('Backspace');
+
+    await expect(editor(page)).toHaveValue(SCHEDULE_A);
+    await expect(tab(page, 'Scheduled')).toBeVisible();
+  });
+
+  test('#750 TC-20.9: a failed save keeps the mark', async ({ page }) => {
+    await openScheduled(page, 'saveServerError');
+    await editor(page).fill(SCHEDULE_A);
+
+    await save(page).click();
+    await expect(saveFailedBanner(page)).toBeVisible();
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
+
+    await openTab(page, 'By command');
+    await expect(tab(page, 'Scheduled Unsaved')).toBeVisible();
   });
 });

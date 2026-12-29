@@ -1,4 +1,4 @@
-import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE, type TicketKind } from '@agentdesk/contracts';
+import type { TicketKind } from '@agentdesk/contracts';
 
 export type PromptSource = { skillName: string } | { customPrompt: string };
 
@@ -6,6 +6,8 @@ export type PromptSource = { skillName: string } | { customPrompt: string };
 export type TicketlessPromptInput = PromptSource & {
   ticket: null;
   repository: string;
+  /** The schedule prompt template text (the run's snapshot, or the default for a run without one). */
+  template: string;
 };
 
 export type TicketPromptInput = PromptSource & {
@@ -65,11 +67,11 @@ export function buildPrompt(p: PromptInput): string {
   return `${first}\n${body}`;
 }
 
-/** The skill line (or custom prompt) of a ticketless run, then the schedule template; no ticket template is read. */
+/** The skill line (or custom prompt) of a ticketless run, then the schedule template. */
 function buildTicketlessPrompt(p: TicketlessPromptInput): string {
   const where = p.repository === '' ? '' : ` in ${oneLine(p.repository)}`;
   const first = 'customPrompt' in p ? p.customPrompt : `Use the skill "${oneLine(p.skillName)}"${where}.`;
-  const body = renderPromptTemplate(DEFAULT_SCHEDULE_PROMPT_TEMPLATE, {
+  const body = renderPromptTemplate(p.template, {
     ticketUrl: '',
     repository: p.repository,
     userArgs: '',

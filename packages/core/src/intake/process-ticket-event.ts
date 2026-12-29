@@ -20,7 +20,6 @@ import {
   type ProviderId,
   type RunReply,
   type TicketSide,
-  DEFAULT_TICKET_PROMPT_TEMPLATE,
 } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import type { RunPodConfig } from '../kube/job-spec';
@@ -38,7 +37,7 @@ import { connectionHealth } from '../providers/to-dto';
 import { normalizeLinkedRefs } from '../providers/linked-refs';
 import { resolveRunOwner, runOwnerLogFields } from '../access/run-owner';
 import { isUniqueViolation } from './pg-errors';
-import { loadTicketPromptTemplate } from '../prompt-template-store';
+import { loadPromptTemplate } from '../prompt-template-store';
 import type { IntakeLogger } from './start-run';
 import { PENDING_TRIGGER_HOLD_SECONDS, resolvePendingTrigger, type PendingTriggerRef } from './pending-trigger';
 
@@ -1053,7 +1052,7 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   const runner = await intakeRunner(tx, { projectId, runnerId: ruleRunner?.runnerId ?? null });
   // Freeze the ticket prompt template on the run (the platform's, else the built-in default), so a later save or a new
   // built-in default changes only later runs.
-  const promptTemplate = (await loadTicketPromptTemplate(tx)) ?? DEFAULT_TICKET_PROMPT_TEMPLATE;
+  const promptTemplate = await loadPromptTemplate(tx, 'command');
 
   try {
     // A savepoint: a unique violation must not abort the surrounding transaction.

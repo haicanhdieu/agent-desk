@@ -5,7 +5,13 @@ import { agents, connections, projects, rules as rulesTable, runners, runs, with
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { renderPromptTemplate } from '@agentdesk/core';
-import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES, type Page, type RuleDto } from '@agentdesk/contracts';
+import {
+  DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+  DEFAULT_TICKET_PROMPT_TEMPLATE,
+  PROMPT_PREVIEW_VALUES,
+  type Page,
+  type RuleDto,
+} from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -579,8 +585,23 @@ describe('rule prompt audit', () => {
 });
 
 describe('prompt preview', () => {
-  const preview = (id = projectId, cookie = alice) =>
-    t.app.inject({ method: 'GET', url: `/api/projects/${id}/rules/prompt-preview`, headers: { cookie } });
+  const preview = (id = projectId, cookie = alice, query = '') =>
+    t.app.inject({ method: 'GET', url: `/api/projects/${id}/rules/prompt-preview${query}`, headers: { cookie } });
+  const SCHEDULE = '?triggerType=schedule';
+  const linesOf = (res: Awaited<ReturnType<typeof preview>>): string[] => {
+    expect(res.statusCode, res.body).toBe(200);
+    return (expectContract('rules.promptPreview', res) as { systemLines: string[] }).systemLines;
+  };
+  const save = (purpose: string, template: string) =>
+    asOwner('insert into platform_prompt_templates (purpose, template, updated_by) values ($1, $2, $3)', [
+      purpose,
+      template,
+      'seed-admin',
+    ]);
+  const saveBoth = async (): Promise<void> => {
+    await save('ticket-execution', 'Ticket marker B {{ticket_url}} {{repository}} {{user_args}}');
+    await save('schedule-execution', 'Scheduled marker A for {{repository}}.\nSecond line.');
+  };
   const asOwner = async (sqlText: string, params: string[] = []): Promise<void> => {
     const owner = new pg.Client({ connectionString: t.pg.ownerUrl });
     await owner.connect();
@@ -667,6 +688,81 @@ describe('prompt preview', () => {
     const cross = await preview(projectId, bob);
     expect(cross.statusCode).toBe(404);
     expect(cross.body).not.toContain(await repoOfProject());
+  });
+
+  it('schedule: with nothing saved the lines are the built-in default with the repository', async () => {
+    const repository = await repoOfProject();
+    expect(linesOf(await preview(projectId, alice, SCHEDULE))).toEqual([
+      `Repository: ${repository}. This run was started by a schedule and has no ticket. Work in the checked-out repository.`,
+    ]);
+    expect(linesOf(await preview(projectId, alice, SCHEDULE))).toEqual(
+      renderPromptTemplate(DEFAULT_SCHEDULE_PROMPT_TEMPLATE, values(repository)).split('\n'),
+    );
+  });
+
+  it('schedule: a saved prompt is shown, and the ticket prompt is not', async () => {
+    await saveBoth();
+    expect(linesOf(await preview(projectId, alice, SCHEDULE))).toEqual([
+      `Scheduled marker A for ${await repoOfProject()}.`,
+      'Second line.',
+    ]);
+  });
+
+  it('no triggerType gives the ticket prompt', async () => {
+    await saveBoth();
+    const expected = [
+      `Ticket marker B ${PROMPT_PREVIEW_VALUES.ticketUrl} ${await repoOfProject()} ${PROMPT_PREVIEW_VALUES.userArgs}`,
+    ];
+    expect(linesOf(await preview())).toEqual(expected);
+    expect(linesOf(await preview(projectId, alice, '?triggerType=command'))).toEqual(expected);
+  });
+
+  it('schedule: a project with no repository previews the sample repository', async () => {
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: alice },
+      payload: { name: 'no-repository-schedule-preview' },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { id: string }).id;
+    expect(linesOf(await preview(id, alice, SCHEDULE))).toEqual(
+      renderPromptTemplate(DEFAULT_SCHEDULE_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES).split('\n'),
+    );
+  });
+
+  it('an unknown triggerType is 400', async () => {
+    expect((await preview(projectId, alice, '?triggerType=webhook')).statusCode).toBe(400);
+    expect((await preview(projectId, alice, '?triggerType=')).statusCode).toBe(400);
+  });
+
+  it('schedule: access', async () => {
+    await saveBoth();
+    const admin = await inviteAndLogin(t, orgId, 'preview-sched-admin', 'admin', { type: 'org' });
+    expect((await preview(projectId, admin, SCHEDULE)).statusCode).toBe(200);
+    const member = await inviteAndLogin(t, orgId, 'preview-sched-member', 'member', { type: 'org' });
+    expect((await preview(projectId, member, SCHEDULE)).statusCode).toBe(403);
+    expect((await preview(projectId, '', SCHEDULE)).statusCode).toBe(401);
+
+    const bobProject = await makeProject(t, bob, await installFake(t, bob));
+    const cross = await preview(bobProject.projectId, alice, SCHEDULE);
+    expect(cross.statusCode).toBe(404);
+    expect(cross.body).not.toContain(bobProject.repoPath);
+    expect(cross.body).not.toContain(await repoOfProject());
+    const reverse = await preview(projectId, bob, SCHEDULE);
+    expect(reverse.statusCode).toBe(404);
+    expect(reverse.body).not.toContain(await repoOfProject());
+    expect(reverse.body).not.toContain(bobProject.repoPath);
+
+    const p2 = await makeProject(t, alice, await installFake(t, alice));
+    const p1Admin = await inviteAndLogin(t, orgId, 'preview-sched-p1', 'admin', {
+      type: 'project',
+      projectIds: [projectId],
+    });
+    expect((await preview(projectId, p1Admin, SCHEDULE)).statusCode).toBe(200);
+    const outOfScope = await preview(p2.projectId, p1Admin, SCHEDULE);
+    expect(outOfScope.statusCode).toBe(404);
+    expect(outOfScope.body).not.toContain(p2.repoPath);
   });
 });
 

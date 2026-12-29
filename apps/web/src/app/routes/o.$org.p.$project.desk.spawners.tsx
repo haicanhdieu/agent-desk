@@ -29,7 +29,6 @@ import { browserTimeZone, nextRunsOf, supportedTimeZones, useRuleForm } from '@/
 import { toRunnerWhereOptions } from '@/features/runners/map';
 import { runnerQueries } from '@/features/runners/queries';
 import { useProjectPlugins } from '@/features/projects/plugins';
-import { projectsQueries } from '@/features/projects/queries';
 import { agentCapabilitiesOf } from '@/mocks/agent';
 import { spawnerName, toModelList, type DeleteRuleDialogProps } from '@/components';
 import { DeskRules, RulePane, type DeskRulesProps } from '@/screens';
@@ -86,7 +85,6 @@ function DeskSpawnersPage() {
   const toast = useToast();
   const now = useNow();
   const frame = useDeskFrame(org, projectId, now);
-  const { data: project } = useSuspenseQuery(projectsQueries.detail(org, projectId));
   const current = pageOfSearch(search);
   const tab: SpawnerTab = search.tab ?? 'all';
   const [pageSize] = usePageSize();
@@ -193,7 +191,6 @@ function DeskSpawnersPage() {
             org={org}
             projectId={projectId}
             rule={editing}
-            repository={project.repoPath ?? 'the repository'}
             agents={agents}
             agentsState={agentsState}
             canReadRunners={rights.setup}
@@ -214,8 +211,6 @@ interface RuleEditorProps {
   projectId: string;
   /** The spawner to edit; none creates one. */
   rule?: RuleDto;
-  /** `owner/name`, for the scheduled prompt's repository line. */
-  repository: string;
   agents: AgentDto[];
   /** `locked`: the reader cannot see the agent list (or it failed): each rule keeps its agent. */
   agentsState: 'ready' | 'loading' | 'locked';
@@ -233,7 +228,6 @@ function RuleEditor({
   org,
   projectId,
   rule,
-  repository,
   agents,
   agentsState,
   canReadRunners,
@@ -250,7 +244,7 @@ function RuleEditor({
     onSaved: onClose,
   });
   const { values } = form;
-  const promptPreview = usePromptPreview(org, projectId, true, values.trigger === 'schedule' ? repository : undefined);
+  const promptPreview = usePromptPreview(org, projectId, values.trigger);
   // A rule with no agent follows the default one, so its model list and default model are that agent's.
   const defaultAgent = agents.find((a) => a.isDefault);
   const chosen = values.agentId === null ? defaultAgent : agents.find((a) => a.id === values.agentId);

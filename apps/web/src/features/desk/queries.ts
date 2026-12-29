@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { ListRulesQuery, PageQuery } from '@agentdesk/contracts';
+import type { ListRulesQuery, PageQuery, RuleTriggerType } from '@agentdesk/contracts';
 import { WHOLE_SET } from '@/app/pagination';
 import { api } from '../api';
 import { resourcesKeys } from '../resources/queries';
@@ -46,12 +46,14 @@ export const deskQueries = {
     }),
   /** Page 1 at the maximum size: for the readers that need every rule (skill references, setup checks, a rule off the page). */
   allRules: (org: string, projectId: string) => deskQueries.rules(org, projectId, WHOLE_SET),
-  // The lines Agent Desk appends to a custom prompt change only with a deploy or the repo path.
-  promptPreview: (org: string, projectId: string) =>
+  // The lines Agent Desk appends to a custom prompt change when a platform admin saves or restores the prompt of that
+  // trigger type (or the repo path changes), so nothing is cached: a reopened form must never show old lines.
+  promptPreview: (org: string, projectId: string, triggerType: RuleTriggerType) =>
     queryOptions({
-      queryKey: [...deskKey(org, projectId), 'promptPreview'] as const,
-      queryFn: () => api.rules.promptPreview({ params: { projectId } }),
-      staleTime: Infinity,
+      queryKey: [...deskKey(org, projectId), 'promptPreview', triggerType] as const,
+      queryFn: () => api.rules.promptPreview({ params: { projectId }, query: { triggerType } }),
+      staleTime: 0,
+      gcTime: 0,
     }),
   agents: (org: string, projectId: string, q: PageQuery) =>
     queryOptions({

@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-26 against 91b2c371 plus the two-line default change; the project-wide limit columns re-checked against 95936ad6
+- Last verified: 2026-12-26 against 91b2c371 plus the two-line default change; the prompt templates per trigger type on 2026-12-29 with the #750 change; the project-wide limit columns re-checked against 95936ad6
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
@@ -17,6 +17,8 @@ Agent plugins, agent configurations, prompts and effort, and usage and price est
 | Save agent credential and API address                   | `secret:update`                  | project  | agent row, its Secret                     |
 | Spawners (rules) and prompt preview, Run now            | `rule:read/create/update/delete` | project  | rules, platform template                  |
 | Platform prompt templates and preview                   | `platform-setting:read/update`   | platform | none (platform text)                      |
+
+The project's prompt preview reads the template of the asked trigger type and fills in that project's repository (`apps/api/src/rules/rules.service.ts`).
 
 The source of truth is `packages/contracts/src/route-access.ts`.
 
@@ -52,14 +54,14 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 ### Prompts
 
 - A spawner binds exactly one of a skill or a custom prompt (at most 4000 characters). `reply` is a reserved command. `packages/contracts/src/schemas/rules.ts`, `packages/db/migrations/0012_rule_custom_prompt.sql`
-- The prompt is one first line (the skill line, or the custom text) followed by the ticket template. Custom text replaces only that first line; the system lines come last. `packages/core/src/router/prompt.ts`
-- A run with no ticket (a schedule firing or Run now) uses the schedule template instead: the same first line, then the built-in `DEFAULT_SCHEDULE_PROMPT_TEMPLATE`, which names only the repository (`{{repository}}`) and keeps the memory and status lines. The platform admin cannot replace it; it is snapshotted on the run like the ticket template. `packages/core/src/router/prompt.ts`, `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/intake/process-spawner-firing.ts`
+- The prompt is one first line (the skill line, or the custom text) followed by the platform template of the spawner's trigger type. Custom text replaces only that first line; the system lines come last. `packages/core/src/router/prompt.ts`
+- There is one template per trigger type, chosen by the trigger type and never by the trigger source: `ticket-execution` for `command`, `schedule-execution` for `schedule`. A run with no ticket (a schedule firing or Run now) has the schedule one. `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/prompt-template-store.ts`, `packages/core/src/intake/process-spawner-firing.ts`
 - Template placeholders are filled in one pass with one-line values, so ticket text cannot add lines or placeholders. The prompt MUST reach the runner as data (env), never through a shell string. `packages/core/src/router/prompt.ts`
 - Duplicate active runs on a ticket are detected by spawner id for custom prompts and by skill name for skill spawners. `packages/core/src/router/route-event.ts`
 - The built prompt is stored once per run as `final_prompt`, redacted. `apps/worker/src/activities/run.activities.impl.ts`
-- A platform admin may replace the ticket template. It lives in `platform_prompt_templates` (no `org_id`, no RLS), one row per purpose, and MUST keep all three placeholders (at most 8000 characters). It MUST NOT hold secrets or tenant data. `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/prompt-template-store.ts`
-- Intake stores the template on every ticket run (the saved one, else the built-in `DEFAULT_TICKET_PROMPT_TEMPLATE`), so a later save or a new built-in default changes only later runs. The built-in default is the ticket line and the arguments line only. A run with a null template renders the current built-in default. `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/router/prompt.ts`, `apps/worker/src/activities/run.activities.impl.ts`
-- Audit entries for template changes hold the action and length, not the text. `apps/api/src/prompt-templates/prompt-templates.service.ts`
+- A platform admin may replace either template. Each is one row per purpose in `platform_prompt_templates` (no `org_id`, no RLS); with no row the built-in default is in force. A template is not blank and at most 8000 characters, and MUST NOT hold secrets or tenant data. `ticket-execution` MUST keep `{{ticket_url}}`, `{{repository}}` and `{{user_args}}`; `schedule-execution` MUST keep `{{repository}}` and is refused with `{{ticket_url}}` or `{{user_args}}`. Save and preview check this. `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/prompt-template-store.ts`, `apps/api/src/prompt-templates/prompt-templates.service.ts`
+- Intake and the spawner firing store the template on every run (the saved one, else the built-in default), so a later save or a new built-in default changes only later runs. The worker renders that stored text, or the current built-in default of its kind when it is null. The built-in ticket default is the ticket line and the arguments line only; the built-in schedule default is the repository line only. `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/intake/process-spawner-firing.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- Audit entries for template changes hold the action, the purpose and the length, not the text. `apps/api/src/prompt-templates/prompt-templates.service.ts`, `apps/api/src/audit/platform-audit.service.ts`
 - Effort is a closed list per agent plugin (Claude `low` to `max`, Codex `low` to `xhigh`, OpenCode none). The spawner save checks it, a firing freezes it, the worker checks it again and fails the run if the agent no longer accepts it. It is passed as `AGENT_EFFORT`. `apps/api/src/rules/rules.service.ts`, `plugins/claude-agent/src/manifest.ts`
 
 ### Usage

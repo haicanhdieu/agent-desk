@@ -41,7 +41,7 @@ import {
   type PlatformMemberRowView,
   type PlatformProjectRowView,
 } from '@/mocks';
-import { platformAuditResourceRows } from '@/mocks/platform/audit';
+import { platformAuditPromptRows, platformAuditResourceRows } from '@/mocks/platform/audit';
 import { PlatformAudit as PlatformAuditScreen, type PlatformAuditProps } from './PlatformAudit';
 import { PlatformAdmins as PlatformAdminsScreen, type PlatformAdminsProps } from './PlatformAdmins';
 import { PlatformOrgDetail as PlatformOrgDetailScreen, type PlatformOrgDetailProps } from './PlatformOrgDetail';
@@ -478,6 +478,17 @@ export const PlatformAuditPaged: Story = {
 export const PlatformAuditResourceLimits: Story = {
   name: 'Platform audit log, resource limits updated',
   render: () => audit({ view: { kind: 'ready', rows: platformAuditResourceRows, pagination } }),
+};
+export const PlatformAuditSystemPrompts: Story = {
+  name: 'Platform audit log, system prompt changes, one from before prompts were named',
+  render: () =>
+    audit({
+      view: {
+        kind: 'ready',
+        rows: platformAuditPromptRows,
+        pagination: { ...pagination, total: platformAuditPromptRows.length },
+      },
+    }),
 };
 export const PlatformAuditOrgChip: Story = {
   name: 'Platform audit log, from "View audit log": filtered to one org, removable chip',

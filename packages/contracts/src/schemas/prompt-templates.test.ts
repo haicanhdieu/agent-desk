@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreatePromptTemplateRequest,
+  DEFAULT_PROMPT_TEMPLATES,
   DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
   DEFAULT_TICKET_PROMPT_TEMPLATE,
+  placeholdersOf,
   PROMPT_PLACEHOLDERS,
   PROMPT_PREVIEW_VALUES,
+  PROMPT_PURPOSE_BY_TRIGGER,
   PROMPT_PURPOSES,
   PROMPT_TEMPLATE_MAX_CHARS,
   PromptPreviewRequest,
@@ -12,34 +15,38 @@ import {
   PromptPurpose,
   PromptTemplateBody,
   PromptTemplateDto,
+  templateProblem,
   validateTemplate,
 } from './prompt-templates';
+import { RuleTriggerType } from '../enums';
 
 const ALL_TOKENS = '{{ticket_url}} {{repository}} {{user_args}}';
 
 describe('validateTemplate', () => {
   it('accepts the default template', () => {
-    expect(validateTemplate(DEFAULT_TICKET_PROMPT_TEMPLATE)).toEqual({ ok: true });
+    expect(validateTemplate('ticket-execution', DEFAULT_TICKET_PROMPT_TEMPLATE)).toEqual({ ok: true });
   });
 
   it.each(['', ' \n '])('rejects %j as blank', (text) => {
-    expect(validateTemplate(text)).toEqual({ ok: false, reason: 'blank', missing: [] });
+    expect(validateTemplate('ticket-execution', text)).toEqual({ ok: false, reason: 'blank', missing: [] });
   });
 
   it('rejects 8001 characters as too_long and accepts exactly 8000', () => {
     const pad = (n: number) => `${ALL_TOKENS}${'x'.repeat(n - ALL_TOKENS.length)}`;
     expect(PROMPT_TEMPLATE_MAX_CHARS).toBe(8000);
-    expect(validateTemplate(pad(8000))).toEqual({ ok: true });
-    expect(validateTemplate(pad(8001))).toEqual({ ok: false, reason: 'too_long', missing: [] });
+    expect(validateTemplate('ticket-execution', pad(8000))).toEqual({ ok: true });
+    expect(validateTemplate('ticket-execution', pad(8001))).toEqual({ ok: false, reason: 'too_long', missing: [] });
   });
 
   it('checks blank before length before placeholders', () => {
-    expect(validateTemplate('x'.repeat(8001))).toMatchObject({ reason: 'too_long' });
-    expect(validateTemplate('short with no tokens')).toMatchObject({ reason: 'missing_placeholders' });
+    expect(validateTemplate('ticket-execution', 'x'.repeat(8001))).toMatchObject({ reason: 'too_long' });
+    expect(validateTemplate('ticket-execution', 'short with no tokens')).toMatchObject({
+      reason: 'missing_placeholders',
+    });
   });
 
   it('reports the missing tokens in placeholder order', () => {
-    expect(validateTemplate('only {{repository}} here')).toEqual({
+    expect(validateTemplate('ticket-execution', 'only {{repository}} here')).toEqual({
       ok: false,
       reason: 'missing_placeholders',
       missing: ['{{ticket_url}}', '{{user_args}}'],
@@ -47,12 +54,12 @@ describe('validateTemplate', () => {
   });
 
   it('treats {{ticketurl}} as a missing {{ticket_url}}', () => {
-    const r = validateTemplate('{{ticketurl}} {{repository}} {{user_args}}');
+    const r = validateTemplate('ticket-execution', '{{ticketurl}} {{repository}} {{user_args}}');
     expect(r).toEqual({ ok: false, reason: 'missing_placeholders', missing: ['{{ticket_url}}'] });
   });
 
   it('accepts a template holding all three tokens', () => {
-    expect(validateTemplate(ALL_TOKENS)).toEqual({ ok: true });
+    expect(validateTemplate('ticket-execution', ALL_TOKENS)).toEqual({ ok: true });
   });
 });
 
@@ -76,7 +83,7 @@ describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
   it.each(['{{ticket_url}}', '{{repository}}', '{{user_args}}'])(
     'still requires %s: the default without it is refused (#694)',
     (token) => {
-      expect(validateTemplate(DEFAULT_TICKET_PROMPT_TEMPLATE.replaceAll(token, ''))).toEqual({
+      expect(validateTemplate('ticket-execution', DEFAULT_TICKET_PROMPT_TEMPLATE.replaceAll(token, ''))).toEqual({
         ok: false,
         reason: 'missing_placeholders',
         missing: [token],
@@ -85,26 +92,92 @@ describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
   );
 });
 
-describe('DEFAULT_SCHEDULE_PROMPT_TEMPLATE', () => {
-  const t = DEFAULT_SCHEDULE_PROMPT_TEMPLATE;
-  it('uses the repository placeholder only and has no ticket line', () => {
-    expect(t).toContain('{{repository}}');
-    expect(t.match(/\{\{[a-z_]+\}\}/g)).toEqual(['{{repository}}']);
-    expect(t).not.toContain('{{ticket_url}}');
-    expect(t).not.toContain('{{user_args}}');
-    expect(t).not.toContain('report back on the ticket');
-    expect(t).not.toContain('Ticket:');
+describe('prompt per trigger type', () => {
+  const S = 'schedule-execution';
+
+  it('the Scheduled default is exactly the repository line', () => {
+    expect(DEFAULT_SCHEDULE_PROMPT_TEMPLATE).toBe(
+      'Repository: {{repository}}. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
+    );
   });
-  it('keeps the RAM and agentdesk-status lines', () => {
-    expect(t).toContain('/sys/fs/cgroup/memory.max');
-    expect(t).toContain('agentdesk-status done');
-    expect(t).toContain('agentdesk-status needs_input');
+
+  it('every trigger type has a purpose and a default that passes its own validation', () => {
+    expect(PROMPT_PURPOSE_BY_TRIGGER).toEqual({ command: 'ticket-execution', schedule: 'schedule-execution' });
+    for (const type of RuleTriggerType.options) {
+      const purpose = PROMPT_PURPOSE_BY_TRIGGER[type];
+      expect(validateTemplate(purpose, DEFAULT_PROMPT_TEMPLATES[purpose])).toEqual({ ok: true });
+    }
+  });
+
+  it.each([
+    ['', 'The template must not be blank.'],
+    [' \n ', 'The template must not be blank.'],
+    [`{{repository}}${'a'.repeat(7987)}`, 'The template must be at most 8000 characters.'],
+    ['Run the schedule.', 'Missing required placeholders: {{repository}}'],
+    ['{{ repository }}', 'Missing required placeholders: {{repository}}'],
+    ['{{ticket_url}} {{user_args}}', 'Missing required placeholders: {{repository}}'],
+    ['{{repository}} {{ticket_url}}', 'Not available in scheduled runs: {{ticket_url}}. Remove it.'],
+    ['{{repository}} {{user_args}}', 'Not available in scheduled runs: {{user_args}}. Remove it.'],
+    [
+      '{{user_args}} {{repository}} {{ticket_url}}',
+      'Not available in scheduled runs: {{ticket_url}}, {{user_args}}. Remove them.',
+    ],
+  ])('schedule: %j is refused with one reason', (text, message) => {
+    expect(templateProblem(S, text)).toBe(message);
+  });
+
+  it.each([`{{repository}}${'a'.repeat(7986)}`, '{{repository}}', '{{repository}} {{branch}}'])(
+    'schedule: a valid text is accepted (%#)',
+    (text) => expect(templateProblem(S, text)).toBeUndefined(),
+  );
+
+  it('schedule: an unavailable placeholder has its own reason', () => {
+    expect(validateTemplate(S, '{{repository}} {{ticket_url}}')).toEqual({
+      ok: false,
+      reason: 'unavailable_placeholders',
+      unavailable: ['{{ticket_url}}'],
+    });
+  });
+
+  it.each([
+    ['', 'The template must not be blank.'],
+    [`${ALL_TOKENS}${'a'.repeat(8001 - ALL_TOKENS.length)}`, 'The template must be at most 8000 characters.'],
+    ['{{repository}} {{user_args}}', 'Missing required placeholders: {{ticket_url}}'],
+    ['{{ticket_url}} {{user_args}}', 'Missing required placeholders: {{repository}}'],
+    ['{{ticket_url}} {{repository}}', 'Missing required placeholders: {{user_args}}'],
+    ['Do the work.', 'Missing required placeholders: {{ticket_url}}, {{repository}}, {{user_args}}'],
+  ])('ticket trigger type: %j keeps its reason', (text, message) => {
+    expect(templateProblem('ticket-execution', text)).toBe(message);
+  });
+
+  it('each trigger type offers its own placeholders', () => {
+    expect(placeholdersOf(S).map((p) => p.token)).toEqual(['{{repository}}']);
+    expect(placeholdersOf('ticket-execution')).toEqual(PROMPT_PLACEHOLDERS);
+  });
+
+  it('CreatePromptTemplateRequest checks each trigger type at the template path', () => {
+    const scheduled = { purpose: S, template: '{{repository}}' };
+    expect(CreatePromptTemplateRequest.parse(scheduled)).toEqual(scheduled);
+    for (const purpose of PROMPT_PURPOSES) {
+      const bad = CreatePromptTemplateRequest.safeParse({ purpose, template: 'nothing here' });
+      expect(bad.error?.issues.map((i) => [i.path, i.message])).toEqual([
+        [['template'], templateProblem(purpose, 'nothing here')],
+      ]);
+    }
+  });
+
+  it('PromptPreviewRequest checks the schedule trigger type and defaults to the ticket prompt', () => {
+    expect(PromptPreviewRequest.parse({ template: ALL_TOKENS }).purpose).toBe('ticket-execution');
+    expect(PromptPreviewRequest.safeParse({ purpose: S, template: '{{repository}}' }).success).toBe(true);
+    expect(PromptPreviewRequest.safeParse({ template: '{{repository}}' }).success).toBe(false);
+    const bad = PromptPreviewRequest.safeParse({ purpose: S, template: ALL_TOKENS });
+    expect(bad.error?.issues[0]?.path).toEqual(['template']);
   });
 });
 
 describe('prompt constants', () => {
   it('lists the three placeholders with their samples', () => {
-    expect(PROMPT_PURPOSES).toEqual(['ticket-execution']);
+    expect(PROMPT_PURPOSES).toEqual(['ticket-execution', 'schedule-execution']);
     expect(PromptPurpose.parse('ticket-execution')).toBe('ticket-execution');
     expect(PromptPurpose.safeParse('x').success).toBe(false);
     expect(PROMPT_PLACEHOLDERS.map((p) => [p.name, p.token, p.sample])).toEqual([
@@ -125,11 +198,12 @@ describe('prompt constants', () => {
 });
 
 describe('prompt template schemas', () => {
-  it('PromptTemplateBody refines with validateTemplate on the template path', () => {
-    expect(PromptTemplateBody.safeParse({ template: ALL_TOKENS }).success).toBe(true);
-    const bad = PromptTemplateBody.safeParse({ template: 'nothing here' });
-    expect(bad.success).toBe(false);
-    expect(bad.error?.issues[0]?.path).toEqual(['template']);
+  it('PromptTemplateBody checks blank and length only, on the template path', () => {
+    expect(PromptTemplateBody.safeParse({ template: 'nothing here' }).success).toBe(true);
+    for (const template of ['', 'a'.repeat(8001)]) {
+      const bad = PromptTemplateBody.safeParse({ template });
+      expect(bad.error?.issues.map((i) => i.path)).toEqual([['template']]);
+    }
   });
 
   it('CreatePromptTemplateRequest needs a purpose and a valid template', () => {

@@ -160,7 +160,13 @@ export {
   type ProjectMenuPage,
 } from './shellMenus';
 export { checklistSteps, pendingInvitationsCount } from './onboarding';
-export { customTemplateText, defaultTemplateText, promptTemplateDto } from './dto/promptTemplates';
+export {
+  customTemplateText,
+  defaultTemplateText,
+  promptTemplateDto,
+  scheduledCustomTemplateText,
+  scheduledDefaultTemplateText,
+} from './dto/promptTemplates';
 export {
   invitationCards,
   invitationDetails,
