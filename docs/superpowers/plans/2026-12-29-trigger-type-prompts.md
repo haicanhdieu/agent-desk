@@ -405,17 +405,17 @@ Delivers the preview part of WI-5 (BR-10) and its access tests.
 - Consumes: `PromptPreviewQuery`, `loadPromptTemplate`.
 - Produces: `GET /api/projects/:projectId/rules/prompt-preview?triggerType=command|schedule`; service method `promptPreview(org: OrgContext, projectId: string, triggerType: RuleTriggerType): Promise<PromptPreviewDto>`.
 
-- [ ] **Step 1: Write the failing tests** in `describe('prompt preview')`. The `preview` helper takes an optional query string.
+- [x] **Step 1: Write the failing tests** in `describe('prompt preview')`. The `preview` helper takes an optional query string.
   - `schedule: with nothing saved the lines are the built-in default with the repository` equals `['Repository: <repo>. This run was started by a schedule and has no ticket. Work in the checked-out repository.']`.
   - `schedule: a saved prompt is shown, and the ticket prompt is not`: save both purposes (schedule: `Scheduled marker A for {{repository}}.\nSecond line.`); expect two lines, the first with this project's repository.
   - `no triggerType gives the ticket prompt`: same rows, no query, ticket lines.
   - `schedule: a project with no repository previews the sample repository`.
   - `an unknown triggerType is 400`.
   - `schedule: access`: 200 for an org admin; 403 for a member; 401 signed out; 404 for another org's project, with neither the project's nor the other org's repository name in the body; 404 on P2 for a project admin of P1. Extend the pattern of the existing two access cases, through the real guard.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run test/rules.int.test.ts -t "prompt preview"`. Expected: the new schedule and 400 cases FAIL; the access statuses may already pass.
-- [ ] **Step 3: Implement.** The controller reads the query through a `ZodPipe` of `routes.rules.promptPreview.query` and passes `triggerType`. The service calls `loadPromptTemplate(tx, triggerType)`; the `withOrg` read, the 404 and the sample repository fallback stay.
-- [ ] **Step 4:** Run Step 2 again. Expected: PASS. Typecheck the api: clean.
-- [ ] **Step 5:** Commit: `feat(api): preview the prompt of the chosen trigger type`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run test/rules.int.test.ts -t "prompt preview"`. Expected: the new schedule and 400 cases FAIL; the access statuses may already pass.
+- [x] **Step 3: Implement.** The controller reads the query through a `ZodPipe` of `routes.rules.promptPreview.query` and passes `triggerType`. The service calls `loadPromptTemplate(tx, triggerType)`; the `withOrg` read, the 404 and the sample repository fallback stay.
+- [x] **Step 4:** Run Step 2 again. Expected: PASS. Typecheck the api: clean.
+- [x] **Step 5:** Commit: `feat(api): preview the prompt of the chosen trigger type`.
 
 ---
 

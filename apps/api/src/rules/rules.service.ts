@@ -16,6 +16,7 @@ import {
   type RuleDto,
   type RunNowResponse,
   type RulePausedReason,
+  type RuleTriggerType,
   type TriggerConfig,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
@@ -276,7 +277,7 @@ export class RulesService {
     };
   }
 
-  async promptPreview(org: OrgContext, projectId: string): Promise<PromptPreviewDto> {
+  async promptPreview(org: OrgContext, projectId: string, triggerType: RuleTriggerType): Promise<PromptPreviewDto> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const [project] = await tx
         .select({ repoPath: projects.repoPath })
@@ -285,7 +286,7 @@ export class RulesService {
         .limit(1);
       if (!project) throw new NotFoundException('Project not found');
       // The active template (saved, else the built-in default) rendered with sample values: no credential read, no network.
-      const template = await loadPromptTemplate(tx, 'command');
+      const template = await loadPromptTemplate(tx, triggerType);
       const text = renderPromptTemplate(template, {
         ...PROMPT_PREVIEW_VALUES,
         repository: project.repoPath === '' ? PROMPT_PREVIEW_VALUES.repository : project.repoPath,

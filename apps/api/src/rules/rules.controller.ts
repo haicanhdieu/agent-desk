@@ -5,6 +5,7 @@ import {
   type ListRulesQuery,
   type Page,
   type PromptPreviewDto,
+  type PromptPreviewQuery,
   type RuleDto,
   type RunNowResponse,
   type UpdateRuleRequest,
@@ -19,6 +20,7 @@ const RuleParam = new ZodPipe(routes.rules.update.params);
 const ListQuery = new ZodPipe(routes.rules.list.query);
 const CreateBody = new ZodPipe(routes.rules.create.body);
 const UpdateBody = new ZodPipe(routes.rules.update.body);
+const PreviewQuery = new ZodPipe(routes.rules.promptPreview.query);
 
 @Controller()
 export class RulesController {
@@ -37,8 +39,9 @@ export class RulesController {
   promptPreview(
     @CurrentOrg() org: OrgContext,
     @Param(ProjectParam) p: { projectId: string },
+    @Query(PreviewQuery) q: PromptPreviewQuery,
   ): Promise<PromptPreviewDto> {
-    return this.service.promptPreview(org, p.projectId);
+    return this.service.promptPreview(org, p.projectId, q.triggerType);
   }
 
   @Post(routePath(routes.rules.create))
