@@ -40,7 +40,7 @@ Use this only if a fine-grained token cannot reach the repositories. Open [Token
 | --------------------- | -------- | ------ |
 | Personal access token | Yes      | Yes    |
 
-In the project, open **Connections**, add a connection, choose GitHub, then **Personal access token**, paste it and connect.
+In the project, open **Connections**, choose **Add connector**, choose GitHub, then **Personal access token**, paste it and connect.
 
 ## Organization approval and limits
 

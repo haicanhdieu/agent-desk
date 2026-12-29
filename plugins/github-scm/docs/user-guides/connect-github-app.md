@@ -57,7 +57,7 @@ Leaving **Client ID** and **Client secret** empty is the simplest setup. Fill in
 
 ## Connect and install
 
-1. In the project, open **Connections**, add a connection, and choose GitHub, then **GitHub App**.
+1. In the project, open **Connections**, choose **Add connector**, and choose GitHub, then **GitHub App**.
 2. Enter the values and continue to GitHub.
 3. If the App is not installed yet, GitHub opens in a new tab. Choose the account, then **All repositories** or **Only select repositories**, and select **Install**. Keep the Agent Desk page open: it connects by itself.
 4. If you are not allowed to install it, GitHub offers to send a request. An organization owner has to approve it, and Agent Desk waits.

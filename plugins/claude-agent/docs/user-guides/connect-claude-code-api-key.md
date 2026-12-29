@@ -51,7 +51,7 @@ Agent Desk tests the credential after you save it. The agent shows **Ready**. Yo
 ## Expiry, replacing and removing
 
 - A key stops working at its expiration date, or when it is disabled or deleted in the Console. Create a new one, edit the agent, select **Replace** and paste it.
-- To stop using it, delete the agent on **Connections**. Deleting is refused while a rule names the agent or it has open runs. Then delete the key in the Console.
+- To stop using it, delete the agent on **Connections**. Deleting is refused for the default or only agent, while a spawner names the agent, or while a run still needs it. Then delete the key in the Console.
 
 ## Common errors
 
@@ -60,7 +60,6 @@ Agent Desk tests the credential after you save it. The agent shows **Ready**. Yo
 | **Credential rejected**           | The key is wrong, expired, disabled or copied only in part. Create a new one |
 | Runs fail on billing or credits   | Ask an organization admin to add credits or fix billing in the Console       |
 | Runs fail on rate or spend limits | Wait, or ask an organization admin to raise the limit                        |
-| Runs cannot use this sign-in type | Ask your operator to allow it, or use the **Subscription token** choice      |
 
 ## Official docs
 

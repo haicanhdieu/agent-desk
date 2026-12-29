@@ -56,7 +56,7 @@ Agent Desk tests the credential after you save it. The agent shows **Ready**. Yo
 ## Expiry, replacing and removing
 
 - The token lasts one year. Before it ends, run `claude setup-token` again, edit the agent, select **Replace** and paste the new token.
-- To stop using it, delete the agent on **Connections**. Deleting is refused while a rule names the agent or it has open runs. Runs already in progress keep the credential they started with.
+- To stop using it, delete the agent on **Connections**. Deleting is refused for the default or only agent, while a spawner names the agent, or while a run still needs it. Runs already in progress keep the credential they started with.
 
 ## Common errors
 
@@ -64,7 +64,6 @@ Agent Desk tests the credential after you save it. The agent shows **Ready**. Yo
 | ------------------------------------------ | --------------------------------------------------------------------------------- |
 | `claude` or `setup-token` is not found     | Install or update Claude Code                                                     |
 | **Credential rejected**                    | The token is expired or copied only in part. Run the command again and replace it |
-| Runs cannot use this sign-in type          | Ask your operator to allow it, or use the **API key** choice                      |
 | Runs stop because a usage limit is reached | Wait for your plan's limit to reset, or use the **API key** choice                |
 
 ## Official docs
