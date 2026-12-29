@@ -1,0 +1,12 @@
+/* One of the form's three parts, in order When, What, Who. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* The section's h3: the size and weight of the pane's field labels, one step up. */
+.sectionTitle {
+  margin: 0;
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
