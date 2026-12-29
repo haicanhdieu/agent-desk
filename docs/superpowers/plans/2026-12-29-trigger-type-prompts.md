@@ -574,7 +574,7 @@ Delivers the rest of WI-6 (BR-1 to BR-6, BR-12 to BR-14, BR-18 to BR-20).
 - Consumes: the screen props (Task 1, Task 7), the mock scenarios (Task 8), `DEFAULT_PROMPT_TEMPLATES`, `PROMPT_PURPOSE_BY_TRIGGER`, `promptTemplatesQuery(purpose)`.
 - Produces: `/platform/system-prompt?type=command|schedule`; `usePreviewPrompt(purpose: PromptPurpose)` sends `{ purpose, template }`.
 
-- [ ] **Step 1: Write the failing tests** in `systemPrompt.route.test.tsx`. Existing cases keep their assertions.
+- [x] **Step 1: Write the failing tests** in `systemPrompt.route.test.tsx`. Existing cases keep their assertions.
   - `Scheduled shows its default`: `?type=schedule`, the text equals the literal Scheduled default, region `Scheduled-run prompt` tagged Default.
   - `each tab shows its own saved text and tag`, for `customized` and `scheduleCustomized`.
   - `a bad type in the URL opens By command`; `pressing Scheduled puts type=schedule in the URL and keeps focus on the tab`.
@@ -585,16 +585,16 @@ Delivers the rest of WI-6 (BR-1 to BR-6, BR-12 to BR-14, BR-18 to BR-20).
   - `a failed save on Scheduled keeps the text`: 500 shows the banner; a 400 at `/template` shows its message under the field.
   - `Preview of Scheduled sends its purpose and saves nothing`.
   - `a 403 replaces the page on ?type=schedule`: no tab and no editor.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/features/platform/systemPrompt.route.test.tsx -t "Scheduled|tab|type|mark|unsaved"`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/features/platform/systemPrompt.route.test.tsx -t "Scheduled|tab|type|mark|unsaved"`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - `validateSearch` with `type: RuleTriggerType.optional().catch(undefined)`; absent means command. `onTypeChange` navigates with `type: next === 'command' ? undefined : next`, the pattern of the Spawners tabs.
   - One local hook, `usePromptTab(type, active)`, called once per type and always for both. It owns the purpose's list query, draft, field error, restore dialog state, and its own save, preview and restore hooks. TanStack Query applies new options to a mutation in flight, so one shared set could write to the wrong prompt.
   - The list query uses `enabled: (q) => active || q.state.data !== undefined`.
   - `unsaved` is `draft !== undefined && draft !== (saved?.template ?? DEFAULT_PROMPT_TEMPLATES[purpose])`. Save and restore success clear that purpose's draft only.
   - The toast is page level. View, tag, text and preview come from the active tab.
   - Rewrite the route's header comment and the comments of the three mutations that say "ticket prompt".
-- [ ] **Step 4:** Run Step 2 again plus `-t "saving|restore default|preview|reading"`. Expected: PASS. `pnpm typecheck` is clean in every package except files of tasks still in progress.
-- [ ] **Step 5:** Commit: `feat(web): edit the scheduled system prompt on its own tab`.
+- [x] **Step 4:** Run Step 2 again plus `-t "saving|restore default|preview|reading"`. Expected: PASS. `pnpm typecheck` is clean in every package except files of tasks still in progress.
+- [x] **Step 5:** Commit: `feat(web): edit the scheduled system prompt on its own tab`.
 
 ---
 

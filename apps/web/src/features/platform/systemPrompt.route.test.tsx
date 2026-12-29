@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { customTemplateText, defaultTemplateText } from '@/mocks';
-import { promptTemplateDto } from '@/mocks/dto/promptTemplates';
+import { promptTemplateDto, scheduledCustomTemplateText } from '@/mocks/dto/promptTemplates';
 import { problemResponse } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
 import {
@@ -230,5 +230,239 @@ describe('System prompt page: navigation', () => {
     await ready();
     expect(router.state.location.pathname).toBe(PATH);
     expect(within(menu).getByRole('link', { name: 'System prompt' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
+const SCHEDULED = `${PATH}?type=schedule`;
+const SCHEDULED_DEFAULT =
+  'Repository: {{repository}}. This run was started by a schedule and has no ticket. Work in the checked-out repository.';
+const byCommand = () => screen.getByRole('tab', { name: /^By command/ });
+const scheduled = () => screen.getByRole('tab', { name: /^Scheduled/ });
+const region = (name: 'Ticket-execution prompt' | 'Scheduled-run prompt') =>
+  within(screen.getByRole('region', { name }));
+const scheduledRegion = () => region('Scheduled-run prompt');
+const shows = (text: string) => waitFor(() => expect(editor()).toHaveValue(text));
+const save = () => screen.getByRole('button', { name: 'Save' });
+/** The JSON bodies of the POSTs to `path`; each request then goes on to the mock API. */
+const bodiesOfPost = (path: string) => {
+  const bodies: unknown[] = [];
+  server.use(
+    http.post(path, async ({ request }) => {
+      bodies.push(await request.clone().json());
+    }),
+  );
+  return bodies;
+};
+/** Both prompts saved. */
+const asBothCustomized = () => {
+  asAdmin('customized')();
+  createPromptTemplate({ purpose: 'schedule-execution', template: scheduledCustomTemplateText });
+};
+
+describe('System prompt page: the Scheduled tab', () => {
+  it('Scheduled shows its default', async () => {
+    await renderRoute(SCHEDULED, { scenario: asAdmin() });
+    await ready();
+    await shows(SCHEDULED_DEFAULT);
+    expect(scheduled()).toHaveAttribute('aria-selected', 'true');
+    expect(scheduledRegion().getByText('Default')).toBeInTheDocument();
+  });
+
+  it.each([
+    { scenario: 'customized', command: [customTemplateText, 'Customized'], schedule: [SCHEDULED_DEFAULT, 'Default'] },
+    {
+      scenario: 'scheduleCustomized',
+      command: [defaultTemplateText, 'Default'],
+      schedule: [scheduledCustomTemplateText, 'Customized'],
+    },
+  ] as const)('each tab shows its own saved text and tag: $scenario', async ({ scenario, command, schedule }) => {
+    const { user } = await renderRoute(PATH, { scenario: asAdmin(scenario) });
+    await ready();
+    await shows(command[0]);
+    expect(region('Ticket-execution prompt').getByText(command[1])).toBeInTheDocument();
+    await user.click(scheduled());
+    await shows(schedule[0]);
+    expect(scheduledRegion().getByText(schedule[1])).toBeInTheDocument();
+  });
+
+  it('a bad type in the URL opens By command', async () => {
+    await renderRoute(`${PATH}?type=bogus`, { scenario: asAdmin() });
+    await ready();
+    await shows(defaultTemplateText);
+    expect(byCommand()).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('pressing Scheduled puts type=schedule in the URL and keeps focus on the tab', async () => {
+    const { user, router } = await renderRoute(PATH, { scenario: asAdmin() });
+    await ready();
+    await shows(defaultTemplateText);
+    await user.click(scheduled());
+    await shows(SCHEDULED_DEFAULT);
+    expect(router.state.location.search).toEqual({ type: 'schedule' });
+    expect(scheduled()).toHaveFocus();
+    await user.click(byCommand());
+    await shows(defaultTemplateText);
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it('saving Scheduled creates purpose schedule-execution and leaves By command alone', async () => {
+    const posted = bodiesOfPost(LIST);
+    const { user } = await renderRoute(SCHEDULED, { scenario: asAdmin() });
+    await ready();
+    await shows(SCHEDULED_DEFAULT);
+    await user.type(editor(), ' More.');
+    await user.click(save());
+    expect(await screen.findByText('System prompt saved')).toBeInTheDocument();
+    expect(posted).toEqual([{ purpose: 'schedule-execution', template: `${SCHEDULED_DEFAULT} More.` }]);
+    await waitFor(() => expect(scheduledRegion().getByText('Customized')).toBeInTheDocument());
+    await user.click(byCommand());
+    await shows(defaultTemplateText);
+    expect(region('Ticket-execution prompt').getByText('Default')).toBeInTheDocument();
+  });
+
+  it('restoring Scheduled deletes its own row and leaves By command alone', async () => {
+    track();
+    const { user } = await renderRoute(SCHEDULED, { scenario: asBothCustomized });
+    await ready();
+    await shows(scheduledCustomTemplateText);
+    await user.click(screen.getByRole('button', { name: 'Restore default' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restore the default prompt?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Restore default' }));
+    expect(await screen.findByText('Default prompt restored')).toBeInTheDocument();
+    await shows(SCHEDULED_DEFAULT);
+    expect(scheduledRegion().getByText('Default')).toBeInTheDocument();
+    expect(seen.filter((s) => s.startsWith('DELETE '))).toHaveLength(1);
+    expect(count(`DELETE ${LIST}/${promptTemplateDto.id}`)).toBe(0);
+    await user.click(byCommand());
+    await shows(customTemplateText);
+    expect(region('Ticket-execution prompt').getByText('Customized')).toBeInTheDocument();
+  });
+
+  it('a save that ends after a tab switch lands in its own tab', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(LIST, async () => {
+        await held;
+      }),
+    );
+    const { user } = await renderRoute(PATH, { scenario: asAdmin() });
+    await ready();
+    await shows(defaultTemplateText);
+    await user.type(editor(), ' draft');
+    await user.click(scheduled());
+    await shows(SCHEDULED_DEFAULT);
+    await user.type(editor(), ' More.');
+    await user.click(save());
+    await user.click(byCommand());
+    release();
+    expect(await screen.findByText('System prompt saved')).toBeInTheDocument();
+    expect(editor()).toHaveValue(`${defaultTemplateText} draft`);
+    expect(region('Ticket-execution prompt').getByText('Default')).toBeInTheDocument();
+    expect(byCommand()).toHaveAccessibleName('By command Unsaved');
+    await waitFor(() => expect(scheduled()).toHaveAccessibleName('Scheduled'));
+    await user.click(scheduled());
+    await shows(`${SCHEDULED_DEFAULT} More.`);
+    expect(scheduledRegion().getByText('Customized')).toBeInTheDocument();
+  });
+
+  it('unsaved text survives a tab switch and sends nothing', async () => {
+    track();
+    const { user } = await renderRoute(PATH, { scenario: asAdmin() });
+    await ready();
+    await shows(defaultTemplateText);
+    await user.type(editor(), ' one');
+    await user.click(scheduled());
+    await shows(SCHEDULED_DEFAULT);
+    await user.type(editor(), ' two');
+    await user.click(byCommand());
+    await shows(`${defaultTemplateText} one`);
+    await user.click(scheduled());
+    await shows(`${SCHEDULED_DEFAULT} two`);
+    expect(seen.some((s) => s.startsWith('POST ') || s.startsWith('PUT '))).toBe(false);
+  });
+
+  it('the mark follows the text in force', async () => {
+    const { user } = await renderRoute(SCHEDULED, { scenario: asAdmin() });
+    await ready();
+    await shows(SCHEDULED_DEFAULT);
+    expect(scheduled()).toHaveAccessibleName('Scheduled');
+    await user.type(editor(), '!');
+    expect(scheduled()).toHaveAccessibleName('Scheduled Unsaved');
+    expect(byCommand()).toHaveAccessibleName('By command');
+    await user.click(byCommand());
+    await shows(defaultTemplateText);
+    expect(scheduled()).toHaveAccessibleName('Scheduled Unsaved');
+    await user.click(scheduled());
+    await user.type(editor(), '{Backspace}');
+    expect(scheduled()).toHaveAccessibleName('Scheduled');
+    await user.type(editor(), '!');
+    await user.click(save());
+    await waitFor(() => expect(scheduled()).toHaveAccessibleName('Scheduled'));
+    await shows(`${SCHEDULED_DEFAULT}!`);
+    await user.type(editor(), '?');
+    expect(scheduled()).toHaveAccessibleName('Scheduled Unsaved');
+    await user.type(editor(), '{Backspace}');
+    expect(scheduled()).toHaveAccessibleName('Scheduled');
+    await user.type(editor(), '?');
+    await user.click(screen.getByRole('button', { name: 'Restore default' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restore the default prompt?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Restore default' }));
+    await shows(SCHEDULED_DEFAULT);
+    expect(scheduled()).toHaveAccessibleName('Scheduled');
+  });
+
+  it('the mark stays after a failed save on Scheduled, which keeps the text', async () => {
+    const { user } = await renderRoute(SCHEDULED, { scenario: asAdmin('saveServerError') });
+    await ready();
+    await shows(SCHEDULED_DEFAULT);
+    await user.type(editor(), ' More.');
+    await user.click(save());
+    expect(await screen.findByText('Could not save. Nothing was applied.')).toBeInTheDocument();
+    expect(editor()).toHaveValue(`${SCHEDULED_DEFAULT} More.`);
+    expect(scheduled()).toHaveAccessibleName('Scheduled Unsaved');
+  });
+
+  it("a 400 at /template on Scheduled shows the API's message under the field", async () => {
+    server.use(
+      http.post(LIST, () =>
+        problemResponse({
+          status: 400,
+          title: 'Validation failed',
+          type: 'validation',
+          errors: [{ pointer: '/template', detail: 'The API says no.' }],
+        }),
+      ),
+    );
+    const { user } = await renderRoute(SCHEDULED, { scenario: asAdmin() });
+    await ready();
+    await shows(SCHEDULED_DEFAULT);
+    await user.type(editor(), ' More.');
+    await user.click(save());
+    expect(await screen.findByText('The API says no.')).toBeInTheDocument();
+    expect(editor()).toHaveValue(`${SCHEDULED_DEFAULT} More.`);
+    expect(editor()).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('Preview of Scheduled sends its purpose and saves nothing', async () => {
+    track();
+    const posted = bodiesOfPost('/api/platform/prompt-previews');
+    const { user } = await renderRoute(SCHEDULED, { scenario: asAdmin() });
+    await ready();
+    await shows(SCHEDULED_DEFAULT);
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByLabelText('Rendered prompt')).toHaveTextContent('Repository: acme/widgets.');
+    expect(posted).toEqual([{ purpose: 'schedule-execution', template: SCHEDULED_DEFAULT }]);
+    expect(seen.some((s) => s === `POST ${LIST}` || s.startsWith('PUT '))).toBe(false);
+  });
+
+  it('a 403 replaces the page on ?type=schedule', async () => {
+    server.use(http.get(LIST, () => problemResponse({ status: 403, title: 'Forbidden', type: 'forbidden' })));
+    await renderRoute(SCHEDULED, { scenario: asAdmin() });
+    expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });

@@ -1,40 +1,129 @@
 import { useState } from 'react';
-import { DEFAULT_TICKET_PROMPT_TEMPLATE, type PromptPurpose } from '@agentdesk/contracts';
+import {
+  DEFAULT_PROMPT_TEMPLATES,
+  PROMPT_PURPOSE_BY_TRIGGER,
+  RuleTriggerType,
+  type PromptTemplateDto,
+} from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
+import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { z } from 'zod';
 import { fieldErrorsFromProblem } from '@/features/desk/problem';
 import { useRestorePromptTemplate, usePreviewPrompt, useSavePromptTemplate } from '@/features/platform/mutations';
-import { usePromptTemplates } from '@/features/platform/queries';
+import { promptTemplatesQuery } from '@/features/platform/queries';
 import {
   PlatformSystemPrompt,
   type PlatformSystemPromptProps,
   type PlatformSystemPromptPreviewState,
 } from '@/screens/PlatformSystemPrompt';
 
-// The platform admin's System prompt page: the one ticket-execution prompt every new run starts with. No saved template
-// means the built-in default is in force. A 403 from the read shows the no-access state. UI only: nothing here grants
-// access, the API checks every call.
+const SystemPromptSearch = z.object({ type: RuleTriggerType.optional().catch(undefined) });
+
+// The platform admin's System prompt page: one tab per trigger type, each with the prompt its new runs start with
+// (`?type=schedule`; absent means command). No saved template means the built-in default is in force. A 403 from the
+// read shows the no-access state. UI only: nothing here grants access, the API checks every call.
 export const Route = createFileRoute('/platform/system-prompt')({
+  validateSearch: (search) => SystemPromptSearch.parse(search),
   staticData: { chrome: { mode: 'standard', scope: 'platform', item: 'platformSystemPrompt' } },
   component: PlatformSystemPromptPage,
 });
 
-const PURPOSE: PromptPurpose = 'ticket-execution';
-
-function PlatformSystemPromptPage() {
-  const list = usePromptTemplates(PURPOSE);
-  const save = useSavePromptTemplate(PURPOSE);
-  const preview = usePreviewPrompt();
-  const restore = useRestorePromptTemplate(PURPOSE);
+/**
+ * One tab's prompt: its list, draft and requests. The page calls it once per type, always for both, so a request that
+ * ends after a tab switch still writes to its own prompt. The list is read when the tab is first opened.
+ */
+function usePromptTab(type: RuleTriggerType, active: boolean) {
+  const purpose = PROMPT_PURPOSE_BY_TRIGGER[type];
+  const list = useQuery({
+    ...promptTemplatesQuery(purpose),
+    enabled: (query) => active || query.state.data !== undefined,
+  });
+  const save = useSavePromptTemplate(purpose);
+  const preview = usePreviewPrompt(purpose);
+  const restore = useRestorePromptTemplate(purpose);
   // The edited text; undefined means the editor shows the saved text (or the default).
   const [draft, setDraft] = useState<string>();
-  const [notice, setNotice] = useState<string>();
   // The API's message for the template field after a rejected save; cleared by the next edit.
   const [templateError, setTemplateError] = useState<string>();
   const [restoreOpen, setRestoreOpen] = useState(false);
 
-  const saved = list.data?.items[0];
-  const text = draft ?? saved?.template ?? DEFAULT_TICKET_PROMPT_TEMPLATE;
+  const saved: PromptTemplateDto | undefined = list.data?.items[0];
+  const inForce = saved?.template ?? DEFAULT_PROMPT_TEMPLATES[purpose];
+  const text = draft ?? inForce;
+
+  let previewState: PlatformSystemPromptPreviewState = { kind: 'none' };
+  if (preview.isPending) previewState = { kind: 'loading' };
+  else if (preview.isError) previewState = { kind: 'error' };
+  else if (preview.data) previewState = { kind: 'ready', text: preview.data.text };
+
+  const saveState: PlatformSystemPromptProps['saveState'] = save.isPending
+    ? 'saving'
+    : save.isError && templateError === undefined
+      ? 'failed'
+      : 'idle';
+  const restoreDialog: PlatformSystemPromptProps['restoreDialog'] = {
+    open: restoreOpen,
+    state: restore.isPending ? 'restoring' : restore.isError ? 'error' : 'idle',
+  };
+
+  const closeRestore = () => {
+    setRestoreOpen(false);
+    restore.reset();
+  };
+
+  return {
+    list,
+    text,
+    tag: saved ? ('Customized' as const) : ('Default' as const),
+    unsaved: draft !== undefined && draft !== inForce,
+    templateError,
+    saveState,
+    previewState,
+    restoreDialog,
+    edit: (next: string) => {
+      setDraft(next);
+      setTemplateError(undefined);
+      preview.reset();
+    },
+    save: (onSaved: () => void) =>
+      save.mutate(text, {
+        onSuccess: () => {
+          setDraft(undefined);
+          setTemplateError(undefined);
+          preview.reset();
+          onSaved();
+        },
+        onError: (e) => setTemplateError(fieldErrorsFromProblem(e, { '/template': 'template' }).fields.template),
+      }),
+    preview: () => preview.mutate(text),
+    openRestore: () => {
+      restore.reset();
+      setRestoreOpen(true);
+    },
+    closeRestore,
+    confirmRestore: (onRestored: () => void) =>
+      restore.mutate(undefined, {
+        onSuccess: (outcome) => {
+          closeRestore();
+          setDraft(undefined);
+          preview.reset();
+          if (outcome === 'restored') onRestored();
+        },
+      }),
+  };
+}
+
+function PlatformSystemPromptPage() {
+  const { type = 'command' } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const tabs: Record<RuleTriggerType, ReturnType<typeof usePromptTab>> = {
+    command: usePromptTab('command', type === 'command'),
+    schedule: usePromptTab('schedule', type === 'schedule'),
+  };
+  const [notice, setNotice] = useState<string>();
+  const tab = tabs[type];
+  const { list, templateError } = tab;
 
   let view: PlatformSystemPromptProps['view'] = 'ready';
   if (list.isError) view = list.error instanceof ApiError && list.error.status === 403 ? 'forbidden' : 'error';
@@ -42,64 +131,28 @@ function PlatformSystemPromptPage() {
 
   const failure = list.error instanceof ApiError ? list.error : undefined;
 
-  let previewState: PlatformSystemPromptPreviewState = { kind: 'none' };
-  if (preview.isPending) previewState = { kind: 'loading' };
-  else if (preview.isError) previewState = { kind: 'error' };
-  else if (preview.data) previewState = { kind: 'ready', text: preview.data.text };
-
-  const closeRestore = () => {
-    setRestoreOpen(false);
-    restore.reset();
-  };
-
   return (
     <PlatformSystemPrompt
+      type={type}
+      onTypeChange={(next) => void navigate({ search: { type: next === 'command' ? undefined : next } })}
+      unsaved={{ command: tabs.command.unsaved, schedule: tabs.schedule.unsaved }}
       view={view}
-      tag={saved ? 'Customized' : 'Default'}
-      text={text}
-      onTextChange={(next) => {
-        setDraft(next);
-        setTemplateError(undefined);
-        preview.reset();
-      }}
-      saveState={save.isPending ? 'saving' : save.isError && templateError === undefined ? 'failed' : 'idle'}
+      tag={tab.tag}
+      text={tab.text}
+      onTextChange={tab.edit}
+      saveState={tab.saveState}
       {...(templateError !== undefined && { templateError })}
-      previewState={previewState}
-      restoreDialog={{
-        open: restoreOpen,
-        state: restore.isPending ? 'restoring' : restore.isError ? 'error' : 'idle',
-      }}
+      previewState={tab.previewState}
+      restoreDialog={tab.restoreDialog}
       {...(failure?.requestId !== undefined && { requestId: failure.requestId })}
       {...(failure && { errorTitle: failure.title })}
       {...(notice && { notice: { title: notice, onDismiss: () => setNotice(undefined) } })}
-      onSave={() =>
-        save.mutate(text, {
-          onSuccess: () => {
-            setDraft(undefined);
-            setTemplateError(undefined);
-            preview.reset();
-            setNotice('System prompt saved');
-          },
-          onError: (e) => setTemplateError(fieldErrorsFromProblem(e, { '/template': 'template' }).fields.template),
-        })
-      }
-      onPreview={() => preview.mutate(text)}
+      onSave={() => tab.save(() => setNotice('System prompt saved'))}
+      onPreview={tab.preview}
       onRetry={() => void list.refetch()}
-      onRestoreOpen={() => {
-        restore.reset();
-        setRestoreOpen(true);
-      }}
-      onRestoreConfirm={() =>
-        restore.mutate(undefined, {
-          onSuccess: (outcome) => {
-            closeRestore();
-            setDraft(undefined);
-            preview.reset();
-            if (outcome === 'restored') setNotice('Default prompt restored');
-          },
-        })
-      }
-      onRestoreCancel={closeRestore}
+      onRestoreOpen={tab.openRestore}
+      onRestoreConfirm={() => tab.confirmRestore(() => setNotice('Default prompt restored'))}
+      onRestoreCancel={tab.closeRestore}
     />
   );
 }
