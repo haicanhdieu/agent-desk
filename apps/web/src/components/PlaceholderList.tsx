@@ -1,4 +1,4 @@
-import { PROMPT_PLACEHOLDERS, type PromptPlaceholderToken } from '@agentdesk/contracts';
+import { placeholdersOf, PROMPT_PURPOSE_BY_TRIGGER, type PromptPlaceholderToken } from '@agentdesk/contracts';
 import { Button } from '@/ds';
 import type { SpawnerTrigger } from '@/components/RuleSentence';
 import styles from './PlaceholderList.module.css';
@@ -13,7 +13,7 @@ export interface PlaceholderListProps {
 
 /** The placeholders a prompt template must contain, with their status and an Insert action. Controlled, text only. */
 export function PlaceholderList({ type = 'command', missing, onInsert }: PlaceholderListProps) {
-  const shown = PROMPT_PLACEHOLDERS.filter((p) => type === 'command' || p.token === '{{repository}}');
+  const shown = placeholdersOf(PROMPT_PURPOSE_BY_TRIGGER[type]);
   return (
     <ul className={styles.list}>
       {shown.map((p) => {

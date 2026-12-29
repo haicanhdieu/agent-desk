@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import {
-  PROMPT_PLACEHOLDERS,
+  placeholdersOf,
+  PROMPT_PURPOSE_BY_TRIGGER,
   PROMPT_TEMPLATE_MAX_CHARS,
-  PromptTemplateBody,
-  validateTemplate,
+  templateProblem,
   type PromptPlaceholderToken,
 } from '@agentdesk/contracts';
 import { Banner, Button, Field, Icon, Skeleton, TabPanel, Tabs, TextArea, Toast, ToastRegion } from '@/ds';
@@ -69,21 +69,6 @@ const COPY: Record<SpawnerTrigger, { title: string; lead: string; placeholders: 
     placeholders: 'Agent Desk fills this in for each run. It is required.',
   },
 };
-
-const requiredOf = (type: SpawnerTrigger) =>
-  PROMPT_PLACEHOLDERS.filter((p) => type === 'command' || p.token === '{{repository}}');
-
-/** The first reason the text cannot be saved, in the contract's own words, or undefined when it can. */
-function problemOf(text: string, type: SpawnerTrigger): string | undefined {
-  const result = validateTemplate(text);
-  const message = () => PromptTemplateBody.safeParse({ template: text }).error?.issues[0]?.message;
-  if (type === 'command') return result.ok ? undefined : message();
-  if (!result.ok && result.reason !== 'missing_placeholders') return message();
-  if (!text.includes('{{repository}}')) return 'Missing required placeholders: {{repository}}';
-  const refused = ['{{ticket_url}}', '{{user_args}}'].filter((token) => text.includes(token));
-  if (refused.length === 0) return undefined;
-  return `Not available in scheduled runs: ${refused.join(', ')}. Remove ${refused.length === 1 ? 'it' : 'them'}.`;
-}
 
 function PreviewCard({ state }: { state: PlatformSystemPromptPreviewState }) {
   return (
@@ -170,10 +155,10 @@ export function PlatformSystemPrompt({
     );
   }
 
-  const problem = problemOf(text, type) ?? templateError;
-  const missing: PromptPlaceholderToken[] = requiredOf(type)
-    .filter((p) => !text.includes(p.token))
-    .map((p) => p.token);
+  const purpose = PROMPT_PURPOSE_BY_TRIGGER[type];
+  const required = placeholdersOf(purpose);
+  const problem = templateProblem(purpose, text) ?? templateError;
+  const missing: PromptPlaceholderToken[] = required.filter((p) => !text.includes(p.token)).map((p) => p.token);
   const saving = saveState === 'saving';
   const previewing = previewState.kind === 'loading';
   const restoring = restoreDialog.state === 'restoring';
@@ -217,7 +202,7 @@ export function PlatformSystemPrompt({
       <div className={styles.col} aria-hidden="true">
         <section className={styles.card}>
           <Skeleton variant="block" height={18} width={120} />
-          {requiredOf(type).map((p) => (
+          {required.map((p) => (
             <Skeleton key={p.token} variant="block" height={40} width="100%" />
           ))}
         </section>

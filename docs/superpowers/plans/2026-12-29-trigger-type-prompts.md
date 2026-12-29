@@ -487,17 +487,17 @@ Delivers the component part of WI-6 and the tests of WI-11 (BR-1, BR-5, BR-6, BR
 - Consumes: `templateProblem`, `placeholdersOf`, `PROMPT_PURPOSE_BY_TRIGGER`; the promoted props of Task 1.
 - Produces: no prop changes.
 
-- [ ] **Step 1: Write the tests.** Existing screen cases pass `type="command"` and a no-op `onTypeChange` in the shared render helper.
+- [x] **Step 1: Write the tests.** Existing screen cases pass `type="command"` and a no-op `onTypeChange` in the shared render helper.
   - Screen, `Scheduled: %s`: for `''`, 8001 characters, `Run the schedule.`, `{{repository}} {{ticket_url}}`, `{{ticket_url}} {{user_args}}`, the alert reads exactly `templateProblem('schedule-execution', text)`, Save is disabled, and Preview focuses the editor and does not call `onPreview`.
   - Screen: Scheduled shows the region `Scheduled-run prompt`, its lead and `Agent Desk fills this in for each run. It is required.` with one list row; By command shows `Ticket-execution prompt` and three rows.
   - Screen: `unsaved={{ schedule: true }}` on By command names the tabs `By command` and `Scheduled Unsaved`; pressing Scheduled calls `onTypeChange('schedule')`.
   - Screen: the tabs stay for `loading` and `error`; `forbidden` has no tab.
   - `PlaceholderList` with `type="schedule"` has one row, `{{repository}}`.
   - `Tabs`: a tab with `mark: 'Unsaved'` has the accessible name `Scheduled Unsaved`; one without a mark has exactly its label as name.
-- [ ] **Step 2:** Run each file with `-t "Scheduled|schedule|mark|Unsaved"`. Expected: the screen cases FAIL, because `validateTemplate` now needs a purpose. The `Tabs` cases pass on the promoted code; they guard Spawners and Runners.
-- [ ] **Step 3: Implement.** Remove the local schedule check: `problemOf` becomes `templateProblem(PROMPT_PURPOSE_BY_TRIGGER[type], text)`, and `requiredOf` and the list's own filter become `placeholdersOf(...)`. Drop unused imports.
-- [ ] **Step 4:** Run the new cases plus `pnpm --filter @agentdesk/web exec vitest run src/screens/platformSystemPrompt.test.tsx -t "missing placeholders|blank template|over the limit"` and the smoke cases `PlatformSystemPrompt|ScheduledPrompt` of Task 1 Step 4. Expected: PASS.
-- [ ] **Step 5:** Commit: `feat(web): validate each system prompt by its type`.
+- [x] **Step 2:** Run each file with `-t "Scheduled|schedule|mark|Unsaved"`. Expected: the screen cases FAIL, because `validateTemplate` now needs a purpose. The `Tabs` cases pass on the promoted code; they guard Spawners and Runners.
+- [x] **Step 3: Implement.** Remove the local schedule check: `problemOf` becomes `templateProblem(PROMPT_PURPOSE_BY_TRIGGER[type], text)`, and `requiredOf` and the list's own filter become `placeholdersOf(...)`. Drop unused imports.
+- [x] **Step 4:** Run the new cases plus `pnpm --filter @agentdesk/web exec vitest run src/screens/platformSystemPrompt.test.tsx -t "missing placeholders|blank template|over the limit"` and the smoke cases `PlatformSystemPrompt|ScheduledPrompt` of Task 1 Step 4. Expected: PASS.
+- [x] **Step 5:** Commit: `feat(web): validate each system prompt by its type`.
 
 ---
 
