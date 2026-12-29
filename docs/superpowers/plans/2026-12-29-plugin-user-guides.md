@@ -380,7 +380,7 @@ expect(pat).not.toMatch(/project access token|Developer role/i);
 - Consumes: `guide`, `guideProblems` (Task 2).
 - Produces: the one method of each provider with `guide`.
 
-- [ ] **Step 1: Failing tests** (Jira pin `2.9.0` to `2.21.0`):
+- [x] **Step 1: Failing tests** (Jira pin `2.9.0` to `2.21.0`):
 
 ```ts
 // Jira
@@ -396,11 +396,11 @@ for (const t of ["doesn't use Power-up capabilities", 'trello.com/apps/admin', '
 for (const t of [/secret[^\n]*token/i, /closed|not shared/i, /not reachable|cannot reach/i]) expect(trello).toMatch(t); // BR-35
 ```
 
-- [ ] **Step 2:** Run `vitest run test/contract.test.ts -t "guide|contract|2\."` in `@agentdesk/plugin-jira-tracker` and `@agentdesk/plugin-trello-tracker`; expected FAIL.
-- [ ] **Step 3: Write both guides** from the official Atlassian and Trello docs, with the issue's field tables and "Must explain" points (dedicated bot account recommended; Jira tokens expire in 1 to 365 days; Trello tokens have read and write access and no expiry; a code host is still needed; Jira needs browse and comment rights, "Browse users and groups" for mapping, optional JQL `project = <KEY>` in backticks).
-- [ ] **Step 4: Manifests:** `'2.21.0'` and `guide`.
-- [ ] **Step 5:** Run Step 2's commands. Expected: PASS.
-- [ ] **Step 6:** Commit `feat(jira-tracker): add Jira and Trello guides`.
+- [x] **Step 2:** Run `vitest run test/contract.test.ts -t "guide|contract|2\."` in `@agentdesk/plugin-jira-tracker` and `@agentdesk/plugin-trello-tracker`; expected FAIL.
+- [x] **Step 3: Write both guides** from the official Atlassian and Trello docs, with the issue's field tables and "Must explain" points (dedicated bot account recommended; Jira tokens expire in 1 to 365 days; Trello tokens have read and write access and no expiry; a code host is still needed; Jira needs browse and comment rights, "Browse users and groups" for mapping, optional JQL `project = <KEY>` in backticks).
+- [x] **Step 4: Manifests:** `'2.21.0'` and `guide`.
+- [x] **Step 5:** Run Step 2's commands. Expected: PASS.
+- [x] **Step 6:** Commit `feat(jira-tracker): add Jira and Trello guides`.
 
 ---
 

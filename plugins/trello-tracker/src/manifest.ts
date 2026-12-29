@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import type { ProviderManifest } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 export const trelloManifest: ProviderManifest = {
   id: 'trello',
-  contractVersion: '2.3.0',
+  contractVersion: '2.21.0',
   displayName: 'Trello',
   // simple-icons 13.21.0 "trello" (https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/trello.svg), CC0.
   logo: {
@@ -50,6 +53,7 @@ export const trelloManifest: ProviderManifest = {
         },
       ],
       actsAsPerson: false,
+      guide: guide('connect-trello.md'),
       origin: {
         label: 'Allowed origin',
         help: "Trello asks for it when you create the app. Add it to the app's allowed origins.",

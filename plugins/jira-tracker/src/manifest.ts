@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import type { ProviderManifest } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 export const jiraManifest: ProviderManifest = {
   id: 'jira',
-  contractVersion: '2.9.0',
+  contractVersion: '2.21.0',
   displayName: 'Jira',
   // simple-icons 13.21.0 "jira" (https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/jira.svg), CC0.
   logo: {
@@ -55,6 +58,7 @@ export const jiraManifest: ProviderManifest = {
         },
       ],
       actsAsPerson: false,
+      guide: guide('connect-jira.md'),
       messages: {
         refused: {
           title: 'Jira would not let this account in',

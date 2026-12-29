@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ProviderManifestSchema, type PluginDeps } from '@agentdesk/plugin-sdk';
-import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { guideProblems, recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { jiraProvider } from '../src/index';
 import { jiraManifest } from '../src/manifest';
@@ -87,8 +87,8 @@ describe('Jira manifest guidance', () => {
     return f;
   };
 
-  it('manifest is 2.9.0', () => {
-    expect(manifest.contractVersion).toBe('2.9.0');
+  it('manifest is 2.21.0', () => {
+    expect(manifest.contractVersion).toBe('2.21.0');
   });
 
   it('each field has help and the API token link', () => {
@@ -124,5 +124,43 @@ describe('Jira manifest guidance', () => {
       'Creating a webhook in Jira needs the Administer Jira permission. Agent Desk cannot create it for you: you set it up by hand with Configure webhook.',
     );
     expect(manifest.docsUrl).toBe('https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md');
+  });
+});
+
+describe('Jira setup guide', () => {
+  const method = jiraManifest.connect[0];
+  const guide = method?.guide ?? '';
+
+  it('the guide is safe to show and lists dated official docs', () => {
+    expect(guideProblems(method?.guide ?? 'missing')).toEqual([]);
+    const docs = guide.split('## Official docs')[1]?.trim().split('\n') ?? [];
+    expect(docs.length).toBeGreaterThan(0);
+    for (const line of docs) expect(line).toMatch(/^- \[[^\]]+\]\(https:\/\/[^)]+\), checked \d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('the guide has its own steps for every value the manifest asks for', () => {
+    const fields = method?.kind === 'form' ? method.fields : [];
+    expect(fields).toHaveLength(3);
+    for (const field of fields) expect(guide).toContain(`- **${field.label}**`);
+    expect(guide).toContain('- **Secret**');
+  });
+
+  it('the guide says what Jira is, where each value comes from and how to fix errors', () => {
+    expect(guide).toMatch(/board only/i);
+    expect(guide).toContain('Atlassian Cloud only');
+    for (const t of [/does not say which/i, /CAPTCHA/, /path/i]) expect(guide).toMatch(t);
+    for (const t of [
+      'id.atlassian.com',
+      'address bar',
+      '.atlassian.net',
+      '`read:jira-work`',
+      '`read:jira-user`',
+      '`write:jira-work`',
+      'Administer Jira',
+      'Comment created',
+      'Configure webhook',
+      'Generate',
+    ])
+      expect(guide).toContain(t);
   });
 });

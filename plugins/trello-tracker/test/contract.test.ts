@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ProviderManifestSchema, type PluginDeps } from '@agentdesk/plugin-sdk';
-import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { guideProblems, recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { trelloProvider } from '../src/index';
 import { trelloManifest } from '../src/manifest';
@@ -139,5 +139,43 @@ describe('Trello provider contract', () => {
     await expect(connect.checkConnection({ ...base, credential: { apiKey: 'k'.repeat(32), token } })).resolves.toBe(
       'ok',
     );
+  });
+});
+
+describe('Trello setup guide', () => {
+  const method = trelloManifest.connect[0];
+  const guide = method?.guide ?? '';
+
+  it('the guide is safe to show and lists dated official docs', () => {
+    expect(guideProblems(method?.guide ?? 'missing')).toEqual([]);
+    const docs = guide.split('## Official docs')[1]?.trim().split('\n') ?? [];
+    expect(docs.length).toBeGreaterThan(0);
+    for (const line of docs) expect(line).toMatch(/^- \[[^\]]+\]\(https:\/\/[^)]+\), checked \d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('the guide has its own steps for every value the manifest asks for', () => {
+    const fields = method?.kind === 'form' ? method.fields : [];
+    expect(fields).toHaveLength(3);
+    for (const field of fields) expect(guide).toContain(`- **${field.label}**`);
+  });
+
+  it('manifest is 2.21.0', () => {
+    expect(trelloManifest.contractVersion).toBe('2.21.0');
+  });
+
+  it('the guide says what Trello is, where each value comes from and how to fix errors', () => {
+    expect(guide).toMatch(/board only/i);
+    for (const t of [
+      "doesn't use Power-up capabilities",
+      'trello.com/apps/admin',
+      'API key',
+      'Allowed origins',
+      '`<PUBLIC_ORIGIN>`',
+      'Create token on Trello',
+      'Create webhook',
+    ])
+      expect(guide).toContain(t);
+    for (const t of [/secret[^\n]*token/i, /closed|not shared/i, /not reachable|cannot reach/i])
+      expect(guide).toMatch(t);
   });
 });
