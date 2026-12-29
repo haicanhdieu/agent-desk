@@ -6,6 +6,11 @@
   flex-direction: column;
   gap: 16px;
 }
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;

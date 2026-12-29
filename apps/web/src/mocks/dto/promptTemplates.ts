@@ -29,3 +29,15 @@ export const promptTemplateDto: PromptTemplateDto = PromptTemplateDto.parse({
 
 /** The text the page shows for the built-in default. */
 export const defaultTemplateText = DEFAULT_TICKET_PROMPT_TEMPLATE;
+
+// The scheduled-run prompt. Text only: the contract has no purpose for its stored row yet.
+
+/** The built-in scheduled default. */
+export const scheduledDefaultTemplateText =
+  'Repository: {{repository}}. This run was started by a schedule and has no ticket. Work in the checked-out repository.';
+
+/** The custom text a customized scheduled scenario starts with. */
+export const scheduledCustomTemplateText = [
+  'Work in {{repository}}. A schedule started this run, so there is no ticket.',
+  'Open a pull request for any change you make.',
+].join('\n');

@@ -195,10 +195,10 @@ Delivers the presentational parts of WI-6, WI-7, WI-9 and WI-11.
   - `PlatformSystemPromptProps`: new `type: SpawnerTrigger`, `onTypeChange: (type: SpawnerTrigger) => void`, `unsaved?: Partial<Record<SpawnerTrigger, boolean>>`
   - `@/mocks`: `scheduledDefaultTemplateText`, `scheduledCustomTemplateText`, `scheduleSystemLines` (one line)
 
-- [ ] **Step 1:** From the worktree root run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote trigger-type-prompts`. Never copy or retype a next file. A listed file that ends up without a change is fine.
-- [ ] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `--finish`. The folder `apps/web/design/next-stories/trigger-type-prompts/` is gone afterwards.
-- [ ] **Step 3:** Run `pnpm --filter @agentdesk/web typecheck`. Expected: errors only in the files of the red window table above. Any other error means the promotion went wrong.
-- [ ] **Step 4:** Run the cases of the touched components and stories. Expected: PASS.
+- [x] **Step 1:** From the worktree root run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote trigger-type-prompts`. Never copy or retype a next file. A listed file that ends up without a change is fine.
+- [x] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `--finish`. The folder `apps/web/design/next-stories/trigger-type-prompts/` is gone afterwards.
+- [x] **Step 3:** Run `pnpm --filter @agentdesk/web typecheck`. Expected: errors only in the files of the red window table above. Any other error means the promotion went wrong.
+- [x] **Step 4:** Run the cases of the touched components and stories. Expected: PASS.
 
 ```bash
 pnpm --filter @agentdesk/web exec vitest run src/ds/Tabs.test.tsx -t "renders a labelled tablist"
@@ -210,7 +210,7 @@ pnpm --filter @agentdesk/web exec vitest run src/test/coverage.test.ts -t "maps 
 
 If a `-t` pattern matches nothing, take the story's name from its file; the smoke test names each case after its story. If Task 2 is already merged, the system prompt stories fail at run time until Task 7: report them.
 
-- [ ] **Step 5:** Commit: `feat(web): promote the trigger type prompt stories`.
+- [x] **Step 5:** Commit: `feat(web): promote the trigger type prompt stories`.
 
 ---
 
