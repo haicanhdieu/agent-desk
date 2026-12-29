@@ -44,9 +44,10 @@ export type IconName =
   | 'grid'
   | 'sliders'
   | 'menu'
+  | 'gear'
   | 'users';
 
-/** Stroke glyph contents, 24 viewBox. Path data copied from the prototype boards. */
+/** Stroke glyph contents, 24 viewBox. Path data mostly copied from the prototype boards. */
 export const iconPaths: Record<IconName, ReactNode> = {
   brand: (
     <>
@@ -245,4 +246,10 @@ export const iconPaths: Record<IconName, ReactNode> = {
     </>
   ),
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  gear: (
+    <>
+      <path d="M10.2 5.2L10.5 2.6 13.5 2.6 13.8 5.2 15.5 5.9 17.6 4.3 19.7 6.4 18.1 8.5 18.8 10.2 21.4 10.5 21.4 13.5 18.8 13.8 18.1 15.5 19.7 17.6 17.6 19.7 15.5 18.1 13.8 18.8 13.5 21.4 10.5 21.4 10.2 18.8 8.5 18.1 6.4 19.7 4.3 17.6 5.9 15.5 5.2 13.8 2.6 13.5 2.6 10.5 5.2 10.2 5.9 8.5 4.3 6.4 6.4 4.3 8.5 5.9z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
 };
