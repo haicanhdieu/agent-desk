@@ -5,7 +5,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PREVIEW_VALUES,
+  templateProblem,
   type PromptPreviewResponse,
+  type PromptPurpose,
   type PromptTemplateDto,
 } from '@agentdesk/contracts';
 import { connections, platformAuditLog, platformPromptTemplates, projects, runs, withOrg } from '@agentdesk/db';
@@ -19,6 +21,10 @@ let admin: string;
 
 const TOKENS = '{{ticket_url}} {{repository}} {{user_args}}';
 const valid = (tag: string): string => `${tag}: ${TOKENS}`;
+const TICKET = 'ticket-execution';
+const SCHEDULE = 'schedule-execution';
+const scheduled = (tag: string): string => `${tag}: {{repository}}`;
+const validFor = (purpose: PromptPurpose, tag: string): string => (purpose === TICKET ? valid(tag) : scheduled(tag));
 
 beforeAll(async () => {
   t = await createTestApp();
@@ -43,10 +49,10 @@ beforeEach(async () => {
 type Payload = Record<string, unknown>;
 const headers = (cookie: string | undefined) => (cookie === undefined ? {} : { cookie });
 
-const list = (cookie: string | undefined) =>
+const list = (cookie: string | undefined, purpose: PromptPurpose = TICKET) =>
   t.app.inject({
     method: 'GET',
-    url: '/api/platform/prompt-templates?purpose=ticket-execution',
+    url: `/api/platform/prompt-templates?purpose=${purpose}`,
     headers: headers(cookie),
   });
 const create = (cookie: string | undefined, payload: Payload) =>
@@ -58,11 +64,11 @@ const remove = (cookie: string | undefined, id: string) =>
 const preview = (cookie: string | undefined, payload: Payload) =>
   t.app.inject({ method: 'POST', url: '/api/platform/prompt-previews', headers: headers(cookie), payload });
 
-const createValid = async (template: string): Promise<PromptTemplateDto> =>
-  expectContract(
-    'platformPromptTemplates.create',
-    await create(admin, { purpose: 'ticket-execution', template }),
-  ) as PromptTemplateDto;
+const createValid = async (template: string, purpose: PromptPurpose = TICKET): Promise<PromptTemplateDto> =>
+  expectContract('platformPromptTemplates.create', await create(admin, { purpose, template })) as PromptTemplateDto;
+const listItems = async (purpose: PromptPurpose): Promise<PromptTemplateDto[]> =>
+  (expectContract('platformPromptTemplates.list', await list(admin, purpose)) as { items: PromptTemplateDto[] }).items;
+const storedRows = () => t.db.orm.select().from(platformPromptTemplates).orderBy(platformPromptTemplates.purpose);
 
 const rowCount = async (): Promise<number> => (await t.db.orm.select().from(platformPromptTemplates)).length;
 const auditRows = () =>
@@ -100,8 +106,11 @@ async function seedProject(orgId: string, name: string): Promise<string> {
 
 describe('access', () => {
   it('answers 403 to every non-platform caller on all five routes, reveals no template and writes nothing', async () => {
-    const secret = valid('top-secret-template-text');
-    const saved = await createValid(secret);
+    const saved = [
+      await createValid(valid('top-secret-template-text'), TICKET),
+      await createValid(scheduled('top-secret-schedule-text'), SCHEDULE),
+    ];
+    const before = await storedRows();
     const org = await createOrg(t, 'Prompt Guard', 'prompt-guard');
     const other = await createOrg(t, 'Prompt Guard Other', 'prompt-guard-other');
     const p1 = await seedProject(org.id, 'PG1');
@@ -113,39 +122,50 @@ describe('access', () => {
       viewer: await inviteAndLogin(t, org.id, 'pg-viewer', 'viewer', { type: 'org' }),
       otherOrgOwner: await inviteAndLogin(t, other.id, 'pg-other-o', 'owner', { type: 'org' }),
     };
-    const body = { template: valid('hacked') };
     for (const [who, cookie] of Object.entries(cookies)) {
-      const responses = [
-        await list(cookie),
-        await create(cookie, { purpose: 'ticket-execution', template: body.template }),
-        await update(cookie, saved.id, body),
-        await update(cookie, randomUUID(), body),
-        await remove(cookie, saved.id),
-        await remove(cookie, randomUUID()),
-        await preview(cookie, body),
-      ];
-      for (const res of responses) {
-        expect(res.statusCode, who).toBe(403);
-        expect((res.json() as { detail: string }).detail, who).toBe(FORBIDDEN_DETAIL);
-        expect(res.body, who).not.toContain('top-secret-template-text');
+      for (const row of saved) {
+        const body = { purpose: row.purpose, template: validFor(row.purpose, 'hacked') };
+        const responses = [
+          await list(cookie, row.purpose),
+          await create(cookie, body),
+          await update(cookie, row.id, body),
+          await update(cookie, randomUUID(), body),
+          await remove(cookie, row.id),
+          await remove(cookie, randomUUID()),
+          await preview(cookie, body),
+        ];
+        for (const res of responses) {
+          expect(res.statusCode, who).toBe(403);
+          expect((res.json() as { detail: string }).detail, who).toBe(FORBIDDEN_DETAIL);
+          expect(res.body, who).not.toContain('top-secret');
+        }
       }
     }
-    const rows = await t.db.orm.select().from(platformPromptTemplates);
-    expect(rows.map((r) => r.template)).toEqual([secret]);
-    expect(await auditRows()).toHaveLength(1);
+    expect(await storedRows()).toEqual(before);
+    expect(await auditRows()).toHaveLength(2);
   });
 
-  it('answers 401 signed out on all five routes', async () => {
-    const id = randomUUID();
-    const body = { template: valid('x') };
-    const responses = [
-      await list(undefined),
-      await create(undefined, { purpose: 'ticket-execution', ...body }),
-      await update(undefined, id, body),
-      await remove(undefined, id),
-      await preview(undefined, body),
+  it('answers 401 signed out on all five routes, for both purposes, and keeps both rows (access)', async () => {
+    const saved = [
+      await createValid(valid('top-secret-template-text'), TICKET),
+      await createValid(scheduled('top-secret-schedule-text'), SCHEDULE),
     ];
-    for (const res of responses) expect(res.statusCode).toBe(401);
+    const before = await storedRows();
+    for (const row of saved) {
+      const body = { purpose: row.purpose, template: validFor(row.purpose, 'x') };
+      const responses = [
+        await list(undefined, row.purpose),
+        await create(undefined, body),
+        await update(undefined, row.id, body),
+        await remove(undefined, row.id),
+        await preview(undefined, body),
+      ];
+      for (const res of responses) {
+        expect(res.statusCode).toBe(401);
+        expect(res.body).not.toContain('top-secret');
+      }
+    }
+    expect(await storedRows()).toEqual(before);
   });
 });
 
@@ -234,6 +254,100 @@ describe('platform admin', () => {
   });
 });
 
+describe('two prompts', () => {
+  it.each([
+    [SCHEDULE, TICKET],
+    [TICKET, SCHEDULE],
+  ] as const)('are independent: updating and removing the %s row leaves the %s row', async (changed, kept) => {
+    const target = await createValid(validFor(changed, 'changed'), changed);
+    const other = await createValid(validFor(kept, 'kept'), kept);
+
+    expect((await update(admin, target.id, { template: validFor(changed, 'changed again') })).statusCode).toBe(200);
+    expect(await listItems(kept)).toEqual([other]);
+    expect((await remove(admin, target.id)).statusCode).toBe(204);
+    expect(await listItems(kept)).toEqual([other]);
+    expect(await listItems(changed)).toEqual([]);
+  });
+
+  it('list filters by purpose', async () => {
+    const ticket = await createValid(valid('t'), TICKET);
+    const schedule = await createValid(scheduled('s'), SCHEDULE);
+    expect(await listItems(TICKET)).toEqual([ticket]);
+    expect(await listItems(SCHEDULE)).toEqual([schedule]);
+    const all = await t.app.inject({ method: 'GET', url: '/api/platform/prompt-templates', headers: headers(admin) });
+    expect((expectContract('platformPromptTemplates.list', all) as { total: number }).total).toBe(2);
+  });
+});
+
+describe('schedule prompt', () => {
+  it.each([
+    ['blank', '   '],
+    ['8001 characters', `{{repository}}${'x'.repeat(7987)}`],
+    ['no repository', 'Run the schedule.'],
+    ['a ticket URL', '{{repository}} {{ticket_url}}'],
+    ['user arguments', '{{repository}} {{user_args}}'],
+    ['both ticket placeholders', '{{repository}} {{ticket_url}} {{user_args}}'],
+  ])('schedule: %s is refused the same way on POST, PUT and preview, saving nothing', async (_name, template) => {
+    const detail = templateProblem(SCHEDULE, template);
+    expect(detail).toBeDefined();
+    const refused = async (res: { statusCode: number; json: () => unknown }) => {
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { errors: unknown }).errors).toEqual([{ pointer: '/template', detail }]);
+    };
+
+    await refused(await create(admin, { purpose: SCHEDULE, template }));
+    expect(await rowCount()).toBe(0);
+    expect(await auditRows()).toHaveLength(0);
+
+    const saved = await createValid(scheduled('kept'), SCHEDULE);
+    const before = await storedRows();
+    await refused(await update(admin, saved.id, { template }));
+    await refused(await preview(admin, { purpose: SCHEDULE, template }));
+    expect(await storedRows()).toEqual(before);
+    expect(await auditRows()).toHaveLength(1);
+  });
+
+  it("PUT checks the row's own purpose", async () => {
+    const ticket = await createValid(valid('t'), TICKET);
+    const schedule = await createValid(scheduled('s'), SCHEDULE);
+    const before = await storedRows();
+    for (const [id, template] of [
+      [ticket.id, '{{repository}}'],
+      [schedule.id, TOKENS],
+    ] as const) {
+      const res = await update(admin, id, { template });
+      expect(res.statusCode).toBe(400);
+      expect(pointers(res)).toEqual(['/template']);
+    }
+    expect(await storedRows()).toEqual(before);
+  });
+
+  it('PUT of an unknown id is 404 even with missing placeholders', async () => {
+    expect((await update(admin, randomUUID(), { template: 'nothing' })).statusCode).toBe(404);
+  });
+
+  it('schedule: 8000 characters and an unknown placeholder are accepted', async () => {
+    const long = `{{repository}} {{branch}}${'x'.repeat(8000 - '{{repository}} {{branch}}'.length)}`;
+    const saved = await createValid(long, SCHEDULE);
+    expect(saved.template).toBe(long);
+    expect((await update(admin, saved.id, { template: '{{repository}} {{branch}}' })).statusCode).toBe(200);
+  });
+
+  it('schedule: preview fills the sample repository and saves nothing', async () => {
+    const res = await preview(admin, { purpose: SCHEDULE, template: 'Scheduled in {{repository}}.' });
+    expect(res.statusCode).toBe(200);
+    const out = expectContract('platformPromptPreviews.create', res) as PromptPreviewResponse;
+    expect(out.text).toBe(`Scheduled in ${PROMPT_PREVIEW_VALUES.repository}.`);
+    expect(await rowCount()).toBe(0);
+    expect(await auditRows()).toHaveLength(0);
+  });
+
+  it('preview without a purpose is the ticket prompt, so an unknown id or older tab keeps working', async () => {
+    expect((await preview(admin, { template: TOKENS })).statusCode).toBe(200);
+    expect((await preview(admin, { template: '{{repository}}' })).statusCode).toBe(400);
+  });
+});
+
 describe('preview', () => {
   it('renders the sample values, stores nothing and starts no run', async () => {
     const runsBefore = (await t.db.orm.select().from(runs)).length;
@@ -273,7 +387,7 @@ describe('audit', () => {
       targetType: 'prompt_template',
       targetId: saved.id,
     });
-    expect(rows[0]?.payload).toEqual({ action: 'updated', length: body.length });
+    expect(rows[0]?.payload).toEqual({ action: 'updated', purpose: TICKET, length: body.length });
     expect(JSON.stringify(rows[0])).not.toContain('audited-body-text');
   });
 
@@ -300,5 +414,24 @@ describe('audit', () => {
       expect(r.targetId).toBe(saved.id);
       expect(JSON.stringify(r.payload)).not.toContain('v2-longer');
     }
+  });
+
+  it('audit names the schedule prompt on save and restore, never its text', async () => {
+    const saved = await createValid(scheduled('audited-schedule-text'), SCHEDULE);
+    const next = scheduled('audited-schedule-text-two');
+    expect((await update(admin, saved.id, { template: next })).statusCode).toBe(200);
+    expect((await remove(admin, saved.id)).statusCode).toBe(204);
+
+    const rows = await t.db.orm
+      .select()
+      .from(platformAuditLog)
+      .where(like(platformAuditLog.action, 'system_prompt.%'))
+      .orderBy(platformAuditLog.createdAt);
+    expect(rows.map((r) => r.payload)).toEqual([
+      { action: 'updated', purpose: SCHEDULE, length: saved.template.length },
+      { action: 'updated', purpose: SCHEDULE, length: next.length },
+      { action: 'restored', purpose: SCHEDULE, length: next.length },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('audited-schedule-text');
   });
 });

@@ -6,6 +6,7 @@ import {
   PROMPT_PREVIEW_VALUES,
   PromptPurpose,
   pageWindow,
+  templateProblem,
   toPage,
   type CreatePromptTemplateRequest,
   type Page,
@@ -15,6 +16,7 @@ import {
   type PromptTemplateDto,
 } from '@agentdesk/contracts';
 import { writePlatformAuditEntry } from '../audit/platform-audit-entry';
+import { ValidationProblemException } from '../common/zod-validation';
 import { DB } from '../db/db.module';
 
 type Row = {
@@ -48,7 +50,8 @@ const columns = {
 
 /**
  * Platform prompt templates: platform data with no org scope (ADR-0111). Callers are platform admins only,
- * checked by the access guard before any method runs. Audit payloads hold the action and the length, never the text.
+ * checked by the access guard before any method runs. Audit payloads hold the action, the
+ * purpose and the length, never the text.
  */
 @Injectable()
 export class PromptTemplatesService {
@@ -83,7 +86,7 @@ export class PromptTemplatesService {
         action: 'system_prompt.updated',
         targetType: 'prompt_template',
         targetId: inserted.id,
-        payload: { action: 'updated', length: body.template.length },
+        payload: { action: 'updated', purpose: body.purpose, length: body.template.length },
       });
       return inserted.id;
     });
@@ -92,6 +95,15 @@ export class PromptTemplatesService {
 
   async update(admin: { userId: string }, id: string, body: PromptTemplateBody): Promise<PromptTemplateDto> {
     await this.db.orm.transaction(async (tx) => {
+      // The body carries no purpose: the placeholder rules are those of the stored row.
+      const [current] = await tx
+        .select({ purpose: platformPromptTemplates.purpose })
+        .from(platformPromptTemplates)
+        .where(eq(platformPromptTemplates.id, id));
+      if (!current) throw new NotFoundException('Prompt template not found');
+      const purpose = PromptPurpose.parse(current.purpose);
+      const problem = templateProblem(purpose, body.template);
+      if (problem !== undefined) throw new ValidationProblemException([{ pointer: '/template', detail: problem }]);
       const [updated] = await tx
         .update(platformPromptTemplates)
         .set({ template: body.template, updatedBy: admin.userId, updatedAt: new Date() })
@@ -103,7 +115,7 @@ export class PromptTemplatesService {
         action: 'system_prompt.updated',
         targetType: 'prompt_template',
         targetId: id,
-        payload: { action: 'updated', length: body.template.length },
+        payload: { action: 'updated', purpose, length: body.template.length },
       });
     });
     return this.get(id);
@@ -114,14 +126,14 @@ export class PromptTemplatesService {
       const [removed] = await tx
         .delete(platformPromptTemplates)
         .where(eq(platformPromptTemplates.id, id))
-        .returning({ template: platformPromptTemplates.template });
+        .returning({ purpose: platformPromptTemplates.purpose, template: platformPromptTemplates.template });
       if (!removed) throw new NotFoundException('Prompt template not found');
       await writePlatformAuditEntry(tx, {
         actorUserId: admin.userId,
         action: 'system_prompt.restored',
         targetType: 'prompt_template',
         targetId: id,
-        payload: { action: 'restored', length: removed.template.length },
+        payload: { action: 'restored', purpose: removed.purpose, length: removed.template.length },
       });
     });
   }

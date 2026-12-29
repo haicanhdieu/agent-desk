@@ -212,6 +212,24 @@ export const platformAuditFixtures: PlatformAuditEntryDto[] = [
     org: null,
     target: { type: 'plugin', id: 'codex', label: 'codex' },
   }),
+  // System prompts with the prompt named (the label is its purpose); entries 13 and 14 are rows written before that.
+  // Older than every entry above, so the newest page stays as it is.
+  entry(22, '2026-11-19T08:00:00.000Z', 'system_prompt.updated', {
+    org: null,
+    target: { type: 'prompt_template', id: auditId(113), label: 'ticket-execution' },
+  }),
+  entry(23, '2026-11-19T08:10:00.000Z', 'system_prompt.restored', {
+    org: null,
+    target: { type: 'prompt_template', id: auditId(113), label: 'ticket-execution' },
+  }),
+  entry(24, '2026-11-19T08:20:00.000Z', 'system_prompt.updated', {
+    org: null,
+    target: { type: 'prompt_template', id: auditId(123), label: 'schedule-execution' },
+  }),
+  entry(25, '2026-11-19T08:30:00.000Z', 'system_prompt.restored', {
+    org: null,
+    target: { type: 'prompt_template', id: auditId(123), label: 'schedule-execution' },
+  }),
 ];
 
 // The org detail tabs. Every directory org serves these until a scenario seeds others (a new org starts with none).

@@ -440,7 +440,7 @@ Delivers the rest of WI-5 (BR-2, BR-3, BR-5, BR-6, BR-13 to BR-16) and WI-8. It 
 - Consumes: `templateProblem`, `PromptPurpose`, `ValidationProblemException` (`apps/api/src/common/zod-validation.ts`).
 - Produces: audit payload `{ action, purpose, length }`; `target.label` is the purpose for `prompt_template` rows and null for older rows.
 
-- [ ] **Step 1: Write the failing API tests** in `platform-prompt-templates.int.test.ts`. `list`, `createValid` and `preview` take a purpose, default `ticket-execution`.
+- [x] **Step 1: Write the failing API tests** in `platform-prompt-templates.int.test.ts`. `list`, `createValid` and `preview` take a purpose, default `ticket-execution`.
   - `the two prompts are independent`: save both; update, then remove the schedule row; the ticket row keeps its text, `updatedAt` and id. Then the reverse.
   - `list filters by purpose`: with both saved, each filter returns its one row and no filter returns two.
   - `schedule: the same refusals on POST, PUT and preview, saving nothing`: for blank, 8001 characters, `Run the schedule.`, `{{repository}} {{ticket_url}}`, `{{repository}} {{user_args}}` and `{{repository}} {{ticket_url}} {{user_args}}`, each route answers 400 with pointer `/template` and `detail` equal to `templateProblem('schedule-execution', text)`; the stored row and the audit rows do not change.
@@ -450,9 +450,9 @@ Delivers the rest of WI-5 (BR-2, BR-3, BR-5, BR-6, BR-13 to BR-16) and WI-8. It 
   - `schedule: preview fills the sample repository and saves nothing`; `preview without a purpose is the ticket prompt`.
   - Access: save both rows; run the five routes for each purpose with every non-platform cookie (403) and signed out (401); no body holds either text; both rows stay.
   - Audit: payload `toEqual({ action: 'updated', purpose: 'schedule-execution', length })`, `restored` likewise, and the existing ticket assertion gains `purpose: 'ticket-execution'`. The stored row never holds the text.
-- [ ] **Step 2: Write the failing audit tests** in `platform-audit.int.test.ts`: the three `prompt_template` payload expectations gain `purpose`; a new case lists the audit and expects `target.label` `ticket-execution` and `schedule-execution` for new rows and `null` for a row inserted with payload `{ action: 'updated', length: 5 }`.
-- [ ] **Step 3: Write the failing web test** in `map.test.ts`: the four sentences of the Copy table for the two labels, and today's two sentences for label `null` and label `something-else` (the label is never printed).
-- [ ] **Step 4:** Run and see them fail:
+- [x] **Step 2: Write the failing audit tests** in `platform-audit.int.test.ts`: the three `prompt_template` payload expectations gain `purpose`; a new case lists the audit and expects `target.label` `ticket-execution` and `schedule-execution` for new rows and `null` for a row inserted with payload `{ action: 'updated', length: 5 }`.
+- [x] **Step 3: Write the failing web test** in `map.test.ts`: the four sentences of the Copy table for the two labels, and today's two sentences for label `null` and label `something-else` (the label is never printed).
+- [x] **Step 4:** Run and see them fail:
 
 ```bash
 pnpm --filter @agentdesk/api exec vitest run test/platform-prompt-templates.int.test.ts -t "schedule|independent|filters by purpose|own purpose|unknown id|access|audit"
@@ -460,11 +460,11 @@ pnpm --filter @agentdesk/api exec vitest run test/platform-audit.int.test.ts -t 
 pnpm --filter @agentdesk/web exec vitest run src/features/platform/map.test.ts -t "system prompt"
 ```
 
-- [ ] **Step 5: Implement the API.** `update` loads the row's `purpose` in its transaction (404 when missing), then throws `ValidationProblemException([{ pointer: '/template', detail }])` when `templateProblem` returns a message, then updates. `create` and `preview` are already checked by the contract. All three writes put `purpose` in the payload; `remove` returns it from the delete. `labelOf` gets a `prompt_template` case that returns `str(payload['purpose'])`.
-- [ ] **Step 6: Implement the sentence** in `platformAuditTail`, chosen by `dto.target.label`. `features/audit/describeAction.ts` and the Action filter labels do not change.
-- [ ] **Step 7: Extend `platformAuditFixtures`** with four entries (updated and restored, one per purpose as label, `org: null`), dated before `2026-11-19T08:40:00.000Z`, so the newest 20 rows stay as they are. Entries 13 and 14 keep label `null`: they are the old rows.
-- [ ] **Step 8:** Run Step 4 again, plus `pnpm --filter @agentdesk/web exec vitest run src/features/platform/audit.route.test.tsx -t "newest first"`. Expected: PASS. Typecheck the api: clean.
-- [ ] **Step 9:** Commit: `feat(api): check and audit each platform prompt by its purpose`.
+- [x] **Step 5: Implement the API.** `update` loads the row's `purpose` in its transaction (404 when missing), then throws `ValidationProblemException([{ pointer: '/template', detail }])` when `templateProblem` returns a message, then updates. `create` and `preview` are already checked by the contract. All three writes put `purpose` in the payload; `remove` returns it from the delete. `labelOf` gets a `prompt_template` case that returns `str(payload['purpose'])`.
+- [x] **Step 6: Implement the sentence** in `platformAuditTail`, chosen by `dto.target.label`. `features/audit/describeAction.ts` and the Action filter labels do not change.
+- [x] **Step 7: Extend `platformAuditFixtures`** with four entries (updated and restored, one per purpose as label, `org: null`), dated before `2026-11-19T08:40:00.000Z`, so the newest 20 rows stay as they are. Entries 13 and 14 keep label `null`: they are the old rows.
+- [x] **Step 8:** Run Step 4 again, plus `pnpm --filter @agentdesk/web exec vitest run src/features/platform/audit.route.test.tsx -t "newest first"`. Expected: PASS. Typecheck the api: clean.
+- [x] **Step 9:** Commit: `feat(api): check and audit each platform prompt by its purpose`.
 
 ---
 
