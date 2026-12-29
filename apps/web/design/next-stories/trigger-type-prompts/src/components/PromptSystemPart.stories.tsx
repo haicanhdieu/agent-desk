@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { promptSystemLines } from '../mocks';
+import { promptSystemLines, scheduleSystemLines } from '../mocks';
 import { PromptSystemPart } from './PromptSystemPart';
 
 const meta = {
@@ -20,3 +20,6 @@ export const Ready: Story = { args: { preview: { state: 'ready', systemLines: pr
 export const Loading: Story = { args: { preview: { state: 'loading' } } };
 export const LoadError: Story = { args: { preview: { state: 'error', onRetry: () => {} } } };
 export const Empty: Story = { args: { preview: { state: 'ready', systemLines: [] } } };
+export const Scheduled: Story = {
+  args: { type: 'schedule', preview: { state: 'ready', systemLines: scheduleSystemLines } },
+};

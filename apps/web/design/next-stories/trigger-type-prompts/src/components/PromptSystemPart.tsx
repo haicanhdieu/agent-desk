@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Button, Icon, InlineStatus, Skeleton } from '../ds';
+import type { SpawnerTrigger } from '@/components/RuleSentence';
 import styles from '@/components/Composites.module.css';
 
 /** The system lines Agent Desk appends to every custom prompt, as served by the API (prototype shape). */
@@ -8,7 +9,14 @@ export type PromptPreview =
 
 export interface PromptSystemPartProps {
   preview: PromptPreview;
+  /** The spawner's trigger type: which runs the lines are added to. */
+  type?: SpawnerTrigger;
 }
+
+const HELP: Record<SpawnerTrigger, string> = {
+  command: 'Your prompt comes first. These lines always follow it on runs started by a command.',
+  schedule: 'Your prompt comes first. These lines always follow it on scheduled runs.',
+};
 
 /** Placeholders such as `<issue or PR #number>` are set off from the fixed text. */
 function Line({ text }: { text: string }) {
@@ -28,7 +36,7 @@ function Line({ text }: { text: string }) {
 }
 
 /** Read-only view of the fixed part of a custom prompt. Users can see it but never edit it. */
-export function PromptSystemPart({ preview }: PromptSystemPartProps) {
+export function PromptSystemPart({ preview, type = 'command' }: PromptSystemPartProps) {
   const labelId = useId();
   return (
     <div
@@ -69,7 +77,7 @@ export function PromptSystemPart({ preview }: PromptSystemPartProps) {
             ))}
           </p>
         ))}
-      <span className={styles.sysHelp}>Your prompt comes first. These lines always follow it.</span>
+      <span className={styles.sysHelp}>{HELP[type]}</span>
     </div>
   );
 }

@@ -4,7 +4,7 @@ How to turn requirement sources into the `requirements` and `rules` of `scope.js
 
 ## What you may read
 
-Read only requirement sources: the spec or description the user gave (the scope doc), and every other requirement source that covers the same feature: `docs/superpowers/specs/*.md`, `docs/Agent Desk — PRD (PoC).md`, `docs/Agent Desk — Architecture (PoC).md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour, and the images any of these cite. Do not open `apps/*/src`, `packages/*/src`, stories, mocks, fixtures or implementation plans (`docs/superpowers/plans/`). The implementation may be wrong, and a rule copied from it would make the tests agree with the bug.
+Read only requirement sources: the spec or description the user gave (the scope doc), and every other requirement source that covers the same feature: `docs/superpowers/specs/*.md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour, and the images any of these cite. Do not open `apps/*/src`, `packages/*/src`, stories, mocks, fixtures or implementation plans (`docs/superpowers/plans/`). The implementation may be wrong, and a rule copied from it would make the tests agree with the bug.
 
 ## Step 0: find every source
 

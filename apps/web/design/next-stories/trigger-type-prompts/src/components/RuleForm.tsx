@@ -359,7 +359,7 @@ export function RuleForm({
                 )}
               </Field>
               <div className={styles.full}>
-                <PromptSystemPart preview={promptPreview} />
+                <PromptSystemPart preview={promptPreview} type={trigger} />
               </div>
             </>
           )}

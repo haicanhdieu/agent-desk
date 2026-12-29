@@ -57,3 +57,23 @@ export const KeyboardNote: Story = {
     </div>
   ),
 };
+
+export const Marked: Story = {
+  render: () => (
+    <div style={{ ...page, maxWidth: 720 }}>
+      <Tabs
+        tabs={[
+          { value: 'command', label: 'By command' },
+          { value: 'schedule', label: 'Scheduled', mark: 'Unsaved' },
+        ]}
+        value="command"
+        onChange={() => undefined}
+        label="Prompt type"
+        idPrefix="tabs-marked"
+      />
+      <TabPanel value="command" active="command" idPrefix="tabs-marked">
+        <p>By command panel.</p>
+      </TabPanel>
+    </div>
+  ),
+};
