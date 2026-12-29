@@ -312,7 +312,7 @@
   display: inline-flex;
   vertical-align: middle;
   padding: 5px;
-  margin: -5px 0;
+  margin: -5px -5px -5px 0;
 }
 /* wraps a header button that has a confirm, so the confirm hangs under that button */
 .runActionAnchor {

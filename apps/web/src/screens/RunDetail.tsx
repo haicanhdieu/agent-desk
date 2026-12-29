@@ -16,6 +16,7 @@ import {
 } from '@/ds';
 import {
   CurrentTaskChip,
+  ExternalIconLink,
   PageHeader,
   PopoverCard,
   type TermLine,
@@ -227,18 +228,7 @@ export interface RunDetailLinks {
 /** Icon link to a ref on its own tool, in a new tab. The ref in the name tells same-provider links apart. */
 function RefLink({ url, refText, provider }: { url: string; refText: string; provider: TicketRefProviderInfo }) {
   const label = `Open ${refText} in ${provider.displayName}`;
-  return (
-    <a
-      className={styles.runRefLink}
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={label}
-      title={label}
-    >
-      <Icon name="external" size={14} />
-    </a>
-  );
+  return <ExternalIconLink url={url} label={label} tooltip={label} className={styles.runRefLink} />;
 }
 
 function ChangeRequestRef({ cr }: { cr: NonNullable<RunDetailRefs['changeRequest']> }) {
