@@ -1,0 +1,41 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+.request {
+  font-size: var(--fs-12);
+}
+.stored {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.storedText {
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.mono {
+  font-family: var(--mono);
+}
+.embedded {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+.embeddedTitle {
+  margin: 0;
+  font-size: var(--fs-18);
+}
+.embeddedFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.empty {
+  margin: 0;
+  color: var(--muted);
+}
