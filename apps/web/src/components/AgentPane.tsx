@@ -7,6 +7,7 @@ import { ProviderMark } from './ProviderMark';
 import { ProviderPicker, type ProviderPickerOption } from './ProviderPicker';
 import { SecretField, type CredentialType, type SecretFieldState } from './SecretField';
 import { SidePane } from './SidePane';
+import { agentGuideOf } from './agentGuide';
 import { GuideDialog } from './GuideDialog';
 import { GuideLink } from './GuideLink';
 import styles from './AgentPane.module.css';
@@ -153,10 +154,7 @@ export function AgentPane({
   }
 
   const typeInfo = cap?.credentialTypes.find((t) => t.type === authType);
-  // Each credential choice has its own guide; nothing chosen (an optional credential) has its own too.
-  const guide = authType === null ? cap?.noCredentialGuide : typeInfo?.guide;
-  const choiceCount = cap ? cap.credentialTypes.length + (cap.credentialOptional ? 1 : 0) : 0;
-  const guideChoice = authType === null ? 'No sign-in' : typeInfo?.label;
+  const { guide, choice: guideChoice } = agentGuideOf(cap, authType);
   const isRefused = (t: CredentialType | null | undefined) =>
     cap?.credentialTypes.some((c) => c.type === t && c.runsRefused === true) === true;
   // Every type the plugin offers is refused here: the reason shows under Credential and Save is disabled.
@@ -585,7 +583,7 @@ export function AgentPane({
       {guideOpen && cap !== undefined && guide !== undefined && (
         <GuideDialog
           name={cap.label}
-          {...(choiceCount > 1 && { choice: guideChoice })}
+          {...(guideChoice !== undefined && { choice: guideChoice })}
           guide={guide}
           onClose={() => setGuideOpen(false)}
         />

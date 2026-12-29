@@ -13,6 +13,7 @@ import {
   type ModelList,
   type ProviderPickerOption,
 } from '@/components';
+import { agentGuideOf } from '@/components/agentGuide';
 import type { AgentKindView } from '@/mocks/types';
 import { setupSteps, type SetupNav } from './setupSteps';
 import styles from './Screens.module.css';
@@ -155,10 +156,7 @@ export function Setup2({
 
   const list = (provider !== null && modelLists?.[provider]) || modelList;
   const typeInfo = cap?.credentialTypes.find((t) => t.type === type);
-  // Each credential choice has its own guide; nothing chosen (an optional credential) has its own too.
-  const guide = type === null ? cap?.noCredentialGuide : typeInfo?.guide;
-  const choiceCount = cap ? cap.credentialTypes.length + (cap.credentialOptional ? 1 : 0) : 0;
-  const guideChoice = type === null ? 'No sign-in' : typeInfo?.label;
+  const { guide, choice: guideChoice } = agentGuideOf(cap, type);
   // The saved credential of the provider and type on show (a switch to another type falls back to the entry).
   const showSaved = credentialSaved && credentialInfo !== undefined && provider === savedProvider && type === savedType;
   const addressSpec = cap?.baseUrl ?? null;
@@ -400,7 +398,7 @@ export function Setup2({
       {guideOpen && cap !== undefined && guide !== undefined && (
         <GuideDialog
           name={cap.label}
-          {...(choiceCount > 1 && { choice: guideChoice })}
+          {...(guideChoice !== undefined && { choice: guideChoice })}
           guide={guide}
           onClose={() => setGuideOpen(false)}
         />
