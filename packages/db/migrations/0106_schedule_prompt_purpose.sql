@@ -1,0 +1,2 @@
+ALTER TABLE "platform_prompt_templates" DROP CONSTRAINT "platform_prompt_templates_purpose_check";--> statement-breakpoint
+ALTER TABLE "platform_prompt_templates" ADD CONSTRAINT "platform_prompt_templates_purpose_check" CHECK ("platform_prompt_templates"."purpose" in ('ticket-execution','schedule-execution'));

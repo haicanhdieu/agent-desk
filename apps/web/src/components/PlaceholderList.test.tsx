@@ -35,4 +35,11 @@ describe('PlaceholderList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Insert {{repository}}' }));
     expect(onInsert).toHaveBeenCalledExactlyOnceWith('{{repository}}');
   });
+
+  it('offers only the repository for a schedule prompt', () => {
+    render(<PlaceholderList type="schedule" missing={[]} onInsert={() => {}} />);
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!).getByText('{{repository}}')).toBeInTheDocument();
+  });
 });

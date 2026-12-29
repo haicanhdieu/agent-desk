@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { PROMPT_TEMPLATE_MAX_CHARS } from '@agentdesk/contracts';
+import { PROMPT_TEMPLATE_MAX_CHARS, templateProblem } from '@agentdesk/contracts';
 import { defaultTemplateText } from '@/mocks';
 import { PlatformSystemPrompt, type PlatformSystemPromptProps } from './PlatformSystemPrompt';
 
 const handlers = () => ({
+  onTypeChange: vi.fn(),
   onTextChange: vi.fn(),
   onSave: vi.fn(),
   onPreview: vi.fn(),
@@ -17,6 +18,7 @@ const handlers = () => ({
 });
 
 const base = (over: Partial<PlatformSystemPromptProps> = {}): PlatformSystemPromptProps => ({
+  type: 'command',
   view: 'ready',
   tag: 'Default',
   text: defaultTemplateText,
@@ -180,5 +182,65 @@ describe('PlatformSystemPrompt', () => {
     expect(screen.getByText('System prompt saved')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['blank', ''],
+    ['8001 characters', 'x'.repeat(PROMPT_TEMPLATE_MAX_CHARS + 1)],
+    ['no repository', 'Run the schedule.'],
+    ['ticket URL not offered', '{{repository}} {{ticket_url}}'],
+    ['missing before not offered', '{{ticket_url}} {{user_args}}'],
+  ])('Scheduled: %s', async (_name, text) => {
+    const props = base({ type: 'schedule', text });
+    render(<PlatformSystemPrompt {...props} />);
+    const problem = templateProblem('schedule-execution', text);
+    expect(problem).toBeDefined();
+    expect(screen.getByRole('alert').textContent).toBe(problem);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(editor()).toHaveFocus();
+    expect(props.onPreview).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'schedule',
+      'Scheduled-run prompt',
+      'The instructions every new scheduled run starts with, including Run now. Runs already started keep the prompt they were created with.',
+      'Agent Desk fills this in for each run. It is required.',
+      1,
+    ],
+    [
+      'command',
+      'Ticket-execution prompt',
+      'The instructions every new ticket run starts with. Runs already started keep the prompt they were created with.',
+      'Agent Desk fills these in for each run. All three are required.',
+      3,
+    ],
+  ] as const)('names the %s prompt, its lead and its placeholders', (type, title, lead, help, rows) => {
+    render(<PlatformSystemPrompt {...base({ type })} />);
+    expect(within(screen.getByRole('region', { name: title })).getByText(lead)).toBeInTheDocument();
+    const placeholders = within(screen.getByRole('region', { name: 'Placeholders' }));
+    expect(placeholders.getByText(help)).toBeInTheDocument();
+    expect(placeholders.getAllByRole('listitem')).toHaveLength(rows);
+  });
+
+  it('marks the Scheduled tab Unsaved and reports the tab pressed', async () => {
+    const props = base({ unsaved: { schedule: true } });
+    render(<PlatformSystemPrompt {...props} />);
+    expect(screen.getByRole('tab', { name: 'By command' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Scheduled Unsaved' }));
+    expect(props.onTypeChange).toHaveBeenCalledExactlyOnceWith('schedule');
+  });
+
+  it.each(['loading', 'error'] as const)('keeps the Scheduled and By command tabs in the %s state', (view) => {
+    render(<PlatformSystemPrompt {...base({ view })} />);
+    expect(screen.getByRole('tab', { name: 'By command' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Scheduled' })).toBeInTheDocument();
+  });
+
+  it('shows no Scheduled or By command tab to a user without access', () => {
+    render(<PlatformSystemPrompt {...base({ view: 'forbidden' })} />);
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 });

@@ -79,6 +79,11 @@ describe('platform prompt template routes', () => {
     expect(q.safeParse({ limit: '5' }).success).toBe(true);
   });
 
+  it('list accepts the schedule purpose', () => {
+    const q = routes.platformPromptTemplates.list.query;
+    expect(q.parse({ purpose: 'schedule-execution' }).purpose).toBe('schedule-execution');
+  });
+
   it('update and remove need a uuid templateId', () => {
     const id = '00000000-0000-4000-8000-000000000001';
     expect(routes.platformPromptTemplates.update.params.safeParse({ templateId: id }).success).toBe(true);
@@ -418,6 +423,12 @@ describe('contract boundaries', () => {
     const r = flattenRoutes(routes)['rules.promptPreview'];
     expect(r?.method).toBe('GET');
     expect(r?.path).toBe('/api/projects/:projectId/rules/prompt-preview');
+  });
+  it('rules.promptPreview takes a triggerType that defaults to command', () => {
+    const q = flattenRoutes(routes)['rules.promptPreview']?.query;
+    expect(q?.parse({})).toEqual({ triggerType: 'command' });
+    expect(q?.parse({ triggerType: 'schedule' })).toEqual({ triggerType: 'schedule' });
+    expect(q?.safeParse({ triggerType: 'x' }).success).toBe(false);
   });
   it('projects.list takes a page query and answers with a page envelope', () => {
     const r = flattenRoutes(routes)['projects.list'];

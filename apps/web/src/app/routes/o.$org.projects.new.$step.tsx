@@ -435,7 +435,7 @@ function RulesStep({ org, projectId }: { org: string; projectId: string }) {
   const [errors, setErrors] =
     useState<StepErrors<'command' | 'labels' | 'target' | 'skill' | 'prompt' | 'model'>>(noErrors);
   const models = useQuery(deskQueries.agentModels(org, agent.id));
-  const promptPreview = usePromptPreview(org, projectId, true);
+  const promptPreview = usePromptPreview(org, projectId, 'command');
   const skillNames = skills.items.map((s) => s.name);
   const rule: RuleDraft = {
     command: 'code-build',

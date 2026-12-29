@@ -31,3 +31,12 @@ export const SomeMissing: Story = {
     await expect(c.getAllByText('present')).toHaveLength(1);
   },
 };
+
+export const Scheduled: Story = {
+  args: { type: 'schedule' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getAllByRole('listitem')).toHaveLength(1);
+    await expect(c.getByText('{{repository}}')).toBeVisible();
+  },
+};

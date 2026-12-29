@@ -502,7 +502,7 @@ describe('buildPrompt', () => {
   });
 
   describe('a ticketless run (BR-23)', () => {
-    const ticketless = { ticket: null, repository: 'acme/app' } as const;
+    const ticketless = { ticket: null, repository: 'acme/app', template: DEFAULT_SCHEDULE_PROMPT_TEMPLATE } as const;
 
     it('puts the skill line first, with no ticket in it, then the schedule template', () => {
       const out = buildPrompt({ ...ticketless, skillName: 'update-docs' });
@@ -537,10 +537,25 @@ describe('buildPrompt', () => {
     });
 
     it('keeps the skill line to one line and drops the repository part when there is none', () => {
-      expect(buildPrompt({ ticket: null, repository: 'x\ny/z', skillName: 'a\nb' }).split('\n')[0]).toBe(
+      expect(buildPrompt({ ...ticketless, repository: 'x\ny/z', skillName: 'a\nb' }).split('\n')[0]).toBe(
         'Use the skill "a b" in x y/z.',
       );
-      expect(buildPrompt({ ticket: null, repository: '', skillName: 's' }).split('\n')[0]).toBe('Use the skill "s".');
+      expect(buildPrompt({ ...ticketless, repository: '', skillName: 's' }).split('\n')[0]).toBe('Use the skill "s".');
+    });
+
+    it('renders the given template as the body, not the built-in one', () => {
+      const out = buildPrompt({ ...ticketless, template: 'OWN TEXT {{repository}}', customPrompt: 'Tidy.' });
+      expect(out).toBe('Tidy.\nOWN TEXT acme/app');
+    });
+
+    it('renders a repository with $& and a line break literally on one line', () => {
+      const out = buildPrompt({
+        ...ticketless,
+        repository: 'a$&b\nc/d',
+        template: 'R={{repository}}',
+        customPrompt: 'p',
+      });
+      expect(out).toBe('p\nR=a$&b c/d');
     });
   });
 });

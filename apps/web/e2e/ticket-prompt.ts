@@ -18,3 +18,11 @@ export const filledDefaultPrompt = (v: { ticketUrl: string; repository: string; 
       .replace('{{repository}}', () => v.repository)
       .replace('{{user_args}}', () => v.userArgs),
   );
+
+/** The built-in scheduled-run prompt (#750), written out by hand for the same reason. */
+export const DEFAULT_SCHEDULE_PROMPT =
+  'Repository: {{repository}}. This run was started by a schedule and has no ticket. Work in the checked-out repository.';
+
+/** The scheduled default as a run's final prompt shows it. */
+export const filledSchedulePrompt = (repository: string): string =>
+  DEFAULT_SCHEDULE_PROMPT.replace('{{repository}}', () => repository);

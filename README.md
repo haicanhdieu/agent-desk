@@ -93,7 +93,7 @@ Steps can chain. A skill can have the agent comment the next command, such as `/
 - Four roles (owner, admin, member, viewer), granted for a whole organization or one project. A member controls only their own runs.
 - Ticket commenters are mapped to Agent Desk users, so a comment starts a run only for someone allowed to.
 - Audit logs for the platform, each organization and each project.
-- A platform admin area: organizations (including suspend), capacity, sign-in methods, which plugins are on, and the ticket prompt template.
+- A platform admin area: organizations (including suspend), capacity, sign-in methods, which plugins are on, and the system prompts for ticket and scheduled runs.
 
 ## Works with
 

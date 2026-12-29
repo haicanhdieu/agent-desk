@@ -112,4 +112,14 @@ describe('Tabs', () => {
     expect(panel).toHaveAttribute('aria-labelledby', screen.getByRole('tab', { name: 'Setup script' }).id);
     expect(screen.queryByText('Environment body')).toBeNull();
   });
+
+  it('names a tab by its label and mark, and by the label alone without a mark', () => {
+    const marked: { value: V; label: string; mark?: string }[] = [
+      { value: 'script', label: 'Setup script' },
+      { value: 'environment', label: 'Scheduled', mark: 'Unsaved' },
+    ];
+    render(<Tabs tabs={marked} value="script" label="Setup sections" idPrefix="t" onChange={() => {}} />);
+    expect(screen.getByRole('tab', { name: 'Scheduled Unsaved' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Setup script' })).toBeInTheDocument();
+  });
 });

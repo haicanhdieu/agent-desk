@@ -164,3 +164,12 @@ export const platformAuditResourceRows: AuditRowView[] = [
   entry('2026-11-22T11:20', '2 min ago', WHO, [by(WHO), p(' updated the resource limits of '), p('Harbor Labs', true)]),
   ...platformAuditRows,
 ];
+
+/** System prompt changes: each names its prompt; the oldest entry has no prompt label and keeps the old sentence. */
+export const platformAuditPromptRows: AuditRowView[] = [
+  entry('2026-11-22T11:15', '2 min ago', WHO, [by(WHO), p(' updated the system prompt for scheduled runs')]),
+  entry('2026-11-22T11:05', '12 min ago', WHO, [by(WHO), p(' restored the default system prompt for scheduled runs')]),
+  entry('2026-11-21T15:30', 'yesterday', PRIYA, [by(PRIYA), p(' updated the system prompt for ticket runs')]),
+  entry('2026-11-21T15:10', 'yesterday', PRIYA, [by(PRIYA), p(' restored the default system prompt for ticket runs')]),
+  entry('2026-11-12T08:45', '12 Nov', WHO, [by(WHO), p(' updated the system prompt')]),
+];

@@ -2185,8 +2185,8 @@ const impl: Impl = {
     rule.stats = { ...rule.stats, nextRunAt: nextRunAtOf(rule) };
     return rule;
   },
-  'rules.promptPreview': ({ params }) =>
-    promptPreviewFixture(projectRow(params.projectId).repoPath ?? 'the repository'),
+  'rules.promptPreview': ({ params, query }) =>
+    promptPreviewFixture(projectRow(params.projectId).repoPath ?? 'the repository', query.triggerType),
   // As the API: 422 for a command spawner, 409 while Paused (with the reason) or while a run from it is active; an Off
   // spawner runs. The run has no ticket and belongs to the person who pressed the button.
   'rules.runNow': ({ params }) => {

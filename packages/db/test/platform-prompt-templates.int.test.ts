@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startPg, type TestPg } from './helpers/pg';
+import { startPg, startPgAt, type TestPg } from './helpers/pg';
 
 let env: TestPg;
 let app: pg.Client;
@@ -48,15 +48,15 @@ describe('platform_prompt_templates (migration 0058)', () => {
     expect(gone.rowCount).toBe(0);
   });
 
-  it('rejects a second row for the same purpose', async () => {
-    await app.query(
-      `insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', 'a', 'admin-1')`,
-    );
-    await expect(
-      app.query(
-        `insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', 'b', 'admin-1')`,
-      ),
-    ).rejects.toMatchObject({ code: '23505' });
+  it('accepts one row per purpose and refuses a second of either', async () => {
+    const insert = (purpose: string) =>
+      app.query(`insert into platform_prompt_templates (purpose, template, updated_by) values ($1, 'a', 'admin-1')`, [
+        purpose,
+      ]);
+    await insert('ticket-execution');
+    await insert('schedule-execution');
+    await expect(insert('ticket-execution')).rejects.toMatchObject({ code: '23505' });
+    await expect(insert('schedule-execution')).rejects.toMatchObject({ code: '23505' });
     await app.query(`delete from platform_prompt_templates`);
   });
 
@@ -73,4 +73,37 @@ describe('platform_prompt_templates (migration 0058)', () => {
     );
     expect(col.rows[0]).toEqual({ is_nullable: 'YES', data_type: 'text' });
   });
+});
+
+describe('platform_prompt_templates schedule purpose (migration 0106) on an upgraded database', () => {
+  it('keeps a saved ticket prompt through the migration', async () => {
+    const old = await startPgAt('0105_run_blocked_sites_profiles');
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    const insert = (purpose: string, template: string) =>
+      client.query(`insert into platform_prompt_templates (purpose, template, updated_by) values ($1, $2, 'admin-1')`, [
+        purpose,
+        template,
+      ]);
+    const ticketRows = async () => {
+      const r = await client.query<{ id: string; template: string }>(
+        `select id, template from platform_prompt_templates where purpose = 'ticket-execution'`,
+      );
+      return r.rows;
+    };
+    try {
+      await client.connect();
+      await insert('ticket-execution', 'kept');
+      const before = await ticketRows();
+      expect(before.map((r) => r.template)).toEqual(['kept']);
+      await expect(insert('schedule-execution', 's')).rejects.toMatchObject({ code: '23514' });
+
+      await old.migrateRest();
+
+      expect(await ticketRows()).toEqual(before);
+      await expect(insert('schedule-execution', 's')).resolves.toMatchObject({ rowCount: 1 });
+    } finally {
+      await client.end();
+      await old.stop();
+    }
+  }, 180_000);
 });

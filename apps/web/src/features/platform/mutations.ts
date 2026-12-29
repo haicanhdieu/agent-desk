@@ -217,7 +217,7 @@ const refreshTemplates = (queryClient: QueryClient, purpose: PromptPurpose) =>
   queryClient.invalidateQueries({ queryKey: platformKeys.promptTemplates(purpose) });
 
 /**
- * Saves the ticket prompt: `POST /api/platform/prompt-templates` while the cached list is empty, otherwise
+ * Saves the prompt of one purpose: `POST /api/platform/prompt-templates` while the cached list is empty, otherwise
  * `PUT …/:templateId` on its first item. The answer becomes the cached list at once; the list and the audit log are
  * fetched again. A 409 on create means another admin saved first: the list is fetched again, so the next Save is a PUT.
  */
@@ -245,7 +245,7 @@ export function useSavePromptTemplate(purpose: PromptPurpose): UseMutationResult
 }
 
 /**
- * Restores the built-in default by deleting the saved template (`DELETE …/:templateId`), then reads the list again.
+ * Restores the built-in default of one purpose by deleting its saved template (`DELETE …/:templateId`), then reads the list again.
  * With the default already in force nothing is sent. A 404 means it is already gone: the list is read again and the
  * call ends as `unchanged`, with no error. Only `restored` is a change worth a confirmation.
  */
@@ -270,9 +270,9 @@ export function useRestorePromptTemplate(
   });
 }
 
-/** `POST /api/platform/prompt-previews`: renders the text with sample values. Nothing is saved or cached. */
-export function usePreviewPrompt(): UseMutationResult<PromptPreviewResponse, ApiError, string> {
+/** `POST /api/platform/prompt-previews`: renders the text of one purpose with sample values. Nothing is saved or cached. */
+export function usePreviewPrompt(purpose: PromptPurpose): UseMutationResult<PromptPreviewResponse, ApiError, string> {
   return useMutation<PromptPreviewResponse, ApiError, string>({
-    mutationFn: (template) => api.platformPromptPreviews.create({ body: { template } }),
+    mutationFn: (template) => api.platformPromptPreviews.create({ body: { purpose, template } }),
   });
 }

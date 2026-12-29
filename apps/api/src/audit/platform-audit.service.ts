@@ -136,6 +136,8 @@ function labelOf(
       return str(payload['slug']);
     case 'plugin':
       return str(payload['pluginId']);
+    case 'prompt_template':
+      return str(payload['purpose']);
     case 'org':
       return orgName ?? str(payload['name']);
     case 'assignment': {

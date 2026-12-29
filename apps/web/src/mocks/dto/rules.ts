@@ -1,4 +1,10 @@
-import { nextFireTimes, type PromptPreviewDto, type RuleDto } from '@agentdesk/contracts';
+import {
+  DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+  nextFireTimes,
+  type PromptPreviewDto,
+  type RuleDto,
+  type RuleTriggerType,
+} from '@agentdesk/contracts';
 import { TRIAGE_PROMPT } from '../rules';
 import { ids, MOCK_NOW } from './ids';
 
@@ -123,9 +129,12 @@ export const ruleFixtures: RuleDto[] = [
 ];
 
 /** What `rules.promptPreview` answers for a project: the lines Agent Desk appends, with the repo filled in. */
-export const promptPreviewFixture = (repoPath: string): PromptPreviewDto => ({
-  systemLines: [
-    `Ticket: <issue or PR #number> in ${repoPath}. Read it and all its comments before you start, and read it again as you work, because it can change.`,
-    'Arguments from the user: <text after /command>',
-  ],
+export const promptPreviewFixture = (repoPath: string, triggerType: RuleTriggerType): PromptPreviewDto => ({
+  systemLines:
+    triggerType === 'schedule'
+      ? DEFAULT_SCHEDULE_PROMPT_TEMPLATE.replace('{{repository}}', () => repoPath).split('\n')
+      : [
+          `Ticket: <issue or PR #number> in ${repoPath}. Read it and all its comments before you start, and read it again as you work, because it can change.`,
+          'Arguments from the user: <text after /command>',
+        ],
 });
