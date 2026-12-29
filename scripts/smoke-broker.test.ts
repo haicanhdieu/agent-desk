@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -119,6 +119,138 @@ describe('scripts/smoke-broker.sh without wrappers', () => {
     expect(script).toContain('rotated-two');
     expect(script.indexOf('\ncheck_token_env\n')).toBeGreaterThan(-1);
     expect(script.indexOf('\ncheck_token_env\n')).toBeLessThan(script.indexOf('passed=1'));
+  });
+});
+
+// check_token_env as the script has it, run against a `docker` shell function: `exec` is what the pod's shell does.
+function runTokenCheck(exec: string) {
+  const fn = /^check_token_env\(\) \{\n[\s\S]*?^\}$/m.exec(script)?.[0];
+  const program = `set -euo pipefail
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+pod=pod runner=runner
+fail() { echo "smoke(broker): $*" >&2; exit 1; }
+docker() {
+  [ "$1" = exec ] || return 0
+  local value
+  value="$(cat "$work/token-env/token")"
+  ${exec}
+}
+${fn}
+check_token_env
+`;
+  return spawnSync('/bin/bash', ['-c', program], { encoding: 'utf8' });
+}
+
+describe('scripts/smoke-broker.sh token check', () => {
+  // An interactive shell without a terminal warns on stderr, which docker exec may deliver after the token line.
+  // More than a pipe holds, so a reader that stops at the token line ends the writer however slow the machine is.
+  it('passes when the shell writes more after the token line', () => {
+    const r = runTokenCheck(`sh -c "echo token=$value; printf '%01000000d\\n' 0 >&2"`);
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('ok token env without the broker');
+  });
+
+  it('fails with the output of the shell when the token is not in it', () => {
+    const r = runTokenCheck(`echo token=; echo shell-warning >&2`);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('bash -c does not show the token rotated-one');
+    expect(r.stderr).toContain('token=\nshell-warning');
+  });
+
+  it('fails when the shell fails, even after it printed the token', () => {
+    const r = runTokenCheck(`echo "token=$value"; return 1`);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('does not show the token rotated-one');
+  });
+});
+
+// broken_pod as the script has it, run against a `docker` shell function: `logs` is what `docker logs` does.
+function runBrokenPod(logs: string) {
+  const fn = /^broken_pod\(\) \{\n[\s\S]*?^\}$/m.exec(script)?.[0];
+  const program = `set -euo pipefail
+dir="$(mktemp -d)"
+trap 'rm -rf "$dir"' EXIT
+printf 'arg\\0' > "$dir/args"
+pod=pod runner=runner broken_mounts=(--tmpfs /workspace)
+fail() { echo "smoke(broker): $*" >&2; exit 1; }
+timeout() { shift; "$@"; }
+docker() {
+  case "$1" in
+    run) return 84 ;;
+    logs) ${logs} ;;
+  esac
+}
+${fn}
+broken_pod "$dir" shared 'without room.sh'
+`;
+  return spawnSync('/bin/bash', ['-c', program], { encoding: 'utf8' });
+}
+
+describe('scripts/smoke-broker.sh pod that cannot be locked', () => {
+  it('passes when its log does not show a session', () => {
+    const r = runBrokenPod(`echo 'agentdesk: cannot lock'`);
+    expect(r.stderr).toBe('');
+    expect(r.stdout).toContain('ok a pod without room.sh ends with code 84');
+  });
+
+  it('fails when its log shows a session', () => {
+    const r = runBrokenPod(`echo 'agentdesk: session started'`);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('without room.sh: the agent ran');
+  });
+
+  it('fails when its log cannot be read', () => {
+    const r = runBrokenPod(`echo 'No such container: pod' >&2; return 1`);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('without room.sh: cannot read the pod log: No such container: pod');
+  });
+});
+
+// The lines of a shell source where a pipe feeds a quiet grep, with continued lines joined first.
+function pipedQuietGreps(source: string) {
+  const quietGrep = /(?<!\|)\|&?\s*[ef]?grep(?:\s+(?:-\S+|\d+))*?\s+(?:-[a-zA-Z]*q[a-zA-Z]*|--quiet|--silent)(?![\w-])/;
+  return source
+    .replace(/\\\n/g, ' ')
+    .replace(/\|[ \t]*\n/g, '| ')
+    .split('\n')
+    .filter((line) => quietGrep.test(line))
+    .map((line) => line.trim());
+}
+
+describe('the smoke scripts', () => {
+  // Under pipefail, grep -q exits at its first match and the command feeding it dies of SIGPIPE: a match reads as none.
+  it.each([
+    'docker logs x | grep -q ready',
+    'docker logs x 2>&1 | grep -qE ready',
+    'docker logs x |& grep -q ready',
+    'docker logs x | grep -E -q ready',
+    'docker logs x | grep -m 1 --quiet ready',
+    'docker logs x | grep --silent ready',
+    'docker logs x | egrep -q ready',
+    'docker logs x |\n  grep -q ready',
+    'docker logs x \\\n  | grep -q ready',
+  ])('see a quiet grep fed by a pipe: %j', (source) => {
+    expect(pipedQuietGreps(source)).toHaveLength(1);
+  });
+
+  it.each([
+    'grep -q ready <<< "$out"',
+    'test -f x || grep -q ready file',
+    'docker logs x | grep -E ready',
+    'docker logs x | grep ready && run -q',
+  ])('allow %j', (source) => {
+    expect(pipedQuietGreps(source)).toEqual([]);
+  });
+
+  it('never pipe a command into grep -q', () => {
+    const names = readdirSync(__dirname).filter((name) => /^smoke-.*\.sh$/.test(name));
+    expect(names).toContain('smoke-broker.sh');
+    const piped = names.flatMap((name) =>
+      pipedQuietGreps(readFileSync(resolve(__dirname, name), 'utf8')).map((line) => `${name}: ${line}`),
+    );
+    expect(piped).toEqual([]);
   });
 });
 
