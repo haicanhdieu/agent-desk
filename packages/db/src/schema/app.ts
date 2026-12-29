@@ -553,7 +553,7 @@ export const runs = pgTable(
     changeRequestUrl: text('change_request_url'),
     /** No longer written or read, as `changeRequestUrl`. */
     changeRequestRef: text('change_request_ref'),
-    /** The ticket prompt template text snapshotted at intake; null means the built-in default. */
+    /** The prompt of the run's trigger type (ticket or schedule), snapshotted at intake; null means the built-in default. */
     promptTemplate: text('prompt_template'),
     ticketNumber: integer('ticket_number'),
     ticketTitle: text('ticket_title'),
