@@ -287,7 +287,7 @@ it('each value the manifest asks for has its own steps', () => {
 - Consumes: `guide`, `callback`, `guideProblems` (Task 2).
 - Produces: GitHub methods `app` and `token` each with `guide`; `app` with `callback`.
 
-- [ ] **Step 1: Failing tests** (change the `2.19.0` pin to `2.21.0`), with `app`/`token` the two guides:
+- [x] **Step 1: Failing tests** (change the `2.19.0` pin to `2.21.0`), with `app`/`token` the two guides:
 
 ```ts
 expect(appMethod.callback).toEqual({
@@ -310,11 +310,11 @@ expect(token).not.toMatch(/App ID|Private key|Client secret|App slug/); // BR-46
 
 `valuesByGuide` is every `setup[].label` for `app` and `fields[].label` for `token`.
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/plugin-github-scm exec vitest run test/contract.test.ts -t "guide|callback|note|contract"`; expected FAIL.
-- [ ] **Step 3: Write both guides** from the official GitHub docs. App: the App value table from the issue (Homepage URL, Callback URL, Setup URL, Webhook off at creation, repository permissions, organization Members: read); where each of App ID, App slug, Private key, Client ID, Client secret comes from; Client ID and secret optional and empty is simplest; install and owner approval; webhook after connecting (secret from **Generate** in Configure webhook, `application/json`, Issue comments, 16+ characters); the sign-in URL differs from the connections callback; errors (`redirect_uri`, slug mismatch, wrong key file, approval pending, repository missing). Token: fine-grained permissions and classic `repo`, organization approval, fine-grained limits, runs act as a person, webhook added in the repository's settings (needs repository admin), errors for token permissions, approval, repository missing. No App steps.
-- [ ] **Step 4: Manifest:** `contractVersion: '2.21.0'`, `guide` per method, `callback`, the note above. Change nothing else.
-- [ ] **Step 5:** Run Step 2's command and `test/manifest.test.ts -t "installation and the permissions"`. Expected: PASS.
-- [ ] **Step 6:** Commit `feat(github-scm): add connection guides and the callback URL`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/plugin-github-scm exec vitest run test/contract.test.ts -t "guide|callback|note|contract"`; expected FAIL.
+- [x] **Step 3: Write both guides** from the official GitHub docs. App: the App value table from the issue (Homepage URL, Callback URL, Setup URL, Webhook off at creation, repository permissions, organization Members: read); where each of App ID, App slug, Private key, Client ID, Client secret comes from; Client ID and secret optional and empty is simplest; install and owner approval; webhook after connecting (secret from **Generate** in Configure webhook, `application/json`, Issue comments, 16+ characters); the sign-in URL differs from the connections callback; errors (`redirect_uri`, slug mismatch, wrong key file, approval pending, repository missing). Token: fine-grained permissions and classic `repo`, organization approval, fine-grained limits, runs act as a person, webhook added in the repository's settings (needs repository admin), errors for token permissions, approval, repository missing. No App steps.
+- [x] **Step 4: Manifest:** `contractVersion: '2.21.0'`, `guide` per method, `callback`, the note above. Change nothing else.
+- [x] **Step 5:** Run Step 2's command and `test/manifest.test.ts -t "installation and the permissions"`. Expected: PASS.
+- [x] **Step 6:** Commit `feat(github-scm): add connection guides and the callback URL`.
 
 ---
 

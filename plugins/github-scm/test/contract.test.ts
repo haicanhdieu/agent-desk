@@ -1,7 +1,7 @@
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ProviderManifestSchema, type PluginDeps } from '@agentdesk/plugin-sdk';
-import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { guideProblems, recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { githubManifest, githubProvider } from '../src/index';
@@ -154,7 +154,73 @@ describe('GitHub provider contract', () => {
       ['clientId', 'text', true],
       ['clientSecret', 'secret', true],
     ]);
-    expect(githubManifest.contractVersion).toBe('2.19.0');
+    expect(githubManifest.contractVersion).toBe('2.21.0');
+  });
+
+  const guideOf = (id: string): string => githubManifest.connect.find((m) => m.id === id)?.guide ?? '';
+
+  it.each(['app', 'token'])('the %s method has a safe guide with a bullet for every value', (id) => {
+    const method = githubManifest.connect.find((m) => m.id === id);
+    const inputs = method?.kind === 'redirect' ? method.setup : method?.kind === 'form' ? method.fields : [];
+    expect(inputs?.length).toBeGreaterThan(0);
+    const guide = guideOf(id);
+    expect(guideProblems(guide)).toEqual([]);
+    for (const input of inputs ?? []) expect(guide).toContain(`- **${input.label}**`);
+  });
+
+  it('only the App method declares the callback field', () => {
+    const [app, token] = githubManifest.connect;
+    expect(app && 'callback' in app ? app.callback : undefined).toEqual({
+      label: 'Callback URL',
+      help: 'Add it as a Callback URL in your GitHub App if you fill in Client ID and Client secret.',
+    });
+    expect(token && 'callback' in token).toBe(false);
+  });
+
+  it('the App note names the organization permission and the webhook order', () => {
+    expect(githubManifest.connect.find((m) => m.id === 'app')?.note).toBe(
+      'The App must be installed on the GitHub account that owns the repositories you want to use. Grant the App these repository permissions: Contents (Read and write), Issues (Read and write), and Pull requests (Read and write), and this organization permission: Members: read. For webhooks, connect first, then use Configure webhook and subscribe to Issue comments.',
+    );
+  });
+
+  it('the App guide gives the values to set at GitHub and where each value comes from', () => {
+    const app = guideOf('app');
+    expect(app).toMatch(/organi[sz]ation[^.]*(create[^.]*under|any account)/i); // BR-23
+    expect(app).toMatch(/\|\s*Homepage URL\s*\|\s*`<PUBLIC_ORIGIN>`/); // BR-24
+    expect(app).toMatch(/Setup URL[^\n]*optional|optional[^\n]*Setup URL/i); // BR-25
+    expect(app).toContain('`<PUBLIC_ORIGIN>/api/connections/github/callback`');
+    expect(app).toMatch(/finds the installation itself/);
+    for (const t of [
+      'github.com/settings/apps',
+      'Generate a private key',
+      'Generate a new client secret',
+      'application/json',
+      'Issue comments',
+      'Configure webhook',
+      'Generate',
+      'Members',
+      'redirect_uri',
+      '/auth/callback/',
+    ]) {
+      expect(app).toContain(t); // BR-59, BR-64
+    }
+    expect(app).not.toMatch(/fine-grained|classic token|`repo` scope/i); // BR-46
+  });
+
+  it('the token guide covers both token kinds and has no App setup', () => {
+    const token = guideOf('token');
+    for (const t of [
+      'github.com/settings/personal-access-tokens/new',
+      'Contents',
+      'Pull requests',
+      'Metadata',
+      '`repo`',
+      'approv',
+      'admin',
+    ]) {
+      expect(token).toContain(t);
+    }
+    expect(token).not.toMatch(/App ID|Private key|Client secret|App slug/); // BR-46
   });
 
   it('manifest carries a short webhookTip and an https docsUrl', () => {
