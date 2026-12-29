@@ -489,7 +489,7 @@ test.describe('GitLab connect', () => {
     await expect(dialog.locator('input')).toHaveCount(1);
     await expect(field).toHaveAttribute('type', 'password');
     await expect(field).toHaveAccessibleDescription(
-      'Needs the api and write_repository scopes. Give a project or group token the Developer role. Stored encrypted. It is never shown again.',
+      'Needs the api and write_repository scopes. Give a project or group token the Developer role. A group access token connects, but runs cannot use it. Stored encrypted. It is never shown again.',
     );
   });
 
@@ -1131,7 +1131,7 @@ test.describe('BR-6: method step, fields, help text, Back', () => {
     const pane = await openConnect(page, 'GitLab');
     await chooseMethod(pane, 'Bot account');
     await expect(pane.getByLabel('Access token', { exact: true })).toHaveAccessibleDescription(
-      'Needs the api and write_repository scopes. Give a project or group token the Developer role. Stored encrypted. It is never shown again.',
+      'Needs the api and write_repository scopes. Give a project or group token the Developer role. A group access token connects, but runs cannot use it. Stored encrypted. It is never shown again.',
     );
     await pane.getByRole('button', { name: 'Back' }).click();
     await pickPlugin(pane, 'GitLab');

@@ -278,3 +278,5 @@ export {
   type PackageManagerListDialogProps,
 } from './PackageManagerListDialog';
 export { RunBlockedSites, type BlockedSiteView, type RunBlockedSitesProps } from './RunBlockedSites';
+export { GuideDialog, type GuideDialogProps } from './GuideDialog';
+export { GuideLink, type GuideLinkProps } from './GuideLink';

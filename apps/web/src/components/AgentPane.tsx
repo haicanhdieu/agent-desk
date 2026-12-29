@@ -7,6 +7,8 @@ import { ProviderMark } from './ProviderMark';
 import { ProviderPicker, type ProviderPickerOption } from './ProviderPicker';
 import { SecretField, type CredentialType, type SecretFieldState } from './SecretField';
 import { SidePane } from './SidePane';
+import { GuideDialog } from './GuideDialog';
+import { GuideLink } from './GuideLink';
 import styles from './AgentPane.module.css';
 
 export type AgentPaneMode = 'add' | 'edit' | 'view';
@@ -138,6 +140,7 @@ export function AgentPane({
   const [secret, setSecret] = useState('');
   const [entryKey, setEntryKey] = useState(0);
   const [replacing, setReplacing] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   // A saved value from outside (after a save or refetch) replaces an unsaved edit of the old one.
   const [seenAddress, setSeenAddress] = useState(agent?.baseUrl);
@@ -150,6 +153,10 @@ export function AgentPane({
   }
 
   const typeInfo = cap?.credentialTypes.find((t) => t.type === authType);
+  // Each credential choice has its own guide; nothing chosen (an optional credential) has its own too.
+  const guide = authType === null ? cap?.noCredentialGuide : typeInfo?.guide;
+  const choiceCount = cap ? cap.credentialTypes.length + (cap.credentialOptional ? 1 : 0) : 0;
+  const guideChoice = authType === null ? 'No sign-in' : typeInfo?.label;
   const isRefused = (t: CredentialType | null | undefined) =>
     cap?.credentialTypes.some((c) => c.type === t && c.runsRefused === true) === true;
   // Every type the plugin offers is refused here: the reason shows under Credential and Save is disabled.
@@ -330,243 +337,259 @@ export function AgentPane({
     </div>
   );
 
+  const guideLine = cap !== undefined && guide !== undefined && (
+    <GuideLink name={cap.label} onOpen={() => setGuideOpen(true)} />
+  );
   const connectionMessage = agent ? CONNECTION_MESSAGES[agent.status.text] : undefined;
   return (
-    <SidePane title={title} onClose={onClose} footer={footer}>
-      <form id="agent-pane-form" className={styles.form} onSubmit={submit} noValidate>
-        {readOnly && <p className={styles.note}>You can see this agent but not change it.</p>}
-        {partial && (
-          <Banner
-            tone="warn"
-            icon={<Icon name="warning" size={16} />}
-            title={`Agent saved, credential not saved: ${partial.reason}`}
-            live="assertive"
-          >
-            Your typed values are kept. Save the credential again; the agent is not created twice.
-            {partial.requestId && <span className={styles.request}>Request ID: {partial.requestId}</span>}
-          </Banner>
-        )}
-        <fieldset className={styles.body} disabled={readOnly}>
-          {mode === 'add' && preselectedProvider === undefined ? (
-            <ProviderPicker
-              options={providers}
-              value={provider}
-              onChange={pickProvider}
-              error={fieldErrors.provider}
-              autoFocus
-            />
-          ) : (
-            <Field
-              label="Provider"
-              labelAs="span"
-              help={mode === 'add' ? 'Chosen in Add connector' : 'Fixed after creation'}
+    <>
+      <SidePane title={title} onClose={onClose} footer={footer}>
+        <form id="agent-pane-form" className={styles.form} onSubmit={submit} noValidate>
+          {readOnly && <p className={styles.note}>You can see this agent but not change it.</p>}
+          {partial && (
+            <Banner
+              tone="warn"
+              icon={<Icon name="warning" size={16} />}
+              title={`Agent saved, credential not saved: ${partial.reason}`}
+              live="assertive"
             >
-              {() => (
-                <span className={styles.providerStatic}>
-                  <ProviderMark kind={cap?.logo ?? ''} label={cap?.label ?? ''} size="sm" />
-                  {cap?.label}
-                </span>
-              )}
-            </Field>
+              Your typed values are kept. Save the credential again; the agent is not created twice.
+              {partial.requestId && <span className={styles.request}>Request ID: {partial.requestId}</span>}
+            </Banner>
           )}
-          {!cap && <p className={styles.hint}>Pick a provider to set up its name, login and model.</p>}
-          {cap && (
-            <>
+          <fieldset className={styles.body} disabled={readOnly}>
+            {mode === 'add' && preselectedProvider === undefined ? (
+              <ProviderPicker
+                options={providers}
+                value={provider}
+                onChange={pickProvider}
+                error={fieldErrors.provider}
+                autoFocus
+              />
+            ) : (
               <Field
-                label="Name"
-                help="How this agent shows in rules and runs, for example Claude - Personal."
-                error={shown('name')}
+                label="Provider"
+                labelAs="span"
+                help={mode === 'add' ? 'Chosen in Add connector' : 'Fixed after creation'}
               >
-                {({ id, describedBy, invalid }) => (
-                  <TextInput
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    autoComplete="off"
-                  />
-                )}
-              </Field>
-              <Field
-                label="Account label"
-                help="Optional. Who or what this account is, for example Personal or Work."
-                error={fieldErrors.accountLabel}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <TextInput
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    value={accountLabel}
-                    onChange={(e) => setAccountLabel(e.target.value)}
-                    autoComplete="off"
-                  />
-                )}
-              </Field>
-              {secretState === 'entering' && cap.credentialTypes.length > 1 && (
-                <div className={styles.auth}>
-                  <span className={styles.authLabel} id="agent-pane-auth">
-                    Authentication
+                {() => (
+                  <span className={styles.providerStatic}>
+                    <ProviderMark kind={cap?.logo ?? ''} label={cap?.label ?? ''} size="sm" />
+                    {cap?.label}
                   </span>
-                  <SegmentedControl<CredentialType | ''>
-                    aria-labelledby="agent-pane-auth"
-                    value={authType ?? ''}
-                    options={cap.credentialTypes.map((t) => ({
-                      value: t.type,
-                      label: t.label,
-                      ...(t.runsRefused ? { disabled: true, 'aria-describedby': 'agent-pane-auth-refused' } : {}),
-                    }))}
-                    onChange={pickAuth}
-                  />
-                  {cap.credentialOptional && <span className={styles.help}>{NO_LOGIN_LINE}</span>}
-                  {cap.credentialTypes.some((t) => t.runsRefused) && (
-                    <span className={styles.help} id="agent-pane-auth-refused">
-                      {RUNS_REFUSED_TYPE}
-                    </span>
-                  )}
-                </div>
-              )}
-              {addressShown && baseUrl && (
+                )}
+              </Field>
+            )}
+            {!cap && <p className={styles.hint}>Pick a provider to set up its name, login and model.</p>}
+            {cap && (
+              <>
                 <Field
-                  label={addressLabel}
-                  help={
-                    addressChanged && !authChanged
-                      ? `Changed from ${agent?.baseUrl || OWN_ADDRESS}. It is saved together with the new credential below.`
-                      : baseUrl.help
-                  }
-                  error={fieldErrors.baseUrl ?? liveAddressError}
+                  label="Name"
+                  help="How this agent shows in rules and runs, for example Claude - Personal."
+                  error={shown('name')}
                 >
                   {({ id, describedBy, invalid }) => (
                     <TextInput
-                      mono
                       id={id}
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
-                      placeholder="https://"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
                       autoComplete="off"
-                      spellCheck={false}
                     />
                   )}
                 </Field>
-              )}
-              {(authType !== null || secretState !== 'entering') && (
-                <Field label="Credential" labelAs="span" help={enteringRefused ? RUNS_REFUSED_TYPE : undefined}>
-                  {({ labelId }) => (
-                    <div role="group" aria-labelledby={labelId}>
-                      <SecretField
-                        key={`${authType ?? ''}-${entryKey}`}
-                        state={secretState}
-                        credentialType={authType ?? cap.credentialTypes[0].type}
-                        credentialTypes={typeOptions}
-                        savedRunsRefused={secretState === 'saved' && isRefused(agent?.credential.type)}
-                        typeLabel="Authentication"
-                        valueLabel={typeInfo?.valueLabel}
-                        entryHelp={typeInfo?.help}
-                        replaceHelp={REPLACE_HELP}
-                        replacing={replacingTexts}
-                        savedInfo={
-                          agent?.credential.set
-                            ? {
-                                setAt: agent.credential.setAt,
-                                setBy: agent.credential.setBy,
-                              }
-                            : undefined
-                        }
-                        nested
-                        hideSubmit={mode === 'add'}
-                        hideReplace={!canReplace}
-                        submitLabel="Save and test"
-                        submitDisabled={enteringRefused || (addressRequired && typedAddress === '')}
-                        error={credentialError ?? fieldErrors.value ?? liveSecretError}
-                        onValueChange={setSecret}
-                        onCredentialTypeChange={pickAuth}
-                        onReplace={() => {
-                          setReplacing(true);
-                          // Replace offers the allowed types: a refused saved type moves to the first allowed one.
-                          if (isRefused(authType)) {
-                            const next = cap.credentialTypes.find((t) => !t.runsRefused)?.type;
-                            if (next) pickAuth(next);
-                          }
-                        }}
-                        onCancel={() => {
-                          setReplacing(false);
-                          setAddress(agent?.baseUrl ?? '');
-                          setAuthType(agent?.credential.type ?? null);
-                        }}
-                        onSubmit={(value) => void replaceCredential(value)}
-                      />
-                    </div>
-                  )}
-                </Field>
-              )}
-              <ModelPicker
-                label="Default model"
-                list={pickerList}
-                value={shownModel}
-                onChange={setModel}
-                withDefault={cap.modelOptional && !addressRequired}
-                defaultLabel={`${cap.label} default`}
-                help={addressRequired ? ENDPOINT_MODEL_HELP : cap.modelOptional ? cap.modelHelp : LISTED_MODEL_HELP}
-                typedHelp={
-                  addressRequired
-                    ? ENDPOINT_MODEL_HELP
-                    : mode === 'add' && !cap.modelOptional
-                      ? `${cap.modelHelp} ${ADD_MODEL_NOTE}`
-                      : cap.modelHelp
-                }
-                error={shown('model') ?? fieldErrors.model}
-              />
-              {mode !== 'add' && cap.supportsMaxTurns && (
                 <Field
-                  label="Max turns"
-                  help="Optional. The most turns one run may take on this agent. Leave empty for no limit."
-                  error={shown('maxTurns')}
+                  label="Account label"
+                  help="Optional. Who or what this account is, for example Personal or Work."
+                  error={fieldErrors.accountLabel}
                 >
                   {({ id, describedBy, invalid }) => (
                     <TextInput
-                      numeric
                       id={id}
-                      inputMode="numeric"
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
-                      value={maxTurns}
-                      onChange={(e) => setMaxTurns(e.target.value)}
+                      value={accountLabel}
+                      onChange={(e) => setAccountLabel(e.target.value)}
+                      autoComplete="off"
                     />
                   )}
                 </Field>
-              )}
-              <Checkbox
-                label="Use as the project default"
-                description={agent?.isDefault ? 'Set another agent as default to change this.' : undefined}
-                checked={makeDefault}
-                disabled={agent?.isDefault === true}
-                onChange={setMakeDefault}
-              />
-            </>
+                {secretState === 'entering' && cap.credentialTypes.length > 1 && (
+                  <div className={styles.auth}>
+                    <span className={styles.authLabel} id="agent-pane-auth">
+                      Authentication
+                    </span>
+                    <SegmentedControl<CredentialType | ''>
+                      aria-labelledby="agent-pane-auth"
+                      value={authType ?? ''}
+                      options={cap.credentialTypes.map((t) => ({
+                        value: t.type,
+                        label: t.label,
+                        ...(t.runsRefused ? { disabled: true, 'aria-describedby': 'agent-pane-auth-refused' } : {}),
+                      }))}
+                      onChange={pickAuth}
+                    />
+                    {cap.credentialOptional && <span className={styles.help}>{NO_LOGIN_LINE}</span>}
+                    {cap.credentialTypes.some((t) => t.runsRefused) && (
+                      <span className={styles.help} id="agent-pane-auth-refused">
+                        {RUNS_REFUSED_TYPE}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {!readOnly && guideLine}
+                {addressShown && baseUrl && (
+                  <Field
+                    label={addressLabel}
+                    help={
+                      addressChanged && !authChanged
+                        ? `Changed from ${agent?.baseUrl || OWN_ADDRESS}. It is saved together with the new credential below.`
+                        : baseUrl.help
+                    }
+                    error={fieldErrors.baseUrl ?? liveAddressError}
+                  >
+                    {({ id, describedBy, invalid }) => (
+                      <TextInput
+                        mono
+                        id={id}
+                        aria-describedby={describedBy}
+                        aria-invalid={invalid}
+                        placeholder="https://"
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    )}
+                  </Field>
+                )}
+                {(authType !== null || secretState !== 'entering') && (
+                  <Field label="Credential" labelAs="span" help={enteringRefused ? RUNS_REFUSED_TYPE : undefined}>
+                    {({ labelId }) => (
+                      <div role="group" aria-labelledby={labelId}>
+                        <SecretField
+                          key={`${authType ?? ''}-${entryKey}`}
+                          state={secretState}
+                          credentialType={authType ?? cap.credentialTypes[0].type}
+                          credentialTypes={typeOptions}
+                          savedRunsRefused={secretState === 'saved' && isRefused(agent?.credential.type)}
+                          typeLabel="Authentication"
+                          valueLabel={typeInfo?.valueLabel}
+                          entryHelp={typeInfo?.help}
+                          replaceHelp={REPLACE_HELP}
+                          replacing={replacingTexts}
+                          savedInfo={
+                            agent?.credential.set
+                              ? {
+                                  setAt: agent.credential.setAt,
+                                  setBy: agent.credential.setBy,
+                                }
+                              : undefined
+                          }
+                          nested
+                          hideSubmit={mode === 'add'}
+                          hideReplace={!canReplace}
+                          submitLabel="Save and test"
+                          submitDisabled={enteringRefused || (addressRequired && typedAddress === '')}
+                          error={credentialError ?? fieldErrors.value ?? liveSecretError}
+                          onValueChange={setSecret}
+                          onCredentialTypeChange={pickAuth}
+                          onReplace={() => {
+                            setReplacing(true);
+                            // Replace offers the allowed types: a refused saved type moves to the first allowed one.
+                            if (isRefused(authType)) {
+                              const next = cap.credentialTypes.find((t) => !t.runsRefused)?.type;
+                              if (next) pickAuth(next);
+                            }
+                          }}
+                          onCancel={() => {
+                            setReplacing(false);
+                            setAddress(agent?.baseUrl ?? '');
+                            setAuthType(agent?.credential.type ?? null);
+                          }}
+                          onSubmit={(value) => void replaceCredential(value)}
+                        />
+                      </div>
+                    )}
+                  </Field>
+                )}
+                <ModelPicker
+                  label="Default model"
+                  list={pickerList}
+                  value={shownModel}
+                  onChange={setModel}
+                  withDefault={cap.modelOptional && !addressRequired}
+                  defaultLabel={`${cap.label} default`}
+                  help={addressRequired ? ENDPOINT_MODEL_HELP : cap.modelOptional ? cap.modelHelp : LISTED_MODEL_HELP}
+                  typedHelp={
+                    addressRequired
+                      ? ENDPOINT_MODEL_HELP
+                      : mode === 'add' && !cap.modelOptional
+                        ? `${cap.modelHelp} ${ADD_MODEL_NOTE}`
+                        : cap.modelHelp
+                  }
+                  error={shown('model') ?? fieldErrors.model}
+                />
+                {mode !== 'add' && cap.supportsMaxTurns && (
+                  <Field
+                    label="Max turns"
+                    help="Optional. The most turns one run may take on this agent. Leave empty for no limit."
+                    error={shown('maxTurns')}
+                  >
+                    {({ id, describedBy, invalid }) => (
+                      <TextInput
+                        numeric
+                        id={id}
+                        inputMode="numeric"
+                        aria-describedby={describedBy}
+                        aria-invalid={invalid}
+                        value={maxTurns}
+                        onChange={(e) => setMaxTurns(e.target.value)}
+                      />
+                    )}
+                  </Field>
+                )}
+                <Checkbox
+                  label="Use as the project default"
+                  description={agent?.isDefault ? 'Set another agent as default to change this.' : undefined}
+                  checked={makeDefault}
+                  disabled={agent?.isDefault === true}
+                  onChange={setMakeDefault}
+                />
+              </>
+            )}
+          </fieldset>
+          {/* In View, outside the disabled fieldset: a reader who cannot change the agent can still open the guide. */}
+          {readOnly && guideLine}
+          {progress && (
+            <p className={styles.progress} role="status">
+              {progress}
+            </p>
           )}
-        </fieldset>
-        {progress && (
-          <p className={styles.progress} role="status">
-            {progress}
-          </p>
+        </form>
+        {mode !== 'add' && agent && (
+          <section className={styles.connection} aria-label="Connection">
+            <h3 className={styles.connectionTitle}>Connection</h3>
+            <div className={styles.connectionRow}>
+              <AgentStatusMark tone={agent.status.tone} text={agent.status.text} />
+              <span className={styles.help}>{agent.testedAt ? `Last test ${agent.testedAt}.` : 'Not tested yet.'}</span>
+              <Button size="sm" icon="refresh" disabled={readOnly || testing} onClick={onTest}>
+                {testing ? 'Testing…' : 'Test connection'}
+              </Button>
+            </div>
+            {connectionMessage && <span className={styles.help}>{connectionMessage}</span>}
+          </section>
         )}
-      </form>
-      {mode !== 'add' && agent && (
-        <section className={styles.connection} aria-label="Connection">
-          <h3 className={styles.connectionTitle}>Connection</h3>
-          <div className={styles.connectionRow}>
-            <AgentStatusMark tone={agent.status.tone} text={agent.status.text} />
-            <span className={styles.help}>{agent.testedAt ? `Last test ${agent.testedAt}.` : 'Not tested yet.'}</span>
-            <Button size="sm" icon="refresh" disabled={readOnly || testing} onClick={onTest}>
-              {testing ? 'Testing…' : 'Test connection'}
-            </Button>
-          </div>
-          {connectionMessage && <span className={styles.help}>{connectionMessage}</span>}
-        </section>
+      </SidePane>
+      {guideOpen && cap !== undefined && guide !== undefined && (
+        <GuideDialog
+          name={cap.label}
+          {...(choiceCount > 1 && { choice: guideChoice })}
+          guide={guide}
+          onClose={() => setGuideOpen(false)}
+        />
       )}
-    </SidePane>
+    </>
   );
 }

@@ -3,7 +3,7 @@ import { fn } from 'storybook/test';
 import { GuideLink } from './GuideLink';
 
 const meta = {
-  title: 'Next/plugin-user-guides/Components/GuideLink',
+  title: 'Components/GuideLink',
   component: GuideLink,
   args: { name: 'GitHub', onOpen: fn() },
 } satisfies Meta<typeof GuideLink>;

@@ -7,6 +7,7 @@ import {
   type MermaidErrorComponentProps,
 } from 'streamdown';
 import { KeyValue } from './KeyValue';
+import { ImageAsText, Link } from './markdownParts';
 import { splitFrontMatter } from './frontMatter';
 import styles from './SkillPreview.module.css';
 
@@ -49,9 +50,6 @@ function themeVariables(): Record<string, string> {
   return out;
 }
 
-type Anchor = ComponentProps<'a'>;
-type Image = ComponentProps<'img'>;
-
 // The skill name is the column's h2, so Markdown headings sit two levels down (h1 -> h3 ... capped at h6).
 const HEADING_TAGS = { 1: 'h3', 2: 'h4', 3: 'h5', 4: 'h6', 5: 'h6', 6: 'h6' } as const;
 
@@ -60,21 +58,6 @@ function heading(level: keyof typeof HEADING_TAGS) {
   return function Heading({ children }: ComponentProps<'h1'> & ExtraProps) {
     return <Tag className={styles[`md${level}`]}>{children}</Tag>;
   };
-}
-
-function Link({ href, children }: Anchor & ExtraProps) {
-  if (!href) return <span>{children}</span>;
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-    </a>
-  );
-}
-
-// Images are never fetched: show the alt text, or the URL when there is none.
-function ImageAsText({ alt, src }: Image & ExtraProps) {
-  const label = alt?.trim() ? alt : typeof src === 'string' ? src : '';
-  return <span>{label}</span>;
 }
 
 function DiagramError({ error, chart, retry }: MermaidErrorComponentProps) {

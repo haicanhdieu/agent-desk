@@ -1428,6 +1428,9 @@ export const screenStories = {
     exportName: 'ScheduledPromptLoading',
   },
   'platformSystemPrompt.ScheduledPromptError': { title: 'Screens/System prompt', exportName: 'ScheduledPromptError' },
+  'setup.Setup2AgentGuideOpen': { title: 'Screens/Setup', exportName: 'Setup2AgentGuideOpen' },
+  'setup.Setup2AgentGuideTypeSwitch': { title: 'Screens/Setup', exportName: 'Setup2AgentGuideTypeSwitch' },
+  'setup.Setup2AgentNoGuide': { title: 'Screens/Setup', exportName: 'Setup2AgentNoGuide' },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

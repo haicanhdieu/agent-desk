@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import type { RunnerSize } from '@agentdesk/contracts';
 import { Banner, Field, Icon, RadioCard, StatusIcon, TextInput } from '@/ds';
 import {
+  GuideDialog,
+  GuideLink,
   ModelPicker,
   ProviderPicker,
   RunnerSizeFields,
@@ -145,6 +147,7 @@ export function Setup2({
   const [entryKey, setEntryKey] = useState(0);
   // A saved credential shows as set; Replace opens the entry and Cancel drops what was typed.
   const [replacing, setReplacing] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const dropSecret = () => {
     secret.current = '';
     setEntryKey((k) => k + 1);
@@ -152,6 +155,10 @@ export function Setup2({
 
   const list = (provider !== null && modelLists?.[provider]) || modelList;
   const typeInfo = cap?.credentialTypes.find((t) => t.type === type);
+  // Each credential choice has its own guide; nothing chosen (an optional credential) has its own too.
+  const guide = type === null ? cap?.noCredentialGuide : typeInfo?.guide;
+  const choiceCount = cap ? cap.credentialTypes.length + (cap.credentialOptional ? 1 : 0) : 0;
+  const guideChoice = type === null ? 'No sign-in' : typeInfo?.label;
   // The saved credential of the provider and type on show (a switch to another type falls back to the entry).
   const showSaved = credentialSaved && credentialInfo !== undefined && provider === savedProvider && type === savedType;
   const addressSpec = cap?.baseUrl ?? null;
@@ -225,168 +232,179 @@ export function Setup2({
     ? { label: 'Continue', onClick: submit, pending: saving }
     : { label: 'Continue', href: nextHref };
   return (
-    <SetupLayout
-      projectName={projectName}
-      exitHref={exitHref}
-      steps={setupSteps({ repo, withWorkspace: true })}
-      current={0}
-      stepLabel="Step 2 of 5"
-      title="Add your agent"
-      intro="Pick the agent you work with. Runs use it unless a rule picks another agent. You can add more agents later."
-      footer={{
-        back: backHref,
-        also: testFailed && onContinueAnyway ? { label: 'Continue anyway', onClick: onContinueAnyway } : undefined,
-        note: LEAVE_LINE,
-        next,
-      }}
-    >
-      {formError && <Banner tone="err" icon={<Icon name="warning" size={16} />} title={formError} live="assertive" />}
-      <ProviderPicker
-        legend="Agent"
-        options={providers}
-        value={provider}
-        onChange={pickProvider}
-        readOnly={readOnlyProvider}
-        error={noneChosen ? NONE_CHOSEN : undefined}
-      />
-      {savedName !== undefined && (
-        <p className={styles.faintLine}>
-          Agent name: <b className={styles.semi}>{savedName}</b>
-        </p>
-      )}
-      {cap && (
-        <>
-          {cap.credentialTypes.length > 1 && (
-            <Field label="Credential type" labelAs="span">
-              {({ labelId }) => (
-                <>
-                  <div
-                    className={`${styles.grid2Gap10} ${styles.stackPhone}`}
-                    role="radiogroup"
-                    aria-labelledby={labelId}
-                  >
-                    {cap.credentialTypes.map((t) => (
-                      <RadioCard
-                        key={t.type}
-                        type="radio"
-                        name="credential"
-                        checked={type === t.type}
-                        onChange={() => pickType(t.type)}
-                        title={t.label}
-                      />
-                    ))}
-                  </div>
-                  {cap.credentialOptional && <span className={styles.faintLine}>{NO_LOGIN_LINE}</span>}
-                </>
-              )}
-            </Field>
-          )}
-          {addressShown && addressSpec && (
-            <Field label={addressLabel} help={addressSpec.help} error={errors?.baseUrl ?? local.baseUrl}>
-              {({ id, describedBy, invalid }) => (
-                <TextInput
-                  mono
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  placeholder="https://"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              )}
-            </Field>
-          )}
-          {type !== null && (
-            <SecretField
-              key={`${provider ?? ''}-${type}-${entryKey}`}
-              state={showSaved ? (replacing ? 'replacing' : 'saved') : secretState}
-              savedInfo={credentialInfo}
-              onReplace={() => setReplacing(true)}
-              onCancel={() => {
-                setReplacing(false);
-                dropSecret();
-              }}
-              credentialTypes={cap.credentialTypes}
-              credentialType={type}
-              valueLabel={typeInfo?.valueLabel}
-              hideSubmit={!onSubmitCredential}
-              onSubmit={(value) => (onContinue ? submit() : onSubmitCredential?.(type, value))}
-              onValueChange={
-                onContinue &&
-                ((value) => {
-                  secret.current = value;
-                })
-              }
-              error={errors?.credential ?? local.credential}
-              revealLabel={`Show ${(typeInfo?.valueLabel ?? 'token').toLowerCase()} while typing`}
-              entryHelp={typeInfo?.help}
-            />
-          )}
-          {testFailed && (
-            <Banner tone="err" icon={<Icon name="warning" size={16} />} title={testFailed.status} live="assertive">
-              {testFailed.message}
-            </Banner>
-          )}
-          <div className={`${styles.grid2Gap16} ${styles.stackPhone}`}>
-            <ModelPicker
-              label="Default model"
-              list={list}
-              value={shownModel}
-              onChange={(nextModel) => {
-                setPicked(nextModel ?? (cap.modelOptional ? null : ''));
-                setLocal((l) => ({ ...l, model: undefined }));
-              }}
-              withDefault={cap.modelOptional && !addressRequired}
-              defaultLabel={`${cap.label} default`}
-              help={addressRequired ? ENDPOINT_MODEL_HELP : cap.modelOptional ? cap.modelHelp : LISTED_MODEL_HELP}
-              typedHelp={addressRequired ? ENDPOINT_MODEL_HELP : cap.modelHelp}
-              error={errors?.model ?? local.model}
-            />
-            {runner && size ? (
-              <div role="group" aria-label="Runner size">
-                <RunnerSizeFields
-                  value={size}
-                  maximum={runner.maximum}
-                  readOnly={false}
-                  errors={runner.errors ?? {}}
-                  onChange={setSize}
-                  onInvalidChange={setSizeBad}
-                />
-              </div>
-            ) : (
-              <Field
-                label="Concurrent runs"
-                help="Idle runs hold a slot until they pause or you finish them."
-                error={errors?.maxConcurrent}
-              >
+    <>
+      <SetupLayout
+        projectName={projectName}
+        exitHref={exitHref}
+        steps={setupSteps({ repo, withWorkspace: true })}
+        current={0}
+        stepLabel="Step 2 of 5"
+        title="Add your agent"
+        intro="Pick the agent you work with. Runs use it unless a rule picks another agent. You can add more agents later."
+        footer={{
+          back: backHref,
+          also: testFailed && onContinueAnyway ? { label: 'Continue anyway', onClick: onContinueAnyway } : undefined,
+          note: LEAVE_LINE,
+          next,
+        }}
+      >
+        {formError && <Banner tone="err" icon={<Icon name="warning" size={16} />} title={formError} live="assertive" />}
+        <ProviderPicker
+          legend="Agent"
+          options={providers}
+          value={provider}
+          onChange={pickProvider}
+          readOnly={readOnlyProvider}
+          error={noneChosen ? NONE_CHOSEN : undefined}
+        />
+        {savedName !== undefined && (
+          <p className={styles.faintLine}>
+            Agent name: <b className={styles.semi}>{savedName}</b>
+          </p>
+        )}
+        {cap && (
+          <>
+            {cap.credentialTypes.length > 1 && (
+              <Field label="Credential type" labelAs="span">
+                {({ labelId }) => (
+                  <>
+                    <div
+                      className={`${styles.grid2Gap10} ${styles.stackPhone}`}
+                      role="radiogroup"
+                      aria-labelledby={labelId}
+                    >
+                      {cap.credentialTypes.map((t) => (
+                        <RadioCard
+                          key={t.type}
+                          type="radio"
+                          name="credential"
+                          checked={type === t.type}
+                          onChange={() => pickType(t.type)}
+                          title={t.label}
+                        />
+                      ))}
+                    </div>
+                    {cap.credentialOptional && <span className={styles.faintLine}>{NO_LOGIN_LINE}</span>}
+                  </>
+                )}
+              </Field>
+            )}
+            {guide !== undefined && <GuideLink name={cap.label} onOpen={() => setGuideOpen(true)} />}
+            {addressShown && addressSpec && (
+              <Field label={addressLabel} help={addressSpec.help} error={errors?.baseUrl ?? local.baseUrl}>
                 {({ id, describedBy, invalid }) => (
                   <TextInput
-                    numeric
+                    mono
                     id={id}
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
-                    value={concurrent}
-                    onChange={(e) => setConcurrent(e.target.value)}
+                    placeholder="https://"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
                   />
                 )}
               </Field>
             )}
-          </div>
-        </>
+            {type !== null && (
+              <SecretField
+                key={`${provider ?? ''}-${type}-${entryKey}`}
+                state={showSaved ? (replacing ? 'replacing' : 'saved') : secretState}
+                savedInfo={credentialInfo}
+                onReplace={() => setReplacing(true)}
+                onCancel={() => {
+                  setReplacing(false);
+                  dropSecret();
+                }}
+                credentialTypes={cap.credentialTypes}
+                credentialType={type}
+                valueLabel={typeInfo?.valueLabel}
+                hideSubmit={!onSubmitCredential}
+                onSubmit={(value) => (onContinue ? submit() : onSubmitCredential?.(type, value))}
+                onValueChange={
+                  onContinue &&
+                  ((value) => {
+                    secret.current = value;
+                  })
+                }
+                error={errors?.credential ?? local.credential}
+                revealLabel={`Show ${(typeInfo?.valueLabel ?? 'token').toLowerCase()} while typing`}
+                entryHelp={typeInfo?.help}
+              />
+            )}
+            {testFailed && (
+              <Banner tone="err" icon={<Icon name="warning" size={16} />} title={testFailed.status} live="assertive">
+                {testFailed.message}
+              </Banner>
+            )}
+            <div className={`${styles.grid2Gap16} ${styles.stackPhone}`}>
+              <ModelPicker
+                label="Default model"
+                list={list}
+                value={shownModel}
+                onChange={(nextModel) => {
+                  setPicked(nextModel ?? (cap.modelOptional ? null : ''));
+                  setLocal((l) => ({ ...l, model: undefined }));
+                }}
+                withDefault={cap.modelOptional && !addressRequired}
+                defaultLabel={`${cap.label} default`}
+                help={addressRequired ? ENDPOINT_MODEL_HELP : cap.modelOptional ? cap.modelHelp : LISTED_MODEL_HELP}
+                typedHelp={addressRequired ? ENDPOINT_MODEL_HELP : cap.modelHelp}
+                error={errors?.model ?? local.model}
+              />
+              {runner && size ? (
+                <div role="group" aria-label="Runner size">
+                  <RunnerSizeFields
+                    value={size}
+                    maximum={runner.maximum}
+                    readOnly={false}
+                    errors={runner.errors ?? {}}
+                    onChange={setSize}
+                    onInvalidChange={setSizeBad}
+                  />
+                </div>
+              ) : (
+                <Field
+                  label="Concurrent runs"
+                  help="Idle runs hold a slot until they pause or you finish them."
+                  error={errors?.maxConcurrent}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <TextInput
+                      numeric
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      value={concurrent}
+                      onChange={(e) => setConcurrent(e.target.value)}
+                    />
+                  )}
+                </Field>
+              )}
+            </div>
+          </>
+        )}
+        {progress && (
+          <p className={styles.faintLine} role="status">
+            {progress}
+          </p>
+        )}
+        {accepted && cap && (
+          <Banner tone="ok" icon={<StatusIcon status="succeeded" size={16} />}>
+            <b className={styles.semi}>Token accepted.</b> A test call succeeded at {accepted.at}. Saved as secret{' '}
+            <span className="mono">{accepted.secretName}</span>.
+          </Banner>
+        )}
+      </SetupLayout>
+      {guideOpen && cap !== undefined && guide !== undefined && (
+        <GuideDialog
+          name={cap.label}
+          {...(choiceCount > 1 && { choice: guideChoice })}
+          guide={guide}
+          onClose={() => setGuideOpen(false)}
+        />
       )}
-      {progress && (
-        <p className={styles.faintLine} role="status">
-          {progress}
-        </p>
-      )}
-      {accepted && cap && (
-        <Banner tone="ok" icon={<StatusIcon status="succeeded" size={16} />}>
-          <b className={styles.semi}>Token accepted.</b> A test call succeeded at {accepted.at}. Saved as secret{' '}
-          <span className="mono">{accepted.secretName}</span>.
-        </Banner>
-      )}
-    </SetupLayout>
+    </>
   );
 }

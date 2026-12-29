@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
-import { agentGuides, connectGuides, longGuide } from '../mocks/guides';
+import { agentGuides, connectGuides, longGuide } from '@/mocks/guides';
 import { viewport } from '@/screens/viewports';
 import { GuideDialog } from './GuideDialog';
 
 const meta = {
-  title: 'Next/plugin-user-guides/Components/GuideDialog',
+  title: 'Components/GuideDialog',
   component: GuideDialog,
   parameters: { layout: 'fullscreen' },
   args: { name: 'GitHub', guide: connectGuides['github/app'] ?? '', onClose: fn() },

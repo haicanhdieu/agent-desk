@@ -1,7 +1,7 @@
-import type { GuidedProviderDto } from '../components/ConnectPane';
-import type { GuidedLoginPluginView } from '../components/LoginMethodDialog';
-import { loginPlugins } from './dto/loginMethods';
-import { MOCK_PUBLIC_ORIGIN, providerFixtures } from './dto/providers';
+import type { GuidedProviderDto } from '@/components/ConnectPane';
+import type { GuidedLoginPluginView } from '@/components/LoginMethodDialog';
+import { loginPlugins } from '@/mocks/dto/loginMethods';
+import { MOCK_PUBLIC_ORIGIN, providerFixtures } from '@/mocks/dto/providers';
 
 // Sample guides for stories. The real text ships with each plugin; `<PUBLIC_ORIGIN>` arrives filled from the server.
 

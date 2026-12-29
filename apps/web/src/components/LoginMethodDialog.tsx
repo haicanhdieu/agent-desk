@@ -1,15 +1,20 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Banner, Button, Dialog, Field, Icon, Skeleton, TextInput } from '@/ds';
 import { ConnectField } from '@/components/ConnectPane';
+import { GuideDialog } from './GuideDialog';
+import { GuideLink } from './GuideLink';
 import { LoginPluginPicker } from '@/components/LoginPluginPicker';
 import { SetupGuidance } from '@/components/SetupGuidance';
 import { callbackUrlOf, type LoginMethodView, type LoginPluginView } from '@/features/platform/loginMethodViews';
 import styles from './LoginMethodDialog.module.css';
 
+/** A login plugin as the form takes it: with its setup guide, when it has one. */
+export type GuidedLoginPluginView = LoginPluginView & { guide?: string };
+
 export type LoginPluginsState =
   | { kind: 'loading' }
   | { kind: 'error'; onRetry: () => void; requestId?: string }
-  | { kind: 'ready'; plugins: LoginPluginView[] };
+  | { kind: 'ready'; plugins: GuidedLoginPluginView[] };
 
 /** What the form sends: secrets are only the keys the person typed or replaced. */
 export interface LoginMethodSubmit {
@@ -83,6 +88,7 @@ function LoginMethodBody({
   const [replacing, setReplacing] = useState<string[]>([]);
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
   const [pickError, setPickError] = useState<string | undefined>();
+  const [guideOpen, setGuideOpen] = useState(false);
   const titleId = useId();
 
   const choose = (id: string) => {
@@ -173,6 +179,7 @@ function LoginMethodBody({
   const fieldsBody: ReactNode =
     plugin === undefined ? null : (
       <>
+        {plugin.guide !== undefined && <GuideLink name={plugin.displayName} onOpen={() => setGuideOpen(true)} />}
         <SetupGuidance
           steps={plugin.guidance.steps}
           callbackUrl={method?.callbackUrl ?? callbackUrlOf(plugin.callbackUrl, slug.trim() || plugin.id)}
@@ -302,20 +309,36 @@ function LoginMethodBody({
     </>
   );
 
+  // A sibling of the form's own dialog, never inside it. The guide's redirect URL takes the slug on screen.
+  const guideDialog = guideOpen && plugin?.guide !== undefined && (
+    <GuideDialog
+      name={plugin.displayName}
+      guide={plugin.guide.replaceAll('<slug>', () => slug.trim() || plugin.id)}
+      onClose={() => setGuideOpen(false)}
+    />
+  );
+
   if (variant === 'embedded') {
     return (
-      <section className={styles.embedded} aria-labelledby={titleId}>
-        <h2 id={titleId} className={styles.embeddedTitle}>
-          {title}
-        </h2>
-        {form}
-        <div className={styles.embeddedFooter}>{buttons}</div>
-      </section>
+      <>
+        <section className={styles.embedded} aria-labelledby={titleId}>
+          <h2 id={titleId} className={styles.embeddedTitle}>
+            {title}
+          </h2>
+          {form}
+          <div className={styles.embeddedFooter}>{buttons}</div>
+        </section>
+        {guideDialog}
+      </>
     );
   }
   return (
-    <Dialog open title={title} width={540} onClose={saving ? noop : onClose} footer={buttons}>
-      {form}
-    </Dialog>
+    <>
+      {/* While the guide is open, Escape is the guide's: it must not close this dialog and lose what was typed. */}
+      <Dialog open title={title} width={540} onClose={saving || guideOpen ? noop : onClose} footer={buttons}>
+        {form}
+      </Dialog>
+      {guideDialog}
+    </>
   );
 }

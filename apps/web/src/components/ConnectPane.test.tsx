@@ -388,7 +388,7 @@ describe('ConnectPane data-driven help', () => {
       expect(link, name).toHaveAttribute('rel', 'noopener noreferrer');
     }
     expect(field('Private key')).toHaveAccessibleDescription(/Upload the \.pem file GitHub downloaded/);
-    expect(screen.getByText(/must be installed on the account that owns the repositories/)).toBeInTheDocument();
+    expect(screen.getByText(/must be installed on the GitHub account that owns the repositories/)).toBeInTheDocument();
   });
 
   it('a provider with no help and no origin shows none', () => {

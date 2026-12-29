@@ -7,7 +7,7 @@ import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { AgentPane } from '@/components/AgentPane';
 import { toModelList } from '@/components/ModelPicker';
 import {
-  agentKindViews,
+  agentKindViewsGuided,
   agentKindViewsSignInRefused,
   agentPaneAgents,
   agentRowViewsSignInRefused,
@@ -19,8 +19,9 @@ import { AppShell } from '@/components';
 import type { ConnectPaneProps } from '../components/ConnectPane';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog, type WebhookConfigDialogProps } from '@/components/WebhookConfigDialog';
+import { guidedProviderFixtures } from '@/mocks/guides';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
-import { gitlabIssuedSecret, providerFixtures, trelloManaged } from '@/mocks/dto/providers';
+import { gitlabIssuedSecret, trelloManaged } from '@/mocks/dto/providers';
 import type { ProjectPluginPickerProps } from '../components/ProjectPluginPicker';
 import { ProjectConnections, type ConnectorsPane, type ProjectConnectionsProps } from './ProjectConnections';
 import { ProviderReturn } from './ProviderReturn';
@@ -45,7 +46,7 @@ const jiraNeedsReconnect: ProjectConnectionItemDto = {
   usedBy: { code: false, board: true },
 };
 const pick = (id: string): ProviderDto => {
-  const found = providerFixtures.find((p) => p.id === id);
+  const found = guidedProviderFixtures.find((p) => p.id === id);
   if (!found) throw new Error(`no provider fixture ${id}`);
   return found;
 };
@@ -128,7 +129,7 @@ const agentPane = (mode: 'add' | 'edit' = 'add'): ConnectorsPane => ({
     <AgentPane
       mode={mode}
       {...(mode === 'add' && { preselectedProvider: 'claude', onBack: noop })}
-      kinds={agentKindViews}
+      kinds={agentKindViewsGuided}
       providers={agentProviders}
       {...(mode === 'edit' && agentPaneAgents[0] !== undefined && { agent: agentPaneAgents[0] })}
       modelList={toModelList(

@@ -164,10 +164,10 @@ graph LR
 
 - Produces: `GuideLink({ name, onOpen })`; `GuideDialog({ name, choice?, guide, onClose, load? })` with `type GuideMarkdownModule`; `markdownParts.tsx` (default `GuideMarkdown({ value })`, `Link`, `ImageAsText`); local types `GuidedConnectMethod`, `GuidedProviderDto` (ConnectPane), `GuidedLoginPluginView` (LoginMethodDialog); `AgentKindView.credentialTypes[].guide`, `AgentKindView.noCredentialGuide`; mocks `connectGuides`, `agentGuides`, `loginGuides`, `guidedProviderFixtures`, `guidedLoginPlugins`, `agentKindViewsGuided`.
 
-- [ ] **Step 1:** Run `node /Users/minhnguyen/Working/agent-desk/.agent/skills/dev-plan/scripts/next-stories.mjs promote plugin-user-guides`. Never copy or retype a next file.
-- [ ] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `... next-stories.mjs promote plugin-user-guides --finish`.
-- [ ] **Step 3:** Run `pnpm typecheck` (passes) and the tests and stories of the touched files, by case: `pnpm --filter @agentdesk/web exec vitest run src/components/ConnectPane.test.tsx -t "<case>"`, the same for `AgentPane.test.tsx`, `SkillPreview` and `screens/setup.test.tsx` cases that render the changed components. Expected: PASS.
-- [ ] **Step 4:** Commit `feat(web): promote plugin user guide stories`.
+- [x] **Step 1:** Run `node /Users/minhnguyen/Working/agent-desk/.agent/skills/dev-plan/scripts/next-stories.mjs promote plugin-user-guides`. Never copy or retype a next file.
+- [x] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `... next-stories.mjs promote plugin-user-guides --finish`.
+- [x] **Step 3:** Run `pnpm typecheck` (passes) and the tests and stories of the touched files, by case: `pnpm --filter @agentdesk/web exec vitest run src/components/ConnectPane.test.tsx -t "<case>"`, the same for `AgentPane.test.tsx`, `SkillPreview` and `screens/setup.test.tsx` cases that render the changed components. Expected: PASS.
+- [x] **Step 4:** Commit `feat(web): promote plugin user guide stories`.
 
 ---
 
