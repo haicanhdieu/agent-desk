@@ -737,7 +737,7 @@ for (const g of [endpoint, free]) expect(g).not.toContain('auth export');
 - Modify: `docs/adr/0103-identity-sign-in-and-orgs.md`
 - Modify: `docs/adr/0105-provider-plugins-and-connections.md`
 
-- [ ] **Step 1: Failing tests.** `user-guides-index.test.ts`: `every index link resolves` (each relative link target in the README exists) and `every plugin guide is listed` (each file of `plugins/*/docs/user-guides/*.md`, found by reading the folders, no fixed number). `ci-changes.test.ts`:
+- [x] **Step 1: Failing tests.** `user-guides-index.test.ts`: `every index link resolves` (each relative link target in the README exists) and `every plugin guide is listed` (each file of `plugins/*/docs/user-guides/*.md`, found by reading the folders, no fixed number). `ci-changes.test.ts`:
 
 ```ts
 it('runs the code gates for plugin guides and the guide index', () => {
@@ -747,9 +747,9 @@ it('runs the code gates for plugin guides and the guide index', () => {
 });
 ```
 
-- [ ] **Step 2:** `pnpm exec vitest run --root scripts user-guides-index.test.ts ci-changes.test.ts -t "index|plugin guide"`; expected FAIL.
-- [ ] **Step 3:** In `isDocsOnly`, return false for `plugins/*/docs/**.md` and `docs/user-guides/**`. Write the index: a table "I want to connect X | Who does it | Guide" with all 18 guides.
-- [ ] **Step 4: Runbooks:** add the `/api/connections/github/callback` row to the URL table in `connect-github-app-local.md`; add one guide link to each of the five runbooks. Keep the other content.
-- [ ] **Step 5: ADRs:** rewrite the rules in place and update `Last verified` after checking the code: 0101 (the guide dialog renders with Streamdown, sanitised), 0103 (login manifest `guide`), 0105 (method guides, `callback`, origin filled by the server, contract 2.21.0; agent guides too). No link to the spec or plan.
-- [ ] **Step 6:** Run Step 2; expected PASS. Commit `docs: add the user guide index and update ADRs`.
-- [ ] **Step 7: PR notes:** `review:sensitive`; access tests of the five changed responses relied on, not added; each guide's official links and checked date; differences from the issue's provider facts; `## Coverage exceptions` only if justified. If the PR is far over 5,000 lines, split as the spec says (schema, UI and callback first; guides second).
+- [x] **Step 2:** `pnpm exec vitest run --root scripts user-guides-index.test.ts ci-changes.test.ts -t "index|plugin guide"`; expected FAIL.
+- [x] **Step 3:** In `isDocsOnly`, return false for `plugins/*/docs/**.md` and `docs/user-guides/**`. Write the index: a table "I want to connect X | Who does it | Guide" with all 18 guides.
+- [x] **Step 4: Runbooks:** add the `/api/connections/github/callback` row to the URL table in `connect-github-app-local.md`; add one guide link to each of the five runbooks. Keep the other content.
+- [x] **Step 5: ADRs:** rewrite the rules in place and update `Last verified` after checking the code: 0101 (the guide dialog renders with Streamdown, sanitised), 0103 (login manifest `guide`), 0105 (method guides, `callback`, origin filled by the server, contract 2.21.0; agent guides too). No link to the spec or plan.
+- [x] **Step 6:** Run Step 2; expected PASS. Commit `docs: add the user guide index and update ADRs`.
+- [x] **Step 7: PR notes:** `review:sensitive`; access tests of the five changed responses relied on, not added; each guide's official links and checked date; differences from the issue's provider facts; `## Coverage exceptions` only if justified. If the PR is far over 5,000 lines, split as the spec says (schema, UI and callback first; guides second).

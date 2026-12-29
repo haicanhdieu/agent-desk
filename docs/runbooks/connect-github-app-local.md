@@ -4,6 +4,8 @@ Use a real GitHub repo instead of the fake provider while developing. Most work 
 
 **Applies to:** testing the GitHub adapter end to end on your laptop. _(Once backend lands.)_
 
+The step-by-step guide for project admins is [Connect GitHub with a GitHub App](../../plugins/github-scm/docs/user-guides/connect-github-app.md).
+
 ## 1. Create a GitHub App (once, on your own account)
 
 GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**:
@@ -12,6 +14,7 @@ GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App*
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Homepage URL              | `http://localhost:5173`                                                                                                                                                      |
 | Callback URL              | `http://localhost:5173/auth/callback/github`                                                                                                                                 |
+| Callback URL (connect)    | `http://localhost:5173/api/connections/github/callback`. Add it beside the sign-in one when you enter a client id and secret (section 2).                                    |
 | Setup URL (post-install)  | Optional: `http://localhost:5173/api/connections/github/callback`. Without it GitHub leaves you on its page after the install, and Agent Desk finds the installation itself. |
 | Webhook                   | **Off**. GitHub can't reach localhost, so use **Polling** mode. Agent Desk creates no webhook at GitHub; set one up by hand on a deployment (end of section 2).              |
 | Repository permissions    | Contents: read & write; Issues: read & write; Pull requests: read & write; Metadata: read                                                                                    |
