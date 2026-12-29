@@ -31,7 +31,7 @@ If no scope is given, ask for it. Ask nothing else.
 **May read:**
 
 - the spec or description given (the **scope doc**);
-- every other **requirement source** that covers the same feature: all of `docs/superpowers/specs/*.md`, `docs/Agent Desk — PRD (PoC).md`, `docs/Agent Desk — Architecture (PoC).md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour (not code style), and the images any of these cite;
+- every other **requirement source** that covers the same feature: all of `docs/superpowers/specs/*.md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour (not code style), and the images any of these cite;
 - `inventory-e2e.txt` and `inventory-lower.txt` (existing test titles);
 - existing spec files under `apps/web/e2e/`, to confirm coverage only, never to learn an expected result;
 - this skill's files.
