@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { AppLink, Avatar, Icon, LabelChip, StatusBadge, TicketRef } from '@/ds';
 import type { TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunSummary, TicketGroup } from '@/mocks/types';
+import { ExternalIconLink } from './ExternalIconLink';
 import styles from './RunList.module.css';
 import { UsageCell } from './UsageCell';
 
@@ -125,11 +126,7 @@ export interface RunRowProps {
 export type RunRowRefs = Pick<RunRowProps, 'ticketRef' | 'ticketProvider' | 'changeRequest'>;
 
 function OpenIn({ provider, url }: { provider: string; url: string }) {
-  return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className={styles.faint} aria-label={`Open in ${provider}`}>
-      <Icon name="external" size={13} />
-    </a>
-  );
+  return <ExternalIconLink url={url} label={`Open in ${provider}`} size={13} className={styles.faint} />;
 }
 
 export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, changeRequest }: RunRowProps) {

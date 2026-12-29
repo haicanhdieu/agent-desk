@@ -284,7 +284,7 @@ test.describe('BR-12 (#532), BR-1: the run pod reads the board with a placeholde
 });
 
 test.describe('BR-17: the run page links both refs', () => {
-  test('TC-17.1: a run of a mixed project with its change request opened shows both refs, one Open in action each', async () => {
+  test('TC-17.1: a run of a mixed project with its change request opened shows both refs, one icon link each', async () => {
     const { run, ticketRef } = await startBoardRun();
     const cr = `#${randomInt(100_000, 999_999)}`;
     await setChangeRequest(run.id, cr);
@@ -295,20 +295,20 @@ test.describe('BR-17: the run page links both refs', () => {
     const header = runHeader(world.mem.page);
     await expect(header.getByText(ticketRef, { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(header.getByText(cr, { exact: true })).toBeVisible();
-    await expect(header.getByRole('link', { name: `Open in ${boardName}`, exact: true })).toHaveCount(1);
-    await expect(header.getByRole('link', { name: `Open in ${codeName}`, exact: true })).toHaveCount(1);
-    await expect(header.getByRole('link', { name: /^Open in / })).toHaveCount(2);
+    await expect(header.getByRole('link', { name: `Open ${ticketRef} in ${boardName}`, exact: true })).toHaveCount(1);
+    await expect(header.getByRole('link', { name: `Open ${cr} in ${codeName}`, exact: true })).toHaveCount(1);
+    await expect(header.getByRole('link', { name: /^Open .+ in / })).toHaveCount(2);
   });
 
-  test('TC-17.2: a run whose change request is not yet opened shows only the ticket ref and its Open in action', async () => {
+  test('TC-17.2: a run whose change request is not yet opened shows only the ticket ref and its icon link', async () => {
     const { run, ticketRef } = await startBoardRun();
     const boardName = await providerNameOf(world.mem.page, 'fake-board');
 
     await world.mem.page.goto(runUrl(run));
     const header = runHeader(world.mem.page);
     await expect(header.getByText(ticketRef, { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(header.getByRole('link', { name: `Open in ${boardName}`, exact: true })).toHaveCount(1);
-    await expect(header.getByRole('link', { name: /^Open in / })).toHaveCount(1);
+    await expect(header.getByRole('link', { name: `Open ${ticketRef} in ${boardName}`, exact: true })).toHaveCount(1);
+    await expect(header.getByRole('link', { name: /^Open .+ in / })).toHaveCount(1);
   });
 });
 

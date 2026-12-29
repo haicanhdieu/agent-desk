@@ -50,8 +50,10 @@ import {
   podLogLines,
   postFakeComment,
   projectFor,
+  providerNameOf,
   reportPushedBranches,
   revoke,
+  runHeader,
   runOf,
   seedProjectLimits,
   setRunnerSize,
@@ -322,10 +324,10 @@ test.describe('BR-2: clone, push and change request through the broker', () => {
     if (cr === null) throw new Error('the run has no change request');
     // The run's own change request: its ref in the "opened" line and its own link, not any text that says "opened".
     await expect(world.page.getByText('opened', { exact: false }).filter({ hasText: cr.ref }).first()).toBeVisible();
-    // The side panel also has an "Open in" link, for the trigger pull request, so pick the link by its target.
+    // The header's icon link is "Open <ref> in <provider>"; pick it by its target.
     await expect(
       world.page
-        .getByRole('link', { name: /^Open in / })
+        .getByRole('link', { name: /^Open .+ in / })
         .and(world.page.locator(`a[href="${cr.url}"]`))
         .first(),
     ).toBeVisible();
@@ -403,7 +405,26 @@ test.describe('BR-2: clone, push and change request through the broker', () => {
       .toEqual([...urls].sort());
     const run = await runOf(world.page, runId);
     await world.page.goto(`/o/${world.handle}/p/${world.projectId}/runs/${run.number}`);
-    for (const url of urls) await expect(world.page.locator(`a[href="${url}"]`).first()).toBeVisible();
+    const provider = await providerNameOf(world.page, 'fake');
+    const header = runHeader(world.page);
+    expect(run.changeRequests).toHaveLength(2);
+    for (const { ref, url } of run.changeRequests) {
+      const link = header.getByRole('link', { name: `Open ${ref} in ${provider}`, exact: true });
+      await expect(link).toHaveAttribute('href', url);
+      await expect(link).toHaveAttribute('target', '_blank');
+    }
+    // The comma between the two change requests sits right after the first one's icon.
+    const firstName = `Open ${run.changeRequests[0]?.ref} in ${provider}`;
+    const gap = await header.getByRole('link', { name: firstName, exact: true }).evaluate((link) => {
+      const comma = link.parentElement?.nextSibling;
+      const icon = link.querySelector('svg');
+      if (!comma || !icon) return null;
+      const range = document.createRange();
+      range.selectNodeContents(comma);
+      return range.getBoundingClientRect().left - icon.getBoundingClientRect().right;
+    });
+    expect(gap).not.toBeNull();
+    expect(gap).toBeLessThanOrEqual(1);
   });
 
   test("TC-714.2: a pushed branch with someone else's change request does not make the run its opener", async () => {

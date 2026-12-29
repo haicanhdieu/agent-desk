@@ -26,8 +26,8 @@ import { REPO_P1 } from './rbac-cast';
 
 /*
  * Local end-to-end for ids as the provider gives them (ADR-0105: BR-42). A run of a project whose board
- * is `fake-board` shows its ticket as `FB-<n>` and its change request as `#<n>`, each with an "Open in {Provider}"
- * action. The ticket comes from a trigger comment by a member whose `fake-board` account is linked through the Profile
+ * is `fake-board` shows its ticket as `FB-<n>` and its change request as `#<n>`, each with a link to the provider
+ * ("Open in {Provider}" on the runs list, an icon link "Open <ref> in {Provider}" on the run page). The ticket comes from a trigger comment by a member whose `fake-board` account is linked through the Profile
  * flow. The local fake pod opens no change request (packages/core/src/kube/fake-pod.mjs), so TC-42.2's Given ("a run
  * with a change request numbered like #N") is set on the run row through the stack's Postgres, as run-model.spec.ts does
  * for `runs.model`; the case itself reads the run page.
@@ -179,7 +179,7 @@ async function setChangeRequest(runId: string, ref: string): Promise<void> {
 }
 
 test.describe('BR-42: ids as the provider gives them', () => {
-  test('TC-42.1: a run started from a fake-board ticket shows the id exactly as FB-<n> with Open in {Provider} on the runs list and the run page', async () => {
+  test('TC-42.1: a run started from a fake-board ticket shows the id exactly as FB-<n> with Open in {Provider} on the runs list and an icon link on the run page', async () => {
     const { run, ticketRef } = await startBoardRun();
     expect(ticketRef, 'the id as the board gives it').toMatch(/^FB-\d+$/);
     const boardName = await providerNameOf(world.mem, 'fake-board');
@@ -193,10 +193,10 @@ test.describe('BR-42: ids as the provider gives them', () => {
     await world.mem.goto(`${projectUrl}/${run.number}`);
     const header = runHeader(world.mem);
     await expect(header.getByText(ticketRef, { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(header.getByRole('link', { name: `Open in ${boardName}`, exact: true })).toBeVisible();
+    await expect(header.getByRole('link', { name: `Open ${ticketRef} in ${boardName}`, exact: true })).toBeVisible();
   });
 
-  test('TC-42.2: a run with a change request numbered #N shows it as given with Open in {Provider}', async () => {
+  test('TC-42.2: a run with a change request numbered #N shows it as given with its icon link to {Provider}', async () => {
     const { run } = await startBoardRun();
     const cr = `#${randomInt(100_000, 999_999)}`;
     await setChangeRequest(run.id, cr);
@@ -205,6 +205,6 @@ test.describe('BR-42: ids as the provider gives them', () => {
     await world.mem.goto(`/o/${world.slug}/p/${world.projectId}/runs/${run.number}`);
     const header = runHeader(world.mem);
     await expect(header.getByText(cr, { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(header.getByRole('link', { name: `Open in ${codeName}`, exact: true })).toBeVisible();
+    await expect(header.getByRole('link', { name: `Open ${cr} in ${codeName}`, exact: true })).toBeVisible();
   });
 });
