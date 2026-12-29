@@ -263,7 +263,7 @@ export const PromptPreviewQuery; // schemas/rules.ts: { triggerType: RuleTrigger
 export async function loadPromptTemplate(db: Db | Tx, triggerType: RuleTriggerType): Promise<string>;
 ```
 
-- [ ] **Step 1: Write the failing contract tests** in `prompt-templates.test.ts`. Replace the case that pins the RAM and status lines; do not keep it beside the new one. Existing `validateTemplate` cases pass `'ticket-execution'` first and keep their assertions.
+- [x] **Step 1: Write the failing contract tests** in `prompt-templates.test.ts`. Replace the case that pins the RAM and status lines; do not keep it beside the new one. Existing `validateTemplate` cases pass `'ticket-execution'` first and keep their assertions.
 
 ```ts
 const S = 'schedule-execution';
@@ -304,12 +304,12 @@ it.each([`{{repository}}${'a'.repeat(7986)}`, '{{repository}}', '{{repository}} 
 
 Also assert: `templateProblem('ticket-execution', …)` for blank, too long, each single missing placeholder and all three missing; `validateTemplate(S, '{{repository}} {{ticket_url}}')` equals `{ ok: false, reason: 'unavailable_placeholders', unavailable: ['{{ticket_url}}'] }`; `placeholdersOf` gives one entry for schedule and three for ticket; `PromptTemplateBody` accepts `'nothing here'` and refuses blank and 8001 characters at path `['template']`; `CreatePromptTemplateRequest` checks each purpose at `['template']`; `PromptPreviewRequest.parse({ template: ALL_TOKENS }).purpose` is `'ticket-execution'`; `PROMPT_PURPOSES` has both values.
 
-- [ ] **Step 2: Write the failing route tests** in `routes.test.ts`: the `rules.promptPreview` query parses `{}` to `{ triggerType: 'command' }`, accepts `schedule` and refuses `x`; the `platformPromptTemplates.list` query accepts `purpose=schedule-execution`.
-- [ ] **Step 3:** Run them and see them fail: `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/prompt-templates.test.ts -t "schedule|Scheduled|trigger type"` and `pnpm --filter @agentdesk/contracts exec vitest run src/routes.test.ts -t "promptPreview"`.
-- [ ] **Step 4: Implement the contracts** as in Interfaces. Both refined bodies use an object-level refinement that adds the issue at path `['template']`. Add `query: PromptPreviewQuery` to `rules.promptPreview` in `routes.ts`; no path changes.
-- [ ] **Step 5: Implement `loadPromptTemplate`** with one lookup on the unique `purpose` key, falling back to `DEFAULT_PROMPT_TEMPLATES`. Remove `loadTicketPromptTemplate`. Its two callers (`process-ticket-event.ts:1056`, `rules.service.ts:289`) call `loadPromptTemplate(tx, 'command')` and drop their own fallback and unused imports. Nothing else changes in those two files.
-- [ ] **Step 6:** Run the cases of Steps 1 and 2, `pnpm --filter @agentdesk/core exec vitest run test/intake.int.test.ts -t "prompt template snapshot"` and `pnpm --filter @agentdesk/api exec vitest run test/rules.int.test.ts -t "prompt preview"`. Expected: PASS. Run `typecheck` for contracts, core, worker and api: clean. `apps/web` is in its red window.
-- [ ] **Step 7:** Commit: `feat(contracts): add a prompt purpose per trigger type`.
+- [x] **Step 2: Write the failing route tests** in `routes.test.ts`: the `rules.promptPreview` query parses `{}` to `{ triggerType: 'command' }`, accepts `schedule` and refuses `x`; the `platformPromptTemplates.list` query accepts `purpose=schedule-execution`.
+- [x] **Step 3:** Run them and see them fail: `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/prompt-templates.test.ts -t "schedule|Scheduled|trigger type"` and `pnpm --filter @agentdesk/contracts exec vitest run src/routes.test.ts -t "promptPreview"`.
+- [x] **Step 4: Implement the contracts** as in Interfaces. Both refined bodies use an object-level refinement that adds the issue at path `['template']`. Add `query: PromptPreviewQuery` to `rules.promptPreview` in `routes.ts`; no path changes.
+- [x] **Step 5: Implement `loadPromptTemplate`** with one lookup on the unique `purpose` key, falling back to `DEFAULT_PROMPT_TEMPLATES`. Remove `loadTicketPromptTemplate`. Its two callers (`process-ticket-event.ts:1056`, `rules.service.ts:289`) call `loadPromptTemplate(tx, 'command')` and drop their own fallback and unused imports. Nothing else changes in those two files.
+- [x] **Step 6:** Run the cases of Steps 1 and 2, `pnpm --filter @agentdesk/core exec vitest run test/intake.int.test.ts -t "prompt template snapshot"` and `pnpm --filter @agentdesk/api exec vitest run test/rules.int.test.ts -t "prompt preview"`. Expected: PASS. Run `typecheck` for contracts, core, worker and api: clean. `apps/web` is in its red window.
+- [x] **Step 7:** Commit: `feat(contracts): add a prompt purpose per trigger type`.
 
 ---
 

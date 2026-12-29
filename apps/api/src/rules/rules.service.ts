@@ -3,7 +3,6 @@ import type { Client } from '@temporalio/client';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { agents, projects, rules, runners, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
-  DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PREVIEW_VALUES,
   nextFireTimes,
   pageWindow,
@@ -21,7 +20,7 @@ import {
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import {
-  loadTicketPromptTemplate,
+  loadPromptTemplate,
   processSpawnerFiring,
   renderPromptTemplate,
   runPodConfigFrom,
@@ -286,7 +285,7 @@ export class RulesService {
         .limit(1);
       if (!project) throw new NotFoundException('Project not found');
       // The active template (saved, else the built-in default) rendered with sample values: no credential read, no network.
-      const template = (await loadTicketPromptTemplate(tx)) ?? DEFAULT_TICKET_PROMPT_TEMPLATE;
+      const template = await loadPromptTemplate(tx, 'command');
       const text = renderPromptTemplate(template, {
         ...PROMPT_PREVIEW_VALUES,
         repository: project.repoPath === '' ? PROMPT_PREVIEW_VALUES.repository : project.repoPath,
