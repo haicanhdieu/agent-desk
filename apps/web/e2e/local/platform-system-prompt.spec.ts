@@ -509,6 +509,8 @@ test.describe('BR-16: user args are shown literally', () => {
       .not.toBeNull();
     const prompt = (await runOf(page, runId)).finalPrompt ?? '';
     expect(prompt.split('\n')).toContain('Arguments from the user: line1 line2 line3');
+    // A cancel before the resumed session is up only gives up the resume, and the run stays paused.
+    await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('idle');
     await endLiveRuns(page);
   });
 
