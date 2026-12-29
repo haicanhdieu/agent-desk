@@ -4,6 +4,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   CredentialType,
   ProviderId,
@@ -1676,10 +1677,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       for (const key of Object.keys(projectEnv.secrets)) {
         if (Object.hasOwn(secretData, key)) throw new ProjectEnvClashError(key);
       }
-      // A ticketless run (a schedule or Run now) is built from its skill or prompt and the repository alone.
+      // A ticketless run (a schedule or Run now) has no ticket: its template can only name the repository.
       const prompt =
         d.ticketRef === null || d.ticketKind === null
-          ? buildPrompt({ ...promptSourceOf(d), ticket: null, repository: d.repoPath })
+          ? buildPrompt({
+              ...promptSourceOf(d),
+              ticket: null,
+              repository: d.repoPath,
+              template: d.promptTemplate ?? DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+            })
           : buildPrompt({
               ...promptSourceOf(d),
               ticketKind: d.ticketKind,

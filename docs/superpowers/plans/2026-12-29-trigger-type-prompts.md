@@ -363,7 +363,7 @@ Delivers WI-3 and WI-4 (BR-7, BR-8, BR-9), including the clock-fired half of BR-
 - Consumes: `loadPromptTemplate(tx, 'schedule')`, `DEFAULT_SCHEDULE_PROMPT_TEMPLATE` (Task 2).
 - Produces: `TicketlessPromptInput = PromptSource & { ticket: null; repository: string; template: string }`. `runs.prompt_template` of a ticketless run holds the schedule prompt in force when the run was created.
 
-- [ ] **Step 1: Write the failing worker test**, beside the ticket snapshot cases (the bug: the snapshot is ignored).
+- [x] **Step 1: Write the failing worker test**, beside the ticket snapshot cases (the bug: the snapshot is ignored).
 
 ```ts
 it('a ticketless run renders its own snapshot', async () => {
@@ -377,14 +377,14 @@ it('a ticketless run renders its own snapshot', async () => {
 });
 ```
 
-- [ ] **Step 2: Write the other failing tests.**
+- [x] **Step 2: Write the other failing tests.**
   - WORKER: `a ticketless run with no snapshot uses the built-in schedule default` (PROMPT is exactly the custom text, a newline, and the default with `dev/demo`); `a ticketless retry and resume keep the first final_prompt` (set `FIRST {{repository}}`, create, set `SECOND {{repository}}`, create again, then delete the job and create with `{ resume: true, deadlineSeconds: 5000 }`: `final_prompt` still contains `FIRST dev/demo`); `a schedule prompt saved after the run was seeded does not change its PROMPT` (like the ticket case, purpose `schedule-execution`; delete that row in `finally`); `final_prompt of a ticketless run hides the run credential` (snapshot `{{repository}} ${CRED}`: it contains `***` and not `CRED`).
   - INTAKE, in a new describe `processSpawnerFiring: prompt template snapshot`, each with `source: 'schedule'` and `source: 'manual'`: default stored when nothing is saved; saved `Scheduled marker A for {{repository}}.` stored as is; a later save of marker B leaves the first run and reaches the second; after the row is deleted the first run keeps marker A and a new run has the default. One more: with both purposes saved, a ticket run stores the ticket text and a firing stores the schedule text. Clear `platform_prompt_templates` after each case.
   - `router.test.ts`, `a ticketless run (BR-23)`: every call passes `template`. Add: the body is the given template, not the constant; `repository: 'a$&b\nc/d'` with template `R={{repository}}` renders `R=a$&b c/d`.
-- [ ] **Step 3:** Run them and see them fail: `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "ticketless"`, `pnpm --filter @agentdesk/core exec vitest run test/intake.int.test.ts -t "processSpawnerFiring: prompt template snapshot"`, `pnpm --filter @agentdesk/core exec vitest run test/router.test.ts -t "a ticketless run"`.
-- [ ] **Step 4: Implement.** `buildTicketlessPrompt` renders `p.template` through the existing `renderPromptTemplate`. The firing awaits `loadPromptTemplate(tx, 'schedule')` inside its transaction, before the insert, so a failed lookup rolls the firing back. The worker's ticketless branch passes `template: d.promptTemplate ?? DEFAULT_SCHEDULE_PROMPT_TEMPLATE`.
-- [ ] **Step 5:** Run Step 3 again plus `pnpm --filter @agentdesk/core exec vitest run test/intake.int.test.ts -t "BR-23"`. Expected: PASS. Typecheck core and worker: clean.
-- [ ] **Step 6:** Commit: `fix(core): run scheduled spawners with the prompt stored on the run`.
+- [x] **Step 3:** Run them and see them fail: `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "ticketless"`, `pnpm --filter @agentdesk/core exec vitest run test/intake.int.test.ts -t "processSpawnerFiring: prompt template snapshot"`, `pnpm --filter @agentdesk/core exec vitest run test/router.test.ts -t "a ticketless run"`.
+- [x] **Step 4: Implement.** `buildTicketlessPrompt` renders `p.template` through the existing `renderPromptTemplate`. The firing awaits `loadPromptTemplate(tx, 'schedule')` inside its transaction, before the insert, so a failed lookup rolls the firing back. The worker's ticketless branch passes `template: d.promptTemplate ?? DEFAULT_SCHEDULE_PROMPT_TEMPLATE`.
+- [x] **Step 5:** Run Step 3 again plus `pnpm --filter @agentdesk/core exec vitest run test/intake.int.test.ts -t "BR-23"`. Expected: PASS. Typecheck core and worker: clean.
+- [x] **Step 6:** Commit: `fix(core): run scheduled spawners with the prompt stored on the run`.
 
 ---
 
