@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { SetupTestDto } from '@agentdesk/contracts';
 import { expect, test } from '@playwright/test';
-import { API, cancelRun, commentOnNewTicket, endLiveRuns, projectFor, runOf, waitForStatus } from './helpers';
+import { API, cancelRun, commentOnNewTicket, endLiveRuns, ok, projectFor, runOf, waitForStatus } from './helpers';
 
 /*
  * Local end-to-end for an unreadable capacity gate (ADR-0109): a run keeps asking for its slot past the 5 tries it had
- * before, and starts once the gate answers. The outage is made from outside the app, through Temporal: the
+ * before, and starts once the gate answers. A setup test's first request follows the same rule. The outage is made from outside the app, through Temporal: the
  * `resource-gate` workflow is replaced by a stand-in under the same id on a task queue no worker polls, so a slot request
  * is signalled and its answer can never be read. Terminating the stand-in lets the next try start a fresh gate.
  *
@@ -46,11 +47,14 @@ async function describeWorkflow(workflowId: string): Promise<z.infer<typeof Desc
   return Described.parse(JSON.parse(await temporal('workflow', 'describe', '--workflow-id', workflowId, '-o', 'json')));
 }
 
-/** The try the run's slot request is on; 0 when no request is pending. */
-async function slotTry(runId: string): Promise<number> {
-  const { pendingActivities } = await describeWorkflow(`run-${runId}`);
-  return pendingActivities.find((a) => a.activityType.name === 'requestSlot')?.attempt ?? 0;
+/** The try a workflow's pending activity is on; 0 when it is not pending. */
+async function activityTry(workflowId: string, activity: string): Promise<number> {
+  const { pendingActivities } = await describeWorkflow(workflowId);
+  return pendingActivities.find((a) => a.activityType.name === activity)?.attempt ?? 0;
 }
+
+/** The try the run's slot request is on; 0 when no request is pending. */
+const slotTry = (runId: string): Promise<number> => activityTry(`run-${runId}`, 'requestSlot');
 
 async function replaceGate(): Promise<void> {
   await temporal(
@@ -74,8 +78,13 @@ test.beforeAll(async ({ request }) => {
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
 });
 
+/** The setup test a case started, ended after it whatever happened. */
+let setupTestId = '';
+
 test.afterEach(async ({ page }) => {
   await restoreGate();
+  if (setupTestId) await page.request.post(`/api/setup-tests/${setupTestId}/end`).catch(() => null);
+  setupTestId = '';
   await endLiveRuns(page);
 });
 
@@ -106,4 +115,34 @@ test('cancelling a run while the capacity gate is unreadable ends it cancelled',
     .poll(async () => (await describeWorkflow(`run-${runId}`)).workflowExecutionInfo.status)
     .toMatch(/COMPLETED$/);
   expect(await slotTry(runId)).toBe(0);
+});
+
+test('a setup test survives an unreadable capacity gate past 5 tries and passes once the gate answers', async ({
+  page,
+}) => {
+  const { projectId } = await projectFor(page);
+  const latest = async (): Promise<SetupTestDto | null> =>
+    SetupTestDto.nullable().parse(
+      await ok(await page.request.get(`/api/projects/${projectId}/setup-tests/latest`), 200, 'latest setup test'),
+    );
+  await replaceGate();
+  setupTestId = SetupTestDto.parse(
+    await ok(
+      await page.request.post(`/api/projects/${projectId}/setup-tests`, { data: { script: 'echo gate outage\n' } }),
+      200,
+      'start setup test',
+    ),
+  ).id;
+
+  await expect
+    .poll(() => activityTry(`setup-test-${setupTestId}`, 'requestSetupTestSlot'), {
+      timeout: 240_000,
+      intervals: [1000],
+    })
+    .toBeGreaterThan(5);
+  expect((await latest())?.status).toBe('queued');
+
+  await restoreGate();
+  await expect.poll(async () => (await latest())?.status, { timeout: 180_000, intervals: [1000] }).toBe('passed');
+  expect((await latest())?.id).toBe(setupTestId);
 });

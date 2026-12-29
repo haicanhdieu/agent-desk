@@ -36,6 +36,8 @@ interface Script {
   slotAsked: boolean;
   /** How many times the gate was asked. */
   slotAsks: number;
+  /** This many of the first asks fail with a retryable error, as when the gate's answer cannot be read. */
+  unreadableAsks: number;
   /** What the gate does from the second ask on: `unreachable` makes the activity fail, `unreachableNotFoundText` fails it with an ordinary error whose text says "not found", `notFound` with the typed row-gone failure. */
   reask: {
     failCode: 'run_exceeds_allocation' | null;
@@ -68,6 +70,7 @@ function activities(): SetupTestActivities & SetupTestSlotActivities & BrokerHea
       const s = script(ref.setupTestId);
       s.slotAsked = true;
       s.slotAsks += 1;
+      if (s.slotAsks <= s.unreadableAsks) throw new Error('resource gate did not settle');
       if (s.slotAsks > 1) {
         if (s.reask.fails === 'unreachable') throw ApplicationFailure.nonRetryable('gate unreachable');
         if (s.reask.fails === 'unreachableNotFoundText') {
@@ -126,6 +129,7 @@ function newTest(over: Partial<Script> = {}) {
     slot: { queued: false, failCode: null },
     slotAsked: false,
     slotAsks: 0,
+    unreadableAsks: 0,
     reask: { failCode: null, fails: 'no' },
     ...over,
   };
@@ -286,6 +290,51 @@ describe('SetupTestWorkflow', () => {
     await h.signal(signals.endSetupTest);
     expect(await h.result()).toEqual({ status: 'ended' });
     expect(s.calls).toEqual(['finalize']);
+  });
+
+  describe('a first slot request against a gate that cannot be read', () => {
+    /** Skips server time, a few seconds at a go, until the predicate holds. */
+    async function skipTo(pred: () => boolean, what: string): Promise<void> {
+      for (let i = 0; i < 60; i += 1) {
+        if (pred()) return;
+        await env.sleep('5 seconds');
+        await sleepReal(10);
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    }
+
+    it('keeps asking past 5 failed tries and runs the test once the gate answers', async () => {
+      const { ref, s } = newTest({ unreadableAsks: 7 });
+      const h = await start(ref);
+      expect(await h.result()).toEqual({ status: 'passed' });
+      expect(s.slotAsks).toBe(8);
+      expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+      await Worker.runReplayHistory({ workflowsPath }, await h.fetchHistory(), h.workflowId);
+    });
+
+    it('fails the test after about 15 minutes, with no pod and one finalize', async () => {
+      const { ref, s } = newTest({ unreadableAsks: Infinity });
+      const h = await start(ref);
+      await expect(h.result()).rejects.toBeInstanceOf(WorkflowFailedError);
+      const { startTime, closeTime } = await h.describe();
+      const minutes = ((closeTime?.getTime() ?? 0) - startTime.getTime()) / 60_000;
+      expect(minutes).toBeGreaterThanOrEqual(13);
+      expect(minutes).toBeLessThanOrEqual(15.1);
+      expect(s.slotAsks).toBeGreaterThan(5);
+      expect(s.calls).toEqual(['finalize']);
+    });
+
+    it('the end signal between two tries stops the retries and ends the test with no pod', async () => {
+      const { ref, s } = newTest({ unreadableAsks: Infinity });
+      const h = await start(ref);
+      await skipTo(() => s.slotAsks >= 6, 'six tries');
+      await h.signal(signals.endSetupTest);
+      expect(await h.result()).toEqual({ status: 'ended' });
+      const asked = s.slotAsks;
+      await env.sleep('3 minutes');
+      expect(s.slotAsks).toBe(asked);
+      expect(s.calls).toEqual(['finalize']);
+    });
   });
 
   describe('a test that waits for a slot asks the gate again every 5 minutes', () => {
