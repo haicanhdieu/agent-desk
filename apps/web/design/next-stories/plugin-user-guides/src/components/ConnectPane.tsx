@@ -13,6 +13,8 @@ import { CopyValue } from '@/components/CopyValue';
 import { ProviderMark } from '@/components/ProviderMark';
 import { SidePane } from '@/components/SidePane';
 import { ConnectorPicker } from '@/components/ConnectorPicker';
+import { GuideDialog } from './GuideDialog';
+import { GuideLink } from './GuideLink';
 import styles from './ConnectPane.module.css';
 
 /** What starts a redirect connect: the plugin, the method and the setup fields (a `secret-file` as its text). */
@@ -40,13 +42,22 @@ export type ConnectWaiting =
   | { step: 'choose'; url: string; accounts: ConnectAccountDto[] }
   | { step: 'retrying' };
 
+/** A method with its setup guide; a redirect method may also name the callback URL the person registers. */
+export type GuidedConnectMethod = ConnectMethodDto & {
+  guide?: string;
+  callback?: { label: string; value: string; help: string };
+};
+
+/** A plugin as the pane takes it: each method with its own guide. */
+export type GuidedProviderDto = Omit<ProviderDto, 'connect'> & { connect: GuidedConnectMethod[] };
+
 export interface ConnectPaneProps {
   /** Add: starts on the plugin choices; Reconnect: starts on the saved method's fields, with no plugin choices. */
   mode: 'add' | 'reconnect';
   /** The installed plugins, as the plugin choices. */
   providers: ProviderDto[];
   /** The chosen plugin (`?add=<id>`, or the connection being reconnected); null shows the plugin choices. */
-  provider: ProviderDto | null;
+  provider: GuidedProviderDto | null;
   /** The person picked a plugin on the plugin choices. */
   onPick: (id: ProviderDto['id']) => void;
   /** Back to the plugin choices (Add only; the pane shows Back only when this is given). */
@@ -113,7 +124,9 @@ export function ConnectPane({
   connectionId,
   ...rest
 }: ConnectPaneProps) {
-  const close = saving ? noop : onClose;
+  const [guideOpen, setGuideOpen] = useState(false);
+  // While the guide is open, Escape is the guide's: it must not close the pane under it.
+  const close = saving || guideOpen ? noop : onClose;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A dialog or menu above the pane took this Escape already: it must not close the pane too.
@@ -137,6 +150,8 @@ export function ConnectPane({
       provider={provider}
       saving={saving}
       onClose={close}
+      guideOpen={guideOpen}
+      onGuideOpen={setGuideOpen}
       {...rest}
     />
   );
@@ -160,7 +175,13 @@ function ConnectPaneBody({
   error,
   initialFields,
   initialMethod,
-}: Omit<ConnectPaneProps, 'providers' | 'provider' | 'onPick'> & { provider: ProviderDto }) {
+  guideOpen,
+  onGuideOpen,
+}: Omit<ConnectPaneProps, 'providers' | 'provider' | 'onPick'> & {
+  provider: GuidedProviderDto;
+  guideOpen: boolean;
+  onGuideOpen: (open: boolean) => void;
+}) {
   const methods = provider.connect;
   const [methodId, setMethodId] = useState(initialMethod ?? methods[0]?.id ?? '');
   const startOnFields =
@@ -272,6 +293,7 @@ function ConnectPaneBody({
 
   const origin = method?.kind === 'form' ? method.origin : undefined;
   const refused = method?.kind === 'form' ? method.messages?.refused : undefined;
+  const callback = method?.kind === 'redirect' ? method.callback : undefined;
   const banner =
     error === 'unavailable'
       ? {
@@ -297,6 +319,10 @@ function ConnectPaneBody({
   const primary = step === 'choose' ? 'Continue' : redirect ? `Continue to ${provider.displayName}` : 'Connect';
   const busy = redirect ? `Continuing to ${provider.displayName}…` : 'Connecting…';
 
+  const guideLine = method?.guide !== undefined && (
+    <GuideLink name={provider.displayName} onOpen={() => onGuideOpen(true)} />
+  );
+
   if (waiting !== undefined) {
     return (
       <WaitingPane
@@ -314,6 +340,7 @@ function ConnectPaneBody({
   }
 
   return (
+    <>
     <SidePane
       title={<PaneTitle mode={mode} provider={provider} />}
       onClose={onClose}
@@ -354,6 +381,13 @@ function ConnectPaneBody({
             New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook. If
             the old credentials no longer work, delete the old webhook at {provider.displayName}.
           </p>
+        )}
+        {step === 'fields' && guideLine}
+        {step === 'fields' && callback && (
+          <div className={styles.origin}>
+            <CopyValue label={callback.label} value={callback.value} />
+            <p className={styles.note}>{callback.help}</p>
+          </div>
         )}
         {step === 'fields' && origin && (
           <div className={styles.origin}>
@@ -404,9 +438,19 @@ function ConnectPaneBody({
             ),
           )
         )}
+        {step === 'choose' && guideLine}
         {step === 'fields' && method?.note !== undefined && <p className={styles.note}>{method.note}</p>}
       </form>
     </SidePane>
+    {guideOpen && method?.guide !== undefined && (
+      <GuideDialog
+        name={provider.displayName}
+        {...(methods.length > 1 && { choice: method.label })}
+        guide={method.guide}
+        onClose={() => onGuideOpen(false)}
+      />
+    )}
+    </>
   );
 }
 

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, userEvent, within } from 'storybook/test';
 import {
   agentKindViews,
+  agentKindViewsGuided,
   agentKindViewsOnlySignInRefused,
   agentKindViewsSignInRefused,
   agentPaneAgents,
@@ -31,7 +32,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   args: {
     mode: 'add',
-    kinds: agentKindViews,
+    kinds: agentKindViewsGuided,
     providers,
     modelList: builtin('no_credential'),
     onClose: fn(),
@@ -56,7 +57,7 @@ const named = (name: string): AgentPaneAgent => {
   return a;
 };
 type Canvas = ReturnType<typeof within>;
-const pickAuth = (c: Canvas, name: string) => userEvent.click(c.getByRole('radio', { name }));
+const pickAuth = (c: Canvas, name: string | RegExp) => userEvent.click(c.getByRole('radio', { name }));
 
 // Add pane: the provider comes from the plugin picked in Add connector, so the form shows no second provider picker.
 const claude = { preselectedProvider: 'claude', onBack: fn() };
@@ -213,3 +214,43 @@ export const SavedOnlyRefusedTypeReplacing: Story = {
   args: { mode: 'edit', agent: named('Codex'), modelList: live, kinds: agentKindViewsOnlySignInRefused },
   play: async ({ canvasElement }) => userEvent.click(within(canvasElement).getByRole('button', { name: 'Replace' })),
 };
+/** The guide opens from the read-only view too. */
+export const ReadOnlyGuideOpen: Story = {
+  args: { mode: 'view', agent: named('Claude - Work'), modelList: live },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement.ownerDocument.body);
+    await userEvent.click(c.getByRole('button', { name: 'Read the setup guide' }));
+    await c.findByRole('dialog', { name: /^Claude Code setup guide: / });
+  },
+};
+/** A plugin with no guide: no line and no button. */
+export const NoGuide: Story = { args: { ...claude, kinds: agentKindViews } };
+
+const openGuide = async (canvasElement: HTMLElement, title: string | RegExp) => {
+  const c = within(canvasElement.ownerDocument.body);
+  await userEvent.click(c.getByRole('button', { name: 'Read the setup guide' }));
+  await c.findByRole('dialog', { name: title });
+};
+const guideOf = (args: Story['args'], title: string | RegExp, pick?: string | RegExp): Story => ({
+  args,
+  play: async ({ canvasElement }) => {
+    if (pick) await pickAuth(within(canvasElement.ownerDocument.body), pick);
+    await openGuide(canvasElement, title);
+  },
+});
+
+export const GuideClaudeSubscription = guideOf(claude, 'Claude Code setup guide: Subscription token');
+export const GuideClaudeApiKey = guideOf(claude, 'Claude Code setup guide: API key', 'API key');
+export const GuideCodexSignInFile = guideOf(codex, 'OpenAI Codex setup guide: Sign-in file (auth.json)');
+export const GuideCodexApiKey = guideOf(codex, 'OpenAI Codex setup guide: API key', 'API key');
+export const GuideOpenCodeNoSignIn = guideOf(opencode, 'OpenCode setup guide: No sign-in');
+export const GuideOpenCodeCredentialsFile = guideOf(
+  opencode,
+  /^OpenCode setup guide: Credentials file/,
+  /^Credentials file/,
+);
+export const GuideOpenCodeEndpoint = guideOf(
+  opencode,
+  'OpenCode setup guide: API endpoint and key',
+  'API endpoint and key',
+);

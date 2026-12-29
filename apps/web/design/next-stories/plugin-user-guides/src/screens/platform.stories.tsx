@@ -59,7 +59,8 @@ import {
   PlatformLoginMethods as PlatformLoginMethodsScreen,
   type PlatformLoginMethodsProps,
 } from './PlatformLoginMethods';
-import { loginMethods, loginPlugins } from '../mocks/dto/loginMethods';
+import { loginMethods } from '../mocks/dto/loginMethods';
+import { guidedLoginPlugins as loginPlugins } from '../mocks/guides';
 import { PlatformShellFrame } from '@/screens/platformShellFrame';
 import { CreateOrg as CreateOrgScreen } from '@/screens/CreateOrg';
 import { viewport } from '@/screens/viewports';

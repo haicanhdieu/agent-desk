@@ -511,7 +511,9 @@ export interface AgentKindView {
   label: string;
   logo: string;
   /** `runsRefused`: runs can't use this sign-in type on this deployment (`credentialTypes[].runsRefused`). */
-  credentialTypes: { type: CredentialType; label: string; valueLabel: string; help: string; runsRefused?: boolean }[];
+  credentialTypes: { type: CredentialType; label: string; valueLabel: string; help: string; runsRefused?: boolean; guide?: string }[];
+  /** The guide for no credential chosen (only where the credential is optional). */
+  noCredentialGuide?: string;
   baseUrl: { help: string; requiredFor: CredentialType[] } | null;
   modelHelp: string;
   supportsMaxTurns: boolean;

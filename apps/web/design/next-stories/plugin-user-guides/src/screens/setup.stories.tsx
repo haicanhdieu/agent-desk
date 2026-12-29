@@ -6,6 +6,7 @@ import { ShellFrame } from '@/screens/shellFrame';
 import { CommandChip } from '@/ds';
 import {
   agentKindViews,
+  agentKindViewsGuided,
   agentSettings,
   connectionCopy,
   providerPickerChoices,
@@ -88,7 +89,7 @@ const noCredentialModels = toModelList({ status: 'success', data: agentModelsFix
 const setup2Props = {
   projectName,
   repo,
-  kinds: agentKindViews,
+  kinds: agentKindViewsGuided,
   providers: providerPickerChoices,
   secretState: 'entering' as const,
   modelList: liveModels,
@@ -128,6 +129,41 @@ export const Setup2AgentClaude: Story = {
       accepted={{ at: '14:03:02', secretName: 'agentdesk/proj-invoicer-api-claude' }}
     />
   ),
+  play: async ({ canvasElement }) => {
+    await pickRadio(within(canvasElement), 'Claude Code');
+  },
+};
+
+/** The guide of the picked agent. */
+export const Setup2AgentGuideOpen: Story = {
+  name: 'Setup 2, add agent, guide open',
+  render: () => <Setup2Screen {...setup2Props} />,
+  play: async ({ canvasElement }) => {
+    await pickRadio(within(canvasElement), 'Claude Code');
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(body.getByRole('button', { name: 'Read the setup guide' }));
+    await body.findByRole('dialog', { name: 'Claude Code setup guide: Subscription token' });
+  },
+};
+
+/** Changing the credential type changes the guide. */
+export const Setup2AgentGuideTypeSwitch: Story = {
+  name: 'Setup 2, add agent, guide of the other credential type',
+  render: () => <Setup2Screen {...setup2Props} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await pickRadio(c, 'Claude Code');
+    await pickRadio(c, 'API key');
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(body.getByRole('button', { name: 'Read the setup guide' }));
+    await body.findByRole('dialog', { name: 'Claude Code setup guide: API key' });
+  },
+};
+
+/** A plugin with no guide: no line and no button. */
+export const Setup2AgentNoGuide: Story = {
+  name: 'Setup 2, add agent, plugin with no guide',
+  render: () => <Setup2Screen {...setup2Props} kinds={agentKindViews} />,
   play: async ({ canvasElement }) => {
     await pickRadio(within(canvasElement), 'Claude Code');
   },

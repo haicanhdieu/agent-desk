@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import type { RunnerSize } from '@agentdesk/contracts';
 import { Banner, Field, Icon, RadioCard, StatusIcon, TextInput } from '@/ds';
 import {
+  GuideDialog,
+  GuideLink,
   ModelPicker,
   ProviderPicker,
   RunnerSizeFields,
@@ -145,6 +147,7 @@ export function Setup2({
   const [entryKey, setEntryKey] = useState(0);
   // A saved credential shows as set; Replace opens the entry and Cancel drops what was typed.
   const [replacing, setReplacing] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const dropSecret = () => {
     secret.current = '';
     setEntryKey((k) => k + 1);
@@ -152,6 +155,10 @@ export function Setup2({
 
   const list = (provider !== null && modelLists?.[provider]) || modelList;
   const typeInfo = cap?.credentialTypes.find((t) => t.type === type);
+  // Each credential choice has its own guide; nothing chosen (an optional credential) has its own too.
+  const guide = type === null ? cap?.noCredentialGuide : typeInfo?.guide;
+  const choiceCount = cap ? cap.credentialTypes.length + (cap.credentialOptional ? 1 : 0) : 0;
+  const guideChoice = type === null ? 'No sign-in' : typeInfo?.label;
   // The saved credential of the provider and type on show (a switch to another type falls back to the entry).
   const showSaved = credentialSaved && credentialInfo !== undefined && provider === savedProvider && type === savedType;
   const addressSpec = cap?.baseUrl ?? null;
@@ -225,6 +232,7 @@ export function Setup2({
     ? { label: 'Continue', onClick: submit, pending: saving }
     : { label: 'Continue', href: nextHref };
   return (
+    <>
     <SetupLayout
       projectName={projectName}
       exitHref={exitHref}
@@ -281,6 +289,7 @@ export function Setup2({
               )}
             </Field>
           )}
+          {guide !== undefined && <GuideLink name={cap.label} onOpen={() => setGuideOpen(true)} />}
           {addressShown && addressSpec && (
             <Field label={addressLabel} help={addressSpec.help} error={errors?.baseUrl ?? local.baseUrl}>
               {({ id, describedBy, invalid }) => (
@@ -388,5 +397,14 @@ export function Setup2({
         </Banner>
       )}
     </SetupLayout>
+    {guideOpen && cap !== undefined && guide !== undefined && (
+      <GuideDialog
+        name={cap.label}
+        {...(choiceCount > 1 && { choice: guideChoice })}
+        guide={guide}
+        onClose={() => setGuideOpen(false)}
+      />
+    )}
+    </>
   );
 }

@@ -229,3 +229,12 @@ export {
   type RunnerDtoFixture,
   type RunnerSetupStateFixture,
 } from '@/mocks/dto/runners';
+export { agentKindViewsGuided } from './agent';
+export {
+  agentGuides,
+  connectGuides,
+  guidedLoginPlugins,
+  guidedProviderFixtures,
+  loginGuides,
+  longGuide,
+} from './guides';

@@ -7,6 +7,8 @@ import { ProviderMark } from '@/components/ProviderMark';
 import { ProviderPicker, type ProviderPickerOption } from '@/components/ProviderPicker';
 import { SecretField, type CredentialType, type SecretFieldState } from '@/components/SecretField';
 import { SidePane } from '@/components/SidePane';
+import { GuideDialog } from './GuideDialog';
+import { GuideLink } from './GuideLink';
 import styles from './AgentPane.module.css';
 
 export type AgentPaneMode = 'add' | 'edit' | 'view';
@@ -138,6 +140,7 @@ export function AgentPane({
   const [secret, setSecret] = useState('');
   const [entryKey, setEntryKey] = useState(0);
   const [replacing, setReplacing] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   // A saved value from outside (after a save or refetch) replaces an unsaved edit of the old one.
   const [seenAddress, setSeenAddress] = useState(agent?.baseUrl);
@@ -150,6 +153,10 @@ export function AgentPane({
   }
 
   const typeInfo = cap?.credentialTypes.find((t) => t.type === authType);
+  // Each credential choice has its own guide; nothing chosen (an optional credential) has its own too.
+  const guide = authType === null ? cap?.noCredentialGuide : typeInfo?.guide;
+  const choiceCount = cap ? cap.credentialTypes.length + (cap.credentialOptional ? 1 : 0) : 0;
+  const guideChoice = authType === null ? 'No sign-in' : typeInfo?.label;
   const isRefused = (t: CredentialType | null | undefined) =>
     cap?.credentialTypes.some((c) => c.type === t && c.runsRefused === true) === true;
   // Every type the plugin offers is refused here: the reason shows under Credential and Save is disabled.
@@ -330,8 +337,12 @@ export function AgentPane({
     </div>
   );
 
+  const guideLine = cap !== undefined && guide !== undefined && (
+    <GuideLink name={cap.label} onOpen={() => setGuideOpen(true)} />
+  );
   const connectionMessage = agent ? CONNECTION_MESSAGES[agent.status.text] : undefined;
   return (
+    <>
     <SidePane title={title} onClose={onClose} footer={footer}>
       <form id="agent-pane-form" className={styles.form} onSubmit={submit} noValidate>
         {readOnly && <p className={styles.note}>You can see this agent but not change it.</p>}
@@ -427,6 +438,7 @@ export function AgentPane({
                   )}
                 </div>
               )}
+              {!readOnly && guideLine}
               {addressShown && baseUrl && (
                 <Field
                   label={addressLabel}
@@ -548,6 +560,8 @@ export function AgentPane({
             </>
           )}
         </fieldset>
+        {/* In View, outside the disabled fieldset: a reader who cannot change the agent can still open the guide. */}
+        {readOnly && guideLine}
         {progress && (
           <p className={styles.progress} role="status">
             {progress}
@@ -568,5 +582,14 @@ export function AgentPane({
         </section>
       )}
     </SidePane>
+    {guideOpen && cap !== undefined && guide !== undefined && (
+      <GuideDialog
+        name={cap.label}
+        {...(choiceCount > 1 && { choice: guideChoice })}
+        guide={guide}
+        onClose={() => setGuideOpen(false)}
+      />
+    )}
+    </>
   );
 }

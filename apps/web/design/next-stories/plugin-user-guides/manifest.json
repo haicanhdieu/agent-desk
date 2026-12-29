@@ -78,7 +78,12 @@
       "op": "clone",
       "product": "apps/web/src/components/ConnectPane.stories.tsx",
       "baseBlob": "406f9b7488448e8e5dfcb74c5775304e7c5d55d6",
-      "rewrites": [],
+      "rewrites": [
+        {
+          "from": "@/mocks/guides",
+          "to": "../mocks/guides"
+        }
+      ],
       "title": true
     },
     {
@@ -91,6 +96,41 @@
           "to": "@/components/ConnectorPicker"
         }
       ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/GuideDialog.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/GuideDialog.stories.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks/guides",
+          "to": "../mocks/guides"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/GuideDialog.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/GuideLink.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/GuideLink.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/GuideLink.tsx",
+      "rewrites": []
     },
     {
       "op": "clone",
@@ -106,6 +146,10 @@
         {
           "from": "@/mocks/dto/loginMethods",
           "to": "../mocks/dto/loginMethods"
+        },
+        {
+          "from": "@/mocks/guides",
+          "to": "../mocks/guides"
         }
       ],
       "title": true
@@ -717,6 +761,11 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/markdownParts.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/mocks/agent.ts",
       "baseBlob": "34e41fe5a6d4b00a2ddec1ff69a5aa75c2117044",
@@ -749,6 +798,28 @@
       "product": "apps/web/src/mocks/dto/providers.ts",
       "baseBlob": "a97e256852551f126ac0fcb8e4018cac1e842f6f",
       "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/mocks/guides.ts",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/providers",
+          "to": "./dto/providers"
+        },
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "./dto/loginMethods"
+        },
+        {
+          "from": "@/components/LoginMethodDialog",
+          "to": "../components/LoginMethodDialog"
+        },
+        {
+          "from": "@/components/ConnectPane",
+          "to": "../components/ConnectPane"
+        }
+      ]
     },
     {
       "op": "clone",
@@ -1012,6 +1083,10 @@
         {
           "from": "@/mocks",
           "to": "../mocks"
+        },
+        {
+          "from": "@/mocks/guides",
+          "to": "../mocks/guides"
         }
       ],
       "title": true
@@ -1080,6 +1155,10 @@
         {
           "from": "@/components",
           "to": "../components"
+        },
+        {
+          "from": "@/mocks/guides",
+          "to": "../mocks/guides"
         }
       ],
       "title": true

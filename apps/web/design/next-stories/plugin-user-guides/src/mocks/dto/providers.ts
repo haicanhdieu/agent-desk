@@ -22,7 +22,7 @@ const github: ProviderDto = {
       id: 'app',
       label: 'GitHub App',
       description: 'This project uses its own GitHub App. You enter its App ID, slug and private key, then install it.',
-      note: 'The App must be installed on the account that owns the repositories.',
+      note: 'The App must be installed on the GitHub account that owns the repositories you want to use. Grant the App these repository permissions: Contents (Read and write), Issues (Read and write), and Pull requests (Read and write), and this organization permission: Members: read. For webhooks, connect first, then use Configure webhook and subscribe to Issue comments.',
       actsAsPerson: false,
       setup: [
         {
@@ -122,7 +122,7 @@ const gitlab: ProviderDto = {
           key: 'token',
           label: 'Access token',
           type: 'secret',
-          help: 'Needs the api and write_repository scopes. Give a project or group token the Developer role.',
+          help: 'Needs the api and write_repository scopes. Give a project or group token the Developer role. A group access token connects, but runs cannot use it.',
           messages: {
             invalid:
               'Paste a service account, project or group access token with the api and write_repository scopes that has not expired.',

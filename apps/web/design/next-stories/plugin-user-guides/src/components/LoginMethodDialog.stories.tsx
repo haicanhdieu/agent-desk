@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { loginMethods, loginPlugins } from '../mocks/dto/loginMethods';
+import { guidedLoginPlugins } from '../mocks/guides';
+import { expect, userEvent, within } from 'storybook/test';
 import { LoginMethodDialog, type LoginMethodDialogProps } from './LoginMethodDialog';
 
 const noop = () => undefined;
 const base: LoginMethodDialogProps = {
-  plugins: { kind: 'ready', plugins: loginPlugins },
+  plugins: { kind: 'ready', plugins: guidedLoginPlugins },
   mode: 'add',
   saving: false,
   fieldErrors: {},
@@ -103,4 +105,20 @@ export const Embedded: Story = {
       initialStep: 'fields',
       submitLabel: 'Set up login method',
     }),
+};
+/** The guide takes the slug typed in the form. */
+export const GuideOpen: Story = {
+  name: 'Step 2, guide open with the typed slug',
+  render: () =>
+    dialog({ initialPluginId: 'github', initialStep: 'fields', initialValues: { slug: 'github-acme' } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole('button', { name: 'Read the setup guide' }));
+    await expect(await canvas.findByRole('dialog', { name: 'GitHub setup guide' })).toBeInTheDocument();
+  },
+};
+export const NoGuide: Story = {
+  name: 'Step 2, plugin with no guide',
+  render: () =>
+    dialog({ plugins: { kind: 'ready', plugins: loginPlugins }, initialPluginId: 'github', initialStep: 'fields' }),
 };

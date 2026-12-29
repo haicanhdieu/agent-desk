@@ -1,3 +1,4 @@
+import { agentGuides } from './guides';
 import { AGENT_KINDS_COMING_SOON, type AgentDto, type AgentPluginDto } from '@agentdesk/contracts';
 import { agentsFixture } from '@/mocks/dto/agents';
 import { agentPluginDtos } from './dto/plugins';
@@ -147,6 +148,13 @@ export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({
   kind,
   ...AGENT_PLUGIN_CAPABILITIES[kind],
   logo: AGENT_KIND_LOGOS[kind] ?? kind,
+}));
+
+/** The same providers, with a setup guide for each credential choice. */
+export const agentKindViewsGuided: AgentKindView[] = agentKindViews.map((k) => ({
+  ...k,
+  credentialTypes: k.credentialTypes.map((t) => ({ ...t, guide: agentGuides[`${k.kind}/${t.type}`] })),
+  ...(k.credentialOptional && { noCredentialGuide: agentGuides[`${k.kind}/none`] }),
 }));
 
 /**
