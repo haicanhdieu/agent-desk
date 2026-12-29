@@ -112,7 +112,7 @@ Agent Desk can run any step you can write as a skill, but today a few things are
 
 - **Every project needs a code repository.** Skills live in it, and each run starts with a checkout of it.
 - **Tickets can live elsewhere.** A project can pair its repository with a Jira or Trello board.
-- **Board access in the sandbox varies.** A Trello run gets the board's credentials; a Jira run does not, so you add a Jira token as a runner secret if the agent must read or update the ticket itself.
+- **Board access covers the run's own ticket.** On Jira or Trello, the agent can read its ticket and post comments. The real credentials stay outside the sandbox. For anything else on the board, add your own token as a runner secret.
 - **The default prompt talks about tickets and a repository.** A platform admin can rewrite it.
 
 ## Vision
@@ -131,7 +131,7 @@ Not built yet, and subject to change:
 - **Separated tenants.** Organizations are isolated with Postgres row-level security, and every API route, stream and terminal has a permission check.
 - **Reviewed instructions.** Skill changes go through a pull or merge request.
 
-Agents run without permission prompts inside their sandbox, and network limits for run pods are left to your cluster. Give them only the access you would give the job.
+Agents run without permission prompts inside their sandbox. Each runner sets how much of the network its setup and its agent can reach: None, Limited (the default for a new runner) or Full. By default Agent Desk also installs a Kubernetes network policy that blocks private addresses, which works only if your cluster's network plugin enforces it. Give agents only the access you would give the job.
 
 To report a vulnerability, use GitHub's private vulnerability reporting, not a public issue.
 
@@ -154,6 +154,8 @@ Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To tri
 ## Learn more
 
 - [Docs](https://agent-desk-docs.myairi.app/)
+- [Product brief](docs/product-brief.md): concepts, features, plugins, roles and tenancy
+- [Architecture brief](docs/architecture-brief.md): components, data model, code layout and security
 - [Runbooks](docs/runbooks/README.md): local setup, tests, connecting providers
 - [Architecture decisions](docs/adr/README.md)
 

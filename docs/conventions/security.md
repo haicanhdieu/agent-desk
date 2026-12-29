@@ -2,7 +2,7 @@
 
 Agent Desk runs an AI agent with push access, driven by text that strangers can write, inside our cluster. These rules keep secrets out of storage and logs, keep run pods contained, and make every endpoint check who is asking.
 
-**Applies to:** all code in `apps/*` and `packages/*`, the runner image and entrypoint, `deploy/` (chart, policies, targets), and anyone handling credentials or incidents.
+**Applies to:** all code in `apps/*` and `packages/*`, the runner image and entrypoint, and anyone handling credentials or incidents.
 
 Threat model and controls: Architecture PoC doc §7 (historical), [ADR-0104](../adr/0104-access-control-rbac.md), [ADR-0106](../adr/0106-ticket-intake-and-triggers.md), [ADR-0107](../adr/0107-run-sandbox-and-secrets.md), [ADR-0110](../adr/0110-live-view-terminal-sse-transcript.md). Related: [architecture.md](architecture.md), [backend.md](backend.md), [database.md](database.md), [frontend.md](frontend.md), [testing.md](testing.md), [code-review-checklist.md](code-review-checklist.md).
 
@@ -115,7 +115,7 @@ await gateway.exec(pod, ['agentdesk-end']);
 
 ## 6. Authorization on every endpoint
 
-- **MUST** require a session on every `/api/*` route, SSE stream and the terminal WebSocket. Tenant routes run under `withOrg(activeOrganizationId)` after a membership check; the `user` and `platform` route kinds have no org check ([ADR-0104](../adr/0104-access-control-rbac.md)). Public exceptions are explicit and short: `/auth/*`, `GET /api/auth-methods`, `/webhooks/:provider/:orgId/:connectionId` (signature instead; its `HEAD` probe reads nothing), the dev-only `/webhooks/:provider` (404 outside dev routes), `/healthz`, `/readyz`, `/api/docs` (not served in production), and the dev-only `/dev/oidc/*` (404 unless `AUTH_DEV_LOGIN` is on outside production).
+- **MUST** require a session on every `/api/*` route, SSE stream and the terminal WebSocket. Tenant routes run under `withOrg(activeOrganizationId)` after a membership check; the `user` and `platform` route kinds have no org check ([ADR-0104](../adr/0104-access-control-rbac.md)). Public exceptions are explicit and short: `/auth/*`, `GET /api/auth-methods`, the first-run setup routes `GET /api/login-setup/login-plugins` and `POST /api/login-setup/login-methods` (the `x-setup-code` header instead; 404 once any sign-in method exists), `/webhooks/:provider/:orgId/:connectionId` (signature instead; its `HEAD` probe reads nothing), the dev-only `/webhooks/:provider` (404 outside dev routes), `/healthz`, `/readyz`, `/api/docs` (not served in production), and the dev-only `/dev/oidc/*` (404 unless `AUTH_DEV_LOGIN` is on outside production).
 - **MUST** deny by default: an `/api` route with no `routeAccess` entry is refused, and a new controller without the session guard fails review. `apps/api/test/authz.int.test.ts` checks that every `/api` route has an entry.
 - **MUST** check project access for project-scoped routes, not just org membership. The model (permission, role, scope; assignments add up) and the guard order are in [ADR-0104](../adr/0104-access-control-rbac.md); every route names its permission in `routeAccess` (`packages/contracts`).
 - **MUST** authorize the terminal on connect: session (else close 4401), `terminal:attach` on the run's project, with ownership for members; a missing permission or an out-of-scope project is 4403 ([ADR-0104](../adr/0104-access-control-rbac.md)), session not ending and run not paused (else 4410), run `running`, `idle` or `done` (else 4409). The other close codes and the check order are in [ADR-0110](../adr/0110-live-view-terminal-sse-transcript.md). _Why:_ `pods/exec` is shell-equivalent.
@@ -136,7 +136,7 @@ await gateway.exec(pod, ['agentdesk-end']);
 | Secret scanning (gitleaks in CI and pre-commit; GitHub push protection)    | **(planned)**                                                     |
 | Base images and runner image pinned by digest                              | built (`scripts/app-images.test.ts`)                              |
 | Build provenance attested                                                  | **(planned)** with `release.yml`                                  |
-| conftest gate P2 hardening, P4 secret contract, P5 run sandbox             | **(planned)** in `deploy/policy`                                  |
+| conftest gate P2 hardening, P4 secret contract, P5 run sandbox             | **(planned)**; this repo holds no deployment manifests            |
 | e2e asserts a run pod cannot reach `postgres:5432` or `169.254.169.254`    | **(planned)** in `e2e.yml`                                        |
 
 - **SHOULD** prefer well-maintained packages; justify any new dependency that touches auth, crypto, Kubernetes or process execution in the PR description.

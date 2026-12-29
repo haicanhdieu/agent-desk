@@ -29,7 +29,7 @@ Full detail: [docs/conventions/code-review-checklist.md](../docs/conventions/cod
 - [ ] No secrets, `.env`, tokens, or credentials committed or logged
 - [ ] Provider-agnostic names (no `github_*`); provider specifics in adapters
 - [ ] Sensitive paths touched (run Job, webhooks, secrets, auth, terminal, RLS, CI)? `review:sensitive` label added
-- [ ] Spec, plan, ADR, or runbook updated if behavior or decisions changed
+- [ ] Spec, plan, ADR, brief, or runbook updated if behavior or decisions changed
 - [ ] Authored by an AI agent? Verification output below; judgment calls listed
 
 ## Coverage exceptions

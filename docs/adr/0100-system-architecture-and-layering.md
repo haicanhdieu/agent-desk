@@ -1,7 +1,7 @@
 # 0100. System architecture and layering
 
 - Status: Accepted
-- Last verified: 2026-12-16 against ecca6daf
+- Last verified: the plugin package list and the `db` dependency on 2026-12-29 against d7c8a500; the rest 2026-12-16 against ecca6daf
 - Replaces: ADR-0001, ADR-0002, ADR-0004, ADR-0005 (naming rule), ADR-0028 (list API), ADR-0045 (package boundaries)
 
 ## Scope
@@ -13,7 +13,7 @@ The workspace, the dependency direction between packages, how the backend runs, 
 ### Workspace
 
 - One pnpm workspace with Turborepo. The globs are `apps/*`, `packages/*`, `plugins/*` and `images/*`. `pnpm-workspace.yaml`, `turbo.json`
-- `apps/api` (HTTP, auth, webhook intake, SSE, terminal relay), `apps/worker` (Temporal workflows and activities), `apps/web` (SPA), `packages/contracts` (API schemas and routes), `packages/core` (domain logic, gateways, plugin registry), `packages/db` (schema, migrations, `withOrg`), `packages/plugin-sdk`, one `plugins/<provider>` package per provider (`fake`, `github`, `gitlab`, `google`, `jira`, `keycloak`, `oidc`, `trello`), and `images/runner` (the run pod image). `apps`, `packages`, `plugins`, `images`
+- `apps/api` (HTTP, auth, webhook intake, SSE, terminal relay), `apps/worker` (Temporal workflows and activities), `apps/web` (SPA), `packages/contracts` (API schemas and routes), `packages/core` (domain logic, gateways, plugin registry), `packages/db` (schema, migrations, `withOrg`), `packages/plugin-sdk`, one package per plugin under `plugins/`, named by kind ([0105](0105-provider-plugins-and-connections.md)): `*-scm` (`fake`, `github`, `gitlab`), `*-tracker` (`jira`, `trello`), `*-agent` (`claude`, `codex`, `opencode`) and `*-login` (`github`, `gitlab`, `google`, `keycloak`, `oidc`), and `images/runner` (the run pod image). `apps`, `packages`, `plugins`, `images`
 
 ### Dependency direction
 
@@ -50,7 +50,7 @@ The workspace, the dependency direction between packages, how the backend runs, 
 
 ### Provider-neutral naming
 
-- Tables, columns, types, modules and routes MUST use generic concepts (connection, code, board, ticket source). Provider code goes in `plugins/<provider>`. `packages/db/src/schema/app.ts`, `plugins`
+- Tables, columns, types, modules and routes MUST use generic concepts (connection, code, board, ticket source). Provider code goes in the provider's packages under `plugins/`. `packages/db/src/schema/app.ts`, `plugins`
 - The names that exist on purpose, and MUST NOT be read as a licence for more:
   - deployment config that selects plugins (`PROVIDER_PLUGINS`, default `github-code,github-board,claude-agent,codex-agent,opencode-agent`). `packages/core/src/config.ts`
   - reserved env names a project cannot set, such as `GH_TOKEN`, `GITHUB_TOKEN`, `ANTHROPIC_*` and `CLAUDE_*`. `packages/contracts/src/schemas/env.ts`
@@ -75,7 +75,6 @@ The workspace, the dependency direction between packages, how the backend runs, 
 ## Consequences and known gaps
 
 - Only the plugin boundary is enforced by tooling. The rest of the dependency graph rests on package manifests and review.
-- `db` does not depend on `contracts`, although `AGENTS.md` draws `core → db → contracts`.
 - The api does not validate its responses, and the production client does not parse them.
 - Controllers give Swagger no DTO classes, so the API document is not expected to describe request or response schemas (not checked by running it).
 - `packages/core/src/redact.ts` hard-codes GitHub and Anthropic token prefixes beside the shapes plugins declare.
