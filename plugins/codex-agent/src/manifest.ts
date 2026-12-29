@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import type { AgentManifest } from '@agentdesk/plugin-sdk';
 import { CONTRACT_VERSION } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 // Built-in names from the agent spike.
 export const BUILTIN_MODELS = [
@@ -22,6 +25,7 @@ export const manifest: AgentManifest = {
         label: 'Sign-in file (auth.json)',
         valueLabel: 'auth.json contents',
         help: 'Paste the contents of the auth.json file Codex CLI writes when you sign in. It is saved write-only and never shown again.',
+        guide: guide('connect-codex-sign-in-file.md'),
         signInFile: true,
         brokerVerified: true,
       },
@@ -30,6 +34,7 @@ export const manifest: AgentManifest = {
         label: 'API key',
         valueLabel: 'API key',
         help: 'Billed per token. Usage cost shows on each run.',
+        guide: guide('connect-codex-api-key.md'),
       },
     ],
     baseUrl: null,

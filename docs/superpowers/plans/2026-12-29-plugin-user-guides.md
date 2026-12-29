@@ -511,7 +511,7 @@ expect(key).not.toContain('claude setup-token');
 - Consumes: `credentialTypes[].guide`, `guideProblems` (Task 2).
 - Produces: `auth_json` and `api_key` each with `guide`.
 
-- [ ] **Step 1: Failing tests** (`file`, `key`):
+- [x] **Step 1: Failing tests** (`file`, `key`):
 
 ```ts
 const keyOnly = BUILTIN_MODELS.filter((m) => m.label.includes('(API key only)')).map((m) => m.id);
@@ -537,9 +537,9 @@ expect(key).not.toMatch(/auth\.json|CODEX_HOME/); // BR-46
 expect(file).not.toContain('platform.openai.com/api-keys');
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/plugin-codex-agent exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
-- [ ] **Step 3: Write both guides** from the official Codex docs: the BR-48 command with its PowerShell form, a command per OS to show the file, do not paste the one in `.codex`, paste the whole file, a file from an API-key sign-in does not work.
-- [ ] **Step 4:** Add `guide`. Run Step 2; expected PASS. Commit `feat(codex-agent): add credential guides`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/plugin-codex-agent exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
+- [x] **Step 3: Write both guides** from the official Codex docs: the BR-48 command with its PowerShell form, a command per OS to show the file, do not paste the one in `.codex`, paste the whole file, a file from an API-key sign-in does not work.
+- [x] **Step 4:** Add `guide`. Run Step 2; expected PASS. Commit `feat(codex-agent): add credential guides`.
 
 ---
 
