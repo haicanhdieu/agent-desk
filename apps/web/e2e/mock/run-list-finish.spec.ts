@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, STOP_IDLE_RUN, seedProjectSpace } from './mock';
 
 /*
- * Finish from a run row in the run list (#586). Run 73 is an idle run (src/mocks/dto/sessionRuns.ts) listed under "Needs you". The row's
+ * Finish from a run row in the run list (#586). Run 73 is an idle run (src/mocks/dto/sessionRuns.ts) listed under "Needs you", on its second page. The row's
  * Finish button finishes the run; it shows only where the viewer holds run:update on that run.
  */
 test.describe.configure({ timeout: 60_000 });
@@ -14,6 +14,8 @@ const row = (page: Page) =>
 async function openNeedsYou(page: Page): Promise<void> {
   await page.goto(runsUrl);
   await page.getByLabel('Filter by status').getByText('Needs you', { exact: false }).first().click();
+  // "Needs you" holds more runs than one page of 20, and Run 73 is on the second.
+  await page.getByRole('navigation', { name: 'Pagination' }).getByRole('button', { name: 'Next' }).click();
 }
 
 test('run list Finish: clicking Finish on a Needs you row finishes the run', async ({ page }) => {

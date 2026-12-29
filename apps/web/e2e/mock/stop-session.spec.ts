@@ -295,6 +295,8 @@ test.describe('BR-19: stopped run in the run list', () => {
   test('TC-19.3 the stopped run is listed under Needs you', async ({ page }) => {
     await openList(page);
     await chip(page, 'Needs you').first().click();
+    // "Needs you" holds more runs than one page of 20, and run 77 is on the second.
+    await page.getByRole('navigation', { name: 'Pagination' }).getByRole('button', { name: 'Next' }).click();
     await expect(row(page)).toBeVisible();
   });
 

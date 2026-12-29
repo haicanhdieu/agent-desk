@@ -111,7 +111,8 @@ async function isVisuallyHidden(locator: Locator): Promise<boolean> {
 
 async function openRuns(page: Page, query = ''): Promise<void> {
   await page.goto(`${RUNS}${query}`);
-  await expect(runLinks(page).first()).toBeVisible();
+  // The mock builds every run it lists (12,480 in TC-2.2) before the first row shows, which takes about 6 s.
+  await expect(runLinks(page).first()).toBeVisible({ timeout: 30_000 });
 }
 
 test.describe('BR-2: range text', () => {
