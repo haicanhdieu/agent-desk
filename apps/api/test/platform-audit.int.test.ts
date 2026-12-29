@@ -2,7 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { flattenRoutes, routeAccess, routes, type PlatformAuditAction, type RoleDto } from '@agentdesk/contracts';
+import {
+  flattenRoutes,
+  routeAccess,
+  routes,
+  type PlatformAuditAction,
+  type PlatformAuditEntryDto,
+  type RoleDto,
+} from '@agentdesk/contracts';
 import { auditLog, invitations, organization, platformAuditLog, roleAssignments, roles, withOrg } from '@agentdesk/db';
 import { createTestApp, type TestApp } from './helpers/app';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
@@ -427,7 +434,7 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       action: 'system_prompt.updated',
       targetType: 'prompt_template',
       targetId: idOf,
-      payload: { action: 'updated', length: template.length },
+      payload: { action: 'updated', purpose: 'ticket-execution', length: template.length },
       refused: () => promptTemplateCall('POST', '/api/platform/prompt-templates', '   '),
       refusedStatus: 400,
     };
@@ -445,7 +452,7 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       action: 'system_prompt.updated',
       targetType: 'prompt_template',
       targetId: () => id,
-      payload: { action: 'updated', length: template.length },
+      payload: { action: 'updated', purpose: 'ticket-execution', length: template.length },
       refused: () => promptTemplateCall('PUT', `/api/platform/prompt-templates/${id}`, '   '),
       refusedStatus: 400,
     };
@@ -483,7 +490,7 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       action: 'system_prompt.restored',
       targetType: 'prompt_template',
       targetId: () => id,
-      payload: { action: 'restored', length: template.length },
+      payload: { action: 'restored', purpose: 'ticket-execution', length: template.length },
       refused: () => platformDelete(`/api/platform/prompt-templates/${randomUUID()}`),
       refusedStatus: 404,
     };
@@ -571,6 +578,42 @@ describe.each(Object.keys(CASES))('%s (BR-44)', (key) => {
     const res = await p.noop();
     expect(res.statusCode, res.body).toBe(p.noopStatus);
     expect(await newRows(before)).toEqual([]);
+  });
+});
+
+describe('system prompt entries (BR-16)', () => {
+  it('names the prompt in target.label, and leaves it null for rows written before purposes', async () => {
+    await resetPromptTemplates();
+    const ids: string[] = [];
+    for (const [purpose, template] of [
+      ['ticket-execution', PROMPT_TOKENS],
+      ['schedule-execution', '{{repository}}'],
+    ] as const) {
+      const res = await platformPost('/api/platform/prompt-templates', { purpose, template });
+      expect(res.statusCode, res.body).toBe(201);
+      ids.push(idOf(res));
+    }
+    const oldId = randomUUID();
+    await t.db.orm.insert(platformAuditLog).values({
+      actorUserId: adminId,
+      action: 'system_prompt.updated',
+      targetType: 'prompt_template',
+      targetId: oldId,
+      payload: { action: 'updated', length: 5 },
+    });
+
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/api/platform/audit?action=system_prompt.updated',
+      headers: { cookie: admin },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const items = res.json<{ items: PlatformAuditEntryDto[] }>().items;
+    const labelOf = (id: string | undefined) => items.find((e) => e.target.id === id)?.target.label;
+    expect(labelOf(ids[0])).toBe('ticket-execution');
+    expect(labelOf(ids[1])).toBe('schedule-execution');
+    expect(labelOf(oldId)).toBeNull();
+    await resetPromptTemplates();
   });
 });
 

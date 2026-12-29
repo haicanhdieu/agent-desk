@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import type {
   Page,
   PromptPurpose,
@@ -60,8 +60,6 @@ export const promptTemplatesQuery = (purpose: PromptPurpose) =>
     queryFn: (): Promise<Page<PromptTemplateDto>> =>
       api.platformPromptTemplates.list({ query: { page: 1, pageSize: 20, purpose } }),
   });
-
-export const usePromptTemplates = (purpose: PromptPurpose) => useQuery(promptTemplatesQuery(purpose));
 
 /** One page of an org's projects (`GET /api/platform/orgs/:orgId/projects`): id and name only. A new page keeps the old rows while it loads. */
 export const platformOrgProjectsQuery = (orgId: string, q: PageQuery) =>

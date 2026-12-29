@@ -1,7 +1,6 @@
 import { and, eq, notInArray, sql } from 'drizzle-orm';
 import {
   can,
-  DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
   FINAL_RUN_STATUSES,
   parseTriggerConfig,
   runTriggerConfigColumns,
@@ -23,6 +22,7 @@ import {
 } from '@agentdesk/db';
 import { loadAccess } from '../access/load-access';
 import type { RunPodConfig } from '../kube/job-spec';
+import { loadPromptTemplate } from '../prompt-template-store';
 import { effectiveRunnerSize, intakeRunner } from '../runners/resolve';
 import { ConnectionUnavailableError } from '../providers/errors';
 import type { PluginHost } from '../providers/host';
@@ -202,6 +202,7 @@ async function decide(
   // Freeze the runner (the spawner's, else the project's default as it is now) and its name.
   const runner = await intakeRunner(tx, { projectId, runnerId: rule.runnerId });
   const [person] = await tx.select({ name: user.name }).from(user).where(eq(user.id, runnerId)).limit(1);
+  const promptTemplate = await loadPromptTemplate(tx, 'schedule');
 
   const [run] = await tx
     .insert(runs)
@@ -228,7 +229,7 @@ async function decide(
       skillName: rule.skillName,
       prompt: rule.prompt,
       // The worker builds the prompt from this snapshot, so a later template save changes only later runs.
-      promptTemplate: DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+      promptTemplate,
       ticketRef: null,
       ticketKind: null,
       ticketSide: 'code',

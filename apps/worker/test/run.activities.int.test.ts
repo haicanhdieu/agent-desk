@@ -1584,6 +1584,76 @@ describe('createRunSecretAndJob prompt', () => {
       expect(await promptOf(runId)).toContain(CRED);
       await acts.deleteJob(await ctxFor(runId));
     });
+
+    it('a ticketless run renders its own snapshot', async () => {
+      const runId = await seedTicketlessRun({ skill: null, prompt: 'Tidy the docs.' });
+      await setRun(runId, 'prompt_template', 'SNAPSHOT {{repository}}');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      expect(await promptOf(runId)).toBe('Tidy the docs.\nSNAPSHOT dev/demo');
+      await acts.deleteJob(ctx);
+    });
+
+    it('a ticketless run with no snapshot uses the built-in schedule default', async () => {
+      const runId = await seedTicketlessRun({ skill: null, prompt: 'Tidy the docs.' });
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      expect(await promptOf(runId)).toBe(
+        'Tidy the docs.\nRepository: dev/demo. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
+      );
+      await acts.deleteJob(ctx);
+    });
+
+    it('a ticketless retry and resume keep the first final_prompt', async () => {
+      const runId = await seedTicketlessRun({ skill: null, prompt: 'Tidy the docs.' });
+      await setRun(runId, 'prompt_template', 'FIRST {{repository}}');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      await setRun(runId, 'prompt_template', 'SECOND {{repository}}');
+      await acts.createRunSecretAndJob(ctx);
+      expect((await load(runId)).run?.finalPrompt).toContain('FIRST dev/demo');
+      await acts.deleteJob(ctx);
+      await acts.createRunSecretAndJob(ctx, { resume: true, deadlineSeconds: 5000 });
+      expect((await load(runId)).run?.finalPrompt).toContain('FIRST dev/demo');
+      await acts.deleteJob(ctx);
+    });
+
+    it('a schedule prompt saved after the run was seeded does not change its PROMPT', async () => {
+      const runId = await seedTicketlessRun({ skill: null, prompt: 'Tidy the docs.' });
+      await setRun(runId, 'prompt_template', 'SNAPSHOT {{repository}}');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await asOwner((c) =>
+        c.query(
+          `insert into platform_prompt_templates (purpose, template, updated_by) values ('schedule-execution', 'LATER {{repository}}', 'seed-admin')
+           on conflict (purpose) do update set template = excluded.template`,
+        ),
+      );
+      try {
+        await acts.createRunSecretAndJob(ctx);
+        expect(await promptOf(runId)).toContain('SNAPSHOT dev/demo');
+        expect(await promptOf(runId)).not.toContain('LATER');
+      } finally {
+        await asOwner((c) => c.query(`delete from platform_prompt_templates where purpose = 'schedule-execution'`));
+        await acts.deleteJob(ctx);
+      }
+    });
+
+    it('final_prompt of a ticketless run hides the run credential', async () => {
+      const runId = await seedTicketlessRun({ skill: null, prompt: 'Tidy the docs.' });
+      await setRun(runId, 'prompt_template', `{{repository}} ${CRED}`);
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      const { run } = await load(runId);
+      expect(run?.finalPrompt).toContain('***');
+      expect(run?.finalPrompt).not.toContain(CRED);
+      expect(await promptOf(runId)).toContain(CRED);
+      await acts.deleteJob(ctx);
+    });
   });
 });
 

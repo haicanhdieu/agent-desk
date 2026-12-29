@@ -20,6 +20,6 @@ export const platformPromptTemplates = pgTable(
   },
   (t) => [
     unique('platform_prompt_templates_purpose_key').on(t.purpose),
-    check('platform_prompt_templates_purpose_check', sql`${t.purpose} in ('ticket-execution')`),
+    check('platform_prompt_templates_purpose_check', sql`${t.purpose} in ('ticket-execution','schedule-execution')`),
   ],
 );

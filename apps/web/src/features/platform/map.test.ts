@@ -263,6 +263,23 @@ describe('toPlatformAuditRow', () => {
     );
   });
 
+  it.each([
+    ['ticket-execution', 'ticket runs'],
+    ['schedule-execution', 'scheduled runs'],
+  ])('BR-16: the system prompt sentence for %s names %s', (label, runs) => {
+    const target = { type: 'prompt_template', id: 'p1', label };
+    const t = (action: PlatformAuditEntryDto['action']) => text(audit({ action, org: null, target }));
+    expect(t('system_prompt.updated')).toBe(`Dev Admin updated the system prompt for ${runs}`);
+    expect(t('system_prompt.restored')).toBe(`Dev Admin restored the default system prompt for ${runs}`);
+  });
+
+  it.each([null, 'something-else'])('BR-16: the system prompt sentence with label %s is the old one', (label) => {
+    const target = { type: 'prompt_template', id: 'p1', label };
+    const t = (action: PlatformAuditEntryDto['action']) => text(audit({ action, org: null, target }));
+    expect(t('system_prompt.updated')).toBe('Dev Admin updated the system prompt');
+    expect(t('system_prompt.restored')).toBe('Dev Admin restored the default system prompt');
+  });
+
   it('BR-24: names the login method in the sentence for each login_method action', () => {
     const methodTarget = { type: 'login_method', id: 'm1', label: 'e2e-audit' };
     const t = (action: PlatformAuditEntryDto['action']) => text(audit({ action, org: null, target: methodTarget }));

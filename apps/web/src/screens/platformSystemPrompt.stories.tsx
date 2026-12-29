@@ -1,6 +1,13 @@
 import type { ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { customTemplateText, defaultTemplateText, platformMenuFixture, user } from '@/mocks';
+import {
+  customTemplateText,
+  defaultTemplateText,
+  platformMenuFixture,
+  scheduledCustomTemplateText,
+  scheduledDefaultTemplateText,
+  user,
+} from '@/mocks';
 import {
   PlatformSystemPrompt as PlatformSystemPromptScreen,
   type PlatformSystemPromptProps,
@@ -44,6 +51,8 @@ const previewText = [
 const screen = (over: Partial<PlatformSystemPromptProps> = {}, sideMenu = true) => (
   <Frame sideMenu={sideMenu}>
     <PlatformSystemPromptScreen
+      type="command"
+      onTypeChange={noop}
       view="ready"
       tag="Default"
       text={defaultTemplateText}
@@ -76,22 +85,22 @@ export const PlatformSystemPromptCustomized: Story = {
 
 export const PlatformSystemPromptDirty: Story = {
   name: 'System prompt, edited',
-  render: () => screen({ ...custom, text: editedText }),
+  render: () => screen({ ...custom, text: editedText, unsaved: { command: true } }),
 };
 
 export const PlatformSystemPromptInvalid: Story = {
   name: 'System prompt, missing placeholders',
-  render: () => screen({ ...custom, text: invalidText }),
+  render: () => screen({ ...custom, text: invalidText, unsaved: { command: true } }),
 };
 
 export const PlatformSystemPromptSaving: Story = {
   name: 'System prompt, saving',
-  render: () => screen({ ...custom, text: editedText, saveState: 'saving' }),
+  render: () => screen({ ...custom, text: editedText, unsaved: { command: true }, saveState: 'saving' }),
 };
 
 export const PlatformSystemPromptSaveFailed: Story = {
   name: 'System prompt, save failed',
-  render: () => screen({ ...custom, text: editedText, saveState: 'failed' }),
+  render: () => screen({ ...custom, text: editedText, unsaved: { command: true }, saveState: 'failed' }),
 };
 
 export const PlatformSystemPromptSaved: Story = {
@@ -116,7 +125,7 @@ export const PlatformSystemPromptPreviewError: Story = {
 
 export const PlatformSystemPromptPreviewInvalid: Story = {
   name: 'System prompt, preview of invalid text',
-  render: () => screen({ ...custom, text: invalidText }),
+  render: () => screen({ ...custom, text: invalidText, unsaved: { command: true } }),
 };
 
 export const PlatformSystemPromptLoading: Story = {
@@ -152,4 +161,89 @@ export const PlatformSystemPromptRestoreError: Story = {
 export const PlatformSystemPromptRestored: Story = {
   name: 'System prompt, default restored',
   render: () => screen({ notice: { title: 'Default prompt restored', onDismiss: noop } }),
+};
+
+export const PlatformSystemPromptBlank: Story = {
+  name: 'System prompt, blank',
+  render: () => screen({ ...custom, text: '', unsaved: { command: true } }),
+};
+
+export const PlatformSystemPromptTooLong: Story = {
+  name: 'System prompt, too long',
+  render: () => screen({ ...custom, text: `${customTemplateText}\n${'x'.repeat(8000)}`, unsaved: { command: true } }),
+};
+
+export const PlatformSystemPromptUnsavedOtherTab: Story = {
+  name: 'System prompt, unsaved text on the other tab',
+  render: () => screen({ unsaved: { schedule: true } }),
+};
+
+export const PlatformSystemPromptUnsavedBothTabs: Story = {
+  name: 'System prompt, unsaved text on both tabs',
+  render: () => screen({ ...custom, text: editedText, unsaved: { command: true, schedule: true } }),
+};
+
+const scheduled = (over: Partial<PlatformSystemPromptProps> = {}) =>
+  screen({ type: 'schedule', text: scheduledDefaultTemplateText, ...over });
+const scheduledCustom = { tag: 'Customized', text: scheduledCustomTemplateText } as const;
+const scheduledEdited = `${scheduledCustomTemplateText}\nKeep each change small.`;
+
+export const ScheduledPromptDefault: Story = {
+  name: 'Scheduled prompt, default',
+  render: () => scheduled(),
+};
+
+export const ScheduledPromptCustomized: Story = {
+  name: 'Scheduled prompt, customized',
+  render: () => scheduled(scheduledCustom),
+};
+
+export const ScheduledPromptMissing: Story = {
+  name: 'Scheduled prompt, missing placeholder',
+  render: () => scheduled({ ...scheduledCustom, text: 'Update the wiki pages.', unsaved: { schedule: true } }),
+};
+
+export const ScheduledPromptNotAllowed: Story = {
+  name: 'Scheduled prompt, placeholders not allowed',
+  render: () =>
+    scheduled({
+      ...scheduledCustom,
+      text: 'Work on {{ticket_url}} in {{repository}}. The person asked: {{user_args}}',
+      unsaved: { schedule: true },
+    }),
+};
+
+export const ScheduledPromptSaving: Story = {
+  name: 'Scheduled prompt, saving',
+  render: () =>
+    scheduled({ ...scheduledCustom, text: scheduledEdited, saveState: 'saving', unsaved: { schedule: true } }),
+};
+
+export const ScheduledPromptSaveFailed: Story = {
+  name: 'Scheduled prompt, save failed',
+  render: () =>
+    scheduled({ ...scheduledCustom, text: scheduledEdited, saveState: 'failed', unsaved: { schedule: true } }),
+};
+
+export const ScheduledPromptSaved: Story = {
+  name: 'Scheduled prompt, saved',
+  render: () => scheduled({ ...scheduledCustom, notice: { title: 'System prompt saved', onDismiss: noop } }),
+};
+
+export const ScheduledPromptPreview: Story = {
+  name: 'Scheduled prompt, preview shown',
+  render: () =>
+    scheduled({
+      previewState: { kind: 'ready', text: scheduledDefaultTemplateText.replace('{{repository}}', 'acme/widgets') },
+    }),
+};
+
+export const ScheduledPromptLoading: Story = {
+  name: 'Scheduled prompt, loading',
+  render: () => scheduled({ view: 'loading' }),
+};
+
+export const ScheduledPromptError: Story = {
+  name: 'Scheduled prompt, error',
+  render: () => scheduled({ view: 'error', requestId: 'req_01JDA2C8R5HN' }),
 };

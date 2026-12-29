@@ -124,8 +124,8 @@ import {
 import { loginMethodDtos, loginPluginDtos } from '../dto/loginMethods';
 import { agentPluginDtos, orgPluginDtos, platformPluginDtos } from '../dto/plugins';
 import { signInMethodsGithubOnly, signInMethodsSeveral } from '../dto/signInMethods';
-import { customTemplateText, promptTemplateDto } from '../dto/promptTemplates';
-import { setPromptTemplateScenario } from './promptTemplateScenarios';
+import { customTemplateText, promptTemplateDto, scheduledPromptTemplateDto } from '../dto/promptTemplates';
+import { PROMPT_TEMPLATE_ROWS_KEY, setPromptTemplateScenario } from './promptTemplateScenarios';
 
 const api = createApi({ baseUrl: 'http://localhost:3000', parse: true });
 const P = ids.project.invoicerApi;
@@ -780,6 +780,15 @@ describe('MSW handler semantics', () => {
     expect(() => PromptPreviewDto.parse(preview)).not.toThrow();
     expect(preview.systemLines).toHaveLength(2);
     expect(preview.systemLines[0]).toContain('harbor-labs/invoicer-api');
+  });
+
+  it('serves the prompt preview of the trigger type', async () => {
+    const schedule = await api.rules.promptPreview({ params: { projectId: P }, query: { triggerType: 'schedule' } });
+    expect(schedule.systemLines).toEqual([
+      'Repository: harbor-labs/invoicer-api. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
+    ]);
+    const ticket = await api.rules.promptPreview({ params: { projectId: P } });
+    expect(ticket.systemLines).toHaveLength(2);
   });
 
   it('lists spawners filtered by trigger type', async () => {
@@ -2620,7 +2629,93 @@ describe('platform prompt templates', () => {
     expect((await send('POST', '/prompt-previews', { template: valid })).status).toBe(403);
   });
 
+  const scheduled = 'Tidy {{repository}}.';
+  const create = async (purpose: string, template: string) =>
+    PromptTemplateDto.parse(await (await send('POST', '/prompt-templates', { purpose, template })).json());
+  const listOf = async (query: string) =>
+    PromptTemplateDto.array().parse(
+      ((await (await send('GET', `/prompt-templates${query}`)).json()) as { items: unknown[] }).items,
+    );
+
+  it('keeps one row per purpose and filters the list by purpose', async () => {
+    const ticket = await create('ticket-execution', valid);
+    const schedule = await create('schedule-execution', scheduled);
+    expect(await listOf('?purpose=ticket-execution')).toEqual([ticket]);
+    expect(await listOf('?purpose=schedule-execution')).toEqual([schedule]);
+    expect(await listOf('')).toEqual([ticket, schedule]);
+  });
+
+  it('gives each purpose its own id after a delete and a new create', async () => {
+    const ticket = await create('ticket-execution', valid);
+    const schedule = await create('schedule-execution', scheduled);
+    await send('DELETE', `/prompt-templates/${ticket.id}`);
+    expect((await create('ticket-execution', valid)).id).not.toBe(schedule.id);
+  });
+
+  it("checks an update against the row's purpose (400), after the id (404)", async () => {
+    const row = await create('schedule-execution', scheduled);
+    const template = '{{repository}} {{ticket_url}}';
+    const res = await send('PUT', `/prompt-templates/${row.id}`, { template });
+    expect(res.status).toBe(400);
+    const problem = (await res.json()) as { errors: { pointer: string; detail: string }[] };
+    expect(problem.errors[0]).toMatchObject({
+      pointer: '/template',
+      detail: 'Not available in scheduled runs: {{ticket_url}}. Remove it.',
+    });
+    const unknown = await send('PUT', `/prompt-templates/${scheduledPromptTemplateDto.id}`, { template });
+    expect(unknown.status).toBe(404);
+  });
+
+  it('renders the prompt preview of each purpose, ticket when none is named', async () => {
+    const schedule = await send('POST', '/prompt-previews', { purpose: 'schedule-execution', template: scheduled });
+    expect(PromptPreviewResponse.parse(await schedule.json()).text).toBe(`Tidy ${PROMPT_PREVIEW_VALUES.repository}.`);
+    const ticket = await send('POST', '/prompt-previews', { template: valid });
+    expect(PromptPreviewResponse.parse(await ticket.json()).text).toContain(PROMPT_PREVIEW_VALUES.ticketUrl);
+  });
+
+  describe('rows key', () => {
+    afterEach(() => sessionStorage.removeItem(PROMPT_TEMPLATE_ROWS_KEY));
+
+    it('the rows key carries created, updated and removed rows over a store reset', async () => {
+      sessionStorage.setItem(PROMPT_TEMPLATE_ROWS_KEY, '[]');
+      mockDb.reset();
+      const me = () => {
+        const user = mockDb.state.users[0];
+        if (user) user.platformAdmin = true;
+      };
+      me();
+      const created = await create('schedule-execution', scheduled);
+      mockDb.reset();
+      me();
+      expect(await items()).toEqual([created]);
+
+      await send('PUT', `/prompt-templates/${created.id}`, { template: `${scheduled} More.` });
+      mockDb.reset();
+      me();
+      expect((await items()).map((r) => r.template)).toEqual([`${scheduled} More.`]);
+
+      await send('DELETE', `/prompt-templates/${created.id}`);
+      mockDb.reset();
+      me();
+      expect(await items()).toEqual([]);
+    });
+
+    it('without the rows key a reset starts empty', async () => {
+      await create('schedule-execution', scheduled);
+      mockDb.reset();
+      const user = mockDb.state.users[0];
+      if (user) user.platformAdmin = true;
+      expect(await items()).toEqual([]);
+    });
+  });
+
   describe('scenarios', () => {
+    it('scheduleCustomized starts with only the stored schedule row', async () => {
+      setPromptTemplateScenario('scheduleCustomized');
+      expect(await items()).toEqual([scheduledPromptTemplateDto]);
+      expect(scheduledPromptTemplateDto.purpose).toBe('schedule-execution');
+    });
+
     it('customized starts with the stored custom row', async () => {
       setPromptTemplateScenario('customized');
       expect(await items()).toEqual([promptTemplateDto]);

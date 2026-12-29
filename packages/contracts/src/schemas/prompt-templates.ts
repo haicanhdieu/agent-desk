@@ -1,9 +1,16 @@
 import { z } from 'zod';
+import type { RuleTriggerType } from '../enums';
 import { Id, Timestamp } from './common';
 
-export const PROMPT_PURPOSES = ['ticket-execution'] as const;
+export const PROMPT_PURPOSES = ['ticket-execution', 'schedule-execution'] as const;
 export const PromptPurpose = z.enum(PROMPT_PURPOSES);
 export type PromptPurpose = z.infer<typeof PromptPurpose>;
+
+/** The prompt a run gets is chosen by the type of its trigger, never by its source. */
+export const PROMPT_PURPOSE_BY_TRIGGER: Record<RuleTriggerType, PromptPurpose> = {
+  command: 'ticket-execution',
+  schedule: 'schedule-execution',
+};
 
 export const PROMPT_TEMPLATE_MAX_CHARS = 8000;
 
@@ -42,22 +49,40 @@ export const DEFAULT_TICKET_PROMPT_TEMPLATE = [
 ].join('\n');
 
 /** The prompt of a scheduled run: no ticket exists, so it names only the repository. */
-export const DEFAULT_SCHEDULE_PROMPT_TEMPLATE = [
-  'Repository: {{repository}}. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
-  'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
-  'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
-].join('\n');
+export const DEFAULT_SCHEDULE_PROMPT_TEMPLATE =
+  'Repository: {{repository}}. This run was started by a schedule and has no ticket. Work in the checked-out repository.';
+
+export const DEFAULT_PROMPT_TEMPLATES: Record<PromptPurpose, string> = {
+  'ticket-execution': DEFAULT_TICKET_PROMPT_TEMPLATE,
+  'schedule-execution': DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+};
+
+const PLACEHOLDER_NAMES: Record<PromptPurpose, readonly (typeof PROMPT_PLACEHOLDERS)[number]['name'][]> = {
+  'ticket-execution': ['ticket_url', 'repository', 'user_args'],
+  'schedule-execution': ['repository'],
+};
+
+/** The placeholders a purpose requires and offers, in PROMPT_PLACEHOLDERS order. */
+export function placeholdersOf(purpose: PromptPurpose): readonly (typeof PROMPT_PLACEHOLDERS)[number][] {
+  return PROMPT_PLACEHOLDERS.filter((p) => PLACEHOLDER_NAMES[purpose].includes(p.name));
+}
 
 export type TemplateValidation =
   | { ok: true }
-  | { ok: false; reason: 'blank' | 'too_long' | 'missing_placeholders'; missing: PromptPlaceholderToken[] };
+  | { ok: false; reason: 'blank' | 'too_long' | 'missing_placeholders'; missing: PromptPlaceholderToken[] }
+  | { ok: false; reason: 'unavailable_placeholders'; unavailable: PromptPlaceholderToken[] };
 
-/** Checks blank, then length, then placeholders, so each input has one deterministic reason. */
-export function validateTemplate(text: string): TemplateValidation {
+/** Checks blank, then length, then missing, then unavailable placeholders, so each input has one reason. */
+export function validateTemplate(purpose: PromptPurpose, text: string): TemplateValidation {
   if (text.trim() === '') return { ok: false, reason: 'blank', missing: [] };
   if (text.length > PROMPT_TEMPLATE_MAX_CHARS) return { ok: false, reason: 'too_long', missing: [] };
-  const missing = PROMPT_PLACEHOLDERS.filter((p) => !text.includes(p.token)).map((p) => p.token);
+  const offered = placeholdersOf(purpose);
+  const missing = offered.filter((p) => !text.includes(p.token)).map((p) => p.token);
   if (missing.length > 0) return { ok: false, reason: 'missing_placeholders', missing };
+  const unavailable = PROMPT_PLACEHOLDERS.filter((p) => !offered.includes(p) && text.includes(p.token)).map(
+    (p) => p.token,
+  );
+  if (unavailable.length > 0) return { ok: false, reason: 'unavailable_placeholders', unavailable };
   return { ok: true };
 }
 
@@ -66,22 +91,35 @@ const REASON_MESSAGE = {
   too_long: `The template must be at most ${PROMPT_TEMPLATE_MAX_CHARS} characters.`,
 } as const;
 
+/** The message the web and the API both show, or undefined when the text is valid. */
+export function templateProblem(purpose: PromptPurpose, text: string): string | undefined {
+  const r = validateTemplate(purpose, text);
+  if (r.ok) return undefined;
+  if (r.reason === 'missing_placeholders') return `Missing required placeholders: ${r.missing.join(', ')}`;
+  if (r.reason === 'unavailable_placeholders') {
+    const them = r.unavailable.length === 1 ? 'it' : 'them';
+    return `Not available in scheduled runs: ${r.unavailable.join(', ')}. Remove ${them}.`;
+  }
+  return REASON_MESSAGE[r.reason];
+}
+
+/** Blank and length only: the placeholder check needs the purpose, which an update does not carry. */
 const templateText = z.string().superRefine((text, ctx) => {
-  const r = validateTemplate(text);
-  if (r.ok) return;
-  ctx.addIssue({
-    code: 'custom',
-    message:
-      r.reason === 'missing_placeholders'
-        ? `Missing required placeholders: ${r.missing.join(', ')}`
-        : REASON_MESSAGE[r.reason],
-  });
+  if (text.trim() === '') ctx.addIssue({ code: 'custom', message: REASON_MESSAGE.blank });
+  else if (text.length > PROMPT_TEMPLATE_MAX_CHARS) ctx.addIssue({ code: 'custom', message: REASON_MESSAGE.too_long });
 });
+
+const checkForPurpose = ({ purpose, template }: { purpose: PromptPurpose; template: string }, ctx: z.RefinementCtx) => {
+  const message = templateProblem(purpose, template);
+  if (message !== undefined) ctx.addIssue({ code: 'custom', path: ['template'], message });
+};
 
 export const PromptTemplateBody = z.object({ template: templateText });
 export type PromptTemplateBody = z.infer<typeof PromptTemplateBody>;
 
-export const CreatePromptTemplateRequest = z.object({ purpose: PromptPurpose, template: templateText });
+export const CreatePromptTemplateRequest = z
+  .object({ purpose: PromptPurpose, template: z.string() })
+  .superRefine(checkForPurpose);
 export type CreatePromptTemplateRequest = z.infer<typeof CreatePromptTemplateRequest>;
 
 export const PromptTemplateDto = z.object({
@@ -94,7 +132,9 @@ export const PromptTemplateDto = z.object({
 });
 export type PromptTemplateDto = z.infer<typeof PromptTemplateDto>;
 
-export const PromptPreviewRequest = PromptTemplateBody;
+export const PromptPreviewRequest = z
+  .object({ purpose: PromptPurpose.default('ticket-execution'), template: z.string() })
+  .superRefine(checkForPurpose);
 export type PromptPreviewRequest = z.infer<typeof PromptPreviewRequest>;
 
 export const PromptPreviewResponse = z.object({ text: z.string() });

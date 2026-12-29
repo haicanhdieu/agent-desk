@@ -1,10 +1,12 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { LabelChip } from '@/ds/LabelChip';
 import styles from './Tabs.module.css';
 
 const DEFAULT_PREFIX = 'tabs';
 
 export interface TabsProps<T extends string> {
-  tabs: { value: T; label: string }[];
+  /** `mark` is a short state word shown after the label, e.g. "Unsaved"; it is part of the tab's name. */
+  tabs: { value: T; label: string; mark?: string }[];
   value: T;
   onChange(value: T): void;
   /** Accessible name of the tab list. */
@@ -56,6 +58,12 @@ export function Tabs<T extends string>({ tabs, value, onChange, label, idPrefix 
           onClick={() => onChange(t.value)}
         >
           {t.label}
+          {t.mark && (
+            <>
+              {' '}
+              <LabelChip name={t.mark} tone="idle" />
+            </>
+          )}
         </button>
       ))}
     </div>

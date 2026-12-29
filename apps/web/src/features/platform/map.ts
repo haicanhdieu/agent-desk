@@ -119,6 +119,12 @@ const strong = (text: string): AuditTextPart => ({ text, strong: true });
 const mono = (text: string): AuditTextPart => ({ text, strong: false, mono: true });
 const capitalised = (key: string): string => key.charAt(0).toUpperCase() + key.slice(1);
 
+/** Which runs a system prompt entry is about, by its label (the prompt's purpose). Old rows have no label. */
+function promptRuns(label: string | null): string {
+  if (label === 'ticket-execution') return ' for ticket runs';
+  return label === 'schedule-execution' ? ' for scheduled runs' : '';
+}
+
 /** The words after the actor, from the entry's action, target, org and changes. Text only, never HTML. */
 function platformAuditTail(dto: PlatformAuditEntryDto): AuditTextPart[] {
   const target = dto.target.label ?? 'someone';
@@ -170,9 +176,9 @@ function platformAuditTail(dto: PlatformAuditEntryDto): AuditTextPart[] {
     case 'invitation.revoked':
       return [plain(' revoked the invitation for '), strong(target), plain(' to '), org];
     case 'system_prompt.updated':
-      return [plain(' updated the system prompt')];
+      return [plain(` updated the system prompt${promptRuns(dto.target.label)}`)];
     case 'system_prompt.restored':
-      return [plain(' restored the default system prompt')];
+      return [plain(` restored the default system prompt${promptRuns(dto.target.label)}`)];
     case 'login_method.created':
       return [plain(' added the login method '), strong(target)];
     case 'login_method.updated':

@@ -172,5 +172,8 @@ export type ListRulesQuery = z.infer<typeof ListRulesQuery>;
 export const RunNowResponse = z.object({ runId: Id });
 export type RunNowResponse = z.infer<typeof RunNowResponse>;
 
+export const PromptPreviewQuery = z.object({ triggerType: RuleTriggerType.default('command') });
+export type PromptPreviewQuery = z.infer<typeof PromptPreviewQuery>;
+
 export const PromptPreviewDto = z.object({ systemLines: z.array(z.string()) });
 export type PromptPreviewDto = z.infer<typeof PromptPreviewDto>;

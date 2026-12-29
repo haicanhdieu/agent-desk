@@ -1380,6 +1380,54 @@ export const screenStories = {
   'runDetail.RunNetworkResumeFailed': { title: 'Screens/Run detail', exportName: 'RunNetworkResumeFailed' },
   'desk.DeskRunnerNetworkAgent': { title: 'Screens/Desk', exportName: 'DeskRunnerNetworkAgent' },
   'desk.DeskRunnerNetworkProfileOpen': { title: 'Screens/Desk', exportName: 'DeskRunnerNetworkProfileOpen' },
+  'platform.PlatformAuditSystemPrompts': { title: 'Screens/Platform', exportName: 'PlatformAuditSystemPrompts' },
+  'platformSystemPrompt.PlatformSystemPromptBlank': {
+    title: 'Screens/System prompt',
+    exportName: 'PlatformSystemPromptBlank',
+  },
+  'platformSystemPrompt.PlatformSystemPromptTooLong': {
+    title: 'Screens/System prompt',
+    exportName: 'PlatformSystemPromptTooLong',
+  },
+  'platformSystemPrompt.PlatformSystemPromptUnsavedOtherTab': {
+    title: 'Screens/System prompt',
+    exportName: 'PlatformSystemPromptUnsavedOtherTab',
+  },
+  'platformSystemPrompt.PlatformSystemPromptUnsavedBothTabs': {
+    title: 'Screens/System prompt',
+    exportName: 'PlatformSystemPromptUnsavedBothTabs',
+  },
+  'platformSystemPrompt.ScheduledPromptDefault': {
+    title: 'Screens/System prompt',
+    exportName: 'ScheduledPromptDefault',
+  },
+  'platformSystemPrompt.ScheduledPromptCustomized': {
+    title: 'Screens/System prompt',
+    exportName: 'ScheduledPromptCustomized',
+  },
+  'platformSystemPrompt.ScheduledPromptMissing': {
+    title: 'Screens/System prompt',
+    exportName: 'ScheduledPromptMissing',
+  },
+  'platformSystemPrompt.ScheduledPromptNotAllowed': {
+    title: 'Screens/System prompt',
+    exportName: 'ScheduledPromptNotAllowed',
+  },
+  'platformSystemPrompt.ScheduledPromptSaving': { title: 'Screens/System prompt', exportName: 'ScheduledPromptSaving' },
+  'platformSystemPrompt.ScheduledPromptSaveFailed': {
+    title: 'Screens/System prompt',
+    exportName: 'ScheduledPromptSaveFailed',
+  },
+  'platformSystemPrompt.ScheduledPromptSaved': { title: 'Screens/System prompt', exportName: 'ScheduledPromptSaved' },
+  'platformSystemPrompt.ScheduledPromptPreview': {
+    title: 'Screens/System prompt',
+    exportName: 'ScheduledPromptPreview',
+  },
+  'platformSystemPrompt.ScheduledPromptLoading': {
+    title: 'Screens/System prompt',
+    exportName: 'ScheduledPromptLoading',
+  },
+  'platformSystemPrompt.ScheduledPromptError': { title: 'Screens/System prompt', exportName: 'ScheduledPromptError' },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */
