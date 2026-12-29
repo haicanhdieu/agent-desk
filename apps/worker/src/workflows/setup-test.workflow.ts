@@ -18,7 +18,7 @@ import type {
   SetupTestResult,
   SetupTestSlotActivities,
 } from '../activities/setup-test.activities';
-import { ACTIVITY_RETRY as RETRY } from './retry';
+import { ACTIVITY_RETRY as RETRY, SLOT_REQUEST_OPTIONS } from './retry';
 import { endSetupTest, granted, releaseSlot } from './signals';
 
 export type SetupTestWorkflowInput = SetupTestRef;
@@ -87,6 +87,11 @@ const slotAct = proxyActivities<SetupTestSlotActivities>({
   retry: RETRY,
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
 });
+/** The first request only: a re-ask gives up sooner, so the wait goes back to watching for the grant. */
+const firstSlotAct = proxyActivities<SetupTestSlotActivities>({
+  ...SLOT_REQUEST_OPTIONS,
+  cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+});
 /** One look at the broker: a single attempt, because the wait loop is the retry. */
 const brokerAct = proxyActivities<BrokerHealthActivities>({
   startToCloseTimeout: '10 seconds',
@@ -151,7 +156,7 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
         if (gatesCapacity) {
           // A cancel here waits for the request to land, so the release below always follows it.
           slotRequested = true;
-          const slot = await slotAct.requestSetupTestSlot(ref);
+          const slot = await firstSlotAct.requestSetupTestSlot(ref);
           if (slot.failCode !== null) {
             throw ApplicationFailure.nonRetryable(
               'The setup test needs more than its allocation allows',
@@ -177,9 +182,9 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
         state.result = await follow.followSetupTestLogs(ref);
       });
     } catch (err) {
-      // Our own end signal cancelled the body: carry on to finalize. Anything else (including a cancel of the whole
-      // workflow) is rethrown after finalize.
-      if (!(ended && isCancellation(err))) throw err;
+      // The end signal decides the outcome: a step it cancelled, or one already in flight that then failed, carries on to
+      // finalize. Without it (including a cancel of the whole workflow) the error is rethrown after finalize.
+      if (!ended) throw err;
     }
     // Pre-patch executions keep the workspace for the TTL once there is a result, or until the end signal.
     if (!noTtl && state.result !== null) await condition(() => ended, legacyTtlSeconds * 1000);
