@@ -21,6 +21,7 @@ import {
   projectAuditRows,
   projectAuditRowsExpired,
   projectAuditRowsNoEmail,
+  projectMenuFixtures,
   projectMemberRows,
   projectRoleCards,
   orgSettingsFixtures,
@@ -69,6 +70,11 @@ describe('mock fixtures', () => {
     const ids = runs.map((r) => r.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual([52, 54, 55, 56, 57, 60, 61, 62, 63]);
+  });
+
+  it('gives the project menu Advance item the gear icon', () => {
+    const items = projectMenuFixtures.full.groups.flatMap((g) => g.items ?? []);
+    expect(items.find((i) => i.label === 'Advance')?.icon).toBe('gear');
   });
 
   it('flattens ticketGroups into runs', () => {

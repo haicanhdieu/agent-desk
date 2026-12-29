@@ -178,7 +178,7 @@ const projectItems = {
   limits: { label: 'Limits', href: `${projectBase}/desk/limits`, icon: 'sliders' as const },
   members: { label: 'Members', href: `${projectBase}/desk/members`, icon: 'users' as const },
   audit: { label: 'Audit log', href: `${projectBase}/desk/audit`, icon: 'clock' as const },
-  danger: { label: 'Advance', href: `${projectBase}/desk/advance`, icon: 'warning' as const },
+  danger: { label: 'Advance', href: `${projectBase}/desk/advance`, icon: 'gear' as const },
 } satisfies Record<ProjectMenuPage, SubNavItem>;
 const allProjects = { label: 'All projects', href: `${base}/projects` };
 const repoUrl = 'https://github.com/harbor-labs/invoicer-api';

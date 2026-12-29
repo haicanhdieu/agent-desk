@@ -212,7 +212,7 @@ describe('projectMenuModel', () => {
     expect(icons['Sources']).toBe('branch');
     expect(icons['Limits']).toBe('sliders');
     expect(icons['Audit log']).toBe('clock');
-    expect(icons['Advance']).toBe('warning');
+    expect(icons['Advance']).toBe('gear');
   });
 
   it('groups the project menu as Configure, ending with Advance, and Administration', () => {
