@@ -35,6 +35,8 @@ The key is secret. After you save it, it is never shown again. Changing the addr
 2. Enter a **Name**, and under **Authentication** choose **API endpoint and key**.
 3. Enter the **API endpoint** and the **API key**, pick the **Default model** and select **Save agent**.
 
+During project setup the form is the **Add your agent** step: pick OpenCode under **Agent**, choose **API endpoint and key** under **Credential type**, enter the **API endpoint** and the **API key**, pick the **Default model** and select **Continue**. There is no **Name** field there.
+
 ## Permissions
 
 The key must be allowed to list the models and to call them.

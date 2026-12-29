@@ -41,6 +41,8 @@ The token is secret. After you save it, it is never shown again.
 2. Enter a **Name**, and under **Authentication** choose **Subscription token**.
 3. Paste the token, pick a **Default model** and select **Save agent**.
 
+During project setup the form is the **Add your agent** step: pick Claude Code under **Agent**, choose **Subscription token** under **Credential type**, paste the token, pick the **Default model** and select **Continue**. There is no **Name** field there.
+
 ## Permissions
 
 The token only allows model requests on your subscription. There are no scopes to choose.

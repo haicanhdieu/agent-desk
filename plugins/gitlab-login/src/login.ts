@@ -55,7 +55,7 @@ export const gitlabLogin: LoginPackage = defineLoginPackage({
     guide: guide('sign-in-gitlab.md'),
     guidance: {
       steps: [
-        'In GitLab open Preferences, Applications and add a new application.',
+        'In GitLab select your picture, Edit profile, then Access, Applications and add a new application.',
         'Set the redirect URI to {callbackUrl}.',
         'Tick the read_user scope and keep Confidential on.',
         'Copy the Application ID and Secret into the fields here.',

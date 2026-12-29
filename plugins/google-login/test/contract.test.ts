@@ -24,4 +24,12 @@ describe('Google sign-in guide', () => {
   it('names in the guide what to set at the provider (BR-63)', () => {
     for (const t of ['OAuth client', 'Web application', '`openid`', '`email`', '`profile`']) expect(guide).toContain(t);
   });
+
+  it('gives the same menu path on the form as in the guide', () => {
+    const step = googleLogin.manifest.guidance?.steps[0];
+    for (const name of ['Google Auth Platform', 'Clients']) {
+      expect(guide).toContain(name);
+      expect(step).toContain(name);
+    }
+  });
 });

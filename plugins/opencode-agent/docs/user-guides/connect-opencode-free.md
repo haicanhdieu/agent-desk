@@ -2,7 +2,7 @@
 
 You can use OpenCode in Agent Desk without signing in anywhere. There is nothing to create at a provider and nothing to paste. Runs use OpenCode's free models at no charge. These models may have usage limits, and the list can change.
 
-To use your own accounts or your own endpoint, select a choice under **Authentication** (**Credentials file** or **API endpoint and key**) to see its guide.
+To use your own accounts or your own endpoint, select a choice under **Authentication** (**Credentials file** or **API endpoint and key**) to see its guide. In project setup the same choices are under **Credential type**.
 
 The agent does not change whose name appears on comments and pull requests. That comes from the project's code and board connections.
 
@@ -15,6 +15,8 @@ In Agent Desk: a project Owner or Admin. No account is needed at OpenCode.
 1. In the project, open **Connections**, add a connector and choose OpenCode.
 2. Enter a **Name** and select nothing under **Authentication**.
 3. Pick a **Default model**, or keep OpenCode's own, and select **Save agent**.
+
+During project setup the form is the **Add your agent** step: pick OpenCode under **Agent**, select nothing under **Credential type**, pick the **Default model** if you want one and select **Continue**. There is no **Name** field there.
 
 | Agent Desk field | Where to find it                       | Required | Secret |
 | ---------------- | -------------------------------------- | -------- | ------ |

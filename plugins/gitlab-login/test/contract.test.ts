@@ -44,4 +44,12 @@ describe('GitLab sign-in guide', () => {
   it('names in the guide what to set at the provider (BR-63)', () => {
     for (const t of ['Applications', 'Confidential', '`read_user`']) expect(guide).toContain(t);
   });
+
+  it('gives the same menu path on the form as in the guide', () => {
+    const step = gitlabLogin.manifest.guidance?.steps[0];
+    for (const name of ['Edit profile', 'Access', 'Applications']) {
+      expect(guide).toContain(name);
+      expect(step).toContain(name);
+    }
+  });
 });

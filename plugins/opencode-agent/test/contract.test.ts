@@ -65,6 +65,13 @@ describe('opencode credentials file shapes', () => {
 });
 
 describe('opencode credential guides', () => {
+  it('names the project setup step next to the Connections form', () => {
+    for (const g of [file, endpoint, free]) {
+      expect(g).toContain('**Add your agent**');
+      expect(g).toContain('**Credential type**');
+    }
+  });
+
   const capabilities = opencodeAgent.manifest.capabilities;
   const typeOf = (type: string) => capabilities.credentialTypes.find((t) => t.type === type);
   const file = typeOf('auth_json')?.guide ?? '';

@@ -190,6 +190,8 @@ test.describe('Claude Code guides', () => {
       const body = await openGuide(page, pane, `Claude Code setup guide: ${c.choice}`);
 
       await expect(body).toContainText(firstParagraph(c.file));
+      await expect(body).toContainText('Add your agent');
+      await expect(body).toContainText('Credential type');
     });
   }
 });
@@ -214,3 +216,26 @@ test('TC-6.5: the GitHub sign-in guide gives the redirect URL on the public addr
     await platform.close();
   }
 });
+
+for (const c of [
+  { name: 'GitLab', path: ['Edit profile', 'Access', 'Applications'] },
+  { name: 'Google', path: ['Google Auth Platform', 'Clients'] },
+] as const) {
+  test(`BR-37: the ${c.name} sign-in form gives the same menu path as its guide`, async ({ browser }) => {
+    const platform = await platformAdminContext(browser);
+    try {
+      const admin = await platform.newPage();
+      await admin.goto('/platform/login-methods');
+      await admin.getByRole('button', { name: 'Add login method' }).first().click();
+      const form = admin.getByRole('dialog', { name: 'Add login method', exact: true });
+      await form.getByRole('radio', { name: c.name, exact: true }).check({ force: true });
+      await form.getByRole('button', { name: 'Continue', exact: true }).click();
+
+      for (const word of c.path) await expect(form.getByRole('listitem').first()).toContainText(word);
+      const body = await openGuide(admin, form, `${c.name} setup guide`);
+      for (const word of c.path) await expect(body).toContainText(word);
+    } finally {
+      await platform.close();
+    }
+  });
+}

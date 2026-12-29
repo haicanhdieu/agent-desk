@@ -38,6 +38,13 @@ describe('claude runner pin', () => {
 });
 
 describe('claude credential guides', () => {
+  it('names the project setup step next to the Connections form', () => {
+    for (const g of [sub, key]) {
+      expect(g).toContain('**Add your agent**');
+      expect(g).toContain('**Credential type**');
+    }
+  });
+
   const typeOf = (type: string) => claudeAgent.manifest.capabilities.credentialTypes.find((t) => t.type === type);
   const sub = typeOf('oauth_token')?.guide ?? '';
   const key = typeOf('api_key')?.guide ?? '';

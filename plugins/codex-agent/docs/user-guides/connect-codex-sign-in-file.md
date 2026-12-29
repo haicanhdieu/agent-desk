@@ -76,6 +76,8 @@ The file is secret. After you save it, it is never shown again.
 2. Enter a **Name**, and under **Authentication** choose **Sign-in file (auth.json)**.
 3. Paste the file, pick a **Default model** and select **Save agent**.
 
+During project setup the form is the **Add your agent** step: pick OpenAI Codex under **Agent**, choose **Sign-in file (auth.json)** under **Credential type**, paste the file, pick the **Default model** and select **Continue**. There is no **Name** field there.
+
 ## If the file is not there
 
 Run the sign-in command again, then check that you are signed in. On macOS or Linux:

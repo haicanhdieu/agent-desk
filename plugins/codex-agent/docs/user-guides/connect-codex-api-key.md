@@ -37,6 +37,8 @@ The key is secret. After you save it, it is never shown again.
 2. Enter a **Name**, and under **Authentication** choose **API key**.
 3. Paste the key, pick a **Default model** and select **Save agent**.
 
+During project setup the form is the **Add your agent** step: pick OpenAI Codex under **Agent**, choose **API key** under **Credential type**, paste the key, pick the **Default model** and select **Continue**. There is no **Name** field there.
+
 ## Permissions
 
 Agent Desk lists the models to test the key, and runs call the models. A key that cannot do both is refused or its runs fail. An organization admin key is not needed.

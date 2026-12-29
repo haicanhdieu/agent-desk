@@ -44,6 +44,13 @@ describe('codex sign-in file', () => {
 });
 
 describe('codex credential guides', () => {
+  it('names the project setup step next to the Connections form', () => {
+    for (const g of [file, key]) {
+      expect(g).toContain('**Add your agent**');
+      expect(g).toContain('**Credential type**');
+    }
+  });
+
   const typeOf = (type: string) => codexAgent.manifest.capabilities.credentialTypes.find((t) => t.type === type);
   const file = typeOf('auth_json')?.guide ?? '';
   const key = typeOf('api_key')?.guide ?? '';
