@@ -2,6 +2,8 @@
 
 ADRs are the long-term record of Agent Desk's architecture, one file per topic. Each states the decisions **as the code implements them now**, so that new work matches. Read the ADRs for an area before you design or build in it. The code is the source of truth: where an ADR and the code disagree, say so to a human.
 
+New to the project? Read the [architecture brief](../architecture-brief.md) first for the overview.
+
 ## Index
 
 | ADR                                               | Topic                                    | Covers                                                                      |

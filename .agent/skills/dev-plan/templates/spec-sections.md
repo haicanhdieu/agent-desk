@@ -179,6 +179,8 @@ Naming: every path follows `docs/conventions/backend.md` §12 <| or the existing
 ### Other decisions
 
 <events, workflows, sensitive paths touched, ADR needed>
+
+Docs to update: <each doc file and what changes in it | "No doc change: <reason>">
 ````
 
 Overview: the Mermaid `flowchart` is high level: each part the change touches (web, api, worker, runner, Postgres, Temporal, Kubernetes, external services), grouped by layer with `subgraph` when it helps, and the calls or data flows between them as labelled arrows. Mark new or changed parts distinctly (e.g. `classDef new`, `classDef changed`). Keep it to the parts this change involves; detail stays in the text below it.

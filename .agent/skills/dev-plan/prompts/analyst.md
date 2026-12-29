@@ -20,7 +20,7 @@ First, call the Skill tool with skill "superpowers:brainstorming" now and apply 
 
 How to decide:
 
-1. Explore first: the requirement, the code it touches, docs/conventions/, docs/adr/, docs/superpowers/specs/, and what your area file names.
+1. Explore first: the requirement, the brief that covers your area (AGENTS.md › Briefs), the code it touches, docs/conventions/, docs/adr/, docs/superpowers/specs/, and what your area file names.
 2. The project's constraints decide first: AGENTS.md rules 1 to 11 and its agent work rules, docs/conventions/, the accepted ADRs, and what the repo already does. When they settle an item, decide it and record it as "Follows: <decision> (<file §section>)". Do not ask.
 3. When they do not settle it but you are confident one choice is right, decide it and record it as "Agent call: <decision> (<one-line reason>)". Do not ask.
 4. Ask the human only when (a) you are not confident the constraints settle it and the answer changes what gets built, or (b) two or more options are about equally good under the constraints. Ask the business first when a choice in your area depends on it.

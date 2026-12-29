@@ -25,7 +25,7 @@ Work through every item. An item the change does not touch gets one line in your
 12. **Config and environment.** New env vars, settings, feature flags (only a mechanism the repo already has), secrets by name.
 13. **Failure, observability and scale.** Failure modes and what the user sees; logs and metrics (no secrets); behaviour with many orgs, projects and runs.
 14. **Sensitive paths and ADR.** Each sensitive path touched (run Job/runner, webhooks, secrets/tokens, auth, terminal, RLS/`withOrg`, migrations). Whether an architectural choice here needs an ADR (AGENTS.md › Workflow).
-15. **Folder structure.** Every file and folder the change adds, changes, moves or removes, by package, at its real path. New files go where the area's convention doc and its nearest siblings put them (`backend.md` §1–2 for Nest modules, `frontend.md` for `apps/web`, `database.md` for migrations, `architecture.md` for adapters); check the tree on disk, never guess a path. Include tests, stories, fixtures and the migration.
+15. **Folder structure.** Every file and folder the change adds, changes, moves or removes, by package, at its real path. New files go where the area's convention doc and its nearest siblings put them (`backend.md` §1–2 for Nest modules, `frontend.md` for `apps/web`, `database.md` for migrations, `architecture.md` for adapters); check the tree on disk, never guess a path. Include tests, stories, fixtures, the migration and every doc the change makes stale (AGENTS.md › Briefs); with none, say so in `OTHER:` as `No doc change: <reason>`.
 
 ## Design fields (in your `STATUS: design` reply)
 
@@ -36,5 +36,5 @@ API: <one line per new or changed endpoint (METHOD /path, who may call it, reque
 FILES: <one line per added, changed, moved or removed file or folder: "<A | M | R | D> <repo path> — <what it holds>"; or "none">
 LIBRARIES: <one line per third-party library: name, new or existing, what for; or "none">
 SERVICES: <one line per service or system: new or existing, how; or "none">
-OTHER: <events, workflows, config and env, secrets by name, sensitive paths, ADR needed; or "none">
+OTHER: <events, workflows, config and env, secrets by name, sensitive paths, ADR needed, "No doc change: <reason>" when `FILES:` has no doc; or "none">
 ```

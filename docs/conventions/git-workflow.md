@@ -47,7 +47,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): 
 | `core`                                        | `packages/core` (domain logic, adapter interfaces)                                   |
 | `db`                                          | `packages/db` (Drizzle schema, RLS policies, migrations, `withOrg`)                  |
 | `runner`                                      | `images/runner` (run sandbox image, entrypoint)                                      |
-| `chart`, `platform`, `host`                   | `deploy/chart`, `deploy/platform`, `deploy/host`                                     |
+| `chart`, `platform`, `host`                   | `deploy/chart`, `deploy/platform`, `deploy/host` (planned)                           |
 | `ci`                                          | `.github/`                                                                           |
 | `deps`                                        | Dependency bumps                                                                     |
 | `docs`                                        | Use as type instead (`docs: ...`); scope only for a specific area (`docs(adr): ...`) |
@@ -134,17 +134,17 @@ Agents follow every rule above, plus these. Humans reviewing agent PRs check the
 
 A PR touching any of these gets the `review:sensitive` label and a security review at high effort (by `dev-review`, or a human who knows the area). Check the matching [security.md](security.md) items.
 
-| Area                                                                                     | Where                                                                                         |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Run sandbox: Job spec, per-run Secret, securityContext, entrypoint, permission mode      | `KubeGateway` in `apps/api` and `apps/worker`, `images/runner/`, `deploy/chart` run templates |
-| NetworkPolicy, RBAC, service accounts                                                    | `deploy/chart`, `deploy/platform`                                                             |
-| Webhook intake: signature check, dedupe, author authorization                            | `IntakeModule` in `apps/api`, `packages/core`, `plugins/<provider>`                           |
-| Secrets and tokens: `SecretStore`, workspace token minting, log and scrollback redaction | `apps/api`, `apps/worker`, `packages/core`                                                    |
-| Auth and sessions: better-auth config, org guard, membership checks                      | `AuthModule` in `apps/api`                                                                    |
-| Terminal attach: `pods/exec` relay and its owner check                                   | `TerminalModule` in `apps/api`                                                                |
-| Tenancy: RLS policies, `withOrg`, `SECURITY DEFINER` functions, roles                    | `packages/db`                                                                                 |
-| Migrations                                                                               | `packages/db`                                                                                 |
-| Encrypted secrets and delivery                                                           | `.sops.yaml`, `deploy/targets/*/secrets.sops.yaml`, `.github/workflows/`                      |
+| Area                                                                                     | Where                                                                                                   |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Run sandbox: Job spec, per-run Secret, securityContext, entrypoint, permission mode      | `KubeGateway` in `apps/api` and `apps/worker`, `images/runner/`, `deploy/chart` run templates (planned) |
+| NetworkPolicy, RBAC, service accounts                                                    | `deploy/chart`, `deploy/platform` (planned)                                                             |
+| Webhook intake: signature check, dedupe, author authorization                            | `IntakeModule` in `apps/api`, `packages/core`, `plugins/<provider>`                                     |
+| Secrets and tokens: `SecretStore`, workspace token minting, log and scrollback redaction | `apps/api`, `apps/worker`, `packages/core`                                                              |
+| Auth and sessions: better-auth config, org guard, membership checks                      | `AuthModule` in `apps/api`                                                                              |
+| Terminal attach: `pods/exec` relay and its owner check                                   | `TerminalModule` in `apps/api`                                                                          |
+| Tenancy: RLS policies, `withOrg`, `SECURITY DEFINER` functions, roles                    | `packages/db`                                                                                           |
+| Migrations                                                                               | `packages/db`                                                                                           |
+| Encrypted secrets and delivery                                                           | `.sops.yaml` and `deploy/targets/*/secrets.sops.yaml` (planned), `.github/workflows/`                   |
 
 ### CODEOWNERS (planned)
 

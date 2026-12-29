@@ -2,6 +2,18 @@
 
 Agent Desk: a control plane that turns tickets into Claude Code runs, each in its own Kubernetes Job sandbox, which people can watch and attach to. It's a PoC heading toward a multi-tenant/enterprise product. Code rules are in [docs/conventions/](docs/conventions/README.md) (read the relevant one before changing an area). How-tos are in [docs/runbooks/](docs/runbooks/README.md). ADRs are in [docs/adr/](docs/adr/README.md): the long-term record of the architecture. Specs and plans are short-lived.
 
+## Briefs
+
+Start here for orientation: the [product brief](docs/product-brief.md) (concepts, features, plugins, roles, tenancy) and the [architecture brief](docs/architecture-brief.md) (components, stack, data model, folders, security). They are overviews; the ADRs and conventions hold the rules.
+
+- **MUST** read the brief that covers your area before writing a spec or plan, and when you are new to an area.
+- **MUST** update the briefs and every related doc (ADRs, conventions, runbooks, README) in the same PR as the change that alters what they state. For ADRs, the [ADR rules](#adrs-docsadr) also apply.
+- **MUST** name in every spec and plan the docs the change makes stale, or write `No doc change:` with the reason.
+- **MUST** plan those updates as work: a plan task, or steps in the task that changes the behaviour, naming each doc file and what changes in it. When a feature takes several PRs, each PR updates the docs for what that PR ships.
+- **MUST** write docs from the code as built, not from the spec. Describe as available only what is implemented; mark anything else as planned.
+- **MUST** report it to the human when the build differs from the approved spec; never silently pick one.
+- **MUST NOT** say an implementation is done while a planned doc update is open.
+
 ## Repo
 
 - `apps/api`: NestJS/Fastify: HTTP, auth, webhook intake, terminal relay
