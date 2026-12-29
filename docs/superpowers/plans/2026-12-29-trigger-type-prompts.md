@@ -687,9 +687,9 @@ Covers BR-11 (TC-11.1 to TC-11.3) and BR-17 (TC-17.1 to TC-17.4).
 
 Covers BR-7 (TC-7.1 to TC-7.4), BR-8 (TC-8.1 to TC-8.3), BR-9 (TC-9.1, TC-9.2), BR-10 (TC-10.1 to TC-10.4), BR-15 (TC-15.1 to TC-15.10) and BR-16 (TC-16.1 to TC-16.4). Delivers WI-10. This is the connect task: it proves the real path with no mock.
 
-- [ ] **Step 1: Make the helpers per purpose.** `savedTemplates`, `saveTemplate` and `restoreDefault` take a `PromptPurpose`; `afterAll` restores both. The file stays serial, and every local case that saves a prompt goes here. No other spec may assert the default schedule text on the shared stack.
-- [ ] **Step 2:** Fix the existing form case: the block contains `filledSchedulePrompt(REPO)` and not `agentdesk-status`.
-- [ ] **Step 3: Write the cases**, titled `#750 TC-<n.m>: …`.
+- [x] **Step 1: Make the helpers per purpose.** `savedTemplates`, `saveTemplate` and `restoreDefault` take a `PromptPurpose`; `afterAll` restores both. The file stays serial, and every local case that saves a prompt goes here. No other spec may assert the default schedule text on the shared stack.
+- [x] **Step 2:** Fix the existing form case: the block contains `filledSchedulePrompt(REPO)` and not `agentdesk-status`.
+- [x] **Step 3: Write the cases**, titled `#750 TC-<n.m>: …`.
   - Spawners are created through `POST /api/projects/:id/rules` with kind `prompt` and `Tidy the docs.`, each with its own name; Run now is pressed on the page for TC-7.1 and TC-10.2 and sent as `POST /api/rules/:id/runs` elsewhere. TC-7.4 borrows the skill of a rule the setup made (spec Q6: the first line contains that skill's name).
   - A `shownPrompt(page, runId)` helper polls `finalPrompt` with `expect.poll`, never a sleep, then opens the run page, presses `Show Prompt` and reads the region `Final prompt`.
   - Each run uses its own spawner, or the earlier run is final first. Clean up with `endLiveRuns`.
@@ -697,12 +697,12 @@ Covers BR-7 (TC-7.1 to TC-7.4), BR-8 (TC-8.1 to TC-8.3), BR-9 (TC-9.1, TC-9.2), 
   - TC-10.4 uses `platformAdminContext` as the second session.
   - TC-15.1 to TC-15.4 use `cast.o` (org owner), `cast.a` (project admin), `cast.b` (member) and `cast.v` (viewer), both URLs each. TC-15.5 to TC-15.8 send the five requests per purpose with the real saved ids; TC-15.9 is signed out (401). After each, both rows are unchanged. The bodies hold neither marker.
   - TC-16.x act on the page, then read the newest row of `/platform/audit` that names the prompt; the page text does not hold the marker.
-- [ ] **Step 4:** With the stack up, run `E2E_TARGET=local pnpm --filter @agentdesk/web exec playwright test e2e/local/platform-system-prompt.spec.ts -g "#750|org rules form"`. Expected: PASS. If the stack cannot start, list the cases in the PR as written but not run; never tick them.
-- [ ] **Step 5: Update the docs in place**, checking each claim against the code, and update each ADR's `Last verified` line.
+- [x] **Step 4:** With the stack up, run `E2E_TARGET=local pnpm --filter @agentdesk/web exec playwright test e2e/local/platform-system-prompt.spec.ts -g "#750|org rules form"`. Expected: PASS. If the stack cannot start, list the cases in the PR as written but not run; never tick them.
+- [x] **Step 5: Update the docs in place**, checking each claim against the code, and update each ADR's `Last verified` line.
   - ADR-0111, Prompts: the schedule template can be replaced too, and the worker renders the run's snapshot, or the built-in default when it is null; one row per purpose, chosen by trigger type; required and refused placeholders per purpose; the Scheduled default is the repository line only; audit entries hold the action, the purpose and the length. In the access table the project's preview reads the template of the asked trigger type.
   - ADR-0106: the schedule run bullet says "the schedule prompt in force", not "the built-in schedule template".
   - ADR-0113, next to the other deploy orders: migration, then all worker replicas, then the API, then the web. An old worker ignores a saved schedule prompt without an error, and an old API answers the ticket lines to the new form. After a worker rollback, scheduled runs use the old built-in text until it is forward again.
   - `database.md` line 24: "the platform admin's prompt texts, one per trigger type", not "ticket prompt text".
   - Never cite the spec or this plan from an ADR.
-- [ ] **Step 6:** Write the rollout notes in the PR body: the deploy order; runs queued before the deploy keep the old lines; a browser tab opened before the deploy shows its bundled schedule text until a reload; setup is the migration only.
-- [ ] **Step 7:** Run `pnpm typecheck` (clean everywhere) and `git grep -n "loadTicketPromptTemplate"` (nothing outside `docs/superpowers`). Commit: `docs(adr): describe one platform prompt per trigger type`.
+- [x] **Step 6:** Write the rollout notes in the PR body: the deploy order; runs queued before the deploy keep the old lines; a browser tab opened before the deploy shows its bundled schedule text until a reload; setup is the migration only.
+- [x] **Step 7:** Run `pnpm typecheck` (clean everywhere) and `git grep -n "loadTicketPromptTemplate"` (nothing outside `docs/superpowers`). Commit: `docs(adr): describe one platform prompt per trigger type`.
