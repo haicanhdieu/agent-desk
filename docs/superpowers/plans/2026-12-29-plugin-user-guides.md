@@ -683,15 +683,15 @@ for (const g of [endpoint, free]) expect(g).not.toContain('auth export');
 
 - Consumes: the MSW fixtures of Task 11; `answerJson`, `answerRequest` from `apps/web/e2e/mock/mock.ts` (replace a response; `page.route` does not see MSW requests).
 
-- [ ] **Step 1: `user-guides.spec.ts`**, one `test` per case with the TC id in its title, grouped by screen, with Given/Steps/Expected exactly as the spec's tables:
+- [x] **Step 1: `user-guides.spec.ts`**, one `test` per case with the TC id in its title, grouped by screen, with Given/Steps/Expected exactly as the spec's tables:
   - Connections: TC-1.1 to 1.7 (BR-1), 2.1 to 2.4 (BR-2), 3.1 to 3.4 (BR-3), 4.1, 4.2 (BR-4), 5.1 to 5.5 (BR-5; grant clipboard permissions for 5.3), 11.1, 11.6 (BR-11), 12.1 (BR-12), 15.1 (BR-15), 43.1 to 43.4 (BR-43).
   - Login methods and first run: TC-4.3, 7.1 to 7.8 (BR-7), 8.1 to 8.4 (BR-8), 9.1, 9.2 (BR-9; `first-run` scenario and `MOCK_SETUP_CODE`), 11.3, 12.3, 15.2.
   - Agent pane: TC-4.4, 10.1 to 10.10, 10.12 (BR-10), 11.2, 11.5, 12.2, 21.1 to 21.3 (BR-21; access answer as in `desk-access.spec.ts`), 44.1 to 44.4 (BR-44), 45.1, 45.3, 45.4 (BR-45).
   - No-guide and partial-guide cases replace the catalog response with a fixture copy that drops the field.
   - TC-15: assert `href`, `target="_blank"` and `rel` containing `noopener`; never follow.
-- [ ] **Step 2: `setup-agent.spec.ts`:** add TC-10.11, 11.4, 12.4, 44.5, 45.2 using its `startWizard` helper.
-- [ ] **Step 3:** `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `pnpm --filter @agentdesk/web exec playwright test e2e/mock/user-guides.spec.ts -g "TC-"` and `... e2e/mock/setup-agent.spec.ts -g "TC-10.11|TC-11.4|TC-12.4|TC-44.5|TC-45.2"`. Expected: all PASS.
-- [ ] **Step 4:** Commit `test(web): e2e for user guides`.
+- [x] **Step 2: `setup-agent.spec.ts`:** add TC-10.11, 11.4, 12.4, 44.5, 45.2 using its `startWizard` helper.
+- [x] **Step 3:** `pnpm --filter @agentdesk/web exec vite build --mode mock`, then `pnpm --filter @agentdesk/web exec playwright test e2e/mock/user-guides.spec.ts -g "TC-"` and `... e2e/mock/setup-agent.spec.ts -g "TC-10.11|TC-11.4|TC-12.4|TC-44.5|TC-45.2"`. Expected: all PASS.
+- [x] **Step 4:** Commit `test(web): e2e for user guides`.
 
 ---
 

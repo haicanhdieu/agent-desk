@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import type { AgentPluginDto } from '@agentdesk/contracts';
+import { agentPluginDtos } from '../../src/mocks/dto/plugins';
+import { providerFixtures } from '../../src/mocks/dto/providers';
 import {
   BUILTIN,
   FIRST_CREATED_AGENT,
   ORG,
   OTHER,
+  answerJson,
   openAgentDestination,
   options,
   nameProjectAndResumeSetup,
@@ -520,4 +525,123 @@ test.describe('the test result of the Agent step', () => {
       await expect(workspaceHeading(page)).toBeVisible();
     });
   }
+});
+
+/*
+ * The setup guides on the Agent step (spec 2026-12-29-plugin-user-guides: TC-10.11, TC-11.4, TC-12.4, TC-44.5,
+ * TC-45.2). The mock catalog gives every credential type its own guide text.
+ */
+const guideButton = (page: Page) => page.getByRole('button', { name: 'Read the setup guide' });
+const guideDialog = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true });
+const guideBody = (page: Page, title: string) => guideDialog(page, title).getByRole('region', { name: 'Guide' });
+const credentialTypes = (page: Page) => page.getByRole('radiogroup', { name: 'Credential type' });
+const CLAUDE_SUB_GUIDE = 'Claude Code setup guide: Subscription token';
+const CLAUDE_KEY_GUIDE = 'Claude Code setup guide: API key';
+
+async function openSetupGuide(page: Page, title: string): Promise<void> {
+  await guideButton(page).click();
+  await expect(guideDialog(page, title)).toBeVisible();
+}
+
+async function closeSetupGuide(page: Page, title: string): Promise<void> {
+  await guideDialog(page, title).getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(guideDialog(page, title)).toHaveCount(0);
+}
+
+/** The project's available plugins, with the capability data of one agent plugin changed. */
+async function answerAgentGuides(page: Page, agents: AgentPluginDto[]): Promise<void> {
+  await answerJson(page, [
+    { path: '^/api/projects/[^/]+/available-plugins$', body: { agents, connectors: providerFixtures } },
+  ]);
+}
+
+test.describe('the setup guide of the Agent step', () => {
+  test('TC-10.11: the line sits under Credential type and opens the guide of the picked type', async ({ page }) => {
+    await startClaudeWizard(page);
+    await pick(page, 'API key');
+
+    const line = page.getByText('Not sure what to set up at Claude Code?', { exact: true });
+    await expect(line).toBeVisible();
+    await expect(guideButton(page)).toBeVisible();
+    const types = await credentialTypes(page).boundingBox();
+    const ask = await line.boundingBox();
+    const address = await addressInput(page).boundingBox();
+    if (types === null || ask === null || address === null) throw new Error('the Agent step is not on screen');
+    expect(ask.y).toBeGreaterThanOrEqual(types.y + types.height);
+    expect(ask.y).toBeLessThan(address.y);
+
+    await openSetupGuide(page, CLAUDE_KEY_GUIDE);
+    await expect(guideBody(page, CLAUDE_KEY_GUIDE)).toContainText('Sample steps for Claude Code API key.');
+  });
+
+  test('TC-11.4: an agent with no guide shows no line', async ({ page }) => {
+    const withoutGuide = agentPluginDtos.map((p) =>
+      p.id !== 'claude'
+        ? p
+        : {
+            ...p,
+            capabilities: {
+              ...p.capabilities,
+              credentialTypes: p.capabilities.credentialTypes.map((t) => ({ ...t, guide: undefined })),
+            },
+          },
+    );
+    await answerAgentGuides(page, withoutGuide);
+    await startClaudeWizard(page);
+
+    await expect(page.getByRole('textbox', { name: 'Subscription token' })).toBeVisible();
+    await expect(page.getByText(/Not sure what to set up at/)).toHaveCount(0);
+    await expect(guideButton(page)).toHaveCount(0);
+  });
+
+  test('TC-12.4: the guide holds nothing of the typed credential', async ({ page }) => {
+    await startClaudeWizard(page);
+    await page.getByRole('textbox', { name: 'Subscription token' }).fill('TYPED-SETUP-CREDENTIAL-751');
+
+    await openSetupGuide(page, CLAUDE_SUB_GUIDE);
+
+    await expect(guideBody(page, CLAUDE_SUB_GUIDE)).toContainText('Sample steps for Claude Code subscription token.');
+    await expect(guideDialog(page, CLAUDE_SUB_GUIDE)).not.toContainText('TYPED-SETUP-CREDENTIAL-751');
+  });
+
+  test('TC-44.5: the guide follows the Credential type and back', async ({ page }) => {
+    await startClaudeWizard(page);
+    await expect(page.getByRole('radio', { name: 'Subscription token', exact: true })).toBeChecked();
+
+    await pick(page, 'API key');
+    await openSetupGuide(page, CLAUDE_KEY_GUIDE);
+    await expect(guideBody(page, CLAUDE_KEY_GUIDE)).toContainText('Sample steps for Claude Code API key.');
+    await closeSetupGuide(page, CLAUDE_KEY_GUIDE);
+    await pick(page, 'Subscription token');
+    await openSetupGuide(page, CLAUDE_SUB_GUIDE);
+
+    await expect(guideBody(page, CLAUDE_SUB_GUIDE)).toContainText('Sample steps for Claude Code subscription token.');
+  });
+
+  test('TC-45.2: OpenCode with nothing selected opens the no sign-in guide', async ({ page }) => {
+    // The real guide: its words are what the case expects a person to read.
+    const guide = readFileSync(
+      new URL('../../../../plugins/opencode-agent/docs/user-guides/connect-opencode-free.md', import.meta.url),
+      'utf8',
+    );
+    await answerAgentGuides(
+      page,
+      agentPluginDtos.map((p) =>
+        p.id === 'opencode' ? { ...p, capabilities: { ...p.capabilities, noCredentialGuide: guide } } : p,
+      ),
+    );
+    await startWizard(page);
+    await pick(page, 'OpenCode');
+    await expect(credentialTypes(page).getByRole('radio', { checked: true })).toHaveCount(0);
+    const title = 'OpenCode setup guide: No sign-in';
+
+    await openSetupGuide(page, title);
+
+    await expect(guideBody(page, title)).toContainText(
+      'You can use OpenCode in Agent Desk without signing in anywhere.',
+    );
+    await expect(guideBody(page, title)).toContainText(
+      'select a choice under Authentication (Credentials file or API endpoint and key) to see its guide.',
+    );
+  });
 });
