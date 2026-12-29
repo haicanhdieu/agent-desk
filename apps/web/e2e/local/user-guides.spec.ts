@@ -196,7 +196,7 @@ test.describe('Claude Code guides', () => {
   }
 });
 
-test('TC-10.5: the served OpenCode credentials file guide keeps deleting the file as its own step', async () => {
+test('Regression: the served OpenCode credentials file guide keeps deleting the file as its own step', async () => {
   const pane = await pickPlugin('OpenCode', 'Add agent');
   await pane.getByRole('radio', { name: 'Credentials file' }).click();
 
