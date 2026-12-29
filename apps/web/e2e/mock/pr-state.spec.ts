@@ -63,7 +63,7 @@ for (const [run, number, state] of [
       ],
     });
     await page.goto(runUrl(run));
-    const icon = runHeader(page).getByLabel(word(state));
+    const icon = runHeader(page).getByLabel(word(state), { exact: true });
     await expect(icon).toBeVisible();
     await expectPrColour(icon.locator('xpath=..'), state);
   });
