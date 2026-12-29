@@ -171,7 +171,7 @@ export function projectMenuModel(i: {
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
       rights.agent && item('agentLimits', current, 'Limits', paths.limits, 'sliders'),
-      rights.agent && rights.danger && item('agentDanger', current, 'Advance', paths.advance, 'warning'),
+      rights.agent && rights.danger && item('agentDanger', current, 'Advance', paths.advance, 'gear'),
     ].filter((x): x is SubNavItem => x !== false);
     const administration = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),
