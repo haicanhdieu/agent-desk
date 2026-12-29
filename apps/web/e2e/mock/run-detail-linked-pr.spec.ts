@@ -66,3 +66,28 @@ test('the issue Open in GitHub link opens a new tab and leaves the run detail pa
   expect(new URL(page.url()).pathname).toBe(url);
   await expect(link).toBeVisible();
 });
+
+test('the run header has an icon link to the ticket, in line with the text, that opens a new tab', async ({ page }) => {
+  const url = runUrl(ISSUE_RUN);
+  await page.goto(url);
+  const header = page.getByRole('main').locator('header');
+  const link = header.getByRole('link', { name: /^Open #?153 in GitHub$/ });
+  await expect(link).toHaveAttribute('href', 'https://github.com/harbor-labs/invoicer-api/issues/153');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(link).toHaveAttribute('title', /^Open #?153 in GitHub$/);
+  await expect(link).toHaveText('');
+  // The old text link is gone: the icon link replaces it, it does not sit beside it.
+  await expect(header.getByRole('link', { name: /^Open in / })).toHaveCount(0);
+
+  // The ref sits on the same line as the command beside it (same font, so the same bottom edge).
+  const command = await header.locator('code').boundingBox();
+  const ref = await header.getByText(/^#?153$/).boundingBox();
+  if (!command || !ref) throw new Error('the header has no command or ticket ref');
+  expect(Math.abs(command.y + command.height / 2 - (ref.y + ref.height / 2))).toBeLessThanOrEqual(1.5);
+
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  await popup;
+  expect(new URL(page.url()).pathname).toBe(url);
+});
