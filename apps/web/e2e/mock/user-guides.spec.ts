@@ -26,7 +26,7 @@ import {
  * TC-45.x; the project setup step cases are in setup-agent.spec.ts). The mock catalog gives every choice its own guide
  * text. A case that needs a plugin without a guide answers the catalog with a copy that drops the field.
  */
-test.describe.configure({ timeout: 60_000 });
+test.setTimeout(60_000);
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;

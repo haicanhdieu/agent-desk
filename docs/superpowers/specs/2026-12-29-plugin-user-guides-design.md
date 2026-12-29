@@ -587,7 +587,7 @@ Confirmed by the human at planning time.
 
 Bug fix: a new case in `ConnectPane.test.tsx`, "GitHub App shows the connections callback URL with Copy", which fails today.
 
-The GitHub cases (both methods) in `e2e/local/user-guides.spec.ts` run on a stack with `PROVIDER_PLUGINS=github-code,github-board` plus the `.env.example` list. They skip unless `E2E_GITHUB_PLUGIN=1`, and with that set they fail instead of skipping. They never submit to GitHub. CI does not run them. `docs/runbooks/tests-and-e2e.md` §3a documents it, following the pattern of `plugin-removed.spec.ts`.
+The GitHub cases (both methods) in `e2e/local/user-guides.spec.ts` run on a stack with `PROVIDER_PLUGINS=github-code,github-board` plus the `.env.example` list. They always run, and on a stack without the GitHub add-ons they fail with a message that says so. They never submit to GitHub. CI does not run them. `docs/runbooks/tests-and-e2e.md` §3a documents it, following the pattern of `plugin-removed.spec.ts`.
 
 ### Not provable by e2e
 

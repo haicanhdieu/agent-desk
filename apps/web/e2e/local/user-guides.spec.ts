@@ -19,12 +19,10 @@ import {
  * Local end-to-end for the plugin setup guides served by the real API (spec 2026-12-29-plugin-user-guides: TC-5.6,
  * TC-6.1 to TC-6.5, TC-10.13, TC-10.14). Each test adds nothing: it only opens forms and guides.
  * TC-5.6, TC-6.1 and TC-6.2 need the GitHub plugins (`PROVIDER_PLUGINS=github-code,github-board` plus the
- * `.env.example` list) and skip unless `E2E_GITHUB_PLUGIN=1`; with it set they fail instead of skipping. Nothing is
- * ever submitted to GitHub (docs/runbooks/tests-and-e2e.md §3a).
+ * `.env.example` list) and always run: on a stack without them they fail. Nothing is ever submitted to GitHub
+ * (docs/runbooks/tests-and-e2e.md §3a).
  */
-test.describe.configure({ timeout: 120_000 });
-
-const GITHUB_PLUGIN = process.env['E2E_GITHUB_PLUGIN'] === '1';
+test.setTimeout(120_000);
 
 /** The stack's public address: `PUBLIC_ORIGIN`, or the address the browser uses. No trailing slash. */
 function publicOrigin(baseURL: string | undefined): string {
@@ -113,13 +111,11 @@ async function pickPlugin(plugin: string, heading = plugin): Promise<Locator> {
 }
 
 test.describe('GitHub connection guides', () => {
-  test.skip(!GITHUB_PLUGIN, 'needs a stack with the GitHub plugins: set E2E_GITHUB_PLUGIN=1');
-
   test.beforeEach(async () => {
     const providers = z.array(ProviderDto).parse(await ok(await page.request.get('/api/providers'), 200, 'providers'));
     expect(
       providers.map((p) => p.id),
-      'E2E_GITHUB_PLUGIN=1 needs github-code,github-board in PROVIDER_PLUGINS',
+      'the stack needs the GitHub add-ons: github-code,github-board in PROVIDER_PLUGINS',
     ).toContain('github');
   });
 
