@@ -159,16 +159,24 @@ describe('RunDetail header with provider refs', () => {
     expect(screen.getByText('ACME-142')).toBeInTheDocument();
     expect(screen.getByText('!48')).toBeInTheDocument();
     expect(screen.getByText(/opened/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open in Jira' })).toHaveAttribute('href', data.run.ticket?.href);
-    expect(screen.getByRole('link', { name: 'Open in GitLab' })).toHaveAttribute('href', refs.changeRequest.url);
+    expect(screen.getByRole('link', { name: 'Open ACME-142 in Jira' })).toHaveAttribute('href', data.run.ticket?.href);
+    expect(screen.getByRole('link', { name: 'Open !48 in GitLab' })).toHaveAttribute('href', refs.changeRequest.url);
+  });
+
+  it('has no icon link for a ticket with no url', () => {
+    const run = data.run.ticket && { ...data.run, ticket: { ...data.run.ticket, href: '' } };
+    render(<RunDetail data={{ ...data, run: run ?? data.run }} lines={lines} refs={refs} />);
+    expect(screen.getByText('ACME-142')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open ACME-142 in Jira' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open !48 in GitLab' })).toBeInTheDocument();
   });
 
   it('says no change request is open yet, with only the ticket action', () => {
     render(<RunDetail data={data} lines={lines} refs={{ ...refs, changeRequest: null }} />);
     expect(screen.getByText('No change request yet')).toBeInTheDocument();
     expect(screen.queryByText('!48')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Open in GitLab' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open in Jira' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /!48|GitLab/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open ACME-142 in Jira' })).toBeInTheDocument();
   });
 });
 

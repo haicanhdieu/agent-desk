@@ -303,6 +303,17 @@
   display: flex;
   min-height: 0;
 }
+/* a ref in the run header stays on one line with its icon link */
+.runRef {
+  white-space: nowrap;
+}
+/* the padding gives the icon a 24px target; the negative margin keeps the line height */
+.runRefLink {
+  display: inline-flex;
+  vertical-align: middle;
+  padding: 5px;
+  margin: -5px -5px -5px 0;
+}
 /* wraps a header button that has a confirm, so the confirm hangs under that button */
 .runActionAnchor {
   position: relative;
