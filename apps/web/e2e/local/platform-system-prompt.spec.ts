@@ -572,6 +572,11 @@ const spawnersUrl = (handle: string, projectId: string): string => `/o/${handle}
 
 /** Run now in the spawner row's More menu; returns the id of the run it started. */
 async function pressRunNow(page: Page, handle: string, projectId: string, name: string): Promise<string> {
+  const runIds = async (): Promise<string[]> =>
+    RunListResponse.parse(await ok(await page.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs'))
+      .items.filter((r) => r.ruleName === name)
+      .map((r) => r.id);
+  const before = await runIds();
   await page.goto(spawnersUrl(handle, projectId));
   await page.getByRole('button', { name: `More actions for ${name}` }).click();
   await page
@@ -579,11 +584,9 @@ async function pressRunNow(page: Page, handle: string, projectId: string, name: 
     .getByRole('button', { name: 'Run now' })
     .click();
   await expect(page.getByText('Run started', { exact: true })).toBeVisible();
-  const runs = RunListResponse.parse(
-    await ok(await page.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs'),
-  ).items.filter((r) => r.ruleName === name);
-  expect(runs).toHaveLength(1);
-  return runs[0]?.id ?? '';
+  const started = (await runIds()).filter((id) => !before.includes(id));
+  expect(started, `the new run of ${name}`).toHaveLength(1);
+  return started[0] ?? '';
 }
 
 /** The prompt the run page shows, once the pod has started; loads the page anew, so a second call is a reload. */
@@ -636,7 +639,7 @@ test.describe('#750 BR-7: a scheduled run uses the schedule prompt in force', ()
     const { handle, projectId } = await projectFor(page);
     const spawner = await scheduleSpawner(page, projectId);
     await saveTemplate(pa, SCHEDULE, MARK_A);
-    const runId = await runNow(page, spawner.id);
+    const runId = await pressRunNow(page, handle, projectId, spawner.name);
     expect(await shownPrompt(page, handle, projectId, runId)).toBe(`${TIDY}\n${filled(MARK_A)}`);
   });
 
@@ -645,7 +648,7 @@ test.describe('#750 BR-7: a scheduled run uses the schedule prompt in force', ()
     const spawner = await scheduleSpawner(page, projectId);
     await saveTemplate(pa, SCHEDULE, MARK_A);
     await restoreDefault(pa, SCHEDULE);
-    const runId = await runNow(page, spawner.id);
+    const runId = await pressRunNow(page, handle, projectId, spawner.name);
     const prompt = await shownPrompt(page, handle, projectId, runId);
     expect(prompt).toBe(`${TIDY}\n${filledSchedulePrompt(REPO)}`);
     expect(prompt).not.toContain('Scheduled marker A');
@@ -658,15 +661,16 @@ test.describe('#750 BR-7: a scheduled run uses the schedule prompt in force', ()
     );
     const skillName = items.find((r) => r.skillName !== null)?.skillName;
     expect(skillName, 'a skill of a rule the setup made').toBeTruthy();
-    const rule = await createRule(page, projectId, {
-      name: uniqueName(),
+    const name = uniqueName();
+    await createRule(page, projectId, {
+      name,
       trigger: WEEKLY,
       enabled: false,
       kind: 'skill',
       skillName,
     });
     await saveTemplate(pa, SCHEDULE, MARK_A);
-    const runId = await runNow(page, rule.id);
+    const runId = await pressRunNow(page, handle, projectId, name);
     const lines = (await shownPrompt(page, handle, projectId, runId)).split('\n');
     expect(lines).toEqual([expect.stringContaining(skillName ?? ''), filled(MARK_A)]);
   });
@@ -695,7 +699,7 @@ test.describe('#750 BR-8: a run keeps the prompt it was created with', () => {
     const { handle, projectId, spawner, runId, prompt } = await finishedRun(page);
     await saveTemplate(pa, SCHEDULE, MARK_B);
     expect(await shownPrompt(page, handle, projectId, runId)).toBe(prompt);
-    const next = await runNow(page, spawner.id);
+    const next = await pressRunNow(page, handle, projectId, spawner.name);
     expect(await shownPrompt(page, handle, projectId, next)).toBe(`${TIDY}\n${filled(MARK_B)}`);
   });
 
@@ -703,7 +707,7 @@ test.describe('#750 BR-8: a run keeps the prompt it was created with', () => {
     const { handle, projectId, spawner, runId, prompt } = await finishedRun(page);
     await restoreDefault(pa, SCHEDULE);
     expect(await shownPrompt(page, handle, projectId, runId)).toBe(prompt);
-    const next = await runNow(page, spawner.id);
+    const next = await pressRunNow(page, handle, projectId, spawner.name);
     expect(await shownPrompt(page, handle, projectId, next)).toBe(`${TIDY}\n${filledSchedulePrompt(REPO)}`);
   });
 
@@ -719,7 +723,9 @@ test.describe('#750 BR-8: a run keeps the prompt it was created with', () => {
 
     await saveTemplate(pa, SCHEDULE, MARK_B);
     await page.getByRole('button', { name: 'Resume' }).click();
-    await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).not.toBe('paused');
+    // Only an idle run has a resumed session that could have rewritten the prompt, and a cancel before then
+    // only gives up the resume.
+    await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('idle');
     const resumed = await shownPrompt(page, handle, projectId, runId);
     expect(resumed).toBe(created);
     expect(resumed).not.toContain('Scheduled marker B');
