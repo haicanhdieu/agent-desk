@@ -4,7 +4,7 @@ Set up GitLab so people can connect repositories and boards (issues) from GitLab
 
 **Applies to:** a deployed Agent Desk reachable on a public `https://` address. Write that address as `https://<your-agent-desk-host>`. For a laptop and the fake provider, see [local-dev.md](local-dev.md) instead.
 
-The step-by-step guide for project admins is [Connect GitLab with a bot account](../../plugins/gitlab-scm/docs/user-guides/connect-gitlab-bot.md).
+The step-by-step guides for project admins are [Connect GitLab with a bot account](../../plugins/gitlab-scm/docs/user-guides/connect-gitlab-bot.md) and [Connect GitLab with a personal access token](../../plugins/gitlab-scm/docs/user-guides/connect-gitlab-token.md).
 
 ## What you need
 

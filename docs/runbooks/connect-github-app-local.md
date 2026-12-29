@@ -4,7 +4,7 @@ Use a real GitHub repo instead of the fake provider while developing. Most work 
 
 **Applies to:** testing the GitHub adapter end to end on your laptop. _(Once backend lands.)_
 
-The step-by-step guide for project admins is [Connect GitHub with a GitHub App](../../plugins/github-scm/docs/user-guides/connect-github-app.md).
+The step-by-step guides for project admins are [Connect GitHub with a GitHub App](../../plugins/github-scm/docs/user-guides/connect-github-app.md) and [Connect GitHub with a personal access token](../../plugins/github-scm/docs/user-guides/connect-github-token.md).
 
 ## 1. Create a GitHub App (once, on your own account)
 
