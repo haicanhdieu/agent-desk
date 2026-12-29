@@ -89,7 +89,7 @@ describe('webhookSetup', () => {
         'Warning: with Confidential comments ticked, a command in an internal note gets a reply that everyone who can see the issue or merge request can read.',
       ],
     });
-    expect(gitlabManifest.contractVersion).toBe('2.4.0');
+    expect(gitlabManifest.contractVersion).toBe('2.21.0');
   });
 });
 

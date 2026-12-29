@@ -335,7 +335,7 @@ expect(token).not.toMatch(/App ID|Private key|Client secret|App slug/); // BR-46
 - Consumes: `guide`, `guideProblems` (Task 2).
 - Produces: methods `bot` and `pat` each with `guide`.
 
-- [ ] **Step 1: Failing tests** (pin `2.4.0` to `2.21.0` in `connect.test.ts`):
+- [x] **Step 1: Failing tests** (pin `2.4.0` to `2.21.0` in `connect.test.ts`):
 
 ```ts
 expect(botTokenField.help).toContain('A group access token connects, but runs cannot use it.'); // BR-16
@@ -354,11 +354,11 @@ expect(bot).not.toContain('Edit profile'); // BR-46
 expect(pat).not.toMatch(/project access token|Developer role/i);
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/plugin-gitlab-scm exec vitest run test/contract.test.ts -t "guide|help|contract"`; expected FAIL.
-- [ ] **Step 3: Write both guides** from the official GitLab docs: the plan needed for service account, project and group tokens (bot) and for personal tokens (pat); who can create each; the page for each token type and for the webhook signing token; webhook secret is generated in GitLab; runbook link for self-hosted `https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-gitlab.md`.
-- [ ] **Step 4: Manifest:** `'2.21.0'`, `guide` per method, append the group-token sentence to the bot token `help`.
-- [ ] **Step 5:** Run Step 2's command, `test/connect.test.ts -t "contract"` (name the case holding the pin) and `test/manifest.test.ts -t "help"`. Expected: PASS.
-- [ ] **Step 6:** Commit `feat(gitlab-scm): add connection guides`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/plugin-gitlab-scm exec vitest run test/contract.test.ts -t "guide|help|contract"`; expected FAIL.
+- [x] **Step 3: Write both guides** from the official GitLab docs: the plan needed for service account, project and group tokens (bot) and for personal tokens (pat); who can create each; the page for each token type and for the webhook signing token; webhook secret is generated in GitLab; runbook link for self-hosted `https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-gitlab.md`.
+- [x] **Step 4: Manifest:** `'2.21.0'`, `guide` per method, append the group-token sentence to the bot token `help`.
+- [x] **Step 5:** Run Step 2's command, `test/connect.test.ts -t "contract"` (name the case holding the pin) and `test/manifest.test.ts -t "help"`. Expected: PASS.
+- [x] **Step 6:** Commit `feat(gitlab-scm): add connection guides`.
 
 ---
 

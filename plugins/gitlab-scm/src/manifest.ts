@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import type { ProviderManifest } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 export const gitlabManifest: ProviderManifest = {
   id: 'gitlab',
-  contractVersion: '2.4.0',
+  contractVersion: '2.21.0',
   displayName: 'GitLab',
   // simple-icons 13.21.0 "gitlab" (https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/gitlab.svg), CC0.
   logo: {
@@ -16,6 +19,7 @@ export const gitlabManifest: ProviderManifest = {
     {
       id: 'bot',
       label: 'Bot account',
+      guide: guide('connect-gitlab-bot.md'),
       description:
         'Agent Desk acts as a bot instead of your personal GitLab account. Comments and merge requests are attributed to the bot identity. You can use a GitLab service account personal access token, a project access token, or a group access token. Choose the token type based on the repositories the bot needs to access.',
       kind: 'form',
@@ -24,7 +28,7 @@ export const gitlabManifest: ProviderManifest = {
           key: 'token',
           label: 'Access token',
           type: 'secret',
-          help: "Paste an active GitLab access token with both the api and write_repository scopes. Choose one of these token types: Service account personal access token: access is based on the service account's project and group memberships. Open the service account and create a personal access token for it. Project access token: access is limited to the project where it was created. You need the Maintainer or Owner role to create it. Set the token role to Developer and select the api and write_repository scopes. Group access token: access covers the group and its projects. You need the Owner role to create it. Set the token role to Developer and select the api and write_repository scopes. On GitLab.com, group access tokens require a Premium or Ultimate subscription and are unavailable during a trial. The api scope provides read/write API access. The write_repository scope provides Git-over-HTTPS read/write access. The token must be active and not expired. Copy the token immediately after creating it. GitLab shows the token value only once; you cannot view it again later.",
+          help: "Paste an active GitLab access token with both the api and write_repository scopes. Choose one of these token types: Service account personal access token: access is based on the service account's project and group memberships. Open the service account and create a personal access token for it. Project access token: access is limited to the project where it was created. You need the Maintainer or Owner role to create it. Set the token role to Developer and select the api and write_repository scopes. Group access token: access covers the group and its projects. You need the Owner role to create it. Set the token role to Developer and select the api and write_repository scopes. On GitLab.com, group access tokens require a Premium or Ultimate subscription and are unavailable during a trial. The api scope provides read/write API access. The write_repository scope provides Git-over-HTTPS read/write access. The token must be active and not expired. Copy the token immediately after creating it. GitLab shows the token value only once; you cannot view it again later. A group access token connects, but runs cannot use it.",
           link: {
             label: 'Create a project access token',
             url: 'https://docs.gitlab.com/user/project/settings/project_access_tokens/',
@@ -51,6 +55,7 @@ export const gitlabManifest: ProviderManifest = {
     {
       id: 'pat',
       label: 'Personal access token',
+      guide: guide('connect-gitlab-token.md'),
       description: 'Agent Desk acts as you. Comments and merge requests show your login.',
       kind: 'form',
       fields: [
