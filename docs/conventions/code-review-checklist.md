@@ -111,6 +111,7 @@ What a reviewer checks on every PR, how to label review comments, and how author
 
 - [ ] **Spec current:** the linked spec or plan matches what was built; deviations are amended in the same PR.
 - [ ] **ADR when required:** a costly-to-reverse decision updates its topic ADR in `docs/adr/` in place (see [git-workflow.md](git-workflow.md) section 4).
+- [ ] **Briefs current:** a change that alters what the product or architecture brief states updates it ([AGENTS.md › Briefs](../../AGENTS.md#briefs)).
 - [ ] **Runbooks:** new env vars, commands, or operational steps are documented; `.env.example` updated.
 - [ ] **Comments explain why:** comments state reasons and constraints, not what the code already says; no stale TODOs without an issue.
 

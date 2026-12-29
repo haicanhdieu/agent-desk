@@ -21,6 +21,7 @@ The PR template ([`.github/pull_request_template.md`](../../.github/pull_request
 
 ## Related
 
+- Overviews to start from: [product brief](../product-brief.md), [architecture brief](../architecture-brief.md)
 - Decisions and their rationale: [`docs/adr/`](../adr/README.md)
 
 ## Maintaining these docs
