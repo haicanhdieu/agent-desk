@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAgentContractSuite, runAgentRunnerContractSuite } from '@agentdesk/plugin-sdk/testkit';
+import { guideProblems, runAgentContractSuite, runAgentRunnerContractSuite } from '@agentdesk/plugin-sdk/testkit';
 import { AgentRunnerSpec } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { opencodeAgent } from '../src';
@@ -61,5 +61,76 @@ describe('opencode credentials file shapes', () => {
     const authJson = opencodeAgent.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
     // The API cannot name providers or limits itself: the plugin's sentence does.
     expect(authJson?.checkedOnSave).toMatch(/OpenAI, Anthropic or OpenRouter.*16 KiB/);
+  });
+});
+
+describe('opencode credential guides', () => {
+  const capabilities = opencodeAgent.manifest.capabilities;
+  const typeOf = (type: string) => capabilities.credentialTypes.find((t) => t.type === type);
+  const file = typeOf('auth_json')?.guide ?? '';
+  const endpoint = typeOf('api_key')?.guide ?? '';
+  const free = capabilities.noCredentialGuide ?? '';
+
+  it('each choice has a safe guide of its own', () => {
+    for (const g of [file, endpoint, free]) expect(guideProblems(g)).toEqual([]);
+    expect(new Set([file, endpoint, free]).size).toBe(3);
+  });
+
+  it('each guide has its own steps for every value the form asks for', () => {
+    for (const t of capabilities.credentialTypes) {
+      expect(t.guide).toContain(`- **${t.valueLabel ?? t.label}**`);
+    }
+    // The form labels the address of an agent that requires one "API endpoint".
+    expect(endpoint).toContain('- **API endpoint**');
+  });
+
+  it('every guide says how its choice is billed, and a credential is never shown again', () => {
+    for (const g of [file, endpoint]) expect(g).toMatch(/never shown again/i); // BR-41
+    for (const g of [file, endpoint, free]) expect(g).toMatch(/bill|free/i); // BR-42
+  });
+
+  it('the credentials file guide says how to install, sign in and export', () => {
+    for (const t of [
+      'curl -fsSL https://opencode.ai/v2/install | bash', // BR-53
+      'npm install -g @opencode/cli',
+      'zip',
+      '`opencode-ai`',
+      'XDG_DATA_HOME=~/.opencode-agentdesk', // BR-54
+      '$env:XDG_DATA_HOME',
+      'opencode auth login --standalone openai',
+      'opencode auth login --standalone anthropic --method key',
+      'opencode auth login --standalone openrouter --method key',
+      'Codex browser (legacy)',
+      'Codex device code (legacy)',
+      'Sign in with ChatGPT',
+      'XDG_DATA_HOME=~/.opencode-agentdesk opencode auth export --standalone openai > credentials.json', // BR-55
+      'XDG_DATA_HOME=~/.opencode-agentdesk opencode auth list --standalone', // BR-56
+      '`[]`',
+      'auth.json',
+      'OpenAI', // BR-40
+      'Anthropic',
+      'OpenRouter',
+      'ChatGPT',
+      'platform.openai.com/api-keys', // BR-58
+    ]) {
+      expect(file).toContain(t);
+    }
+    for (const t of [/one active/i, /delete/i, /unknown command/i, /anywhere else/i]) expect(file).toMatch(t); // BR-52
+  });
+
+  it('the endpoint guide says what the endpoint must be and who gives the values', () => {
+    for (const t of ['OpenAI-compatible', 'chat completions', '`https`', 'operator', 'model id']) {
+      expect(endpoint).toContain(t); // BR-40, BR-58
+    }
+  });
+
+  it('the no sign-in guide says to select a choice to see its guide', () => {
+    expect(free).toMatch(/without signing in/i); // BR-45
+    expect(free).toMatch(/(select|pick)[^\n]*(choice|type)[^\n]*guide/i);
+  });
+
+  it('each guide has only its own credential setup', () => {
+    expect(file).not.toContain('chat completions'); // BR-46
+    for (const g of [endpoint, free]) expect(g).not.toContain('auth export');
   });
 });

@@ -560,7 +560,7 @@ expect(file).not.toContain('platform.openai.com/api-keys');
 - Consumes: `credentialTypes[].guide`, `noCredentialGuide`, `guideProblems` (Task 2).
 - Produces: `auth_json`, `api_key` with `guide`; `capabilities.noCredentialGuide`.
 
-- [ ] **Step 1: Failing tests** (`file`, `endpoint`, `free`; the all-guides case includes `noCredentialGuide`; `valuesByGuide` also lists `API address` for `endpoint`):
+- [x] **Step 1: Failing tests** (`file`, `endpoint`, `free`; the all-guides case includes `noCredentialGuide`; `valuesByGuide` also lists `API address` for `endpoint`):
 
 ```ts
 for (const t of [
@@ -581,9 +581,9 @@ expect(file).not.toContain('chat completions'); // BR-46
 for (const g of [endpoint, free]) expect(g).not.toContain('auth export');
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/plugin-opencode-agent exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
-- [ ] **Step 3: Write the three guides** from the official OpenCode, Anthropic Console, OpenAI and OpenRouter docs. Every file-guide command carries the folder and `--standalone`; keys use `... opencode auth login --standalone <openai|anthropic|openrouter> --method key` in backticks; export without a provider name for several; paste the whole file (starts with `[`); there is no auth.json to copy. Check `XDG_DATA_HOME` on Windows.
-- [ ] **Step 4:** Add the guides to the manifest. Run Step 2; expected PASS. Commit `feat(opencode-agent): add credential guides`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/plugin-opencode-agent exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
+- [x] **Step 3: Write the three guides** from the official OpenCode, Anthropic Console, OpenAI and OpenRouter docs. Every file-guide command carries the folder and `--standalone`; keys use `... opencode auth login --standalone <openai|anthropic|openrouter> --method key` in backticks; export without a provider name for several; paste the whole file (starts with `[`); there is no auth.json to copy. Check `XDG_DATA_HOME` on Windows.
+- [x] **Step 4:** Add the guides to the manifest. Run Step 2; expected PASS. Commit `feat(opencode-agent): add credential guides`.
 
 ---
 
