@@ -51,6 +51,8 @@ G. Any new dependency goes under "## Needs approval", undecided. Every decision 
 
 H. Work items. When the spec has a "## Today and what to build" section, every WI-<n> in it is delivered by at least one task. Build on what its "### Reuse" names instead of writing it again, follow its "### Order and size" where rules B and C allow, and give each "### Could break" and "### Rollout and setup" line a step in the task that causes it.
 
+I. Docs. Plan the doc updates as AGENTS.md › Briefs says, for the docs the spec names. When several tasks change what one doc states, use one docs task that depends on them; rule D's minimum size does not apply to it. When the spec says "No doc change:", repeat that line with its reason in the plan.
+
 Before you reply, check your own graph: for each task, could it start the moment its listed dependencies are merged, and does any other task that could run at the same time touch one of its files? Is any wait on the longest chain one that needs only an interface? Move that interface into the foundation.
 
 Reply with:

@@ -1,7 +1,7 @@
 # 0104. Access control (RBAC)
 
 - Status: Accepted
-- Last verified: the hidden runner network profile request rows (Audit) on 2026-12-28 against 031e8864; the rest 2026-12-23 against cf45e5f4
+- Last verified: the public route kind on 2026-12-29 against d7c8a500; the hidden runner network profile request rows (Audit) on 2026-12-28 against 031e8864; the rest 2026-12-23 against cf45e5f4
 - Replaces: ADR-0036, ADR-0031 (roles and assignments), ADR-0037 (platform permissions)
 
 ## Scope
@@ -60,7 +60,7 @@ The permission model and how every route, stream and terminal is checked against
 | `self`         | membership only (or empty grants with no active org); `GET /api/me/access`                                                               |
 | `user`         | session only, no org, no membership, org header ignored; own invitations, `me.platform`, `providers.list`, the install callback          |
 | `platform`     | session and a verified email in `platform_admins`; no org check                                                                          |
-| `public`       | nothing; only `GET /api/auth-methods`                                                                                                    |
+| `public`       | nothing; `GET /api/auth-methods`, `loginSetup.plugins`, `loginSetup.create` (the setup handler checks `x-setup-code`, 0103)              |
 
 - The install callback (`GET /api/connections/:provider/callback`) is a `user` route because its org and project are in the signed state, not the session. Its service checks membership, suspension and `connection:create` on that project itself. `apps/api/src/access/route-entry.ts`, `apps/api/src/connections/connections.service.ts`
 
