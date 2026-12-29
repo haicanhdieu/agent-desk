@@ -988,6 +988,16 @@ test.describe('BR-11: no guide, no button (agents)', () => {
     await expect(form.getByLabel('API key', { exact: true })).toBeVisible();
     await expectNoGuide(form);
   });
+
+  test('BR-11: a saved agent whose plugin is off shows no guide', async ({ page }) => {
+    await seedAgents(page, 'perAgentModels');
+    await answerAgentPlugins(
+      page,
+      agentPluginDtos.filter((p) => p.id !== 'claude'),
+    );
+    const form = await openViewAgent(page, 'Claude - Work');
+    await expectNoGuide(form);
+  });
 });
 
 test.describe('BR-21: a read-only view', () => {
