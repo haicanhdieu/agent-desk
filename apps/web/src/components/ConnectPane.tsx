@@ -116,6 +116,8 @@ export function ConnectPane({
   ...rest
 }: ConnectPaneProps) {
   const [guideOpen, setGuideOpen] = useState(false);
+  // The waiting step shows no guide, so a guide open when it starts is closed for good.
+  if (guideOpen && rest.waiting !== undefined) setGuideOpen(false);
   // While the guide is open, Escape is the guide's: it must not close the pane under it.
   const close = saving || guideOpen ? noop : onClose;
   useEffect(() => {

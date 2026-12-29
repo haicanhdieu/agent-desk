@@ -259,6 +259,40 @@ test.describe('BR-1: the guide line on Add connection', () => {
     await expect(form.getByRole('heading', { name: 'Waiting for GitHub' })).toBeVisible();
     await expectNoGuide(form);
   });
+
+  test('BR-4: a guide open when the waiting step starts does not come back', async ({ page, context }) => {
+    await context.route('https://github.invalid/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Install the App</h1>' }),
+    );
+    // The start is answered only once the guide is open, so the waiting step arrives under it.
+    await page.addInitScript((requestId) => {
+      const original = window.fetch.bind(window);
+      const held = new Promise<void>((resolve) => window.addEventListener('answer-start', () => resolve()));
+      window.fetch = async (input, init) => {
+        const req = input instanceof Request ? input : undefined;
+        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+        const { pathname } = new URL(req ? req.url : String(input), window.location.href);
+        if (method !== 'POST' || !/\/connection-requests$/.test(pathname)) return original(input, init);
+        await held;
+        return Response.json({ url: 'https://github.invalid/install', requestId });
+      };
+    }, ids.connection.harbor);
+    await answerJson(page, [
+      { path: '^/api/projects/[^/]+/connection-requests/[^/]+$', body: { status: 'waiting', approval: false } },
+    ]);
+    const form = await githubAppFields(page);
+    await fillGithubApp(form, APP);
+    await form.getByRole('button', { name: 'Continue to GitHub' }).click();
+    const dialog = await openGuide(page, form, 'GitHub setup guide: GitHub App');
+
+    await page.evaluate(() => window.dispatchEvent(new Event('answer-start')));
+
+    await expect(form.getByRole('heading', { name: 'Waiting for GitHub' })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await form.getByRole('button', { name: 'Back to the details' }).click();
+    await expect(form.getByLabel('App ID')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+  });
 });
 
 test.describe('BR-2: the guide line on Reconnect', () => {

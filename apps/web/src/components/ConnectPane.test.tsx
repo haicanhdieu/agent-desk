@@ -718,6 +718,20 @@ describe('ConnectPane setup guides', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('a guide open when the waiting step starts is closed for good, and Escape is the pane’s again', async () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<ConnectPane {...appDialog({ onClose })} />);
+    await openGuide();
+    await guideDialog('GitHub setup guide: GitHub App', 'GitHub App sample guide');
+    const waiting = { step: 'waiting', url: 'https://github.invalid/install', opened: true, silent: false } as const;
+    rerender(<ConnectPane {...appDialog({ onClose, waiting })} />);
+    expect(screen.queryByRole('dialog', { name: /setup guide/ })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+    rerender(<ConnectPane {...appDialog({ onClose })} />);
+    expect(screen.queryByRole('dialog', { name: /setup guide/ })).toBeNull();
+  });
+
   it('typed values are not in the guide', async () => {
     render(<ConnectPane {...appDialog()} />);
     const typed = ['TYPED-APPID-751', 'typed-slug-751', 'TYPED-CLIENT-751', 'TYPED-SECRET-751'];
