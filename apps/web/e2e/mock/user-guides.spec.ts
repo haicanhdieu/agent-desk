@@ -1002,7 +1002,8 @@ test.describe('BR-21: a read-only view', () => {
 
   test('TC-21.3: a Viewer has no agent form and no agent guide', async ({ page }) => {
     await seedOnboarding(page, 'viewer');
-    await page.goto(CONNECTIONS);
+    // The Viewer is a member of Acme only, so this is that org's Connections page.
+    await page.goto(`/o/acme/p/${INVOICER_API}/desk/connections`);
 
     await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
     await expect(page.getByRole('complementary', { name: /agent/i })).toHaveCount(0);

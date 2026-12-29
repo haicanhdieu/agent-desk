@@ -99,13 +99,16 @@ async function expectOnlyPublicAddress(body: Locator, origin: string): Promise<v
   expect(text.split(host).length).toBe(text.split(origin).length);
 }
 
-/** The Add connector pane of the project, with `plugin` picked. */
-async function pickPlugin(plugin: string): Promise<Locator> {
+/**
+ * The Add connector pane of the project, with `plugin` picked. `heading` is the title of the form that opens: a connector
+ * form names its plugin, the agent form does not.
+ */
+async function pickPlugin(plugin: string, heading = plugin): Promise<Locator> {
   await openConnections(page, slug, projectId);
   const pane = await openAddConnector(page);
   // A click, not a check: the pane moves on at once, so the radio is gone before a check could read it back.
   await pane.getByRole('radio', { name: plugin, exact: true }).click();
-  await expect(pane.getByRole('heading', { level: 2 })).toContainText(plugin);
+  await expect(pane.getByRole('heading', { level: 2 })).toContainText(heading);
   return pane;
 }
 
@@ -167,7 +170,7 @@ test.describe('Claude Code guides', () => {
     { id: 'TC-6.4', choice: 'API key' },
   ] as const) {
     test(`${c.id}: the ${c.choice} guide has no placeholder`, async ({ baseURL }) => {
-      const pane = await pickPlugin('Claude Code');
+      const pane = await pickPlugin('Claude Code', 'Add agent');
       await pane.getByRole('radio', { name: c.choice }).click();
 
       const body = await openGuide(page, pane, `Claude Code setup guide: ${c.choice}`);
@@ -182,7 +185,7 @@ test.describe('Claude Code guides', () => {
     { id: 'TC-10.14', choice: 'API key', file: 'connect-claude-code-api-key.md' },
   ] as const) {
     test(`${c.id}: the running API serves the ${c.choice} guide`, async () => {
-      const pane = await pickPlugin('Claude Code');
+      const pane = await pickPlugin('Claude Code', 'Add agent');
       await pane.getByRole('radio', { name: c.choice }).click();
 
       const body = await openGuide(page, pane, `Claude Code setup guide: ${c.choice}`);
