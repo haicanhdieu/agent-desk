@@ -888,6 +888,21 @@ test.describe('BR-4 and BR-12: the agent pane keeps and hides the credential', (
     await expect(form.getByLabel('Subscription token', { exact: true })).toHaveValue('typed-credential-value');
   });
 
+  test('TC-4.4: Escape keeps the typed credential after the page re-renders under the guide', async ({ page }) => {
+    await page.clock.install();
+    const form = await startAgentAdd(page, 'Claude Code');
+    await form.getByLabel('Subscription token', { exact: true }).fill('typed-credential-value');
+    const dialog = await expectGuide(page, form, CLAUDE_SUB);
+    // The page's shared 30 s clock ticks while the guide is open, and the page renders again.
+    await page.clock.fastForward(30_000);
+
+    await page.keyboard.press('Escape');
+
+    await expect(dialog).toHaveCount(0);
+    await expect(form).toBeVisible();
+    await expect(form.getByLabel('Subscription token', { exact: true })).toHaveValue('typed-credential-value');
+  });
+
   test('TC-12.2: the guide holds nothing of the typed credential', async ({ page }) => {
     const form = await startAgentAdd(page, 'Claude Code');
     await form.getByLabel('Subscription token', { exact: true }).fill('TYPED-CREDENTIAL-751');
