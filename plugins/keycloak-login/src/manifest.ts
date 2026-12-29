@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { CONTRACT_VERSION, type LoginManifest } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 export const keycloakLoginManifest: LoginManifest = {
   id: 'keycloak',
@@ -17,6 +20,7 @@ export const keycloakLoginManifest: LoginManifest = {
     { key: 'clientId', label: 'Client ID', type: 'text' },
     { key: 'clientSecret', label: 'Client secret', type: 'secret' },
   ],
+  guide: guide('sign-in-keycloak.md'),
   guidance: {
     steps: [
       'In the Keycloak admin console open your realm, then Clients, and create a client.',

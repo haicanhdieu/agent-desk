@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { CONTRACT_VERSION, type LoginManifest } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 export const oidcLoginManifest: LoginManifest = {
   id: 'oidc',
@@ -16,6 +19,7 @@ export const oidcLoginManifest: LoginManifest = {
     { key: 'clientId', label: 'Client ID', type: 'text' },
     { key: 'clientSecret', label: 'Client secret', type: 'secret' },
   ],
+  guide: guide('sign-in-oidc.md'),
   guidance: {
     steps: [
       'In your identity provider create an OpenID Connect client for a web application using the authorization code flow.',

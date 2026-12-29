@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   CONTRACT_VERSION,
   defineLoginPackage,
@@ -6,6 +7,8 @@ import {
   type LoginProfile,
 } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 const DEFAULT_BASE_URL = 'https://gitlab.com';
 
@@ -49,6 +52,7 @@ export const gitlabLogin: LoginPackage = defineLoginPackage({
         help: 'Leave empty for gitlab.com. Set it for a self-hosted GitLab.',
       },
     ],
+    guide: guide('sign-in-gitlab.md'),
     guidance: {
       steps: [
         'In GitLab open Preferences, Applications and add a new application.',

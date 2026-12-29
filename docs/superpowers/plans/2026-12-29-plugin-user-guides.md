@@ -431,7 +431,7 @@ for (const t of [/secret[^\n]*token/i, /closed|not shared/i, /not reachable|cann
 - Consumes: `LoginManifest.guide`, `guideProblems` (Task 2).
 - Produces: each login manifest with `guide`; redirect URL written in each as `` `<PUBLIC_ORIGIN>/auth/callback/<slug>` ``.
 
-- [ ] **Step 1: Failing tests**, one file per plugin (each guide case; `valuesByGuide` from `manifest.fields`):
+- [x] **Step 1: Failing tests**, one file per plugin (each guide case; `valuesByGuide` from `manifest.fields`):
 
 ```ts
 expect(guide).toContain('`<PUBLIC_ORIGIN>/auth/callback/<slug>`');
@@ -450,11 +450,11 @@ for (const t of ['Client authentication', 'Standard flow', '/realms', 'Credentia
 for (const t of ['.well-known/openid-configuration', 'authorization code', '`openid`', '`https`']) expect(guide).toContain(t);
 ```
 
-- [ ] **Step 2:** For each of the five packages, `pnpm --filter @agentdesk/plugin-<id>-login exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
-- [ ] **Step 3: Write the five guides** from each provider's official docs: the console path for every field (BR-63), scopes (Agent Desk requests them), the slug is part of the redirect URL, the last enabled method cannot be removed. Sign-in needs no webhook or polling.
-- [ ] **Step 4: Manifests:** add `guide`.
-- [ ] **Step 5:** Run Step 2's commands. Expected: PASS.
-- [ ] **Step 6:** Commit `feat(github-login): add sign-in guides for the login plugins`.
+- [x] **Step 2:** For each of the five packages, `pnpm --filter @agentdesk/plugin-<id>-login exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
+- [x] **Step 3: Write the five guides** from each provider's official docs: the console path for every field (BR-63), scopes (Agent Desk requests them), the slug is part of the redirect URL, the last enabled method cannot be removed. Sign-in needs no webhook or polling.
+- [x] **Step 4: Manifests:** add `guide`.
+- [x] **Step 5:** Run Step 2's commands. Expected: PASS.
+- [x] **Step 6:** Commit `feat(github-login): add sign-in guides for the login plugins`.
 
 ---
 
