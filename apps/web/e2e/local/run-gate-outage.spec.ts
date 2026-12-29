@@ -16,7 +16,8 @@ import { API, cancelRun, commentOnNewTicket, endLiveRuns, ok, projectFor, runOf,
  * (docs/runbooks/tests-and-e2e.md section 3a).
  *
  * The 15-minute give-up and the backoff waits are not proven here (fixed constants): see
- * apps/worker/test/run.workflow.slot-retry.test.ts.
+ * apps/worker/test/run.workflow.slot-retry.test.ts for a run and apps/worker/test/setup-test.workflow.test.ts for a
+ * setup test.
  */
 test.describe.configure({ timeout: 420_000, mode: 'serial' });
 
