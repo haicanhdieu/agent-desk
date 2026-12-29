@@ -329,17 +329,24 @@ function ConnectionsRoute() {
     if (!agentOpen && wasAgentOpen.current && opener.current?.isConnected) opener.current.focus();
     wasAgentOpen.current = agentOpen;
   }, [agentOpen, agentMode]);
+  const onPaneKey = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
-    if (!(agentOpen || choicesOpen) || agentBusy || rowActions.deleteDialog) return;
-    const onKey = (e: KeyboardEvent) => {
-      // A modal on top (the menu drawer below 1024px) takes the key: Escape closes it and the pane keeps what was typed.
+    onPaneKey.current = (e) => {
+      if (!(agentOpen || choicesOpen) || agentBusy || rowActions.deleteDialog) return;
+      // A modal on top (a guide, the menu drawer below 1024px) takes the key: Escape closes it and the pane keeps what
+      // was typed.
       if (e.key !== 'Escape' || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       closeAgentPane();
       if (!agentOpen) opener.current?.focus();
     };
+  });
+  // Added once: added again on a later render it would run after an open dialog's own listener, and React commits that
+  // dialog's close between the two, so this one would no longer see it and would close the pane as well.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onPaneKey.current(e);
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   const waitingFor = useRef<ProviderDto | null>(null);
   const waitingConnect = useWaitingConnect({

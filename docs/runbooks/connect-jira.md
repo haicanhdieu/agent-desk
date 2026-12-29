@@ -4,6 +4,8 @@ Prepare a test Jira site and connect it to a deployed Agent Desk with an Atlassi
 
 **Applies to:** any deployed Agent Desk. Everywhere below, `https://<your-agent-desk-host>` means your own address. It must be exactly the deployment's `PUBLIC_ORIGIN`.
 
+The step-by-step guide for project admins is [Connect Jira](../../plugins/jira-tracker/docs/user-guides/connect-jira.md).
+
 Jira is a **board only**: it has no code host, and a project can pair a Jira board with a repo from another provider. Jira is not a way to sign in to Agent Desk.
 
 There is no Atlassian OAuth app and no `JIRA_CLIENT_ID` or `JIRA_CLIENT_SECRET` setting ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). The token way needs no deployment setting. To start a run from a Jira comment, an admin maps the commenter's Atlassian account to an Agent Desk user (see "Map provider users").

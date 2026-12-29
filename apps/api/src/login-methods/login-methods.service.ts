@@ -5,6 +5,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
   assertSlugForPlugin,
+  fillGuide,
   LoginRuleError,
   wouldLeaveNoEnabled,
   type LoginRegistry,
@@ -111,6 +112,7 @@ export class LoginMethodsService {
       fields: pkg.manifest.fields,
       guidance: pkg.manifest.guidance,
       callbackUrl: `${origin}/auth/callback/{slug}`,
+      ...(pkg.manifest.guide ? { guide: fillGuide(pkg.manifest.guide, this.config.PUBLIC_ORIGIN) } : {}),
     }));
   }
 

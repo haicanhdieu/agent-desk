@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   CONTRACT_VERSION,
   defineLoginPackage,
@@ -6,6 +7,8 @@ import {
   type PluginFetch,
 } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 const API = 'https://api.github.com';
 
@@ -46,6 +49,7 @@ export const githubLogin: LoginPackage = defineLoginPackage({
         messages: { required: 'Enter the Client secret of the OAuth App.' },
       },
     ],
+    guide: guide('sign-in-github.md'),
     guidance: {
       steps: [
         'In GitHub, open Settings, Developer settings, OAuth Apps and choose New OAuth App.',

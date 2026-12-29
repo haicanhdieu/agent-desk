@@ -92,7 +92,7 @@ People sign in through login methods that a platform admin adds in the app (plat
 3. A person needs a verified email at the provider, and an invitation (or a platform-admin entry) as for any new user. An email that already belongs to an Agent Desk user is refused until that person adds the method from their Profile.
 4. The last enabled method cannot be disabled or deleted (409). Deleting a method leaves the accounts people signed in with.
 
-On a new platform the first method is added in step 6.
+On a new platform the first method is added in step 6. The step-by-step guide for each provider is listed in the [user guides](../user-guides/README.md).
 
 ### Personal access tokens for runs (GitHub and GitLab)
 

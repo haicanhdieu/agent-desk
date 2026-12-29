@@ -27,6 +27,12 @@ describe('needsCodeGates', () => {
     expect(needsCodeGates(['.agent/models.json'])).toBe(true);
   });
 
+  it('runs the code gates for plugin guides and the guide index', () => {
+    expect(needsCodeGates(['plugins/github-scm/docs/user-guides/connect-github-app.md'])).toBe(true);
+    expect(needsCodeGates(['docs/user-guides/README.md'])).toBe(true);
+    expect(needsCodeGates(['docs/runbooks/README.md'])).toBe(false);
+  });
+
   it('fails safe: an empty file list runs the code gates', () => {
     expect(needsCodeGates([])).toBe(true);
   });

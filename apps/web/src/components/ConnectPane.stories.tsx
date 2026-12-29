@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
-import { acmeBoard, providerFixtures, trelloManaged } from '../mocks/dto/providers';
+import { acmeBoard, trelloManaged } from '../mocks/dto/providers';
+import { guidedProviderFixtures } from '@/mocks/guides';
 import { ConnectPane } from './ConnectPane';
 
-const [github, gitlab, jira] = providerFixtures;
+const [github, gitlab, jira] = guidedProviderFixtures;
 if (!github || !gitlab || !jira) throw new Error('provider fixtures lost GitHub, GitLab or Jira');
 const typed = { site: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev' };
 const appTyped = { appId: '1234567', slug: 'harbor-labs-desk' };
@@ -15,7 +16,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   args: {
     mode: 'add',
-    providers: providerFixtures.slice(0, 4),
+    providers: guidedProviderFixtures.slice(0, 4),
     provider: jira,
     onPick: fn(),
     onBack: fn(),
@@ -273,5 +274,56 @@ export const ChooseAccount: Story = {
         { id: '1002', name: 'kim-hale' },
       ],
     },
+  },
+};
+
+/** The guide open over the pane: Close or Escape returns to the form as it was. */
+export const GuideOpen: Story = {
+  args: { initialFields: typed },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole('button', { name: 'Read the setup guide' }));
+    await expect(await canvas.findByRole('dialog', { name: 'Jira setup guide' })).toBeInTheDocument();
+  },
+};
+/** A plugin with no guide: no line and no button. */
+export const NoGuide: Story = {
+  args: { provider: { ...jira, connect: jira.connect.map((m) => ({ ...m, guide: undefined })) } },
+};
+
+const openGuide = async (canvasElement: HTMLElement, title: string) => {
+  const canvas = within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole('button', { name: 'Read the setup guide' }));
+  await canvas.findByRole('dialog', { name: title });
+};
+const pickMethod = (canvasElement: HTMLElement, name: RegExp) =>
+  userEvent.click(within(canvasElement.ownerDocument.body).getByRole('radio', { name }));
+
+/** GitHub App selected: the button opens the App guide. */
+export const GitHubAppGuide: Story = {
+  args: { provider: github },
+  play: async ({ canvasElement }) => {
+    await openGuide(canvasElement, 'GitHub setup guide: GitHub App');
+  },
+};
+/** Personal access token selected: the button opens the token guide, with no App steps. */
+export const GitHubTokenGuide: Story = {
+  args: { provider: github },
+  play: async ({ canvasElement }) => {
+    await pickMethod(canvasElement, /Personal access token/);
+    await openGuide(canvasElement, 'GitHub setup guide: Personal access token');
+  },
+};
+export const GitLabBotGuide: Story = {
+  args: { provider: gitlab },
+  play: async ({ canvasElement }) => {
+    await openGuide(canvasElement, 'GitLab setup guide: Bot account');
+  },
+};
+export const GitLabTokenGuide: Story = {
+  args: { provider: gitlab },
+  play: async ({ canvasElement }) => {
+    await pickMethod(canvasElement, /Personal access token/);
+    await openGuide(canvasElement, 'GitLab setup guide: Personal access token');
   },
 };

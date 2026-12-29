@@ -1,10 +1,14 @@
 import type { ConnectionHealth, ProviderDto } from '@agentdesk/contracts';
+import { connectCallbackUrl, fillGuide } from './guide';
 import type { InstalledProvider, ProviderRegistry } from './registry';
 
 /** The API shape of an installed provider. Copies only the data fields, never the runtime or secret shapes. */
 export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: string }): ProviderDto {
   const m = p.manifest;
-  const origin = originOf(opts?.publicOrigin);
+  const publicOrigin = opts?.publicOrigin;
+  const origin = originOf(publicOrigin);
+  const filled = (guide: string | undefined) =>
+    guide !== undefined && publicOrigin ? { guide: fillGuide(guide, publicOrigin) } : {};
   return {
     id: m.id,
     displayName: m.displayName,
@@ -16,11 +20,25 @@ export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: stri
         const fields = c.fields.map((f) => ({ ...f }));
         // The allowed origin is the one the desk serves; the plugin only says how to describe it.
         return c.origin && origin !== null
-          ? { ...c, fields, origin: { ...c.origin, value: origin } }
-          : { ...c, fields };
+          ? { ...c, ...filled(c.guide), fields, origin: { ...c.origin, value: origin } }
+          : { ...c, ...filled(c.guide), fields };
       }
       // A redirect method carries the fields the person fills in before the redirect.
-      return c.setup ? { ...c, setup: c.setup.map((f) => ({ ...f })) } : { ...c };
+      const { callback, setup, ...rest } = c;
+      return {
+        ...rest,
+        ...filled(c.guide),
+        ...(setup ? { setup: setup.map((f) => ({ ...f })) } : {}),
+        ...(callback && publicOrigin
+          ? {
+              callback: {
+                label: callback.label,
+                value: connectCallbackUrl(publicOrigin, m.id),
+                help: callback.help,
+              },
+            }
+          : {}),
+      };
     }),
     intake: [...m.intake],
     webhookSetup: m.webhookSetup

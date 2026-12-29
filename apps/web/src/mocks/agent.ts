@@ -193,7 +193,16 @@ export function agentCapabilitiesOf(
   const kind = agentKindOf(provider);
   if (kind === undefined) return undefined;
   const cap = AGENT_PLUGIN_CAPABILITIES[kind];
-  return cap && { ...cap, effortLevels: [...cap.effortLevels] };
+  return cap && { ...withoutGuides(cap), effortLevels: [...cap.effortLevels] };
+}
+
+/** The mock catalog's guides are samples: a plugin that is not in the list has no real guide, so it shows none. */
+function withoutGuides(cap: AgentPluginDto['capabilities']): AgentPluginDto['capabilities'] {
+  return {
+    ...cap,
+    noCredentialGuide: undefined,
+    credentialTypes: cap.credentialTypes.map((t) => ({ ...t, guide: undefined })),
+  };
 }
 
 /** The capability row of a provider that always exists: the plugin's data, the fixture table, then a generic row. */

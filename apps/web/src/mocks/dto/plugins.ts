@@ -12,6 +12,9 @@ export const orgPluginDtos: PluginSettingDto[] = orgPluginRows.map((row) => Plug
 
 const API_KEY_HELP = 'Billed per token. Usage cost shows on each run.';
 
+/** A short sample guide, distinct per credential choice. */
+const sampleGuide = (subject: string): string => `## ${subject} sample guide\n\nSample steps for ${subject}.\n`;
+
 const claude = AgentPluginDto.parse({
   id: 'claude',
   displayName: 'Claude',
@@ -21,12 +24,20 @@ const claude = AgentPluginDto.parse({
     credentialTypes: [
       {
         type: 'oauth_token',
+        guide: sampleGuide('Claude Code subscription token'),
         label: 'Subscription token',
         valueLabel: 'Subscription token',
         help: 'Paste the token from your Claude subscription. It is saved write-only and never shown again.',
         runsRefused: false,
       },
-      { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP, runsRefused: false },
+      {
+        type: 'api_key',
+        guide: sampleGuide('Claude Code API key'),
+        label: 'API key',
+        valueLabel: 'API key',
+        help: API_KEY_HELP,
+        runsRefused: false,
+      },
     ],
     baseUrl: {
       help: 'Optional. Leave empty for Anthropic’s default. Runs get it as ANTHROPIC_BASE_URL. Public https addresses only. Changing it needs the credential again.',
@@ -66,12 +77,20 @@ const codex = AgentPluginDto.parse({
     credentialTypes: [
       {
         type: 'auth_json',
+        guide: sampleGuide('Codex sign-in file'),
         label: 'Sign-in file (auth.json)',
         valueLabel: 'auth.json contents',
         help: 'Paste the contents of the auth.json file Codex CLI writes when you sign in. It is saved write-only and never shown again.',
         runsRefused: false,
       },
-      { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP, runsRefused: false },
+      {
+        type: 'api_key',
+        guide: sampleGuide('Codex API key'),
+        label: 'API key',
+        valueLabel: 'API key',
+        help: API_KEY_HELP,
+        runsRefused: false,
+      },
     ],
     baseUrl: null,
     modelHelp: 'Rules that don’t name a model use this one.',
@@ -107,13 +126,22 @@ const opencode = AgentPluginDto.parse({
     credentialTypes: [
       {
         type: 'auth_json',
+        guide: sampleGuide('OpenCode sign-in file'),
         label: 'Credentials file',
         valueLabel: 'Credentials file',
         help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. Runs take a ChatGPT sign-in (openai) and API keys for OpenAI, Anthropic and OpenRouter. It contains secrets: it is stored write-only and never shown again.',
         runsRefused: false,
       },
-      { type: 'api_key', label: 'API endpoint and key', valueLabel: 'API key', help: API_KEY_HELP, runsRefused: false },
+      {
+        type: 'api_key',
+        guide: sampleGuide('OpenCode API key'),
+        label: 'API endpoint and key',
+        valueLabel: 'API key',
+        help: API_KEY_HELP,
+        runsRefused: false,
+      },
     ],
+    noCredentialGuide: sampleGuide('OpenCode no sign-in'),
     baseUrl: {
       help: 'Must be an OpenAI-compatible chat-completions endpoint on public https. localhost and endpoints that only offer /v1/responses are not supported.',
       requiredFor: ['api_key'],

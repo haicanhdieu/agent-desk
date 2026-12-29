@@ -1,7 +1,7 @@
 # 0101. Web app
 
 - Status: Accepted
-- Last verified: 2026-12-28 against ccd14a92 plus the legacy `?tab` redirects; only the legacy address in the provider names rule re-checked (earlier: 2026-12-27 against 22a7e67a plus the Markdown in typed messages change)
+- Last verified: the Markdown renderers (the guide dialog) and the provider names guard on 2026-12-29 against 0b53578c; 2026-12-28 against ccd14a92 plus the legacy `?tab` redirects; only the legacy address in the provider names rule re-checked (earlier: 2026-12-27 against 22a7e67a plus the Markdown in typed messages change)
 - Replaces: ADR-0003, ADR-0028 (UI side), ADR-0054 (web stays provider-agnostic)
 
 ## Scope
@@ -52,14 +52,15 @@ The SPA in `apps/web`: routing, org pinning, serving, the shell, layers, lists a
 
 ### Untrusted text
 
-- Repo, ticket and agent text is untrusted. Markdown is rendered only with Streamdown's sanitizing pipeline; MUST NOT use `dangerouslySetInnerHTML`. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
-- In both renderers, images are never fetched (alt text or URL is shown), unsafe link schemes are dropped, and links open in a new tab with `noopener noreferrer`. New renderers MUST do the same. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
+- Repo, ticket and agent text is untrusted. Markdown is rendered only with Streamdown's sanitizing pipeline; MUST NOT use `dangerouslySetInnerHTML`. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`, `apps/web/src/components/markdownParts.tsx`
+- A plugin's setup guide ([0105](0105-provider-plugins-and-connections.md), [0103](0103-identity-sign-in-and-orgs.md)) opens in a dialog from its form. It is rendered with Streamdown's sanitizing pipeline and raw HTML skipped (`skipHtml`); the renderer is loaded lazily. `apps/web/src/components/GuideDialog.tsx`, `apps/web/src/components/markdownParts.tsx`
+- In all three renderers, images are never fetched (alt text or URL is shown), unsafe link schemes are dropped, and links open in a new tab with `noopener noreferrer`. New renderers MUST do the same. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`, `apps/web/src/components/markdownParts.tsx`
 - The skill preview also skips raw HTML (`skipHtml`). The transcript sanitizes raw HTML in the agent's text instead of skipping it, and in a person's messages and in subagents' tasks and reports shows as typed what Markdown would hide: tags, link definitions, footnotes, link titles, image addresses, link addresses other than lower-case `http(s):` and `mailto:`, character references, backslashes, a table with a row longer than its header, a code block with words after its language, and the indentation of a paragraph’s later lines. `apps/web/src/components/SkillPreview.tsx`, `apps/web/src/components/TranscriptThread.tsx`
 - Mermaid is drawn only in the skill preview, with `securityLevel: 'strict'` and `img`, `style`, `src` and `srcset` forbidden. `apps/web/src/components/SkillPreview.tsx`
 
 ### Provider names
 
-- New web code MUST NOT write a provider name, flow or wording. Show what `ProviderDto` and `WebhookConfigurationDto` carry and branch on that data, never on a provider id. A guard test covers the connection and webhook UI. `apps/web/src/provider-agnostic.test.ts`
+- New web code MUST NOT write a provider name, flow or wording. Show what `ProviderDto` and `WebhookConfigurationDto` carry and branch on that data, never on a provider id. A guard test covers the connection and webhook UI and the guide dialog. `apps/web/src/provider-agnostic.test.ts`
 
 ## Why
 

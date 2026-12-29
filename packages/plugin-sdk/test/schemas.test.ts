@@ -251,8 +251,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.20.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.20.0');
+  it('CONTRACT_VERSION is 2.21.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.21.0');
   });
 });
 
@@ -598,5 +598,42 @@ describe('PodAccessSchema comment reply rule', () => {
 
   it('comment reply rule: refuses 9 rules', () => {
     expect(ok(Array.from({ length: 9 }, () => rule()))).toBe(false);
+  });
+});
+
+describe('ConnectMethodSchema guide and callback', () => {
+  const redirect = { id: 'app', label: 'App', description: 'd', kind: 'redirect', actsAsPerson: false };
+  const form = {
+    id: 'token',
+    label: 'Token',
+    description: 'd',
+    kind: 'form',
+    fields: [{ key: 'token', label: 'Token', type: 'secret' }],
+    actsAsPerson: false,
+  };
+
+  it('keeps a guide of up to 40,000 characters on both method kinds', () => {
+    for (const method of [redirect, form]) {
+      const parsed = ConnectMethodSchema.parse({ ...method, guide: 'x'.repeat(40_000) });
+      expect(parsed.guide, method.kind).toHaveLength(40_000);
+    }
+  });
+
+  it('refuses an empty or over-long method guide', () => {
+    for (const method of [redirect, form]) {
+      for (const guide of ['', 'x'.repeat(40_001)]) {
+        expect(ConnectMethodSchema.safeParse({ ...method, guide }).success, method.kind).toBe(false);
+      }
+    }
+  });
+
+  it('keeps the callback label and help of a redirect method', () => {
+    const callback = { label: 'Callback URL', help: 'Paste it at the provider.' };
+    const parsed = ConnectMethodSchema.parse({ ...redirect, callback });
+    expect(parsed.kind === 'redirect' ? parsed.callback : undefined).toEqual(callback);
+  });
+
+  it('refuses a callback without help', () => {
+    expect(ConnectMethodSchema.safeParse({ ...redirect, callback: { label: 'Callback URL' } }).success).toBe(false);
   });
 });

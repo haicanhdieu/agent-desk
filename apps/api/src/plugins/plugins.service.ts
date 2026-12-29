@@ -3,6 +3,7 @@ import { orgPluginSettings, platformPluginSettings, withOrg, type Db } from '@ag
 import type { AgentPluginDto, AvailablePluginsDto, OrgPluginSettingDto, PluginSettingDto } from '@agentdesk/contracts';
 import {
   effectiveAvailability,
+  fillGuide,
   refusesUnverifiedSignIn,
   toProviderDto,
   type AgentRegistry,
@@ -207,6 +208,7 @@ export class PluginsService {
       .filter((p) => p.capabilities.code || p.capabilities.board)
       .map((p) => toProviderDto(p, { publicOrigin: this.config.PUBLIC_ORIGIN }))
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    const fill = (guide: string): string => fillGuide(guide, this.config.PUBLIC_ORIGIN);
     const agents = this.agents
       .list()
       .filter(({ manifest }) => on(agentPluginId(manifest)))
@@ -218,9 +220,13 @@ export class PluginsService {
           ...manifest.capabilities,
           credentialTypes: manifest.capabilities.credentialTypes.map((t) => ({
             ...t,
+            ...(t.guide ? { guide: fill(t.guide) } : {}),
             // The worker refuses the same runs (ADR 0107): this only says so before one starts.
             runsRefused: refusesUnverifiedSignIn(this.config) && t.signInFile === true && t.brokerVerified !== true,
           })),
+          ...(manifest.capabilities.noCredentialGuide
+            ? { noCredentialGuide: fill(manifest.capabilities.noCredentialGuide) }
+            : {}),
         },
         skillFolder: manifest.skillFolder,
         reservedEnvPrefixes: manifest.reservedEnvPrefixes,

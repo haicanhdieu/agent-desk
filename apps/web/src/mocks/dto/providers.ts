@@ -5,6 +5,32 @@ import type { ProviderDto } from '@agentdesk/contracts';
 // 13.21.0 (CC0 data), https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/<name>.svg. The fake plugins send none,
 // so the web app draws the monogram for them.
 
+/**
+ * The origin the provider list supplies for a provider that asks the person to allow one (public origin, no path).
+ * The texts below are data: a Trello-like provider repeats the Trello plugin manifest copy so the screens can be
+ * proven against it; no component reads a provider name.
+ */
+export const MOCK_PUBLIC_ORIGIN = 'https://desk.example.test';
+
+/** A short sample guide, distinct per subject. The real text ships with each plugin. */
+const sampleGuide = (subject: string): string => `## ${subject} sample guide\n\nSample steps for ${subject}.\n`;
+
+const githubAppGuide = `## GitHub App sample guide
+
+- Create a GitHub App.
+- Install it on your account.
+
+| Setting | Value |
+| ------- | ----- |
+| Callback URL | \`${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback\` |
+
+\`\`\`text
+Contents: Read and write
+\`\`\`
+
+Read [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps).
+`;
+
 const github: ProviderDto = {
   id: 'github',
   displayName: 'GitHub',
@@ -20,9 +46,15 @@ const github: ProviderDto = {
     {
       kind: 'redirect',
       id: 'app',
+      guide: githubAppGuide,
+      callback: {
+        label: 'Callback URL',
+        value: `${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback`,
+        help: 'Add it as a Callback URL in your GitHub App if you fill in Client ID and Client secret.',
+      },
       label: 'GitHub App',
       description: 'This project uses its own GitHub App. You enter its App ID, slug and private key, then install it.',
-      note: 'The App must be installed on the account that owns the repositories.',
+      note: 'The App must be installed on the GitHub account that owns the repositories you want to use. Grant the App these repository permissions: Contents (Read and write), Issues (Read and write), and Pull requests (Read and write), and this organization permission: Members: read. For webhooks, connect first, then use Configure webhook and subscribe to Issue comments.',
       actsAsPerson: false,
       setup: [
         {
@@ -62,6 +94,7 @@ const github: ProviderDto = {
     {
       kind: 'form',
       id: 'pat',
+      guide: sampleGuide('GitHub personal access token'),
       label: 'Personal access token',
       description: 'Agent Desk acts as you. Comments and pull requests show your login.',
       fields: [
@@ -114,6 +147,7 @@ const gitlab: ProviderDto = {
     {
       kind: 'form',
       id: 'bot',
+      guide: sampleGuide('GitLab bot account'),
       label: 'Bot account',
       description:
         "Agent Desk acts as a bot. Comments and merge requests show the bot's name. Use a service account token, or a project or group access token.",
@@ -122,7 +156,7 @@ const gitlab: ProviderDto = {
           key: 'token',
           label: 'Access token',
           type: 'secret',
-          help: 'Needs the api and write_repository scopes. Give a project or group token the Developer role.',
+          help: 'Needs the api and write_repository scopes. Give a project or group token the Developer role. A group access token connects, but runs cannot use it.',
           messages: {
             invalid:
               'Paste a service account, project or group access token with the api and write_repository scopes that has not expired.',
@@ -134,6 +168,7 @@ const gitlab: ProviderDto = {
     {
       kind: 'form',
       id: 'pat',
+      guide: sampleGuide('GitLab personal access token'),
       label: 'Personal access token',
       description: 'Agent Desk acts as you. Comments and merge requests show your login.',
       fields: [
@@ -185,6 +220,7 @@ const jira: ProviderDto = {
     {
       kind: 'form',
       id: 'api-token',
+      guide: sampleGuide('Jira API token'),
       label: 'API token',
       description: 'Agent Desk acts as the account that owns the token.',
       fields: [
@@ -270,6 +306,7 @@ const trello: ProviderDto = {
     {
       kind: 'form',
       id: 'api-key',
+      guide: sampleGuide('Trello API key and token'),
       label: 'API key and token',
       description: 'Agent Desk acts as the account that owns the token.',
       fields: [
@@ -304,6 +341,7 @@ const fake: ProviderDto = {
     {
       kind: 'redirect',
       id: 'install',
+      guide: sampleGuide('Fake provider'),
       label: 'Use the fake provider',
       description: 'For local runs and tests. Nothing leaves this machine.',
       actsAsPerson: false,
@@ -325,6 +363,7 @@ const fakeBoard: ProviderDto = {
     {
       kind: 'form',
       id: 'token',
+      guide: sampleGuide('Fake Board token'),
       label: 'Token',
       description: 'For local runs and tests. Any token works.',
       fields: [{ key: 'token', label: 'Token', type: 'secret' }],
@@ -337,13 +376,6 @@ const fakeBoard: ProviderDto = {
   docsUrl: null,
 };
 
-/**
- * The origin the provider list supplies for a provider that asks the person to allow one (public origin, no path).
- * The texts below are data: a Trello-like provider repeats the Trello plugin manifest copy so the screens can be
- * proven against it; no component reads a provider name.
- */
-export const MOCK_PUBLIC_ORIGIN = 'https://desk.example.test';
-
 /** A Trello-like provider whose webhook the desk creates itself, with every help text of the Trello manifest. */
 export const trelloManaged: ProviderDto = {
   id: 'trello-managed',
@@ -355,6 +387,7 @@ export const trelloManaged: ProviderDto = {
     {
       kind: 'form',
       id: 'api-key',
+      guide: sampleGuide('Trello API key, secret and token'),
       label: 'API key, secret and token',
       description: 'Agent Desk acts as the account that owns the token.',
       fields: [
@@ -425,6 +458,7 @@ export const exampleBoard: ProviderDto = {
     {
       kind: 'form',
       id: 'api-key',
+      guide: sampleGuide('Example Board API key'),
       label: 'API key and token',
       description: 'Agent Desk acts as the account that owns the token.',
       fields: [
@@ -453,6 +487,7 @@ export const acmeBoard: ProviderDto = {
     {
       kind: 'form',
       id: 'api-key',
+      guide: sampleGuide('Acme Board API key'),
       label: 'API key and token',
       description: 'Agent Desk acts as the account that owns the token.',
       fields: [

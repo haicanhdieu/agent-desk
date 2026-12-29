@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import type { AgentManifest } from '@agentdesk/plugin-sdk';
 import { CONTRACT_VERSION } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 // Built-in names from the agent spike; each is provider-prefixed.
 export const BUILTIN_MODELS = [
@@ -21,6 +24,7 @@ export const manifest: AgentManifest = {
         type: 'auth_json',
         label: 'Credentials file',
         valueLabel: 'Credentials file',
+        guide: guide('connect-opencode-credentials-file.md'),
         help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. Runs take a ChatGPT sign-in (openai) and API keys for OpenAI, Anthropic and OpenRouter. It contains secrets: it is stored write-only and never shown again.',
         signInFile: true,
         brokerVerified: true,
@@ -34,6 +38,7 @@ export const manifest: AgentManifest = {
         type: 'api_key',
         label: 'API endpoint and key',
         valueLabel: 'API key',
+        guide: guide('connect-opencode-api-key.md'),
         help: 'Billed per token. Usage cost shows on each run.',
       },
     ],
@@ -44,6 +49,7 @@ export const manifest: AgentManifest = {
     modelHelp: "Use provider/model, for example anthropic/claude-sonnet-4-5. Leave it empty to use OpenCode's default.",
     supportsMaxTurns: false,
     credentialOptional: true,
+    noCredentialGuide: guide('connect-opencode-free.md'),
     modelOptional: true,
     builtinModels: BUILTIN_MODELS,
     effortLevels: [],

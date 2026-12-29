@@ -17,6 +17,8 @@ export const LoginPluginDto = z.object({
   }),
   /** The redirect URI template; `{slug}` is replaced with the method's slug. */
   callbackUrl: z.string().min(1),
+  /** The setup guide in Markdown; `<slug>` is filled by the caller. */
+  guide: z.string().min(1).optional(),
 });
 export type LoginPluginDto = z.infer<typeof LoginPluginDto>;
 

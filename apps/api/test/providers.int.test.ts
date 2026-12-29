@@ -2,15 +2,24 @@ import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connectionSecretName, type InstalledProvider, type PluginHost } from '@agentdesk/core';
-import type { BoardDto, ConnectionDto, ProjectConnectionItemDto, ProviderDto, RepoDto } from '@agentdesk/contracts';
+import type {
+  AvailablePluginsDto,
+  BoardDto,
+  ConnectionDto,
+  LoginPluginDto,
+  ProjectConnectionItemDto,
+  ProviderDto,
+  RepoDto,
+} from '@agentdesk/contracts';
 import { CONFIG, type Config } from '../src/config/config.module';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
-import { createOrg, inviteAndLogin } from './helpers/auth';
+import { asPlatformAdmin, createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { fakeHooks, freshStateDir } from './helpers/fixtures';
 
-const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board,trello-board';
+const PLUGINS =
+  'github-code,github-board,fake-code,fake-board,fake-board-board,trello-board,claude-agent,codex-agent,opencode-agent';
 type InstalledConnect = ReturnType<InstalledProvider['runtime']>['connect'];
 /** What the fake App method asks for before it starts: sent with every redirect request to the fake plugin. */
 const APP = { appId: '123', privateKey: '-----BEGIN PRIVATE KEY-----\nMIIfake\n-----END PRIVATE KEY-----' };
@@ -736,5 +745,76 @@ describe('boards and repos', () => {
       await inject('GET', `${connectionsUrl()}/${conn.id}/repos`, admin),
     );
     expect((repos as { repoPath: string }[]).length).toBeGreaterThan(0);
+  });
+});
+
+describe('plugin setup guides on the real catalog', () => {
+  const origin = () => t.app.get<Config>(CONFIG).PUBLIC_ORIGIN.replace(/\/+$/, '');
+  const methodOf = async (provider: string, method: string) => {
+    const res = await inject('GET', '/api/providers', admin);
+    const providers = expectContract('providers.list', res) as ProviderDto[];
+    return providers.find((p) => p.id === provider)?.connect.find((m) => m.id === method);
+  };
+  /** A guide is Markdown with this deployment's address in place of the placeholder. */
+  const expectFilled = (guide: string | undefined) => {
+    expect(guide).toMatch(/^#/);
+    expect(guide).not.toContain('<PUBLIC_ORIGIN>');
+  };
+
+  it("every installed method's guide arrives with the origin filled", async () => {
+    for (const [provider, method] of [
+      ['github', 'app'],
+      ['github', 'token'],
+      ['trello', 'key'],
+    ] as const) {
+      expectFilled((await methodOf(provider, method))?.guide);
+    }
+    expect((await methodOf('github', 'app'))?.guide).toContain(`${origin()}/api/connections/github/callback`);
+    expect((await methodOf('trello', 'key'))?.guide).toContain(origin());
+  });
+
+  it('available-plugins and login-plugins carry filled guides', async () => {
+    const available = expectContract(
+      'projectPlugins.list',
+      await inject('GET', `/api/projects/${p1}/available-plugins`, admin),
+    ) as AvailablePluginsDto;
+    expect(available.agents.map((a) => a.id).sort()).toEqual(['claude', 'codex', 'opencode']);
+    for (const agent of available.agents) {
+      expect(agent.capabilities.credentialTypes.length).toBeGreaterThan(0);
+      for (const type of agent.capabilities.credentialTypes) expectFilled(type.guide);
+    }
+    expectFilled(available.agents.find((a) => a.id === 'opencode')?.capabilities.noCredentialGuide);
+
+    const platform = await asPlatformAdmin(t);
+    const logins = expectContract(
+      'platformLoginPlugins.list',
+      await inject('GET', '/api/platform/login-plugins', platform),
+    ) as LoginPluginDto[];
+    expect(logins.map((p) => p.id).sort()).toEqual(['github', 'gitlab', 'google', 'keycloak', 'oidc']);
+    for (const login of logins) {
+      expectFilled(login.guide);
+      expect(login.guide).toContain(`${origin()}/auth/callback/<slug>`);
+    }
+  });
+
+  it('GitHub App callback equals the redirect_uri of the connect start', async () => {
+    const method = await methodOf('github', 'app');
+    const callback = method?.kind === 'redirect' ? method.callback?.value : undefined;
+    expect(callback).toBe(`${origin()}/api/connections/github/callback`);
+    const connect = host.registry.get('github')?.runtime().connect;
+    if (!connect) throw new Error('the GitHub plugin is not installed');
+    const start = vi.spyOn(connect, 'startConnect').mockResolvedValue({ url: 'https://github.com/apps/my-app' });
+    try {
+      const res = await inject('POST', requestsUrl(), admin, {
+        provider: 'github',
+        method: 'app',
+        setup: { ...APP, slug: 'my-app' },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(start.mock.calls[0]?.[0].redirectUri).toBe(callback);
+    } finally {
+      start.mockRestore();
+    }
   });
 });

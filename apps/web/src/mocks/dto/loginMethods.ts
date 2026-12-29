@@ -1,15 +1,18 @@
 import { LoginMethodDto, LoginPluginDto, type ConnectFieldDto } from '@agentdesk/contracts';
 import type { SignInOffer, SignInOffers } from '@/features/auth/signInOffers';
 import type { LoginMethodView, LoginPluginView } from '@/features/platform/loginMethodViews';
+import { MOCK_PUBLIC_ORIGIN } from './providers';
 
 // The login plugin manifests and login method rows. `loginPluginDtos` and `loginMethodDtos` are the contract data
 // (`LoginPluginDto`, `LoginMethodDto`) the mock API answers with; `loginPlugins`, `loginMethods` and the `SignInOffer`s
 // are the view shapes the presentational components and stories draw.
 
-const ORIGIN = 'https://desk.example.com';
-
 /** The redirect URL a person registers at the provider. */
-export const callbackUrlFor = (slug: string): string => `${ORIGIN}/auth/callback/${slug}`;
+export const callbackUrlFor = (slug: string): string => `${MOCK_PUBLIC_ORIGIN}/auth/callback/${slug}`;
+
+/** A short sample sign-in guide: `<slug>` is filled by the form. */
+const sampleGuide = (name: string, more = ''): string =>
+  `## ${name} sign-in sample guide\n\nSet the redirect URL to \`${MOCK_PUBLIC_ORIGIN}/auth/callback/<slug>\`.\n${more}`;
 
 const clientId: ConnectFieldDto = {
   key: 'clientId',
@@ -24,6 +27,7 @@ const pluginManifests: Omit<LoginPluginView, 'callbackUrl'>[] = [
     id: 'github',
     displayName: 'GitHub',
     logo: 'github',
+    guide: sampleGuide('GitHub', '\nRead [Creating an OAuth app](https://docs.github.com/en/apps/oauth-apps).\n'),
     fields: [clientId, clientSecret],
     guidance: {
       steps: [
@@ -39,6 +43,7 @@ const pluginManifests: Omit<LoginPluginView, 'callbackUrl'>[] = [
     id: 'gitlab',
     displayName: 'GitLab',
     logo: 'gitlab',
+    guide: sampleGuide('GitLab'),
     fields: [
       {
         key: 'baseUrl',
@@ -65,6 +70,7 @@ const pluginManifests: Omit<LoginPluginView, 'callbackUrl'>[] = [
     id: 'google',
     displayName: 'Google',
     logo: 'google',
+    guide: sampleGuide('Google'),
     fields: [clientId, clientSecret],
     guidance: {
       steps: [
@@ -80,6 +86,7 @@ const pluginManifests: Omit<LoginPluginView, 'callbackUrl'>[] = [
     id: 'keycloak',
     displayName: 'Keycloak',
     logo: 'keycloak',
+    guide: sampleGuide('Keycloak'),
     fields: [
       { key: 'baseUrl', label: 'Keycloak URL', type: 'url', example: 'https://sso.example.com' },
       { key: 'realm', label: 'Realm', type: 'text', example: 'acme' },
@@ -100,6 +107,7 @@ const pluginManifests: Omit<LoginPluginView, 'callbackUrl'>[] = [
     id: 'oidc',
     displayName: 'OpenID Connect',
     logo: 'oidc',
+    guide: sampleGuide('OpenID Connect'),
     fields: [
       { key: 'issuer', label: 'Issuer URL', type: 'url', example: 'https://login.example.com' },
       clientId,
@@ -198,6 +206,7 @@ export const loginPluginDtos: LoginPluginDto[] = loginPlugins.map((p) =>
       links: [{ label: p.guidance.docsLabel, url: p.guidance.docsUrl }],
     },
     callbackUrl: p.callbackUrl,
+    guide: p.guide,
   }),
 );
 

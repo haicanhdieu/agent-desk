@@ -104,6 +104,16 @@ describe('agent plugin helpers (the pickers read the effective plugins)', () => 
     expect(views[1]).toMatchObject({ label: 'gone-agent', credentialOptional: false, credentialTypes: [] });
   });
 
+  it.each(['claude', 'codex', 'opencode'])(
+    'a saved %s agent whose plugin is not in the list gets no guide from the mock catalog',
+    (provider) => {
+      const view = agentKindViewsOf([], provider).find((v) => v.kind === provider);
+      expect(view?.credentialTypes.length).toBeGreaterThan(0);
+      expect(view?.credentialTypes.filter((t) => t.guide !== undefined)).toEqual([]);
+      expect(view?.noCredentialGuide).toBeUndefined();
+    },
+  );
+
   it('a row for an agent whose provider is in no list renders without throwing', () => {
     const row = toAgentRowView({ ...claude, provider: 'some-new-agent', accountLabel: null });
     expect(row.providerLabel).toBe('some-new-agent');

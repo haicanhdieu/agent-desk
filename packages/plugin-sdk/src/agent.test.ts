@@ -101,3 +101,29 @@ describe('runAgentContractSuite', () => {
     baseUrl: null,
   });
 });
+
+describe('agent capability guides', () => {
+  const [type] = manifest.capabilities.credentialTypes;
+
+  it('keeps a guide per credential type and one for no credential', () => {
+    const guide = 'x'.repeat(40_000);
+    const parsed = AgentCapabilitiesSchema.parse({
+      ...manifest.capabilities,
+      credentialTypes: [{ ...type, guide }],
+      noCredentialGuide: guide,
+    });
+    expect(parsed.credentialTypes[0]?.guide).toHaveLength(40_000);
+    expect(parsed.noCredentialGuide).toHaveLength(40_000);
+  });
+
+  it('refuses an empty or over-long guide', () => {
+    for (const guide of ['', 'x'.repeat(40_001)]) {
+      const caps = manifest.capabilities;
+      expect(
+        AgentCapabilitiesSchema.safeParse({ ...caps, credentialTypes: [{ ...type, guide }] }).success,
+        `${guide.length}`,
+      ).toBe(false);
+      expect(AgentCapabilitiesSchema.safeParse({ ...caps, noCredentialGuide: guide }).success).toBe(false);
+    }
+  });
+});

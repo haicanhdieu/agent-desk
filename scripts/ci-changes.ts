@@ -5,9 +5,11 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 // A file is docs-only when it is Markdown (docs, agent skills, READMEs). Only Markdown: a script or config under
-// docs/ or .agent/ could still change behaviour. Markdown under .github/ other than the PR template is treated as code.
+// docs/ or .agent/ could still change behaviour. Markdown under .github/ other than the PR template is treated as code,
+// and so are the plugin guides (content the API serves) and their index (a test checks its links).
 function isDocsOnly(file: string): boolean {
   if (!file.endsWith('.md')) return false;
+  if (/^plugins\/[^/]+\/docs\//.test(file) || file.startsWith('docs/user-guides/')) return false;
   return !file.startsWith('.github/') || file === '.github/pull_request_template.md';
 }
 

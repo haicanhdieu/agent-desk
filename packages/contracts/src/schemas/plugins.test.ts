@@ -125,3 +125,19 @@ describe('plugin management schemas', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 });
+
+describe('AgentPluginDto guides', () => {
+  it('keeps the guide of each credential type and the no credential guide', () => {
+    const [type] = agentPlugin.capabilities.credentialTypes;
+    const parsed = AgentPluginDto.parse({
+      ...agentPlugin,
+      capabilities: {
+        ...agentPlugin.capabilities,
+        credentialTypes: [{ ...type, guide: 'Type guide' }],
+        noCredentialGuide: 'No credential guide',
+      },
+    });
+    expect(parsed.capabilities.credentialTypes[0]?.guide).toBe('Type guide');
+    expect(parsed.capabilities.noCredentialGuide).toBe('No credential guide');
+  });
+});

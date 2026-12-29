@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import type { ProviderManifest } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 export const githubManifest: ProviderManifest = {
   id: 'github',
-  contractVersion: '2.19.0',
+  contractVersion: '2.21.0',
   displayName: 'GitHub',
   // simple-icons 13.21.0 "github" (https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/github.svg), CC0.
   logo: {
@@ -18,7 +21,12 @@ export const githubManifest: ProviderManifest = {
       label: 'GitHub App',
       description:
         'Create a GitHub App for this project, then enter its App ID, URL slug, and downloaded private key. Agent Desk uses the App installation to access only repositories where you install the App. If the App is not installed yet, GitHub opens in a new tab: select the account and repositories the App should access, then install it. Agent Desk connects by itself when that is done.',
-      note: 'The App must be installed on the GitHub account that owns the repositories you want to use. Grant the App these repository permissions: Contents (Read and write), Issues (Read and write), and Pull requests (Read and write). Subscribe to the Issue comment webhook event if you want webhook-based updates.',
+      note: 'The App must be installed on the GitHub account that owns the repositories you want to use. Grant the App these repository permissions: Contents (Read and write), Issues (Read and write), and Pull requests (Read and write), and this organization permission: Members: read. For webhooks, connect first, then use Configure webhook and subscribe to Issue comments.',
+      guide: guide('connect-github-app.md'),
+      callback: {
+        label: 'Callback URL',
+        help: 'Add it as a Callback URL in your GitHub App if you fill in Client ID and Client secret.',
+      },
       kind: 'redirect',
       actsAsPerson: false,
       setup: [
@@ -78,6 +86,7 @@ export const githubManifest: ProviderManifest = {
       id: 'token',
       label: 'Personal access token',
       description: 'Agent Desk acts as you. Comments and pull requests show your login.',
+      guide: guide('connect-github-token.md'),
       kind: 'form',
       fields: [
         {

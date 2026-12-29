@@ -298,6 +298,56 @@ async function redirectChecks(
   );
 }
 
+const FENCED_CODE = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm;
+const INLINE_CODE = /(`+)(?:(?!\n\n)[\s\S])*?\1/g;
+/** Inline link and image targets, and reference definitions. */
+const LINK_TARGET = /\]\(\s*<?([^)\s>]*)[^)]*\)|^[ \t]*\[[^\]]+\]:[ \t]*<?([^\s>]*)>?.*$/gm;
+const TOKEN_SHAPE =
+  /(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|glpat-|sk-|ATATT|eyJ|whsec_)[A-Za-z0-9_-]{16,}|BEGIN [A-Z ]*PRIVATE KEY/;
+/** Operator and code details a user guide never holds. */
+const OPERATOR_TERMS = [
+  /(?<![A-Za-z0-9_])\.env(?![A-Za-z0-9_])/,
+  /PROVIDER_PLUGINS|GITLAB_BASE_URL|ANTHROPIC_BASE_URL|kubectl|k3s|devbox/,
+  /apps\/(?:api|web|worker)|packages\/(?:core|contracts)/,
+];
+
+/** What makes any plugin's guide unsafe to serve; empty when it is safe. */
+function guideSafetyProblems(markdown: string): string[] {
+  const problems: string[] = [];
+  if (markdown.length > 40_000) problems.push('longer than 40,000 characters');
+  const prose = markdown.replace(FENCED_CODE, '').replace(INLINE_CODE, '');
+  if (/<[A-Za-z!/_][^<>]*>/.test(prose)) problems.push('a <...> outside code');
+  if (prose.includes('![')) problems.push('an image');
+  for (const link of prose.matchAll(LINK_TARGET)) {
+    const target = link[1] ?? link[2] ?? '';
+    if (!target.startsWith('https://')) problems.push(`a link that is not https: ${target}`);
+  }
+  for (const [placeholder] of markdown.matchAll(/<public[^<>]*>/gi)) {
+    if (placeholder !== '<PUBLIC_ORIGIN>') problems.push(`a mistyped placeholder: ${placeholder}`);
+  }
+  if (TOKEN_SHAPE.test(markdown)) problems.push('text shaped like a credential');
+  return problems;
+}
+
+/**
+ * The safety problems, plus what the guides of Agent Desk's own plugins must also hold to: no operator or code detail,
+ * no draft mark, and dated official docs. `runContractChecks` does not hold another author's plugin to these.
+ */
+export function guideProblems(markdown: string): string[] {
+  const problems = guideSafetyProblems(markdown);
+  const text = markdown.replace(LINK_TARGET, ']');
+  for (const term of OPERATOR_TERMS) {
+    const found = term.exec(text);
+    if (found) problems.push(`an operator or code detail: ${found[0]}`);
+  }
+  if (/to be checked/i.test(markdown)) problems.push('a "to be checked" mark');
+  const docs = markdown.split(/^## Official docs[ \t]*$/m)[1]?.split(/^#{1,2} /m)[0] ?? '';
+  if (!docs.includes('https://') || !/checked \d{4}-\d{2}-\d{2}/.test(docs)) {
+    problems.push('no "## Official docs" section with an https link and the date checked');
+  }
+  return problems;
+}
+
 export async function runContractChecks(i: {
   pkg: ProviderPackage;
   deps: PluginDeps;
@@ -320,6 +370,12 @@ export async function runContractChecks(i: {
     major(manifest.contractVersion) === major(CONTRACT_VERSION),
     `manifest ${manifest.contractVersion}, sdk ${CONTRACT_VERSION}`,
   );
+
+  for (const method of manifest.connect) {
+    if (method.guide === undefined) continue;
+    const problems = guideSafetyProblems(method.guide);
+    add(`connect guide is safe: ${method.id}`, problems.length === 0, problems.join('; ') || 'ok');
+  }
 
   const created = await attempt(() => Promise.resolve(pkg.create(deps)));
   if (created.threw) {

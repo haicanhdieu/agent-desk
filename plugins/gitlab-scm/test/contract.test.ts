@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ProviderManifestSchema, type PluginDeps } from '@agentdesk/plugin-sdk';
-import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { guideProblems, recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { gitlabManifest, gitlabProvider } from '../src/index';
 
@@ -124,5 +124,73 @@ describe('GitLab provider contract', () => {
     );
     expect(gitlabManifest.docsUrl?.startsWith('https://')).toBe(true);
     expect(gitlabManifest.docsUrl).toMatch(/docs\/runbooks\/connect-gitlab\.md$/);
+  });
+
+  const methodOf = (id: string) => gitlabManifest.connect.find((m) => m.id === id);
+  const guideOf = (id: string): string => methodOf(id)?.guide ?? '';
+  const fieldsOf = (id: string) => {
+    const method = methodOf(id);
+    return method?.kind === 'form' ? method.fields : [];
+  };
+
+  it('every method has a safe guide, and no two are the same', () => {
+    const guides = gitlabManifest.connect.map((m) => m.guide);
+    for (const guide of guides) expect(guideProblems(guide ?? 'missing')).toEqual([]);
+    expect(new Set(guides).size).toBe(guides.length);
+  });
+
+  it('each guide has its own steps for every value the manifest asks for', () => {
+    const webhookValue = gitlabManifest.webhookSetup?.issuedSecret?.label;
+    for (const { id } of gitlabManifest.connect) {
+      for (const field of fieldsOf(id)) expect(guideOf(id)).toContain(`- **${field.label}**`);
+      expect(guideOf(id)).toContain(`- **${webhookValue}**`);
+    }
+  });
+
+  it('both guides cover webhooks, scopes, self-hosted addresses and errors', () => {
+    for (const guide of [guideOf('bot'), guideOf('pat')]) {
+      for (const t of [
+        '19.1',
+        '`whsec_',
+        'Comments',
+        'Confidential comments',
+        'SSL verification',
+        'polling',
+        '`api`',
+        '`write_repository`',
+        '`https://`',
+        'connect-gitlab.md',
+      ])
+        expect(guide).toContain(t);
+      expect(guide).toMatch(/internal note[^\n]*visible to everyone/i);
+      expect(guide).toMatch(/publicly reachable/i);
+      for (const t of [/scope/i, /expired/i, /wrong (token )?type/i]) expect(guide).toMatch(t);
+    }
+  });
+
+  it('the bot guide names each token type, its plan and role, and has no personal token steps', () => {
+    const bot = guideOf('bot');
+    expect(bot).toMatch(/service account/i);
+    for (const t of [
+      /project access token/i,
+      /group access token/i,
+      /Premium|Ultimate|Free/,
+      /Developer/,
+      /Maintainer/,
+      /runs (refuse|cannot use)/i,
+    ])
+      expect(bot).toMatch(t);
+    expect(bot).not.toContain('Edit profile');
+  });
+
+  it('the personal token guide states the plan and has no bot token steps', () => {
+    const pat = guideOf('pat');
+    expect(pat).toMatch(/Free|Premium|Ultimate/);
+    expect(pat).toMatch(/personal[_ ]access[_ ]tokens/i);
+    expect(pat).not.toMatch(/project access token|Developer role/i);
+  });
+
+  it('the bot token help says a group access token cannot be used by runs', () => {
+    expect(fieldsOf('bot')[0]?.help).toContain('A group access token connects, but runs cannot use it.');
   });
 });

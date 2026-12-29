@@ -57,7 +57,11 @@ test.describe('GitHub App setup guidance (#625)', () => {
 
   test('the method note shows under the fields', async ({ page }) => {
     const pane = await openGithubApp(page);
-    await expect(pane.getByText('The App must be installed on the account that owns the repositories.')).toBeVisible();
+    await expect(
+      pane.getByText(
+        'The App must be installed on the GitHub account that owns the repositories you want to use. Grant the App these repository permissions: Contents (Read and write), Issues (Read and write), and Pull requests (Read and write), and this organization permission: Members: read. For webhooks, connect first, then use Configure webhook and subscribe to Issue comments.',
+      ),
+    ).toBeVisible();
   });
 });
 

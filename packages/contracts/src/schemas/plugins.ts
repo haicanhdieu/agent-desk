@@ -53,8 +53,10 @@ export const AgentPluginDto = z.object({
         help: z.string(),
         /** Runs can't use this sign-in type on this deployment. */
         runsRefused: z.boolean(),
+        guide: z.string().min(1).optional(),
       }),
     ),
+    noCredentialGuide: z.string().min(1).optional(),
     baseUrl: z.object({ help: z.string(), requiredFor: z.array(CredentialType) }).nullable(),
     modelHelp: z.string(),
     supportsMaxTurns: z.boolean(),

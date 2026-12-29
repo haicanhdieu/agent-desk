@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConnectFieldSchema } from './manifest';
+import { ConnectFieldSchema, GuideSchema } from './manifest';
 import { ProviderIdSchema } from './ids';
 import type { PluginDeps } from './plugins';
 
@@ -24,6 +24,7 @@ export const LoginManifestSchema = z.object({
   contractVersion: z.string().min(1),
   displayName: z.string().min(1),
   logo: LogoPathSchema,
+  guide: GuideSchema.optional(),
   /** Always holds a text `clientId` and a secret `clientSecret`: the host passes them to the auth library. */
   fields: z
     .array(ConnectFieldSchema)

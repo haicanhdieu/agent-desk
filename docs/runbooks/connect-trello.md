@@ -2,6 +2,8 @@
 
 Set up Trello as a **board** for an Agent Desk that people reach over the internet. You create a Trello Power-Up (this gives an API key and a secret), prepare a test board, connect Trello in Agent Desk with your own key, token and secret, create the board's webhook from Agent Desk, and check that a comment on a Trello card starts a run.
 
+The step-by-step guide for project admins is [Connect Trello](../../plugins/trello-tracker/docs/user-guides/connect-trello.md).
+
 ## No deployment key
 
 There is no server setting for Trello. The operator sets nothing: each project admin connects Trello with their own **API key**, **API token** and **API secret** in the Trello connect pane, and those values are stored per connection in the SecretStore ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). The old `TRELLO_API_KEY` and `TRELLO_API_SECRET` settings no longer exist.
