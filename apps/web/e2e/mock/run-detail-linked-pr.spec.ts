@@ -77,6 +77,8 @@ test('the run header has an icon link to the ticket, in line with the text, that
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(link).toHaveAttribute('title', /^Open #?153 in GitHub$/);
   await expect(link).toHaveText('');
+  // The old text link is gone: the icon link replaces it, it does not sit beside it.
+  await expect(header.getByRole('link', { name: /^Open in / })).toHaveCount(0);
 
   // The ref sits on the same line as the command beside it (same font, so the same bottom edge).
   const command = await header.locator('code').boundingBox();
