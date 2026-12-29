@@ -709,12 +709,12 @@ for (const g of [endpoint, free]) expect(g).not.toContain('auth export');
 
 - Consumes: the real plugin guides and catalog responses; `connectCallbackUrl` (Task 2).
 
-- [ ] **Step 1: Integration cases:** `every installed method's guide arrives with the origin filled` (`/api/providers`: GitHub `app`, `token`, Trello; no `<PUBLIC_ORIGIN>`); `available-plugins and login-plugins carry filled guides` (each agent credential type, OpenCode `noCredentialGuide`, each login plugin; `<slug>` still present in login guides); `GitHub App callback equals the redirect_uri of the connect start` (spy the GitHub runtime's `connect.startConnect`, request the `app` method, assert its `redirectUri === callback.value`). No new access tests: the spec relies on the existing ones.
-- [ ] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/providers.int.test.ts -t "guide|callback"`. Expected: PASS.
-- [ ] **Step 3: Local spec:** TC-5.6, 6.1, 6.2 (skip unless `E2E_GITHUB_PLUGIN=1`; with it set they fail instead of skipping; never submit to GitHub), 6.3 to 6.5, 10.13, 10.14, following `plugin-removed.spec.ts` for the env switch and `helpers.ts` for sign-in.
-- [ ] **Step 4: Runbook §3a:** the stack needs `PROVIDER_PLUGINS=github-code,github-board` plus the `.env.example` list; the command with `E2E_GITHUB_PLUGIN=1`; CI does not run these cases.
-- [ ] **Step 5:** With the stack restarted on that list: `E2E_GITHUB_PLUGIN=1 pnpm --filter @agentdesk/web exec playwright test e2e/local/user-guides.spec.ts -g "TC-"`. Expected: PASS. If no stack can start, say so in the PR and list the cases as not run.
-- [ ] **Step 6:** Commit `test(api): prove guides served by the real API`.
+- [x] **Step 1: Integration cases:** `every installed method's guide arrives with the origin filled` (`/api/providers`: GitHub `app`, `token`, Trello; no `<PUBLIC_ORIGIN>`); `available-plugins and login-plugins carry filled guides` (each agent credential type, OpenCode `noCredentialGuide`, each login plugin; `<slug>` still present in login guides); `GitHub App callback equals the redirect_uri of the connect start` (spy the GitHub runtime's `connect.startConnect`, request the `app` method, assert its `redirectUri === callback.value`). No new access tests: the spec relies on the existing ones.
+- [x] **Step 2:** `pnpm --filter @agentdesk/api exec vitest run test/providers.int.test.ts -t "guide|callback"`. Expected: PASS.
+- [x] **Step 3: Local spec:** TC-5.6, 6.1, 6.2 (skip unless `E2E_GITHUB_PLUGIN=1`; with it set they fail instead of skipping; never submit to GitHub), 6.3 to 6.5, 10.13, 10.14, following `plugin-removed.spec.ts` for the env switch and `helpers.ts` for sign-in.
+- [x] **Step 4: Runbook §3a:** the stack needs `PROVIDER_PLUGINS=github-code,github-board` plus the `.env.example` list; the command with `E2E_GITHUB_PLUGIN=1`; CI does not run these cases.
+- [x] **Step 5:** With the stack restarted on that list: `E2E_GITHUB_PLUGIN=1 pnpm --filter @agentdesk/web exec playwright test e2e/local/user-guides.spec.ts -g "TC-"`. Expected: PASS. If no stack can start, say so in the PR and list the cases as not run.
+- [x] **Step 6:** Commit `test(api): prove guides served by the real API`.
 
 ---
 
