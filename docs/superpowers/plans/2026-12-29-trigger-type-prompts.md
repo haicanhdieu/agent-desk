@@ -663,13 +663,13 @@ Covers BR-1 (TC-1.1 to TC-1.4), BR-2 (TC-2.1, TC-2.2), BR-3 (TC-3.1 to TC-3.5), 
 
 Covers BR-11 (TC-11.1 to TC-11.3) and BR-17 (TC-17.1 to TC-17.4).
 
-- [ ] **Step 1:** Change the last test of the file (`a scheduled spawner previews the schedule lines…`): the block has the whole repository line and neither `RULE: RAM` nor `agentdesk-status`.
-- [ ] **Step 2: Write the seven cases**, titled `#750 TC-<n.m>: …`, with the existing `openNew`, `scheduled` and `pane` helpers and the group `Added by Agent Desk (can't be edited)`.
+- [x] **Step 1:** Change the last test of the file (`a scheduled spawner previews the schedule lines…`): the block has the whole repository line and neither `RULE: RAM` nor `agentdesk-status`.
+- [x] **Step 2: Write the seven cases**, titled `#750 TC-<n.m>: …`, with the existing `openNew`, `scheduled` and `pane` helpers and the group `Added by Agent Desk (can't be edited)`.
   - TC-17.1 and TC-17.2: `lists.fail` on `rules.promptPreview` without `times`, so it always fails. TC-17.3: `times: 3` with the trigger By command, which covers the load and Query's two retries; Retry then succeeds.
   - TC-17.4: load the schedule lines, close the form, then make the route fail with a `page.evaluate` fetch wrapper (a reload would reset the store), and reopen on On a schedule.
   - The error is the text `Could not load the lines Agent Desk adds` with a Retry button (spec Q5).
-- [ ] **Step 3:** Build in mock mode, then run `E2E_TARGET=mock pnpm --filter @agentdesk/web exec playwright test e2e/mock/spawners.spec.ts -g "#750|previews the schedule lines"`. Expected: PASS.
-- [ ] **Step 4:** Commit: `test(web): prove the spawner form follows its trigger`.
+- [x] **Step 3:** Build in mock mode, then run `E2E_TARGET=mock pnpm --filter @agentdesk/web exec playwright test e2e/mock/spawners.spec.ts -g "#750|previews the schedule lines"`. Expected: PASS.
+- [x] **Step 4:** Commit: `test(web): prove the spawner form follows its trigger`.
 
 ---
 
