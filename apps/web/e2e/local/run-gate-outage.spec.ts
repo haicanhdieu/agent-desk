@@ -1,21 +1,24 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { expect, test } from '@playwright/test';
-import { API, cancelRun, commentOnNewTicket, endLiveRuns, projectFor, runOf, waitForStatus } from './helpers';
+import { SetupTestDto } from '@agentdesk/contracts';
+import { expect, type Page, test } from '@playwright/test';
+import { API, cancelRun, commentOnNewTicket, endLiveRuns, ok, projectFor, runOf, waitForStatus } from './helpers';
 
 /*
  * Local end-to-end for an unreadable capacity gate (ADR-0109): a run keeps asking for its slot past the 5 tries it had
- * before, and starts once the gate answers. The outage is made from outside the app, through Temporal: the
- * `resource-gate` workflow is replaced by a stand-in under the same id on a task queue no worker polls, so a slot request
- * is signalled and its answer can never be read. Terminating the stand-in lets the next try start a fresh gate.
+ * before, and starts once the gate answers. A setup test's first request follows the same rule. The outage is made from
+ * outside the app, through Temporal: the `resource-gate` workflow is replaced by a stand-in under the same id on a task
+ * queue no worker polls, so a slot request is signalled and its answer can never be read. Terminating the stand-in lets
+ * the next try start a fresh gate.
  *
  * Every run of the stack waits while the gate is replaced, and the fresh gate has lost the queue, so these cases run only
  * with `E2E_GATE_OUTAGE=1`, on a stack nothing else is using. They need the `temporal` CLI on PATH
  * (docs/runbooks/tests-and-e2e.md section 3a).
  *
  * The 15-minute give-up and the backoff waits are not proven here (fixed constants): see
- * apps/worker/test/run.workflow.slot-retry.test.ts.
+ * apps/worker/test/run.workflow.slot-retry.test.ts for a run and apps/worker/test/setup-test.workflow.test.ts for a
+ * setup test.
  */
 test.describe.configure({ timeout: 420_000, mode: 'serial' });
 
@@ -46,11 +49,14 @@ async function describeWorkflow(workflowId: string): Promise<z.infer<typeof Desc
   return Described.parse(JSON.parse(await temporal('workflow', 'describe', '--workflow-id', workflowId, '-o', 'json')));
 }
 
-/** The try the run's slot request is on; 0 when no request is pending. */
-async function slotTry(runId: string): Promise<number> {
-  const { pendingActivities } = await describeWorkflow(`run-${runId}`);
-  return pendingActivities.find((a) => a.activityType.name === 'requestSlot')?.attempt ?? 0;
+/** The try a workflow's pending activity is on; 0 when it is not pending. */
+async function activityTry(workflowId: string, activity: string): Promise<number> {
+  const { pendingActivities } = await describeWorkflow(workflowId);
+  return pendingActivities.find((a) => a.activityType.name === activity)?.attempt ?? 0;
 }
+
+/** The try the run's slot request is on; 0 when no request is pending. */
+const slotTry = (runId: string): Promise<number> => activityTry(`run-${runId}`, 'requestSlot');
 
 async function replaceGate(): Promise<void> {
   await temporal(
@@ -74,8 +80,13 @@ test.beforeAll(async ({ request }) => {
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
 });
 
+/** The setup test a case started, ended after it whatever happened. */
+let setupTestId = '';
+
 test.afterEach(async ({ page }) => {
   await restoreGate();
+  if (setupTestId) await page.request.post(`/api/setup-tests/${setupTestId}/end`).catch(() => null);
+  setupTestId = '';
   await endLiveRuns(page);
 });
 
@@ -106,4 +117,60 @@ test('cancelling a run while the capacity gate is unreadable ends it cancelled',
     .poll(async () => (await describeWorkflow(`run-${runId}`)).workflowExecutionInfo.status)
     .toMatch(/COMPLETED$/);
   expect(await slotTry(runId)).toBe(0);
+});
+
+/** Starts a setup test on the project, noted for the cleanup after the case. */
+async function startSetupTest(page: Page, projectId: string): Promise<void> {
+  setupTestId = SetupTestDto.parse(
+    await ok(
+      await page.request.post(`/api/projects/${projectId}/setup-tests`, { data: { script: 'echo gate outage\n' } }),
+      200,
+      'start setup test',
+    ),
+  ).id;
+}
+
+async function latestSetupTest(page: Page, projectId: string): Promise<SetupTestDto | null> {
+  return SetupTestDto.nullable().parse(
+    await ok(await page.request.get(`/api/projects/${projectId}/setup-tests/latest`), 200, 'latest setup test'),
+  );
+}
+
+/** The try the setup test's slot request is on; 0 when no request is pending. */
+const setupSlotTry = (): Promise<number> => activityTry(`setup-test-${setupTestId}`, 'requestSetupTestSlot');
+
+test('a setup test survives an unreadable capacity gate past 5 tries and passes once the gate answers', async ({
+  page,
+}) => {
+  const { projectId } = await projectFor(page);
+  await replaceGate();
+  await startSetupTest(page, projectId);
+
+  await expect.poll(setupSlotTry, { timeout: 240_000, intervals: [1000] }).toBeGreaterThan(5);
+  expect((await latestSetupTest(page, projectId))?.status).toBe('queued');
+
+  await restoreGate();
+  await expect
+    .poll(async () => (await latestSetupTest(page, projectId))?.status, { timeout: 180_000, intervals: [1000] })
+    .toBe('passed');
+  expect((await latestSetupTest(page, projectId))?.id).toBe(setupTestId);
+});
+
+test('ending a setup test while the capacity gate is unreadable ends it ended', async ({ page }) => {
+  const { projectId } = await projectFor(page);
+  await replaceGate();
+  await startSetupTest(page, projectId);
+  await expect.poll(setupSlotTry, { timeout: 60_000, intervals: [500] }).toBeGreaterThan(1);
+
+  await ok(await page.request.post(`/api/setup-tests/${setupTestId}/end`), 202, 'end setup test');
+  // A try in flight settles first, then the workflow finalizes and completes, with the gate still unreadable.
+  await expect
+    .poll(async () => (await describeWorkflow(`setup-test-${setupTestId}`)).workflowExecutionInfo.status, {
+      timeout: 180_000,
+      intervals: [1000],
+    })
+    .toMatch(/COMPLETED$/);
+  expect(await setupSlotTry()).toBe(0);
+  const ended = await latestSetupTest(page, projectId);
+  expect(ended).toMatchObject({ id: setupTestId, status: 'ended' });
 });
