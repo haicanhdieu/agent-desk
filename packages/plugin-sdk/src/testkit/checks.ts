@@ -311,8 +311,8 @@ const OPERATOR_TERMS = [
   /apps\/(?:api|web|worker)|packages\/(?:core|contracts)/,
 ];
 
-/** What makes a user guide unsafe or incomplete; empty when it is safe. */
-export function guideProblems(markdown: string): string[] {
+/** What makes any plugin's guide unsafe to serve; empty when it is safe. */
+function guideSafetyProblems(markdown: string): string[] {
   const problems: string[] = [];
   if (markdown.length > 40_000) problems.push('longer than 40,000 characters');
   const prose = markdown.replace(FENCED_CODE, '').replace(INLINE_CODE, '');
@@ -326,6 +326,15 @@ export function guideProblems(markdown: string): string[] {
     if (placeholder !== '<PUBLIC_ORIGIN>') problems.push(`a mistyped placeholder: ${placeholder}`);
   }
   if (TOKEN_SHAPE.test(markdown)) problems.push('text shaped like a credential');
+  return problems;
+}
+
+/**
+ * The safety problems, plus what the guides of Agent Desk's own plugins must also hold to: no operator or code detail,
+ * no draft mark, and dated official docs. `runContractChecks` does not hold another author's plugin to these.
+ */
+export function guideProblems(markdown: string): string[] {
+  const problems = guideSafetyProblems(markdown);
   const text = markdown.replace(LINK_TARGET, ']');
   for (const term of OPERATOR_TERMS) {
     const found = term.exec(text);
@@ -364,7 +373,7 @@ export async function runContractChecks(i: {
 
   for (const method of manifest.connect) {
     if (method.guide === undefined) continue;
-    const problems = guideProblems(method.guide);
+    const problems = guideSafetyProblems(method.guide);
     add(`connect guide is safe: ${method.id}`, problems.length === 0, problems.join('; ') || 'ok');
   }
 

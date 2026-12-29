@@ -748,6 +748,12 @@ describe('runContractChecks connect guides', () => {
     expect(failed(report)).toContain('connect guide is safe: token');
   });
 
+  it('does not hold another author’s guide to the house content rules', async () => {
+    const theirs = 'Set GITLAB_BASE_URL in your .env file (to be checked).';
+    const report = await runContractChecks({ pkg: withGuide(theirs), deps, fixtures });
+    expect(report.checks.find((c) => c.name === 'connect guide is safe: token')?.ok).toBe(true);
+  });
+
   it('passes a connect method whose guide is safe', async () => {
     const safe = '## Official docs\n\n- [Docs](https://example.com), checked 2026-12-29\n';
     const report = await runContractChecks({ pkg: withGuide(safe), deps, fixtures });
