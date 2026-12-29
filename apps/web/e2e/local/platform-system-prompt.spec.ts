@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, request, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import pg from 'pg';
 import {
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PREVIEW_VALUES,
@@ -52,6 +53,8 @@ const TEMPLATES = '/api/platform/prompt-templates';
 const SECRET_MARK = 'SECRET-TEMPLATE-MARK';
 const PLACEHOLDERS = '{{ticket_url}} {{repository}} {{user_args}}';
 const EDITOR = 'System prompt template';
+const DATABASE_URL =
+  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
 /** The web URL the fake provider gives a ticket (plugins/fake-scm `getTicket`). */
 const ticketUrlOf = (kind: 'issue' | 'pr', number: number): string =>
   kind === 'pr' ? fakeHostsUrl(`/fake/${REPO}/pulls/${number}`) : `http://fake.invalid/${REPO}/issues/${number}`;
@@ -133,7 +136,7 @@ async function promptOfNewRun(
   page: Page,
   kind: 'issue' | 'pr',
   args: string,
-): Promise<{ prompt: string; number: number }> {
+): Promise<{ prompt: string; number: number; runId: string }> {
   const { handle, projectId } = await projectFor(page);
   await allowIssueFollowUp(page, projectId);
   const number = await addFakeTicket(page, kind);
@@ -143,7 +146,7 @@ async function promptOfNewRun(
   await expect
     .poll(async () => (await runOf(page, runId)).finalPrompt, { timeout: 60_000, intervals: [200, 500, 1000] })
     .not.toBeNull();
-  return { prompt: (await runOf(page, runId)).finalPrompt ?? '', number };
+  return { prompt: (await runOf(page, runId)).finalPrompt ?? '', number, runId };
 }
 
 async function forbiddenFor(who: Actor): Promise<void> {
@@ -475,16 +478,38 @@ test.describe('BR-16: user args are shown literally', () => {
     expect(argsLine).not.toContain(`${number}`);
   });
 
-  // This e2e cannot prove multi-line args: a comment delivers only its first line
-  // (packages/core/src/router/parse-command.ts), so newlines never reach the renderer.
-  // The behaviour is proven in apps/worker/test/run.activities.int.test.ts
-  // ("arguments with braces, $& and newlines render literally on one line").
-  // Spec table row TC-16.2 is therefore not met in e2e.
-  test('TC-16.2: args on three lines show on one line', () => {
-    test.skip(
-      true,
-      'Proven by the worker test "arguments with braces, $& and newlines render literally on one line", not e2e',
-    );
+  /** Stores three-line args on this run and drops its recorded prompt, so that its next pod start records one anew. */
+  async function seedThreeLineArgs(runId: string): Promise<void> {
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      const result = await client.query('UPDATE runs SET args = $2, final_prompt = NULL WHERE id = $1', [
+        runId,
+        'line1\nline2\nline3',
+      ]);
+      expect(result.rowCount, 'the three-line args were stored').toBe(1);
+    } finally {
+      await client.end();
+    }
+  }
+
+  // The args are seeded in the database: a comment delivers only its first line
+  // (packages/core/src/router/parse-command.ts), so no command can give a run multi-line args. The paused run is then
+  // resumed, and the worker renders its prompt from the stored args.
+  test('TC-16.2: args on three lines show on one line', async ({ page }) => {
+    // autoResumeMax 0 so the fake crash pauses the run at once.
+    await setAutoResumeMax(page, (await projectFor(page)).projectId, 0);
+    const { runId } = await promptOfNewRun(page, 'issue', 'crash --fake-fail');
+    await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('paused');
+
+    await seedThreeLineArgs(runId);
+    await ok(await page.request.post(`/api/runs/${runId}/resume`), 204, 'resume run');
+    await expect
+      .poll(async () => (await runOf(page, runId)).finalPrompt, { timeout: 60_000, intervals: [200, 500, 1000] })
+      .not.toBeNull();
+    const prompt = (await runOf(page, runId)).finalPrompt ?? '';
+    expect(prompt.split('\n')).toContain('Arguments from the user: line1 line2 line3');
+    await endLiveRuns(page);
   });
 
   test('TC-16.3: replacement patterns and backticks show as typed', async ({ page }) => {
