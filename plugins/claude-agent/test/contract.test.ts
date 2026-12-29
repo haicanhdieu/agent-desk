@@ -45,6 +45,10 @@ describe('claude credential guides', () => {
     }
   });
 
+  it('says project setup has no name or account label field', () => {
+    for (const g of [sub, key]) expect(g).toContain('There is no **Name** or **Account label** field there.');
+  });
+
   const typeOf = (type: string) => claudeAgent.manifest.capabilities.credentialTypes.find((t) => t.type === type);
   const sub = typeOf('oauth_token')?.guide ?? '';
   const key = typeOf('api_key')?.guide ?? '';

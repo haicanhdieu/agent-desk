@@ -72,6 +72,11 @@ describe('opencode credential guides', () => {
     }
   });
 
+  it('says project setup has no name or account label field', () => {
+    for (const g of [file, endpoint, free])
+      expect(g).toContain('There is no **Name** or **Account label** field there.');
+  });
+
   const capabilities = opencodeAgent.manifest.capabilities;
   const typeOf = (type: string) => capabilities.credentialTypes.find((t) => t.type === type);
   const file = typeOf('auth_json')?.guide ?? '';
@@ -123,6 +128,10 @@ describe('opencode credential guides', () => {
       expect(file).toContain(t);
     }
     for (const t of [/one active/i, /delete/i, /unknown command/i, /anywhere else/i]) expect(file).toMatch(t); // BR-52
+  });
+
+  it('deleting the exported file is a numbered step of its own, before the project setup paragraph', () => {
+    expect(file).toMatch(/\n3\. Paste[^\n]*\n4\. Delete the file[^\n]*project setup[^\n]*\n\nDuring project setup/);
   });
 
   it('the endpoint guide says what the endpoint must be and who gives the values', () => {

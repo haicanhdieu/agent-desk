@@ -51,6 +51,10 @@ describe('codex credential guides', () => {
     }
   });
 
+  it('says project setup has no name or account label field', () => {
+    for (const g of [file, key]) expect(g).toContain('There is no **Name** or **Account label** field there.');
+  });
+
   const typeOf = (type: string) => codexAgent.manifest.capabilities.credentialTypes.find((t) => t.type === type);
   const file = typeOf('auth_json')?.guide ?? '';
   const key = typeOf('api_key')?.guide ?? '';

@@ -16,7 +16,7 @@ In Agent Desk: a project Owner or Admin. No account is needed at OpenCode.
 2. Enter a **Name** and select nothing under **Authentication**.
 3. Pick a **Default model**, or keep OpenCode's own, and select **Save agent**.
 
-During project setup the form is the **Add your agent** step: pick OpenCode under **Agent**, select nothing under **Credential type**, pick the **Default model** if you want one and select **Continue**. There is no **Name** field there.
+During project setup the form is the **Add your agent** step: pick OpenCode under **Agent**, select nothing under **Credential type**, pick the **Default model** if you want one and select **Continue**. There is no **Name** or **Account label** field there.
 
 | Agent Desk field | Where to find it                       | Required | Secret |
 | ---------------- | -------------------------------------- | -------- | ------ |

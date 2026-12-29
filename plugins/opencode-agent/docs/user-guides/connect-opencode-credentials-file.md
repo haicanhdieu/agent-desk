@@ -96,8 +96,9 @@ The file is secret. After you save it, it is never shown again.
 1. In the project, open **Connections**, add a connector and choose OpenCode.
 2. Enter a **Name**, and under **Authentication** choose **Credentials file**.
 3. Paste the file, set a **Default model** if you want one, for example `anthropic/claude-sonnet-4-5`, and select **Save agent**.
+4. Delete the file from your machine, after either this form or project setup (below): `rm credentials.json` (PowerShell: `Remove-Item credentials.json`).
 
-During project setup the form is the **Add your agent** step: pick OpenCode under **Agent**, choose **Credentials file** under **Credential type**, paste the file, pick the **Default model** and select **Continue**. There is no **Name** field there. 4. Delete the file from your machine: `rm credentials.json` (PowerShell: `Remove-Item credentials.json`).
+During project setup the form is the **Add your agent** step: pick OpenCode under **Agent**, choose **Credentials file** under **Credential type**, paste the file, pick the **Default model** and select **Continue**. There is no **Name** or **Account label** field there.
 
 Do not use or copy this same ChatGPT sign-in anywhere else. Its token changes when it is refreshed, and one of the copies stops working. Leave the Agent Desk folder unused.
 

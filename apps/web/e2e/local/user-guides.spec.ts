@@ -196,6 +196,16 @@ test.describe('Claude Code guides', () => {
   }
 });
 
+test('TC-10.5: the served OpenCode credentials file guide keeps deleting the file as its own step', async () => {
+  const pane = await pickPlugin('OpenCode', 'Add agent');
+  await pane.getByRole('radio', { name: 'Credentials file' }).click();
+
+  const body = await openGuide(page, pane, 'OpenCode setup guide: Credentials file');
+
+  await expect(body.getByRole('listitem').filter({ hasText: /^Delete the file from your machine/ })).toHaveCount(1);
+  await expect(body).toContainText('There is no Name or Account label field there.');
+});
+
 test('TC-6.5: the GitHub sign-in guide gives the redirect URL on the public address', async ({ browser, baseURL }) => {
   const origin = publicOrigin(baseURL);
   const platform = await platformAdminContext(browser);
