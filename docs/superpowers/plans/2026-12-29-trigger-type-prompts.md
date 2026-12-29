@@ -543,17 +543,17 @@ export const DEFAULT_SCHEDULE_PROMPT: string;
 export const filledSchedulePrompt: (repository: string) => string;
 ```
 
-- [ ] **Step 1: Write the failing cases** in `contract.test.ts`, under `platform prompt templates` and the rules preview case:
+- [x] **Step 1: Write the failing cases** in `contract.test.ts`, under `platform prompt templates` and the rules preview case:
   - with both purposes created, `GET /prompt-templates?purpose=…` returns only that row (parsed with `PromptTemplateDto`), and no filter returns both;
   - `PUT` on the schedule row with `{{repository}} {{ticket_url}}` is 400 with pointer `/template` and the contract's message; an unknown id is 404 first;
   - `POST /prompt-previews` with the schedule purpose renders `PROMPT_PREVIEW_VALUES.repository`; without a purpose it still renders the ticket text;
   - `setPromptTemplateScenario('scheduleCustomized')` lists exactly `[scheduledPromptTemplateDto]`;
   - `api.rules.promptPreview` with `query: { triggerType: 'schedule' }` equals the one line for `harbor-labs/invoicer-api`; without a query it is the two ticket lines;
   - rows key: with `sessionStorage[PROMPT_TEMPLATE_ROWS_KEY]` set to `[]`, a create, a store reset and a list return the created row; without the key a reset starts empty. Remove the key after the case.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "purpose|scheduleCustomized|rows key|prompt preview"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `updatePromptTemplate` finds the row, then checks `templateProblem(row.purpose, …)` and throws the existing `invalid('/template', …)`. The handler passes `query.triggerType`. When the rows key is present on the first read, the store starts from its rows (parsed with `PromptTemplateDto.array()`) and writes them back after every create, update and remove; the chosen scenario still decides failures. `keepPromptTemplates` adds an init script that sets the key only when it is absent, so a reload keeps later changes; `initial` texts become rows built from the two fixture DTOs.
-- [ ] **Step 4:** Run Step 2 again plus `-t "platform prompt templates"`. Expected: PASS.
-- [ ] **Step 5:** Commit: `test(web): mock one prompt template per purpose`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "purpose|scheduleCustomized|rows key|prompt preview"`. Expected: FAIL.
+- [x] **Step 3: Implement.** `updatePromptTemplate` finds the row, then checks `templateProblem(row.purpose, …)` and throws the existing `invalid('/template', …)`. The handler passes `query.triggerType`. When the rows key is present on the first read, the store starts from its rows (parsed with `PromptTemplateDto.array()`) and writes them back after every create, update and remove; the chosen scenario still decides failures. `keepPromptTemplates` adds an init script that sets the key only when it is absent, so a reload keeps later changes; `initial` texts become rows built from the two fixture DTOs.
+- [x] **Step 4:** Run Step 2 again plus `-t "platform prompt templates"`. Expected: PASS.
+- [x] **Step 5:** Commit: `test(web): mock one prompt template per purpose`.
 
 ---
 
