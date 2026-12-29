@@ -15,7 +15,13 @@ import {
   type WebhookAdminPart,
 } from '../src/index';
 import { CONTRACT_VERSION } from '../src/version';
-import { recordedTransport, runContractChecks, type ContractFixtures, type ContractReport } from '../src/testkit/index';
+import {
+  guideProblems,
+  recordedTransport,
+  runContractChecks,
+  type ContractFixtures,
+  type ContractReport,
+} from '../src/testkit/index';
 
 const SHA = 'a'.repeat(64);
 const SECRET = 'tok_0123456789abcdef';
@@ -500,8 +506,8 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.20.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.20.0');
+  it('the SDK contract version is 2.21.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.21.0');
   });
 
   it('issuedSecret with usesSecret is recorded', async () => {
@@ -692,5 +698,59 @@ describe('redirect connect checks: lookupConnect, lookup: true and confirmConnec
       fixtures: { ...fixtures, form: undefined },
     });
     expect(failed(report)).toContain('redirect fixture for redirect methods with setup fields');
+  });
+});
+
+describe('guideProblems', () => {
+  const OK =
+    'Use `<PUBLIC_ORIGIN>` and `<KEY>`.\n\n## Official docs\n\n- [Docs](https://example.com), checked 2026-12-29\n';
+
+  it('accepts a safe guide', () => expect(guideProblems(OK)).toEqual([]));
+
+  it.each([
+    ['bare placeholder', 'Open <slug>.'],
+    ['mistyped placeholder', '`<PUBLIC-ORIGIN>`'],
+    ['lower-case placeholder', '`<public_origin>`'],
+    ['relative link', '[x](/docs/a.md)'],
+    ['http link', '[x](http://example.com)'],
+    ['reference link', '[x]: ../a.md'],
+    ['image', '![x](https://example.com/a.png)'],
+    ['token', '`ghp_abcdefghijklmnopqrstuvwxyz0123456789`'],
+    ['private key', '```\n-----BEGIN RSA PRIVATE KEY-----\n```'],
+    ['operator detail', 'Set GITLAB_BASE_URL.'],
+    ['env file', 'Edit your .env file.'],
+    ['draft mark', 'Shown once (to be checked).'],
+  ])('flags a %s', (_n, bad) => expect(guideProblems(`${bad}\n\n${OK}`)).not.toEqual([]));
+
+  it('flags a guide over 40,000 characters', () =>
+    expect(guideProblems(`${'x'.repeat(40_000)}\n\n${OK}`)).not.toEqual([]));
+
+  it('flags a guide with no dated official docs', () => {
+    expect(guideProblems('text')).not.toEqual([]);
+    expect(guideProblems('## Official docs\n\n- [Docs](https://example.com)\n')).not.toEqual([]);
+  });
+
+  it('allows the user-machine terms', () => {
+    const terms = '`CODEX_HOME=~/.codex-agentdesk` `~/.codex` `auth.json` `opencode auth export` public `https`';
+    expect(guideProblems(`${terms}\n\n${OK}`)).toEqual([]);
+  });
+
+  it('allows a provider address holding apps/', () =>
+    expect(guideProblems(`Open https://trello.com/apps/admin.\n\n${OK}`)).toEqual([]));
+});
+
+describe('runContractChecks connect guides', () => {
+  const withGuide = (guide: string) =>
+    stubPackage({ manifest: { ...manifest, connect: manifest.connect.map((c) => ({ ...c, guide })) } });
+
+  it('fails a connect method whose guide is unsafe', async () => {
+    const report = await runContractChecks({ pkg: withGuide('Open <slug>.'), deps, fixtures });
+    expect(failed(report)).toContain('connect guide is safe: token');
+  });
+
+  it('passes a connect method whose guide is safe', async () => {
+    const safe = '## Official docs\n\n- [Docs](https://example.com), checked 2026-12-29\n';
+    const report = await runContractChecks({ pkg: withGuide(safe), deps, fixtures });
+    expect(report.checks.find((c) => c.name === 'connect guide is safe: token')?.ok).toBe(true);
   });
 });

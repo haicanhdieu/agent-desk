@@ -51,6 +51,8 @@ const methodBase = {
   personCredential: z.boolean().optional(),
   /** Plain text shown under the method's fields. */
   note: z.string().min(1).optional(),
+  /** The setup guide in Markdown, with the public address already filled in. */
+  guide: z.string().min(1).optional(),
 };
 
 /** Mirrors the plugin SDK `ConnectMethod`: a redirect to the provider, or a form of fields the person fills in. */
@@ -61,6 +63,8 @@ export const ConnectMethodDto = z.discriminatedUnion('kind', [
     actsAsPerson: z.boolean(),
     /** Fields the person fills in before the redirect (for example an App's identity). */
     setup: z.array(ConnectFieldDto).optional(),
+    /** The return address the person enters at the provider. */
+    callback: z.object({ label: z.string().min(1), value: z.string().min(1), help: z.string().min(1) }).optional(),
   }),
   z.object({
     ...methodBase,

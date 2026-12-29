@@ -39,7 +39,11 @@ export const ConnectFieldSchema = z
   });
 export type ConnectField = z.infer<typeof ConnectFieldSchema>;
 
+/** A setup guide in Markdown, shown from the form it belongs to. */
+export const GuideSchema = z.string().min(1).max(40_000);
+
 const methodBase = {
+  guide: GuideSchema.optional(),
   id: z.string().min(1),
   label: z.string().min(1),
   description: z.string().min(1),
@@ -56,6 +60,8 @@ export const ConnectMethodSchema = z.discriminatedUnion('kind', [
     actsAsPerson: z.boolean(),
     /** Inputs collected before the redirect (for example a project's own App). */
     setup: z.array(ConnectFieldSchema).min(1).optional(),
+    /** The return address the person enters at the provider; the host adds its value. */
+    callback: z.object({ label: z.string().min(1), help: z.string().min(1) }).optional(),
   }),
   z.object({
     ...methodBase,

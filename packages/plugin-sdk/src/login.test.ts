@@ -44,8 +44,16 @@ describe('login manifest', () => {
     expect(LoginManifestSchema.safeParse(bad).success).toBe(false);
   });
 
-  it('CONTRACT_VERSION is 2.20.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.20.0');
+  it('keeps an optional guide of 1 to 40,000 characters', () => {
+    const parsed = LoginManifestSchema.parse({ ...manifest, guide: 'x'.repeat(40_000) });
+    expect(parsed.guide).toHaveLength(40_000);
+    for (const guide of ['', 'x'.repeat(40_001)]) {
+      expect(LoginManifestSchema.safeParse({ ...manifest, guide }).success, `${guide.length}`).toBe(false);
+    }
+  });
+
+  it('CONTRACT_VERSION is 2.21.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.21.0');
   });
 });
 

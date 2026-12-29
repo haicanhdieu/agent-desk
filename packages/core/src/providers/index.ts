@@ -24,6 +24,7 @@ export {
   type InstalledProvider,
   type ProviderRegistry,
 } from './registry';
+export { connectCallbackUrl, fillGuide } from './guide';
 export { connectionHealth, toProviderDto } from './to-dto';
 export { triggerModesOf, webhookAvailableOf, webhookReadyOf } from './trigger-modes';
 export { stubProviderPackage } from './testing';

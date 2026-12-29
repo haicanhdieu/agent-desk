@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ProviderIdSchema } from './ids';
+import { GuideSchema } from './manifest';
 import type { PluginDeps } from './plugins';
 import type { PodAccess } from './pod-access';
 import { CONTRACT_VERSION } from './version';
@@ -52,6 +53,8 @@ export const AgentCapabilitiesSchema = z.object({
          * text says what a usable file needs and is shown with the refusal.
          */
         checkedOnSave: z.string().min(1).optional(),
+        /** The setup guide of this credential choice. */
+        guide: GuideSchema.optional(),
       }),
     )
     .min(1),
@@ -64,6 +67,8 @@ export const AgentCapabilitiesSchema = z.object({
   builtinModels: z.array(AgentModelOptionSchema),
   /** The reasoning-effort levels the agent's CLI accepts; empty when it has none. */
   effortLevels: z.array(z.string().min(1)),
+  /** The guide shown while no credential type is chosen; only meaningful with `credentialOptional`. */
+  noCredentialGuide: GuideSchema.optional(),
 });
 export type AgentCapabilities = z.infer<typeof AgentCapabilitiesSchema>;
 

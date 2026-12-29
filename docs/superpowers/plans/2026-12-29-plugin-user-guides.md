@@ -212,7 +212,7 @@ graph LR
 - Produces, contracts: `ConnectMethodDto.guide?: string` (both kinds); redirect `callback?: { label: string; value: string; help: string }`; `AgentPluginDto.capabilities.credentialTypes[].guide?: string`, `.capabilities.noCredentialGuide?: string`; `LoginPluginDto.guide?: string`. All strings `min(1)`, no length cap (filled text may pass 40,000).
 - Produces, core (exported from `@agentdesk/core`): `fillGuide(text: string, publicOrigin: string): string`; `connectCallbackUrl(publicOrigin: string, providerId: string): string`; `toProviderDto(p, { publicOrigin })` fills guides and `callback.value`.
 
-- [ ] **Step 1: Failing SDK tests.** In `schemas.test.ts`, `login.test.ts`, `agent.test.ts`: each new field parses; `guide: ''` and a 40,001 character guide fail; 40,000 passes; `callback` without `help` fails. Change the three `2.20.0` pins to `2.21.0`. In `testkit.test.ts`:
+- [x] **Step 1: Failing SDK tests.** In `schemas.test.ts`, `login.test.ts`, `agent.test.ts`: each new field parses; `guide: ''` and a 40,001 character guide fail; 40,000 passes; `callback` without `help` fails. Change the three `2.20.0` pins to `2.21.0`. In `testkit.test.ts`:
 
 ```ts
 const OK = 'Use `<PUBLIC_ORIGIN>` and `<KEY>`.\n\n## Official docs\n\n- [Docs](https://example.com), checked 2026-12-29\n';
@@ -233,9 +233,9 @@ it('allows the user-machine terms', () =>
   expect(guideProblems(`\`CODEX_HOME=~/.codex-agentdesk\` \`~/.codex\` \`auth.json\` \`opencode auth export\` public \`https\`\n\n${OK}`)).toEqual([]));
 ```
 
-- [ ] **Step 2:** Run those cases; expected FAIL (unknown field stripped, `guideProblems` not exported).
-- [ ] **Step 3: Implement the SDK.** `guideProblems` rules: over 40,000 characters; after removing fenced and inline code, any `<...>` or `![`, and any Markdown link target not starting `https://`; anywhere, a `<PUBLIC...>` that is not exactly `<PUBLIC_ORIGIN>` (case-insensitive match); a token shape (`gh[pousr]_`, `github_pat_`, `glpat-`, `sk-`, `ATATT`, `eyJ`, `whsec_` followed by 16+ token characters, or a `BEGIN ... PRIVATE KEY` line); with link targets removed, an operator or code term (`.env` as a file name, `PROVIDER_PLUGINS`, `GITLAB_BASE_URL`, `ANTHROPIC_BASE_URL`, `kubectl`, `k3s`, `devbox`, `apps/api`, `apps/web`, `apps/worker`, `packages/core`, `packages/contracts`; not a bare `apps/`, which provider URLs such as `trello.com/apps/admin` need); `to be checked`; no `## Official docs` section holding an `https` link and `checked \d{4}-\d{2}-\d{2}`. In `runContractChecks`, add a check that every `connect[].guide` present has no problems.
-- [ ] **Step 4: Failing contract and core tests.** Contract tests: each DTO keeps the new field after parse. `to-dto.test.ts`, using a stub package whose manifest has a redirect method with `guide` and `callback` and a form method with `guide`:
+- [x] **Step 2:** Run those cases; expected FAIL (unknown field stripped, `guideProblems` not exported).
+- [x] **Step 3: Implement the SDK.** `guideProblems` rules: over 40,000 characters; after removing fenced and inline code, any `<...>` or `![`, and any Markdown link target not starting `https://`; anywhere, a `<PUBLIC...>` that is not exactly `<PUBLIC_ORIGIN>` (case-insensitive match); a token shape (`gh[pousr]_`, `github_pat_`, `glpat-`, `sk-`, `ATATT`, `eyJ`, `whsec_` followed by 16+ token characters, or a `BEGIN ... PRIVATE KEY` line); with link targets removed, an operator or code term (`.env` as a file name, `PROVIDER_PLUGINS`, `GITLAB_BASE_URL`, `ANTHROPIC_BASE_URL`, `kubectl`, `k3s`, `devbox`, `apps/api`, `apps/web`, `apps/worker`, `packages/core`, `packages/contracts`; not a bare `apps/`, which provider URLs such as `trello.com/apps/admin` need); `to be checked`; no `## Official docs` section holding an `https` link and `checked \d{4}-\d{2}-\d{2}`. In `runContractChecks`, add a check that every `connect[].guide` present has no problems.
+- [x] **Step 4: Failing contract and core tests.** Contract tests: each DTO keeps the new field after parse. `to-dto.test.ts`, using a stub package whose manifest has a redirect method with `guide` and `callback` and a form method with `guide`:
 
 ```ts
 it('fills the public origin without trailing slashes and leaves other placeholders', () => {
@@ -249,10 +249,10 @@ it('builds the connect callback URL', () =>
 
 Also assert: `toProviderDto(p, { publicOrigin: 'https://desk.test/' })` gives each method its own filled guide and `callback.value === connectCallbackUrl(...)`; without `publicOrigin` there is no `callback`; a method with no guide has no `guide` key.
 
-- [ ] **Step 5:** Run; expected FAIL.
-- [ ] **Step 6: Implement.** `guide.ts` holds both helpers (`replaceAll` with a function replacer; strip `/\/+$/`; `encodeURIComponent` the id). `to-dto.ts` must build `callback` field by field (the manifest shape has no `value`). `ConnectionsService.redirectUri` returns `connectCallbackUrl(this.config.PUBLIC_ORIGIN, provider.manifest.id)`. `plugins.service.effectiveFor` fills `credentialTypes[].guide` and `noCredentialGuide` (the spread must not pass them unfilled). `LoginMethodsService.listPlugins` adds the filled `guide` when present. The API mapping is proved against real guides in Task 14.
-- [ ] **Step 7:** Run the Step 1 and 4 cases plus the existing `toProviderDto` cases, then `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 8:** Commit `feat(contracts): carry setup guides and the connect callback URL`.
+- [x] **Step 5:** Run; expected FAIL.
+- [x] **Step 6: Implement.** `guide.ts` holds both helpers (`replaceAll` with a function replacer; strip `/\/+$/`; `encodeURIComponent` the id). `to-dto.ts` must build `callback` field by field (the manifest shape has no `value`). `ConnectionsService.redirectUri` returns `connectCallbackUrl(this.config.PUBLIC_ORIGIN, provider.manifest.id)`. `plugins.service.effectiveFor` fills `credentialTypes[].guide` and `noCredentialGuide` (the spread must not pass them unfilled). `LoginMethodsService.listPlugins` adds the filled `guide` when present. The API mapping is proved against real guides in Task 14.
+- [x] **Step 7:** Run the Step 1 and 4 cases plus the existing `toProviderDto` cases, then `pnpm typecheck`. Expected: PASS.
+- [x] **Step 8:** Commit `feat(contracts): carry setup guides and the connect callback URL`.
 
 **Guide content tasks (3 to 9).** Each plugin's `test/contract.test.ts` gets, besides the task's own facts, these cases (write them once per plugin, over its guides):
 

@@ -253,3 +253,27 @@ describe('ConnectionHealth and TicketSide', () => {
     expect(TicketSide.options).toEqual(['board', 'code']);
   });
 });
+
+describe('ProviderDto guide and callback', () => {
+  const method = { id: 'app', label: 'App', description: 'd', kind: 'redirect', actsAsPerson: false };
+  const parse = (connect: unknown) => ProviderDto.parse({ ...base, id: 'alpha', connect: [connect] }).connect[0];
+
+  it('keeps a method guide on both kinds, with no length cap', () => {
+    const guide = 'x'.repeat(40_001);
+    expect(parse({ ...method, guide })?.guide).toBe(guide);
+    const form = { ...method, kind: 'form', fields: [{ key: 't', label: 'T', type: 'secret' }], guide };
+    expect(parse(form)?.guide).toBe(guide);
+  });
+
+  it('keeps the callback of a redirect method', () => {
+    const callback = { label: 'Callback URL', value: 'https://desk.test/cb', help: 'Paste it.' };
+    const out = parse({ ...method, callback });
+    expect(out?.kind === 'redirect' ? out.callback : undefined).toEqual(callback);
+  });
+
+  it('refuses a callback without a value and an empty guide', () => {
+    const callback = { label: 'Callback URL', help: 'Paste it.' };
+    expect(ProviderDto.safeParse({ ...base, id: 'alpha', connect: [{ ...method, callback }] }).success).toBe(false);
+    expect(ProviderDto.safeParse({ ...base, id: 'alpha', connect: [{ ...method, guide: '' }] }).success).toBe(false);
+  });
+});

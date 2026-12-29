@@ -84,3 +84,19 @@ describe('login method contracts', () => {
     expect(SignInMethodsDto.safeParse({ github: true, oidc: [] }).success).toBe(false);
   });
 });
+
+describe('LoginPluginDto guide', () => {
+  const plugin = {
+    id: 'github',
+    displayName: 'GitHub',
+    logo: 'github',
+    fields: [],
+    guidance: { steps: ['s'], docsUrl: 'https://example.com/docs' },
+    callbackUrl: 'https://desk.test/auth/callback/{slug}',
+  };
+
+  it('keeps the guide and refuses an empty one', () => {
+    expect(LoginPluginDto.parse({ ...plugin, guide: 'Guide' }).guide).toBe('Guide');
+    expect(LoginPluginDto.safeParse({ ...plugin, guide: '' }).success).toBe(false);
+  });
+});

@@ -6,6 +6,7 @@ import type { ProviderPackage } from '@agentdesk/plugin-sdk';
 import { createProviderRegistry } from '../../src/providers/registry';
 import { stubProviderPackage } from '../../src/providers/testing';
 import { connectionHealth, toProviderDto } from '../../src/providers/to-dto';
+import { connectCallbackUrl, fillGuide } from '../../src/providers/guide';
 
 const deps = () => ({
   config: {},
@@ -228,5 +229,79 @@ describe('toProviderDto setup guidance', () => {
     }
     const github = ProviderDto.parse(dtoOf(githubProvider, ['github-code']));
     expect(github.connect.find((c) => c.id === 'app')?.note).toMatch(/Contents \(Read and write\)/);
+  });
+});
+
+describe('fillGuide and connectCallbackUrl', () => {
+  it('fills the public origin without trailing slashes and leaves other placeholders', () => {
+    expect(fillGuide('`<PUBLIC_ORIGIN>/a` `<slug>` `<KEY>`', 'https://desk.test//')).toBe(
+      '`https://desk.test/a` `<slug>` `<KEY>`',
+    );
+  });
+
+  it('fills every occurrence literally', () => {
+    expect(fillGuide('<PUBLIC_ORIGIN> <PUBLIC_ORIGIN>', 'https://a$&b')).toBe('https://a$&b https://a$&b');
+  });
+
+  it('builds the connect callback URL', () => {
+    expect(connectCallbackUrl('https://desk.test/', 'github')).toBe(
+      'https://desk.test/api/connections/github/callback',
+    );
+  });
+});
+
+describe('toProviderDto guides and callback', () => {
+  const withMethods = (): ProviderPackage => {
+    const pkg = stubProviderPackage({ id: 'alpha' });
+    const redirect = {
+      id: 'app',
+      label: 'App',
+      description: 'Redirect method.',
+      kind: 'redirect' as const,
+      actsAsPerson: false,
+      guide: 'App at `<PUBLIC_ORIGIN>`',
+      callback: { label: 'Callback URL', help: 'Paste it.' },
+    };
+    const bare = {
+      id: 'bare',
+      label: 'Bare',
+      description: 'Form method.',
+      kind: 'form' as const,
+      actsAsPerson: false as const,
+      fields: [{ key: 'token', label: 'Token', type: 'secret' as const }],
+    };
+    const form = { ...bare, id: 'token', guide: 'Token at `<PUBLIC_ORIGIN>`' };
+    return { ...pkg, manifest: { ...pkg.manifest, connect: [redirect, form, bare] } };
+  };
+  const dtoFor = (opts?: { publicOrigin?: string }) => {
+    const reg = createProviderRegistry({
+      enabled: ['alpha-code'],
+      packages: [withMethods()],
+      deps,
+      log: { warn: () => undefined },
+    });
+    const p = reg.get('alpha');
+    if (!p) throw new Error('alpha not installed');
+    return ProviderDto.parse(toProviderDto(p, opts));
+  };
+
+  it('gives each method its own filled guide, and none where the manifest has none', () => {
+    const [app, token, bare] = dtoFor({ publicOrigin: 'https://desk.test/' }).connect;
+    expect(app?.guide).toBe('App at `https://desk.test`');
+    expect(token?.guide).toBe('Token at `https://desk.test`');
+    expect(bare).not.toHaveProperty('guide');
+  });
+
+  it('gives a redirect method with a callback the connect callback URL', () => {
+    const [app] = dtoFor({ publicOrigin: 'https://desk.test/' }).connect;
+    expect(app?.kind === 'redirect' ? app.callback : undefined).toEqual({
+      label: 'Callback URL',
+      help: 'Paste it.',
+      value: connectCallbackUrl('https://desk.test/', 'alpha'),
+    });
+  });
+
+  it('gives no callback without a public address', () => {
+    expect(dtoFor().connect[0]).not.toHaveProperty('callback');
   });
 });
