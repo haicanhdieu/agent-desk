@@ -141,21 +141,21 @@ describe('run detail route', () => {
       r.changeRequest = changeRequest ? { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' } : null;
     };
 
-    it('mixed run shows "Open in Fake Board" and "Open in Fake"', async () => {
+    it('mixed run shows an icon link per ref, "Open FB-12 in Fake Board" and "Open #7 in Fake"', async () => {
       mixed(true);
       await renderRoute(`${base}/runs/62`);
       const header = await waitFor(() => {
         const h = runHeader();
-        within(h).getByRole('link', { name: 'Open in Fake' });
+        within(h).getByRole('link', { name: 'Open #7 in Fake' });
         return h;
       });
       expect(within(header).getByText('FB-12')).toBeInTheDocument();
       expect(within(header).getByText('#7')).toBeInTheDocument();
-      expect(within(header).getByRole('link', { name: 'Open in Fake Board' })).toHaveAttribute(
+      expect(within(header).getByRole('link', { name: 'Open FB-12 in Fake Board' })).toHaveAttribute(
         'href',
         'https://board.example.com/FB-12',
       );
-      expect(within(header).getByRole('link', { name: 'Open in Fake' })).toHaveAttribute(
+      expect(within(header).getByRole('link', { name: 'Open #7 in Fake' })).toHaveAttribute(
         'href',
         'https://fake.example.com/r/7',
       );
@@ -166,11 +166,42 @@ describe('run detail route', () => {
       await renderRoute(`${base}/runs/62`);
       const header = await waitFor(() => {
         const h = runHeader();
-        within(h).getByRole('link', { name: 'Open in Fake Board' });
+        within(h).getByRole('link', { name: 'Open FB-12 in Fake Board' });
         return h;
       });
-      expect(within(header).queryByRole('link', { name: 'Open in Fake' })).not.toBeInTheDocument();
+      expect(within(header).queryByRole('link', { name: /^Open .* in Fake$/ })).not.toBeInTheDocument();
       expect(within(header).getByText('No change request yet')).toBeInTheDocument();
+    });
+  });
+
+  it('same-provider refs get one distinct icon link each, with a tooltip and a new-tab target (#748)', async () => {
+    const r = dbRun(62);
+    r.ticketProvider = 'github';
+    r.ticket = r.ticket && { ...r.ticket, ref: '#41', url: 'https://github.com/a/b/issues/41' };
+    const crs = [42, 43].map((n) => ({ ref: `#${n}`, url: `https://github.com/a/b/pull/${n}`, provider: 'github' }));
+    r.changeRequest = crs[0] ?? null;
+    r.changeRequests = crs;
+    await renderRoute(`${base}/runs/62`);
+    const links = await waitFor(() => {
+      const found = within(runHeader()).getAllByRole('link', { name: /^Open / });
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    const expected = [
+      ['Open #41 in GitHub', 'https://github.com/a/b/issues/41'],
+      ['Open #42 in GitHub', 'https://github.com/a/b/pull/42'],
+      ['Open #43 in GitHub', 'https://github.com/a/b/pull/43'],
+    ] as const;
+    expected.forEach(([name, href], i) => {
+      const link = links[i];
+      expect(link).toHaveAccessibleName(name);
+      expect(link).toHaveAttribute('title', name);
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      // Icon only: no visible text.
+      expect(link).toHaveTextContent(/^$/);
+      expect(link?.querySelector('svg')).not.toBeNull();
     });
   });
 

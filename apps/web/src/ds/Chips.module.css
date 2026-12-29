@@ -142,6 +142,10 @@
   font-size: var(--fs-12_5);
   color: var(--text);
 }
+/* Without this the icon gives the inline flex its baseline and the ref sits above the text around it. */
+.kind > .tref {
+  align-self: baseline;
+}
 a.trefLink {
   text-decoration: none;
 }

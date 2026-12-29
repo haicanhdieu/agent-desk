@@ -193,7 +193,7 @@ test.describe('BR-42: ids as the provider gives them', () => {
     await world.mem.goto(`${projectUrl}/${run.number}`);
     const header = runHeader(world.mem);
     await expect(header.getByText(ticketRef, { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(header.getByRole('link', { name: `Open in ${boardName}`, exact: true })).toBeVisible();
+    await expect(header.getByRole('link', { name: `Open ${ticketRef} in ${boardName}`, exact: true })).toBeVisible();
   });
 
   test('TC-42.2: a run with a change request numbered #N shows it as given with Open in {Provider}', async () => {
@@ -205,6 +205,6 @@ test.describe('BR-42: ids as the provider gives them', () => {
     await world.mem.goto(`/o/${world.slug}/p/${world.projectId}/runs/${run.number}`);
     const header = runHeader(world.mem);
     await expect(header.getByText(cr, { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(header.getByRole('link', { name: `Open in ${codeName}`, exact: true })).toBeVisible();
+    await expect(header.getByRole('link', { name: `Open ${cr} in ${codeName}`, exact: true })).toBeVisible();
   });
 });

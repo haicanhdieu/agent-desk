@@ -224,6 +224,33 @@ export interface RunDetailLinks {
   runner?: string;
 }
 
+/** Icon link to a ref on its own tool, in a new tab. The ref in the name tells same-provider links apart. */
+function RefLink({ url, refText, provider }: { url: string; refText: string; provider: TicketRefProviderInfo }) {
+  const label = `Open ${refText} in ${provider.displayName}`;
+  return (
+    <a
+      className={styles.runRefLink}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+      title={label}
+    >
+      <Icon name="external" size={14} />
+    </a>
+  );
+}
+
+function ChangeRequestRef({ cr }: { cr: NonNullable<RunDetailRefs['changeRequest']> }) {
+  const { ref: refText, url, provider } = cr;
+  return (
+    <span className={styles.runRef}>
+      <TicketRef refText={refText} kind="pr" provider={provider} />
+      <RefLink url={url} refText={refText} provider={provider} />
+    </span>
+  );
+}
+
 const ENDED = ['succeeded', 'failed', 'timed_out', 'cancelled', 'expired'];
 /** Mirrors the contracts' FINISHABLE_RUN_STATUSES (screens do not import contracts); a paused run has its own Finish. */
 const FINISHABLE = ['idle', 'done'];
@@ -450,7 +477,10 @@ export function RunDetail({
           <>
             <CommandChip>{run.command}</CommandChip> on{' '}
             {refs ? (
-              <TicketRef refText={refs.ticketRef} kind={t.kind} provider={refs.ticketProvider} prState={t.prState} />
+              <span className={styles.runRef}>
+                <TicketRef refText={refs.ticketRef} kind={t.kind} provider={refs.ticketProvider} prState={t.prState} />
+                {t.href && <RefLink url={t.href} refText={refs.ticketRef} provider={refs.ticketProvider} />}
+              </span>
             ) : (
               <TicketRef kind={t.kind} number={t.number} prState={t.prState} />
             )}
@@ -459,34 +489,17 @@ export function RunDetail({
         {refs?.changeRequest && (
           <>
             {' '}
-            opened <TicketRef refText={refs.changeRequest.ref} kind="pr" provider={refs.changeRequest.provider} />
+            opened <ChangeRequestRef cr={refs.changeRequest} />
             {refs.moreChangeRequests?.map((cr) => (
               <Fragment key={cr.url}>
                 {', '}
-                <TicketRef refText={cr.ref} kind="pr" provider={cr.provider} />
+                <ChangeRequestRef cr={cr} />
               </Fragment>
             ))}
           </>
         )}
       </span>
-      {refs && t?.href && (
-        <a href={t.href} target="_blank" rel="noopener noreferrer">
-          Open in {refs.ticketProvider.displayName}
-        </a>
-      )}
-      {refs &&
-        (refs.changeRequest ? (
-          <a href={refs.changeRequest.url} target="_blank" rel="noopener noreferrer">
-            Open in {refs.changeRequest.provider.displayName}
-          </a>
-        ) : (
-          <span className="muted">No change request yet</span>
-        ))}
-      {refs?.moreChangeRequests?.map((cr) => (
-        <a key={cr.url} href={cr.url} target="_blank" rel="noopener noreferrer">
-          Open {cr.ref} in {cr.provider.displayName}
-        </a>
-      ))}
+      {refs && !refs.changeRequest && <span className="muted">No change request yet</span>}
       <span className="num muted" title="Last run: how long the latest runner pod was up">
         <span className="sr-only">Last run </span>
         {ended ? (run.duration ?? data.elapsed) : data.elapsed}
