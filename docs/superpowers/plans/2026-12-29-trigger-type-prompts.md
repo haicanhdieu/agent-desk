@@ -331,15 +331,15 @@ Delivers WI-2. **Sensitive path.**
 
 - Produces: `platform_prompt_templates.purpose` accepts `ticket-execution` and `schedule-execution`, one row each.
 
-- [ ] **Step 1:** Recheck the number: `git fetch origin main && git ls-tree --name-only origin/main packages/db/migrations/`. If 0106 is taken (issue 556 may take it), use the next free number everywhere in this task, the test's `startPgAt` tag included.
-- [ ] **Step 2: Write the failing tests.**
+- [x] **Step 1:** Recheck the number: `git fetch origin main && git ls-tree --name-only origin/main packages/db/migrations/`. If 0106 is taken (issue 556 may take it), use the next free number everywhere in this task, the test's `startPgAt` tag included.
+- [x] **Step 2: Write the failing tests.**
   - `accepts one row per purpose and refuses a second of either`: insert both purposes, then a second row of each rejects with code `23505`.
   - The unknown purpose case stays (`23514`).
   - `keeps a saved ticket prompt through the migration`: `startPgAt('0105_run_blocked_sites_profiles')`; as owner insert a `ticket-execution` row with template `kept`; a `schedule-execution` insert rejects with `23514`; `await old.migrateRest()`; the ticket row still has the same `id` and `template`, and a `schedule-execution` insert works. Follow `packages/db/test/plugin-settings.int.test.ts` for setup and teardown.
-- [ ] **Step 3:** Run `pnpm --filter @agentdesk/db exec vitest run test/platform-prompt-templates.int.test.ts -t "one row per purpose|through the migration"`. Expected: FAIL with `23514`.
-- [ ] **Step 4:** Change the CHECK in the schema to `in ('ticket-execution','schedule-execution')`, then run `pnpm --filter @agentdesk/db exec drizzle-kit generate --name schedule_prompt_purpose`. The SQL must only drop and add `platform_prompt_templates_purpose_check`, the shape of `0094_idle_pod_release.sql:1-2`. No backfill.
-- [ ] **Step 5:** Run the cases of Step 3 and `-t "unknown purpose"`. Expected: PASS.
-- [ ] **Step 6:** Commit: `feat(db): allow a schedule prompt template`.
+- [x] **Step 3:** Run `pnpm --filter @agentdesk/db exec vitest run test/platform-prompt-templates.int.test.ts -t "one row per purpose|through the migration"`. Expected: FAIL with `23514`.
+- [x] **Step 4:** Change the CHECK in the schema to `in ('ticket-execution','schedule-execution')`, then run `pnpm --filter @agentdesk/db exec drizzle-kit generate --name schedule_prompt_purpose`. The SQL must only drop and add `platform_prompt_templates_purpose_check`, the shape of `0094_idle_pod_release.sql:1-2`. No backfill.
+- [x] **Step 5:** Run the cases of Step 3 and `-t "unknown purpose"`. Expected: PASS.
+- [x] **Step 6:** Commit: `feat(db): allow a schedule prompt template`.
 
 ---
 
