@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { CONTRACT_VERSION, type AgentManifest } from '@agentdesk/plugin-sdk';
+
+const guide = (file: string): string => readFileSync(new URL(`../docs/user-guides/${file}`, import.meta.url), 'utf8');
 
 export const claudeManifest: AgentManifest = {
   id: 'claude',
@@ -13,12 +16,14 @@ export const claudeManifest: AgentManifest = {
         label: 'Subscription token',
         valueLabel: 'Subscription token',
         help: 'Paste the token from your Claude subscription. It is saved write-only and never shown again.',
+        guide: guide('connect-claude-code-subscription.md'),
       },
       {
         type: 'api_key',
         label: 'API key',
         valueLabel: 'API key',
         help: 'Billed per token. Usage cost shows on each run.',
+        guide: guide('connect-claude-code-api-key.md'),
       },
     ],
     baseUrl: {

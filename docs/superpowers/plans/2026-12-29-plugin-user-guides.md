@@ -474,7 +474,7 @@ for (const t of ['.well-known/openid-configuration', 'authorization code', '`ope
 - Consumes: `credentialTypes[].guide`, `guideProblems` (Task 2).
 - Produces: `oauth_token` and `api_key` each with `guide`.
 
-- [ ] **Step 1: Failing tests** (`sub`, `key` guides; `valuesByGuide` from `valueLabel`):
+- [x] **Step 1: Failing tests** (`sub`, `key` guides; `valuesByGuide` from `valueLabel`):
 
 ```ts
 for (const g of [sub, key]) {
@@ -489,9 +489,9 @@ expect(sub).not.toContain('Anthropic Console'); // BR-46
 expect(key).not.toContain('claude setup-token');
 ```
 
-- [ ] **Step 2:** `pnpm --filter @agentdesk/plugin-claude-agent exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
-- [ ] **Step 3: Write both guides** from the official Anthropic docs (each only its own credential; approve in the browser, token is not saved).
-- [ ] **Step 4:** Add `guide` to both credential types. Run Step 2; expected PASS. Commit `feat(claude-agent): add credential guides`.
+- [x] **Step 2:** `pnpm --filter @agentdesk/plugin-claude-agent exec vitest run test/contract.test.ts -t "guide"`; expected FAIL.
+- [x] **Step 3: Write both guides** from the official Anthropic docs (each only its own credential; approve in the browser, token is not saved).
+- [x] **Step 4:** Add `guide` to both credential types. Run Step 2; expected PASS. Commit `feat(claude-agent): add credential guides`.
 
 ---
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAgentContractSuite, runAgentRunnerContractSuite } from '@agentdesk/plugin-sdk/testkit';
+import { guideProblems, runAgentContractSuite, runAgentRunnerContractSuite } from '@agentdesk/plugin-sdk/testkit';
 import { AgentRunnerSpec } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { claudeAgent } from '../src';
@@ -34,5 +34,43 @@ describe('claude runner pin', () => {
     const file = join(import.meta.dirname, '..', 'runner', 'runner.json');
     const spec = AgentRunnerSpec.parse(JSON.parse(readFileSync(file, 'utf8')));
     expect(spec.install.version).toBe('2.1.357');
+  });
+});
+
+describe('claude credential guides', () => {
+  const typeOf = (type: string) => claudeAgent.manifest.capabilities.credentialTypes.find((t) => t.type === type);
+  const sub = typeOf('oauth_token')?.guide ?? '';
+  const key = typeOf('api_key')?.guide ?? '';
+
+  it('each type has a safe guide of its own', () => {
+    for (const g of [sub, key]) expect(guideProblems(g)).toEqual([]);
+    expect(sub).not.toBe(key);
+  });
+
+  it('each guide has its own steps for the value the manifest asks for', () => {
+    for (const t of claudeAgent.manifest.capabilities.credentialTypes) {
+      expect(t.guide).toContain(`- **${t.valueLabel ?? t.label}**`);
+    }
+  });
+
+  it('both guides cover the API address, the secret and billing', () => {
+    for (const g of [sub, key]) {
+      expect(g).toMatch(/optional[^\n]*`https`|`https`[^\n]*optional/i); // BR-38
+      expect(g).toMatch(/never shown again/i); // BR-41
+      expect(g).toMatch(/bill/i); // BR-42
+    }
+  });
+
+  it('the subscription guide says how to print the token', () => {
+    for (const t of ['`claude setup-token`', 'one year', 'Pro', 'Max', 'Team', 'Enterprise', 'shown once']) {
+      expect(sub).toContain(t); // BR-57
+    }
+    expect(sub).toMatch(/install or update Claude Code/i);
+  });
+
+  it('each guide has only its own credential setup', () => {
+    expect(key).toContain('Anthropic Console'); // BR-58
+    expect(sub).not.toContain('Anthropic Console'); // BR-46
+    expect(key).not.toContain('claude setup-token');
   });
 });
