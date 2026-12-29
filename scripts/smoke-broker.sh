@@ -476,7 +476,7 @@ locked_agent_pod() {
 broken_mounts=(--tmpfs '/workspace:rw,exec,mode=1777,size=1g' --tmpfs /run/agentdesk:rw,mode=1777,size=8m)
 broken_code=0
 broken_pod() {
-  local dir="$1" shared="$2" what="$3" arg rc=0
+  local dir="$1" shared="$2" what="$3" arg rc=0 log
   shift 3
   local args=()
   while IFS= read -r -d '' arg; do args+=("$arg"); done < "$dir/args"
@@ -486,7 +486,8 @@ broken_pod() {
     "$@" "${args[@]}" --entrypoint /usr/local/bin/room.sh "$runner" /usr/local/bin/entrypoint.sh > /dev/null 2>&1 || rc=$?
   [ "$rc" != 0 ] || fail "$what: the pod ended with success"
   [ "$rc" != 124 ] || fail "$what: the pod did not end"
-  if grep -q 'session started' <<< "$(docker logs "$pod" 2>&1)"; then fail "$what: the agent ran"; fi
+  log="$(docker logs "$pod" 2>&1)" || fail "$what: cannot read the pod log: $log"
+  if grep -q 'session started' <<< "$log"; then fail "$what: the agent ran"; fi
   docker rm -f "$pod" > /dev/null 2>&1 || true
   broken_code="$rc"
   echo "smoke(broker): ok a pod $what ends with code $rc"
