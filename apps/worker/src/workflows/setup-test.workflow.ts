@@ -182,9 +182,9 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
         state.result = await follow.followSetupTestLogs(ref);
       });
     } catch (err) {
-      // Our own end signal cancelled the body: carry on to finalize. Anything else (including a cancel of the whole
-      // workflow) is rethrown after finalize.
-      if (!(ended && isCancellation(err))) throw err;
+      // The end signal decides the outcome: a step it cancelled, or one already in flight that then failed, carries on to
+      // finalize. Without it (including a cancel of the whole workflow) the error is rethrown after finalize.
+      if (!ended) throw err;
     }
     // Pre-patch executions keep the workspace for the TTL once there is a result, or until the end signal.
     if (!noTtl && state.result !== null) await condition(() => ended, legacyTtlSeconds * 1000);
