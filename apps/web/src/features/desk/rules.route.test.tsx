@@ -426,6 +426,62 @@ describe('desk rules route', () => {
       expect(prompt).toHaveAttribute('aria-invalid', 'true');
     });
 
+    it('switching When swaps the lines and the help and keeps the prompt', async () => {
+      const { user } = await renderRoute(`${rulesPage}?spawner=new`);
+      const form = await screen.findByRole('complementary', { name: 'New spawner' });
+      await user.click(within(form).getByRole('radio', { name: 'Custom prompt' }));
+      await user.type(within(form).getByLabelText('Prompt'), 'Keep this.');
+      const added = () => within(form).getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
+      const commandHelp = 'Your prompt comes first. These lines always follow it on runs started by a command.';
+      const scheduleHelp = 'Your prompt comes first. These lines always follow it on scheduled runs.';
+      await waitFor(() => expect(added()).toHaveTextContent('Ticket: <issue or PR #number> in '));
+      expect(added()).toHaveTextContent(commandHelp);
+
+      await user.click(within(form).getByRole('radio', { name: 'On a schedule' }));
+      await waitFor(() => expect(added()).toHaveTextContent('This run was started by a schedule and has no ticket.'));
+      expect(added()).toHaveTextContent(scheduleHelp);
+      expect(added()).not.toHaveTextContent('Ticket: <issue or PR #number>');
+      expect(added()).not.toHaveTextContent('agentdesk-status');
+      expect(within(form).getByLabelText('Prompt')).toHaveValue('Keep this.');
+
+      await user.click(within(form).getByRole('radio', { name: 'By command' }));
+      await waitFor(() => expect(added()).toHaveTextContent('Ticket: <issue or PR #number> in '));
+      expect(added()).toHaveTextContent(commandHelp);
+      expect(added()).not.toHaveTextContent('started by a schedule');
+      expect(within(form).getByLabelText('Prompt')).toHaveValue('Keep this.');
+    });
+
+    it('a failed load on a schedule spawner shows Retry and no built-in text', async () => {
+      server.use(
+        http.get('*/api/projects/:projectId/rules/prompt-preview', ({ request }) => {
+          if (new URL(request.url).searchParams.get('triggerType') !== 'schedule') return undefined;
+          return HttpResponse.json(
+            { type: 'urn:agentdesk:problem:internal', title: 'Internal server error', status: 500 },
+            { status: 500, headers: { 'content-type': 'application/problem+json' } },
+          );
+        }),
+      );
+      const { user } = await renderRoute(`${rulesPage}?spawner=new`);
+      const form = await screen.findByRole('complementary', { name: 'New spawner' });
+      await user.click(within(form).getByRole('radio', { name: 'Custom prompt' }));
+      const added = () => within(form).getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
+      await waitFor(() => expect(added()).toHaveTextContent('Ticket: <issue or PR #number> in '));
+      await user.click(within(form).getByRole('radio', { name: 'On a schedule' }));
+      expect(await within(form).findByRole('button', { name: /Retry/ })).toBeInTheDocument();
+      expect(added()).not.toHaveTextContent('Repository:');
+      expect(added()).not.toHaveTextContent('started by a schedule');
+    });
+
+    it('a Skill spawner shows no block for either trigger', async () => {
+      const { user } = await renderRoute(`${rulesPage}?spawner=new`);
+      const form = await screen.findByRole('complementary', { name: 'New spawner' });
+      const block = () => within(form).queryByRole('group', { name: "Added by Agent Desk (can't be edited)" });
+      expect(block()).toBeNull();
+      await user.click(within(form).getByRole('radio', { name: 'On a schedule' }));
+      expect(within(form).getByRole('radio', { name: 'Skill' })).toHaveAttribute('aria-checked', 'true');
+      expect(block()).toBeNull();
+    });
+
     it('when the preview fails, the form still saves and Retry refetches', async () => {
       const { user } = await renderRoute(`${rulesPage}?spawner=new`, {
         scenario: () => scenarios.serverError('rules.promptPreview'),

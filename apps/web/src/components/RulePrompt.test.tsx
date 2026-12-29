@@ -101,13 +101,16 @@ describe('PromptSystemPart', () => {
   });
 
   it('shows the repository line and no ticket or arguments line for a scheduled spawner (BR-24)', () => {
-    render(<PromptSystemPart preview={{ state: 'ready', systemLines: scheduleSystemLines }} />);
+    render(<PromptSystemPart preview={{ state: 'ready', systemLines: scheduleSystemLines }} type="schedule" />);
     const block = screen.getByRole('group');
     expect(block).toHaveTextContent(
       'Repository: harbor-labs/invoicer-api. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
     );
     expect(block).not.toHaveTextContent('Ticket:');
     expect(block).not.toHaveTextContent('Arguments from the user');
+    expect(block).toHaveTextContent('Your prompt comes first. These lines always follow it on scheduled runs.');
+    expect(block).not.toHaveTextContent('RULE: RAM');
+    expect(block).not.toHaveTextContent('agentdesk-status');
   });
 
   it('says so when Agent Desk adds nothing', () => {

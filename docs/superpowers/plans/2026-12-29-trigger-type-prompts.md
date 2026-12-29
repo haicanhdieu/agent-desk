@@ -618,16 +618,16 @@ Delivers WI-7 (BR-10, BR-11, BR-17).
 
 - Produces: `deskQueries.promptPreview(org, projectId, triggerType)`; `usePromptPreview(org: string, projectId: string, triggerType: RuleTriggerType, enabled = true): PromptPreview`. The web's own `scheduleSystemLines(repository)` is gone; the fixture of the same name in `@/mocks` stays.
 
-- [ ] **Step 1: Write the failing tests** in `promptPreview.test.tsx`:
+- [x] **Step 1: Write the failing tests** in `promptPreview.test.tsx`:
   - `the schedule lines come from the server`: an MSW override answers `['FROM SERVER']` for `triggerType=schedule`; the hook returns exactly that. This replaces the case that expects the RAM and status lines.
   - `reopening shows loading and then the new lines, never the old ones`: load `A`, unmount, answer `B`, mount again on the same client: `loading`, then `B`.
   - `reopening when the load fails shows the error, not the old lines`.
   - `switching the type before the first answer never shows the other type's lines`: hold both answers, rerender from `command` to `schedule`, release both; every state seen is `loading` or the schedule lines.
-- [ ] **Step 2: Write the failing form tests** in `rules.route.test.tsx`: `switching When swaps the lines and the help and keeps the prompt` (both directions, `Keep this.` stays, exact help texts of the Copy table); `a failed load on a schedule spawner shows Retry and no built-in text`; `a Skill spawner shows no block for either trigger`. In `RulePrompt.test.tsx` the scheduled case passes `type="schedule"` and also expects the scheduled help line and neither `RULE: RAM` nor `agentdesk-status`.
-- [ ] **Step 3:** Run them and see them fail: `… vitest run src/features/desk/promptPreview.test.tsx -t "server|reopening|switching"`, `… src/features/desk/rules.route.test.tsx -t "switching When|schedule spawner|Skill spawner"`.
-- [ ] **Step 4: Implement.** The query key ends with the trigger type and the options are `staleTime: 0, gcTime: 0`. Rewrite the comment above it: the lines change when a platform admin saves, and a reopened form must never show old ones. The spawners route passes `values.trigger`, and the editor's now unused `repository` prop goes. The setup wizard passes `'command'`.
-- [ ] **Step 5:** Run Step 3 again plus `-t "maps loading"`, `-t "server system lines"`, `-t "when the preview fails"` and `pnpm --filter @agentdesk/web exec vitest run src/components/RulePrompt.test.tsx -t "scheduled spawner"`. Expected: PASS.
-- [ ] **Step 6:** Commit: `feat(web): show the prompt in force for the chosen trigger`.
+- [x] **Step 2: Write the failing form tests** in `rules.route.test.tsx`: `switching When swaps the lines and the help and keeps the prompt` (both directions, `Keep this.` stays, exact help texts of the Copy table); `a failed load on a schedule spawner shows Retry and no built-in text`; `a Skill spawner shows no block for either trigger`. In `RulePrompt.test.tsx` the scheduled case passes `type="schedule"` and also expects the scheduled help line and neither `RULE: RAM` nor `agentdesk-status`.
+- [x] **Step 3:** Run them and see them fail: `… vitest run src/features/desk/promptPreview.test.tsx -t "server|reopening|switching"`, `… src/features/desk/rules.route.test.tsx -t "switching When|schedule spawner|Skill spawner"`.
+- [x] **Step 4: Implement.** The query key ends with the trigger type and the options are `staleTime: 0, gcTime: 0`. Rewrite the comment above it: the lines change when a platform admin saves, and a reopened form must never show old ones. The spawners route passes `values.trigger`, and the editor's now unused `repository` prop goes. The setup wizard passes `'command'`.
+- [x] **Step 5:** Run Step 3 again plus `-t "maps loading"`, `-t "server system lines"`, `-t "when the preview fails"` and `pnpm --filter @agentdesk/web exec vitest run src/components/RulePrompt.test.tsx -t "scheduled spawner"`. Expected: PASS.
+- [x] **Step 6:** Commit: `feat(web): show the prompt in force for the chosen trigger`.
 
 ---
 

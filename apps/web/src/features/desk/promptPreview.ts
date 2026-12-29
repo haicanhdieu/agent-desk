@@ -1,27 +1,21 @@
-import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE } from '@agentdesk/contracts';
+import type { RuleTriggerType } from '@agentdesk/contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { PromptPreview } from '@/components/PromptSystemPart';
 import { deskQueries } from './queries';
 
 /**
- * The system lines of a scheduled spawner's run: the built-in schedule template, with the repository filled in. A
- * scheduled run never reads the ticket template, so the server's ticket lines play no part here.
+ * The server's system lines for the rule form's read-only part, in the shape `PromptSystemPart` takes: the platform
+ * prompt that runs of this trigger type get.
  */
-export function scheduleSystemLines(repository: string): string[] {
-  return DEFAULT_SCHEDULE_PROMPT_TEMPLATE.replace('{{repository}}', () => repository).split('\n');
-}
-
-/**
- * The server's system lines for the rule form's read-only part, in the shape `PromptSystemPart` takes. With a
- * `repository` the spawner is scheduled and the lines are the ticketless ones.
- */
-export function usePromptPreview(org: string, projectId: string, enabled: boolean, repository?: string): PromptPreview {
-  const query = useQuery({ ...deskQueries.promptPreview(org, projectId), enabled });
+export function usePromptPreview(
+  org: string,
+  projectId: string,
+  triggerType: RuleTriggerType,
+  enabled = true,
+): PromptPreview {
+  const query = useQuery({ ...deskQueries.promptPreview(org, projectId, triggerType), enabled });
   if (query.data) {
-    return {
-      state: 'ready',
-      systemLines: repository === undefined ? query.data.systemLines : scheduleSystemLines(repository),
-    };
+    return { state: 'ready', systemLines: query.data.systemLines };
   }
   if (query.isError) return { state: 'error', onRetry: () => void query.refetch() };
   return { state: 'loading' };
