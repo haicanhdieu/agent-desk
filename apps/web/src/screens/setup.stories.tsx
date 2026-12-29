@@ -86,6 +86,12 @@ const builtinList = (ids: string[]) =>
 const liveModels = toModelList({ status: 'success', data: agentModelsFixtures.live }, null);
 const noCredentialModels = toModelList({ status: 'success', data: agentModelsFixtures.noCredential }, null);
 
+const unguidedKinds = agentKindViews.map((kind) => ({
+  ...kind,
+  noCredentialGuide: undefined,
+  credentialTypes: kind.credentialTypes.map((type) => ({ ...type, guide: undefined })),
+}));
+
 const setup2Props = {
   projectName,
   repo,
@@ -163,7 +169,7 @@ export const Setup2AgentGuideTypeSwitch: Story = {
 /** A plugin with no guide: no line and no button. */
 export const Setup2AgentNoGuide: Story = {
   name: 'Setup 2, add agent, plugin with no guide',
-  render: () => <Setup2Screen {...setup2Props} kinds={agentKindViews} />,
+  render: () => <Setup2Screen {...setup2Props} kinds={unguidedKinds} />,
   play: async ({ canvasElement }) => {
     await pickRadio(within(canvasElement), 'Claude Code');
   },

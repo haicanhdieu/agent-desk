@@ -42,22 +42,13 @@ export type ConnectWaiting =
   | { step: 'choose'; url: string; accounts: ConnectAccountDto[] }
   | { step: 'retrying' };
 
-/** A method with its setup guide; a redirect method may also name the callback URL the person registers. */
-export type GuidedConnectMethod = ConnectMethodDto & {
-  guide?: string;
-  callback?: { label: string; value: string; help: string };
-};
-
-/** A plugin as the pane takes it: each method with its own guide. */
-export type GuidedProviderDto = Omit<ProviderDto, 'connect'> & { connect: GuidedConnectMethod[] };
-
 export interface ConnectPaneProps {
   /** Add: starts on the plugin choices; Reconnect: starts on the saved method's fields, with no plugin choices. */
   mode: 'add' | 'reconnect';
   /** The installed plugins, as the plugin choices. */
   providers: ProviderDto[];
   /** The chosen plugin (`?add=<id>`, or the connection being reconnected); null shows the plugin choices. */
-  provider: GuidedProviderDto | null;
+  provider: ProviderDto | null;
   /** The person picked a plugin on the plugin choices. */
   onPick: (id: ProviderDto['id']) => void;
   /** Back to the plugin choices (Add only; the pane shows Back only when this is given). */
@@ -178,7 +169,7 @@ function ConnectPaneBody({
   guideOpen,
   onGuideOpen,
 }: Omit<ConnectPaneProps, 'providers' | 'provider' | 'onPick'> & {
-  provider: GuidedProviderDto;
+  provider: ProviderDto;
   guideOpen: boolean;
   onGuideOpen: (open: boolean) => void;
 }) {

@@ -19,6 +19,11 @@ const providers: ProviderPickerOption[] = [
   ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
   ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
 ];
+const unguidedKinds = agentKindViews.map((kind) => ({
+  ...kind,
+  noCredentialGuide: undefined,
+  credentialTypes: kind.credentialTypes.map((type) => ({ ...type, guide: undefined })),
+}));
 const live = toModelList({ status: 'success', data: agentModelsFixtures.live }, null);
 const builtin = (reason: 'no_credential' | 'unreachable', baseUrl: string | null = null) =>
   toModelList(
@@ -224,7 +229,7 @@ export const ReadOnlyGuideOpen: Story = {
   },
 };
 /** A plugin with no guide: no line and no button. */
-export const NoGuide: Story = { args: { ...claude, kinds: agentKindViews } };
+export const NoGuide: Story = { args: { ...claude, kinds: unguidedKinds } };
 
 const openGuide = async (canvasElement: HTMLElement, title: string | RegExp) => {
   const c = within(canvasElement.ownerDocument.body);

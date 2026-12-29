@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
-import { acmeBoard, providerFixtures, trelloManaged } from '../mocks/dto/providers';
+import { acmeBoard, trelloManaged } from '../mocks/dto/providers';
 import { guidedProviderFixtures } from '@/mocks/guides';
 import { ConnectPane } from './ConnectPane';
 
@@ -287,7 +287,9 @@ export const GuideOpen: Story = {
   },
 };
 /** A plugin with no guide: no line and no button. */
-export const NoGuide: Story = { args: { provider: providerFixtures[2] ?? null } };
+export const NoGuide: Story = {
+  args: { provider: { ...jira, connect: jira.connect.map((m) => ({ ...m, guide: undefined })) } },
+};
 
 const openGuide = async (canvasElement: HTMLElement, title: string) => {
   const canvas = within(canvasElement.ownerDocument.body);

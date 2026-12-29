@@ -1,7 +1,9 @@
-import type { GuidedProviderDto } from '@/components/ConnectPane';
-import type { GuidedLoginPluginView } from '@/components/LoginMethodDialog';
+import type { ProviderDto } from '@agentdesk/contracts';
+import type { LoginPluginView } from '@/features/platform/loginMethodViews';
+import { agentKindViews } from '@/mocks/agent';
 import { loginPlugins } from '@/mocks/dto/loginMethods';
 import { MOCK_PUBLIC_ORIGIN, providerFixtures } from '@/mocks/dto/providers';
+import type { AgentKindView } from '@/mocks/types';
 
 // Sample guides for stories. The real text ships with each plugin; `<PUBLIC_ORIGIN>` arrives filled from the server.
 
@@ -636,7 +638,7 @@ export const longGuide = `${connectGuides['github/app'] ?? ''}
 ## A long line
 
 \`\`\`bash
-${agentGuides['codex/auth_json']?.match(/^mkdir.*$/m)?.[0] ?? ''}
+${/* @__PURE__ */ agentGuides['codex/auth_json']?.match(/^mkdir.*$/m)?.[0] ?? ''}
 \`\`\`
 
 | Permission | Access | Needed for | Where to set it | What fails without it |
@@ -647,23 +649,20 @@ ${agentGuides['codex/auth_json']?.match(/^mkdir.*$/m)?.[0] ?? ''}
 The full address is \`${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback?state=a-very-long-value-that-has-no-place-to-break-on-a-narrow-screen\`.
 `;
 
-const githubCallback = {
-  label: 'Callback URL',
-  value: `${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback`,
-  help: 'Add it as a Callback URL in your GitHub App if you fill in Client ID and Client secret.',
-};
-
-/** The provider fixtures with a guide per method, and the GitHub App method with its callback URL. */
-export const guidedProviderFixtures: GuidedProviderDto[] = providerFixtures.map((p) => ({
+/** The provider fixtures with a long sample guide per method. */
+export const guidedProviderFixtures: ProviderDto[] = /* @__PURE__ */ providerFixtures.map((p) => ({
   ...p,
-  connect: p.connect.map((m) => ({
-    ...m,
-    guide: connectGuides[`${p.id}/${m.id}`],
-    ...(p.id === 'github' && m.kind === 'redirect' && { callback: githubCallback }),
-  })),
+  connect: p.connect.map((m) => ({ ...m, guide: connectGuides[`${p.id}/${m.id}`] })),
 }));
 
-export const guidedLoginPlugins: GuidedLoginPluginView[] = loginPlugins.map((p) => ({
-  ...p,
-  guide: loginGuides[p.id],
+export const guidedLoginPlugins: LoginPluginView[] = /* @__PURE__ */ loginPlugins.map((p) => {
+  const guide = loginGuides[p.id];
+  return { ...p, ...(guide !== undefined && { guide }) };
+});
+
+/** The agent kinds with a long sample guide for each credential choice. */
+export const agentKindViewsGuided: AgentKindView[] = /* @__PURE__ */ agentKindViews.map((k) => ({
+  ...k,
+  credentialTypes: k.credentialTypes.map((t) => ({ ...t, guide: agentGuides[`${k.kind}/${t.type}`] })),
+  ...(k.credentialOptional && { noCredentialGuide: agentGuides[`${k.kind}/none`] }),
 }));

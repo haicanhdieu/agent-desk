@@ -5,6 +5,7 @@ import { expect, userEvent, within } from 'storybook/test';
 import { LoginMethodDialog, type LoginMethodDialogProps } from './LoginMethodDialog';
 
 const noop = () => undefined;
+const unguidedPlugins = loginPlugins.map((plugin) => ({ ...plugin, guide: undefined }));
 const base: LoginMethodDialogProps = {
   plugins: { kind: 'ready', plugins: guidedLoginPlugins },
   mode: 'add',
@@ -119,5 +120,5 @@ export const GuideOpen: Story = {
 export const NoGuide: Story = {
   name: 'Step 2, plugin with no guide',
   render: () =>
-    dialog({ plugins: { kind: 'ready', plugins: loginPlugins }, initialPluginId: 'github', initialStep: 'fields' }),
+    dialog({ plugins: { kind: 'ready', plugins: unguidedPlugins }, initialPluginId: 'github', initialStep: 'fields' }),
 };

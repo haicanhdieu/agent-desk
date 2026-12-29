@@ -618,3 +618,136 @@ describe('ConnectPane while a started connect waits for the provider', () => {
     expect(screen.getByRole('link', { name: 'Add an account on GitHub' })).toHaveAttribute('href', PAGE);
   });
 });
+
+const gitlab = provider('gitlab');
+const guideButton = () => screen.queryByRole('button', { name: 'Read the setup guide' });
+const guideLine = (name: string) => screen.queryByText(`Not sure what to set up at ${name}?`);
+const openGuide = () => userEvent.click(screen.getByRole('button', { name: 'Read the setup guide' }));
+/** The open guide dialog, once the Markdown under `heading` is drawn. */
+const guideDialog = async (title: string, heading: string) => {
+  const dialog = await screen.findByRole('dialog', { name: title });
+  await within(dialog).findByRole('heading', { name: heading });
+  return dialog;
+};
+const closeGuide = (dialog: HTMLElement) =>
+  userEvent.click(within(dialog).getByText('Close', { selector: 'button, button *' }));
+const pickRadio = (name: RegExp) => userEvent.click(screen.getByRole('radio', { name }));
+const CALLBACK = `${MOCK_PUBLIC_ORIGIN}/api/connections/github/callback`;
+
+describe('ConnectPane setup guides', () => {
+  it('GitHub App shows the connections callback URL with Copy', () => {
+    render(<ConnectPane {...appDialog()} />);
+    expect(screen.getByText('Callback URL')).toBeInTheDocument();
+    expect(screen.getByText(CALLBACK)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy Callback URL' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Add it as a Callback URL in your GitHub App if you fill in Client ID and Client secret.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the guide line for the selected method on choose and fields', async () => {
+    render(<ConnectPane {...props({ provider: github })} />);
+    expect(guideLine('GitHub')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(guideLine('GitHub')).toBeInTheDocument();
+    await openGuide();
+    await guideDialog('GitHub setup guide: GitHub App', 'GitHub App sample guide');
+  });
+
+  it('the radio changes which guide opens', async () => {
+    render(<ConnectPane {...props({ provider: gitlab })} />);
+    await openGuide();
+    await closeGuide(await guideDialog('GitLab setup guide: Bot account', 'GitLab bot account sample guide'));
+    await pickRadio(/Personal access token/);
+    await openGuide();
+    const token = await guideDialog(
+      'GitLab setup guide: Personal access token',
+      'GitLab personal access token sample guide',
+    );
+    expect(token).not.toHaveTextContent('GitLab bot account sample guide');
+    await closeGuide(token);
+    await pickRadio(/Bot account/);
+    await openGuide();
+    await guideDialog('GitLab setup guide: Bot account', 'GitLab bot account sample guide');
+  });
+
+  it("reconnect opens the saved method's guide", async () => {
+    render(<ConnectPane {...props({ mode: 'reconnect', provider: github, initialMethod: 'pat' })} />);
+    await openGuide();
+    await guideDialog('GitHub setup guide: Personal access token', 'GitHub personal access token sample guide');
+  });
+
+  it('the token method shows no callback URL', async () => {
+    render(<ConnectPane {...props({ provider: github })} />);
+    await pickRadio(/Personal access token/);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(guideLine('GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('Callback URL')).toBeNull();
+    expect(screen.queryByText(CALLBACK)).toBeNull();
+  });
+
+  it('the callback stays when Client ID is typed', async () => {
+    render(<ConnectPane {...appDialog()} />);
+    await userEvent.type(field('Client ID'), 'Iv1.abc');
+    expect(screen.getByText(CALLBACK)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy Callback URL' })).toBeInTheDocument();
+  });
+
+  it('Close and Escape keep the pane and typed secrets', async () => {
+    const onClose = vi.fn();
+    render(<ConnectPane {...appDialog({ onClose })} />);
+    await userEvent.type(field('App ID'), '123456');
+    await userEvent.type(field('Client secret'), 'TYPED-SECRET-751');
+    await userEvent.upload(field('Private key'), pemFile());
+    const unchanged = () => {
+      expect(screen.queryByRole('dialog', { name: /setup guide/ })).toBeNull();
+      expect(field('App ID')).toHaveValue('123456');
+      expect(field('Client secret')).toHaveValue('TYPED-SECRET-751');
+      expect(screen.getByText('harbor-desk.private-key.pem')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    };
+    await openGuide();
+    await closeGuide(await guideDialog('GitHub setup guide: GitHub App', 'GitHub App sample guide'));
+    unchanged();
+    await openGuide();
+    await guideDialog('GitHub setup guide: GitHub App', 'GitHub App sample guide');
+    await userEvent.keyboard('{Escape}');
+    unchanged();
+    // With the guide gone, Escape is the pane's again.
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('typed values are not in the guide', async () => {
+    render(<ConnectPane {...appDialog()} />);
+    const typed = ['TYPED-APPID-751', 'typed-slug-751', 'TYPED-CLIENT-751', 'TYPED-SECRET-751'];
+    for (const [index, label] of ['App ID', 'App slug', 'Client ID', 'Client secret'].entries()) {
+      await userEvent.type(field(label), typed[index] ?? '');
+    }
+    await userEvent.upload(field('Private key'), pemFile('k.pem', 'TYPED-KEY-751'));
+    await openGuide();
+    const dialog = await guideDialog('GitHub setup guide: GitHub App', 'GitHub App sample guide');
+    for (const value of [...typed, 'TYPED-KEY-751']) expect(dialog).not.toHaveTextContent(value);
+  });
+
+  it("a method with no guide has no line and never a sibling's", async () => {
+    const half = { ...gitlab, connect: gitlab.connect.map((m) => (m.id === 'pat' ? { ...m, guide: undefined } : m)) };
+    render(<ConnectPane {...props({ provider: half })} />);
+    expect(guideLine('GitLab')).toBeInTheDocument();
+    await pickRadio(/Personal access token/);
+    expect(guideLine('GitLab')).toBeNull();
+    expect(guideButton()).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(guideButton()).toBeNull();
+  });
+
+  it('the picker and waiting steps show no guide line', () => {
+    const { rerender } = render(<ConnectPane {...props({ provider: null })} />);
+    expect(guideButton()).toBeNull();
+    rerender(<ConnectPane {...appDialog()} />);
+    expect(guideLine('GitHub')).toBeInTheDocument();
+    rerender(<ConnectPane {...appDialog({ waiting: { step: 'retrying' } })} />);
+    expect(guideLine('GitHub')).toBeNull();
+    expect(guideButton()).toBeNull();
+  });
+});

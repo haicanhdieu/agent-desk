@@ -13,6 +13,8 @@ export interface LoginPluginView {
   guidance: { steps: string[]; docsUrl: string; docsLabel: string };
   /** The redirect URL to register at the provider, with `{slug}` where the method's slug goes. */
   callbackUrl: string;
+  /** The setup guide in Markdown; the form fills `<slug>`. */
+  guide?: string;
 }
 
 /** One login method row of the platform admin list. */

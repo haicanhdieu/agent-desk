@@ -72,6 +72,7 @@ export function toLoginPluginView(dto: LoginPluginDto): LoginPluginView {
       docsLabel: link?.label ?? 'Documentation',
     },
     callbackUrl: dto.callbackUrl,
+    ...(dto.guide !== undefined && { guide: dto.guide }),
   };
 }
 

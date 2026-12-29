@@ -8,13 +8,10 @@ import { SetupGuidance } from '@/components/SetupGuidance';
 import { callbackUrlOf, type LoginMethodView, type LoginPluginView } from '@/features/platform/loginMethodViews';
 import styles from './LoginMethodDialog.module.css';
 
-/** A login plugin as the form takes it: with its setup guide, when it has one. */
-export type GuidedLoginPluginView = LoginPluginView & { guide?: string };
-
 export type LoginPluginsState =
   | { kind: 'loading' }
   | { kind: 'error'; onRetry: () => void; requestId?: string }
-  | { kind: 'ready'; plugins: GuidedLoginPluginView[] };
+  | { kind: 'ready'; plugins: LoginPluginView[] };
 
 /** What the form sends: secrets are only the keys the person typed or replaced. */
 export interface LoginMethodSubmit {
