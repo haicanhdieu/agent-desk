@@ -194,7 +194,10 @@ test.describe('BR-1: the guide line on Add connection', () => {
     const cards = form.getByRole('radiogroup');
     const box = await cards.boundingBox();
     if (box === null) throw new Error('the method cards are not on screen');
-    expect(await top(askLine(form, 'GitHub'))).toBeGreaterThanOrEqual(box.y + box.height);
+    const gap = (await top(askLine(form, 'GitHub'))) - (box.y + box.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    // Directly under the cards: the pane's own spacing (about 18px), with nothing in between.
+    expect(gap).toBeLessThanOrEqual(32);
   });
 
   test('TC-1.2: the top of the GitHub App fields step shows the line', async ({ page }) => {

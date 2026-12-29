@@ -95,6 +95,9 @@ async function expectOnlyPublicAddress(body: Locator, origin: string): Promise<v
   const { host } = new URL(origin);
   const text = await body.innerText();
   expect(text.split(host).length).toBe(text.split(origin).length);
+  // No bare trailing slash: a slash after the address has to start a path.
+  const escaped = origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  expect(text).not.toMatch(new RegExp(`${escaped}/(?!\\.?[\\w~%<-])`));
 }
 
 /**
