@@ -464,7 +464,9 @@ const h2Call = async (call, target) => {
     stream.end(typeof call.body === 'string' ? call.body : undefined);
   });
 };
-const brokerCall = async (call, agent) => {
+const brokerCall = async (given, agent) => {
+  // Padded here: a body of many MiB is too large to pass in the list of calls.
+  const call = given.padTo ? { ...given, body: String(given.body ?? '').padEnd(given.padTo, ' ') } : given;
   const target = new URL(call.url);
   if (target.protocol !== 'https:') throw new Error('https only');
   if (call.h2 === true) return h2Call(call, target);
@@ -482,7 +484,7 @@ const brokerCall = async (call, agent) => {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.setTimeout(5000, () => req.destroy(new Error('call timeout')));
+    req.setTimeout(call.waitMs ?? 5000, () => req.destroy(new Error('call timeout')));
     req.end(typeof call.body === 'string' ? call.body : undefined);
   });
 };

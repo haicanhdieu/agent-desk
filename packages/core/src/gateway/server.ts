@@ -10,7 +10,8 @@ import {
 } from 'node:http';
 import { createServer as createH2Server, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
-import { pipeline, Transform, type Duplex, type Readable, type TransformCallback } from 'node:stream';
+import { pipeline, Transform, type Duplex, type Readable, type TransformCallback, type Writable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { connect as tlsConnect, createSecureContext, TLSSocket, type SecureContext } from 'node:tls';
 import { issueLeaf, type PemPair } from '../broker/ca';
 import { DEFAULT_BROKER_LIMITS, type BrokerLimits } from '../broker/proxy-server';
@@ -39,6 +40,12 @@ export interface GatewayOptions {
   /** Only the fake cluster passes one: answers before the lookup and the private-address check. */
   dial?: (host: string, port: number) => DialTarget | undefined;
   clock?: Clock;
+  /** For how long a broker that cannot be reached is tried again before the request is answered with 502. */
+  brokerRetryMs?: number;
+  /** The wait between two attempts; only tests pass one. Rejects once `signal` is aborted. */
+  brokerWait?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** How much of request bodies, in all, is held for requests that wait for the broker. */
+  heldBodyBytes?: number;
 }
 
 /** Where a request is going, as its connection says. */
@@ -63,6 +70,14 @@ const LEAF_TTL_MS = 3_600_000;
 /** Kept upstream connections of one site; the gateway's idle limit closes them. */
 const MAX_IDLE_UPSTREAMS = 8;
 const DNS_PORT = 53;
+const BROKER_RETRY_MS = 90_000;
+/** The first wait before the broker is tried again; each next one is twice as long, up to the longest. */
+const BROKER_FIRST_WAIT_MS = 500;
+const BROKER_LONGEST_WAIT_MS = 8_000;
+/** Of request bodies, held in all while their requests wait for the broker. It comes out of the pod's memory. */
+const HELD_BODY_BYTES = 32 * 1024 * 1024;
+/** How long the close of a client that sent its whole body is given to be read, after a body too large to hold. */
+const CLIENT_CLOSE_MS = 500;
 const MADE_UP = /^198\.1[89]\./;
 const AUTHORITY = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?$/i;
 /** Headers that concern one connection only, and those that would rewrite the request the policy judged. */
@@ -88,6 +103,24 @@ const DROPPED = new Set([
 
 const noop = (): void => undefined;
 
+/** The broker was reached and the tunnel failed: asking again would get the same answer. */
+class TunnelRefused extends Error {}
+
+/** Whether a TLS handshake failed because its connection was lost or stalled, and not over what was shown in it. */
+const connectionLost = (error: unknown): boolean =>
+  error instanceof Error &&
+  (('code' in error && (error.code === 'ECONNRESET' || error.code === 'EPIPE')) ||
+    error.message === 'closed' ||
+    error.message === 'connect timeout');
+
+/** What a request does with the wait for its upstream. */
+interface Waiter {
+  /** Aborted when the request is no longer to be sent, as its client is gone. */
+  leave: AbortSignal;
+  /** Called before each wait for the broker. */
+  onWait?: () => void;
+}
+
 /** A request that can be sent a second time: a kept connection may turn out to be closed by the site. */
 const repeatable = (req: Request): boolean =>
   (req.method === 'GET' || req.method === 'HEAD') &&
@@ -95,12 +128,12 @@ const repeatable = (req: Request): boolean =>
   ('stream' in req ? req.stream.endAfterHeaders : req.headers['transfer-encoding'] === undefined);
 
 /** Where a pooled request goes: the pool keeps and hands out connections by these. */
-type PooledArgs = ClientRequestArgs & { site: Site; via: 'broker' | 'direct' };
+type PooledArgs = ClientRequestArgs & { site: Site; via: 'broker' | 'direct'; waiter: Waiter };
 
 /** Upstream connections kept between requests, one set per site and route. */
 class UpstreamPool extends Agent {
   constructor(
-    private readonly open: (site: Site, via: 'broker' | 'direct') => Promise<Socket>,
+    private readonly open: (site: Site, via: 'broker' | 'direct', waiter: Waiter) => Promise<Socket>,
     idleMs: number,
   ) {
     // Without `timeout` the pool clears the idle limit of each connection it keeps.
@@ -113,8 +146,8 @@ class UpstreamPool extends Agent {
   }
 
   override createConnection(args: ClientRequestArgs, done: (error: Error | null, socket: Duplex) => void): undefined {
-    const { site, via } = args as PooledArgs;
-    this.open(site, via).then(
+    const { site, via, waiter } = args as PooledArgs;
+    this.open(site, via, waiter).then(
       (socket) => done(null, socket),
       // Node takes no socket with an error; its types still ask for one.
       (error: Error) => done(error, undefined as unknown as Duplex),
@@ -171,6 +204,27 @@ function responseHeaders(res: IncomingMessage): Record<string, string | string[]
   return out;
 }
 
+/**
+ * Keeps back the last piece of a body, and so the end of its request, until the close of its client had time to be
+ * read: a body left unread did not show it. The request of a client that left is broken off and never arrives whole.
+ */
+function lastPieceHeldBack(up: ClientRequest, clientLeft: () => boolean): Transform {
+  let last: Buffer | undefined;
+  return new Transform({
+    transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
+      if (last) this.push(last);
+      last = chunk;
+      done();
+    },
+    flush(done: TransformCallback): void {
+      void sleep(CLIENT_CLOSE_MS).then(() => {
+        if (clientLeft()) return void up.destroy();
+        done(null, last);
+      });
+    },
+  });
+}
+
 function answer(res: Response, status: number, text: string): void {
   const body = `${text}\n`;
   res.writeHead(status, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
@@ -203,6 +257,9 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     `${decodeURIComponent(brokerUrl.username)}:${decodeURIComponent(brokerUrl.password)}`,
   ).toString('base64')}`;
   const sockets = new Set<Duplex>();
+  /** Aborted when the gateway closes, which ends every wait for the broker. */
+  const closing = new AbortController();
+  const brokerWait = options.brokerWait ?? ((ms, signal) => sleep(ms, undefined, { signal }));
   const leaves = new Map<string, { at: number; context: Promise<SecureContext> }>();
   /** The site of each tunnel, by its socket or HTTP/2 session. */
   const tunnels = new WeakMap<object, Site>();
@@ -229,7 +286,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
   };
 
   /** A tunnel through the broker to a host of the grant. */
-  const brokerTunnel = (host: string, port: number): Promise<Socket> =>
+  const brokerTunnel = (host: string, port: number, timeoutMs = limits.connectMs): Promise<Socket> =>
     new Promise((done, fail) => {
       const target = `${bracketed(host)}:${port}`;
       const req = httpRequest({
@@ -238,24 +295,50 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
         method: 'CONNECT',
         path: target,
         headers: { host: target, 'proxy-authorization': brokerAuth },
-        timeout: limits.connectMs,
+        timeout: timeoutMs,
       });
       req.on('connect', (res, socket) => {
         track(socket);
         socket.setTimeout(0);
         if (res.statusCode === 200) return done(socket);
         socket.destroy();
-        fail(new Error('the broker refused the tunnel'));
+        fail(new TunnelRefused('the broker refused the tunnel'));
       });
       req.on('timeout', () => req.destroy(new Error('connect timeout')));
       req.on('error', fail);
       req.end();
     });
 
+  /**
+   * `brokerTunnel` and its TLS handshake, tried again while the broker cannot be reached, as when it restarts. Nothing of
+   * the request has been sent yet, so trying again repeats nothing.
+   */
+  const awaitedBrokerTunnel = async (host: string, port: number, waiter: Waiter): Promise<Socket> => {
+    const until = clock.now().getTime() + (options.brokerRetryMs ?? BROKER_RETRY_MS);
+    /** The time one step of an attempt gets: none runs past the limit of them all. */
+    const stepMs = () => Math.max(1, Math.min(limits.connectMs, until - clock.now().getTime()));
+    let signal: AbortSignal | undefined;
+    for (let wait = BROKER_FIRST_WAIT_MS; ; wait = Math.min(wait * 2, BROKER_LONGEST_WAIT_MS)) {
+      try {
+        const tunnel = await brokerTunnel(host, port, stepMs());
+        return await secureTunnel(tunnel, host, stepMs()).catch((error: unknown) => {
+          tunnel.destroy();
+          throw connectionLost(error) ? error : new TunnelRefused('the TLS handshake failed', { cause: error });
+        });
+      } catch (error) {
+        if (error instanceof TunnelRefused || clock.now().getTime() + wait >= until) throw error;
+        waiter.onWait?.();
+        signal ??= AbortSignal.any([closing.signal, waiter.leave]);
+        signal.throwIfAborted();
+        await brokerWait(wait, signal);
+      }
+    }
+  };
+
   /** Resolves once `socket` has emitted `ready`, within the connect time; its idle limit starts then. */
-  const opened = (socket: Socket, ready: 'connect' | 'secureConnect'): Promise<Socket> =>
+  const opened = (socket: Socket, ready: 'connect' | 'secureConnect', timeoutMs = limits.connectMs): Promise<Socket> =>
     new Promise((done, fail) => {
-      const late = setTimeout(() => socket.destroy(new Error('connect timeout')), limits.connectMs);
+      const late = setTimeout(() => socket.destroy(new Error('connect timeout')), timeoutMs);
       socket.once(ready, () => {
         clearTimeout(late);
         socket.setTimeout(limits.idleMs, () => socket.destroy());
@@ -268,7 +351,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       socket.once('close', () => fail(new Error('closed')));
     });
 
-  const secureTunnel = (socket: Socket, name: string): Promise<Socket> =>
+  const secureTunnel = (socket: Socket, name: string, timeoutMs?: number): Promise<Socket> =>
     opened(
       track(
         tlsConnect({
@@ -279,13 +362,12 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
         }),
       ),
       'secureConnect',
+      timeoutMs,
     );
 
   /** A connected socket to the upstream of an allowed request. Throws `refused address` for a private one. */
-  const openUpstream = async (site: Site, via: 'broker' | 'direct'): Promise<Socket> => {
-    if (via === 'broker') {
-      return secureTunnel(await brokerTunnel(site.host, site.port), site.host);
-    }
+  const openUpstream = async (site: Site, via: 'broker' | 'direct', waiter: Waiter): Promise<Socket> => {
+    if (via === 'broker') return awaitedBrokerTunnel(site.host, site.port, waiter);
     const dialled = options.dial?.(site.host, site.port);
     const address =
       dialled?.address ??
@@ -345,6 +427,52 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
 
   const pool = new UpstreamPool(openUpstream, limits.idleMs);
 
+  /** Bytes of request bodies now held, of all requests together. */
+  let heldBytes = 0;
+
+  /**
+   * Takes the body of `req` while its upstream is waited for: a body left unread pauses the client's connection, and a
+   * paused one does not show that the client has gone. Once no more can be held the rest is left unread, and the
+   * request has `overflowed`.
+   */
+  const bodyHold = (req: Request) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let holding = false;
+    let overflowed = false;
+    const keep = (chunk: Buffer) => {
+      chunks.push(chunk);
+      size += chunk.length;
+      heldBytes += chunk.length;
+      if (heldBytes <= (options.heldBodyBytes ?? HELD_BODY_BYTES)) return;
+      overflowed = true;
+      req.pause();
+    };
+    const free = () => {
+      req.off('data', keep);
+      heldBytes -= size;
+      size = 0;
+      return chunks.splice(0);
+    };
+    return {
+      start: (): void => {
+        if (holding) return;
+        holding = true;
+        req.on('data', keep);
+      },
+      overflowed: () => overflowed,
+      /** Writes what was held, ahead of the rest of the body. */
+      sendTo: (up: Writable): void => {
+        for (const chunk of free()) up.write(chunk);
+      },
+      drop: (): void => {
+        free();
+        // The rest is read and thrown away, so the client gets its answer.
+        if (holding) req.resume();
+      },
+    };
+  };
+
   const forward = async (req: Request, res: Response, site: Site, target: string): Promise<void> => {
     const verdict = judge(req, site, target);
     if (!verdict.ok) return answer(res, verdict.status, verdict.text);
@@ -355,14 +483,26 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
         ? !req.stream.endAfterHeaders && req.headers['content-length'] === undefined
         : req.headers['transfer-encoding'] !== undefined;
     if (unframed) headers['transfer-encoding'] = 'chunked';
+    // Aborted when nothing more is to be done for this request: see `Waiter`.
+    const left = new AbortController();
+    const held = bodyHold(req);
+    const waiter: Waiter = { leave: left.signal, onWait: held.start };
     const failed = (error: unknown): void => {
+      held.drop();
       if (res.headersSent) return void res.destroy();
       const { status, text } = unreachable(error, site);
       answer(res, status, text);
     };
     // An HTTP/2 response has no `destroyed`: only its `close` says that the client is gone.
     let gone = false;
-    res.on('close', () => (gone = true));
+    res.on('close', () => {
+      gone = true;
+      left.abort();
+      held.drop();
+    });
+    const clientLeft = () =>
+      gone ||
+      ('stream' in req ? req.stream.destroyed || req.stream.aborted : req.socket.destroyed || req.socket.readableEnded);
     const relay = (up: ClientRequest): void => {
       let response: IncomingMessage | undefined;
       // A connection whose answer arrived whole is kept or closed by its owner, not here.
@@ -374,7 +514,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
         res.off('close', abandon);
         if (gone) return;
         // The site closed a kept connection as the request was sent: once more, on a new one.
-        if (up.reusedSocket && !res.headersSent) return void fresh().catch(failed);
+        if (up.reusedSocket && !res.headersSent) return void send();
         failed(error);
       });
       up.on('response', (upRes) => {
@@ -387,16 +527,26 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       });
       const body: Readable = req;
       body.on('error', () => up.destroy());
-      body.pipe(up);
+      let into: Writable = up;
+      if (held.overflowed()) {
+        into = lastPieceHeldBack(up, clientLeft);
+        into.pipe(up);
+      }
+      held.sendTo(into);
+      body.pipe(into);
     };
     const fresh = async (): Promise<void> => {
-      const socket = await openUpstream(site, verdict.via);
+      const socket = await openUpstream(site, verdict.via, waiter);
       if (gone) return void socket.destroy();
       const up = httpRequest({ ...requestOptions(req, site, target, socket), headers });
       up.on('close', () => socket.destroy());
       relay(up);
     };
-    if (!repeatable(req)) return fresh().catch(failed);
+    const send = () =>
+      fresh().catch((error: unknown) => {
+        if (!gone) failed(error);
+      });
+    if (!repeatable(req)) return send();
     const pooled: PooledArgs = {
       agent: pool,
       host: site.host,
@@ -406,6 +556,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       headers,
       site,
       via: verdict.via,
+      waiter,
     };
     relay(httpRequest(pooled));
   };
@@ -421,11 +572,22 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     const verdict = judge(req, site, target);
     if (!verdict.ok) return answerRaw(client, verdict.status, verdict.text);
     let socket: Socket;
+    const left = new AbortController();
+    // One that ended its side counts as gone, as below.
+    client.once('end', () => left.abort());
+    client.once('close', () => left.abort());
     try {
-      socket = await openUpstream(site, verdict.via);
+      socket = await openUpstream(site, verdict.via, { leave: left.signal });
     } catch (error) {
+      if (client.destroyed) return;
       const { status, text } = unreachable(error, site);
       return answerRaw(client, status, text);
+    }
+    // The client left while the upstream was opened, and nothing is to be sent for it. One that only ended its side stays
+    // half open: it is not `destroyed`.
+    if (client.destroyed || client.readableEnded) {
+      client.destroy();
+      return void socket.destroy();
     }
     const headers = upstreamHeaders(req, site);
     // No body goes with it (what the client sent follows a 101), so none is declared.
@@ -532,6 +694,8 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       if (tls.alpnProtocol !== 'h2') return serveHttp(tls, site);
       // Node's own TLS server clears this; on a bare TLSSocket it stays set, and HTTP/2 would wait for it forever.
       Object.assign(tls, { secureConnecting: false });
+      // HTTP/2 keeps a session whose client only closed its side open: its requests would be sent for a client gone.
+      tls.once('end', () => tls.destroy());
       opening = { site, raw: socket };
       h2.emit('connection', tls);
       opening = undefined;
@@ -671,6 +835,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     port: typeof address === 'object' && address !== null ? address.port : null,
     close: () =>
       new Promise((done) => {
+        closing.abort();
         inner.close();
         pool.destroy();
         front.close(() => done());

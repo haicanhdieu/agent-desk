@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 /** Listens on a loopback port 0 and closes every socket at the end of the case. */
-async function listen(server: Server) {
+async function listen(server: Server, port = 0) {
   const sockets = new Set<Socket>();
   const counter = { connections: 0 };
   server.on('connection', (s: Socket) => {
@@ -40,7 +40,7 @@ async function listen(server: Server) {
     s.on('error', () => {});
     s.on('close', () => sockets.delete(s));
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
   cleanups.push(() => {
     server.close();
     for (const s of sockets) s.destroy();
@@ -75,25 +75,53 @@ async function upstreams(handler: Handler = echo, onUpgrade?: (socket: Socket) =
 }
 
 /** A broker: records each CONNECT, then ends TLS with a leaf of its own CA and answers like `echo`. */
-async function brokerDouble(o: { ca?: PemPair; answer?: string } = {}) {
+async function brokerDouble(
+  o: { ca?: PemPair; answer?: string; drop?: number; dropHandshake?: number; stall?: number; port?: number } = {},
+) {
   const connects: { target: string; auth: string | undefined }[] = [];
-  const inner = createHttpServer(echo);
+  /** The URL of each request that came through a tunnel. */
+  const requests: string[] = [];
+  /** The length of each body that came through whole. */
+  const bodies: number[] = [];
+  /** `broken`: requests that ended short of their body. `closed`: tunnels that ended. */
+  const seen = { broken: 0, closed: 0 };
+  const inner = createHttpServer((req, res) => {
+    requests.push(req.url ?? '');
+    let length = 0;
+    req.on('data', (c: Buffer) => (length += c.length));
+    req.on('error', () => {});
+    req.on('close', () => {
+      if (!req.complete) seen.broken += 1;
+    });
+    // Answered once the body is in, as a site does that reads it.
+    req.on('end', () => {
+      bodies.push(length);
+      echo(req, res);
+    });
+  });
   const front = createHttpServer();
   front.on('connect', (req, socket: Socket) => {
     connects.push({ target: req.url ?? '', auth: req.headers['proxy-authorization'] });
     cleanups.push(() => socket.destroy());
     socket.on('error', () => {});
+    socket.on('close', () => (seen.closed += 1));
+    // A broker that is restarting: the connection ends with no answer.
+    if (connects.length <= (o.drop ?? 0)) return void socket.destroy();
     if (o.answer) return void socket.end(o.answer);
     void issueLeaf(o.ca ?? brokerCa, (req.url ?? '').split(':')[0] ?? '', { clock }).then((leaf) => {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      // The broker goes away between the tunnel and its TLS handshake.
+      if (connects.length <= (o.dropHandshake ?? 0)) return void socket.once('data', () => socket.destroy());
+      // A broker that hangs: the tunnel is open and its handshake is never answered.
+      if (connects.length <= (o.stall ?? 0)) return void socket.resume();
       const secureContext = createSecureContext({ key: leaf.keyPem, cert: leaf.certPem });
       const tls = new TLSSocket(socket, { isServer: true, secureContext });
       tls.on('error', () => {});
       inner.emit('connection', tls);
     });
   });
-  const { port, counter } = await listen(front);
-  return { url: `http://grant-name:proxy%40key@127.0.0.1:${port}`, connects, counter };
+  const { port, counter } = await listen(front, o.port);
+  return { url: `http://grant-name:proxy%40key@127.0.0.1:${port}`, connects, requests, bodies, seen, counter };
 }
 
 interface Start {
@@ -106,6 +134,10 @@ interface Start {
   allowCidrs?: string;
   limits?: Partial<BrokerLimits>;
   onBlocked?: GatewayOptions['onBlocked'];
+  brokerRetryMs?: number;
+  brokerWait?: GatewayOptions['brokerWait'];
+  heldBodyBytes?: number;
+  clock?: GatewayOptions['clock'];
 }
 
 async function start(o: Start = {}) {
@@ -131,11 +163,14 @@ async function start(o: Start = {}) {
       }, 'agent'),
     ...(o.dial === null ? {} : { dial: o.dial ?? dial }),
     ...(o.resolve ? { resolve: o.resolve } : {}),
+    ...(o.brokerRetryMs === undefined ? {} : { brokerRetryMs: o.brokerRetryMs }),
+    ...(o.brokerWait ? { brokerWait: o.brokerWait } : {}),
+    ...(o.heldBodyBytes === undefined ? {} : { heldBodyBytes: o.heldBodyBytes }),
     limits: { ...DEFAULT_BROKER_LIMITS, ...o.limits },
-    clock,
+    clock: o.clock ?? clock,
   });
   cleanups.push(() => gateway.close());
-  return { port: gateway.port ?? 0, blocked, up };
+  return { port: gateway.port ?? 0, blocked, up, close: gateway.close };
 }
 
 /** Everything read until `done` says so or the other side ends. */
@@ -598,6 +633,328 @@ describe('gateway: broker hosts', () => {
       );
       expect(up.tls.counter.connections).toBe(0);
     }
+  });
+
+  it('retries a broker that drops the first attempts, then sends the request once', async () => {
+    const broker = await brokerDouble({ drop: 2 });
+    const { port } = await start({ always, broker });
+    const { status, body } = await via(port, 'code.test:443', { target: '/repos/a/b/x', method: 'POST' });
+    expect(status).toBe(200);
+    expect(upstreamRequest(body)).toMatchObject({ url: '/repos/a/b/x', method: 'POST' });
+    expect(broker.connects).toHaveLength(3);
+  });
+
+  it('retries a broker that drops the TLS handshake of a tunnel', async () => {
+    const broker = await brokerDouble({ dropHandshake: 1 });
+    const { port } = await start({ always, broker });
+    const { status } = await via(port, 'code.test:443', { target: '/repos/a/b/x', method: 'POST' });
+    expect(status).toBe(200);
+    expect(broker.connects).toHaveLength(2);
+    expect(broker.requests).toEqual(['/repos/a/b/x']);
+  });
+
+  it('does not ask a broker with an untrusted certificate again', async () => {
+    const broker = await brokerDouble({ ca: upstreamCa });
+    const { port } = await start({ always, broker });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    expect(broker.connects).toHaveLength(1);
+  });
+
+  /** Waits between attempts that last until the case ends them, or until the gateway gives them up. */
+  function heldWaits() {
+    const waits: { ms: number; signal: AbortSignal; end(): void }[] = [];
+    const brokerWait: NonNullable<GatewayOptions['brokerWait']> = (ms, signal) =>
+      new Promise((end, fail) => {
+        signal.addEventListener('abort', () => fail(new Error('given up')));
+        waits.push({ ms, signal, end });
+      });
+    const entered = (count: number) => vi.waitFor(() => expect(waits).toHaveLength(count), { timeout: 3000 });
+    return { waits, brokerWait, entered };
+  }
+
+  const websocket = ['Connection: Upgrade', 'Upgrade: websocket', 'Sec-WebSocket-Key: a2V5'];
+  const LARGE = 1024 * 1024;
+  const largePost = requestText('code.test', {
+    target: '/repos/a/b/x',
+    method: 'POST',
+    headers: [`Content-Length: ${LARGE}`],
+    body: 'x'.repeat(LARGE),
+  });
+
+  it.each([
+    ['a GET', requestText('code.test', { target: '/repos/a/b/x' })],
+    ['an upgrade', requestText('code.test', { target: '/repos/a/b/x', headers: websocket })],
+    ['a large POST', largePost],
+  ])('gives up the wait, and sends nothing, when the client of %s leaves', async (_name, request) => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait });
+    const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    socket.write(request);
+    await entered(1);
+    socket.end(() => socket.destroy());
+    await vi.waitFor(() => expect(waits[0]?.signal.aborted).toBe(true));
+    expect(broker.connects).toHaveLength(1);
+    expect(broker.requests).toEqual([]);
+  });
+
+  it('sends a large body whole, once, after a wait', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait });
+    const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    const answer = readUntil(socket, complete);
+    socket.write(largePost);
+    await entered(1);
+    waits[0]?.end();
+    expect(parse(await answer).status).toBe(200);
+    await vi.waitFor(() => expect(broker.bodies).toEqual([LARGE]));
+  });
+
+  it('sends an HTTP/2 body whole after a wait', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait });
+    const tls = await secured(await tunnel(port, 'code.test:443'), 'code.test', ['h2']);
+    const live = h2Connect('https://code.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const stream = live.request({ ':path': '/repos/a/b/x', ':method': 'POST' });
+    stream.on('error', () => {});
+    stream.end(Buffer.alloc(LARGE, 1));
+    await entered(1);
+    waits[0]?.end();
+    await vi.waitFor(() => expect(broker.bodies).toEqual([LARGE]));
+  });
+
+  /** Far less than `LARGE`: a waiting request with such a body fills it. */
+  const HOLD = 64 * 1024;
+
+  it('sends a body too large to hold whole, once, when the broker is back', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+    const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    const answer = readUntil(socket, complete);
+    socket.write(largePost);
+    await entered(1);
+    waits[0]?.end();
+    expect(parse(await answer).status).toBe(200);
+    expect(broker.bodies).toEqual([LARGE]);
+    expect(broker.requests).toEqual(['/repos/a/b/x']);
+  });
+
+  // With such a body the rest of it fits the buffers on its way, so its end is read before the client's.
+  it.each([1, 16 * 1024, 128 * 1024])(
+    'never completes a request whose client left with a body %i bytes over the hold',
+    async (over) => {
+      const broker = await brokerDouble({ drop: 1 });
+      const { brokerWait, waits, entered } = heldWaits();
+      const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+      const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+      const size = HOLD + over;
+      const headers = [`Content-Length: ${size}`];
+      socket.write(
+        requestText('code.test', { target: '/repos/a/b/x', method: 'POST', headers, body: 'x'.repeat(size) }),
+      );
+      await entered(1);
+      await new Promise<void>((done) => socket.end(() => done()));
+      socket.destroy();
+      waits[0]?.end();
+      // Either the gateway saw the close while it waited and sent nothing, or it breaks off what it had begun to send.
+      await vi.waitFor(() => expect(waits[0]?.signal.aborted || broker.seen.broken === 1).toBe(true), {
+        timeout: 3000,
+      });
+      expect(broker.bodies).toEqual([]);
+    },
+  );
+
+  it('sends an HTTP/2 body too large to hold whole, once, when the broker is back', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+    const tls = await secured(await tunnel(port, 'code.test:443'), 'code.test', ['h2']);
+    const live = h2Connect('https://code.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const stream = live.request({ ':path': '/repos/a/b/x', ':method': 'POST' });
+    stream.on('error', () => {});
+    stream.end(Buffer.alloc(LARGE, 1));
+    await entered(1);
+    waits[0]?.end();
+    await vi.waitFor(() => expect(broker.bodies).toEqual([LARGE]), { timeout: 3000 });
+    expect(broker.requests).toEqual(['/repos/a/b/x']);
+  });
+
+  it.each([
+    ['cancelled its stream', 1024],
+    ['closed its socket', 1024],
+    ['cancelled its stream', HOLD + 1024],
+    ['closed its socket', HOLD + 1024],
+  ])('completes no HTTP/2 request whose client %s during the wait (body of %i bytes)', async (dropped, size) => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+    const raw = await tunnel(port, 'code.test:443');
+    const tls = await secured(raw, 'code.test', ['h2']);
+    const live = h2Connect('https://code.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const stream = live.request({ ':path': '/repos/a/b/x', ':method': 'POST' });
+    stream.on('error', () => {});
+    // Sent whole, so nothing but the client's leaving keeps it from being forwarded.
+    stream.end(Buffer.alloc(size, 1));
+    await entered(1);
+    if (dropped === 'cancelled its stream') stream.close(h2.NGHTTP2_CANCEL);
+    // No GOAWAY and no reset, as of a client process that is killed.
+    else raw.destroy();
+    await vi.waitFor(() => expect(waits[0]?.signal.aborted).toBe(true));
+    expect(broker.requests).toEqual([]);
+  });
+
+  it('does not forward an upgrade whose client left while the broker was retried', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const own: { socket?: TLSSocket } = {};
+    const { port } = await start({
+      always,
+      broker,
+      // The client leaves during the wait and the next attempt is made all the same, so its tunnel opens.
+      brokerWait: (_ms, signal) =>
+        new Promise((done) => {
+          signal.addEventListener('abort', () => done());
+          own.socket?.end(() => own.socket?.destroy());
+        }),
+    });
+    own.socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    own.socket.write(requestText('code.test', { target: '/repos/a/b/x', headers: websocket }));
+    // The second tunnel opens and is closed unused.
+    await vi.waitFor(() => expect(broker.seen.closed).toBe(2), { timeout: 3000 });
+    expect(broker.connects).toHaveLength(2);
+    expect(broker.requests).toEqual([]);
+  });
+
+  it('retries a broker that is not listening yet', async () => {
+    const spare = await listen(createHttpServer());
+    await cleanups.pop()?.();
+    let broker: Awaited<ReturnType<typeof brokerDouble>> | undefined;
+    const { port } = await start({
+      always,
+      broker: { url: `http://g:k@127.0.0.1:${spare.port}` },
+      // The broker comes back during the first wait.
+      brokerWait: async () => void (broker ??= await brokerDouble({ port: spare.port })),
+    });
+    expect((await via(port, 'code.test:443', { target: '/repos/a/b/x' })).status).toBe(200);
+    expect(broker?.requests).toEqual(['/repos/a/b/x']);
+  });
+
+  it('retries a broker whose TLS handshake stalls', async () => {
+    const broker = await brokerDouble({ stall: 1 });
+    const { port } = await start({ always, broker, limits: { connectMs: 300 }, brokerWait: async () => {} });
+    const { status } = await via(port, 'code.test:443', { target: '/repos/a/b/x', method: 'POST' });
+    expect(status).toBe(200);
+    expect(broker.connects).toHaveLength(2);
+  });
+
+  it('gives an attempt no longer than the time left', async () => {
+    const broker = await brokerDouble({ stall: Infinity });
+    const { port } = await start({ always, broker, brokerRetryMs: 300, limits: { connectMs: 60_000 } });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+  });
+
+  it('answers 502 at once when the broker refuses the tunnel', async () => {
+    const broker = await brokerDouble({ answer: 'HTTP/1.1 407 No\r\nContent-Length: 0\r\n\r\n' });
+    const { port } = await start({ always, broker });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    expect(broker.connects).toHaveLength(1);
+  });
+
+  it('answers 502 after the retry limit when the broker stays down', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const waited: number[] = [];
+    let passed = 0;
+    const { port } = await start({
+      always,
+      broker,
+      brokerRetryMs: 2500,
+      clock: { now: () => new Date(Date.now() + passed) },
+      brokerWait: async (ms) => {
+        waited.push(ms);
+        passed += ms;
+      },
+    });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    // The next wait would not fit the limit.
+    expect(waited).toEqual([500, 1000]);
+    expect(broker.connects).toHaveLength(3);
+  });
+
+  it('answers a large POST with 502 when the broker stays down, and frees what it held of it', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const { brokerWait, waits, entered } = heldWaits();
+    let passed = 0;
+    let down = true;
+    const { port } = await start({
+      always,
+      broker,
+      heldBodyBytes: LARGE,
+      brokerRetryMs: 2500,
+      clock: { now: () => new Date(Date.now() + passed) },
+      brokerWait: async (ms, signal) => {
+        if (!down) return brokerWait(ms, signal);
+        passed += ms;
+        // Real time, so the gateway takes in more of the body than the check below leaves room for.
+        await new Promise((done) => setTimeout(done, 50));
+      },
+    });
+    const post = (size: number) =>
+      requestText('code.test', {
+        target: '/repos/a/b/x',
+        method: 'POST',
+        headers: [`Content-Length: ${size}`],
+        body: 'x'.repeat(size),
+      });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x', method: 'POST' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    const first = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    const answer = readUntil(first, complete);
+    first.write(post(2 * LARGE));
+    expect(parse(await answer).status).toBe(502);
+    // A body that fits is read whole, so its client is seen to leave: were the first one still held, it would not be.
+    down = false;
+    const second = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    second.write(post(LARGE - 64 * 1024));
+    await entered(1);
+    second.end(() => second.destroy());
+    await vi.waitFor(() => expect(waits[0]?.signal.aborted).toBe(true));
+    expect(broker.requests).toEqual([]);
+  });
+
+  it('stops retrying when the gateway closes', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port, close } = await start({ always, broker, brokerWait });
+    const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    socket.write(requestText('code.test', { target: '/repos/a/b/x' }));
+    await entered(1);
+    await close();
+    expect(waits[0]?.signal.aborted).toBe(true);
+    expect(broker.connects).toHaveLength(1);
+  });
+
+  it('asks a broker that drops the connection only once for its health', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const { port } = await start({ always, broker });
+    expect((await exchange(client(port), requestText('gateway', { target: '/healthz' }))).status).toBe(503);
+    expect(broker.connects).toHaveLength(1);
   });
 
   it('is healthy once the broker answers for a host of the policy', async () => {

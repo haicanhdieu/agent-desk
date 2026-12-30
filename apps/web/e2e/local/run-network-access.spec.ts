@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
@@ -688,6 +689,176 @@ test.describe('BR-21: the sites of a Gateway secret', () => {
       }
     });
   }
+
+  /**
+   * Signal the stack's broker processes, found in /proc by the script they were started with (Linux only; the runner
+   * image has no procps). Throws when there is none, so the case never passes against a broker that was not paused.
+   */
+  const signalBroker = (signal: 'SIGSTOP' | 'SIGCONT'): void => {
+    const pids = readdirSync('/proc')
+      .filter((entry) => /^\d+$/.test(entry))
+      .filter((pid) => {
+        try {
+          return readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+            .split('\0')
+            .some((arg) => arg.endsWith('src/broker-main.ts'));
+        } catch {
+          return false; // The process ended while /proc was read.
+        }
+      });
+    if (pids.length === 0) throw new Error(`no broker process to send ${signal} to`);
+    for (const pid of pids) process.kill(Number(pid), signal);
+  };
+
+  // Pauses the stack's one broker, so it runs only when asked, on a stack nothing else uses
+  // (docs/runbooks/tests-and-e2e.md section 3a).
+  test('#774: a call made while the broker does not answer succeeds once it answers again', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    const drop = await addGatewaySecret(world.runnerId);
+    try {
+      const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
+      const headers = bearer(await placeholderOf(runId, GW_NAME));
+      let resume: NodeJS.Timeout | undefined;
+      signalBroker('SIGSTOP');
+      try {
+        // Longer than one connect attempt of the gateway (10 s), so the first one fails.
+        resume = setTimeout(() => signalBroker('SIGCONT'), 20_000);
+        const done = await sendCalls(runId, [{ name: 'gw', method: 'GET', url: GW_URL, headers, waitMs: 60_000 }]);
+        expectAnswered(done['gw']);
+      } finally {
+        clearTimeout(resume);
+        signalBroker('SIGCONT');
+      }
+    } finally {
+      await drop();
+    }
+  });
+
+  test('#774: a call made while the broker stays down is answered 502 after the retry limit', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    const drop = await addGatewaySecret(world.runnerId);
+    try {
+      const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
+      const headers = bearer(await placeholderOf(runId, GW_NAME));
+      signalBroker('SIGSTOP');
+      try {
+        const sent = Date.now();
+        // The gateway gives up after about 90 s; the client waits well past that.
+        const call = { name: 'gw', method: 'GET', url: GW_URL, headers, waitMs: 150_000 };
+        const done = await sendCalls(runId, [call], 'run', 160_000);
+        expect(done['gw']?.status, done['gw']?.body).toBe(502);
+        expect(done['gw']?.body).toContain('Agent Desk could not reach');
+        // Not answered at the first failed attempt: it was tried again for most of the limit.
+        expect(Date.now() - sent).toBeGreaterThan(60_000);
+      } finally {
+        signalBroker('SIGCONT');
+      }
+    } finally {
+      await drop();
+    }
+  });
+
+  test('#774: a call whose client leaves while the broker does not answer is never sent', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    await setNetwork(NONE);
+    const board = await startOn('board', '--fake-echo-env=FAKE_BOARD_TOKEN');
+    const key = await placeholderOf(board.runId, 'FAKE_BOARD_TOKEN');
+    const url = fakeHostsUrl(`/board/${BOARD}/${board.ticketRef}/comments?key=${encodeURIComponent(key)}`);
+    const comment = (name: string, text: string, waitMs: number): BrokerCallSpec => ({
+      name,
+      method: 'POST',
+      url,
+      headers: { 'content-type': 'application/json' },
+      // Padded past what is buffered of a body nobody reads, so an unread one would hide that its client left.
+      body: JSON.stringify({ text }).padEnd(512 * 1024, ' '),
+      waitMs,
+    });
+    const abandoned = `e2e abandoned ${randomBytes(4).toString('hex')}`;
+    const kept = `e2e kept ${randomBytes(4).toString('hex')}`;
+    const posted = async (): Promise<string[]> =>
+      (await fakeCardComments(world.page, { repoPath: BOARD, ticketRef: board.ticketRef })).map((c) => c.body);
+    let resume: NodeJS.Timeout | undefined;
+    signalBroker('SIGSTOP');
+    try {
+      resume = setTimeout(() => signalBroker('SIGCONT'), 20_000);
+      // The first client leaves after the gateway's first attempt failed (10 s) and before the broker is back.
+      const done = await sendCalls(board.runId, [
+        comment('abandoned', abandoned, 14_000),
+        comment('kept', kept, 60_000),
+      ]);
+      expect(done['abandoned']?.status, done['abandoned']?.body).toBe('error');
+      expect(done['kept']?.status, done['kept']?.body).toBe(201);
+    } finally {
+      clearTimeout(resume);
+      signalBroker('SIGCONT');
+    }
+    // Both calls waited on the same steps, so one that was to be sent has arrived well within this time.
+    await world.page.waitForTimeout(10_000);
+    const bodies = await posted();
+    expect(bodies).toContain(kept);
+    expect(bodies).not.toContain(abandoned);
+  });
+
+  /** What the run gateway holds, in all, of the bodies of requests that wait for the broker. */
+  const HELD = 32 * 1024 * 1024;
+
+  /**
+   * A working board run, a comment to post whose body is padded to `padTo` bytes in the pod, and the comments the card
+   * now has.
+   */
+  async function paddedComment(padTo: number) {
+    await setNetwork(NONE);
+    const board = await startOn('board', '--fake-echo-env=FAKE_BOARD_TOKEN');
+    const key = await placeholderOf(board.runId, 'FAKE_BOARD_TOKEN');
+    const text = `e2e padded ${randomBytes(4).toString('hex')}`;
+    const call: BrokerCallSpec = {
+      name: 'large',
+      method: 'POST',
+      url: fakeHostsUrl(`/board/${BOARD}/${board.ticketRef}/comments?key=${encodeURIComponent(key)}`),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+      padTo,
+    };
+    const posted = async (): Promise<string[]> =>
+      (await fakeCardComments(world.page, { repoPath: BOARD, ticketRef: board.ticketRef })).map((c) => c.body);
+    return { runId: board.runId, call, text, posted };
+  }
+
+  test('#774: a call with a body too large to hold succeeds once the broker answers again', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    const { runId, call, text, posted } = await paddedComment(HELD + 1024 * 1024);
+    let resume: NodeJS.Timeout | undefined;
+    signalBroker('SIGSTOP');
+    try {
+      resume = setTimeout(() => signalBroker('SIGCONT'), 20_000);
+      const done = await sendCalls(runId, [{ ...call, waitMs: 60_000 }]);
+      expect(done['large']?.status, done['large']?.body).toBe(201);
+    } finally {
+      clearTimeout(resume);
+      signalBroker('SIGCONT');
+    }
+    expect((await posted()).filter((body) => body === text)).toHaveLength(1);
+  });
+
+  test('#774: a call with a body just over the hold whose client leaves never arrives', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    const { runId, call, text, posted } = await paddedComment(HELD + 64 * 1024);
+    let resume: NodeJS.Timeout | undefined;
+    signalBroker('SIGSTOP');
+    try {
+      // The gateway takes the body in after its first attempt (10 s), and the client's 14 s without data count from
+      // then, so the broker stays paused well past that.
+      resume = setTimeout(() => signalBroker('SIGCONT'), 40_000);
+      const done = await sendCalls(runId, [{ ...call, waitMs: 14_000 }]);
+      expect(done['large']?.status, done['large']?.body).toBe('error');
+      // Until the broker is back, and then long enough for a request that was to be sent to arrive.
+      await world.page.waitForTimeout(30_000);
+    } finally {
+      clearTimeout(resume);
+      signalBroker('SIGCONT');
+    }
+    expect(await posted()).not.toContain(text);
+  });
 
   test("TC-21.4: a run on another None runner does not reach runner A's Gateway secret site", async () => {
     const api = world.page.request;
