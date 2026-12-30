@@ -949,7 +949,7 @@ describe('a side with no automatic trigger', () => {
 
   it('gives the project the status of the side that still has a trigger', () => {
     const connection = { ...sidesConnection(), ...off };
-    const status = worseSideStatus(connection, { ...project, codeTriggerMode: 'webhook' }, now);
+    const status = worseSideStatus(connection, { ...project, triggerMode: 'none' }, now);
     expect(status).toMatchObject({ mode: 'webhook', tone: 'ok', side: null });
     expect(worseSideStatus(offConnection(), project, now)).toMatchObject({
       mode: 'none',

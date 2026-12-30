@@ -249,7 +249,7 @@ export class ManagedWebhooksService {
   private async projectOf(
     orgId: string,
     projectId: string,
-  ): Promise<{ boardConnectionId: string | null; boardPath: string | null }> {
+  ): Promise<Pick<typeof projects.$inferSelect, 'boardConnectionId' | 'boardPath' | 'triggerMode'>> {
     const [project] = await withOrg(this.db, orgId, (tx) =>
       tx
         .select({
