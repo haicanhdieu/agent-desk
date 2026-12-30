@@ -129,6 +129,20 @@ test.describe('BR-60: watch, type and run actions at 390', () => {
   });
 });
 
+test.describe('the last minute before the run pauses (issue #761)', () => {
+  test('the countdown leaves room for the terminal: the typed line stays visible', async ({ page }) => {
+    // 30 s before run 62's idle deadline, so the countdown banner and both its buttons are on screen.
+    await page.clock.install({ time: new Date('2026-11-12T14:15:30.000Z') });
+    await page.goto(runUrl(IDLE_RUN));
+    const t = await liveTerminal(page);
+    await expect(page.getByRole('button', { name: 'Keep session' })).toBeVisible();
+    await t.tap();
+    await page.keyboard.type('still here');
+    await page.keyboard.press('Enter');
+    await expect(t).toContainText('> still here');
+  });
+});
+
 test.describe('BR-66: the extra keys row', () => {
   test('TC-66.1: the row sits under the terminal in order and wraps inside the window', async ({ page }) => {
     await page.goto(runUrl(IDLE_RUN));
