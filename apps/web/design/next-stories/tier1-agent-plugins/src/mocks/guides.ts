@@ -663,6 +663,6 @@ export const guidedLoginPlugins: LoginPluginView[] = /* @__PURE__ */ loginPlugin
 /** The agent kinds with a long sample guide for each credential choice. */
 export const agentKindViewsGuided: AgentKindView[] = /* @__PURE__ */ agentKindViews.map((k) => ({
   ...k,
-  credentialTypes: k.credentialTypes.map((t) => ({ ...t, guide: agentGuides[`${k.kind}/${t.type}`] })),
+  credentialTypes: k.credentialTypes.map((t) => ({ ...t, guide: agentGuides[`${k.kind}/${t.type}`] ?? t.guide })),
   ...(k.credentialOptional && { noCredentialGuide: agentGuides[`${k.kind}/none`] }),
 }));

@@ -15,10 +15,7 @@ import { toModelList } from '@/components/ModelPicker';
 import type { ProviderPickerOption } from './ProviderPicker';
 import { viewport } from '@/screens/viewports';
 
-const providers: ProviderPickerOption[] = [
-  ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
-  ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
-];
+const providers: ProviderPickerOption[] = providerPickerOptions.runnable;
 const unguidedKinds = agentKindViews.map((kind) => ({
   ...kind,
   noCredentialGuide: undefined,
@@ -191,6 +188,37 @@ export const EditGone: Story = { args: { mode: 'edit', agent: named('Claude - Wo
 
 // View pane
 export const ReadOnly: Story = { args: { mode: 'view', agent: named('Claude - Work'), modelList: live } };
+
+// Gemini CLI offers three credential choices, GitHub Copilot CLI two; the first is preselected.
+const gemini = { preselectedProvider: 'gemini-cli', onBack: fn() };
+const copilot = { preselectedProvider: 'github-copilot-cli', onBack: fn() };
+export const AddGeminiApiKey: Story = { args: gemini };
+export const AddGeminiVertexAi: Story = {
+  args: gemini,
+  play: async ({ canvasElement }) => pickAuth(within(canvasElement), 'Vertex AI'),
+};
+export const AddGeminiSignInFile: Story = {
+  args: gemini,
+  play: async ({ canvasElement }) => pickAuth(within(canvasElement), 'Sign-in file'),
+};
+/** Saving a sign-in file a run cannot use is refused. */
+export const AddGeminiSignInFileRefused: Story = {
+  args: {
+    ...gemini,
+    fieldErrors: {
+      value:
+        'A run cannot use this file. Paste the whole oauth_creds.json file from a Google sign-in; it must include a refresh token.',
+    },
+  },
+  play: async ({ canvasElement }) => pickAuth(within(canvasElement), 'Sign-in file'),
+};
+export const AddCopilotToken: Story = { args: copilot };
+/** The address field shows only for this choice, and a model is required. */
+export const AddCopilotEndpointAndKey: Story = {
+  args: copilot,
+  play: async ({ canvasElement }) => pickAuth(within(canvasElement), 'API endpoint and key'),
+};
+export const PhoneAddGemini: Story = { args: gemini, globals: viewport(390, 844) };
 
 /** Phone (BR-65): the pane is the full width; its footer wraps with the note on its own line. */
 export const PhoneAdd: Story = { args: opencode, globals: viewport(390, 844) };

@@ -7,14 +7,13 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const runnable = providerPickerOptions.runnable.map((c) => ({ kind: c.logo, label: c.label }));
-const comingSoon = providerPickerOptions.comingSoon.map((c) => ({ kind: c.logo, label: c.label }));
 
-function Grid({ size, tint, items }: Pick<ProviderMarkProps, 'size' | 'tint'> & { items: typeof runnable }) {
+function Grid({ size, items }: Pick<ProviderMarkProps, 'size'> & { items: typeof runnable }) {
   return (
     <ul style={{ display: 'flex', flexWrap: 'wrap', gap: 16, listStyle: 'none', margin: 0, padding: 0 }}>
       {items.map((p) => (
         <li key={p.kind} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ProviderMark kind={p.kind} label={p.label} size={size} tint={tint} />
+          <ProviderMark kind={p.kind} label={p.label} size={size} />
           <span>{p.label}</span>
         </li>
       ))}
@@ -25,19 +24,15 @@ function Grid({ size, tint, items }: Pick<ProviderMarkProps, 'size' | 'tint'> & 
 export const Default: Story = { args: { kind: 'claude', label: 'Claude Code', size: 'md' } };
 export const AllSmall: Story = {
   args: { kind: 'claude', label: 'Claude Code', size: 'md' },
-  render: () => <Grid size="sm" items={[...runnable, ...comingSoon]} />,
+  render: () => <Grid size="sm" items={runnable} />,
 };
 export const AllMedium: Story = {
   args: { kind: 'claude', label: 'Claude Code', size: 'md' },
-  render: () => <Grid size="md" items={[...runnable, ...comingSoon]} />,
+  render: () => <Grid size="md" items={runnable} />,
 };
 export const AllLarge: Story = {
   args: { kind: 'claude', label: 'Claude Code', size: 'md' },
-  render: () => <Grid size="lg" items={[...runnable, ...comingSoon]} />,
-};
-export const MutedTint: Story = {
-  args: { kind: 'claude', label: 'Claude Code', size: 'md' },
-  render: () => <Grid size="md" tint="muted" items={comingSoon} />,
+  render: () => <Grid size="lg" items={runnable} />,
 };
 export const MonogramFallback: Story = { args: { kind: 'not-a-provider', label: 'Future agent', size: 'lg' } };
 

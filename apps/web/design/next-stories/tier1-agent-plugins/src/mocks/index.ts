@@ -17,7 +17,6 @@ export type {
   AgentStatusView,
   AgentRowView,
   ProviderOptionView,
-  ComingSoonOptionView,
   ProviderPickerOptions,
   RunDetailData,
   RunDetailKey,

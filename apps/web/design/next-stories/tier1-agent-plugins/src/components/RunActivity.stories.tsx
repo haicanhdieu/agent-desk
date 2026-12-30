@@ -24,6 +24,7 @@ export const Collapsed: Story = { args: { defaultOpen: false } };
 export const Loading: Story = { args: { activity: activityFixtures.loading } };
 export const Empty: Story = { args: { activity: activityFixtures.empty } };
 export const ErrorState: Story = { args: { activity: activityFixtures.error, onRetry: () => undefined } };
+/** The agent reports no kind: "Activity is not reported by this agent". */
 export const Unsupported: Story = { args: { activity: activityFixtures.allUnsupported } };
 /** A run from before the feature: each group reads "No activity reported yet". */
 export const Legacy: Story = { args: { activity: activityFixtures.legacy } };

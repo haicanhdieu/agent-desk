@@ -1,4 +1,4 @@
-import { AGENT_KINDS_COMING_SOON, type AgentDto, type AgentPluginDto } from '@agentdesk/contracts';
+import type { AgentDto, AgentPluginDto } from '@agentdesk/contracts';
 import { agentsFixture } from '@/mocks/dto/agents';
 import { agentPluginDtos } from './dto/plugins';
 import type {
@@ -10,12 +10,11 @@ import type {
   ProviderPickerOptions,
 } from './types';
 
-/** One card or chip of the provider picker (same shape as `ProviderPickerOption` of the component). */
+/** One card of the provider picker (same shape as `ProviderPickerOption` of the component). */
 export interface ProviderPickerChoice {
   kind: string;
   label: string;
   logo: string;
-  available: boolean;
 }
 
 /** The plugin ids of the runnable agents the mocks show (the ids of the agent plugins' manifests). */
@@ -126,21 +125,21 @@ export function agentRowView(a: AgentDto, plugins?: readonly AgentPluginDto[]): 
 
 export const agentRowViews: AgentRowView[] = agentsFixture.map((a) => agentRowView(a));
 
-/** The provider picker: the runnable capability rows, then the Coming-soon ids. */
+/** The provider picker: the runnable capability rows. */
 export const providerPickerOptions: ProviderPickerOptions = {
   runnable: AGENT_KINDS.map((kind) => ({
     kind,
     label: AGENT_PLUGIN_CAPABILITIES[kind].label,
     logo: AGENT_KIND_LOGOS[kind] ?? kind,
   })),
-  comingSoon: AGENT_KINDS_COMING_SOON.map(({ id, label, logo }) => ({ id, label, logo })),
 };
 
-/** The picker's cards, then its Coming-soon chips, as `ProviderPicker` takes them. */
-export const providerPickerChoices: ProviderPickerChoice[] = [
-  ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
-  ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
-];
+/** The picker's cards, as `ProviderPicker` takes them. */
+export const providerPickerChoices: ProviderPickerChoice[] = providerPickerOptions.runnable.map((o) => ({
+  kind: o.kind,
+  label: o.label,
+  logo: o.logo,
+}));
 
 /** The runnable providers with their capability rows, for the pane's provider-specific fields. */
 export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({
@@ -223,12 +222,9 @@ export function agentKindViewsOf(plugins: readonly AgentPluginDto[], current?: s
   return [...views, { kind: current, ...agentCapabilitiesFor(current), logo: AGENT_KIND_LOGOS[current] ?? current }];
 }
 
-/** The picker's cards for the effective agent plugins (and `current`, as above), then its Coming-soon chips. */
+/** The picker's cards for the effective agent plugins (and `current`, as above). */
 export function providerPickerChoicesOf(plugins: readonly AgentPluginDto[], current?: string): ProviderPickerChoice[] {
-  return [
-    ...agentKindViewsOf(plugins, current).map((k) => ({ kind: k.kind, label: k.label, logo: k.logo, available: true })),
-    ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
-  ];
+  return agentKindViewsOf(plugins, current).map((k) => ({ kind: k.kind, label: k.label, logo: k.logo }));
 }
 
 const day = (iso: string) =>

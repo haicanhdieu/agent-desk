@@ -118,10 +118,7 @@ const pickerPane = (over: Partial<ProjectPluginPickerProps> = {}): ConnectorsPan
   },
 });
 
-const agentProviders = [
-  ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
-  ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
-];
+const agentProviders = providerPickerOptions.runnable;
 /** The agent form of the picked agent plugin, or of a row (Edit): AgentPane inside the pane slot, as the route does. */
 const agentPane = (mode: 'add' | 'edit' = 'add'): ConnectorsPane => ({
   kind: 'agent',

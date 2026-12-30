@@ -6,8 +6,6 @@ type ConnectionProvider = Pick<ProviderDto, 'id' | 'displayName' | 'logo'>;
 
 export type ProviderMarkProps = {
   size: 'sm' | 'md' | 'lg';
-  /** `text` for a provider you can pick, `muted` for a Coming soon one. */
-  tint?: 'text' | 'muted';
 } & (
   | {
       /** The provider's logo key (`logo` in the contracts capability table). */
@@ -28,8 +26,8 @@ export type ProviderMarkProps = {
  * The provider's mark in a small tile. It is decorative: the name always sits next to it as text, so the tile adds no
  * accessible name. A kind with no mark shows the uppercase first letter of the label in the same tile.
  */
-export function ProviderMark({ size, tint = 'text', ...source }: ProviderMarkProps) {
-  const classes = `${styles.tile} ${styles[size]} ${styles[tint]}`;
+export function ProviderMark({ size, ...source }: ProviderMarkProps) {
+  const classes = `${styles.tile} ${styles[size]}`;
   const logo =
     source.provider !== undefined
       ? drawableLogo(source.provider.logo)

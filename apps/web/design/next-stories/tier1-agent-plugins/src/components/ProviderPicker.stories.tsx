@@ -4,10 +4,7 @@ import { fn } from 'storybook/test';
 import { providerPickerOptions } from '../mocks';
 import { ProviderPicker, type ProviderPickerOption } from './ProviderPicker';
 
-const options: ProviderPickerOption[] = [
-  ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
-  ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
-];
+const options: ProviderPickerOption[] = providerPickerOptions.runnable;
 
 const meta = {
   title: 'Next/tier1-agent-plugins/Components/ProviderPicker',
@@ -24,7 +21,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Nothing is picked: three cards and the Coming soon chips. */
+/** Nothing is picked: one card per installed agent, nothing else. */
 export const NothingPicked: Story = {};
 export const Picked: Story = { args: { value: 'opencode' } };
 /** Edit pane: the choice is fixed. */

@@ -110,6 +110,8 @@ export function RunActivity({ activity, live, onRetry, defaultOpen = true }: Run
   }
   const items = flatten(activity);
   const empty = !activity.currentTask && items.length === 0;
+  // An agent that reports no kind at all says so; a run from before the feature (`legacy`) does not.
+  const unreported = [activity.tasks, activity.subagents, activity.background].every((g) => !g.supported && !g.legacy);
   const subagents = activity.subagents.supported ? activity.subagents.items : [];
   const active = subagents.filter((i) => i.status === 'running').length;
   return (
@@ -127,7 +129,11 @@ export function RunActivity({ activity, live, onRetry, defaultOpen = true }: Run
             {subagents.length} {subagents.length === 1 ? 'subagent' : 'subagents'}, {active} active
           </span>
         )}
-        {empty && <span className={styles.empty}>No activity reported yet</span>}
+        {empty && (
+          <span className={styles.empty}>
+            {unreported ? 'Activity is not reported by this agent' : 'No activity reported yet'}
+          </span>
+        )}
         {items.length > 0 && <ActivityList items={items} />}
         {activity.capReached && <Note>More items are not shown</Note>}
       </div>
