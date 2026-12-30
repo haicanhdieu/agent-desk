@@ -327,6 +327,34 @@ describe('MemberPicker paging by keyboard', () => {
     fireEvent.wheel(screen.getByRole('listbox'));
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
+
+  const endThenScroll = async () => {
+    const user = userEvent.setup();
+    const { onLoadMore } = setup({ options: manyPickerOptions.slice(0, 20), hasMore: true, total: 45 });
+    await user.click(screen.getByRole('combobox'));
+    await user.keyboard('{End}');
+    scrollTo(20 - PICKER_ROWS);
+    return onLoadMore;
+  };
+
+  it('does not page by itself when a person or "Load more people" is pressed or tapped', async () => {
+    const onLoadMore = await endThenScroll();
+    for (const name of [/Person 020/, 'Load more people']) {
+      const option = screen.getByRole('option', { name });
+      fireEvent.pointerDown(option);
+      fireEvent.touchStart(option);
+    }
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a pointer press on the scroll box', (box: HTMLElement) => fireEvent.pointerDown(box)],
+    ['a touch drag over a person', () => fireEvent.touchMove(screen.getByRole('option', { name: /Person 020/ }))],
+  ])('pages again after %s', async (_name, input) => {
+    const onLoadMore = await endThenScroll();
+    input(screen.getByRole('listbox').parentElement as HTMLElement);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('MemberPicker paging after a new search', () => {

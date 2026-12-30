@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { Button, TextInput } from '@/ds';
 import type { MemberPickerOption, MemberPickerState } from '@/mocks/types';
@@ -95,6 +95,10 @@ export function MemberPicker(p: MemberPickerProps) {
   // A list scrolled by arrow keys, Home or End must not page by itself: "Load more people" would be gone on arrival.
   const [scrolledByKeys, setScrolledByKeys] = useState(false);
   const scrolledByUser = () => setScrolledByKeys(false);
+  // Pressing an option is a pick, not a scroll: paging there would replace "Load more people" before its click.
+  const pressedScrollBox = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.target instanceof Element && !e.target.closest('[role="option"]')) scrolledByUser();
+  };
 
   const busy = state.kind === 'loadingMore' || state.kind === 'searching' || state.kind === 'loading';
   const endRow = hasMore && options.length > 0;
@@ -278,8 +282,8 @@ export function MemberPicker(p: MemberPickerProps) {
               className={styles.scroll}
               style={{ height: Math.min(count, PICKER_ROWS) * ROW_PX }}
               onWheel={scrolledByUser}
-              onTouchStart={scrolledByUser}
-              onPointerDown={scrolledByUser}
+              onTouchMove={scrolledByUser}
+              onPointerDown={pressedScrollBox}
             >
               <div
                 id={listId}

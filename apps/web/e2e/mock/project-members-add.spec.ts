@@ -192,6 +192,25 @@ test.describe('BR-7: the Person picker and the field errors', () => {
     await expect(combobox(page)).toHaveValue(/\(person\d+\)$|^Person \d+$/);
   });
 
+  test('TC-7.12: arrowing down the loaded people reaches Load more people without loading page 2', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
+    const seen = watchPicker(page);
+    await openAdd(page);
+    await combobox(page).click();
+    await expect(options(page).first()).toBeVisible();
+    const active = dialog(page).locator('[role="option"][data-active]');
+    // One ArrowDown per person on the first page, each waited for so the list handles its scroll.
+    for (let position = 1; position <= 20; position += 1) {
+      await page.keyboard.press('ArrowDown');
+      await expect(active).toHaveAttribute('aria-posinset', String(position));
+      await expect(active).toBeInViewport();
+    }
+    await page.keyboard.press('ArrowDown');
+    await expect(active).toHaveText('Load more people');
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(seen.map((r) => r.page)).not.toContain('2');
+  });
+
   test('TC-7.7: typing % and then _ matches only the people holding that literal character', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
     await openAdd(page);
