@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
@@ -690,25 +690,44 @@ test.describe('BR-21: the sites of a Gateway secret', () => {
     });
   }
 
+  /**
+   * Signal the stack's broker processes, found in /proc by the script they were started with (Linux only; the runner
+   * image has no procps). Throws when there is none, so the case never passes against a broker that was not paused.
+   */
+  const signalBroker = (signal: 'SIGSTOP' | 'SIGCONT'): void => {
+    const pids = readdirSync('/proc')
+      .filter((entry) => /^\d+$/.test(entry))
+      .filter((pid) => {
+        try {
+          return readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+            .split('\0')
+            .some((arg) => arg.endsWith('src/broker-main.ts'));
+        } catch {
+          return false; // The process ended while /proc was read.
+        }
+      });
+    if (pids.length === 0) throw new Error(`no broker process to send ${signal} to`);
+    for (const pid of pids) process.kill(Number(pid), signal);
+  };
+
   // Pauses the stack's one broker, so it runs only when asked, on a stack nothing else uses
   // (docs/runbooks/tests-and-e2e.md section 3a).
   test('#774: a call made while the broker does not answer succeeds once it answers again', async () => {
     test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
-    const signalBroker = (signal: 'STOP' | 'CONT') => execFileSync('pkill', [`-${signal}`, '-f', 'src/broker-main']);
     const drop = await addGatewaySecret(world.runnerId);
     try {
       const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
       const headers = bearer(await placeholderOf(runId, GW_NAME));
       let resume: NodeJS.Timeout | undefined;
-      signalBroker('STOP');
+      signalBroker('SIGSTOP');
       try {
         // Longer than one connect attempt of the gateway (10 s), so the first one fails.
-        resume = setTimeout(() => signalBroker('CONT'), 20_000);
+        resume = setTimeout(() => signalBroker('SIGCONT'), 20_000);
         const done = await sendCalls(runId, [{ name: 'gw', method: 'GET', url: GW_URL, headers, waitMs: 60_000 }]);
         expectAnswered(done['gw']);
       } finally {
         clearTimeout(resume);
-        signalBroker('CONT');
+        signalBroker('SIGCONT');
       }
     } finally {
       await drop();
