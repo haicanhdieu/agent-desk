@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { Button, TextInput } from '@/ds';
 import type { MemberPickerOption, MemberPickerState } from '@/mocks/types';
@@ -9,6 +9,8 @@ export const PICKER_OVERSCAN = 5;
 const ROW_PX = 36;
 const LOAD_THRESHOLD = 5;
 const MAX_QUERY = 100;
+/** A tap may move this far; more is a touch scroll. */
+const TAP_SLOP_PX = 8;
 const LOAD_MORE_LABEL = 'Load more people';
 
 /** A person in the list. `detail` is a muted extra (a provider's stable id); `disabledReason` makes it unselectable. */
@@ -96,8 +98,18 @@ export function MemberPicker(p: MemberPickerProps) {
   const [scrolledByKeys, setScrolledByKeys] = useState(false);
   const scrolledByUser = () => setScrolledByKeys(false);
   // Pressing an option is a pick, not a scroll: paging there would replace "Load more people" before its click.
+  // Other buttons pick nothing (the middle one starts autoscroll).
   const pressedScrollBox = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.target instanceof Element && !e.target.closest('[role="option"]')) scrolledByUser();
+    if (e.button === 0 && e.target instanceof Element && e.target.closest('[role="option"]')) return;
+    scrolledByUser();
+  };
+  const touchStartY = useRef(0);
+  const startedTouch = (e: TouchEvent<HTMLDivElement>) => {
+    touchStartY.current = e.touches[0]?.clientY ?? 0;
+  };
+  const movedTouch = (e: TouchEvent<HTMLDivElement>) => {
+    const y = e.touches[0]?.clientY;
+    if (y !== undefined && Math.abs(y - touchStartY.current) > TAP_SLOP_PX) scrolledByUser();
   };
 
   const busy = state.kind === 'loadingMore' || state.kind === 'searching' || state.kind === 'loading';
@@ -282,7 +294,8 @@ export function MemberPicker(p: MemberPickerProps) {
               className={styles.scroll}
               style={{ height: Math.min(count, PICKER_ROWS) * ROW_PX }}
               onWheel={scrolledByUser}
-              onTouchMove={scrolledByUser}
+              onTouchStart={startedTouch}
+              onTouchMove={movedTouch}
               onPointerDown={pressedScrollBox}
             >
               <div

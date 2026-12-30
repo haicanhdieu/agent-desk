@@ -211,6 +211,23 @@ test.describe('BR-7: the Person picker and the field errors', () => {
     expect(seen.map((r) => r.page)).not.toContain('2');
   });
 
+  test('#762: a mouse wheel on the list loads page 2 again after a keyboard move', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
+    const seen = watchPicker(page);
+    await openAdd(page);
+    await combobox(page).click();
+    await expect(options(page).first()).toBeVisible();
+    await page.keyboard.press('End');
+    await expect(dialog(page).locator('[role="option"][data-active]')).toBeInViewport();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(seen.map((r) => r.page)).not.toContain('2');
+
+    await page.getByRole('listbox', { name: 'People' }).hover();
+    await page.mouse.wheel(0, 400);
+    await expect.poll(() => seen.map((r) => r.page)).toContain('2');
+    await expect(dialog(page).getByRole('status')).toHaveText('20 more people loaded');
+  });
+
   test('TC-7.7: typing % and then _ matches only the people holding that literal character', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
     await openAdd(page);

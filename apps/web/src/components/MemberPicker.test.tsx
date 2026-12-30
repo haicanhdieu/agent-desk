@@ -309,14 +309,14 @@ describe('MemberPicker paging', () => {
   });
 });
 
-describe('MemberPicker paging by keyboard', () => {
-  /** jsdom does not scroll: move the scroll box as the browser does after `scrollToIndex`. */
-  const scrollTo = (row: number) => {
-    const box = screen.getByRole('listbox').parentElement as HTMLElement;
-    box.scrollTop = row * ROW;
-    fireEvent.scroll(box);
-  };
+/** jsdom does not scroll: move the scroll box as the browser does after `scrollToIndex`. */
+const scrollTo = (row: number) => {
+  const box = screen.getByRole('listbox').parentElement as HTMLElement;
+  box.scrollTop = row * ROW;
+  fireEvent.scroll(box);
+};
 
+describe('MemberPicker paging by keyboard', () => {
   it('keeps "Load more people" after End scrolls to the last person, and still loads on a later user scroll', async () => {
     const user = userEvent.setup();
     const { onLoadMore } = setup({ options: manyPickerOptions.slice(0, 20), hasMore: true, total: 45 });
@@ -347,9 +347,29 @@ describe('MemberPicker paging by keyboard', () => {
     expect(onLoadMore).not.toHaveBeenCalled();
   });
 
+  const touch = (from: number, to: number) => {
+    const option = screen.getByRole('option', { name: /Person 020/ });
+    fireEvent.touchStart(option, { touches: [{ clientY: from }] });
+    fireEvent.touchMove(option, { touches: [{ clientY: to }] });
+  };
+
+  it('does not page when a tap moves only a few pixels', async () => {
+    const onLoadMore = await endThenScroll();
+    touch(100, 104);
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a pointer press on the scroll box', (box: HTMLElement) => fireEvent.pointerDown(box)],
-    ['a touch drag over a person', () => fireEvent.touchMove(screen.getByRole('option', { name: /Person 020/ }))],
+    ['a touch drag over a person', () => touch(100, 60)],
+    [
+      'a middle-button press on a person',
+      () =>
+        fireEvent(
+          screen.getByRole('option', { name: /Person 020/ }),
+          new MouseEvent('pointerdown', { bubbles: true, button: 1 }),
+        ),
+    ],
   ])('pages again after %s', async (_name, input) => {
     const onLoadMore = await endThenScroll();
     input(screen.getByRole('listbox').parentElement as HTMLElement);
