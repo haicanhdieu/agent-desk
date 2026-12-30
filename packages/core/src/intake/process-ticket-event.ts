@@ -225,8 +225,12 @@ const FINAL_STATUSES = ['succeeded', 'failed', 'cancelled', 'timed_out'];
 const RUN_COMMENT_UNIQUE = 'runs_project_trigger_comment_key';
 /** Outcome of a webhook delivery to a side whose trigger mode is polling. */
 export const IGNORED_SIDE_POLLING = 'ignored_side_polling';
-/** The outcome of a webhook delivery for a side with no automatic trigger. */
+/** The outcome of a comment for a side with no automatic trigger, on either channel. */
 export const IGNORED_SIDE_NO_TRIGGER = 'ignored_side_no_trigger';
+
+const NO_TRIGGER_DETAIL = 'side has no automatic trigger';
+const sideModeOf = (proj: ProjectContext, side: TicketSide) =>
+  side === 'code' ? proj.codeTriggerMode : proj.triggerMode;
 
 const MAX_COMMAND_COLUMN = 100;
 export const TICKET_TIMEOUT_MS = 5000;
@@ -506,10 +510,10 @@ async function prefetchTicket(
     if (!rule?.enabled) return undefined;
     const proj = await loadProjectContext(tx, projectId);
     if (!proj) return undefined;
-    // Same gate as `decideInTx`: a leftover hook on a side not on Webhook is ignored there, so it costs no provider call here.
-    if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) !== 'webhook') {
-      return undefined;
-    }
+    // Same gate as `decideInTx`: an off side, or a leftover hook on a Polling one, is ignored there, so it costs no
+    // provider call here.
+    const mode = sideModeOf(proj, event.side);
+    if (mode === 'none' || (channel === 'webhook' && mode !== 'webhook')) return undefined;
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
     if (connectionProblem(deps.host, proj, event.side) !== null) return undefined;
     if (event.side === 'code' && event.ticketKind === 'issue' && !readsIssues) return undefined;
@@ -709,14 +713,11 @@ async function decideInTx(
   if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
   const event = personalBoardEvent(incoming, proj);
   if (event.side === 'board' && !proj.board) return finish('ignored_unknown_project', 'project has no board');
-  // Only a Webhook side takes deliveries: a Polling side's tickets arrive through the poll, and a side with no
-  // automatic trigger takes none, so the delivery starts nothing.
-  const sideMode = event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode;
-  if (channel === 'webhook' && sideMode !== 'webhook') {
-    return sideMode === 'none'
-      ? finish(IGNORED_SIDE_NO_TRIGGER, 'side has no automatic trigger')
-      : finish(IGNORED_SIDE_POLLING, 'side uses polling');
-  }
+  // A side with no automatic trigger takes no comment on either channel (a last poll can still be queued). Else only a
+  // Webhook side takes deliveries: a Polling side's tickets arrive through the poll.
+  const sideMode = sideModeOf(proj, event.side);
+  if (sideMode === 'none') return finish(IGNORED_SIDE_NO_TRIGGER, NO_TRIGGER_DETAIL);
+  if (channel === 'webhook' && sideMode !== 'webhook') return finish(IGNORED_SIDE_POLLING, 'side uses polling');
   // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
   const problem = connectionProblem(deps.host, proj, event.side);
   if (problem !== null) return finish('ignored_connection', problem);
@@ -956,6 +957,10 @@ export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRou
   const { orgId, projectId } = target;
   const proj = i.project ?? (await loadProjectContext(tx, projectId));
   if (!proj) return { outcome: 'ignored_unknown_project', detail: 'project no longer exists' };
+  // A held command starts nothing once its side is off; a person adopting one is not an automatic trigger.
+  if (i.source !== 'manual' && sideModeOf(proj, event.side) === 'none') {
+    return { outcome: IGNORED_SIDE_NO_TRIGGER, detail: NO_TRIGGER_DETAIL };
+  }
   const problem = connectionProblem(deps.host, proj, event.side);
   if (problem !== null) return { outcome: 'ignored_connection', detail: problem };
   if (event.side === 'code' && event.ticketKind === 'issue' && !i.readsIssues) {

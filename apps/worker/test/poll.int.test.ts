@@ -1009,6 +1009,18 @@ describe('pollOnce: trigger mode per side', () => {
     expect(scheduleCalls).toEqual([]);
   });
 
+  it('#772: with the board side off and the code side Polling, only the code side is polled', async () => {
+    reset();
+    const s = await seed({ mixed: true, mode: 'none', codeMode: 'polling' });
+    await comment(s);
+    codePollImpl = codeFeed([codeComment(s, nowMs + 5000)]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollCalls).toBe(0);
+    expect(codePollInputs).toHaveLength(1);
+    expect((await runsOf(s)).map((r) => r.ticketSide)).toEqual(['code']);
+    expect(scheduleCalls).toEqual([]);
+  });
+
   it('interval per side: code 300 is due, board 1800 is not', async () => {
     reset();
     const s = await seed({ mixed: true, interval: 1800, codeInterval: 300 });
