@@ -587,6 +587,24 @@ test.describe('#772: No automatic trigger', () => {
     }
   });
 
+  test('#772: a side turned off drops the nobody-matched warning and says a ticket reply is ignored', async ({
+    page,
+  }) => {
+    const warning = 'Nobody at GitHub is matched yet.';
+    const replyNote = 'A /reply on the ticket is ignored here. Answer a waiting run in its terminal.';
+    await open(page, 'repository-only');
+    await expect(block(page, 'Repository').getByText(warning)).toBeVisible();
+    const opened = await edit(page, 'Repository');
+    await expect(opened.getByText(replyNote)).toHaveCount(0);
+    await pickOption(opened, 'Trigger mode', 'No automatic trigger');
+    await expect(opened.getByText(replyNote)).toBeVisible();
+    await saveButton(opened, 'Repository').click();
+
+    await expect(pane(page, 'Repository')).toHaveCount(0);
+    await expect(block(page, 'Repository').getByText('No automatic trigger', { exact: true })).toBeVisible();
+    await expect(block(page, 'Repository').getByText(warning)).toHaveCount(0);
+  });
+
   test('#772: a connection with no webhook set up still offers no automatic trigger', async ({ page }) => {
     await open(page, 'gitlab-bot');
     for (const side of ['Repository', 'Board'] as const) {

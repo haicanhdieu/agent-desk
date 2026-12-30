@@ -44,6 +44,31 @@ test('issue 397: an entry without recorded changes has no toggle', async ({ page
   await expect(row.getByRole('button')).toHaveCount(0);
 });
 
+test('#772: a changed trigger mode reads in words', async ({ page }) => {
+  const entry = {
+    id: 'b5000000-0000-4000-8000-000000000772',
+    at: AUDIT_MOCK_NOW,
+    actor: null,
+    actorKind: null,
+    action: 'PATCH projects.update',
+    target: { type: null, id: null, label: null },
+    changes: [
+      { field: 'triggerMode', from: 'polling', to: 'none' },
+      { field: 'codeTriggerMode', from: 'none', to: 'webhook' },
+    ],
+    projects: [],
+    networkProfile: null,
+  };
+  await answerJson(page, [
+    { path: '^/api/orgs/[^/]+/audit$', body: { items: [entry], page: 1, pageSize: 20, total: 1 } },
+  ]);
+  await open(page);
+  await page.getByRole('button', { name: 'Show changes' }).click();
+  const rows = page.getByRole('table', { name: 'Changes' }).locator('tbody tr');
+  await expect(rows.nth(0).locator('td')).toHaveText(['Board trigger mode', 'Polling', 'No automatic trigger']);
+  await expect(rows.nth(1).locator('td')).toHaveText(['Repository trigger mode', 'No automatic trigger', 'Webhook']);
+});
+
 test('the changed limits of a project are named as on the Limits page', async ({ page }) => {
   const fields = [
     ['maxRunsPerTicket', 'Runs per ticket'],
