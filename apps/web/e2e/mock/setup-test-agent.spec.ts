@@ -123,6 +123,26 @@ test('#778: a config that cannot be read says so on its agent block', async ({ p
   await expect(claude.getByRole('listitem')).toHaveCount(0);
 });
 
+test('#778: a list longer than the preview limit says how many plugins it leaves out', async ({ page }) => {
+  await seedAgents(page, 'pluginListLong');
+  await page.goto(scriptTab(ORG));
+
+  const claude = blockOf(page, 'Claude Code (default)');
+  await expect(claude.getByRole('listitem')).toHaveCount(100);
+  await expect(claude.getByText('And 3 more, not listed.')).toBeVisible();
+});
+
+test('#778: a last test with no recorded agent is not contradicted by the agent blocks', async ({ page }) => {
+  await openScriptTab(page);
+  // This runner's seeded test is from before agents were stored.
+  await page.getByRole('navigation', { name: 'Runners list' }).getByRole('link', { name: /large/i }).click();
+  await page.getByRole('tab', { name: 'Setup script' }).click();
+
+  await expect(page.getByText(/Agent not recorded/)).toBeVisible();
+  await expect(blockOf(page, 'Claude Code (default)').getByText('No test recorded for this agent')).toBeVisible();
+  await expect(panelOf(page).getByText('Not tested on this runner')).toHaveCount(0);
+});
+
 test('#778: the picked agent stays after viewing a version and switching runners', async ({ page }) => {
   await openScriptTab(page);
   await picker(page).selectOption({ label: 'OpenCode' });

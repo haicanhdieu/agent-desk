@@ -6,6 +6,7 @@ import {
   ORG_HEADER,
   ORG_MISMATCH_PROBLEM_TYPE,
   ORG_SUSPENDED_PROBLEM_TYPE,
+  PLUGIN_PREVIEW_MAX,
   PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
   PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
@@ -558,18 +559,21 @@ function projectPluginPreview(projectId: string): PluginsDto {
     let status: PluginsDto['agents'][number]['status'] = 'no_preview';
     if (failed) status = 'unreadable';
     else if (config) status = found ? 'listed' : 'no_config';
+    const planned = status === 'listed' ? (config?.plugins ?? stored.plugins) : [];
+    const more = planned.length - PLUGIN_PREVIEW_MAX;
     return {
       kind,
       isDefault: own.some((a) => a.isDefault && a.provider === kind),
       status,
       configPaths,
       foundPaths: found && status !== 'unreadable' ? configPaths : [],
-      plugins: status === 'listed' ? (config?.plugins ?? stored.plugins) : [],
+      plugins: planned.slice(0, PLUGIN_PREVIEW_MAX),
+      ...(more > 0 && { more }),
     };
   });
   const lead = own[0];
   if (lead && !namesSettings(lead.provider)) return { plugins: [], settingsPath: null, settingsError: null, agents };
-  return { ...stored, agents };
+  return { ...stored, plugins: stored.plugins.slice(0, PLUGIN_PREVIEW_MAX), agents };
 }
 
 /** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
