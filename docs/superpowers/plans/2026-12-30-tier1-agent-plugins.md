@@ -607,12 +607,12 @@ WI-1 (launch), WI-4. BR-7, BR-8, BR-11, BR-13.
 
 Build on `images/runner/agents/{activity-line,comment-claims,comment-guard,change-request-report}.mjs` and `images/runner/agentdesk-status.mjs`; shape of `plugins/codex-agent/runner`. These scripts are outside coverage, so the cases below are the only proof.
 
-- [ ] **Step 1: Hook cases** on recorded payloads: a turn starts gives `working`; `prompt_response` exactly `[no response text]` with no declared state gives `needs_input error -` and asks for no further turn; with text it asks once more, then `stop_hook_active` gives `needs_input undeclared`; a declared `done` or question wins over both. BeforeTool denies a hidden comment and a hidden change request with the shared reasons and lets a visible one pass. A payload that is not JSON changes nothing and exits 0.
-- [ ] **Step 2: Transcript and usage cases** on the recorded session: user text, agent text, a failed command, a file read, an edit with its diff, a new file. A half-written last line and an unknown record type are skipped and the rest is kept; the half line is read once it is complete (Review Focus). `expectConformingUsageMapper` on the token counts, with no cost.
-- [ ] **Step 3: Activity cases:** a kind is `reported` only when a recorded payload proves it (see `spike.json` `activityKinds`), else `unsupported` (BR-10). A replayed payload gives no second line.
-- [ ] **Step 4: Canary cases** in the hook, transcript and activity tests: a fake credential in the payload is in no line these scripts add themselves, as in the Codex tests (BR-15).
-- [ ] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(gemini-cli): report state, transcript and activity`.
+- [x] **Step 1: Hook cases** on recorded payloads: a turn starts gives `working`; `prompt_response` exactly `[no response text]` with no declared state gives `needs_input error -` and asks for no further turn; with text it asks once more, then `stop_hook_active` gives `needs_input undeclared`; a declared `done` or question wins over both. BeforeTool denies a hidden comment and a hidden change request with the shared reasons and lets a visible one pass. A payload that is not JSON changes nothing and exits 0.
+- [x] **Step 2: Transcript and usage cases** on the recorded session: user text, agent text, a failed command, a file read, an edit with its diff, a new file. A half-written last line and an unknown record type are skipped and the rest is kept; the half line is read once it is complete (Review Focus). `expectConformingUsageMapper` on the token counts, with no cost.
+- [x] **Step 3: Activity cases:** a kind is `reported` only when a recorded payload proves it (see `spike.json` `activityKinds`), else `unsupported` (BR-10). A replayed payload gives no second line.
+- [x] **Step 4: Canary cases** in the hook, transcript and activity tests: a fake credential in the payload is in no line these scripts add themselves, as in the Codex tests (BR-15).
+- [x] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
+- [x] **Step 6: Commit** `feat(gemini-cli): report state, transcript and activity`.
 
 ### Task 11: Gemini gate cases on the real CLI
 
