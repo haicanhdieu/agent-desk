@@ -1757,6 +1757,7 @@ describe('MSW handler semantics', () => {
         plugins: [],
         settingsPath: null,
         settingsError: null,
+        agents: [],
       });
       lead.provider = kind;
       await expect(api.setupTests.latest({ params: { projectId: P } })).resolves.toBeNull();

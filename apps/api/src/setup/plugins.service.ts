@@ -33,14 +33,14 @@ export class PluginsService {
     // The settings file is the one the default agent's manifest names.
     const stores = agentPluginStores(this.registry.list().map((p) => p.manifest));
     const store = stores.find((s) => s.agentId === defaultProvider);
-    if (!store) return { plugins: [], settingsPath: null, settingsError: null };
+    if (!store) return { plugins: [], settingsPath: null, settingsError: null, agents: [] };
     const { settingsPath } = store;
     let text: string | null;
     try {
       text = await host.readRepoFile(project, settingsPath);
     } catch (err) {
       this.log.warn(`could not read plugin settings: ${errorName(err)}`);
-      return { plugins: [], settingsPath, settingsError: 'unreadable' };
+      return { plugins: [], settingsPath, settingsError: 'unreadable', agents: [] };
     }
     const plugins = selectPlugins(text).install.map(({ plugin, store }) => ({
       id: `${plugin}@${store}`,
@@ -48,6 +48,6 @@ export class PluginsService {
       store,
       state: 'will_install' as const,
     }));
-    return { plugins, settingsPath, settingsError: null };
+    return { plugins, settingsPath, settingsError: null, agents: [] };
   }
 }

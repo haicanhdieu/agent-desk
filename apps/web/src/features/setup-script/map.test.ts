@@ -37,9 +37,9 @@ const script = (over: Partial<SetupScriptDto> = {}): SetupScriptDto => ({
   ...over,
 });
 const SETTINGS = '.claude/settings.json';
-const noPlugins: PluginsDto = { plugins: [], settingsPath: SETTINGS, settingsError: null };
+const noPlugins: PluginsDto = { plugins: [], settingsPath: SETTINGS, settingsError: null, agents: [] };
 /** The default agent is one whose plugin config the API cannot read. */
-const noPreview: PluginsDto = { plugins: [], settingsPath: null, settingsError: null };
+const noPreview: PluginsDto = { plugins: [], settingsPath: null, settingsError: null, agents: [] };
 const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   id: ID,
   projectId: PROJECT,
@@ -129,6 +129,7 @@ describe('toRunnerSetupScriptProps', () => {
           ],
           settingsPath: SETTINGS,
           settingsError: null,
+          agents: [],
         },
       });
       expect(p.plugins).toEqual({

@@ -75,7 +75,7 @@ describe('plugins service: the settings file comes from the agent manifest', () 
     );
     const result = await new PluginsService(skills, registry()).get(ORG, PROJECT_ID);
     expect(read).toHaveBeenCalledWith('.foreign/settings.json');
-    expect(result).toEqual({ plugins: [], settingsPath: '.foreign/settings.json', settingsError: null });
+    expect(result).toEqual({ plugins: [], settingsPath: '.foreign/settings.json', settingsError: null, agents: [] });
   });
 
   it('previews nothing when the default agent has no settings file it can read, even if another agent has one', async () => {
@@ -93,6 +93,6 @@ describe('plugins service: the settings file comes from the agent manifest', () 
     );
     const result = await new PluginsService(skills, both).get(ORG, PROJECT_ID);
     expect(read).not.toHaveBeenCalled();
-    expect(result).toEqual({ plugins: [], settingsPath: null, settingsError: null });
+    expect(result).toEqual({ plugins: [], settingsPath: null, settingsError: null, agents: [] });
   });
 });

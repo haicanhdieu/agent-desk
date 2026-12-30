@@ -99,6 +99,7 @@ describe('plugins panel', () => {
       ],
       settingsPath: SETTINGS_PATH,
       settingsError: null,
+      agents: [],
     });
   });
 
@@ -115,6 +116,7 @@ describe('plugins panel', () => {
       plugins: [],
       settingsPath: SETTINGS_PATH,
       settingsError: null,
+      agents: [],
     });
   });
 
@@ -143,6 +145,7 @@ describe('plugins panel', () => {
         plugins: [],
         settingsPath: SETTINGS_PATH,
         settingsError: 'unreadable',
+        agents: [],
       });
     } finally {
       spies.forEach((s) => s.mockRestore());

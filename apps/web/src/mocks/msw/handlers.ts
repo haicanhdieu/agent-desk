@@ -528,7 +528,7 @@ function projectRow(projectId: string): ProjectRow {
 function projectPluginPreview(projectId: string): PluginsDto {
   const lead = agentsOf(projectId)[0];
   if (lead && !agentPluginDtos.find((a) => a.id === lead.provider)?.agentPlugins) {
-    return { plugins: [], settingsPath: null, settingsError: null };
+    return { plugins: [], settingsPath: null, settingsError: null, agents: [] };
   }
   return db().plugins[projectId] ?? noPlugins();
 }
