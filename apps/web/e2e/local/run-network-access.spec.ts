@@ -734,6 +734,47 @@ test.describe('BR-21: the sites of a Gateway secret', () => {
     }
   });
 
+  test('#774: a call whose client leaves while the broker does not answer is never sent', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    await setNetwork(NONE);
+    const board = await startOn('board', '--fake-echo-env=FAKE_BOARD_TOKEN');
+    const key = await placeholderOf(board.runId, 'FAKE_BOARD_TOKEN');
+    const url = fakeHostsUrl(`/board/${BOARD}/${board.ticketRef}/comments?key=${encodeURIComponent(key)}`);
+    const comment = (name: string, text: string, waitMs: number): BrokerCallSpec => ({
+      name,
+      method: 'POST',
+      url,
+      headers: { 'content-type': 'application/json' },
+      // Padded past what is buffered of a body nobody reads, so an unread one would hide that its client left.
+      body: JSON.stringify({ text }).padEnd(512 * 1024, ' '),
+      waitMs,
+    });
+    const abandoned = `e2e abandoned ${randomBytes(4).toString('hex')}`;
+    const kept = `e2e kept ${randomBytes(4).toString('hex')}`;
+    const posted = async (): Promise<string[]> =>
+      (await fakeCardComments(world.page, { repoPath: BOARD, ticketRef: board.ticketRef })).map((c) => c.body);
+    let resume: NodeJS.Timeout | undefined;
+    signalBroker('SIGSTOP');
+    try {
+      resume = setTimeout(() => signalBroker('SIGCONT'), 20_000);
+      // The first client leaves after the gateway's first attempt failed (10 s) and before the broker is back.
+      const done = await sendCalls(board.runId, [
+        comment('abandoned', abandoned, 14_000),
+        comment('kept', kept, 60_000),
+      ]);
+      expect(done['abandoned']?.status, done['abandoned']?.body).toBe('error');
+      expect(done['kept']?.status, done['kept']?.body).toBe(201);
+    } finally {
+      clearTimeout(resume);
+      signalBroker('SIGCONT');
+    }
+    // Both calls waited on the same steps, so one that was to be sent has arrived well within this time.
+    await world.page.waitForTimeout(10_000);
+    const bodies = await posted();
+    expect(bodies).toContain(kept);
+    expect(bodies).not.toContain(abandoned);
+  });
+
   test("TC-21.4: a run on another None runner does not reach runner A's Gateway secret site", async () => {
     const api = world.page.request;
     const runnerB = await createRunner(

@@ -110,6 +110,8 @@ export const FAKE_GATEWAY_SECRET_VALUE = 'test-token-not-real-gateway';
 const SCM_PREFIX = '/scm';
 const BOARD_PREFIX = '/board';
 const MAX_BODY_BYTES = 64 * 1024;
+/** A card comment may come padded: e2e needs a body larger than the buffers on its way (#774). */
+const MAX_CARD_COMMENT_BYTES = 1024 * 1024;
 const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
 /** What the broker puts in a pod where the real value belongs: a request still carrying it was never swapped. */
 const PLACEHOLDER_MARK = 'agentdesk-placeholder-';
@@ -141,13 +143,13 @@ function send(res: ServerResponse, status: number, payload: unknown): void {
   res.end(text);
 }
 
-async function readJson<T>(req: IncomingMessage, schema: z.ZodType<T>): Promise<T> {
+async function readJson<T>(req: IncomingMessage, schema: z.ZodType<T>, max = MAX_BODY_BYTES): Promise<T> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += buf.length;
-    if (size > MAX_BODY_BYTES) throw new HttpAnswer(413);
+    if (size > max) throw new HttpAnswer(413);
     chunks.push(buf);
   }
   let json: unknown;
@@ -279,7 +281,7 @@ async function board(store: FakeStore, req: IncomingMessage, res: ServerResponse
     return send(res, 200, comments.map(commentView));
   }
   if (action === 'comments' && req.method === 'POST') {
-    const { text } = await readJson(req, CommentBody);
+    const { text } = await readJson(req, CommentBody, MAX_CARD_COMMENT_BYTES);
     const commentId = await store.postBotComment(boardPath, await store.canonicalRef(boardPath, rest[2] ?? ''), text);
     return send(res, 201, { commentId });
   }
