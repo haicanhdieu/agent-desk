@@ -29,6 +29,7 @@ export const pluginFixtures: Record<string, PluginsDto> = {
     ],
     settingsPath: '.claude/settings.json',
     settingsError: null,
+    agents: [],
   },
 };
 
@@ -37,6 +38,7 @@ export const noPlugins = (): PluginsDto => ({
   plugins: [],
   settingsPath: '.claude/settings.json',
   settingsError: null,
+  agents: [],
 });
 
 // Project environment (workspace setup, Environment tab): plain variables and secrets of a project, both kinds in one

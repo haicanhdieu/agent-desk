@@ -21,7 +21,7 @@ let alice: string;
 let bob: string;
 let connectionId: string;
 let store: FakeStore;
-/** Repo paths whose settings read fails, with the error to throw. */
+/** Reads that fail, with the error to throw: keyed by repo (every file) or `repo:path` (one file). */
 const failing = new Map<string, Error>();
 /** The repo file reads the fake code part received: path and the connection it was bound to. */
 let reads: Array<{ repoPath: string; path: string; externalId: string }> = [];
@@ -39,7 +39,7 @@ function spyReads(host: PluginHost): void {
   originalRead = code.readRepoFile;
   code.readRepoFile = (ctx, target, path) => {
     reads.push({ repoPath: target.repoPath, path, externalId: ctx.externalId });
-    const err = failing.get(target.repoPath);
+    const err = failing.get(target.repoPath) ?? failing.get(`${target.repoPath}:${path}`);
     if (err) return Promise.reject(err);
     return real(ctx, target, path);
   };
@@ -66,6 +66,22 @@ afterAll(async () => {
 
 const plugins = (projectId: string, cookie = alice) =>
   t.app.inject({ method: 'GET', url: `/api/projects/${projectId}/plugins`, headers: cookie ? { cookie } : {} });
+
+/** The entry of the project's default Claude agent; by default its repo has the settings file. */
+function claudeEntry(
+  planned: Array<{ id: string; name: string; store: string }>,
+  over: Partial<PluginsDto['agents'][number]> = {},
+): PluginsDto['agents'][number] {
+  return {
+    kind: 'claude',
+    isDefault: true,
+    status: 'listed',
+    configPaths: [SETTINGS_PATH],
+    foundPaths: [SETTINGS_PATH],
+    plugins: planned.map((p) => ({ ...p, state: 'will_install' as const })),
+    ...over,
+  };
+}
 
 async function projectWith(settings: string | null): Promise<{ projectId: string; repoPath: string }> {
   const p = await makeProject(t, alice, connectionId);
@@ -99,6 +115,12 @@ describe('plugins panel', () => {
       ],
       settingsPath: SETTINGS_PATH,
       settingsError: null,
+      agents: [
+        claudeEntry([
+          { id: 'superpowers@claude-plugins-official', name: 'superpowers', store: 'claude-plugins-official' },
+          { id: 'foo@evil-store', name: 'foo', store: 'evil-store' },
+        ]),
+      ],
     });
   });
 
@@ -115,15 +137,17 @@ describe('plugins panel', () => {
       plugins: [],
       settingsPath: SETTINGS_PATH,
       settingsError: null,
+      agents: [claudeEntry([], { status: 'no_config', foundPaths: [] })],
     });
   });
 
-  it('invalid JSON settings is an empty list with no error (the runner ignores it too)', async () => {
+  it('invalid JSON settings is unreadable, not listed with no plugins', async () => {
     const { projectId } = await projectWith('{ not json');
-    expect(expectContract('setup.plugins', await plugins(projectId))).toMatchObject({
+    expect(expectContract('setup.plugins', await plugins(projectId))).toEqual({
       plugins: [],
       settingsPath: SETTINGS_PATH,
-      settingsError: null,
+      settingsError: 'unreadable',
+      agents: [claudeEntry([], { status: 'unreadable' })],
     });
   });
 
@@ -143,6 +167,7 @@ describe('plugins panel', () => {
         plugins: [],
         settingsPath: SETTINGS_PATH,
         settingsError: 'unreadable',
+        agents: [claudeEntry([], { status: 'unreadable', foundPaths: [] })],
       });
     } finally {
       spies.forEach((s) => s.mockRestore());
@@ -159,6 +184,78 @@ describe('plugins panel', () => {
     const anon = await plugins(projectId, '');
     expect(anon.statusCode).toBe(401);
     expect(anon.headers['content-type']).toContain('application/problem+json');
+  });
+});
+
+describe('plugins panel: one entry per agent kind configured in the project', () => {
+  const addAgent = async (projectId: string, provider: 'codex' | 'opencode', name: string): Promise<void> => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${projectId}/agents`,
+      headers: { cookie: alice },
+      payload: { provider, name },
+    });
+    expectContract('agents.create', res);
+  };
+  const entries = async (projectId: string, cookie = alice): Promise<PluginsDto['agents']> =>
+    (expectContract('setup.plugins', await plugins(projectId, cookie)) as PluginsDto).agents;
+  const OPENCODE_PATHS = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'];
+
+  it('says for each kind what its own config files give, default first', async () => {
+    const { projectId, repoPath } = await projectWith('{"enabledPlugins":{"a@claude-plugins-official":true}}');
+    await store.writeRepoFile(repoPath, 'opencode.jsonc', '{ "plugins": ["lint@1"], /* pinned */ }');
+    await addAgent(projectId, 'opencode', 'Alpha');
+    await addAgent(projectId, 'codex', 'Beta');
+    await addAgent(projectId, 'codex', 'Gamma');
+    expect(await entries(projectId)).toEqual([
+      claudeEntry([{ id: 'a@claude-plugins-official', name: 'a', store: 'claude-plugins-official' }]),
+      {
+        kind: 'codex',
+        isDefault: false,
+        status: 'no_config',
+        configPaths: ['.codex/config.toml'],
+        foundPaths: [],
+        plugins: [],
+      },
+      {
+        kind: 'opencode',
+        isDefault: false,
+        status: 'listed',
+        configPaths: OPENCODE_PATHS,
+        foundPaths: ['opencode.jsonc'],
+        plugins: [{ id: 'lint@1', name: 'lint@1', store: '', state: 'will_install' }],
+      },
+    ]);
+  });
+
+  it('a config file that cannot be read makes only that kind unreadable', async () => {
+    const { projectId, repoPath } = await projectWith('{"enabledPlugins":{"a@claude-plugins-official":true}}');
+    await addAgent(projectId, 'opencode', 'Alpha');
+    await store.writeRepoFile(repoPath, 'opencode.json', '{}');
+    failing.set(`${repoPath}:opencode.jsonc`, new Error(SECRET_TEXT));
+    const spy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      expect((await entries(projectId)).map((e) => [e.kind, e.status, e.foundPaths])).toEqual([
+        ['claude', 'listed', [SETTINGS_PATH]],
+        ['opencode', 'unreadable', ['opencode.json']],
+      ]);
+      expect(spy.mock.calls.flat().join(' ')).not.toContain(SECRET_TEXT);
+    } finally {
+      spy.mockRestore();
+      failing.delete(`${repoPath}:opencode.jsonc`);
+    }
+  });
+
+  it('a project admin sees the kinds of that project only, the other project is 404; a member is 403', async () => {
+    const mine = (await projectWith(null)).projectId;
+    const other = (await projectWith(null)).projectId;
+    await addAgent(other, 'codex', 'Elsewhere');
+    const scope = { type: 'project' as const, projectIds: [mine] };
+    const admin = await inviteAndLogin(t, aliceOrgId, 'plugins-p1-admin', 'admin', scope);
+    const member = await inviteAndLogin(t, aliceOrgId, 'plugins-p1-member', 'member', scope);
+    expect((await entries(mine, admin)).map((e) => e.kind)).toEqual(['claude']);
+    expect((await plugins(other, admin)).statusCode).toBe(404);
+    expect((await plugins(mine, member)).statusCode).toBe(403);
   });
 });
 

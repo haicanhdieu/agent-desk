@@ -285,6 +285,7 @@ function seedSetupTests(): SetupTestDto[] {
     projectId: ids.project.invoicerApi,
     runnerId,
     status,
+    agent: null,
     scriptSha256: `${n}`.repeat(64),
     matchesCurrentScript,
     checkoutSha: null,

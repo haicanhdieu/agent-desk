@@ -141,6 +141,7 @@ import { RunTranscriptQuery, RunTranscriptResponse } from './schemas/transcript'
 import { RunDto, RunListQuery, RunListResponse, RunLogResponse, RunStatsDto, RunStatsQuery } from './schemas/runs';
 import {
   CreateSetupTestRequest,
+  LatestSetupTestQuery,
   PluginsDto,
   PutSetupScriptRequest,
   SetupScriptDto,
@@ -639,6 +640,7 @@ export const routes = {
       method: 'GET',
       path: '/api/projects/:projectId/setup-tests/latest',
       params: projectParams,
+      query: LatestSetupTestQuery,
       response: SetupTestDto.nullable(),
     },
     end: { method: 'POST', path: '/api/setup-tests/:setupTestId/end', params: setupTestParams, response: empty },
@@ -788,6 +790,7 @@ export const routes = {
       method: 'GET',
       path: '/api/runners/:runnerId/setup-tests/latest',
       params: runnerParams,
+      query: LatestSetupTestQuery,
       response: SetupTestDto.nullable(),
     },
   },

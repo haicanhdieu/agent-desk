@@ -39,14 +39,18 @@ test('AC19: a setup test shows the plugin that installed and the one that failed
   await expect(page.getByRole('list', { name: 'Setup phases' })).toContainText('1 installed, 1 failed');
 });
 
-test('AC19: a Codex project has no preview and its panel shows the last test', async ({ page }) => {
+test("AC19: a Codex project with no plugin config says so and keeps its last test's result", async ({ page }) => {
   const { handle, projectId } = await signInAndCreateProject(page, 'codex');
   await openScriptTab(page, handle, projectId);
+  const codex = panelOf(page).getByRole('group', { name: /Codex \(default\)/ });
+  // The fake repo has no `.codex/config.toml`, and no other agent has plugins: not a warning.
+  await expect(codex.getByText('No plugins', { exact: true })).toBeVisible();
   // The setup wizard already ran one test, which had no plugins.
-  await expect(panelOf(page).getByText('No plugin results from the last test.')).toBeVisible();
+  await expect(codex.getByText(/^Tested today .*: passed$/)).toBeVisible();
   await testPlugins(page);
 
-  await expect(panelOf(page).getByText('From the last test')).toBeVisible();
+  await expect(codex.getByText(/^Tested today .*: passed, 1 plugin failed$/)).toBeVisible();
+  await page.getByRole('button', { name: 'View log' }).click();
   await expect(rowOf(page, INSTALLED)).toContainText('Installed');
   await expect(rowOf(page, FAILED)).toContainText(FAILED_STATE);
 });

@@ -5791,3 +5791,93 @@ describe('migrations 0104 and 0105: network profiles per runner and per blocked 
     ]);
   });
 });
+
+describe('migration 0108: the agent a setup test ran with', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const ids = { project: '', before: '' };
+  /** Runs one statement as the app role inside the org's RLS context. */
+  async function asApp<T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+    const client = new pg.Client({ connectionString: old.appUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  }
+  const insertTest = async (
+    agentId: string | null = null,
+    agentName: string | null = null,
+    agentKind: string | null = null,
+  ): Promise<string> => {
+    const [row] = await asApp<{ id: string }>(
+      `insert into setup_tests (org_id, project_id, status, script_sha256, started_by, agent_id, agent_name, agent_kind)
+       values ($1, $2, 'queued', 'x', 'u', $3, $4, $5) returning id`,
+      [orgId, ids.project, agentId, agentName, agentKind],
+    );
+    return row?.id ?? '';
+  };
+  const agentOf = async (id: string) =>
+    (await asApp('select agent_id, agent_name, agent_kind from setup_tests where id = $1', [id]))[0];
+  const notRecorded = { agent_id: null, agent_name: null, agent_kind: null };
+
+  beforeAll(async () => {
+    old = await startPgAt('0107_trigger_mode_none');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    const [project] = await asApp<{ id: string }>(
+      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+       values ($1, 'p', '', null, null) returning id`,
+      [orgId],
+    );
+    ids.project = project?.id ?? '';
+    const [before] = await asApp<{ id: string }>(
+      `insert into setup_tests (org_id, project_id, status, script_sha256, started_by)
+       values ($1, $2, 'passed', 'x', 'u') returning id`,
+      [orgId, ids.project],
+    );
+    ids.before = before?.id ?? '';
+    await old.migrateRest();
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('leaves the agent of an older test, and of an insert by the previous version, not recorded', async () => {
+    expect(await agentOf(ids.before)).toEqual(notRecorded);
+    const [row] = await asApp<{ id: string }>(
+      `insert into setup_tests (org_id, project_id, status, script_sha256, started_by)
+       values ($1, $2, 'queued', 'x', 'u') returning id`,
+      [orgId, ids.project],
+    );
+    expect(await agentOf(row?.id ?? '')).toEqual(notRecorded);
+  });
+
+  it('keeps the agent id, name and kind after that agent is deleted', async () => {
+    const [agent] = await asApp<{ id: string }>(
+      `insert into agents (org_id, project_id, name, provider, model)
+       values ($1, $2, 'Reviewer', 'fake', 'm') returning id`,
+      [orgId, ids.project],
+    );
+    const agentId = agent?.id ?? '';
+    const id = await insertTest(agentId, 'Reviewer', 'fake');
+    await asApp('delete from agents where id = $1', [agentId]);
+    expect(await agentOf(id)).toEqual({ agent_id: agentId, agent_name: 'Reviewer', agent_kind: 'fake' });
+  });
+
+  it.each([
+    ['only the id', randomUUID(), null, null],
+    ['only the name', null, 'Reviewer', null],
+    ['only the kind', null, null, 'fake'],
+    ['no id', null, 'Reviewer', 'fake'],
+  ])('rejects a partly recorded agent: %s (23514)', async (_case, agentId, agentName, agentKind) => {
+    await expect(insertTest(agentId, agentName, agentKind)).rejects.toMatchObject({ code: '23514' });
+  });
+});

@@ -1,6 +1,11 @@
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
-import { routes, type CreateSetupTestRequest, type SetupTestDto } from '@agentdesk/contracts';
+import {
+  routes,
+  type CreateSetupTestRequest,
+  type LatestSetupTestQuery,
+  type SetupTestDto,
+} from '@agentdesk/contracts';
 import { CurrentOrg, type OrgContext } from '../auth/org-context';
 import { routePath } from '../common/route-path';
 import { ZodPipe } from '../common/zod-validation';
@@ -11,6 +16,7 @@ const ProjectParam = new ZodPipe(routes.setupTests.create.params);
 const RunnerParam = new ZodPipe(routes.runnerSetupTests.create.params);
 const TestParam = new ZodPipe(routes.setupTests.end.params);
 const CreateBody = new ZodPipe(routes.setupTests.create.body);
+const LatestQuery = new ZodPipe(routes.setupTests.latest.query);
 const EventsQuery = new ZodPipe(routes.setupTests.events.query);
 
 const MAX_SEQ = 2147483647;
@@ -48,8 +54,9 @@ export class SetupTestsController {
   runnerLatest(
     @CurrentOrg() org: OrgContext,
     @Param(RunnerParam) p: { runnerId: string },
+    @Query(LatestQuery) q: LatestSetupTestQuery,
   ): Promise<SetupTestDto | null> {
-    return this.service.latest(org, p.runnerId);
+    return this.service.latest(org, p.runnerId, q);
   }
 
   @Post(routePath(routes.setupTests.create))
@@ -63,8 +70,12 @@ export class SetupTestsController {
   }
 
   @Get(routePath(routes.setupTests.latest))
-  latest(@CurrentOrg() org: OrgContext, @Param(ProjectParam) p: { projectId: string }): Promise<SetupTestDto | null> {
-    return this.onDefault(org, p.projectId, (runnerId) => this.service.latest(org, runnerId));
+  latest(
+    @CurrentOrg() org: OrgContext,
+    @Param(ProjectParam) p: { projectId: string },
+    @Query(LatestQuery) q: LatestSetupTestQuery,
+  ): Promise<SetupTestDto | null> {
+    return this.onDefault(org, p.projectId, (runnerId) => this.service.latest(org, runnerId, q));
   }
 
   @Post(routePath(routes.setupTests.end))

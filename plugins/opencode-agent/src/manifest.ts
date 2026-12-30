@@ -57,6 +57,8 @@ export const manifest: AgentManifest = {
   secretShapes: [],
   skillFolder: '.opencode/skills',
   reservedEnvPrefixes: ['OPENCODE_'],
+  // The files runner/plugins.sh reads.
+  pluginConfigPaths: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'],
   // The runner's transcript adapter puts the CLI's own mark in each tool label (`$`, `← Edit`), so there is none here.
   transcript: {
     userMark: '',

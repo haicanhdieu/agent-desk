@@ -138,6 +138,7 @@ export { CopyValue, type CopyValueProps } from './CopyValue';
 export { InfoTip, type InfoTipProps } from './InfoTip';
 export { WebhookConfigDialog, type WebhookConfigDialogProps } from './WebhookConfigDialog';
 export { PluginList, type PluginListProps, type PluginState } from './PluginList';
+export { AgentPluginBlocks, type AgentPluginBlock } from './AgentPluginBlocks';
 export { SetupPhases, type SetupPhase, type SetupPhaseState } from './SetupPhases';
 export {
   EnvEntryList,

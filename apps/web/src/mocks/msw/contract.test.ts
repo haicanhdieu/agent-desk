@@ -1748,16 +1748,21 @@ describe('MSW handler semantics', () => {
         plugins: [{ state: 'will_install' }, { state: 'will_install' }, { state: 'will_install' }],
       });
       await expect(api.setup.plugins({ params: { projectId: EMPTY } })).resolves.toMatchObject({ plugins: [] });
-      // The preview follows the default agent: Codex's plugin config is not previewed, whatever the repo holds.
+      // The top-level fields follow the default agent, and only an agent that names a settings file fills them.
       const lead = mockDb.state.agents.find((a) => a.projectId === P && a.isDefault);
       if (!lead) throw new Error('the seeded project has no default agent');
       const kind = lead.provider;
       lead.provider = 'codex';
-      await expect(api.setup.plugins({ params: { projectId: P } })).resolves.toEqual({
-        plugins: [],
-        settingsPath: null,
-        settingsError: null,
+      const codexLed = await api.setup.plugins({ params: { projectId: P } });
+      expect(codexLed).toMatchObject({ plugins: [], settingsPath: null, settingsError: null });
+      // One entry per configured kind, the default's first, each previewed from its own config.
+      expect(codexLed.agents[0]).toMatchObject({
+        kind: 'codex',
+        isDefault: true,
+        status: 'listed',
+        plugins: [{ id: 'linear@openai-curated', state: 'will_install' }],
       });
+      expect(new Set(codexLed.agents.map((a) => a.kind)).size).toBe(codexLed.agents.length);
       lead.provider = kind;
       await expect(api.setupTests.latest({ params: { projectId: P } })).resolves.toBeNull();
     });
@@ -3588,6 +3593,13 @@ describe('runners', () => {
       api.runnerSetupScript.put({ params: { runnerId: a }, body: { body: 'x', baseVersion: 1 } }),
     );
     expect(stale.status).toBe(409);
+  });
+
+  it("refuses a setup test with 409 while the agent's plugin is turned off", async () => {
+    await api.orgPlugins.update({ params: { orgId: ids.org.alice, pluginId: 'claude' }, body: { enabled: false } });
+    await expect(api.setupTests.create({ params: { projectId: P }, body: { script: 'echo' } })).rejects.toMatchObject({
+      status: 409,
+    });
   });
 
   it("a setup test is kept per runner and shows in that runner's setupState", async () => {

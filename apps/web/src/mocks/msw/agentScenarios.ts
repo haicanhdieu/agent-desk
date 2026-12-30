@@ -3,6 +3,7 @@ import type { RequestHandler } from 'msw';
 import { agentsFixture, manyAgents } from '../dto/agents';
 import { ids } from '../dto/ids';
 import { ruleFixtures } from '../dto/rules';
+import { noPlugins } from '../dto/setup';
 import { mockDb } from './db';
 import { jsonResponse, problemResponse, routeHandler } from './http';
 import { availablePlugins } from './plugins';
@@ -28,6 +29,10 @@ const AGENT_SCENARIOS = [
   'signInRefusedOnly',
   'signInRefusedCodexOff',
   'signInAllowed',
+  // The seeded agents, with the invoicer project's Claude Code settings file unreadable in the plugin preview (#778).
+  'pluginConfigUnreadable',
+  // The same, with the settings file enabling 103 plugins, more than one list of the preview holds.
+  'pluginListLong',
 ] as const;
 
 export type AgentScenario = (typeof AGENT_SCENARIOS)[number];
@@ -121,6 +126,22 @@ export function applyAgentScenario(name: AgentScenario): void {
       };
       return;
     }
+    case 'pluginConfigUnreadable':
+      seedAgents();
+      mockDb.state.plugins[ids.project.invoicerApi] = { ...noPlugins(), settingsError: 'unreadable' };
+      return;
+    case 'pluginListLong':
+      seedAgents();
+      mockDb.state.plugins[ids.project.invoicerApi] = {
+        ...noPlugins(),
+        plugins: Array.from({ length: 103 }, (_, i) => ({
+          id: `p${i}@acme-tools`,
+          name: `p${i}`,
+          store: 'acme-tools',
+          state: 'will_install' as const,
+        })),
+      };
+      return;
     case 'perAgentModels':
       // Two agents with their own live lists; the others keep the default answers.
       seedAgents();

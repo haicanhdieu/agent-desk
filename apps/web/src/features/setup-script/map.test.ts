@@ -1,4 +1,6 @@
 import type {
+  AgentDto,
+  AgentPluginDto,
   EnvEntryDto,
   RunnerDto,
   RunnerSetupState,
@@ -35,14 +37,15 @@ const script = (over: Partial<SetupScriptDto> = {}): SetupScriptDto => ({
   ...over,
 });
 const SETTINGS = '.claude/settings.json';
-const noPlugins: PluginsDto = { plugins: [], settingsPath: SETTINGS, settingsError: null };
+const noPlugins: PluginsDto = { plugins: [], settingsPath: SETTINGS, settingsError: null, agents: [] };
 /** The default agent is one whose plugin config the API cannot read. */
-const noPreview: PluginsDto = { plugins: [], settingsPath: null, settingsError: null };
+const noPreview: PluginsDto = { plugins: [], settingsPath: null, settingsError: null, agents: [] };
 const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   id: ID,
   projectId: PROJECT,
   runnerId: null,
   status: 'running',
+  agent: null,
   scriptSha256: 'a'.repeat(64),
   matchesCurrentScript: true,
   checkoutSha: null,
@@ -126,6 +129,7 @@ describe('toRunnerSetupScriptProps', () => {
           ],
           settingsPath: SETTINGS,
           settingsError: null,
+          agents: [],
         },
       });
       expect(p.plugins).toEqual({
@@ -202,7 +206,8 @@ describe('toRunnerSetupScriptProps', () => {
       expect(p.lastTest).toEqual({
         result: 'passed',
         matchesSaved: true,
-        summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 skipped, setup passed.',
+        summary:
+          'Today 14:22 by kim-hale, 2m 41s. Agent not recorded. Clone, 2 plugins installed, 1 skipped, setup passed.',
       });
       expect(p.test).toBeUndefined();
     });
@@ -941,5 +946,243 @@ describe('a setup test with blocked sites', () => {
       title: 'Setup script failed: exit 1',
       detail: text,
     });
+  });
+});
+
+describe('the agent of a setup test', () => {
+  const pick = (id: string, provider: string, name: string, isDefault = false) =>
+    ({ id, provider, name, isDefault }) as AgentDto;
+  const agents = [
+    pick('c1', 'codex', 'Second coder'),
+    pick('a1', 'claude', 'Agent'),
+    pick('a2', 'claude', 'Reviewer', true),
+    pick('o1', 'opencode', 'Open'),
+  ];
+  const plugin = (id: string, label: string) => ({ id, logo: id, capabilities: { label } }) as AgentPluginDto;
+  const agentPlugins = [
+    plugin('claude', 'Claude Code'),
+    plugin('codex', 'OpenAI Codex'),
+    plugin('opencode', 'OpenCode'),
+  ];
+  const openCode = { id: 'o1', name: 'Open', kind: 'opencode' };
+  const done = { status: 'passed' as const, finishedAt: local(14, 24, 41), endedAt: local(14, 24, 41) };
+  const failedOne = { installed: [], skipped: [], failed: ['lint@acme'] };
+
+  it('offers one choice per configured agent kind, the default first and marked', () => {
+    expect(props({ agents, agentPlugins }).testAgents).toEqual([
+      { id: 'a2', label: 'Claude Code (default)' },
+      { id: 'c1', label: 'OpenAI Codex' },
+      { id: 'o1', label: 'OpenCode' },
+    ]);
+  });
+
+  it('offers no choice while the agents are not known', () => {
+    expect(props()).not.toHaveProperty('testAgents');
+  });
+
+  it('says in the last-test summary which agent it tested, and counts failed plugins', () => {
+    const p = props({ agents, agentPlugins, latest: test({ ...done, agent: openCode, plugins: failedOne }) });
+    expect(p.lastTest?.summary).toBe('Today 14:22 by kim-hale, 2m 41s. Tested with OpenCode. 1 failed, setup passed.');
+    expect(p.lastTest?.pluginsFailed).toBe(1);
+  });
+
+  it('a test from before agents were stored says the agent was not recorded', () => {
+    const p = props({ agents, agentPlugins, latest: test({ ...done, agent: null }) });
+    expect(p.lastTest?.summary).toContain('Agent not recorded.');
+  });
+
+  it("names a kind with no installed plugin by the agent's name", () => {
+    const p = props({ agents, agentPlugins: [], latest: test({ ...done, agent: openCode }) });
+    expect(p.lastTest?.summary).toContain('Tested with Open.');
+  });
+
+  it('the running test names its agent, and only a test of another kind ignores the default preview', () => {
+    const other = props({ agents, agentPlugins, latest: test({ agent: openCode }) }).test;
+    expect(other?.agent).toBe('OpenCode');
+    expect(other?.otherAgent).toBe(true);
+    const same = props({ agents, agentPlugins, latest: test({ agent: { id: 'a1', name: 'Agent', kind: 'claude' } }) });
+    expect(same.test?.otherAgent).toBeUndefined();
+    expect(props({ latest: test() }).test?.agent).toBeUndefined();
+  });
+
+  it("does not show another kind's test results as the default agent's plugins", () => {
+    const p = props({
+      agents,
+      agentPlugins,
+      plugins: noPreview,
+      latest: test({ ...done, agent: openCode, plugins: failedOne }),
+    });
+    expect(p.plugins.plugins).toEqual([]);
+    expect(p.plugins.emptyNote).toContain('Test the setup');
+  });
+
+  it("lists the default agent's own entry when its plugin names no settings file for the top level", () => {
+    const entry = {
+      kind: 'codex',
+      isDefault: true,
+      status: 'listed' as const,
+      configPaths: ['.codex/config.toml'],
+      foundPaths: ['.codex/config.toml'],
+      plugins: [{ id: 'a@s', name: 'a', store: 's', state: 'will_install' as const }],
+    };
+    const listed = props({ plugins: { ...noPreview, agents: [entry] } });
+    expect(listed.plugins).toEqual({
+      plugins: [{ id: 'a@s', state: 'will_install' }],
+      settingsPath: '.codex/config.toml',
+    });
+    expect(listed.pluginsFromTest).toBeUndefined();
+    const broken = props({ plugins: { ...noPreview, agents: [{ ...entry, status: 'unreadable', plugins: [] }] } });
+    expect(broken.plugins.error).toBe('Could not read .codex/config.toml from the repository.');
+    const none = props({ plugins: { ...noPreview, agents: [{ ...entry, status: 'no_preview', plugins: [] }] } });
+    expect(none.pluginsFromTest).toBe(true);
+  });
+
+  it('the onboarding step says a failed plugin next to passed', () => {
+    const view = props({ latest: test({ ...done, plugins: failedOne }) });
+    expect(toSetupStepTest({ lastTest: view.lastTest })).toMatchObject({ title: 'Setup passed, 1 plugin failed' });
+  });
+});
+
+describe('agent plugin blocks', () => {
+  const planned = { id: 'a@s', name: 'a', store: 's', state: 'will_install' as const };
+  const entry = (kind: string, over: Partial<PluginsDto['agents'][number]> = {}): PluginsDto['agents'][number] => ({
+    kind,
+    isDefault: false,
+    status: 'listed',
+    configPaths: [`.${kind}/config`],
+    foundPaths: [`.${kind}/config`],
+    plugins: [],
+    ...over,
+  });
+  const preview = (...agents: PluginsDto['agents']): PluginsDto => ({ ...noPlugins, agents });
+  const missing = { status: 'no_config' as const, foundPaths: [] };
+  const ran = (kind: string, over: Partial<SetupTestDto> = {}) =>
+    test({
+      agent: { id: 'x', name: 'X', kind },
+      status: 'passed',
+      finishedAt: local(14, 24),
+      endedAt: local(14, 24),
+      ...over,
+    });
+  const agentPlugins = [{ id: 'claude', capabilities: { label: 'Claude Code' } } as AgentPluginDto];
+  const blocks = (over: Parameters<typeof props>[0]) => props({ agentPlugins, ...over }).agentBlocks;
+
+  it('gives one block per agent kind, the default marked, with what will install', () => {
+    const got = blocks({ plugins: preview(entry('claude', { isDefault: true, plugins: [planned] }), entry('codex')) });
+    expect(got).toMatchObject([
+      {
+        kind: 'claude',
+        label: 'Claude Code (default)',
+        paths: ['.claude/config'],
+        plugins: [{ id: 'a@s', state: 'will_install' }],
+      },
+      { kind: 'codex', label: 'codex', plugins: [] },
+    ]);
+  });
+
+  it('is absent while the preview lists no agents', () => {
+    expect(props().agentBlocks).toBeUndefined();
+  });
+
+  it('warns of a missing config only when another agent has plugins', () => {
+    const warned = blocks({ plugins: preview(entry('claude', { plugins: [planned] }), entry('codex', missing)) });
+    expect(warned?.[1]?.noConfig).toEqual({ warn: true, addPath: '.codex/config' });
+    const neutral = blocks({ plugins: preview(entry('claude'), entry('codex', missing)) });
+    expect(neutral?.[1]?.noConfig).toEqual({ warn: false, addPath: '.codex/config' });
+  });
+
+  it('says what could not be read and keeps only what could', () => {
+    const got = blocks({
+      plugins: preview(
+        entry('claude', { status: 'unreadable', foundPaths: [], plugins: [] }),
+        entry('opencode', { status: 'unreadable', configPaths: ['a.json', 'b.json'], plugins: [planned] }),
+      ),
+    });
+    expect(got?.[0]?.error).toBe('Could not read .claude/config from the repository.');
+    expect(got?.[1]?.error).toBe("Could not read all of this agent's plugin config from the repository.");
+    expect(got?.[1]?.plugins).toEqual([{ id: 'a@s', state: 'will_install' }]);
+  });
+
+  it('keeps the tested line per agent kind', () => {
+    const got = blocks({
+      plugins: preview(entry('claude'), entry('codex'), entry('opencode'), entry('other')),
+      kindTests: {
+        claude: { test: ran('claude') },
+        codex: { test: ran('codex', { plugins: { installed: [], skipped: [], failed: ['b@s'] } }) },
+        opencode: { test: null },
+      },
+    });
+    expect(got?.map((b) => b.tested)).toEqual([
+      { text: 'Tested today 14:22: passed' },
+      { text: 'Tested today 14:22: passed, 1 plugin failed', tone: 'warn' },
+      { text: 'Not tested on this runner' },
+      undefined,
+    ]);
+  });
+
+  it('says tested on an older script, a failed setup, a running test and one without a result', () => {
+    const line = (t: SetupTestDto) =>
+      blocks({ plugins: preview(entry('claude')), kindTests: { claude: { test: t } } })?.[0]?.tested;
+    expect(line(ran('claude', { matchesCurrentScript: false }))).toEqual({
+      text: 'Tested today 14:22 on an older script: passed',
+    });
+    expect(line(ran('claude', { status: 'failed' }))).toEqual({
+      text: 'Tested today 14:22: setup failed',
+      tone: 'err',
+    });
+    expect(line(ran('claude', { status: 'running', finishedAt: null, endedAt: null }))).toEqual({
+      text: 'Testing now',
+    });
+    expect(line(ran('claude', { status: 'ended', finishedAt: null }))).toEqual({
+      text: 'Tested today 14:22: ended without a result',
+      tone: 'warn',
+    });
+  });
+
+  it("says when a kind's last test could not be loaded", () => {
+    const got = blocks({ plugins: preview(entry('claude')), kindTests: { claude: { failed: true } } });
+    expect(got?.[0]?.tested).toEqual({ text: 'Could not load the last test.', tone: 'err' });
+  });
+
+  it('does not say "not tested" while the last test has no agent recorded', () => {
+    const got = blocks({
+      plugins: preview(entry('claude')),
+      latest: test({ status: 'passed', finishedAt: local(14, 24), agent: null }),
+      kindTests: { claude: { test: null } },
+    });
+    expect(got?.[0]?.tested).toEqual({ text: 'No test recorded for this agent' });
+  });
+
+  it('says how many plugins the list leaves out', () => {
+    expect(blocks({ plugins: preview(entry('claude', { plugins: [planned], more: 4 })) })?.[0]?.more).toBe(4);
+  });
+
+  it('takes the latest test over the fetched one of its kind', () => {
+    const got = blocks({
+      plugins: preview(entry('claude')),
+      latest: ran('claude', { status: 'failed' }),
+      kindTests: { claude: { test: null } },
+    });
+    expect(got?.[0]?.tested?.text).toBe('Tested today 14:22: setup failed');
+  });
+
+  it('shows the last test of a kind it cannot preview', () => {
+    const of = (t: SetupTestDto | null) =>
+      blocks({
+        plugins: preview(entry('codex', { status: 'no_preview' })),
+        kindTests: { codex: { test: t } },
+      })?.[0];
+    expect(of(ran('codex', { plugins: { installed: ['a@s'], skipped: [], failed: ['b@s'] } }))).toMatchObject({
+      fromTest: true,
+      plugins: [
+        { id: 'a@s', state: 'installed' },
+        { id: 'b@s', state: 'failed' },
+      ],
+    });
+    expect(of(ran('codex'))).toMatchObject({ plugins: [], emptyNote: 'No plugin results from the last test.' });
+    expect(of(null)?.emptyNote).toBe(
+      "Agent Desk cannot preview this agent's plugins. Test the setup to see what installs and what fails.",
+    );
+    expect(blocks({ plugins: preview(entry('codex', { status: 'no_preview' })) })?.[0]?.loading).toBe(true);
   });
 });

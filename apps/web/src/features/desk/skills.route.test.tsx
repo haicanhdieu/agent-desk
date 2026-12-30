@@ -45,6 +45,7 @@ describe('desk setup warning', () => {
       projectId,
       runnerId: null,
       status: 'failed',
+      agent: null,
       scriptSha256: 'a'.repeat(64),
       matchesCurrentScript: true,
       checkoutSha: null,

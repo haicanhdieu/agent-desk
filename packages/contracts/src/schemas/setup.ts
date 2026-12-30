@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ProviderId } from '../enums';
 import { Id, Timestamp } from './common';
 
 export const SETUP_SCRIPT_MAX_BYTES = 65536;
@@ -43,6 +44,10 @@ export const SetupTestPlugins = z.object({
 });
 export type SetupTestPlugins = z.infer<typeof SetupTestPlugins>;
 
+/** The agent a setup test ran with, as it was when the test started. `kind` is the agent's plugin id. */
+export const SetupTestAgent = z.object({ id: Id, name: z.string(), kind: ProviderId });
+export type SetupTestAgent = z.infer<typeof SetupTestAgent>;
+
 /** A setup test. The script text is never part of it, only its hash. */
 export const SetupTestDto = z.object({
   id: Id,
@@ -50,6 +55,8 @@ export const SetupTestDto = z.object({
   /** The runner the test ran on; null for a test from before runners. */
   runnerId: Id.nullable(),
   status: SetupTestStatus,
+  /** Null when the test did not record its agent. */
+  agent: SetupTestAgent.nullable(),
   scriptSha256: z.string(),
   /** The tested script is still the project's current script. */
   matchesCurrentScript: z.boolean(),
@@ -64,20 +71,59 @@ export const SetupTestDto = z.object({
 });
 export type SetupTestDto = z.infer<typeof SetupTestDto>;
 
-export const CreateSetupTestRequest = z.object({ script: SetupScriptBody });
+/** Without `agentId` the test runs the project's default agent. */
+export const CreateSetupTestRequest = z.object({ script: SetupScriptBody, agentId: Id.optional() });
 export type CreateSetupTestRequest = z.infer<typeof CreateSetupTestRequest>;
+
+/** Without `agentKind` the latest test of any agent; with it, the latest test that ran that kind. */
+export const LatestSetupTestQuery = z.object({ agentKind: ProviderId.optional() });
+export type LatestSetupTestQuery = z.infer<typeof LatestSetupTestQuery>;
 
 export const PluginState = z.enum(['will_install']);
 export type PluginState = z.infer<typeof PluginState>;
 
+/** A plugin the repo enables. `id` is `plugin@store`; a source address is never part of it. */
+export const PlannedPlugin = z.object({ id: z.string(), name: z.string(), store: z.string(), state: PluginState });
+export type PlannedPlugin = z.infer<typeof PlannedPlugin>;
+
 /**
- * What the runner will do with the plugins the repo enables for the project's default agent. `id` is `plugin@store`.
- * `settingsPath` is the repo file previewed; null when the API cannot read that agent's plugin config, so only a setup
- * test or a run shows its plugins. `settingsError` is set when the file could not be read.
+ * `listed`: `plugins` is what the config at the default branch enables (it may be nothing). `no_config`: the repo has
+ * none of the agent's config files. `unreadable`: a file, or part of one, could not be read, and `plugins` holds only
+ * what could. `no_preview`: the API cannot read this agent's config, so only a setup test or a run shows its plugins.
+ */
+export const AgentPluginsStatus = z.enum(['listed', 'no_config', 'unreadable', 'no_preview']);
+export type AgentPluginsStatus = z.infer<typeof AgentPluginsStatus>;
+
+/** The most plugins one list of the preview holds; the repo's config decides how many there are. */
+export const PLUGIN_PREVIEW_MAX = 100;
+
+/** The plugins of one agent kind configured in the project. `kind` is the agent's plugin id. */
+export const AgentPluginsEntry = z.object({
+  kind: ProviderId,
+  /** The kind of the project's default agent. */
+  isDefault: z.boolean(),
+  status: AgentPluginsStatus,
+  /** The repo files this agent reads its plugins from, as its plugin declares them. */
+  configPaths: z.array(z.string().min(1)),
+  /** Those of `configPaths` the default branch has. */
+  foundPaths: z.array(z.string().min(1)),
+  plugins: z.array(PlannedPlugin),
+  /** How many the repo enables beyond those in `plugins`; absent when the list is whole. */
+  more: z.number().int().positive().optional(),
+});
+export type AgentPluginsEntry = z.infer<typeof AgentPluginsEntry>;
+
+/**
+ * What the runner will do with the plugins the repo enables: `agents` has one entry per agent kind configured in the
+ * project. `plugins`, `settingsPath` and `settingsError` describe the project's default agent only. `settingsPath` is
+ * the settings file that agent's plugin names for this top-level preview; null when it names none (Codex, OpenCode) or
+ * has no preview, and then only its entry in `agents` says what will install. `settingsError` is set when the file
+ * could not be read.
  */
 export const PluginsDto = z.object({
-  plugins: z.array(z.object({ id: z.string(), name: z.string(), store: z.string(), state: PluginState })),
+  plugins: z.array(PlannedPlugin),
   settingsPath: z.string().min(1).nullable(),
   settingsError: z.enum(['unreadable']).nullable(),
+  agents: z.array(AgentPluginsEntry),
 });
 export type PluginsDto = z.infer<typeof PluginsDto>;

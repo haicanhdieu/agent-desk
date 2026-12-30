@@ -2,13 +2,23 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { WorkflowNotFoundError, type Client } from '@temporalio/client';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
-import { projects, setupTests, user, withOrg, type Db, type Tx } from '@agentdesk/db';
-import { SIGNAL, TASK_QUEUE, WORKFLOW, setupTestWorkflowId } from '@agentdesk/core';
-import { SetupTestDto, type CreateSetupTestRequest } from '@agentdesk/contracts';
+import { agents, projects, setupTests, user, withOrg, type Db, type Tx } from '@agentdesk/db';
+import {
+  SIGNAL,
+  TASK_QUEUE,
+  WORKFLOW,
+  setupTestWorkflowId,
+  type AgentRegistry,
+  type PluginAvailability,
+} from '@agentdesk/core';
+import { SetupTestDto, type CreateSetupTestRequest, type LatestSetupTestQuery } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
 import { recordAuditRunner } from '../audit/audit-changes';
 import { assertProjectVisible } from '../projects/project-access';
+import { AGENT_TURNED_OFF, agentCapabilityId } from '../agents/agents.service';
+import { PluginUnavailableException } from '../common/plugin-unavailable';
+import { AGENT_REGISTRY, PLUGIN_AVAILABILITY } from '../plugins/plugins.module';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 import { lockRunner, SetupScriptService } from './setup-script.service';
 
@@ -20,6 +30,9 @@ export const setupTestColumns = {
   projectId: setupTests.projectId,
   runnerId: setupTests.runnerId,
   status: setupTests.status,
+  agentId: setupTests.agentId,
+  agentName: setupTests.agentName,
+  agentKind: setupTests.agentKind,
   scriptSha256: setupTests.scriptSha256,
   checkoutSha: setupTests.checkoutSha,
   plugins: setupTests.plugins,
@@ -35,6 +48,9 @@ export interface SetupTestRow {
   projectId: string;
   runnerId: string | null;
   status: string;
+  agentId: string | null;
+  agentName: string | null;
+  agentKind: string | null;
   scriptSha256: string;
   checkoutSha: string | null;
   plugins: { installed: unknown[]; skipped: unknown[]; failed: unknown[] };
@@ -64,6 +80,8 @@ export function toSetupTestDto(row: SetupTestRow, currentScript: string | null):
     projectId: row.projectId,
     runnerId: row.runnerId,
     status: row.status,
+    // All three are stored or none (check constraint).
+    agent: row.agentId === null ? null : { id: row.agentId, name: row.agentName, kind: row.agentKind },
     scriptSha256: row.scriptSha256,
     matchesCurrentScript: row.scriptSha256 === sha256Hex(currentScript ?? ''),
     checkoutSha: row.checkoutSha,
@@ -90,7 +108,40 @@ export class SetupTestsService {
     @Inject(DB) private readonly db: Db,
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(SetupScriptService) private readonly scripts: SetupScriptService,
+    @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
+    @Inject(PLUGIN_AVAILABILITY) private readonly availability: PluginAvailability,
   ) {}
+
+  /**
+   * The agent a new test runs: `agentId` when it is one of the runner's project (404 otherwise), else the project's
+   * default agent (null when it has none). 409 `plugin_unavailable` when its plugin is not installed or is turned off.
+   * It runs before the create transaction: the availability check reads on its own connection.
+   */
+  private async agentToTest(org: OrgContext, runnerId: string, agentId: string | undefined) {
+    const agent = await withOrg(this.db, org.orgId, async (tx) => {
+      const { projectId } = await lockRunner(tx, runnerId, false);
+      const [found] = await tx
+        .select({ id: agents.id, name: agents.name, kind: agents.provider })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.projectId, projectId),
+            agentId === undefined ? eq(agents.isDefault, true) : eq(agents.id, agentId),
+          ),
+        )
+        .limit(1);
+      return found ?? null;
+    });
+    if (agent === null) {
+      if (agentId !== undefined) throw new NotFoundException('Agent not found');
+      return null;
+    }
+    const enabled =
+      this.registry.get(agent.kind) !== undefined &&
+      (await this.availability.isEnabled(org.orgId, agentCapabilityId(agent.kind)));
+    if (!enabled) throw new PluginUnavailableException(AGENT_TURNED_OFF);
+    return agent;
+  }
 
   /**
    * Inserts the test and, after commit, ends the project's earlier active tests and starts the new workflow.
@@ -99,6 +150,7 @@ export class SetupTestsService {
    * workflow arguments carry ids.
    */
   async create(org: OrgContext, runnerId: string, req: CreateSetupTestRequest): Promise<SetupTestDto> {
+    const agent = await this.agentToTest(org, runnerId, req.agentId);
     const { dto, previous } = await withOrg(this.db, org.orgId, async (tx) => {
       const runner = await lockRunner(tx, runnerId, false);
       const projectId = runner.projectId;
@@ -114,6 +166,9 @@ export class SetupTestsService {
           projectId,
           runnerId,
           status: 'queued',
+          agentId: agent?.id ?? null,
+          agentName: agent?.name ?? null,
+          agentKind: agent?.kind ?? null,
           scriptSha256: sha256Hex(req.script),
           scriptBody: req.script,
           startedBy: org.userId,
@@ -194,15 +249,20 @@ export class SetupTestsService {
     return this.scripts.defaultRunnerId(org, projectId);
   }
 
-  /** The runner's newest test (one per runner; the project's active test stays one). */
-  async latest(org: OrgContext, runnerId: string): Promise<SetupTestDto | null> {
+  /** The runner's newest test (one per runner; the project's active test stays one), of `agentKind` when asked. */
+  async latest(org: OrgContext, runnerId: string, query: LatestSetupTestQuery): Promise<SetupTestDto | null> {
     return withOrg(this.db, org.orgId, async (tx) => {
       await lockRunner(tx, runnerId, false);
       const rows = await tx
         .select(setupTestColumns)
         .from(setupTests)
         .leftJoin(user, eq(user.id, setupTests.startedBy))
-        .where(eq(setupTests.runnerId, runnerId))
+        .where(
+          and(
+            eq(setupTests.runnerId, runnerId),
+            query.agentKind === undefined ? undefined : eq(setupTests.agentKind, query.agentKind),
+          ),
+        )
         .orderBy(desc(setupTests.createdAt), desc(setupTests.id))
         .limit(1);
       const row = rows[0];

@@ -17,6 +17,8 @@ export interface PluginListProps {
   settingsPath?: string;
   /** Replaces the empty state, for an agent whose plugins cannot be previewed. */
   emptyNote?: string;
+  /** How many plugins the list leaves out. */
+  more?: number;
 }
 
 const copy: Record<PluginState, { text: string; tone?: 'warn' | 'err' }> = {
@@ -44,7 +46,7 @@ function StateIcon({ state }: { state: PluginState }) {
 }
 
 /** The repo's plugins, with what happens to each. */
-export function PluginList({ plugins, loading, error, settingsPath, emptyNote }: PluginListProps) {
+export function PluginList({ plugins, loading, error, settingsPath, emptyNote, more }: PluginListProps) {
   if (loading) {
     return (
       <div role="status" aria-busy="true">
@@ -69,7 +71,7 @@ export function PluginList({ plugins, loading, error, settingsPath, emptyNote }:
       </p>
     );
   }
-  return (
+  const list = (
     <ul className={styles.plugins}>
       {plugins.map(({ id, state }) => {
         const at = id.lastIndexOf('@');
@@ -96,5 +98,12 @@ export function PluginList({ plugins, loading, error, settingsPath, emptyNote }:
         );
       })}
     </ul>
+  );
+  if (more === undefined) return list;
+  return (
+    <>
+      {list}
+      <p className={styles.listNote}>And {more} more, not listed.</p>
+    </>
   );
 }

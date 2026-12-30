@@ -55,6 +55,17 @@ export function runAgentContractSuite(pkg: AgentPackage, fakes: AgentContractFak
       expect(major(pkg.manifest.contractVersion)).toBe(major(CONTRACT_VERSION));
     });
 
+    const { previewPlugins } = pkg;
+    if (previewPlugins) {
+      it('previewPlugins answers for files it cannot read, without throwing', () => {
+        const paths = pkg.manifest.pluginConfigPaths ?? [pkg.manifest.agentPlugins?.settingsPath ?? ''];
+        expect(paths.every((path) => path !== '')).toBe(true);
+        const answer = previewPlugins(paths.map((path) => ({ path, text: '\u0000 {[ not a config' })));
+        expect(answer.plugins).toEqual([]);
+        expect(typeof answer.unreadable).toBe('boolean');
+      });
+    }
+
     it('the fake credential has a declared type', () => {
       expect(declared).toContain(credential.type);
     });

@@ -1043,6 +1043,13 @@ export const setupTests = pgTable(
       .references(() => projects.id, { onDelete: 'cascade' }),
     /** The runner the script was tested on; set null when it is deleted so a running test ends normally. */
     runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
+    /**
+     * The agent the test ran with, as it was when the test started; all three null when not recorded. No FK on
+     * `agentId`: the record outlives a deleted agent.
+     */
+    agentId: uuid('agent_id'),
+    agentName: text('agent_name'),
+    agentKind: text('agent_kind'),
     status: text('status').notNull(),
     scriptSha256: text('script_sha256').notNull(),
     scriptBody: text('script_body'),
@@ -1068,6 +1075,7 @@ export const setupTests = pgTable(
     index('setup_tests_org_idx').on(t.orgId),
     check('setup_tests_status_check', sql`${t.status} in ('queued','running','passed','failed','ended')`),
     check('setup_tests_script_body_check', sql`octet_length(${t.scriptBody}) <= 65536`),
+    check('setup_tests_agent_check', sql`num_nulls(${t.agentId}, ${t.agentName}, ${t.agentKind}) in (0, 3)`),
     orgPolicy(),
   ],
 );

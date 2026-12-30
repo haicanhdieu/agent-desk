@@ -7,7 +7,7 @@ import {
   type SetupScriptDto,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -32,6 +32,7 @@ import { useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { fieldErrorsFromProblem } from '@/features/desk/problem';
 import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
+import { projectPluginsQuery } from '@/features/projects/plugins';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
 import { toNetworkDraft, toRunnerGeneral, toRunnerListItem } from '@/features/runners/map';
 import {
@@ -594,8 +595,23 @@ function useRunnerScript(args: {
   });
   const plugins = useQuery({ ...setupQueries.plugins(org, projectId), enabled: onTab });
   const latest = useQuery({ ...setupQueries.latest(org, projectId, runnerId), enabled: onTab });
+  // What a test may run with: without `agent:read` there is no picker and the default agent is tested.
+  const mayReadAgents = useCan(org, 'agent:read', { projectId });
+  const agents = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: onTab && mayReadAgents });
+  const agentPlugins = useQuery({ ...projectPluginsQuery(projectId), enabled: onTab });
   const current = latest.data ?? null;
   const stream = useSetupTest(onTab ? current?.id : undefined);
+  const kinds = plugins.data?.agents.map((a) => a.kind) ?? [];
+  const byKind = useQueries({
+    queries: kinds.map((kind) => ({ ...setupQueries.latestOfKind(org, projectId, kind, runnerId), enabled: onTab })),
+  });
+  const kindTests = Object.fromEntries(
+    kinds.map((kind, i) => {
+      const q = byKind[i];
+      if (q?.data !== undefined) return [kind, { test: q.data }];
+      return [kind, q?.isError ? { failed: true as const } : undefined];
+    }),
+  );
 
   const goToPage = (p: number, replace = false) =>
     void navigate({ search: (prev) => ({ ...prev, page: pageToSearch(p) }), replace });
@@ -616,6 +632,8 @@ function useRunnerScript(args: {
   const [draftOf, setDraft] = useState<{ runnerId: string; body: string; key: number }>();
   const draft = draftOf?.runnerId === runnerId ? draftOf : undefined;
   const [logOpen, setLogOpen] = useState(false);
+  // Kept here, above the editor, which is remounted on a runner switch and on a viewed or restored version.
+  const [pickedAgentId, setPickedAgentId] = useState<string>();
 
   const save = useSaveSetupScript(org, projectId, runnerId);
   const create = useCreateSetupTest(org, projectId, runnerId);
@@ -654,6 +672,9 @@ function useRunnerScript(args: {
       plugins: plugins.data ?? null,
       latest: current,
       events: stream.events,
+      agents: agents.data?.items,
+      agentPlugins: agentPlugins.data?.agents,
+      kindTests,
     },
     now,
     { showEnded: logOpen },
@@ -673,7 +694,7 @@ function useRunnerScript(args: {
     );
   };
 
-  const onTest = (body: string) => {
+  const onTest = (body: string, agentId?: string) => {
     if (create.isPending) return;
     const problem = setupScriptSaveProblem(body, '');
     if (problem !== undefined) {
@@ -681,7 +702,10 @@ function useRunnerScript(args: {
       return;
     }
     setActionError(undefined);
-    create.mutate(body, { onSuccess: () => setLogOpen(false), onError: fail });
+    create.mutate(
+      { script: body, ...(agentId !== undefined && { agentId }) },
+      { onSuccess: () => setLogOpen(false), onError: fail },
+    );
   };
 
   const onEndTest = () => {
@@ -741,6 +765,8 @@ function useRunnerScript(args: {
     saveError: actionError,
     onSave,
     onTest,
+    ...(pickedAgentId !== undefined && { pickedAgentId }),
+    onPickAgent: setPickedAgentId,
     onEndTest,
     onViewLog: () => setLogOpen(true),
     onViewVersion,

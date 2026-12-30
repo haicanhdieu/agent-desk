@@ -327,6 +327,7 @@ describe('the setup warning in the app shell', () => {
       projectId: P1,
       runnerId: null,
       status: 'failed',
+      agent: null,
       scriptSha256: 'a'.repeat(64),
       matchesCurrentScript: true,
       checkoutSha: null,

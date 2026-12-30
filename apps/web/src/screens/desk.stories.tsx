@@ -1103,6 +1103,10 @@ const scriptProps: RunnerSetupScriptProps = {
   script: { version: 4, body: setupScript, savedBy: 'kim-hale', savedAgo: '2 days ago' },
   plugins: { plugins: setupPlugins.planned },
   versions: setupVersions,
+  testAgents: [
+    { id: 'claude', label: 'Claude Code (default)' },
+    { id: 'opencode', label: 'OpenCode' },
+  ],
   lastTest: {
     result: 'passed',
     matchesSaved: true,
@@ -1116,11 +1120,41 @@ const scriptStory = (name: string, script: () => Partial<RunnerSetupScriptProps>
 
 export const DeskRunnerScript: Story = scriptStory('');
 
+export const DeskRunnerScriptAgents: Story = scriptStory(', a plugin block per agent', () => ({
+  agentBlocks: [
+    {
+      kind: 'claude',
+      label: 'Claude Code (default)',
+      paths: ['.claude/settings.json'],
+      plugins: setupPlugins.planned,
+      tested: { text: 'Tested today 14:22: passed' },
+    },
+    {
+      kind: 'opencode',
+      label: 'OpenCode',
+      paths: [],
+      plugins: [],
+      noConfig: { warn: true, addPath: 'opencode.json' },
+      tested: { text: 'Not tested on this runner' },
+    },
+  ],
+}));
+
+export const DeskRunnerScriptPluginFailed: Story = scriptStory(', passed with a failed plugin', () => ({
+  lastTest: {
+    result: 'passed',
+    matchesSaved: true,
+    pluginsFailed: 1,
+    summary: 'Today 14:22 by kim-hale, 2m 41s. Tested with OpenCode. Clone, 1 failed, setup exited 0.',
+  },
+}));
+
 export const DeskRunnerScriptTest: Story = scriptStory(', test failed, terminal open', () => ({
   draft: setupDraft,
   changedLines: [10],
   test: {
     status: 'failed',
+    agent: 'Claude Code',
     phases: setupPhases.failed,
     plugins: setupPlugins.result,
     lines: setupTestTerminal,

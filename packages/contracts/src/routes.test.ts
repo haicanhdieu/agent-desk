@@ -490,6 +490,16 @@ describe('contract boundaries', () => {
   });
 });
 
+describe('latest setup test per agent kind', () => {
+  it('filters both latest routes by an optional agent kind', () => {
+    for (const route of [routes.setupTests.latest, routes.runnerSetupTests.latest]) {
+      expect(route.query.parse({})).toEqual({});
+      expect(route.query.parse({ agentKind: 'codex' })).toEqual({ agentKind: 'codex' });
+      expect(route.query.safeParse({ agentKind: 'Not A Kind' }).success).toBe(false);
+    }
+  });
+});
+
 describe('project limits', () => {
   it('UpdateProjectRequest takes the five limits with the existing bounds', () => {
     expect(

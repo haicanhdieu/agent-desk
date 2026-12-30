@@ -516,7 +516,7 @@ describe('setup script and tests on a runner', () => {
     );
     let id = '';
     await act(async () => {
-      id = (await result.current.create.mutateAsync('npm ci')).id;
+      id = (await result.current.create.mutateAsync({ script: 'npm ci' })).id;
       await result.current.end.mutateAsync(id);
     });
     expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([

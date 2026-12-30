@@ -6,6 +6,8 @@ import {
   ORG_HEADER,
   ORG_MISMATCH_PROBLEM_TYPE,
   ORG_SUSPENDED_PROBLEM_TYPE,
+  PLUGIN_PREVIEW_MAX,
+  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
   PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
   ProblemSchema,
@@ -523,16 +525,58 @@ function projectRow(projectId: string): ProjectRow {
   return row;
 }
 
-/** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
-/** As the API: the preview follows the default agent, and only an agent that names a settings file has one. */
+/**
+ * The mock repo's plugin config per agent kind: Claude Code's and Codex's files are there, OpenCode has none. Claude Code
+ * lists the project's mock plugins, which its tests change; the others list their own. A kind not listed declares no file
+ * and has no preview.
+ */
+const MOCK_AGENT_CONFIG: Partial<
+  Record<string, { configPaths: string[]; found: boolean; plugins?: PluginsDto['plugins'] }>
+> = {
+  claude: { configPaths: ['.claude/settings.json'], found: true },
+  codex: {
+    configPaths: ['.codex/config.toml'],
+    found: true,
+    plugins: [{ id: 'linear@openai-curated', name: 'linear', store: 'openai-curated', state: 'will_install' }],
+  },
+  opencode: { configPaths: ['opencode.json', 'opencode.jsonc'], found: false, plugins: [] },
+};
+
+/**
+ * As the API: one entry per agent kind of the project, the default first. The top-level fields follow the default agent,
+ * and only an agent that names a settings file fills them.
+ */
 function projectPluginPreview(projectId: string): PluginsDto {
-  const lead = agentsOf(projectId)[0];
-  if (lead && !agentPluginDtos.find((a) => a.id === lead.provider)?.agentPlugins) {
-    return { plugins: [], settingsPath: null, settingsError: null };
-  }
-  return db().plugins[projectId] ?? noPlugins();
+  const stored = db().plugins[projectId] ?? noPlugins();
+  const own = [...agentsOf(projectId)].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  const namesSettings = (kind: string) => !!agentPluginDtos.find((a) => a.id === kind)?.agentPlugins;
+  const kinds = [...new Set(own.map((a) => a.provider))];
+  const agents = kinds.map((kind): PluginsDto['agents'][number] => {
+    const config = MOCK_AGENT_CONFIG[kind];
+    const { configPaths = [], found = false } = config ?? {};
+    // The mock's read failure is of the previewed settings file only.
+    const failed = namesSettings(kind) && stored.settingsError !== null;
+    let status: PluginsDto['agents'][number]['status'] = 'no_preview';
+    if (failed) status = 'unreadable';
+    else if (config) status = found ? 'listed' : 'no_config';
+    const planned = status === 'listed' ? (config?.plugins ?? stored.plugins) : [];
+    const more = planned.length - PLUGIN_PREVIEW_MAX;
+    return {
+      kind,
+      isDefault: own.some((a) => a.isDefault && a.provider === kind),
+      status,
+      configPaths,
+      foundPaths: found && status !== 'unreadable' ? configPaths : [],
+      plugins: planned.slice(0, PLUGIN_PREVIEW_MAX),
+      ...(more > 0 && { more }),
+    };
+  });
+  const lead = own[0];
+  if (lead && !namesSettings(lead.provider)) return { plugins: [], settingsPath: null, settingsError: null, agents };
+  return { ...stored, plugins: stored.plugins.slice(0, PLUGIN_PREVIEW_MAX), agents };
 }
 
+/** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
 function projectInScope(projectId: string): { user: MockUser; orgId: string } {
   const { user, orgId } = session();
   projectRow(projectId);
@@ -1366,7 +1410,21 @@ const setupVersionSummaries = (runner: RunnerDto, query: { page: number; pageSiz
     query,
   );
 
-async function createSetupTest(runner: RunnerDto, script: string): Promise<SetupTestDto> {
+async function createSetupTest(
+  runner: RunnerDto,
+  { script, agentId }: { script: string; agentId?: string | undefined },
+): Promise<SetupTestDto> {
+  // As the API: the asked agent of this project (else 404), or its default agent.
+  const agent = agentsOf(runner.projectId).find((a) => (agentId === undefined ? a.isDefault : a.id === agentId));
+  if (agentId !== undefined && !agent) throw notFound('Agent');
+  if (agent && !availablePlugins(session().orgId).agents.some((a) => a.id === agent.provider)) {
+    throw new Problem({
+      status: 409,
+      title: 'Plugin unavailable',
+      type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
+      detail: 'This agent is turned off. Existing settings are kept.',
+    });
+  }
   const sha = await sha256Hex(script);
   // A runner has one test workspace at a time: its previous one ends.
   for (const t of setupTestsOf(runner)) endSetupTest(t);
@@ -1375,6 +1433,7 @@ async function createSetupTest(runner: RunnerDto, script: string): Promise<Setup
     projectId: runner.projectId,
     runnerId: runner.id,
     status: 'queued',
+    agent: agent ? { id: agent.id, name: agent.name, kind: agent.provider } : null,
     scriptSha256: sha,
     matchesCurrentScript: await matchesCurrent(runner, sha),
     checkoutSha: null,
@@ -1389,6 +1448,11 @@ async function createSetupTest(runner: RunnerDto, script: string): Promise<Setup
   rememberSetupTestScript(test.id, script);
   return test;
 }
+
+const latestSetupTest = (runner: RunnerDto, agentKind: string | undefined) =>
+  setupTestsOf(runner)
+    .filter((t) => agentKind === undefined || t.agent?.kind === agentKind)
+    .at(-1) ?? null;
 
 function createRunner(
   project: ProjectRow,
@@ -2111,11 +2175,11 @@ const impl: Impl = {
   'runnerSetupScript.put': ({ params, body }) => putSetupScript(runnerRow(params.runnerId), body),
   'runnerSetupScript.versions': ({ params, query }) => setupVersionSummaries(runnerRow(params.runnerId), query),
   'runnerSetupScript.version': ({ params }) => setupVersionOf(runnerRow(params.runnerId), params.version),
-  'runnerSetupTests.create': ({ params, body }) => createSetupTest(runnerRow(params.runnerId), body.script),
-  'runnerSetupTests.latest': ({ params }) => setupTestsOf(runnerRow(params.runnerId)).at(-1) ?? null,
-  'setupTests.create': ({ params, body }) =>
-    createSetupTest(defaultRunnerOf(projectRow(params.projectId).id), body.script),
-  'setupTests.latest': ({ params }) => setupTestsOf(defaultRunnerOf(projectRow(params.projectId).id)).at(-1) ?? null,
+  'runnerSetupTests.create': ({ params, body }) => createSetupTest(runnerRow(params.runnerId), body),
+  'runnerSetupTests.latest': ({ params, query }) => latestSetupTest(runnerRow(params.runnerId), query.agentKind),
+  'setupTests.create': ({ params, body }) => createSetupTest(defaultRunnerOf(projectRow(params.projectId).id), body),
+  'setupTests.latest': ({ params, query }) =>
+    latestSetupTest(defaultRunnerOf(projectRow(params.projectId).id), query.agentKind),
   'setupTests.end': ({ params }) => {
     const found = findSetupTest(params.setupTestId);
     if (!found) throw notFound('Setup test');

@@ -1,0 +1,90 @@
+[
+  {
+    "name": "plugin tables with a marketplace, one switched off",
+    "text": "# the team plugins\n[marketplaces.acme]\nsource_type = \"git\"\nsource = \"https://git.example/acme.git\" # pinned elsewhere\n\n[plugins.\"b@acme\"]\nenabled = true\n[plugins.\"off@acme\"]\nenabled = false\n[plugins.\"a@openai-curated\"]\n",
+    "config": {
+      "marketplaces": {
+        "acme": {
+          "source_type": "git",
+          "source": "https://git.example/acme.git"
+        }
+      },
+      "plugins": {
+        "b@acme": {
+          "enabled": true
+        },
+        "off@acme": {
+          "enabled": false
+        },
+        "a@openai-curated": {}
+      }
+    },
+    "install": ["a@openai-curated", "b@acme"]
+  },
+  {
+    "name": "literal keys, dotted keys and inline tables",
+    "text": "plugins.\"dotted@acme\".enabled = true\nplugins.'off@acme' = { enabled = false }\n[ plugins . 'Lit_2.x@Acme' ]\nenabled=true\n",
+    "config": {
+      "plugins": {
+        "dotted@acme": {
+          "enabled": true
+        },
+        "off@acme": {
+          "enabled": false
+        },
+        "Lit_2.x@Acme": {
+          "enabled": true
+        }
+      }
+    },
+    "install": ["Lit_2.x@Acme", "dotted@acme"]
+  },
+  {
+    "name": "keys of the plugins table itself",
+    "text": "[plugins]\n\"inline@acme\" = { enabled = true }\n\"sub@acme\".enabled = false\n",
+    "config": {
+      "plugins": {
+        "inline@acme": {
+          "enabled": true
+        },
+        "sub@acme": {
+          "enabled": false
+        }
+      }
+    },
+    "install": ["inline@acme"]
+  },
+  {
+    "name": "other settings around the plugins, with header-like text inside strings",
+    "text": "model = \"gpt-6-sol\"\ninstructions = \"\"\"\n[plugins.\"evil@acme\"]\nsay \\\"hi\\\" \\\n   twice\"\"\"\"\nnotes = '''\n[plugins.\"evil2@acme\"]\n'''\nx_notify = [\n  \"a\", # [plugins.\"evil3@acme\"]\n  [\"b\", 2.5e3, -1, 0x1f, true],\n]\nsince = 2026-01-02 10:11:12Z\n[mcp_servers.docs]\ncommand = \"docs \\u00e9\"\nenv = { KEY = \"v\", \"OTHER.KEY\" = 'w' }\n[[x_tables.items]]\npath = \"x\"\n[[x_tables.items]]\npath = \"y\"\n[plugins.\"real@acme\"]\nenabled = true\n",
+    "config": {
+      "plugins": {
+        "real@acme": {
+          "enabled": true
+        }
+      }
+    },
+    "install": ["real@acme"]
+  },
+  {
+    "name": "no plugins",
+    "text": "model = \"gpt-6-sol\"\n",
+    "config": {
+      "model": "gpt-6-sol"
+    },
+    "install": []
+  },
+  {
+    "name": "bad plugin ids are left out",
+    "text": "[plugins.\"no-marketplace\"]\n[plugins.\"-rf@acme\"]\n[plugins.\"https://u:tok@h/x@acme\"]\n[plugins.\"ok@acme\"]\n",
+    "config": {
+      "plugins": {
+        "no-marketplace": {},
+        "-rf@acme": {},
+        "https://u:tok@h/x@acme": {},
+        "ok@acme": {}
+      }
+    },
+    "install": ["ok@acme"]
+  }
+]

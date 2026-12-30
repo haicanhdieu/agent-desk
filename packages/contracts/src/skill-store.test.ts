@@ -53,6 +53,11 @@ describe('AgentPluginDto manifest fields', () => {
     expect(AgentPluginDto.parse(dto)).toMatchObject(dto);
   });
 
+  it('rejects agentPlugins without a settingsPath', () => {
+    const dto = { ...base, skillFolder: '.vendor/skills', reservedEnvPrefixes: [], agentPlugins: {} };
+    expect(AgentPluginDto.safeParse(dto).success).toBe(false);
+  });
+
   it('rejects an empty skillFolder and an empty reserved prefix', () => {
     expect(AgentPluginDto.safeParse({ ...base, skillFolder: '' }).success).toBe(false);
     expect(AgentPluginDto.safeParse({ ...base, reservedEnvPrefixes: [''] }).success).toBe(false);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Banner, Button, Field, Icon, LabelChip, Skeleton, StatusBadge, StatusIcon, TextInput } from '@/ds';
+import { Banner, Button, Field, Icon, LabelChip, Select, Skeleton, StatusBadge, StatusIcon, TextInput } from '@/ds';
 import {
+  AgentPluginBlocks,
   CodeEditor,
   KeyValue,
   PluginList,
@@ -16,6 +17,7 @@ import {
   type PaginationProps,
   findMatches,
   logText,
+  type AgentPluginBlock,
   type PluginListProps,
   type ScriptVersion,
   type SetupPhase,
@@ -69,6 +71,14 @@ export interface LastSetupTest {
   matchesSaved: boolean;
   /** "Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 failed, setup exited 0." */
   summary: string;
+  /** Plugins that did not install. A pass still means the setup script passed. */
+  pluginsFailed?: number;
+}
+
+/** One agent kind a test can run, by the id of the agent that stands for it. */
+export interface TestAgentOption {
+  id: string;
+  label: string;
 }
 
 /** A test in flight: the same phases as a run. Its workspace is deleted as soon as the result is recorded. */
@@ -76,6 +86,10 @@ export interface SetupTestView {
   status: 'running' | 'passed' | 'failed';
   phases: SetupPhase[];
   plugins: PluginListProps['plugins'];
+  /** The agent kind the test ran; absent when the test did not record it. */
+  agent?: string;
+  /** The test ran another kind than the default agent, whose preview the `plugins` props are. */
+  otherAgent?: boolean;
   /** Set until the plugin step ends: what an empty plugin list says then. */
   pluginsNote?: string;
   lines: TermLine[];
@@ -105,6 +119,13 @@ export interface RunnerSetupScriptProps {
   /** 1-based lines marked as changed against the saved version. */
   changedLines?: number[];
   plugins: PluginListProps;
+  /** One block per agent kind of the project; when given, the panel shows these instead of `plugins`. */
+  agentBlocks?: AgentPluginBlock[];
+  /** The agent kinds to test with, the default first (preselected). Absent: no picker, the default is tested. */
+  testAgents?: TestAgentOption[];
+  /** The agent picked before, kept by the caller: a viewed or restored version and a runner switch remount the screen. */
+  pickedAgentId?: string;
+  onPickAgent?(agentId: string): void;
   /** The plugins panel shows this runner's last test, because the default agent's plugins cannot be previewed. */
   pluginsFromTest?: boolean;
   versions: ScriptVersion[];
@@ -121,7 +142,7 @@ export interface RunnerSetupScriptProps {
   /** e.g. the 409 "changed since you opened it". */
   saveError?: string;
   onSave?(body: string, note: string): void;
-  onTest?(body: string): void;
+  onTest?(body: string, agentId?: string): void;
   onEndTest?(): void;
   onViewLog?(): void;
   onViewVersion?(version: number): void;
@@ -133,6 +154,16 @@ const testStatus = {
   passed: { status: 'succeeded', label: 'Setup passed' },
   failed: { status: 'failed', label: 'Setup failed' },
 } as const;
+
+const failedPlugins = (n: number) => `${n} ${n === 1 ? 'plugin' : 'plugins'} failed`;
+
+function lastTestTitle({ result, matchesSaved, pluginsFailed = 0 }: LastSetupTest): string {
+  if (result !== 'passed') return 'Last test failed';
+  if (pluginsFailed > 0) {
+    return `Last test passed, ${failedPlugins(pluginsFailed)}${matchesSaved ? '' : ', and the script changed since'}`;
+  }
+  return matchesSaved ? 'Last test passed, matches the saved script' : 'Last test passed, but the script changed since';
+}
 
 function LastTestBanner({ lastTest, onViewLog }: { lastTest?: LastSetupTest; onViewLog?(): void }) {
   if (!lastTest) {
@@ -158,16 +189,12 @@ function LastTestBanner({ lastTest, onViewLog }: { lastTest?: LastSetupTest; onV
     );
   }
   const passed = lastTest.result === 'passed';
-  const title = passed
-    ? lastTest.matchesSaved
-      ? 'Last test passed, matches the saved script'
-      : 'Last test passed, but the script changed since'
-    : 'Last test failed';
+  const clean = lastTest.matchesSaved && !lastTest.pluginsFailed;
   return (
     <Banner
-      tone={passed && lastTest.matchesSaved ? 'ok' : passed ? 'warn' : 'err'}
+      tone={passed && clean ? 'ok' : passed ? 'warn' : 'err'}
       icon={<StatusIcon status={passed ? 'succeeded' : 'failed'} size={16} />}
-      title={title}
+      title={lastTestTitle(lastTest)}
       centered
       actions={
         <Button variant="ghost" size="sm" onClick={onViewLog}>
@@ -257,7 +284,11 @@ export function RunnerSetupScript({
   draft,
   changedLines = [],
   plugins,
+  agentBlocks,
   pluginsFromTest = false,
+  testAgents = [],
+  pickedAgentId,
+  onPickAgent,
   versions,
   versionsTotal = versions.length,
   versionsPagination,
@@ -277,6 +308,9 @@ export function RunnerSetupScript({
   const saved = script?.body ?? '';
   const [value, setValue] = useState(draft ?? (script ? script.body : SETUP_SCRIPT_STARTER));
   const [note, setNote] = useState('');
+  const [picked, setPicked] = useState(pickedAgentId);
+  const agentId = (testAgents.find((a) => a.id === picked) ?? testAgents[0])?.id;
+  const runTest = () => (agentId === undefined ? onTest?.(value) : onTest?.(value, agentId));
   const dirty = value !== saved;
   const nextVersion = (script?.version ?? 0) + 1;
   if (loading || loadError) {
@@ -321,18 +355,41 @@ export function RunnerSetupScript({
       ? `Editing from version ${script.version}. The test runs this draft; runs keep using version ${script.version} until you save.`
       : `Version ${script.version}, saved by ${script.savedBy} ${script.savedAgo}. Runs on this runner use the saved version; Agent Desk stores it, not your repo.`
     : 'No setup script: runs on this runner start the agent right after cloning.';
+  const picker = agentId !== undefined && (
+    <label className={styles.setupTestPick}>
+      Test with
+      <Select
+        value={agentId}
+        onChange={(e) => {
+          setPicked(e.target.value);
+          onPickAgent?.(e.target.value);
+        }}
+      >
+        {testAgents.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.label}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
   const headActions = test ? (
     <>
-      <Button icon="play" onClick={() => onTest?.(value)}>
+      {picker}
+      <Button icon="play" onClick={runTest}>
         Test again
       </Button>
       {save}
     </>
   ) : (
-    <Button variant="primary" icon="play" onClick={() => onTest?.(value)}>
-      Test setup
-    </Button>
+    <>
+      {picker}
+      <Button variant="primary" icon="play" onClick={runTest}>
+        Test setup
+      </Button>
+    </>
   );
+  const testPluginsFailed = test?.plugins.filter((p) => p.state === 'failed').length ?? 0;
 
   return (
     <div className={`${styles.deskRow} ${styles.setupDeskRow}`}>
@@ -356,6 +413,7 @@ export function RunnerSetupScript({
             <div className={styles.setupPhaseBar}>
               <StatusBadge status={testStatus[test.status].status} variant="pill">
                 {testStatus[test.status].label}
+                {test.status === 'passed' && testPluginsFailed > 0 && `, ${failedPlugins(testPluginsFailed)}`}
               </StatusBadge>
               <SetupPhases phases={test.phases} />
             </div>
@@ -427,13 +485,14 @@ export function RunnerSetupScript({
               <KeyValue
                 items={[
                   { term: 'Runner', value: runnerName },
+                  { term: 'Agent', value: test.agent ?? 'Agent not recorded' },
                   { term: 'Size', value: runnerSize ?? 'Platform default' },
                   { term: 'Script', value: test.scriptLabel },
                   { term: 'Checkout', value: <span className="mono">{test.checkout}</span> },
                   { term: 'Started', value: test.started },
                   {
                     term: 'Credentials',
-                    value: "Repo token and this runner's variables and secrets. Claude is not started.",
+                    value: "Repo token and this runner's variables and secrets. The agent is not started.",
                   },
                 ]}
               />
@@ -442,9 +501,11 @@ export function RunnerSetupScript({
               <PluginList
                 plugins={test.plugins}
                 // With nothing to list yet, the preview's own loading or error state stands in for the empty one.
-                {...(test.plugins.length === 0 && plugins.loading === true && { loading: true })}
-                {...(test.plugins.length === 0 && plugins.error !== undefined && { error: plugins.error })}
-                {...(plugins.settingsPath !== undefined && { settingsPath: plugins.settingsPath })}
+                {...(test.plugins.length === 0 && !test.otherAgent && plugins.loading === true && { loading: true })}
+                {...(test.plugins.length === 0 &&
+                  !test.otherAgent &&
+                  plugins.error !== undefined && { error: plugins.error })}
+                {...(!test.otherAgent && plugins.settingsPath !== undefined && { settingsPath: plugins.settingsPath })}
                 {...(pluginsFromTest && { emptyNote: 'No plugin results yet.' })}
                 {...(test.pluginsNote !== undefined && { emptyNote: test.pluginsNote })}
               />
@@ -454,9 +515,17 @@ export function RunnerSetupScript({
           <>
             <Section
               title="Plugins"
-              aside={<span className="faint">{pluginsFromTest ? 'From the last test' : 'Same for every runner'}</span>}
+              aside={
+                <span className="faint">
+                  {agentBlocks
+                    ? 'Same for every runner, from the default branch'
+                    : pluginsFromTest
+                      ? 'From the last test'
+                      : 'Same for every runner'}
+                </span>
+              }
             >
-              <PluginList {...plugins} />
+              {agentBlocks ? <AgentPluginBlocks blocks={agentBlocks} /> : <PluginList {...plugins} />}
             </Section>
             <Section
               title="Version history"

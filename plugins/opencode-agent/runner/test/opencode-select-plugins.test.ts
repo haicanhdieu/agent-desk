@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { planPlugins } from '../select-plugins.mjs';
 
@@ -41,6 +42,16 @@ describe('opencode planPlugins', () => {
       'https://u:tok@host.example',
     ]).install.map((p) => p.id);
     expect(ids).toEqual(['@s/n@?1', 'x', 'git-tool', 'git-scp', 'git-short', 'git-bare', 'invalid-id']);
+  });
+
+  it('shows no part of an scp address written without the git user', () => {
+    const ids = plan([
+      'tok@host.example:org/repo',
+      'tok@host.example/org/repo',
+      'tok@myhost:repo',
+      'alias@npm:@scope/real@1',
+    ]).install.map((p) => p.id);
+    expect(ids).toEqual(['invalid-id', 'invalid-id-2', 'invalid-id-3', 'alias']);
   });
 
   it('gives every selected plugin its own id, so one result cannot hide another', () => {
@@ -104,5 +115,19 @@ describe('opencode planPlugins', () => {
 
   it('plans nothing when the layers are not a list', () => {
     expect(planPlugins(null, REPO, () => false)).toEqual({ install: [], failed: [] });
+  });
+});
+
+// The API's JSONC preview reads the same cases, so the panel and the pod cannot disagree.
+const selection = JSON.parse(readFileSync(new URL('./fixtures/plugin-selection.json', import.meta.url), 'utf8')) as {
+  name: string;
+  layers: { path: string; plugins?: unknown[] }[];
+  install: string[];
+}[];
+
+describe('opencode planPlugins on the fixtures shared with the preview', () => {
+  it.each(selection)('plans $name', (c) => {
+    const layers = c.layers.map((layer) => doc(`${REPO}/${layer.path}`, layer.plugins));
+    expect(planPlugins(layers, REPO, () => false).install.map((p) => p.id)).toEqual(c.install);
   });
 });
