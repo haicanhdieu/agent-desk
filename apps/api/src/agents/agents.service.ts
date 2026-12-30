@@ -63,7 +63,7 @@ export type AgentHttpGet = (
   opts?: { timeoutMs?: number; maxBytes?: number },
 ) => Promise<{ status: number; json: unknown }>;
 
-const AGENT_TURNED_OFF = 'This agent is turned off. Existing settings are kept.';
+export const AGENT_TURNED_OFF = 'This agent is turned off. Existing settings are kept.';
 
 /** The capability plugin id of an agent plugin (`claude` -> `claude-agent`): the id availability is stored under. */
 export const agentCapabilityId = (provider: string): string => `${provider}-agent`;

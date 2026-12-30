@@ -4,9 +4,9 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { createParser, type EventSourceMessage } from 'eventsource-parser';
-import { setupTestEvents, setupTests, withOrg } from '@agentdesk/db';
+import { agents, setupTestEvents, setupTests, withOrg } from '@agentdesk/db';
 import { SIGNAL, TASK_QUEUE, WORKFLOW, setupTestWorkflowId } from '@agentdesk/core';
-import { RunEventDto, SetupTestDto } from '@agentdesk/contracts';
+import { PLUGIN_UNAVAILABLE_PROBLEM_TYPE, RunEventDto, SetupTestDto, type AgentDto } from '@agentdesk/contracts';
 import { SetupTestStream } from '../src/setup/setup-test-stream';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
@@ -711,5 +711,132 @@ describe('setup tests per runner (BR-24, BR-26, BR-54)', () => {
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
     expect(await rowsOf()).toHaveLength(0);
     expect((await rcreate(ra.id, 'ok', admin)).statusCode).toBe(200);
+  });
+});
+
+describe('setup test agent', () => {
+  const addAgent = async (name: string, id = projectId, cookie = alice): Promise<AgentDto> => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${id}/agents`,
+      headers: { cookie },
+      payload: { provider: 'codex', name },
+    });
+    return expectContract('agents.create', res) as AgentDto;
+  };
+  const defaultAgent = async (): Promise<{ id: string; name: string; provider: string }> => {
+    const [row] = await withOrg(t.db, aliceOrg, (tx) =>
+      tx
+        .select({ id: agents.id, name: agents.name, provider: agents.provider })
+        .from(agents)
+        .where(and(eq(agents.projectId, projectId), eq(agents.isDefault, true))),
+    );
+    if (!row) throw new Error('no default agent');
+    return row;
+  };
+  const setPlugin = async (pluginId: string, enabled: boolean): Promise<void> => {
+    const res = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/orgs/${aliceOrg}/plugins/${pluginId}`,
+      headers: { cookie: alice },
+      payload: { enabled },
+    });
+    expect(res.statusCode).toBe(200);
+  };
+  const nothingStarted = async (): Promise<void> => {
+    expect(await rowsOf()).toHaveLength(0);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+  };
+
+  it('records the chosen agent on the test', async () => {
+    const codex = await addAgent('Reviewer');
+    const res = await create({ script: 'echo a', agentId: codex.id });
+    expect(res.statusCode).toBe(200);
+    const dto = expectContract('setupTests.create', res) as SetupTestDto;
+    expect(dto.agent).toEqual({ id: codex.id, name: 'Reviewer', kind: 'codex' });
+    expect(expectContract('setupTests.latest', await latest())).toMatchObject({ agent: dto.agent });
+  });
+
+  it('records the default agent when no agentId is given', async () => {
+    await addAgent('Reviewer');
+    const def = await defaultAgent();
+    expect((await created()).agent).toEqual({ id: def.id, name: def.name, kind: def.provider });
+  });
+
+  it('records no agent when the project has no default and none is given', async () => {
+    await withOrg(t.db, aliceOrg, (tx) =>
+      tx.update(agents).set({ isDefault: false }).where(eq(agents.projectId, projectId)),
+    );
+    expect((await created()).agent).toBeNull();
+  });
+
+  it('is 404 for an agent of another project, another org or an unknown id, starting nothing', async () => {
+    const otherProject = (await makeProject(t, alice, connectionId)).projectId;
+    const sibling = await addAgent('Sibling', otherProject);
+    const bobProject = (await makeProject(t, bob, await installFake(t, bob))).projectId;
+    const foreign = await addAgent('Foreign', bobProject, bob);
+    const admin = await inviteAndLogin(t, aliceOrg, 'agent-p1-admin', 'admin', {
+      type: 'project',
+      projectIds: [projectId],
+    });
+    for (const agentId of [sibling.id, foreign.id, randomUUID()]) {
+      expect((await create({ script: 'x', agentId }, alice)).statusCode).toBe(404);
+      expect((await create({ script: 'x', agentId }, admin)).statusCode).toBe(404);
+    }
+    await nothingStarted();
+  });
+
+  it('is 403 for a member before the agent is looked up', async () => {
+    expect((await create({ script: 'x', agentId: randomUUID() }, carol)).statusCode).toBe(403);
+    await nothingStarted();
+  });
+
+  it('refuses a chosen agent whose plugin is turned off with 409 plugin_unavailable', async () => {
+    const codex = await addAgent('Reviewer');
+    await setPlugin('codex', false);
+    try {
+      const res = await create({ script: 'x', agentId: codex.id });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE });
+      await nothingStarted();
+    } finally {
+      await setPlugin('codex', true);
+    }
+  });
+
+  it('refuses a default agent whose plugin is turned off the same way', async () => {
+    await setPlugin('claude', false);
+    try {
+      const res = await create('x');
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE });
+      await nothingStarted();
+    } finally {
+      await setPlugin('claude', true);
+    }
+  });
+
+  it('returns the latest test of the asked agent kind on both latest routes', async () => {
+    const codex = await addAgent('Reviewer');
+    const onDefault = await created('echo claude');
+    const onCodex = expectContract(
+      'setupTests.create',
+      await create({ script: 'echo codex', agentId: codex.id }),
+    ) as SetupTestDto;
+    const runnerId = await defaultRunnerId(t, aliceOrg, projectId);
+    for (const base of [`/api/projects/${projectId}`, `/api/runners/${runnerId}`]) {
+      const get = async (query: string): Promise<unknown> =>
+        (
+          await t.app.inject({
+            method: 'GET',
+            url: `${base}/setup-tests/latest${query}`,
+            headers: { cookie: alice },
+          })
+        ).json();
+      expect(await get('')).toMatchObject({ id: onCodex.id });
+      expect(await get('?agentKind=claude')).toMatchObject({ id: onDefault.id });
+      expect(await get('?agentKind=codex')).toMatchObject({ id: onCodex.id });
+      expect(await get('?agentKind=opencode')).toBeNull();
+    }
   });
 });
