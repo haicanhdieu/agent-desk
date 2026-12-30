@@ -1,6 +1,9 @@
 // What agent manifests declare about plugin config. Reading a config file is the agent package's job (`previewPlugins`).
 import type { AgentManifest } from '@agentdesk/plugin-sdk';
 
+// An app may not import the plugin SDK, so the preview's types reach it from here.
+export type { PluginConfigFile, PluginPreview } from '@agentdesk/plugin-sdk';
+
 export interface AgentPluginStores {
   agentId: string;
   /** The repo file the agent keeps its plugin settings in (`enabledPlugins` lives there). */

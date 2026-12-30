@@ -1,7 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AgentPluginsEntry, AgentPluginsStatus, PluginsDto } from '@agentdesk/contracts';
-import { agentConfigFiles, type AgentRegistry } from '@agentdesk/core';
-import type { PluginConfigFile, PluginPreview } from '@agentdesk/plugin-sdk';
+import { agentConfigFiles, type AgentRegistry, type PluginConfigFile, type PluginPreview } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { SkillsService } from '../skills/skills.service';

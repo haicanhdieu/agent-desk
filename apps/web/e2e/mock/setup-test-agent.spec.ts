@@ -7,11 +7,11 @@ import { INVOICER_API, ORG, seedAgents, seedOnboarding } from './mock';
 
 const ACME = 'acme-lint@acme-tools';
 const CODEX_PLUGIN = 'linear@openai-curated';
-const SCRIPT_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/runners?tab=script`;
+const scriptTab = (org: string) => `/o/${org}/p/${INVOICER_API}/desk/runners?tab=script`;
 
 async function openScriptTab(page: Page): Promise<void> {
   await seedAgents(page, 'opencodeEndpointModels');
-  await page.goto(SCRIPT_TAB);
+  await page.goto(scriptTab(ORG));
   await expect(page.getByRole('textbox', { name: 'Setup script' })).toBeVisible();
 }
 
@@ -77,7 +77,8 @@ for (const role of ['member', 'viewer'] as const) {
     await seedOnboarding(page, role);
     const seen: string[] = [];
     page.on('request', (req) => seen.push(new URL(req.url()).pathname));
-    await page.goto(SCRIPT_TAB);
+    // These scenarios' member and viewer belong to Acme only, which then holds the project.
+    await page.goto(scriptTab('acme'));
 
     await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
     await expect(picker(page)).toHaveCount(0);
