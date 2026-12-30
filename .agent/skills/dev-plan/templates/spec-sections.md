@@ -6,7 +6,7 @@ The Spec writer writes the spec in this outline, from the area files the human c
 
 Sections in this order. `## UI and Storybook` only when the ui-ux area is active; `## E2E requirements` is added later by phase 5, at the end.
 
-```markdown
+````markdown
 # <Topic> design
 
 Status: draft. Sensitive paths: <none | each one touched>.
@@ -15,6 +15,54 @@ Source: <issue #<n> | file | text>
 ## Summary
 
 <the user problem and what changes for whom; at most 5 lines>
+
+### User and data flow
+
+```mermaid
+flowchart TD
+    subgraph key["Key"]
+        direction LR
+        k1["existing"] ~~~ k2["modified"] ~~~ k3["new"]
+    end
+    subgraph people["People"]
+        <USER>(["<role>"])
+    end
+    subgraph ours["Agent Desk (our system)"]
+        direction TB
+        subgraph web["Web app · <area>"]
+            <SCREEN>["<screen or tab>"]
+        end
+        subgraph api["Backend · API"]
+            <MODULE>["<module>"]
+        end
+        subgraph data["Data"]
+            <TABLE>[("<table>")]
+        end
+        subgraph work["Backend · Worker"]
+            <JOB>["<what it does here>"]
+        end
+        subgraph infra["Infra · Kubernetes"]
+            <POD>["<pod: container>"]
+        end
+    end
+    subgraph third["Third party (outside our system)"]
+        <EXTERNAL>["<service>"]
+    end
+    key ~~~ people
+    <USER> ==>|"1 <does what>"| <SCREEN>
+    <SCREEN> -->|"2 <what moves>"| <MODULE>
+    <MODULE> --o|"<n> <result the user sees>"| <SCREEN>
+    classDef existing fill:#f6f8fa,stroke:#6e7781,stroke-width:1px,color:#1f2328
+    classDef modified fill:#ffd866,stroke:#9a6700,stroke-width:3px,color:#1f2328
+    classDef new fill:#116329,stroke:#4ac26b,stroke-width:5px,color:#ffffff
+    classDef layer fill:transparent,stroke:#8c959f
+    class <every existing node>,k1 existing
+    class <every modified node>,k2 modified
+    class <every new node>,k3 new
+    class key,people,ours,web,api,data,work,infra,third layer
+    style ours fill:transparent,stroke:#8c959f,stroke-width:3px
+    style third fill:transparent,stroke:#8c959f,stroke-width:3px,stroke-dasharray:6 4
+```
 
 ## Business rules
 
@@ -47,9 +95,94 @@ Source: <issue #<n> | file | text>
 ## Open questions
 
 - <anything still open, and who must answer it; or "None.">
-```
+````
 
 Leave out `## Needs approval` when no dependency is proposed.
+
+## User and data flow diagram
+
+Every spec has it, under `## Summary`: one Mermaid `flowchart TD` of the whole path as the system will be after the change, from who starts it to where it takes effect and what the user then sees. The subsection holds only the diagram: no text, list or notes around it.
+
+- **Complete path.** Draw every component a request or piece of data passes through, touched by the change or not. Before drawing, trace each hop from source to destination in the current code, the ADRs and `docs/architecture-brief.md`. An arrow never skips a component: a request that needs a credential goes through the credential broker to the outside site, never straight there. "Unchanged" is no reason to leave a part out. Draw every branch that changes where data goes, such as a bypass.
+- **Start.** Begin at the person's action or the outside trigger (webhook, schedule, CLI call), not at the first changed part.
+- **Existing, modified, new** is shown by the node's class (exactly one per node), never by words in a label. A thick arrow is a new or modified step, a thin one an existing step. A result the user sees has a round end: `==o` new or modified, `--o` existing. Copy the `Key` and the `classDef` lines as they are.
+- **Layers.** Every component sits in a labelled `subgraph`, in flow order: People; Web app (screens, by area); Backend (API, worker, other services, by area); Data (tables, stores); Infra (Kubernetes, the run pod and its containers); Third party. Leave out a group with nothing in it, with its name in the `class … layer` line and its `style` line (a leftover `style` line draws a stray box).
+- **Boundary.** Everything we run is inside one `Agent Desk (our system)` subgraph with a thick border; third parties are outside it, dashed.
+- **Arrow labels** are numbered in flow order (`13a`, `13b` for a branch) and make sense on their own in a few plain words: what is done or what moves, and for a branch, when.
+- **Layout.** Arrows run downwards, except results. To avoid a backward arrow, split a layer by job (Backend · API above Data, Backend · Worker below it). Keep `direction TB` in the `ours` group. Reorder nodes and arrows until few or no arrows cross and it reads at about 900px wide.
+- **Names** are the real ones. Nothing stored: no Data group. Internal only: start at the caller or job and end at what it affects. Never invent a screen or table, and never drop the diagram.
+
+Example, modelled on the change that added secret modes and the organization's rule for Exposed secrets, drawn on today's system:
+
+```mermaid
+flowchart TD
+    subgraph key["Key"]
+        direction LR
+        k1["existing"] ~~~ k2["modified"] ~~~ k3["new"]
+    end
+    subgraph people["People"]
+        owner(["Organization owner"])
+        admin(["Project admin"])
+    end
+    subgraph ours["Agent Desk (our system)"]
+        direction TB
+        subgraph web["Web app"]
+            general["Settings › General"]
+            tab["Runners › Environment"]
+        end
+        subgraph api["Backend · API"]
+            policy["Secret policy"]
+            env["Runner env"]
+        end
+        subgraph data["Data"]
+            rule[("org_secret_policies")]
+            store[("Secret store")]
+            vars[("project_env_vars")]
+        end
+        subgraph work["Backend · Worker"]
+            start["Run start"]
+        end
+        subgraph infra["Infra · Kubernetes"]
+            agent["Run pod: agent"]
+            gateway["Run pod: gateway sidecar"]
+            broker["Credential broker"]
+        end
+    end
+    subgraph third["Third party (outside our system)"]
+        site["Outside site"]
+    end
+    key ~~~ people
+    owner ==>|"1 sets rule for Exposed secrets"| general
+    general ==>|"2 saves rule"| policy
+    policy ==>|"3 stores rule"| rule
+    admin ==>|"4 adds secret, picks mode"| tab
+    tab ==>|"5 saves secret"| env
+    env ==>|"6 checks rule"| rule
+    env -->|"7 stores value"| store
+    env ==>|"8 stores mode, sites"| vars
+    env ==o|"9 shows mode, or refusal"| tab
+    rule ==>|"10a reads rule"| start
+    store -->|"10b reads value"| start
+    vars ==>|"10c reads mode, sites"| start
+    start ==>|"11 Gateway mode: real value, allowed sites"| broker
+    start ==>|"12 placeholder, or real value if Exposed"| agent
+    agent -->|"13b full network, site needs credential"| broker
+    agent -->|"13a limited network"| gateway
+    gateway -->|"14a site needs credential"| broker
+    gateway -->|"14b other allowed site"| site
+    agent -->|"13c full network, other site"| site
+    broker -->|"15 adds real value"| site
+    classDef existing fill:#f6f8fa,stroke:#6e7781,stroke-width:1px,color:#1f2328
+    classDef modified fill:#ffd866,stroke:#9a6700,stroke-width:3px,color:#1f2328
+    classDef new fill:#116329,stroke:#4ac26b,stroke-width:5px,color:#ffffff
+    classDef layer fill:transparent,stroke:#8c959f
+    class owner,admin,store,agent,gateway,broker,site,k1 existing
+    class general,tab,env,vars,start,k2 modified
+    class policy,rule,k3 new
+    class people,ours,web,api,data,work,infra,third,key layer
+    style ours fill:transparent,stroke:#8c959f,stroke-width:3px
+    style third fill:transparent,stroke:#8c959f,stroke-width:3px,stroke-dasharray:6 4
+```
 
 ## Business rules section
 

@@ -21,6 +21,7 @@ Write the spec in the "Spec outline" of {MAIN}/.agent/skills/dev-plan/templates/
 6. Every "Agent call:" line from the area files is kept with its reason. "Follows:" lines become plain statements of the decision.
 7. Every new dependency is listed under "## Needs approval" with the human's answer when answers.md has one, else "undecided".
 8. The status line says whether it touches a sensitive path (run Job/runner, webhooks, secrets/tokens, auth, terminal, RLS/withOrg, migrations).
+9. "## Summary" always ends with the "### User and data flow" diagram and nothing else in that part, in the shape and by the rules of "User and data flow diagram" in spec-sections.md. Start from "Path after the change" in {WORKDIR}/areas/developer.md, then trace every hop yourself in the code at {WORKTREE}, the ADRs and docs/architecture-brief.md. Draw an existing hop the path missed; that is a fact, not a design decision. A new or modified step comes only from the area files; one they do not settle goes under OPEN, never guessed. When you edit the spec later, keep the diagram true to it.
 
 Before you reply, read the spec once as a reviewer: no placeholder or "TBD", no section that contradicts another, nothing that could be read two ways, nothing beyond the area files. Fix what you find.
 
