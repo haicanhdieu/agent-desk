@@ -778,6 +778,30 @@ test.describe('#772: a board with no automatic trigger is not promised Polling',
     await expect(boardBlock(page).getByText('No automatic trigger', { exact: true })).toBeVisible();
   });
 
+  test('#772: removing the webhook from Sources keeps the board on no automatic trigger', async ({ page }) => {
+    await seed(page, {});
+    await openConnections(page);
+    await goToRepoBoard(page);
+    let pane = await editBoard(page);
+    await pickOption(pane, 'Trigger mode', 'No automatic trigger');
+    await pane.getByRole('button', { name: 'Save board' }).click();
+    await expect(boardBlock(page).getByText('No automatic trigger', { exact: true })).toBeVisible();
+
+    pane = await editBoard(page);
+    await pane.getByRole('button', { name: 'Set up webhook' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Configure webhook' });
+    await dialog.getByRole('button', { name: 'Create webhook' }).click();
+    await expect(toast(page, 'Webhook created.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove from Trello' }).click();
+    await expect(
+      dialog.getByText('Remove the webhook from Trello? The board stays on No automatic trigger.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(toast(page, 'Webhook removed.')).toBeVisible();
+    await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
+    await expect(toast(page, 'Webhook removed. The board is on Polling.')).toHaveCount(0);
+  });
+
   test('#772: the reconnect note says the board stays on no automatic trigger', async ({ page }) => {
     await boardOff(page);
     await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
