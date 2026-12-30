@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { eq } from 'drizzle-orm';
 import { projects, runs, setupTests, withOrg } from '@agentdesk/db';
@@ -128,6 +128,15 @@ afterAll(async () => {
   rmSync(stateDir, { recursive: true, force: true });
 });
 
+/** Every client socket a test opened. */
+const sockets: WebSocket[] = [];
+
+// A test that fails half-way leaves its sockets open. Drop them, or every later test waits in vain for
+// `previousSocketsCleanedUp` and one failure is reported as dozens.
+afterEach(() => {
+  for (const ws of sockets.splice(0)) ws.terminate();
+});
+
 /** Inserts a run row and (unless `pod` is false) starts its fake pod, waiting until it is Running. */
 async function makeRun(status: string, pod = true, projectId = aliceProject): Promise<string> {
   const id = await withOrg(t.db, aliceOrg, async (tx) => {
@@ -204,6 +213,7 @@ function connect(
     headers,
     autoPong: opts.autoPong ?? true,
   });
+  sockets.push(ws);
   let buf = Buffer.alloc(0);
   ws.on('message', (d: Buffer, isBinary: boolean) => {
     if (isBinary) buf = Buffer.concat([buf, d]);
@@ -679,9 +689,10 @@ describe('terminal relay', () => {
       await until(() => signalsFor(runId, SIGNAL.terminalAttached).length === 2);
       const ids = signalsFor(runId, SIGNAL.terminalAttached).map((x) => String(x.args[1]));
       expect(new Set(ids).size).toBe(2);
-      // One signal per run per tick, holding both ids.
-      await until(() => leaseIds(runId).some((l) => l.length === 2));
-      expect(leaseIds(runId)[0]?.slice().sort()).toEqual(ids.slice().sort());
+      // One signal per run per tick, holding both ids. The timer starts with the first socket, so a tick may come
+      // before the second one is attached: look at the first signal that holds two ids.
+      const both = await until(() => leaseIds(runId).find((l) => l.length === 2));
+      expect(both.slice().sort()).toEqual(ids.slice().sort());
 
       a.ws.close();
       await a.closed;
