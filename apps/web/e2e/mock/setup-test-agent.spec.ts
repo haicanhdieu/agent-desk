@@ -77,6 +77,10 @@ test('#778: the test controls and the help text fit the editor column at phone a
   const expectHeadFits = async (button: string) => {
     for (const width of [390, 640, 1024, 1280]) {
       await page.setViewportSize({ width, height: 844 });
+      // The CSS follows the new width at once; the app shell docks or drops its side menu one frame later.
+      await page.evaluate(
+        () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+      );
       const head = page.getByRole('button', { name: button }).locator('..');
       const fit = await head.evaluate((el) => ({
         overflow: el.scrollWidth - el.clientWidth,
