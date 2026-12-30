@@ -1653,15 +1653,13 @@ test.describe('The project switcher', () => {
     test('TC-68.4: an unsaved trigger pick on P1 is gone on P2, which shows only its saved trigger choice', async ({
       page,
     }) => {
-      // P1's trigger save never answers, so the pick stays unsaved.
-      await answerRequest(page, { method: 'PATCH', path: `^/api/projects/${P1}$`, times: 1, hold: true });
+      // The pick is never saved: while a save is in flight Sources asks nothing and the way out waits.
       await seedShell(page, 'distinctProjects');
       await page.goto(deskUrl('sources'));
       let pane = await editSide(page, 'Board');
       await expect(paneSelect(pane, 'Trigger mode')).toContainText('Webhook');
       await pickOption(pane, 'Trigger mode', 'Polling');
       await expect(pane.getByLabel('Check every')).toHaveValue('5 min');
-      await pane.getByRole('button', { name: 'Save board' }).click();
 
       await switchTo(page, 'invoicer-web');
       // The pick is not saved, so leaving the page asks first.

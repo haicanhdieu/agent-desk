@@ -295,13 +295,23 @@ test.describe('BR-19: stopped run in the run list', () => {
   test('TC-19.3 the stopped run is listed under Needs you', async ({ page }) => {
     await openList(page);
     await chip(page, 'Needs you').first().click();
+    await expect(page).toHaveURL(/filter=needs_you/);
+    // "Needs you" holds more runs than one page of 20, and run 77 is on the second.
+    await page.getByRole('navigation', { name: 'Pagination' }).getByRole('button', { name: 'Next' }).click();
     await expect(row(page)).toBeVisible();
   });
 
   test('TC-19.4 the stopped run is not listed under Active', async ({ page }) => {
     await openList(page);
-    await chip(page, 'Active').first().click();
-    await expect(page.getByRole('link', { name: /^Run \d+$/ }).first()).toBeVisible();
+    // 100 rows a page, chosen on the All list (Active has too few runs to show the control), so Active is on one page.
+    await page.getByRole('navigation', { name: 'Pagination' }).getByLabel('Rows per page').selectOption('100');
+    const active = page.getByLabel('Filter by status').getByRole('link', { name: /^Active/ });
+    await active.click();
+    await expect(active).toHaveAttribute('aria-current', 'page');
+    // As many runs on screen as the chip counts: the whole Active list, not the All list still showing.
+    const count = Number((await active.textContent())?.replace(/\D/g, ''));
+    expect(count).toBeGreaterThan(0);
+    await expect(page.getByRole('link', { name: /^Run \d+$/ })).toHaveCount(count);
     await expect(row(page)).toHaveCount(0);
   });
 });

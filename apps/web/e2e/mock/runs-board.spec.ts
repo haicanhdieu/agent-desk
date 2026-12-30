@@ -606,9 +606,9 @@ test('TC-12.1: every row has one one-line usage cell and no model, split, note o
     const row = rows.nth(i);
     await expect(row.getByRole('cell')).toHaveCount(heads.length);
     expect(await lineCount(row.getByRole('cell').nth(col))).toBe(1);
-    await expect(row).not.toContainText(
-      /model-[ab]|Input \(uncached\)|Cache read|Cache write|provider bill|Prices as of/i,
-    );
+    await expect(row).not.toContainText(/Input \(uncached\)|Cache read|Cache write|provider bill|Prices as of/i);
+    // The Spawner column names the run's agent and model, so only the Usage cell is checked for a model name.
+    await expect(row.getByRole('cell').nth(col)).not.toContainText(/model-[ab]/i);
   }
 });
 

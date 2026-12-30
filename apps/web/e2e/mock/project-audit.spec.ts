@@ -442,6 +442,7 @@ test.describe('BR-40: audit entries name "spawner"', () => {
       target: { type: 'rule', id: 'e0000000-0000-4000-8000-000000000007', label: 'Monday report' },
       changes: [],
       projects: [],
+      networkProfile: null,
     });
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await answerJson(page, [

@@ -64,6 +64,7 @@ test('the changed limits of a project are named as on the Limits page', async ({
     target: { type: null, id: null, label: null },
     changes: fields.map(([field]) => ({ field, from: '1', to: '2' })),
     projects: [],
+    networkProfile: null,
   };
   await answerJson(page, [
     { path: '^/api/orgs/[^/]+/audit$', body: { items: [entry], page: 1, pageSize: 20, total: 1 } },

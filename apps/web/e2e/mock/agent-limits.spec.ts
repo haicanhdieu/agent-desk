@@ -462,7 +462,7 @@ for (const [from, title] of [
       page,
     }) => {
       await page.setViewportSize({ width, height });
-      await page.goto(`${LIMITS}&run=424&from=${from}`);
+      await page.goto(`${LIMITS}?run=424&from=${from}`);
       await expect(card(page, 'Live runs').getByText(title)).toBeInViewport();
       // The card arrived at has the selected border; the others keep the plain one.
       const plain = await card(page, 'New runs').evaluate((el) => getComputedStyle(el).borderTopColor);
@@ -498,7 +498,7 @@ for (const [width, height] of [
 }
 
 test('bad arrival values are ignored', async ({ page }) => {
-  await page.goto(`${LIMITS}&run=abc&from=paused`);
+  await page.goto(`${LIMITS}?run=abc&from=paused`);
   await expect(card(page, 'Live runs')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to the run' })).toHaveCount(0);
 });
