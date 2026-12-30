@@ -734,6 +734,30 @@ test.describe('BR-21: the sites of a Gateway secret', () => {
     }
   });
 
+  test('#774: a call made while the broker stays down is answered 502 after the retry limit', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    const drop = await addGatewaySecret(world.runnerId);
+    try {
+      const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
+      const headers = bearer(await placeholderOf(runId, GW_NAME));
+      signalBroker('SIGSTOP');
+      try {
+        const sent = Date.now();
+        // The gateway gives up after about 90 s; the client waits well past that.
+        const call = { name: 'gw', method: 'GET', url: GW_URL, headers, waitMs: 150_000 };
+        const done = await sendCalls(runId, [call], 'run', 160_000);
+        expect(done['gw']?.status, done['gw']?.body).toBe(502);
+        expect(done['gw']?.body).toContain('Agent Desk could not reach');
+        // Not answered at the first failed attempt: it was tried again for most of the limit.
+        expect(Date.now() - sent).toBeGreaterThan(60_000);
+      } finally {
+        signalBroker('SIGCONT');
+      }
+    } finally {
+      await drop();
+    }
+  });
+
   test('#774: a call whose client leaves while the broker does not answer is never sent', async () => {
     test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
     await setNetwork(NONE);
