@@ -494,28 +494,19 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await expect(row).toContainText(/Polling every \d+ min/);
   });
 
-  test('TC-65.3: the Agent step stacks its cards, wraps ten chips and every pick can be filled', async ({ page }) => {
+  test('TC-65.3: the Agent step stacks its cards and every pick can be filled', async ({ page }) => {
     await toAgentStep(page);
     await page.evaluate(() => document.fonts.ready);
-    const cards = ['Claude Code', 'OpenAI Codex', 'OpenCode'].map((n) =>
+    const cards = ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'].map((n) =>
       page.getByRole('radio', { name: n, exact: true }),
     );
     const boxes = [];
     for (const c of cards) boxes.push(await boxOf(c.locator('xpath=ancestor::label[1]')));
     // Stacked: each card below the one before it, all the same left edge.
-    expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);
-    expect(boxes[2]!.y).toBeGreaterThan(boxes[1]!.y + boxes[1]!.height - 1);
-    expect(Math.abs(boxes[0]!.x - boxes[2]!.x)).toBeLessThanOrEqual(1);
-    const chips = page.getByRole('img', { name: /, coming soon$/ });
-    await expect(chips).toHaveCount(10);
-    // Wrapped: every chip lies inside the 16px gutters, and they take more than one line.
-    const chipBoxes: Box[] = [];
-    for (let i = 0; i < 10; i += 1) chipBoxes.push(await boxOf(chips.nth(i)));
-    for (const b of chipBoxes) {
-      expect(b.x).toBeGreaterThanOrEqual(16 - 1);
-      expect(390 - (b.x + b.width)).toBeGreaterThanOrEqual(16 - 1);
+    for (let i = 1; i < boxes.length; i += 1) {
+      expect(boxes[i]!.y).toBeGreaterThan(boxes[i - 1]!.y + boxes[i - 1]!.height - 1);
+      expect(Math.abs(boxes[0]!.x - boxes[i]!.x)).toBeLessThanOrEqual(1);
     }
-    expect(new Set(chipBoxes.map((b) => Math.round(b.y))).size).toBeGreaterThan(1);
     await expectPageFits(page, 390);
 
     await pickAgent(page, 'Claude Code');

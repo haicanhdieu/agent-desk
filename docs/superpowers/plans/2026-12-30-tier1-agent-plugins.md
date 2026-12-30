@@ -356,8 +356,8 @@ it.each([
 
 Covers BR-2 (TC-2.3, TC-2.4), BR-10 (TC-10.1 to TC-10.4), BR-20 (TC-20.1, TC-20.2), BR-21 (TC-21.1, TC-21.2), BR-32 (TC-32.1 to TC-32.3).
 
-- [ ] **Step 1: Agent step.** In `setup-agent.spec.ts` delete the `COMING_SOON` list. TC-53.1 becomes five provider cards and no chip. Write TC-2.3, TC-2.4 (plugin answer without `github-copilot-cli`), TC-20.1 and TC-20.2. Scope every "Coming soon" check to the Agent step, because the notification bell uses the same words.
-- [ ] **Step 2: BR-32.** Write TC-32.1 to TC-32.3 with `signInWith` and `project:create`, `agent:read`, `project:read` plus the case's own permissions. Each waits for the answer of `/api/projects/:projectId/available-plugins` before it checks absence:
+- [x] **Step 1: Agent step.** In `setup-agent.spec.ts` delete the `COMING_SOON` list. TC-53.1 becomes five provider cards and no chip. Write TC-2.3, TC-2.4 (plugin answer without `github-copilot-cli`), TC-20.1 and TC-20.2. Scope every "Coming soon" check to the Agent step, because the notification bell uses the same words.
+- [x] **Step 2: BR-32.** Write TC-32.1 to TC-32.3 with `signInWith` and `project:create`, `agent:read`, `project:read` plus the case's own permissions. Each waits for the answer of `/api/projects/:projectId/available-plugins` before it checks absence:
 
 ```ts
 const listed = page.waitForResponse((r) => /\/available-plugins$/.test(new URL(r.url()).pathname));
@@ -368,10 +368,10 @@ for (const name of ['OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CL
 ```
 
   If the browser mock answers without a network response, wait on a mark that `answerJson` leaves instead; never on time. See TC-32.1 fail once with Task 2's route change stashed.
-- [ ] **Step 3: Activity.** TC-10.1 to TC-10.4 and TC-21.1, TC-21.2 in `run-activity.spec.ts` with its `open(page, activity(...))` helper. The existing TC-11.2, TC-22.1, TC-22.2 and TC-31.x stay.
-- [ ] **Step 4: Pages that change with the data.** `phone-pages.spec.ts` TC-65.3 keeps the stacked cards and page fit and loses its chip part. `platform-plugins.spec.ts`: two more agent rows, both Disabled, so the counts in the list case and TC-3.6 go up by two, and the kinds table gains "Gemini CLI" and "GitHub Copilot CLI".
-- [ ] **Step 5: Build the mock and run** each case above by its title. Expected: PASS.
-- [ ] **Step 6: Commit** `test(web): cover the setup agent step without coming soon`.
+- [x] **Step 3: Activity.** TC-10.1 to TC-10.4 and TC-21.1, TC-21.2 in `run-activity.spec.ts` with its `open(page, activity(...))` helper. The existing TC-11.2, TC-22.1, TC-22.2 and TC-31.x stay.
+- [x] **Step 4: Pages that change with the data.** `phone-pages.spec.ts` TC-65.3 keeps the stacked cards and page fit and loses its chip part. `platform-plugins.spec.ts`: two more agent rows, both Disabled, so the counts in the list case and TC-3.6 go up by two, and the kinds table gains "Gemini CLI" and "GitHub Copilot CLI".
+- [x] **Step 5: Build the mock and run** each case above by its title. Expected: PASS.
+- [x] **Step 6: Commit** `test(web): cover the setup agent step without coming soon`.
 
 ### Task 4: Delete the list from contracts; API, local e2e and PR 1 docs
 

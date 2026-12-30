@@ -1189,6 +1189,28 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     expect(screen.queryByRole('radio', { name: 'OpenAI Codex' })).toBeNull();
   });
 
+  const NO_AGENTS = 'No agents are enabled for this organization. Ask an organization admin.';
+
+  it('BR-20: with no agent plugin on, the unsaved placeholder is no card and the step says no agents are enabled', async () => {
+    enabledAgentPlugins([]);
+    const id = seedPlaceholder();
+    await renderRoute(`${base}/agent?project=${id}`);
+    expect(await screen.findByText(NO_AGENTS)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: AGENT_CARD })).toBeNull();
+  });
+
+  it.each([
+    ['with a saved credential', () => seedAt('agent')],
+    ['resumed past the Agent step', () => seedPlaceholder('setup')],
+  ] as const)('BR-20: the own agent %s keeps its card when its plugin is off', async (_name, seed) => {
+    enabledAgentPlugins([]);
+    const id = seed();
+    const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
+    await waitFor(() => expect(cachedPlugins(queryClient)?.agents).toEqual([]));
+    expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeChecked();
+    expect(screen.queryByText(NO_AGENTS)).toBeNull();
+  });
+
   it('a double Continue creates one agent', async () => {
     const id = seedPlaceholder();
     const rec = record();
