@@ -155,7 +155,7 @@ Agent Desk can run any step you can write as a skill. Today a few things still a
 
 **What to know before you give agents access:**
 
-- Agents run without permission prompts inside the sandbox, and a ticket can contain text written by a stranger. Give a run only the access you would give the job.
+- Claude Code and Codex run without permission prompts inside the sandbox, and a ticket can contain text written by a stranger. Give a run only the access you would give the job.
 - An agent can use its connection for as long as the run lives. On GitHub, that can include merging a pull request.
 - Blocking private network addresses needs a cluster network plugin that enforces network policies. Limited and None network access need [prepared servers](docs/runbooks/platform-setup.md#preparing-the-servers), and have been tested in containers but not yet on a real Kubernetes cluster.
 
