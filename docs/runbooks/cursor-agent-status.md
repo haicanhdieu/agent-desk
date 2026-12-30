@@ -34,7 +34,7 @@ A web search tool returned machine-written summaries of search results on 2026-1
 | Resume              | `--resume [chatId]`, and `agent resume` for the latest chat. How a script gets the chat id was not found in vendor pages.                                                            | `not tested` | <https://cursor.com/docs/cli/reference/parameters>                                                                                                                             |
 | Hooks and events    | `hooks.json` hooks, and `--output-format stream-json` in print mode. Forum posts disagree on which hooks the CLI fires.                                                              | `not tested` | <https://cursor.com/docs/hooks>, <https://cursor.com/docs/cli/reference/output-format>, <https://forum.cursor.com/t/cursor-cli-doesnt-send-all-events-defined-in-hooks/148316> |
 | Session logs        | Hooks receive a `transcript_path` to a `.jsonl` file, or null.                                                                                                                       | `not tested` | <https://cursor.com/docs/hooks>                                                                                                                                                |
-| Credential broker   | Forum posts say requests go through Cursor's own backend whatever base URL is set. No official page on a custom endpoint or proxy was found.                                         | `not tested` | <https://forum.cursor.com/>                                                                                                                                                    |
+| Credential broker   | Forum posts say requests go through Cursor's own backend whatever base URL is set. No official page on a custom endpoint or proxy was found.                                         | `not tested` | <https://forum.cursor.com/t/subagents-ignore-users-own-api-key-always-bill-against-cursor-plan/152971>                                                                         |
 
 ## Credential broker
 
@@ -44,7 +44,7 @@ It is **not shown** that Cursor cannot be used with the [credential broker](../a
 
 Use the OpenCode agent, plugin id `opencode-agent` (agent provider `opencode`). It is built in (`packages/core/src/providers/builtin.ts`), and its manifest (`plugins/opencode-agent/src/manifest.ts`) declares:
 
-- a credentials file or an API key with an OpenAI-compatible endpoint, both marked for the broker or attached by it (`plugins/opencode-agent/src/pod-access.ts`);
+- a credentials file, or an API key with an OpenAI-compatible endpoint; both reach the pod through the credential broker (`plugins/opencode-agent/src/adapter.ts`, `plugins/opencode-agent/src/pod-access.ts`);
 - free models that need no credential.
 
 It does not give you Cursor's own models or a Cursor subscription.
