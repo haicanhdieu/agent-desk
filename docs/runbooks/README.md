@@ -18,6 +18,7 @@ A runbook says **how to do one task**. Write it as numbered steps with commands 
 | [runner-pod.md](runner-pod.md)                                   | Run the tests and the local e2e stack inside a runner pod (no Docker, no devbox)                                       |
 | [build-an-agent-plugin.md](build-an-agent-plugin.md)             | Add an agent CLI as a plugin: package, runner folder, `runner.json`, contract suites                                   |
 | [recapture-activity-fixtures.md](recapture-activity-fixtures.md) | Replace the hand-written activity fixtures with captured ones; redo it when a CLI pin changes                          |
+| [cursor-agent-status.md](cursor-agent-status.md)                 | See why there is no Cursor agent, what is still unchecked, and the alternative                                         |
 
 ## Operations
 
