@@ -896,6 +896,46 @@ describe('gateway: broker hosts', () => {
     expect(broker.connects).toHaveLength(3);
   });
 
+  it('answers a large POST with 502 when the broker stays down, and frees what it held of it', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const { brokerWait, waits, entered } = heldWaits();
+    let passed = 0;
+    let down = true;
+    const { port } = await start({
+      always,
+      broker,
+      heldBodyBytes: LARGE,
+      brokerRetryMs: 2500,
+      clock: { now: () => new Date(Date.now() + passed) },
+      brokerWait: async (ms, signal) => {
+        if (!down) return brokerWait(ms, signal);
+        passed += ms;
+      },
+    });
+    const post = (size: number) =>
+      requestText('code.test', {
+        target: '/repos/a/b/x',
+        method: 'POST',
+        headers: [`Content-Length: ${size}`],
+        body: 'x'.repeat(size),
+      });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x', method: 'POST' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    const first = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    const answer = readUntil(first, complete);
+    first.write(post(2 * LARGE));
+    expect(parse(await answer).status).toBe(502);
+    // A body that fits is read whole, so its client is seen to leave: were the first one still held, it would not be.
+    down = false;
+    const second = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    second.write(post(LARGE - 64 * 1024));
+    await entered(1);
+    second.end(() => second.destroy());
+    await vi.waitFor(() => expect(waits[0]?.signal.aborted).toBe(true));
+    expect(broker.requests).toEqual([]);
+  });
+
   it('stops retrying when the gateway closes', async () => {
     const broker = await brokerDouble({ drop: Infinity });
     const { brokerWait, waits, entered } = heldWaits();
