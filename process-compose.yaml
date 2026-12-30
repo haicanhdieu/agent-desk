@@ -104,7 +104,9 @@ processes:
       initial_delay_seconds: 2
       period_seconds: 2
       timeout_seconds: 3
-      failure_threshold: 30
+      # The #774 case "a call made while the broker stays down is answered 502 after the retry limit"
+      # (apps/web/e2e/local/run-network-access.spec.ts) pauses the broker for about 90 s; it must not be given up on.
+      failure_threshold: 60
 
   web:
     # Pin IPv4: on macOS Vite's default `localhost` binds ::1 only, which the probe below can't reach.
