@@ -482,7 +482,7 @@ const brokerCall = async (call, agent) => {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.setTimeout(5000, () => req.destroy(new Error('call timeout')));
+    req.setTimeout(call.waitMs ?? 5000, () => req.destroy(new Error('call timeout')));
     req.end(typeof call.body === 'string' ? call.body : undefined);
   });
 };

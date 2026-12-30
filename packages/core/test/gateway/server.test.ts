@@ -75,7 +75,7 @@ async function upstreams(handler: Handler = echo, onUpgrade?: (socket: Socket) =
 }
 
 /** A broker: records each CONNECT, then ends TLS with a leaf of its own CA and answers like `echo`. */
-async function brokerDouble(o: { ca?: PemPair; answer?: string } = {}) {
+async function brokerDouble(o: { ca?: PemPair; answer?: string; drop?: number } = {}) {
   const connects: { target: string; auth: string | undefined }[] = [];
   const inner = createHttpServer(echo);
   const front = createHttpServer();
@@ -83,6 +83,8 @@ async function brokerDouble(o: { ca?: PemPair; answer?: string } = {}) {
     connects.push({ target: req.url ?? '', auth: req.headers['proxy-authorization'] });
     cleanups.push(() => socket.destroy());
     socket.on('error', () => {});
+    // A broker that is restarting: the connection ends with no answer.
+    if (connects.length <= (o.drop ?? 0)) return void socket.destroy();
     if (o.answer) return void socket.end(o.answer);
     void issueLeaf(o.ca ?? brokerCa, (req.url ?? '').split(':')[0] ?? '', { clock }).then((leaf) => {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -106,6 +108,7 @@ interface Start {
   allowCidrs?: string;
   limits?: Partial<BrokerLimits>;
   onBlocked?: GatewayOptions['onBlocked'];
+  brokerRetryMs?: number;
 }
 
 async function start(o: Start = {}) {
@@ -131,11 +134,12 @@ async function start(o: Start = {}) {
       }, 'agent'),
     ...(o.dial === null ? {} : { dial: o.dial ?? dial }),
     ...(o.resolve ? { resolve: o.resolve } : {}),
+    ...(o.brokerRetryMs === undefined ? {} : { brokerRetryMs: o.brokerRetryMs }),
     limits: { ...DEFAULT_BROKER_LIMITS, ...o.limits },
     clock,
   });
   cleanups.push(() => gateway.close());
-  return { port: gateway.port ?? 0, blocked, up };
+  return { port: gateway.port ?? 0, blocked, up, close: gateway.close };
 }
 
 /** Everything read until `done` says so or the other side ends. */
@@ -598,6 +602,54 @@ describe('gateway: broker hosts', () => {
       );
       expect(up.tls.counter.connections).toBe(0);
     }
+  });
+
+  it('retries a broker that drops the first attempts, then sends the request once', async () => {
+    const broker = await brokerDouble({ drop: 2 });
+    const { port } = await start({ always, broker });
+    const { status, body } = await via(port, 'code.test:443', { target: '/repos/a/b/x', method: 'POST' });
+    expect(status).toBe(200);
+    expect(upstreamRequest(body)).toMatchObject({ url: '/repos/a/b/x', method: 'POST' });
+    expect(broker.connects).toHaveLength(3);
+  });
+
+  it('answers 502 at once when the broker refuses the tunnel', async () => {
+    const broker = await brokerDouble({ answer: 'HTTP/1.1 407 No\r\nContent-Length: 0\r\n\r\n' });
+    const { port } = await start({ always, broker });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    expect(broker.connects).toHaveLength(1);
+  });
+
+  it('answers 502 after the retry limit when the broker stays down', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const { port } = await start({ always, broker, brokerRetryMs: 1600 });
+    const began = Date.now();
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    // Waits of 0.5 s and 1 s fit the limit; the next one would not.
+    expect(broker.connects).toHaveLength(3);
+    expect(Date.now() - began).toBeGreaterThanOrEqual(1400);
+  });
+
+  it('stops retrying when the gateway closes', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const { port, close } = await start({ always, broker });
+    const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    socket.write(requestText('code.test', { target: '/repos/a/b/x' }));
+    await vi.waitFor(() => expect(broker.connects).toHaveLength(1));
+    await close();
+    await new Promise((done) => setTimeout(done, 800));
+    expect(broker.connects).toHaveLength(1);
+  });
+
+  it('asks a broker that drops the connection only once for its health', async () => {
+    const broker = await brokerDouble({ drop: Infinity });
+    const { port } = await start({ always, broker });
+    expect((await exchange(client(port), requestText('gateway', { target: '/healthz' }))).status).toBe(503);
+    expect(broker.connects).toHaveLength(1);
   });
 
   it('is healthy once the broker answers for a host of the policy', async () => {

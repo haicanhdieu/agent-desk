@@ -11,6 +11,7 @@ import {
 import { createServer as createH2Server, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { pipeline, Transform, type Duplex, type Readable, type TransformCallback } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { connect as tlsConnect, createSecureContext, TLSSocket, type SecureContext } from 'node:tls';
 import { issueLeaf, type PemPair } from '../broker/ca';
 import { DEFAULT_BROKER_LIMITS, type BrokerLimits } from '../broker/proxy-server';
@@ -39,6 +40,8 @@ export interface GatewayOptions {
   /** Only the fake cluster passes one: answers before the lookup and the private-address check. */
   dial?: (host: string, port: number) => DialTarget | undefined;
   clock?: Clock;
+  /** For how long a broker that cannot be reached is tried again before the request is answered with 502. */
+  brokerRetryMs?: number;
 }
 
 /** Where a request is going, as its connection says. */
@@ -63,6 +66,10 @@ const LEAF_TTL_MS = 3_600_000;
 /** Kept upstream connections of one site; the gateway's idle limit closes them. */
 const MAX_IDLE_UPSTREAMS = 8;
 const DNS_PORT = 53;
+const BROKER_RETRY_MS = 90_000;
+/** The first wait before the broker is tried again; each next one is twice as long, up to the longest. */
+const BROKER_FIRST_WAIT_MS = 500;
+const BROKER_LONGEST_WAIT_MS = 8_000;
 const MADE_UP = /^198\.1[89]\./;
 const AUTHORITY = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?$/i;
 /** Headers that concern one connection only, and those that would rewrite the request the policy judged. */
@@ -87,6 +94,9 @@ const DROPPED = new Set([
 ]);
 
 const noop = (): void => undefined;
+
+/** The broker answered and said no: asking again would get the same answer. */
+class TunnelRefused extends Error {}
 
 /** A request that can be sent a second time: a kept connection may turn out to be closed by the site. */
 const repeatable = (req: Request): boolean =>
@@ -203,6 +213,8 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     `${decodeURIComponent(brokerUrl.username)}:${decodeURIComponent(brokerUrl.password)}`,
   ).toString('base64')}`;
   const sockets = new Set<Duplex>();
+  /** Aborted when the gateway closes, which ends every wait for the broker. */
+  const closing = new AbortController();
   const leaves = new Map<string, { at: number; context: Promise<SecureContext> }>();
   /** The site of each tunnel, by its socket or HTTP/2 session. */
   const tunnels = new WeakMap<object, Site>();
@@ -245,12 +257,28 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
         socket.setTimeout(0);
         if (res.statusCode === 200) return done(socket);
         socket.destroy();
-        fail(new Error('the broker refused the tunnel'));
+        fail(new TunnelRefused('the broker refused the tunnel'));
       });
       req.on('timeout', () => req.destroy(new Error('connect timeout')));
       req.on('error', fail);
       req.end();
     });
+
+  /**
+   * `brokerTunnel`, tried again while the broker cannot be reached, as when it restarts. Nothing of the request has been
+   * sent yet, so trying again repeats nothing.
+   */
+  const awaitedBrokerTunnel = async (host: string, port: number): Promise<Socket> => {
+    const until = clock.now().getTime() + (options.brokerRetryMs ?? BROKER_RETRY_MS);
+    for (let wait = BROKER_FIRST_WAIT_MS; ; wait = Math.min(wait * 2, BROKER_LONGEST_WAIT_MS)) {
+      try {
+        return await brokerTunnel(host, port);
+      } catch (error) {
+        if (error instanceof TunnelRefused || clock.now().getTime() + wait >= until) throw error;
+        await sleep(wait, undefined, { signal: closing.signal });
+      }
+    }
+  };
 
   /** Resolves once `socket` has emitted `ready`, within the connect time; its idle limit starts then. */
   const opened = (socket: Socket, ready: 'connect' | 'secureConnect'): Promise<Socket> =>
@@ -284,7 +312,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
   /** A connected socket to the upstream of an allowed request. Throws `refused address` for a private one. */
   const openUpstream = async (site: Site, via: 'broker' | 'direct'): Promise<Socket> => {
     if (via === 'broker') {
-      return secureTunnel(await brokerTunnel(site.host, site.port), site.host);
+      return secureTunnel(await awaitedBrokerTunnel(site.host, site.port), site.host);
     }
     const dialled = options.dial?.(site.host, site.port);
     const address =
@@ -671,6 +699,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     port: typeof address === 'object' && address !== null ? address.port : null,
     close: () =>
       new Promise((done) => {
+        closing.abort();
         inner.close();
         pool.destroy();
         front.close(() => done());

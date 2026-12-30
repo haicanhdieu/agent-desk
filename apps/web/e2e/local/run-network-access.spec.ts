@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
@@ -688,6 +689,31 @@ test.describe('BR-21: the sites of a Gateway secret', () => {
       }
     });
   }
+
+  // Pauses the stack's one broker, so it runs only when asked, on a stack nothing else uses
+  // (docs/runbooks/tests-and-e2e.md section 3a).
+  test('#774: a call made while the broker does not answer succeeds once it answers again', async () => {
+    test.skip(process.env['E2E_BROKER_PAUSE'] !== '1', 'pauses the broker of the stack: set E2E_BROKER_PAUSE=1');
+    const signalBroker = (signal: 'STOP' | 'CONT') => execFileSync('pkill', [`-${signal}`, '-f', 'src/broker-main']);
+    const drop = await addGatewaySecret(world.runnerId);
+    try {
+      const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
+      const headers = bearer(await placeholderOf(runId, GW_NAME));
+      let resume: NodeJS.Timeout | undefined;
+      signalBroker('STOP');
+      try {
+        // Longer than one connect attempt of the gateway (10 s), so the first one fails.
+        resume = setTimeout(() => signalBroker('CONT'), 20_000);
+        const done = await sendCalls(runId, [{ name: 'gw', method: 'GET', url: GW_URL, headers, waitMs: 60_000 }]);
+        expectAnswered(done['gw']);
+      } finally {
+        clearTimeout(resume);
+        signalBroker('CONT');
+      }
+    } finally {
+      await drop();
+    }
+  });
 
   test("TC-21.4: a run on another None runner does not reach runner A's Gateway secret site", async () => {
     const api = world.page.request;
