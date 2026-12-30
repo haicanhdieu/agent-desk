@@ -333,7 +333,10 @@ export function sideProblemsOf(facts: BoardFacts, side: TriggerSide): SideProble
   if (side === 'code' || !sharesConnection(facts.project)) {
     if (own.health === 'needs_reconnect' || paused === 'token_revoked') found.add('reconnect');
     if (own.health === 'unavailable') found.add('unavailable');
-    if (facts.mappingCounts?.[own.connectionId] === 0) found.add('nobody_matched');
+    // A side that is off takes no comment, so nobody has to be matched for it; on a shared connection, for neither.
+    const off = (s: TriggerSide) => sideStateOf(facts.connection, s).mode === 'none';
+    const unused = off(side) && (!sharesConnection(facts.project) || off('board'));
+    if (!unused && facts.mappingCounts?.[own.connectionId] === 0) found.add('nobody_matched');
   }
   if (own.health === 'working') {
     if (state.mode === 'webhook' && !state.webhookReady.ready) found.add('webhook_not_set_up');

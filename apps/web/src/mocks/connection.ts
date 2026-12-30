@@ -370,6 +370,7 @@ export const repositoryBoardCopy = {
     webhookHelp: (provider: string) => `${provider} tells Agent Desk in seconds.`,
     pollingHelp: (provider: string) => `Agent Desk asks ${provider} for new comments. No setup.`,
     noTriggerHelp: NO_TRIGGER_HELP,
+    noTriggerReply: 'A /reply on the ticket is ignored here. Answer a waiting run in its terminal.',
     notSetUp: (provider: string) => `Not set up for ${provider} yet.`,
     checkEvery: 'Check every',
     remove: 'Remove from project',

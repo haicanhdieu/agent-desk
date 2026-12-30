@@ -144,6 +144,17 @@ describe('TriggerModeSetting webhook readiness', () => {
   });
 });
 
+describe('TriggerModeSetting with no automatic trigger', () => {
+  const note = 'A /reply on the ticket is ignored here. Answer a waiting run in its terminal.';
+
+  it('#772: says a waiting run is not answered from the ticket, only while that mode is picked', () => {
+    const { rerender } = render(<TriggerModeSetting {...base} mode="none" />);
+    expect(screen.getByText(note)).toBeInTheDocument();
+    rerender(<TriggerModeSetting {...base} mode="polling" />);
+    expect(screen.queryByText(note)).toBeNull();
+  });
+});
+
 describe('TriggerModeSetting with one offered mode', () => {
   it('still shows the selector when the saved mode is not offered, so polling can be picked', async () => {
     const onChange = vi.fn();

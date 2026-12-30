@@ -127,6 +127,7 @@ export function TriggerModeSetting({
         }))}
         onChange={(m) => onChange?.({ mode: m, interval })}
       />
+      {mode === 'none' && <span className={styles.triggerHelp}>{pane.noTriggerReply}</span>}
       {webhookNote && <span className={styles.triggerHelp}>{webhookNote}</span>}
       {notReady &&
         (webhookReady.reason === 'deployment_not_ready' ? (

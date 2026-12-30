@@ -1,4 +1,5 @@
 import type { AuditChange } from '@agentdesk/contracts';
+import { connectionCopy } from '@/mocks/connection';
 import type { AuditChangeRow } from '@/mocks/types';
 
 const LABELS: Record<string, string> = {
@@ -45,10 +46,14 @@ const CODE_LABELS: Record<string, string> = {
   codePollIntervalSeconds: 'Repository check interval',
 };
 
-/** Fields whose recorded value is a code, shown as the words of the runner's Network access tab. */
+const TRIGGER_MODES = { webhook: 'Webhook', polling: 'Polling', none: connectionCopy.noTrigger };
+
+/** Fields whose recorded value is a code, shown as the words of the screen that sets them. */
 const VALUE_LABELS: Record<string, Record<string, string>> = {
   networkLevel: { none: 'None', limited: 'Limited', full: 'Full' },
   allowPackageManagers: { false: 'Off', true: 'On' },
+  triggerMode: TRIGGER_MODES,
+  codeTriggerMode: TRIGGER_MODES,
 };
 
 const shown = (field: string, value: string | null): string | null =>

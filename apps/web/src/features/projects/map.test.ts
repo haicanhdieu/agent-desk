@@ -652,6 +652,29 @@ const shared = () =>
     }),
   });
 
+describe('#772: nobody matched on a side with no automatic trigger', () => {
+  const offSides = (boardMode: 'none' | 'polling', codeMode: 'none' | 'webhook'): ProjectConnectionDto => {
+    const dto = sidesConnection();
+    return { ...dto, mode: boardMode, code: dto.code && { ...dto.code, mode: codeMode } };
+  };
+
+  it('#772: does not warn for a side that is off, so the status says it has no automatic trigger', () => {
+    const status = boardStatusOf(
+      facts({ connection: offSides('none', 'none'), mappingCounts: { [jira.id]: 0, [gh.id]: 0 } }),
+    );
+    expect(status.text).toBe(repositoryBoardCopy.status.workingNoTrigger);
+  });
+
+  it('#772: still warns on a shared connection while the board takes comments', () => {
+    const block = sideBlockOf(
+      { ...shared(), connection: offSides('polling', 'none'), mappingCounts: { [gh.id]: 0 } },
+      'code',
+      blockInput,
+    );
+    expect(block.problems?.map((p) => p.text)).toContain(repositoryBoardCopy.status.nobodyMatched('GitHub'));
+  });
+});
+
 describe('sideBlockOf', () => {
   it('BR-13: a shared connection problem shows once, on Repository, with Reconnect', () => {
     const code = sideBlockOf(shared(), 'code', blockInput);

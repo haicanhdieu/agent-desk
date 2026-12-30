@@ -56,6 +56,8 @@ export interface WebhookConfigDialogProps {
   onCreate?: () => void;
   /** Managed webhook: removes the one with this id. */
   onRemove?: (webhookId: string) => void;
+  /** The board has no automatic trigger, which removing its webhook does not change. */
+  boardHasNoTrigger?: boolean;
   creating?: boolean;
   removing?: boolean;
   createError?: ManagedWebhookReason | 'unavailable';
@@ -121,7 +123,8 @@ const managedCopy = {
   checking: (provider: string) => `Checking ${provider}…`,
   checkFailed: (provider: string) => `Could not check the webhook at ${provider}.`,
   pickBoard: { before: 'Pick a board on ', link: 'Sources', after: ' first.' },
-  confirmCurrent: (provider: string) => `Remove the webhook from ${provider}? The board goes back to Polling.`,
+  confirmCurrent: (provider: string, noTrigger: boolean) =>
+    `Remove the webhook from ${provider}? The board ${noTrigger ? 'stays on No automatic trigger' : 'goes back to Polling'}.`,
   confirmOld: (board: string, provider: string) => `Remove the webhook on ${board} from ${provider}?`,
   removeError: 'Could not remove the webhook. Nothing was changed. Try again.',
   alreadyDeleted: (provider: string) => `This webhook was already deleted in ${provider}`,
@@ -146,6 +149,7 @@ function ManagedWebhookBody({
   onRetry,
   onCreate,
   onRemove,
+  boardHasNoTrigger = false,
   creating,
   removing,
   createError,
@@ -272,7 +276,9 @@ function ManagedWebhookBody({
         )}
         {confirming && (
           <Banner tone="warn" icon={<Icon name="warning" size={16} />}>
-            {confirming.current ? m.confirmCurrent(provider) : m.confirmOld(confirming.board.name, provider)}
+            {confirming.current
+              ? m.confirmCurrent(provider, boardHasNoTrigger)
+              : m.confirmOld(confirming.board.name, provider)}
           </Banner>
         )}
         {current && (

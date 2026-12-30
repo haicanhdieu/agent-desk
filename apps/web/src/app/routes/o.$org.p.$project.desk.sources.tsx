@@ -103,6 +103,7 @@ function WebhookSetup({
   const now = useNow();
   const qc = useQueryClient();
   const config = useWebhookConfiguration(org, projectId, connectionId);
+  const boardHasNoTrigger = useQuery(projectsQueries.connection(org, projectId)).data?.mode === 'none';
   const save = useSaveWebhookConfiguration(org, projectId);
   const create = useCreateWebhook(org, projectId);
   const remove = useRemoveWebhook(org, projectId);
@@ -151,6 +152,7 @@ function WebhookSetup({
           setAlreadyDeleted(false);
           create.mutate({ connectionId }, { onSuccess: () => toast.show({ tone: 'ok', title: 'Webhook created.' }) });
         },
+        boardHasNoTrigger,
         onRemove: (webhookId: string) => {
           if (writing) return;
           const current = config.data?.managed?.webhooks.find((w) => w.id === webhookId)?.current === true;
@@ -162,7 +164,8 @@ function WebhookSetup({
               onSuccess: () =>
                 toast.show({
                   tone: 'ok',
-                  title: current ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.',
+                  title:
+                    current && !boardHasNoTrigger ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.',
                 }),
               // Gone at the provider already: no error and no success toast; the status is read again on settle.
               onError: (e) => setAlreadyDeleted(e instanceof ApiError && e.status === 404),

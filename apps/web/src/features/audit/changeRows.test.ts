@@ -107,10 +107,22 @@ describe('changeRowsOf', () => {
         change('pollIntervalSeconds', '600', '120'),
       ]),
     ).toEqual([
-      { label: 'Repository trigger mode', from: 'polling', to: 'webhook' },
+      { label: 'Repository trigger mode', from: 'Polling', to: 'Webhook' },
       { label: 'Repository check interval', from: '600', to: '300' },
-      { label: 'Board trigger mode', from: 'polling', to: 'webhook' },
+      { label: 'Board trigger mode', from: 'Polling', to: 'Webhook' },
       { label: 'Board check interval', from: '600', to: '120' },
+    ]);
+  });
+
+  it('#772: both trigger mode fields read in words, not as stored values', () => {
+    expect(
+      changeRowsOf('PATCH projects.update', [
+        change('codeTriggerMode', 'webhook', 'none'),
+        change('triggerMode', 'none', 'polling'),
+      ]),
+    ).toEqual([
+      { label: 'Repository trigger mode', from: 'Webhook', to: 'No automatic trigger' },
+      { label: 'Board trigger mode', from: 'No automatic trigger', to: 'Polling' },
     ]);
   });
 
