@@ -147,6 +147,17 @@ describe('AgentManifest runner fields', () => {
     expect(AgentManifestSchema.safeParse(full).success).toBe(true);
   });
 
+  it('accepts agentPlugins that declare only config files, with no file the host previews', () => {
+    const agentPlugins = { configPaths: ['.vendor/config.toml', 'vendor.json'] };
+    expect(AgentManifestSchema.parse({ ...base, agentPlugins }).agentPlugins).toStrictEqual(agentPlugins);
+  });
+
+  it('rejects agentPlugins that name no file at all', () => {
+    for (const agentPlugins of [{}, { configPaths: [] }, { configPaths: [''] }]) {
+      expect(AgentManifestSchema.safeParse({ ...base, agentPlugins }).success).toBe(false);
+    }
+  });
+
   it('requires skillFolder and reservedEnvPrefixes', () => {
     const { skillFolder: _s, ...noFolder } = base;
     const { reservedEnvPrefixes: _r, ...noPrefixes } = base;

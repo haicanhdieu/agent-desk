@@ -54,5 +54,5 @@ export const claudeManifest: AgentManifest = {
     layout: 'lines',
     oldTaggedText: true,
   },
-  agentPlugins: { settingsPath: '.claude/settings.json' },
+  agentPlugins: { settingsPath: '.claude/settings.json', configPaths: ['.claude/settings.json'] },
 };

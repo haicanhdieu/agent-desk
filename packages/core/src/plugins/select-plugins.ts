@@ -49,11 +49,28 @@ export interface AgentPluginStores {
   settingsPath: string;
 }
 
-/** What each agent manifest declares about the agent's own CLI plugins; an agent without the field has none. */
+/** The agents whose plugin settings the host can preview: those whose manifest names a `settingsPath`. */
 export function agentPluginStores(
   manifests: readonly Pick<AgentManifest, 'id' | 'agentPlugins'>[],
 ): AgentPluginStores[] {
-  return manifests.flatMap((m) =>
-    m.agentPlugins ? [{ agentId: m.id, settingsPath: m.agentPlugins.settingsPath }] : [],
-  );
+  return manifests.flatMap((m) => {
+    const settingsPath = m.agentPlugins?.settingsPath;
+    return settingsPath === undefined ? [] : [{ agentId: m.id, settingsPath }];
+  });
+}
+
+export interface AgentConfigFiles {
+  agentId: string;
+  /** The repo files a run of this agent reads its plugins from. */
+  configPaths: string[];
+}
+
+/** The plugin config files each agent manifest declares; an agent with no CLI plugins is left out. */
+export function agentConfigFiles(manifests: readonly Pick<AgentManifest, 'id' | 'agentPlugins'>[]): AgentConfigFiles[] {
+  return manifests.flatMap((m) => {
+    const { settingsPath, configPaths } = m.agentPlugins ?? {};
+    // A manifest built before `configPaths` names only its settings file.
+    const paths = configPaths ?? (settingsPath === undefined ? undefined : [settingsPath]);
+    return paths === undefined ? [] : [{ agentId: m.id, configPaths: paths }];
+  });
 }

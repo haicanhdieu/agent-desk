@@ -527,7 +527,7 @@ function projectRow(projectId: string): ProjectRow {
 /** As the API: the preview follows the default agent, and only an agent that names a settings file has one. */
 function projectPluginPreview(projectId: string): PluginsDto {
   const lead = agentsOf(projectId)[0];
-  if (lead && !agentPluginDtos.find((a) => a.id === lead.provider)?.agentPlugins) {
+  if (lead && !agentPluginDtos.find((a) => a.id === lead.provider)?.agentPlugins?.settingsPath) {
     return { plugins: [], settingsPath: null, settingsError: null, agents: [] };
   }
   return db().plugins[projectId] ?? noPlugins();

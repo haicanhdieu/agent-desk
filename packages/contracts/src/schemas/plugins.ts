@@ -71,7 +71,12 @@ export const AgentPluginDto = z.object({
   reservedEnvPrefixes: z.array(z.string().min(1)),
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
   transcript: AgentTranscriptStyle.optional(),
-  agentPlugins: z.object({ settingsPath: z.string().min(1) }).optional(),
+  agentPlugins: z
+    .object({
+      settingsPath: z.string().min(1).optional(),
+      configPaths: z.array(z.string().min(1)).min(1).optional(),
+    })
+    .optional(),
 });
 export type AgentPluginDto = z.infer<typeof AgentPluginDto>;
 

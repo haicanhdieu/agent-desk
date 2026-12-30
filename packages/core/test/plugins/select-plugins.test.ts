@@ -5,7 +5,7 @@ import { defineAgentPackage, type AgentManifest, type AgentPackage } from '@agen
 import { describe, expect, it } from 'vitest';
 import { createAgentRegistry } from '../../src/agents/registry';
 import { BUILTIN_AGENT_PACKAGES } from '../../src/providers/builtin';
-import { agentPluginStores } from '../../src/plugins/select-plugins';
+import { agentConfigFiles, agentPluginStores } from '../../src/plugins/select-plugins';
 
 const base = BUILTIN_AGENT_PACKAGES[0];
 if (base === undefined) throw new Error('no builtin agent package');
@@ -32,11 +32,45 @@ describe('agentPluginStores reads the manifest', () => {
     expect(agentPluginStores([manifestOf({ id: 'vendor-b' })])).toEqual([]);
   });
 
+  it('leaves out an agent that names config files but no settings file the host can preview', () => {
+    const agentPlugins = { configPaths: ['.vendor/config.toml'] };
+    expect(agentPluginStores([manifestOf({ id: 'vendor-a', agentPlugins })])).toEqual([]);
+  });
+
   it('every builtin agent that declares CLI plugins is listed with its own settings path', () => {
     const manifests = BUILTIN_AGENT_PACKAGES.map((p) => p.manifest);
     const listed = agentPluginStores(manifests);
-    const declared = manifests.flatMap((m) => (m.agentPlugins ? [m.id] : []));
+    const declared = manifests.flatMap((m) => (m.agentPlugins?.settingsPath ? [m.id] : []));
     expect(listed.map((l) => l.agentId)).toEqual(declared);
+  });
+});
+
+describe('agentConfigFiles reads the manifest', () => {
+  it('returns the config files each manifest declares', () => {
+    const configPaths = ['vendor.json', '.vendor/config.toml'];
+    expect(agentConfigFiles([manifestOf({ id: 'vendor-a', agentPlugins: { configPaths } })])).toEqual([
+      { agentId: 'vendor-a', configPaths },
+    ]);
+  });
+
+  it('takes the settings file of a manifest built before config files were declared', () => {
+    const agentPlugins = { settingsPath: '.vendor/settings.json' };
+    expect(agentConfigFiles([manifestOf({ id: 'vendor-a', agentPlugins })])).toEqual([
+      { agentId: 'vendor-a', configPaths: ['.vendor/settings.json'] },
+    ]);
+  });
+
+  it('gives no config files for an agent whose manifest declares no CLI plugins', () => {
+    expect(agentConfigFiles([manifestOf({ id: 'vendor-b' })])).toEqual([]);
+  });
+
+  it('every builtin agent declares its own config files', () => {
+    const listed = agentConfigFiles(BUILTIN_AGENT_PACKAGES.map((p) => p.manifest));
+    expect(Object.fromEntries(listed.map((l) => [l.agentId, l.configPaths]))).toEqual({
+      claude: ['.claude/settings.json'],
+      codex: ['.codex/config.toml'],
+      opencode: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'],
+    });
   });
 });
 
