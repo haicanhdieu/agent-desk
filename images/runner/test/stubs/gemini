@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+// Test stub for the Gemini CLI: logs argv and the values of the environment names listed in STUB_ENV_NAMES (comma list;
+// null for a name that is not set).
+import { appendFileSync } from 'node:fs';
+
+const names = (process.env.STUB_ENV_NAMES ?? '').split(',').filter(Boolean);
+const env = Object.fromEntries(names.map((name) => [name, process.env[name] ?? null]));
+appendFileSync(process.env.STUB_LOG, `${JSON.stringify({ cmd: 'gemini', argv: process.argv.slice(2), env })}\n`);

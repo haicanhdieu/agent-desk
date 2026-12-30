@@ -121,7 +121,7 @@ describe('runner Dockerfile agent CLIs (BR-52)', () => {
 
   it('every plugin runner.json pins an exact CLI version (drift)', () => {
     const all = runnerJsons();
-    expect(all.map((a) => a.id).sort()).toEqual(['claude', 'codex', 'opencode']);
+    expect(all.map((a) => a.id).sort()).toEqual(['claude', 'codex', 'gemini-cli', 'opencode']);
     for (const { spec } of all) expect(spec.install.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
@@ -150,8 +150,20 @@ describe('runner Dockerfile agent CLIs (BR-52)', () => {
     expect(targets).toEqual({
       claude: ['/etc/claude-code/managed-settings.json'],
       codex: ['/etc/codex/requirements.toml'],
+      'gemini-cli': [
+        '/etc/gemini-cli/settings.json',
+        '/etc/gemini-cli/settings.vertex.json',
+        '/etc/gemini-cli/settings.file.json',
+      ],
       opencode: ['/etc/opencode/opencode.json'],
     });
-    expect(j).toContain('/etc/claude-code/managed-settings.json');
+  });
+
+  it('sets the mode of every managed config in the copy loop, and names none in a later chmod', async () => {
+    const j = await joined();
+    expect(j).toMatch(
+      /fs\.copyFileSync\(path\.join\(dir, c\.file\), c\.target\);\s+fs\.chmodSync\(c\.target, 0o644\);/,
+    );
+    for (const chmod of j.matchAll(/chmod 0[0-7]{3} [^&\n]*/g)) expect(chmod[0]).not.toContain('/etc/');
   });
 });

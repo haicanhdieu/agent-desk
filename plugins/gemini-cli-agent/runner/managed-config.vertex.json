@@ -1,0 +1,87 @@
+{
+  "general": {
+    "enableAutoUpdate": false,
+    "enableAutoUpdateNotification": false,
+    "sessionRetention": {
+      "enabled": false
+    }
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  },
+  "security": {
+    "auth": {
+      "selectedType": "vertex-ai",
+      "enforcedType": "vertex-ai"
+    },
+    "disableYoloMode": false
+  },
+  "hooksConfig": {
+    "enabled": true,
+    "notifications": false
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "agentdesk-session-start",
+            "type": "command",
+            "command": "node /usr/local/lib/agentdesk/agents/gemini-cli/hook.mjs",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "name": "agentdesk-before-agent",
+            "type": "command",
+            "command": "node /usr/local/lib/agentdesk/agents/gemini-cli/hook.mjs",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "name": "agentdesk-after-agent",
+            "type": "command",
+            "command": "node /usr/local/lib/agentdesk/agents/gemini-cli/hook.mjs",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "agentdesk-before-tool",
+            "type": "command",
+            "command": "node /usr/local/lib/agentdesk/agents/gemini-cli/hook.mjs",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "agentdesk-after-tool",
+            "type": "command",
+            "command": "node /usr/local/lib/agentdesk/agents/gemini-cli/hook.mjs",
+            "timeout": 30000
+          }
+        ]
+      }
+    ]
+  }
+}

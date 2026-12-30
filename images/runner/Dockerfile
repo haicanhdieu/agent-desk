@@ -62,7 +62,8 @@ COPY agents/ /usr/local/lib/agentdesk/agents/
 # Each plugin runner dir (commands.sh, prepare.sh, hook.mjs, transcript.mjs, ...) becomes agents/<id>/ (plugins/claude-agent
 # -> agents/claude), the layout the managed configs and the entrypoint name. Each runner.json managedConfigs entry is
 # copied to its target under /etc: Claude managed settings (a repo's .claude/settings.json cannot override them), the
-# Codex requirements layer (hooks run without the hook-trust step) and the lowest-priority OpenCode system config.
+# Codex requirements layer (hooks run without the hook-trust step), the lowest-priority OpenCode system config and one
+# Gemini system settings file per sign-in choice. Each is root-owned, mode 0644.
 RUN node -e ' \
   const fs = require("node:fs"), path = require("node:path"); \
   const root = "/tmp/agentdesk-build/plugins", lib = "/usr/local/lib/agentdesk/agents"; \
@@ -76,6 +77,7 @@ RUN node -e ' \
       if (!/^[/]etc[/][A-Za-z0-9._/-]+$/.test(c.target) || c.target.includes("..") || !/^[A-Za-z0-9._-]+$/.test(c.file)) throw new Error("bad managedConfigs entry in " + d); \
       fs.mkdirSync(path.dirname(c.target), { recursive: true }); \
       fs.copyFileSync(path.join(dir, c.file), c.target); \
+      fs.chmodSync(c.target, 0o644); \
     } \
   }' \
  && rm -rf /tmp/agentdesk-build
@@ -85,7 +87,6 @@ RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/lib/agentdesk/git-credent
     /usr/local/lib/agentdesk/bin/agentdesk-end /usr/local/bin/room.sh \
  && chmod 0644 /usr/local/lib/agentdesk/gateway.mjs /usr/local/lib/agentdesk/room-relay.pl \
     /usr/local/share/agentdesk/seccomp/room.json /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/pod-proxy.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
-    /etc/claude-code/managed-settings.json /etc/codex/requirements.toml /etc/opencode/opencode.json \
     /usr/local/lib/agentdesk/shell/token-env.sh \
  && ln -s /usr/local/lib/agentdesk/shell/token-env.sh /etc/profile.d/agentdesk-token-env.sh \
  && printf '%s\n' '. /usr/local/lib/agentdesk/shell/token-env.sh' >> /etc/bash.bashrc \
