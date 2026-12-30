@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
+import { PLUGIN_PREVIEW_MAX } from '@agentdesk/contracts';
 import type { Db } from '@agentdesk/db';
 import { BUILTIN_AGENT_PACKAGES, createAgentRegistry, type PluginHost } from '@agentdesk/core';
 import { PluginsService } from '../src/setup/plugins.service';
@@ -172,6 +173,21 @@ describe('plugins service: the agent package previews its own config files', () 
     });
     expect(result).toMatchObject({ plugins: [], settingsError: 'unreadable' });
     expect(result.agents).toMatchObject([{ status: 'unreadable', plugins: [PLANNED] }]);
+  });
+
+  it('cuts a list longer than the limit and says how many more there are', async () => {
+    const many = Array.from({ length: PLUGIN_PREVIEW_MAX + 3 }, (_, i) => ({
+      id: `p${i}@vendor`,
+      name: `p${i}`,
+      store: 'vendor',
+    }));
+    const result = await previewWith({
+      ...foreignAgent(),
+      previewPlugins: () => ({ plugins: many, unreadable: false }),
+    });
+    expect(result.plugins).toHaveLength(PLUGIN_PREVIEW_MAX);
+    expect(result.agents[0]?.plugins).toHaveLength(PLUGIN_PREVIEW_MAX);
+    expect(result.agents[0]?.more).toBe(3);
   });
 
   it('is unreadable when previewPlugins throws, and its message is not logged', async () => {

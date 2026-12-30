@@ -94,6 +94,9 @@ export type PlannedPlugin = z.infer<typeof PlannedPlugin>;
 export const AgentPluginsStatus = z.enum(['listed', 'no_config', 'unreadable', 'no_preview']);
 export type AgentPluginsStatus = z.infer<typeof AgentPluginsStatus>;
 
+/** The most plugins one list of the preview holds; the repo's config decides how many there are. */
+export const PLUGIN_PREVIEW_MAX = 100;
+
 /** The plugins of one agent kind configured in the project. `kind` is the agent's plugin id. */
 export const AgentPluginsEntry = z.object({
   kind: ProviderId,
@@ -105,14 +108,17 @@ export const AgentPluginsEntry = z.object({
   /** Those of `configPaths` the default branch has. */
   foundPaths: z.array(z.string().min(1)),
   plugins: z.array(PlannedPlugin),
+  /** How many the repo enables beyond those in `plugins`; absent when the list is whole. */
+  more: z.number().int().positive().optional(),
 });
 export type AgentPluginsEntry = z.infer<typeof AgentPluginsEntry>;
 
 /**
  * What the runner will do with the plugins the repo enables: `agents` has one entry per agent kind configured in the
  * project. `plugins`, `settingsPath` and `settingsError` describe the project's default agent only. `settingsPath` is
- * the repo file previewed; null when the API cannot read that agent's plugin config, so only a setup test or a run
- * shows its plugins. `settingsError` is set when the file could not be read.
+ * the settings file that agent's plugin names for this top-level preview; null when it names none (Codex, OpenCode) or
+ * has no preview, and then only its entry in `agents` says what will install. `settingsError` is set when the file
+ * could not be read.
  */
 export const PluginsDto = z.object({
   plugins: z.array(PlannedPlugin),

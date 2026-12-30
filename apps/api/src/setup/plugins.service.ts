@@ -1,5 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { AgentPluginsEntry, AgentPluginsStatus, PluginsDto } from '@agentdesk/contracts';
+import {
+  PLUGIN_PREVIEW_MAX,
+  type AgentPluginsEntry,
+  type AgentPluginsStatus,
+  type PluginsDto,
+} from '@agentdesk/contracts';
 import { agentConfigFiles, type AgentRegistry, type PluginConfigFile, type PluginPreview } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
@@ -65,13 +70,18 @@ export class PluginsService {
       if (files.some((f) => f.failed) || preview?.unreadable) status = 'unreadable';
       else if (configPaths.length > 0 && found.length === 0) status = 'no_config';
       else if (!preview) status = 'no_preview';
+      const planned = preview?.plugins ?? [];
+      const more = planned.length - PLUGIN_PREVIEW_MAX;
       return {
         kind,
         isDefault: kind === defaultProvider,
         status,
         configPaths,
         foundPaths: found.map((f) => f.path),
-        plugins: (preview?.plugins ?? []).map(({ id, name, store }) => ({ id, name, store, state: 'will_install' })),
+        plugins: planned
+          .slice(0, PLUGIN_PREVIEW_MAX)
+          .map(({ id, name, store }) => ({ id, name, store, state: 'will_install' })),
+        ...(more > 0 && { more }),
       };
     };
 
