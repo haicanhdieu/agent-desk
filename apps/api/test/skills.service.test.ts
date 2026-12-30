@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
 import { BUILTIN_AGENT_PACKAGES, createAgentRegistry, type PluginHost } from '@agentdesk/core';
@@ -8,7 +9,7 @@ const ORG = { orgId: '11111111-1111-4111-8111-111111111111', userId: 'u1' } as c
 const PROJECT_ID = '22222222-2222-4222-8222-222222222222';
 const CODEX = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'codex');
 
-/** An agent that no built-in names: its folders and settings file exist only in its manifest. */
+/** An agent that no built-in names: its folders, settings file and config format exist only in its package. */
 function foreignAgent(): (typeof BUILTIN_AGENT_PACKAGES)[number] {
   if (!CODEX) throw new Error('codex agent package missing');
   return {
@@ -20,7 +21,16 @@ function foreignAgent(): (typeof BUILTIN_AGENT_PACKAGES)[number] {
       agentPlugins: { settingsPath: '.foreign/settings.json' },
       pluginConfigPaths: ['.foreign/settings.json'],
     },
+    previewPlugins: (files) => ({
+      plugins: files.map((f) => ({ id: `${f.text}@vendor`, name: f.text, store: 'vendor' })),
+      unreadable: false,
+    }),
   };
+}
+
+function previewOf(pkg: ReturnType<typeof foreignAgent>) {
+  if (!pkg.previewPlugins) throw new Error('the package has no preview');
+  return pkg.previewPlugins;
 }
 
 const registry = () =>
@@ -124,5 +134,60 @@ describe('plugins service: the settings file comes from the agent manifest', () 
     expect(result.agents).toEqual([
       { kind: 'gone', isDefault: true, status: 'no_preview', configPaths: [], foundPaths: [], plugins: [] },
     ]);
+  });
+});
+
+describe('plugins service: the agent package previews its own config files', () => {
+  async function previewWith(pkg: ReturnType<typeof foreignAgent>) {
+    const agents = createAgentRegistry({ enabled: ['foreign-agent'], packages: [pkg], log: { warn: () => undefined } });
+    const skills = new SkillsService(
+      stubDb([{ id: 'a1', name: 'Foreign', provider: 'foreign', isDefault: true }]),
+      stubHost(async () => 'alpha'),
+      agents,
+    );
+    return new PluginsService(skills, agents).get(ORG, PROJECT_ID);
+  }
+  const PLANNED = { id: 'alpha@vendor', name: 'alpha', store: 'vendor', state: 'will_install' };
+
+  it('lists what previewPlugins reads from the files the repo has', async () => {
+    const previewPlugins = vi.fn(previewOf(foreignAgent()));
+    const result = await previewWith({ ...foreignAgent(), previewPlugins });
+    expect(previewPlugins).toHaveBeenCalledWith([{ path: '.foreign/settings.json', text: 'alpha' }]);
+    expect(result).toMatchObject({ plugins: [PLANNED], settingsPath: '.foreign/settings.json', settingsError: null });
+    expect(result.agents).toMatchObject([{ status: 'listed', plugins: [PLANNED] }]);
+  });
+
+  it('has no preview for an agent whose package has no previewPlugins', async () => {
+    const { previewPlugins: _none, ...pkg } = foreignAgent();
+    const result = await previewWith(pkg);
+    expect(result).toMatchObject({ plugins: [], settingsPath: null, settingsError: null });
+    expect(result.agents).toMatchObject([{ status: 'no_preview', plugins: [] }]);
+  });
+
+  it('is unreadable, keeping what could be read, when the preview could not read part of a file', async () => {
+    const read = previewOf(foreignAgent());
+    const result = await previewWith({
+      ...foreignAgent(),
+      previewPlugins: (files) => ({ ...read(files), unreadable: true }),
+    });
+    expect(result).toMatchObject({ plugins: [], settingsError: 'unreadable' });
+    expect(result.agents).toMatchObject([{ status: 'unreadable', plugins: [PLANNED] }]);
+  });
+
+  it('is unreadable when previewPlugins throws, and its message is not logged', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const result = await previewWith({
+        ...foreignAgent(),
+        previewPlugins: () => {
+          throw new TypeError('quoted repo text');
+        },
+      });
+      expect(result.agents).toMatchObject([{ status: 'unreadable', plugins: [] }]);
+      expect(logged.mock.calls.flat().join(' ')).toContain('TypeError');
+      expect(logged.mock.calls.flat().join(' ')).not.toContain('quoted repo text');
+    } finally {
+      logged.mockRestore();
+    }
   });
 });

@@ -141,12 +141,13 @@ describe('plugins panel', () => {
     });
   });
 
-  it('invalid JSON settings is an empty list with no error (the runner ignores it too)', async () => {
+  it('invalid JSON settings is unreadable, not listed with no plugins', async () => {
     const { projectId } = await projectWith('{ not json');
-    expect(expectContract('setup.plugins', await plugins(projectId))).toMatchObject({
+    expect(expectContract('setup.plugins', await plugins(projectId))).toEqual({
       plugins: [],
       settingsPath: SETTINGS_PATH,
-      settingsError: null,
+      settingsError: 'unreadable',
+      agents: [claudeEntry([], { status: 'unreadable' })],
     });
   });
 

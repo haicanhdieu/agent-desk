@@ -52,8 +52,8 @@ describe('login manifest', () => {
     }
   });
 
-  it('CONTRACT_VERSION is 2.22.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.22.0');
+  it('CONTRACT_VERSION is 2.23.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.23.0');
   });
 });
 

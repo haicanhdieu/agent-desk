@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { AgentPluginsEntry, AgentPluginsStatus, PlannedPlugin, PluginsDto } from '@agentdesk/contracts';
-import { agentConfigFiles, agentPluginStores, selectPlugins, type AgentRegistry } from '@agentdesk/core';
+import type { AgentPluginsEntry, AgentPluginsStatus, PluginsDto } from '@agentdesk/contracts';
+import { agentConfigFiles, type AgentRegistry } from '@agentdesk/core';
+import type { PluginConfigFile, PluginPreview } from '@agentdesk/plugin-sdk';
 import type { OrgContext } from '../auth/org-context';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { SkillsService } from '../skills/skills.service';
@@ -13,15 +14,6 @@ interface RepoFile {
   text: string | null;
 }
 
-/** The plugins a settings file enables, as the response lists them. */
-const planned = (text: string | null): PlannedPlugin[] =>
-  selectPlugins(text).install.map(({ plugin, store }) => ({
-    id: `${plugin}@${store}`,
-    name: plugin,
-    store,
-    state: 'will_install',
-  }));
-
 @Injectable()
 export class PluginsService {
   private readonly log = new Logger(PluginsService.name);
@@ -33,22 +25,20 @@ export class PluginsService {
 
   /**
    * What the runner will do with the plugins the repo enables. The route needs `setup:read` on the project (the lookup
-   * is RLS-scoped, so another org's project is a 404). Repo file text is untrusted: it is parsed as JSON by
-   * `selectPlugins` and never logged, interpolated or returned.
+   * is RLS-scoped, so another org's project is a 404). Repo file text is untrusted: only the agent package's
+   * `previewPlugins` parses it, and it is never logged, interpolated or returned.
    *
    * `agents` has one entry per agent kind configured in the project, from the config files its manifest declares. An
-   * agent whose manifest names no settings file has no preview: the API does not read its config format, and another
-   * agent's file says nothing about its runs. The top-level fields describe the default agent only.
+   * agent whose package has no `previewPlugins` has no preview, and another agent's file says nothing about its runs.
+   * The top-level fields describe the default agent only.
    *
-   * A missing file and unparseable JSON both give an empty list with no error (the runner ignores both the same way).
-   * A provider failure marks what it touches unreadable and still gives a 200, so the tab renders; it is logged by
-   * error name only because messages can quote repo text.
+   * A missing file gives an empty list with no error. A provider failure, or text the preview cannot read, marks what it
+   * touches unreadable and still gives a 200, so the tab renders; it is logged by error name only because messages can
+   * quote repo text.
    */
   async get(org: OrgContext, projectId: string): Promise<PluginsDto> {
     const { host, project, defaultProvider, agents } = await this.skills.codeHostFor(org, projectId);
-    const manifests = this.registry.list().map((p) => p.manifest);
-    const stores = agentPluginStores(manifests);
-    const declared = agentConfigFiles(manifests);
+    const declared = agentConfigFiles(this.registry.list().map((p) => p.manifest));
 
     // Each file is read once, however many answers need it.
     const reads = new Map<string, Promise<RepoFile>>();
@@ -70,15 +60,20 @@ export class PluginsService {
     const entry = async (kind: string): Promise<AgentPluginsEntry> => {
       const configPaths = declared.find((d) => d.agentId === kind)?.configPaths ?? [];
       const files = await Promise.all(configPaths.map(async (path) => ({ path, ...(await read(path)) })));
-      const foundPaths = files.filter((f) => f.text !== null).map((f) => f.path);
-      const store = stores.find((s) => s.agentId === kind);
-      const settings = store ? await read(store.settingsPath) : undefined;
+      const found = files.flatMap(({ path, text }) => (text === null ? [] : [{ path, text }]));
+      const preview = this.preview(kind, found);
       let status: AgentPluginsStatus = 'listed';
-      if (files.some((f) => f.failed) || settings?.failed) status = 'unreadable';
-      else if (configPaths.length > 0 && foundPaths.length === 0) status = 'no_config';
-      else if (!store) status = 'no_preview';
-      const plugins = planned(settings?.text ?? null);
-      return { kind, isDefault: kind === defaultProvider, status, configPaths, foundPaths, plugins };
+      if (files.some((f) => f.failed) || preview?.unreadable) status = 'unreadable';
+      else if (configPaths.length > 0 && found.length === 0) status = 'no_config';
+      else if (!preview) status = 'no_preview';
+      return {
+        kind,
+        isDefault: kind === defaultProvider,
+        status,
+        configPaths,
+        foundPaths: found.map((f) => f.path),
+        plugins: (preview?.plugins ?? []).map(({ id, name, store }) => ({ id, name, store, state: 'will_install' })),
+      };
     };
 
     // The default agent's kind first, then by kind.
@@ -87,13 +82,28 @@ export class PluginsService {
     );
     const entries = await Promise.all(kinds.map(entry));
 
-    const settingsPath = stores.find((s) => s.agentId === defaultProvider)?.settingsPath ?? null;
-    const settings = settingsPath === null ? undefined : await read(settingsPath);
+    // The default agent is described even when the project has no agent of that kind yet.
+    const pkg = defaultProvider === null ? undefined : this.registry.get(defaultProvider);
+    const settingsPath = pkg?.previewPlugins ? (pkg.manifest.agentPlugins?.settingsPath ?? null) : null;
+    const lead = settingsPath === null || defaultProvider === null ? undefined : await entry(defaultProvider);
+    const unreadable = lead?.status === 'unreadable';
     return {
-      plugins: planned(settings?.text ?? null),
+      plugins: unreadable ? [] : (lead?.plugins ?? []),
       settingsPath,
-      settingsError: settings?.failed ? 'unreadable' : null,
+      settingsError: unreadable ? 'unreadable' : null,
       agents: entries,
     };
+  }
+
+  /** What the kind's package reads from the files the repo has; undefined when it has no preview. */
+  private preview(kind: string, files: PluginConfigFile[]): PluginPreview | undefined {
+    const pkg = this.registry.get(kind);
+    if (!pkg?.previewPlugins) return undefined;
+    try {
+      return pkg.previewPlugins(files);
+    } catch (err) {
+      this.log.warn(`could not preview plugins: ${errorName(err)}`);
+      return { plugins: [], unreadable: true };
+    }
   }
 }

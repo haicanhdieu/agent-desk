@@ -160,9 +160,27 @@ export interface AgentRuntime {
   }): Promise<AgentConnectionStatus>;
 }
 
+/** One of the manifest's `pluginConfigPaths` that the repo has, with its text. The text is untrusted repo content. */
+export interface PluginConfigFile {
+  path: string;
+  text: string;
+}
+
+/** What a run of the agent would install. An id is shown to people, so it never holds a source address. */
+export interface PluginPreview {
+  plugins: { id: string; name: string; store: string }[];
+  /** A file, or part of one, could not be read; `plugins` holds only what could. Never guess the rest. */
+  unreadable: boolean;
+}
+
 export interface AgentPackage {
   manifest: AgentManifest;
   create(deps: PluginDeps): AgentRuntime;
+  /**
+   * Reads what a run would install from the agent's config files, so the host needs no knowledge of their format.
+   * Absent: the host shows no preview. Parses the text only, with no I/O, and never runs or returns it.
+   */
+  previewPlugins?: (files: readonly PluginConfigFile[]) => PluginPreview;
 }
 
 /** Parses the manifest and returns the package; throws on a bad manifest or another contract major. */
