@@ -141,6 +141,17 @@ describe('gemini hook state lines', () => {
     expect(await lines()).toEqual(['agentdesk: state working']);
   });
 
+  // The CLI's yolo policy still asks a person for ask_user; BeforeTool fires before that dialog, AfterTool after it.
+  it('ask_user is needs_input with its question while the person is asked, and working after the answer', async () => {
+    const ask = { tool_name: 'ask_user', tool_input: { questions: [{ question: 'Which branch?' }] } };
+    send(await recorded('BeforeTool'));
+    send({ ...(await recorded('BeforeTool')), ...ask });
+    const asked = ['agentdesk: state working', `agentdesk: state needs_input question ${b64('Which branch?')}`];
+    expect(await lines()).toEqual(asked);
+    send({ ...(await recorded('AfterTool')), ...ask });
+    expect(await lines()).toEqual([...asked, 'agentdesk: state working']);
+  });
+
   it('a payload that is not a JSON object changes nothing and exits 0', async () => {
     for (const input of ['{not json', '[1]', 'null']) {
       const r = feed(input);

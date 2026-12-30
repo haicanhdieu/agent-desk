@@ -163,16 +163,24 @@ const emit = (word, rest) => {
 };
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const deny = (reason) => process.stdout.write(`${JSON.stringify({ decision: 'deny', reason })}\n`);
+// The CLI asks a person for `ask_user` in yolo mode too (its policies/yolo.toml).
+const isAsk = input.tool_name === 'ask_user';
 switch (input.hook_event_name) {
   case 'BeforeAgent':
     declared = undefined;
     emit('working');
     break;
   case 'BeforeTool':
-    if (last !== 'working' || firstInPod) {
+    if (isAsk) {
+      const q = Array.isArray(input.tool_input?.questions) ? input.tool_input.questions[0]?.question : undefined;
+      emit('needs_input', `question ${noteArg(q)}`);
+    } else if (last !== 'working' || firstInPod) {
       // `firstInPod`: a saved `working` from an earlier pod (resume) must not hide a startup needs_input line.
       emit('working');
     }
+    break;
+  case 'AfterTool':
+    if (isAsk) emit('working');
     break;
   case 'AfterAgent':
     if (declared && (declared.state === 'done' || declared.state === 'needs_input')) {
