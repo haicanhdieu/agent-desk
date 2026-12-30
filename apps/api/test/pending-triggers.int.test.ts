@@ -199,6 +199,28 @@ describe('adopt', () => {
     expect(await runByComment(orgA, h.commentId)).toMatchObject({ args: 'fast', command: 'code-review' });
   });
 
+  it('#772: a command refused as unlinked still starts by hand after its side gets no automatic trigger', async () => {
+    const h = await seedHeld(orgA, p1, UNLINKED);
+    const setMode = async (triggerMode: 'polling' | 'none') => {
+      const res = await t.app.inject({
+        method: 'PATCH',
+        url: `/api/projects/${p1}`,
+        headers: { cookie: c.alice },
+        payload: { triggerMode },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    await setMode('none');
+    try {
+      const res = await adopt(p1, h.id, c.mia);
+      expect(res.statusCode, res.body).toBe(201);
+      expect(await runByComment(orgA, h.commentId)).toMatchObject({ triggerSource: 'manual' });
+      expect((await rowOf(orgA, h.id))?.status).toBe('adopted');
+    } finally {
+      await setMode('polling');
+    }
+  });
+
   it('BR-12: a viewer gets 403 and no run starts', async () => {
     const h = await seedHeld(orgA, p1, UNLINKED);
     expect((await adopt(p1, h.id, c.vic)).statusCode).toBe(403);
