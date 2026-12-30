@@ -966,6 +966,21 @@ test.describe('run detail Usage section', () => {
       await costInfo(page).tap();
       await expect(costTip(page)).toHaveCount(0);
     });
+
+    test('cost tooltip: a tap-opened tooltip stays open when the mouse pointer leaves, and a tap outside still closes it', async ({
+      page,
+    }) => {
+      await openDetail(page, USAGE_RUNS.oneModel);
+      await costInfo(page).tap();
+      await expect(costTip(page)).toBeVisible();
+
+      await costInfo(page).hover();
+      await page.mouse.move(0, 0);
+      await expect(costTip(page)).toBeVisible();
+
+      await usageSection(page).getByText('Total tokens').tap();
+      await expect(costTip(page)).toHaveCount(0);
+    });
   });
 
   test('TC-5.2: a run with no recorded usage reads No usage data and shows no numbers, cost, note or Models', async ({
