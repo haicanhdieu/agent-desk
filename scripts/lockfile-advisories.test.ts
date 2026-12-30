@@ -17,9 +17,12 @@ const parse = (version: string): Version => {
 };
 
 const compare = (a: Version, b: Version): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+/** A prerelease sorts below its release, so a prerelease of `before` does not carry the fix yet. */
 const inRange = (version: string, from: string, before: string): boolean => {
   const v = parse(version);
-  return compare(v, parse(from)) >= 0 && compare(v, parse(before)) < 0;
+  const prerelease = version.split('+')[0]?.includes('-') ?? false;
+  const toFix = compare(v, parse(before));
+  return compare(v, parse(from)) >= 0 && (toFix < 0 || (prerelease && toFix === 0));
 };
 
 /** Every `name@version` resolved in the `packages:` section of the lockfile. */
@@ -96,6 +99,12 @@ describe('pnpm-lock.yaml', () => {
 
   it('parses the resolved packages', () => {
     expect(resolved.get('esbuild')?.length).toBeGreaterThan(0);
+  });
+
+  it('treats a prerelease of the first fixed version as still affected', () => {
+    expect(inRange('7.1.1-beta.1', '7.0.0', '7.1.1')).toBe(true);
+    expect(inRange('7.1.1', '7.0.0', '7.1.1')).toBe(false);
+    expect(inRange('7.1.1+build-1', '7.0.0', '7.1.1')).toBe(false);
   });
 
   it.each(ADVISORIES)('resolves no $name version affected by Dependabot alert $alert ($summary)', (advisory) => {
