@@ -5,7 +5,7 @@ export * from './redact';
 export * from './run-author';
 export * from './adapters/types';
 export * from './adapters/project';
-export * from './plugins/select-plugins';
+export * from './plugins/agent-config-files';
 export * from './temporal-names';
 export * from './temporal-connection';
 export * from './secrets/secret-store';

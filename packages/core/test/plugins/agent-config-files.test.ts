@@ -5,7 +5,7 @@ import { defineAgentPackage, type AgentManifest, type AgentPackage } from '@agen
 import { describe, expect, it } from 'vitest';
 import { createAgentRegistry } from '../../src/agents/registry';
 import { BUILTIN_AGENT_PACKAGES } from '../../src/providers/builtin';
-import { agentConfigFiles, agentPluginStores } from '../../src/plugins/select-plugins';
+import { agentConfigFiles } from '../../src/plugins/agent-config-files';
 
 const base = BUILTIN_AGENT_PACKAGES[0];
 if (base === undefined) throw new Error('no builtin agent package');
@@ -21,34 +21,6 @@ const manifestOf = (over: Partial<AgentManifest>): AgentManifest => ({ ...bare, 
 
 const vendor = (id: string, over: Partial<AgentManifest>): AgentPackage =>
   defineAgentPackage({ manifest: manifestOf({ id, ...over }), create: base.create });
-
-describe('agentPluginStores reads the manifest', () => {
-  it('returns the settings file each manifest declares', () => {
-    const stores = agentPluginStores([
-      manifestOf({
-        id: 'vendor-a',
-        agentPlugins: { settingsPath: '.vendor/settings.json' },
-      }),
-    ]);
-    expect(stores).toEqual([{ agentId: 'vendor-a', settingsPath: '.vendor/settings.json' }]);
-  });
-
-  it('leaves out an agent whose manifest declares no CLI plugins', () => {
-    expect(agentPluginStores([manifestOf({ id: 'vendor-b' })])).toEqual([]);
-  });
-
-  it('leaves out an agent that declares only pluginConfigPaths, with no settings file to preview', () => {
-    const pluginConfigPaths = ['.vendor/config.toml'];
-    expect(agentPluginStores([manifestOf({ id: 'vendor-a', pluginConfigPaths })])).toEqual([]);
-  });
-
-  it('every builtin agent that declares CLI plugins is listed with its own settings path', () => {
-    const manifests = BUILTIN_AGENT_PACKAGES.map((p) => p.manifest);
-    const listed = agentPluginStores(manifests);
-    const declared = manifests.flatMap((m) => (m.agentPlugins ? [m.id] : []));
-    expect(listed.map((l) => l.agentId)).toEqual(declared);
-  });
-});
 
 describe('agentConfigFiles reads the manifest', () => {
   it('returns the config files each manifest declares', () => {

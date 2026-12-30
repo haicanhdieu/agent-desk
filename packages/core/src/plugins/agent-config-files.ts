@@ -4,21 +4,6 @@ import type { AgentManifest } from '@agentdesk/plugin-sdk';
 // An app may not import the plugin SDK, so the preview's types reach it from here.
 export type { PluginConfigFile, PluginPreview } from '@agentdesk/plugin-sdk';
 
-export interface AgentPluginStores {
-  agentId: string;
-  /** The repo file the agent keeps its plugin settings in (`enabledPlugins` lives there). */
-  settingsPath: string;
-}
-
-/** The agents whose plugin settings the host can preview: those whose manifest declares `agentPlugins`. */
-export function agentPluginStores(
-  manifests: readonly Pick<AgentManifest, 'id' | 'agentPlugins'>[],
-): AgentPluginStores[] {
-  return manifests.flatMap((m) =>
-    m.agentPlugins ? [{ agentId: m.id, settingsPath: m.agentPlugins.settingsPath }] : [],
-  );
-}
-
 export interface AgentConfigFiles {
   agentId: string;
   /** The repo files a run of this agent reads its plugins from. */
