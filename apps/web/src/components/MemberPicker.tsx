@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { Button, TextInput } from '@/ds';
 import type { MemberPickerOption, MemberPickerState } from '@/mocks/types';
@@ -9,6 +9,8 @@ export const PICKER_OVERSCAN = 5;
 const ROW_PX = 36;
 const LOAD_THRESHOLD = 5;
 const MAX_QUERY = 100;
+/** A tap may move this far; more is a touch scroll. */
+const TAP_SLOP_PX = 8;
 const LOAD_MORE_LABEL = 'Load more people';
 
 /** A person in the list. `detail` is a muted extra (a provider's stable id); `disabledReason` makes it unselectable. */
@@ -92,6 +94,23 @@ export function MemberPicker(p: MemberPickerProps) {
   const requestedAt = useRef(-1);
   const focusAfterLoad = useRef<number | null>(null);
   const [moreLoaded, setMoreLoaded] = useState(0);
+  // A list scrolled by arrow keys, Home or End must not page by itself: "Load more people" would be gone on arrival.
+  const [scrolledByKeys, setScrolledByKeys] = useState(false);
+  const scrolledByUser = () => setScrolledByKeys(false);
+  // Pressing an option is a pick, not a scroll: paging there would replace "Load more people" before its click.
+  // Other buttons pick nothing (the middle one starts autoscroll).
+  const pressedScrollBox = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button === 0 && e.target instanceof Element && e.target.closest('[role="option"]')) return;
+    scrolledByUser();
+  };
+  const touchStartY = useRef(0);
+  const startedTouch = (e: TouchEvent<HTMLDivElement>) => {
+    touchStartY.current = e.touches[0]?.clientY ?? 0;
+  };
+  const movedTouch = (e: TouchEvent<HTMLDivElement>) => {
+    const y = e.touches[0]?.clientY;
+    if (y !== undefined && Math.abs(y - touchStartY.current) > TAP_SLOP_PX) scrolledByUser();
+  };
 
   const busy = state.kind === 'loadingMore' || state.kind === 'searching' || state.kind === 'loading';
   const endRow = hasMore && options.length > 0;
@@ -118,14 +137,14 @@ export function MemberPicker(p: MemberPickerProps) {
 
   // Scroll-driven paging: ask once per loaded count, and never while loading or after a failed page.
   useEffect(() => {
-    if (!open) return;
+    if (!open || scrolledByKeys) return;
     const loading = busy || state.kind === 'error' || state.kind === 'loadMoreError';
     if (requestedAt.current === options.length) return;
     if (shouldLoadMore({ lastRenderedIndex: lastRendered, loadedCount: options.length, hasMore, loading })) {
       requestedAt.current = options.length;
       p.onLoadMore();
     }
-  }, [open, lastRendered, options.length, hasMore, busy, state.kind, p]);
+  }, [open, scrolledByKeys, lastRendered, options.length, hasMore, busy, state.kind, p]);
 
   // A new search starts a new list: forget which page was asked for and any pending focus move.
   useEffect(() => {
@@ -153,6 +172,7 @@ export function MemberPicker(p: MemberPickerProps) {
   const moveTo = (i: number) => {
     if (count === 0) return;
     const next = Math.max(0, Math.min(count - 1, i));
+    setScrolledByKeys(true);
     virtualizer.scrollToIndex(next);
     setActive(next);
   };
@@ -269,7 +289,15 @@ export function MemberPicker(p: MemberPickerProps) {
           )}
           {empty && <div className={styles.note}>{query.trim() ? copy.noMatch(query.trim()) : copy.empty}</div>}
           {count > 0 && (
-            <div ref={scrollRef} className={styles.scroll} style={{ height: Math.min(count, PICKER_ROWS) * ROW_PX }}>
+            <div
+              ref={scrollRef}
+              className={styles.scroll}
+              style={{ height: Math.min(count, PICKER_ROWS) * ROW_PX }}
+              onWheel={scrolledByUser}
+              onTouchStart={startedTouch}
+              onTouchMove={movedTouch}
+              onPointerDown={pressedScrollBox}
+            >
               <div
                 id={listId}
                 role="listbox"

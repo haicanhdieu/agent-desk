@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { manyPickerOptions, memberPickerOptions } from '@/mocks';
@@ -306,6 +306,74 @@ describe('MemberPicker paging', () => {
     });
     await user.click(screen.getByRole('combobox'));
     expect(failed.onLoadMore).not.toHaveBeenCalled();
+  });
+});
+
+/** jsdom does not scroll: move the scroll box as the browser does after `scrollToIndex`. */
+const scrollTo = (row: number) => {
+  const box = screen.getByRole('listbox').parentElement as HTMLElement;
+  box.scrollTop = row * ROW;
+  fireEvent.scroll(box);
+};
+
+describe('MemberPicker paging by keyboard', () => {
+  it('keeps "Load more people" after End scrolls to the last person, and still loads on a later user scroll', async () => {
+    const user = userEvent.setup();
+    const { onLoadMore } = setup({ options: manyPickerOptions.slice(0, 20), hasMore: true, total: 45 });
+    await user.click(screen.getByRole('combobox'));
+    await user.keyboard('{End}');
+    scrollTo(20 - PICKER_ROWS);
+    expect(onLoadMore).not.toHaveBeenCalled();
+    fireEvent.wheel(screen.getByRole('listbox'));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  const endThenScroll = async () => {
+    const user = userEvent.setup();
+    const { onLoadMore } = setup({ options: manyPickerOptions.slice(0, 20), hasMore: true, total: 45 });
+    await user.click(screen.getByRole('combobox'));
+    await user.keyboard('{End}');
+    scrollTo(20 - PICKER_ROWS);
+    return onLoadMore;
+  };
+
+  it('does not page by itself when a person or "Load more people" is pressed or tapped', async () => {
+    const onLoadMore = await endThenScroll();
+    for (const name of [/Person 020/, 'Load more people']) {
+      const option = screen.getByRole('option', { name });
+      fireEvent.pointerDown(option);
+      fireEvent.touchStart(option);
+    }
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  const touch = (from: number, to: number) => {
+    const option = screen.getByRole('option', { name: /Person 020/ });
+    fireEvent.touchStart(option, { touches: [{ clientY: from }] });
+    fireEvent.touchMove(option, { touches: [{ clientY: to }] });
+  };
+
+  it('does not page when a tap moves only a few pixels', async () => {
+    const onLoadMore = await endThenScroll();
+    touch(100, 104);
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a pointer press on the scroll box', (box: HTMLElement) => fireEvent.pointerDown(box)],
+    ['a touch drag over a person', () => touch(100, 60)],
+    [
+      'a middle-button press on a person',
+      () =>
+        fireEvent(
+          screen.getByRole('option', { name: /Person 020/ }),
+          new MouseEvent('pointerdown', { bubbles: true, button: 1 }),
+        ),
+    ],
+  ])('pages again after %s', async (_name, input) => {
+    const onLoadMore = await endThenScroll();
+    input(screen.getByRole('listbox').parentElement as HTMLElement);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 });
 

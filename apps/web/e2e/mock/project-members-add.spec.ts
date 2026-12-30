@@ -172,11 +172,16 @@ test.describe('BR-7: the Person picker and the field errors', () => {
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
+    const seen = watchPicker(page);
     await openAdd(page);
     await combobox(page).click();
     await expect(options(page).first()).toBeVisible();
     // End goes to the last person, ArrowDown to the "Load more people" option.
     await page.keyboard.press('End');
+    // Let the list handle the scroll that End caused: it must not load the next page by itself.
+    await expect(dialog(page).locator('[role="option"][data-active]')).toBeInViewport();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(seen.map((r) => r.page)).not.toContain('2');
     await page.keyboard.press('ArrowDown');
     await expect(options(page).filter({ hasText: 'Load more people' })).toHaveAttribute('data-active', 'true');
     await page.keyboard.press('Enter');
@@ -185,6 +190,42 @@ test.describe('BR-7: the Person picker and the field errors', () => {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(combobox(page)).toHaveValue(/\(person\d+\)$|^Person \d+$/);
+  });
+
+  test('#762: arrowing down the loaded people reaches Load more people without loading page 2', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
+    const seen = watchPicker(page);
+    await openAdd(page);
+    await combobox(page).click();
+    await expect(options(page).first()).toBeVisible();
+    const active = dialog(page).locator('[role="option"][data-active]');
+    // One ArrowDown per person on the first page, each waited for so the list handles its scroll.
+    for (let position = 1; position <= 20; position += 1) {
+      await page.keyboard.press('ArrowDown');
+      await expect(active).toHaveAttribute('aria-posinset', String(position));
+      await expect(active).toBeInViewport();
+    }
+    await page.keyboard.press('ArrowDown');
+    await expect(active).toHaveText('Load more people');
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(seen.map((r) => r.page)).not.toContain('2');
+  });
+
+  test('#762: a mouse wheel on the list loads page 2 again after a keyboard move', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
+    const seen = watchPicker(page);
+    await openAdd(page);
+    await combobox(page).click();
+    await expect(options(page).first()).toBeVisible();
+    await page.keyboard.press('End');
+    await expect(dialog(page).locator('[role="option"][data-active]')).toBeInViewport();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(seen.map((r) => r.page)).not.toContain('2');
+
+    await page.getByRole('listbox', { name: 'People' }).hover();
+    await page.mouse.wheel(0, 400);
+    await expect.poll(() => seen.map((r) => r.page)).toContain('2');
+    await expect(dialog(page).getByRole('status')).toHaveText('20 more people loaded');
   });
 
   test('TC-7.7: typing % and then _ matches only the people holding that literal character', async ({ page }) => {
