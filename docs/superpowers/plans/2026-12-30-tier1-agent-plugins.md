@@ -501,15 +501,15 @@ it.each(['not a sign-in file', '{}', NO_REFRESH_TOKEN, '[]'])('declares nothing 
 
 WI-8. Sections as in `plugins/codex-agent/docs/user-guides/connect-codex-api-key.md`. Task 8's contract test checks the content (this task has no code of its own to test).
 
-- [ ] **Step 1: Write the guides.** Each has: before you start, who can do it, create the value (exact steps and where), the field table with `- **<value label>**`, billing, "never shown again", errors, and official links with the date checked. Each names "Add your agent" and "Credential type", as the Codex guides do.
-- [ ] **Step 2: Sentences the rules fix.**
+- [x] **Step 1: Write the guides.** Each has: before you start, who can do it, create the value (exact steps and where), the field table with `- **<value label>**`, billing, "never shown again", errors, and official links with the date checked. Each names "Add your agent" and "Credential type", as the Codex guides do.
+- [x] **Step 2: Sentences the rules fix.**
   - All three (BR-22): a used-up quota, an overloaded service or a wrong model name can leave a run showing as working; check the run's terminal. The sign-in file guide says the same of a sign-in withdrawn during a run.
   - Errors in all three: a project variable with the same name as the credential variable (`GEMINI_API_KEY`, `GOOGLE_API_KEY`) makes the run fail at start (BR-31); the repository's own commands see the run's values too.
   - Sign-in file: only Gemini Code Assist Standard or Enterprise licences work; free, AI Pro and AI Ultra accounts do not (BR-27). Set `GOOGLE_CLOUD_PROJECT` as a project variable to the licence's Google Cloud project ID (BR-29). How to make and show `~/.gemini/oauth_creds.json`, and that it must hold a refresh token.
   - Vertex AI: the key needs neither a project ID nor a region.
   - A source note: checked against the vendor's documents and fake hosts, not with a real account.
-- [ ] **Step 3: Index.** Three rows in `docs/user-guides/README.md` in the existing table shape. Check each relative link opens the file.
-- [ ] **Step 4: Commit** `docs(gemini-cli): add the three setup guides`.
+- [x] **Step 3: Index.** Three rows in `docs/user-guides/README.md` in the existing table shape. Check each relative link opens the file.
+- [x] **Step 4: Commit** `docs(gemini-cli): add the three setup guides`.
 
 ### Task 8: Gemini manifest, model list and adapter
 
