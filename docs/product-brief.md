@@ -205,7 +205,7 @@ One plugin can be both repository and board. Signing in with GitHub and connecti
 
 OpenID Connect covers any other identity system that supports that standard. A "fake" plugin exists for development and tests only.
 
-**Planned:** more agents, shown as "coming soon" (Gemini CLI, Copilot CLI and others), and more boards, such as Monday and Asana. Ready-made workflows outside software development are also planned. Every project needs a code repository, even if its tickets live elsewhere.
+**Planned:** more agents (Gemini CLI, Copilot CLI and others), and more boards, such as Monday and Asana. Ready-made workflows outside software development are also planned. Every project needs a code repository, even if its tickets live elsewhere.
 
 ### Turning a plugin on
 

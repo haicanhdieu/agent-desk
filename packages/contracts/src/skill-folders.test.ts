@@ -39,6 +39,8 @@ describe('skillFolders', () => {
     ['claude', ['.agent/skills', '.claude/skills']],
     ['codex', ['.agent/skills', '.agents/skills']],
     ['opencode', ['.agent/skills', '.opencode/skills', '.agents/skills', '.claude/skills']],
+    ['gemini-cli', ['.agent/skills', '.agents/skills']],
+    ['github-copilot-cli', ['.agent/skills', '.agents/skills']],
   ] as const)('%s: the shared store first, then the folders its CLI loads, with no repeat', (kind, folders) => {
     expect(skillFolders(kind)).toEqual(folders);
   });
@@ -63,6 +65,8 @@ describe('skill links', () => {
     ['claude', '.claude/skills'],
     ['codex', '.agents/skills'],
     ['opencode', '.opencode/skills'],
+    ['gemini-cli', '.agents/skills'],
+    ['github-copilot-cli', '.agents/skills'],
   ] as const)('%s links into its provider-native folder', (kind, folder) => {
     expect(skillLinkFolder(kind)).toBe(folder);
   });

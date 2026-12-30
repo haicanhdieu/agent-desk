@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { credentialSecretName } from '@agentdesk/core';
 import type { AgentHttpGet } from '../src/agents/agents.service';
 import { withOrg } from '@agentdesk/db';
-import { AGENT_KINDS_COMING_SOON, type AgentDto, type AgentModelsDto, type Page } from '@agentdesk/contracts';
+import { type AgentDto, type AgentModelsDto, type Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -17,6 +17,20 @@ let t: TestApp;
 const logged: string[] = [];
 const httpCalls: { url: string; headers: Record<string, string> }[] = [];
 const PLUGINS = 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent';
+const NOT_INSTALLED = [
+  'gemini-cli',
+  'github-copilot-cli',
+  'cursor',
+  'amp',
+  'aider',
+  'cline',
+  'goose',
+  'qwen-code',
+  'kiro',
+  'google-antigravity',
+  'antigravity',
+  'nope',
+];
 const agentHttp: AgentHttpGet = (url, headers) => {
   httpCalls.push({ url: url.toString(), headers });
   return Promise.resolve({ status: 200, json: { data: [{ id: `m-${headers['x-api-key'] ?? 'none'}` }] } });
@@ -179,11 +193,9 @@ describe('create and default (BR-6, BR-62)', () => {
     ).toBe(201);
   });
 
-  it('refuses each Coming-soon and unknown provider with 422 on /provider, and opencode is 201 (BR-51)', async () => {
+  it('refuses each provider that is not installed with 422 on /provider, and opencode is 201 (BR-51)', async () => {
     const w = await world();
-    const names = [...AGENT_KINDS_COMING_SOON.map((k) => k.id), 'antigravity', 'nope'];
-    expect(names.length).toBeGreaterThanOrEqual(10);
-    for (const provider of names) {
+    for (const provider of NOT_INSTALLED) {
       const res = await create(w, { provider, name: `x-${provider}` });
       expect(res.statusCode, provider).toBe(422);
       expect(pointersOf(res)).toContain('/provider');

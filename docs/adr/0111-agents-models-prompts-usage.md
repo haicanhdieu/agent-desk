@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-26 against 91b2c371 plus the two-line default change; the prompt templates per trigger type on 2026-12-29 with the #750 change; the project-wide limit columns re-checked against 95936ad6
+- Last verified: 2026-12-26 against 91b2c371 plus the two-line default change; the prompt templates per trigger type on 2026-12-29 with the #750 change; the project-wide limit columns re-checked against 95936ad6; the refusal of a provider that is not installed on 2026-12-30 with the #752 change
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
@@ -49,7 +49,7 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 - The agent's address, credential and max turns are read when the pod starts or resumes, not frozen. `apps/worker/src/activities/run.activities.impl.ts`
 - Run time limit, paused keep, finished keep, idle end, automatic resumes, the kept finished-run count (`kept_done_sessions_max`) and Auto requeue (`auto_requeue`) are project-wide columns on `projects`. Max turns is per agent. The old limit columns on `agents` are unread. `apps/api/src/agents/agents.service.ts`
 - Delete is refused (409) for the only agent, the default, an agent a spawner names, or one used by a run that is not final or has a kept session. The spawner refusal says how many spawners name it and lists up to five, a command spawner by its command and a schedule spawner by its name. Old runs keep the frozen name. `apps/api/src/agents/blocking-runs.ts`, `apps/api/src/agents/agents.service.ts`
-- Other providers are listed as "coming soon" and are not plugins; the API refuses them on `/provider` (422). `packages/contracts/src/agent-coming-soon.ts`, `apps/api/src/agents/agents.service.ts`
+- An id no installed plugin carries is refused 422 on `/provider`. `apps/api/src/agents/agents.service.ts`, `apps/api/src/agents/provider-pipe.ts`
 
 ### Prompts
 

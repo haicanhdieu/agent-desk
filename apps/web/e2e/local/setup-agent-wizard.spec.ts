@@ -82,17 +82,23 @@ async function expectPickerUntouched(page: Page): Promise<void> {
     await expect(radio).not.toBeChecked();
   }
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  // The top bar's notification bell says "coming soon" too, so both checks stay inside the step.
+  const step = page.getByRole('main');
+  await expect(step.getByRole('group', { name: 'Agent', exact: true }).getByRole('radio')).toHaveCount(
+    PROVIDER_LABELS.length,
+  );
+  await expect(step.getByText(/coming soon/i)).toHaveCount(0);
 }
 
 test.describe('BR-53: the Agent step on the real stack', () => {
-  test('TC-53.4: an owner opens step 2 of a new project with nothing preselected and three choosable providers', async ({
+  test('TC-53.4: an owner opens step 2 of a new project with nothing preselected, three provider cards and no Coming soon chip', async ({
     page,
   }) => {
     await signInAndStartProject(page);
     await expectPickerUntouched(page);
   });
 
-  test('TC-53.5: an org admin opens step 2 and sees the same picker', async ({ browser }) => {
+  test('TC-53.5: an org admin opens step 2 and sees the same three cards and no chip', async ({ browser }) => {
     await withScope(async (scope) => {
       const org = await scope.org('o');
       const owner = await scope.person(browser);

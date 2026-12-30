@@ -73,7 +73,7 @@ const dayOf = (iso: string) =>
 const RawAgents = z.object({
   items: z.array(z.object({ id: z.string(), credential: z.record(z.string(), z.unknown()) })),
 });
-const COMING_SOON = [
+const NOT_INSTALLED = [
   'gemini-cli',
   'github-copilot-cli',
   'cursor',
@@ -753,10 +753,12 @@ test.describe('BR-50: the old agent route acts on the default agent', () => {
 });
 
 test.describe('BR-51: refused agent and credential requests', () => {
-  test('TC-51.1: each Coming-soon provider answers 422 on /provider and the list is unchanged', async ({ page }) => {
+  test('TC-51.1: each provider that is not installed answers 422 on /provider and the list is unchanged', async ({
+    page,
+  }) => {
     const { handle, projectId } = await signInAndStartProject(page);
     const before = (await listAgents(page.request, projectId)).map((a) => a.id).sort();
-    for (const provider of COMING_SOON) {
+    for (const provider of NOT_INSTALLED) {
       const res = await page.request.post(`/api/projects/${projectId}/agents`, {
         data: { provider, name: `${provider}-${rand()}` },
       });
@@ -785,16 +787,16 @@ test.describe('BR-51: refused agent and credential requests', () => {
     expect((await listAgents(page.request, projectId)).some((a) => a.id === created.id)).toBe(true);
   });
 
-  test('TC-51.4: a Coming-soon provider sent to PATCH agents/:id and PUT /agent leaves the provider unchanged', async ({
+  test('TC-51.4: a provider that is not installed sent to PATCH agents/:id and PUT /agent leaves the provider unchanged', async ({
     page,
   }) => {
     const { handle, projectId } = await signInAndStartProject(page);
     const agent = await agentOf(page, handle, projectId, 'claude');
-    const patch = await page.request.patch(`/api/agents/${agent.id}`, { data: { provider: 'gemini-cli' } });
+    const patch = await page.request.patch(`/api/agents/${agent.id}`, { data: { provider: 'amp' } });
     expect([200, 400, 422], await patch.text()).toContain(patch.status());
     await setDefaultAgent(page.request, handle, agent.id);
     const put = await page.request.put(`/api/projects/${projectId}/agent`, {
-      data: { provider: 'gemini-cli', model: 'sonnet', timeoutSeconds: 3600 },
+      data: { provider: 'amp', model: 'sonnet', timeoutSeconds: 3600 },
     });
     expect([200, 400, 422], await put.text()).toContain(put.status());
     expect((await agentById(page.request, projectId, agent.id)).provider).toBe('claude');

@@ -1,7 +1,6 @@
 export * from './access';
 export * from './enums';
 export * from './skill-store';
-export * from './agent-coming-soon';
 export * from './net';
 export * from './org-context';
 export * from './problem';
