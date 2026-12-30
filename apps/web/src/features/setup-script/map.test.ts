@@ -1016,6 +1016,27 @@ describe('the agent of a setup test', () => {
     expect(p.plugins.emptyNote).toContain('Test the setup');
   });
 
+  it("lists the default agent's own entry when its plugin names no settings file for the top level", () => {
+    const entry = {
+      kind: 'codex',
+      isDefault: true,
+      status: 'listed' as const,
+      configPaths: ['.codex/config.toml'],
+      foundPaths: ['.codex/config.toml'],
+      plugins: [{ id: 'a@s', name: 'a', store: 's', state: 'will_install' as const }],
+    };
+    const listed = props({ plugins: { ...noPreview, agents: [entry] } });
+    expect(listed.plugins).toEqual({
+      plugins: [{ id: 'a@s', state: 'will_install' }],
+      settingsPath: '.codex/config.toml',
+    });
+    expect(listed.pluginsFromTest).toBeUndefined();
+    const broken = props({ plugins: { ...noPreview, agents: [{ ...entry, status: 'unreadable', plugins: [] }] } });
+    expect(broken.plugins.error).toBe('Could not read .codex/config.toml from the repository.');
+    const none = props({ plugins: { ...noPreview, agents: [{ ...entry, status: 'no_preview', plugins: [] }] } });
+    expect(none.pluginsFromTest).toBe(true);
+  });
+
   it('the onboarding step says a failed plugin next to passed', () => {
     const view = props({ latest: test({ ...done, plugins: failedOne }) });
     expect(toSetupStepTest({ lastTest: view.lastTest })).toMatchObject({ title: 'Setup passed, 1 plugin failed' });
@@ -1121,6 +1142,19 @@ describe('agent plugin blocks', () => {
   it("says when a kind's last test could not be loaded", () => {
     const got = blocks({ plugins: preview(entry('claude')), kindTests: { claude: { failed: true } } });
     expect(got?.[0]?.tested).toEqual({ text: 'Could not load the last test.', tone: 'err' });
+  });
+
+  it('does not say "not tested" while the last test has no agent recorded', () => {
+    const got = blocks({
+      plugins: preview(entry('claude')),
+      latest: test({ status: 'passed', finishedAt: local(14, 24), agent: null }),
+      kindTests: { claude: { test: null } },
+    });
+    expect(got?.[0]?.tested).toEqual({ text: 'No test recorded for this agent' });
+  });
+
+  it('says how many plugins the list leaves out', () => {
+    expect(blocks({ plugins: preview(entry('claude', { plugins: [planned], more: 4 })) })?.[0]?.more).toBe(4);
   });
 
   it('takes the latest test over the fetched one of its kind', () => {

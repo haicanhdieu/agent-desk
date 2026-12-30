@@ -100,6 +100,69 @@ test('#778: the test controls and the help text fit the editor column at phone a
   await expectHeadFits('Test again');
 });
 
+test('#778: a saved script change marks the earlier test as run on an older script', async ({ page }) => {
+  await openScriptTab(page);
+  await page.getByRole('button', { name: 'Test setup' }).click();
+  const claude = blockOf(page, 'Claude Code (default)');
+  await expect(claude.getByText(/^Tested today .*: passed$/)).toBeVisible({ timeout: 15_000 });
+
+  const editor = page.getByRole('textbox', { name: 'Setup script' });
+  await editor.press('Control+End');
+  await editor.pressSequentially('\n# changed');
+  await page.getByRole('button', { name: /^Save version/ }).click();
+
+  await expect(claude.getByText(/^Tested today .* on an older script: passed$/)).toBeVisible();
+});
+
+test('#778: a config that cannot be read says so on its agent block', async ({ page }) => {
+  await seedAgents(page, 'pluginConfigUnreadable');
+  await page.goto(scriptTab(ORG));
+
+  const claude = blockOf(page, 'Claude Code (default)');
+  await expect(claude.getByText('Could not read .claude/settings.json from the repository.')).toBeVisible();
+  await expect(claude.getByRole('listitem')).toHaveCount(0);
+});
+
+test('#778: the picked agent stays after viewing a version and switching runners', async ({ page }) => {
+  await openScriptTab(page);
+  await picker(page).selectOption({ label: 'OpenCode' });
+
+  // A second version, so that the first can be viewed.
+  const editor = page.getByRole('textbox', { name: 'Setup script' });
+  await editor.press('Control+End');
+  await editor.pressSequentially('\n# changed');
+  await page.getByRole('button', { name: /^Save version/ }).click();
+  await page
+    .getByRole('button', { name: /^View version/ })
+    .first()
+    .click();
+  // The old version is in a new editor.
+  await expect(editor).not.toContainText('# changed');
+  await expect(picker(page).locator('option:checked')).toHaveText('OpenCode');
+
+  const runners = page.getByRole('navigation', { name: 'Runners list' }).getByRole('link');
+  await runners.nth(1).click();
+  await page.getByRole('tab', { name: 'Setup script' }).click();
+  await expect(picker(page).locator('option:checked')).toHaveText('OpenCode');
+});
+
+test('#778: the agent blocks follow a new default agent without a reload', async ({ page }) => {
+  await openScriptTab(page);
+  await expect(blockOf(page, 'Claude Code (default)')).toBeVisible();
+  const nav = page
+    .getByRole('navigation')
+    .filter({ has: page.getByRole('link', { name: 'Connections', exact: true }) });
+
+  await nav.getByRole('link', { name: 'Connections', exact: true }).click();
+  await page.getByRole('button', { name: 'Actions for Codex', exact: true }).click();
+  await page.getByRole('button', { name: 'Set as default', exact: true }).click();
+  await expect(page.getByText('Default agent changed. New runs only.', { exact: true })).toBeVisible();
+  await nav.getByRole('link', { name: 'Runners', exact: true }).click();
+  await page.getByRole('tab', { name: 'Setup script' }).click();
+
+  await expect(blockOf(page, 'OpenAI Codex (default)')).toBeVisible({ timeout: 5_000 });
+});
+
 for (const role of ['member', 'viewer'] as const) {
   test(`#778: a ${role} gets no agent picker and no per-agent list`, async ({ page }) => {
     await seedOnboarding(page, role);

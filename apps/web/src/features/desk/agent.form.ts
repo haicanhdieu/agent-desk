@@ -9,6 +9,7 @@ import { api } from '../api';
 import { checklistKey } from '../onboarding/checklist';
 import { runnerMessage } from '../runners/mutations';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from './problem';
+import { setupQueries } from '../setup-script/queries';
 import { agentsKey, deskQueries, rulesKey } from './queries';
 
 // Desk, Agent & settings: the agents and their credentials. Limits are in limits.form.ts, trigger mode and delete in
@@ -95,6 +96,8 @@ async function refreshAgentData(qc: QueryClient, org: string, projectId: string,
     qc.invalidateQueries({ queryKey: deskQueries.agent(org, projectId).queryKey }),
     // The agent set decides which folders hold links, so the links scan is stale with it.
     qc.invalidateQueries({ queryKey: deskQueries.skillLinks(org, projectId).queryKey }),
+    // The Setup script tab has a plugin block per agent kind.
+    qc.invalidateQueries({ queryKey: setupQueries.plugins(org, projectId).queryKey }),
     qc.invalidateQueries({ queryKey: checklistKey(org) }),
     agentId === undefined
       ? undefined

@@ -16,6 +16,11 @@ describe('PluginList', () => {
     expect(screen.queryByText(/approved|blocked/i)).toBeNull();
   });
 
+  it('says how many plugins it leaves out', () => {
+    render(<PluginList plugins={setupPlugins.planned} more={4} />);
+    expect(screen.getByText('And 4 more, not listed.')).toBeInTheDocument();
+  });
+
   it('shows a plugin an older run skipped, with no reason about stores', () => {
     render(<PluginList plugins={[{ id: 'a@acme', state: 'skipped' }]} />);
     expect(screen.getByRole('listitem')).toHaveTextContent(/a@acmeSkipped$/);

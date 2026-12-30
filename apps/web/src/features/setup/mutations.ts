@@ -265,6 +265,8 @@ async function refreshAgents(qc: QueryClient, org: string, projectId: string): P
     qc.invalidateQueries({ queryKey: agentsKey(org, projectId) }),
     qc.invalidateQueries({ queryKey: deskQueries.agent(org, projectId).queryKey }),
     qc.invalidateQueries({ queryKey: deskQueries.skillLinks(org, projectId).queryKey }),
+    // The workspace step and the Setup script tab preview the plugins of the project's agents.
+    qc.invalidateQueries({ queryKey: scriptQueries.plugins(org, projectId).queryKey }),
     qc.invalidateQueries({ queryKey: checklistKey(org) }),
   ]);
 }

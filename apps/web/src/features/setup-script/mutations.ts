@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import {
   ENV_CAP_DETAIL_PREFIX,
   ENV_SIZE_DETAIL_PREFIX,
+  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   type CreateSetupTestRequest,
   type EnvKind,
   type GatewaySpec,
@@ -19,7 +20,12 @@ import { envKey, setupQueries, versionsKey } from './queries';
 export const STALE_SETUP_SCRIPT = 'Changed since you opened it. Reload to see the new version.';
 
 /** A 409 on a save: the version the draft started from is no longer the current one. */
-export const isStaleSetupScript = (e: unknown): boolean => e instanceof ApiError && e.status === 409;
+export const isStaleSetupScript = (e: unknown): boolean =>
+  e instanceof ApiError &&
+  e.status === 409 &&
+  // Starting a test is also refused 409 for a turned off agent plugin, which has its own message.
+  e.type !== PLUGIN_UNAVAILABLE_PROBLEM_TYPE &&
+  !e.type.endsWith(`:${PLUGIN_UNAVAILABLE_PROBLEM_TYPE}`);
 
 export interface SaveSetupScriptInput {
   body: string;

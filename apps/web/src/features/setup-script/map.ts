@@ -409,8 +409,13 @@ function pluginsNoteOf(status: SetupTestView['status'], phases: SetupPhase[], pa
 }
 
 /** How the runner's last test of one agent kind went, as the kind's plugin block says it. */
-function testedLine(test: SetupTestDto | null, now: Date): NonNullable<AgentPluginBlock['tested']> {
-  if (test === null) return { text: 'Not tested on this runner' };
+function testedLine(
+  test: SetupTestDto | null,
+  now: Date,
+  unrecorded: boolean,
+): NonNullable<AgentPluginBlock['tested']> {
+  // With a last test of no recorded agent, "not tested" could contradict the banner: that test may have run this kind.
+  if (test === null) return { text: unrecorded ? 'No test recorded for this agent' : 'Not tested on this runner' };
   const result = stateResultOf(test);
   if (result === undefined && !isEnded(test)) return { text: 'Testing now' };
   const created = new Date(test.createdAt);
@@ -449,11 +454,12 @@ function agentBlocksOf(data: SetupData, parsed: Parsed[], now: Date): AgentPlugi
       label: entry.isDefault ? `${name} (default)` : name,
       paths: foundPaths,
       plugins: entry.plugins.map(({ id, state }) => ({ id, state })),
+      ...(entry.more !== undefined && { more: entry.more }),
       ...(fetched && {
         tested:
           'failed' in fetched
             ? { text: 'Could not load the last test.', tone: 'err' as const }
-            : testedLine(fetched.test, now),
+            : testedLine(fetched.test, now, latest !== null && latest.agent === null),
       }),
     };
     if (status === 'no_config') {
@@ -511,8 +517,9 @@ function testView(
 }
 
 /**
- * The plugins panel. With a preview, what the repo settings enable for the next run. A default agent without one
- * (`settingsPath: null`) shows what the last test installed and what failed instead.
+ * The plugins panel. With a preview, what the repo settings enable for the next run: the top-level fields, or the
+ * default agent's own entry when they are empty. A default agent with neither shows what the last test installed and
+ * what failed instead.
  */
 function pluginPanel(
   preview: PluginsDto | null,
@@ -521,6 +528,19 @@ function pluginPanel(
 ): Pick<SetupViewProps, 'plugins' | 'pluginsFromTest'> {
   if (preview === null) return { plugins: { plugins: [] } };
   const { settingsPath, settingsError } = preview;
+  const lead = preview.agents.find((a) => a.isDefault);
+  const more = lead?.more === undefined ? {} : { more: lead.more };
+  if (settingsPath === null && lead !== undefined && lead.status !== 'no_preview') {
+    const path = lead.foundPaths[0] ?? lead.configPaths[0];
+    return {
+      plugins: {
+        plugins: lead.plugins.map(({ id, state }) => ({ id, state })),
+        ...(path !== undefined && { settingsPath: path }),
+        ...(lead.status === 'unreadable' && { error: unreadableText(lead.configPaths) }),
+        ...more,
+      },
+    };
+  }
   if (settingsPath === null) {
     const plugins = latest === null ? [] : pluginStates(latest, parsed);
     const emptyNote =
@@ -534,6 +554,7 @@ function pluginPanel(
       plugins: settingsError === null ? preview.plugins.map(({ id, state }) => ({ id, state })) : [],
       settingsPath,
       ...(settingsError !== null && { error: `Could not read ${settingsPath} from the repository.` }),
+      ...(settingsError === null && more),
     },
   };
 }

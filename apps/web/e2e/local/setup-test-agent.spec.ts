@@ -8,6 +8,7 @@ import {
   ok,
   platformOrgIdBySlug,
   readAgent,
+  setOrgPlugin,
   signInAndCreateProject,
   signInAndStartProject,
 } from './helpers';
@@ -62,6 +63,30 @@ test('#778: a setup test with a non-default agent names it and shows its failed 
     page.getByRole('complementary', { name: 'Test result' }).getByText('OpenAI Codex', { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('Setup passed, 1 plugin failed', { exact: true })).toBeVisible();
+});
+
+test('#778: a setup test with an agent whose plugin is turned off is refused and starts nothing', async ({ page }) => {
+  const { handle, projectId } = await signInAndCreateProject(page);
+  const codex = await createAgent(page.request, handle, projectId, { provider: 'codex', name: `Codex ${handle}` });
+  const testsPath = `/api/projects/${projectId}/setup-tests`;
+  const latest = async () =>
+    SetupTestDto.nullable().parse(await ok(await page.request.get(`${testsPath}/latest`), 200, 'latest setup test'));
+  const before = await latest();
+
+  const pa = await asPlatformAdmin();
+  try {
+    await setOrgPlugin(page.request, await platformOrgIdBySlug(pa, handle), 'codex', false);
+    await openScriptTab(page, handle, projectId);
+    // A plugin that is off has no label of its own, so the picker names the agent.
+    await page.getByRole('combobox', { name: 'Test with' }).selectOption(codex.id);
+    const answered = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/setup-tests'));
+    await page.getByRole('button', { name: 'Test setup' }).click();
+    expect((await answered).status()).toBe(409);
+    await expect(page.getByText('This agent is turned off. Existing settings are kept.')).toBeVisible();
+    expect((await latest())?.id).toBe(before?.id);
+  } finally {
+    await pa.dispose();
+  }
 });
 
 test("#778: a member and a viewer cannot test with an agent, and another project's or org's agent is a 404", async ({

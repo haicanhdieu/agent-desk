@@ -123,6 +123,9 @@ export interface RunnerSetupScriptProps {
   agentBlocks?: AgentPluginBlock[];
   /** The agent kinds to test with, the default first (preselected). Absent: no picker, the default is tested. */
   testAgents?: TestAgentOption[];
+  /** The agent picked before, kept by the caller: a viewed or restored version and a runner switch remount the screen. */
+  pickedAgentId?: string;
+  onPickAgent?(agentId: string): void;
   /** The plugins panel shows this runner's last test, because the default agent's plugins cannot be previewed. */
   pluginsFromTest?: boolean;
   versions: ScriptVersion[];
@@ -284,6 +287,8 @@ export function RunnerSetupScript({
   agentBlocks,
   pluginsFromTest = false,
   testAgents = [],
+  pickedAgentId,
+  onPickAgent,
   versions,
   versionsTotal = versions.length,
   versionsPagination,
@@ -303,7 +308,7 @@ export function RunnerSetupScript({
   const saved = script?.body ?? '';
   const [value, setValue] = useState(draft ?? (script ? script.body : SETUP_SCRIPT_STARTER));
   const [note, setNote] = useState('');
-  const [picked, setPicked] = useState<string>();
+  const [picked, setPicked] = useState(pickedAgentId);
   const agentId = (testAgents.find((a) => a.id === picked) ?? testAgents[0])?.id;
   const runTest = () => (agentId === undefined ? onTest?.(value) : onTest?.(value, agentId));
   const dirty = value !== saved;
@@ -353,7 +358,13 @@ export function RunnerSetupScript({
   const picker = agentId !== undefined && (
     <label className={styles.setupTestPick}>
       Test with
-      <Select value={agentId} onChange={(e) => setPicked(e.target.value)}>
+      <Select
+        value={agentId}
+        onChange={(e) => {
+          setPicked(e.target.value);
+          onPickAgent?.(e.target.value);
+        }}
+      >
         {testAgents.map((a) => (
           <option key={a.id} value={a.id}>
             {a.label}

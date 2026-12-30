@@ -1120,6 +1120,26 @@ const scriptStory = (name: string, script: () => Partial<RunnerSetupScriptProps>
 
 export const DeskRunnerScript: Story = scriptStory('');
 
+export const DeskRunnerScriptAgents: Story = scriptStory(', a plugin block per agent', () => ({
+  agentBlocks: [
+    {
+      kind: 'claude',
+      label: 'Claude Code (default)',
+      paths: ['.claude/settings.json'],
+      plugins: setupPlugins.planned,
+      tested: { text: 'Tested today 14:22: passed' },
+    },
+    {
+      kind: 'opencode',
+      label: 'OpenCode',
+      paths: [],
+      plugins: [],
+      noConfig: { warn: true, addPath: 'opencode.json' },
+      tested: { text: 'Not tested on this runner' },
+    },
+  ],
+}));
+
 export const DeskRunnerScriptPluginFailed: Story = scriptStory(', passed with a failed plugin', () => ({
   lastTest: {
     result: 'passed',

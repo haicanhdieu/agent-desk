@@ -66,7 +66,8 @@ test("with Codex as the default agent its block previews Codex's plugins, next t
   await expect(claude.getByText('Not tested on this runner')).toBeVisible();
 });
 
-test('the onboarding workspace step lists what its test installed and what failed', async ({ page }) => {
+/** A new project with its agent step done, on the wizard's "Prepare the workspace" step. */
+async function openWorkspaceStep(page: Page, agent: string): Promise<void> {
   // A new project, then back to the wizard from the project list (the mock keeps it until the page reloads).
   await page.goto(`/o/${ORG}/projects/new/repo`);
   await page.getByRole('textbox', { name: 'Project name' }).fill('demo');
@@ -77,11 +78,19 @@ test('the onboarding workspace step lists what its test installed and what faile
     .first()
     .click();
   await page.getByRole('link', { name: 'Resume setup for demo' }).click();
-  await page.getByRole('radio', { name: 'Claude Code' }).check();
-  await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
+  await page.getByRole('radio', { name: agent }).check();
+  if (agent === 'Claude Code') {
+    await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
+  } else {
+    await page.getByRole('radio', { name: 'API key' }).check();
+    await page.getByLabel('API key', { exact: true }).last().fill('sk-e2e-not-a-real-key');
+  }
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
+}
 
+test('the onboarding workspace step lists what its test installed and what failed', async ({ page }) => {
+  await openWorkspaceStep(page, 'Claude Code');
   const editor = page.getByRole('textbox', { name: 'Setup script' });
   await editor.press('Control+End');
   await editor.pressSequentially(`\n# --fake-plugin-failed=${ACME}`);
@@ -90,6 +99,14 @@ test('the onboarding workspace step lists what its test installed and what faile
   await expect(page.getByText(/Clone, 1 failed, setup passed/)).toBeVisible({ timeout: 15_000 });
   await expect(rowOf(page, ACME)).toContainText(FAILED);
   await expect(page.getByText('Will install')).toHaveCount(0);
+  await expect(page.getByText('Setup passed, 1 plugin failed', { exact: true })).toBeVisible();
+});
+
+test('the onboarding workspace step previews the plugins of a Codex default agent', async ({ page }) => {
+  await openWorkspaceStep(page, 'OpenAI Codex');
+  await expect(page.getByText('Plugins enabled in .codex/config.toml')).toBeVisible();
+  await expect(rowOf(page, CODEX_PLUGIN)).toContainText('Will install');
+  await expect(page.getByText(/cannot preview/)).toHaveCount(0);
 });
 
 /** A runner with a Setup only secret installs its plugins after the script, away from that secret. */

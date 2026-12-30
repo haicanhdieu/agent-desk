@@ -6,6 +6,7 @@ import {
   ORG_HEADER,
   ORG_MISMATCH_PROBLEM_TYPE,
   ORG_SUSPENDED_PROBLEM_TYPE,
+  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
   PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
   ProblemSchema,
@@ -1412,6 +1413,14 @@ async function createSetupTest(
   // As the API: the asked agent of this project (else 404), or its default agent.
   const agent = agentsOf(runner.projectId).find((a) => (agentId === undefined ? a.isDefault : a.id === agentId));
   if (agentId !== undefined && !agent) throw notFound('Agent');
+  if (agent && !availablePlugins(session().orgId).agents.some((a) => a.id === agent.provider)) {
+    throw new Problem({
+      status: 409,
+      title: 'Plugin unavailable',
+      type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
+      detail: 'This agent is turned off. Existing settings are kept.',
+    });
+  }
   const sha = await sha256Hex(script);
   // A runner has one test workspace at a time: its previous one ends.
   for (const t of setupTestsOf(runner)) endSetupTest(t);

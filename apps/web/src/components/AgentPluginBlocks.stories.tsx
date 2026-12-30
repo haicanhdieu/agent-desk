@@ -46,6 +46,8 @@ type Story = StoryObj<typeof meta>;
 
 /** One block per agent kind of the project. */
 export const PerAgent: Story = {};
+/** A list cut at the preview's limit says how many it leaves out. */
+export const LongList: Story = { args: { blocks: [{ ...claude, more: 12 }] } };
 /** No other agent has plugins, so a missing config is not a warning. */
 export const NoPlugins: Story = {
   args: {

@@ -3595,6 +3595,13 @@ describe('runners', () => {
     expect(stale.status).toBe(409);
   });
 
+  it("refuses a setup test with 409 while the agent's plugin is turned off", async () => {
+    await api.orgPlugins.update({ params: { orgId: ids.org.alice, pluginId: 'claude' }, body: { enabled: false } });
+    await expect(api.setupTests.create({ params: { projectId: P }, body: { script: 'echo' } })).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
   it("a setup test is kept per runner and shows in that runner's setupState", async () => {
     const test = await api.runnerSetupTests.create({
       params: { runnerId: runnerIds.triage },

@@ -10,6 +10,8 @@ export interface AgentPluginBlock {
   /** The repo files the list was read from. */
   paths: string[];
   plugins: PluginListProps['plugins'];
+  /** How many plugins the list leaves out. */
+  more?: number;
   /** The repo has none of the agent's config files. `warn`: another agent of the project does have plugins. */
   noConfig?: { warn: boolean; addPath?: string };
   /** The config, or part of it, could not be read; `plugins` holds only what could. */
@@ -27,7 +29,7 @@ const toneClass = (tone: 'warn' | 'err' | undefined) =>
   [styles.pluginState, tone && styles[tone]].filter(Boolean).join(' ');
 
 function BlockBody({ block }: { block: AgentPluginBlock }) {
-  const { plugins, noConfig, error, emptyNote, loading } = block;
+  const { plugins, noConfig, error, emptyNote, loading, more } = block;
   if (noConfig) {
     if (!noConfig.warn) return <p className={styles.listNote}>No plugins</p>;
     return (
@@ -53,6 +55,7 @@ function BlockBody({ block }: { block: AgentPluginBlock }) {
           plugins={plugins}
           {...(loading === true && { loading })}
           {...(emptyNote !== undefined && { emptyNote })}
+          {...(more !== undefined && { more })}
         />
       )}
     </>

@@ -22,6 +22,7 @@ import {
   type EditResult,
 } from './agent.form';
 import { checklistKey } from '../onboarding/checklist';
+import { setupQueries } from '../setup-script/queries';
 import { agentsKey, deskQueries, rulesKey } from './queries';
 
 const projectId = ids.project.invoicerApi;
@@ -478,6 +479,8 @@ describe('useDeleteAgent, useSetDefaultAgent and useTestAgent', () => {
         .map((a) => a.name),
     ).toEqual(['Codex']);
     expect(keys).toContainEqual(agentsKey('alice', projectId));
+    // The plugin preview has one entry per agent kind, the default marked.
+    expect(keys).toContainEqual(setupQueries.plugins('alice', projectId).queryKey);
   });
 
   it('test returns the status and the fixed message and refreshes the lists', async () => {

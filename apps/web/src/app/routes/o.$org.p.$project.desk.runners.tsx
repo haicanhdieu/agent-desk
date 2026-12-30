@@ -632,6 +632,8 @@ function useRunnerScript(args: {
   const [draftOf, setDraft] = useState<{ runnerId: string; body: string; key: number }>();
   const draft = draftOf?.runnerId === runnerId ? draftOf : undefined;
   const [logOpen, setLogOpen] = useState(false);
+  // Kept here, above the editor, which is remounted on a runner switch and on a viewed or restored version.
+  const [pickedAgentId, setPickedAgentId] = useState<string>();
 
   const save = useSaveSetupScript(org, projectId, runnerId);
   const create = useCreateSetupTest(org, projectId, runnerId);
@@ -763,6 +765,8 @@ function useRunnerScript(args: {
     saveError: actionError,
     onSave,
     onTest,
+    ...(pickedAgentId !== undefined && { pickedAgentId }),
+    onPickAgent: setPickedAgentId,
     onEndTest,
     onViewLog: () => setLogOpen(true),
     onViewVersion,
