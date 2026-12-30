@@ -910,6 +910,8 @@ describe('gateway: broker hosts', () => {
       brokerWait: async (ms, signal) => {
         if (!down) return brokerWait(ms, signal);
         passed += ms;
+        // Real time, so the gateway takes in more of the body than the check below leaves room for.
+        await new Promise((done) => setTimeout(done, 50));
       },
     });
     const post = (size: number) =>
