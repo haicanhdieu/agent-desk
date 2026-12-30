@@ -75,9 +75,14 @@ async function upstreams(handler: Handler = echo, onUpgrade?: (socket: Socket) =
 }
 
 /** A broker: records each CONNECT, then ends TLS with a leaf of its own CA and answers like `echo`. */
-async function brokerDouble(o: { ca?: PemPair; answer?: string; drop?: number } = {}) {
+async function brokerDouble(o: { ca?: PemPair; answer?: string; drop?: number; dropHandshake?: number } = {}) {
   const connects: { target: string; auth: string | undefined }[] = [];
-  const inner = createHttpServer(echo);
+  /** The URL of each request that came through a tunnel. */
+  const requests: string[] = [];
+  const inner = createHttpServer((req, res) => {
+    requests.push(req.url ?? '');
+    echo(req, res);
+  });
   const front = createHttpServer();
   front.on('connect', (req, socket: Socket) => {
     connects.push({ target: req.url ?? '', auth: req.headers['proxy-authorization'] });
@@ -88,6 +93,8 @@ async function brokerDouble(o: { ca?: PemPair; answer?: string; drop?: number } 
     if (o.answer) return void socket.end(o.answer);
     void issueLeaf(o.ca ?? brokerCa, (req.url ?? '').split(':')[0] ?? '', { clock }).then((leaf) => {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      // The broker goes away between the tunnel and its TLS handshake.
+      if (connects.length <= (o.dropHandshake ?? 0)) return void socket.once('data', () => socket.destroy());
       const secureContext = createSecureContext({ key: leaf.keyPem, cert: leaf.certPem });
       const tls = new TLSSocket(socket, { isServer: true, secureContext });
       tls.on('error', () => {});
@@ -95,7 +102,7 @@ async function brokerDouble(o: { ca?: PemPair; answer?: string; drop?: number } 
     });
   });
   const { port, counter } = await listen(front);
-  return { url: `http://grant-name:proxy%40key@127.0.0.1:${port}`, connects, counter };
+  return { url: `http://grant-name:proxy%40key@127.0.0.1:${port}`, connects, requests, counter };
 }
 
 interface Start {
@@ -613,6 +620,38 @@ describe('gateway: broker hosts', () => {
     expect(broker.connects).toHaveLength(3);
   });
 
+  it('retries a broker that drops the TLS handshake of a tunnel', async () => {
+    const broker = await brokerDouble({ dropHandshake: 1 });
+    const { port } = await start({ always, broker });
+    const { status } = await via(port, 'code.test:443', { target: '/repos/a/b/x', method: 'POST' });
+    expect(status).toBe(200);
+    expect(broker.connects).toHaveLength(2);
+    expect(broker.requests).toEqual(['/repos/a/b/x']);
+  });
+
+  it('does not ask a broker with an untrusted certificate again', async () => {
+    const broker = await brokerDouble({ ca: upstreamCa });
+    const { port } = await start({ always, broker });
+    expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
+      refused(502, 'Agent Desk could not reach code.test'),
+    );
+    expect(broker.connects).toHaveLength(1);
+  });
+
+  it('does not forward an upgrade whose client left while the broker was retried', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { port } = await start({ always, broker });
+    const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    const headers = ['Connection: Upgrade', 'Upgrade: websocket', 'Sec-WebSocket-Key: a2V5'];
+    socket.write(requestText('code.test', { target: '/repos/a/b/x', headers }));
+    await vi.waitFor(() => expect(broker.connects).toHaveLength(1));
+    socket.destroy();
+    await vi.waitFor(() => expect(broker.connects).toHaveLength(2), { timeout: 3000 });
+    // A forwarded upgrade would reach the broker well within this time.
+    await new Promise((done) => setTimeout(done, 500));
+    expect(broker.requests).toEqual([]);
+  });
+
   it('answers 502 at once when the broker refuses the tunnel', async () => {
     const broker = await brokerDouble({ answer: 'HTTP/1.1 407 No\r\nContent-Length: 0\r\n\r\n' });
     const { port } = await start({ always, broker });
@@ -624,7 +663,7 @@ describe('gateway: broker hosts', () => {
 
   it('answers 502 after the retry limit when the broker stays down', async () => {
     const broker = await brokerDouble({ drop: Infinity });
-    const { port } = await start({ always, broker, brokerRetryMs: 1600 });
+    const { port } = await start({ always, broker, brokerRetryMs: 2500 });
     const began = Date.now();
     expect(await via(port, 'code.test:443', { target: '/repos/a/b/x' })).toEqual(
       refused(502, 'Agent Desk could not reach code.test'),

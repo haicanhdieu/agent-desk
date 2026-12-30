@@ -95,8 +95,15 @@ const DROPPED = new Set([
 
 const noop = (): void => undefined;
 
-/** The broker answered and said no: asking again would get the same answer. */
+/** The broker was reached and the tunnel failed: asking again would get the same answer. */
 class TunnelRefused extends Error {}
+
+/** Whether a TLS handshake failed because its connection was lost or stalled, and not over what was shown in it. */
+const connectionLost = (error: unknown): boolean =>
+  error instanceof Error &&
+  (('code' in error && (error.code === 'ECONNRESET' || error.code === 'EPIPE')) ||
+    error.message === 'closed' ||
+    error.message === 'connect timeout');
 
 /** A request that can be sent a second time: a kept connection may turn out to be closed by the site. */
 const repeatable = (req: Request): boolean =>
@@ -265,14 +272,18 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     });
 
   /**
-   * `brokerTunnel`, tried again while the broker cannot be reached, as when it restarts. Nothing of the request has been
-   * sent yet, so trying again repeats nothing.
+   * `brokerTunnel` and its TLS handshake, tried again while the broker cannot be reached, as when it restarts. Nothing of
+   * the request has been sent yet, so trying again repeats nothing.
    */
   const awaitedBrokerTunnel = async (host: string, port: number): Promise<Socket> => {
     const until = clock.now().getTime() + (options.brokerRetryMs ?? BROKER_RETRY_MS);
     for (let wait = BROKER_FIRST_WAIT_MS; ; wait = Math.min(wait * 2, BROKER_LONGEST_WAIT_MS)) {
       try {
-        return await brokerTunnel(host, port);
+        const tunnel = await brokerTunnel(host, port);
+        return await secureTunnel(tunnel, host).catch((error: unknown) => {
+          tunnel.destroy();
+          throw connectionLost(error) ? error : new TunnelRefused('the TLS handshake failed', { cause: error });
+        });
       } catch (error) {
         if (error instanceof TunnelRefused || clock.now().getTime() + wait >= until) throw error;
         await sleep(wait, undefined, { signal: closing.signal });
@@ -311,9 +322,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
 
   /** A connected socket to the upstream of an allowed request. Throws `refused address` for a private one. */
   const openUpstream = async (site: Site, via: 'broker' | 'direct'): Promise<Socket> => {
-    if (via === 'broker') {
-      return secureTunnel(await awaitedBrokerTunnel(site.host, site.port), site.host);
-    }
+    if (via === 'broker') return awaitedBrokerTunnel(site.host, site.port);
     const dialled = options.dial?.(site.host, site.port);
     const address =
       dialled?.address ??
@@ -454,6 +463,12 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     } catch (error) {
       const { status, text } = unreachable(error, site);
       return answerRaw(client, status, text);
+    }
+    // The client left while the upstream was opened, and nothing is to be sent for it. One that only ended its side stays
+    // half open: it is not `destroyed`.
+    if (client.destroyed || client.readableEnded) {
+      client.destroy();
+      return void socket.destroy();
     }
     const headers = upstreamHeaders(req, site);
     // No body goes with it (what the client sent follows a 101), so none is declared.
