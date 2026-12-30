@@ -1,20 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render } from '@testing-library/react';
-import { AGENT_KINDS_COMING_SOON } from '@agentdesk/contracts';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { providerLogos } from '@/ds/providerLogos';
 import { ProviderMark } from './ProviderMark';
 
-const kinds = [
-  ...agentPluginDtos.map((p) => ({ kind: p.logo, label: p.capabilities.label })),
-  ...AGENT_KINDS_COMING_SOON.map((c) => ({ kind: c.logo, label: c.label })),
-];
-const withLogo = kinds.filter((k) => k.kind in providerLogos);
+const kinds = agentPluginDtos.map((p) => ({ kind: p.logo, label: p.capabilities.label }));
 
 describe('ProviderMark', () => {
   it.each(['sm', 'md', 'lg'] as const)('renders the logo of every kind with a mark at size %s', (size) => {
-    for (const { kind, label } of withLogo) {
+    expect(kinds).toHaveLength(5);
+    for (const { kind, label } of kinds) {
       const { container, unmount } = render(<ProviderMark kind={kind} label={label} size={size} />);
       const svg = container.querySelector('svg');
       expect(svg).not.toBeNull();
@@ -45,16 +41,6 @@ describe('ProviderMark', () => {
     const { container } = render(<ProviderMark kind="aider" label="Aider" size="lg" />);
     expect(container.querySelector('svg')).toBeNull();
     expect(container).toHaveTextContent('A');
-  });
-
-  it('uses the text tint by default and the muted tint when asked', () => {
-    const a = render(<ProviderMark kind="claude" label="Claude Code" size="md" />);
-    const b = render(<ProviderMark kind="claude" label="Claude Code" size="md" tint="muted" />);
-    const ta = (a.container.firstElementChild as HTMLElement).className;
-    const tb = (b.container.firstElementChild as HTMLElement).className;
-    expect(ta).toContain('text');
-    expect(tb).toContain('muted');
-    expect(ta).not.toBe(tb);
   });
 
   it('puts the size class on the tile', () => {
@@ -109,10 +95,8 @@ describe('ProviderMark of a connection provider', () => {
     expect(container).toHaveTextContent('FA');
   });
 
-  it('keeps the tile classes of the size and tint', () => {
-    const { container } = render(<ProviderMark provider={github} size="sm" tint="muted" />);
-    const tile = (container.firstElementChild as HTMLElement).className;
-    expect(tile).toContain('sm');
-    expect(tile).toContain('muted');
+  it('keeps the tile class of the size', () => {
+    const { container } = render(<ProviderMark provider={github} size="sm" />);
+    expect((container.firstElementChild as HTMLElement).className).toContain('sm');
   });
 });

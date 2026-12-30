@@ -30,6 +30,8 @@ export const platformPluginRows: PluginSettingView[] = [
   row('github', ['repo', 'board'], 'GitHub', true, false),
   row('gitlab', ['repo', 'board'], 'GitLab', false, false),
   row('jira', ['board'], 'Jira', true, true),
+  row('gemini-cli', ['agent'], 'Gemini CLI', false, false),
+  row('github-copilot-cli', ['agent'], 'GitHub Copilot CLI', false, false),
 ];
 
 /** Org view: only what the platform allows; OpenCode and Jira are switched off by this org. */
@@ -41,4 +43,4 @@ export const orgPluginRows: PluginSettingView[] = [
 ];
 
 /** The agent picker of a project: enabled at both levels. */
-export const effectiveAgentChoices = [{ kind: 'claude', label: 'Claude', logo: 'claude', available: true }] as const;
+export const effectiveAgentChoices = [{ kind: 'claude', label: 'Claude', logo: 'claude' }] as const;

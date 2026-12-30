@@ -3,17 +3,14 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
-import { agentKindViews, agentPaneAgents, providerPickerOptions } from '@/mocks';
+import { agentKindViews, agentPaneAgents, providerPickerChoices } from '@/mocks';
 import { agentKindViewsOnlySignInRefused, agentKindViewsSignInRefused } from '@/mocks/agent';
 import type { AgentKindView, AgentPaneAgent } from '@/mocks/types';
 import { AgentPane, type AgentPaneProps } from './AgentPane';
 import type { ModelList } from './ModelPicker';
 import type { ProviderPickerOption } from './ProviderPicker';
 
-const providers: ProviderPickerOption[] = [
-  ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
-  ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
-];
+const providers: ProviderPickerOption[] = providerPickerChoices;
 const list: ModelList = { models: [{ id: 'opus', label: 'Opus' }], state: { kind: 'ready' } };
 const agent = (name: string): AgentPaneAgent => {
   const a = agentPaneAgents.find((x) => x.name === name);
@@ -98,6 +95,44 @@ describe('AgentPane add', () => {
     expect(screen.queryByLabelText('Credentials file')).toBeNull();
     expect(screen.queryByLabelText('API key')).toBeNull();
     expect(screen.queryByText(/Model provider/)).toBeNull();
+  });
+
+  it('BR-3, BR-23: Gemini CLI offers its three sign-in types, the first picked, one field at a time', async () => {
+    setup();
+    await pick('Gemini CLI');
+    const group = screen.getByRole('radiogroup', { name: 'Authentication' });
+    const names = ['API key', 'Vertex AI', 'Sign-in file'];
+    const fields = ['API key', 'Google Cloud API key', 'oauth_creds.json contents'];
+    expect(within(group).getAllByRole('radio')).toHaveLength(3);
+    expect(within(group).getByRole('radio', { name: 'API key' })).toBeChecked();
+    for (const [i, name] of names.entries()) {
+      await userEvent.click(within(group).getByRole('radio', { name }));
+      for (const [j, field] of fields.entries()) {
+        const found = screen.queryByLabelText(field, { selector: 'input[type="password"], textarea' });
+        if (i === j) expect(found).toBeInTheDocument();
+        else expect(found).toBeNull();
+      }
+      expect(screen.queryByLabelText('API endpoint')).toBeNull();
+      expect(screen.queryByLabelText('API address')).toBeNull();
+    }
+  });
+
+  it('BR-23, BR-25: GitHub Copilot CLI offers a token, or an endpoint and key that needs a model', async () => {
+    const { onSubmit } = setup();
+    await pick('GitHub Copilot CLI');
+    await type('Name', 'Copilot');
+    const group = screen.getByRole('radiogroup', { name: 'Authentication' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(2);
+    expect(within(group).getByRole('radio', { name: 'GitHub token' })).toBeChecked();
+    expect(screen.getByLabelText('GitHub token', { selector: 'input[type="password"]' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('API endpoint')).toBeNull();
+    await userEvent.click(within(group).getByRole('radio', { name: 'API endpoint and key' }));
+    expect(screen.queryByLabelText('GitHub token', { selector: 'input[type="password"]' })).toBeNull();
+    await type('API endpoint', 'https://llm.example/v1');
+    await userEvent.type(screen.getByLabelText('API key', { selector: 'input[type="password"]' }), 'sk-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save agent' }));
+    expect(screen.getByText('Enter the model your endpoint serves.')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('Enter in the credential input submits the pane once, with no nested form and no replace call', async () => {

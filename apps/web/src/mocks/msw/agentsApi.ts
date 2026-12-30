@@ -27,7 +27,7 @@ const FIRST_MODEL: Record<string, string> = { claude: 'opus', codex: 'gpt-5-code
 
 const runnableKinds: readonly string[] = agentPluginDtos.map((p) => p.id);
 
-/** Called with the raw body before parsing: a Coming-soon or unknown provider is 422 on /provider, not a shape error. */
+/** Called with the raw body before parsing: an unknown provider is 422 on /provider, not a shape error. */
 export function refuseUnknownProvider(raw: unknown): void {
   if (typeof raw !== 'object' || raw === null || !('provider' in raw)) return;
   if (typeof raw.provider === 'string' && runnableKinds.includes(raw.provider)) return;

@@ -10,6 +10,8 @@ import { projectFixtures } from '@/mocks/dto/projects';
 import { mockDb } from '@/mocks/msw/db';
 import { problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
+import { tenantAccessFixtures } from '@/mocks/dto/access';
+import { projectPluginsQuery } from '../projects/plugins';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { setViewportWidth } from '@/test/fakeMatchMedia';
 import { renderRoute } from '@/test/renderRoute';
@@ -1131,10 +1133,39 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     expect(rec.body(`POST ${agentsPath}`)).toEqual({ provider: 'opencode', name: 'OpenCode' });
   });
 
+  /** The project's agent plugins as the page holds them: the full list, once it has arrived. */
+  const cachedPlugins = (qc: QueryClient) => qc.getQueryData(projectPluginsQuery(P).queryKey);
+  const AGENT_CARD = /^(Claude Code|OpenAI Codex|OpenCode|Gemini CLI|GitHub Copilot CLI)$/;
+
+  it.each([
+    ['without agent:update', 'secret:update'],
+    ['without secret:update', 'agent:update'],
+  ] as const)('BR-32: a person %s sees only the project agent', async (_name, extra) => {
+    const id = seedPlaceholder();
+    const permissions = (['project:create', 'agent:read', 'project:read', extra] as const).map((permission) => ({
+      permission,
+      condition: 'any' as const,
+    }));
+    server.use(
+      routeHandler('me.access', async () =>
+        HttpResponse.json({
+          ...tenantAccessFixtures.admin,
+          assignments: [{ roleKey: 'partial-agent-editor', scope: { type: 'org' }, permissions }],
+        }),
+      ),
+    );
+    const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
+    await waitFor(() => expect(cachedPlugins(queryClient)?.agents.length).toBeGreaterThan(1));
+    expect(screen.getAllByRole('radio', { name: AGENT_CARD })).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeInTheDocument();
+    for (const label of ['OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'])
+      expect(screen.queryByText(label)).toBeNull();
+  });
+
   it('every runnable kind is a card to an owner, with the standard names of the picked kind', async () => {
     const id = seedPlaceholder();
     const { user } = await renderRoute(`${base}/agent?project=${id}`);
-    for (const label of ['Claude Code', 'OpenAI Codex', 'OpenCode']) {
+    for (const label of ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI']) {
       expect(await screen.findByRole('radio', { name: label })).toBeEnabled();
     }
     await pick(user, 'OpenAI Codex');

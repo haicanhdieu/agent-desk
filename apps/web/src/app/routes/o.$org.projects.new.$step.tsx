@@ -1,10 +1,4 @@
-import {
-  AGENT_KINDS_COMING_SOON,
-  type AgentPluginDto,
-  type CreateRuleRequest,
-  type ProjectDto,
-  type RunnerSize,
-} from '@agentdesk/contracts';
+import type { AgentPluginDto, CreateRuleRequest, ProjectDto, RunnerSize } from '@agentdesk/contracts';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound, redirect, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -193,15 +187,9 @@ function kindViewsOf(current: string, plugins: readonly AgentPluginDto[]): Agent
 /** The picker's cards: the plugins that are on when the person may change agents, else only the project's own. */
 function agentProviders(current: string, anyKind: boolean, plugins: readonly AgentPluginDto[]): ProviderPickerOption[] {
   const on = new Set(plugins.map((p) => p.id));
-  return [
-    ...kindViewsOf(current, plugins).map((k) => ({
-      kind: k.kind,
-      label: k.label,
-      logo: k.logo,
-      available: (anyKind && on.has(k.kind)) || k.kind === current,
-    })),
-    ...AGENT_KINDS_COMING_SOON.map((c) => ({ kind: c.id, label: c.label, logo: c.logo, available: false })),
-  ];
+  return kindViewsOf(current, plugins)
+    .filter((k) => k.kind === current || (anyKind && on.has(k.kind)))
+    .map((k) => ({ kind: k.kind, label: k.label, logo: k.logo }));
 }
 
 /** The standard names of a kind (BR-19): a kind other than the saved agent's never shows another kind's names. */

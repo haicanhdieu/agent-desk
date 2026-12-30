@@ -3193,7 +3193,16 @@ describe('plugin management mock', () => {
   beforeEach(() => applyPluginsScenario('mixed'));
 
   it('plugin setting and available plugin fixtures parse', () => {
-    expect(platformPluginDtos.map((p) => p.id)).toEqual(['claude', 'codex', 'opencode', 'github', 'gitlab', 'jira']);
+    expect(platformPluginDtos.map((p) => p.id)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+      'github',
+      'gitlab',
+      'jira',
+      'gemini-cli',
+      'github-copilot-cli',
+    ]);
     for (const row of [...platformPluginDtos, ...orgPluginDtos])
       expect(() => PluginSettingDto.parse(row)).not.toThrow();
     for (const agent of agentPluginDtos) expect(() => AgentPluginDto.parse(agent)).not.toThrow();

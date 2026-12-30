@@ -102,7 +102,7 @@ describe('agents.create', () => {
     expect(e.errors).toEqual([{ pointer: '/name', detail: expect.any(String) }]);
   });
 
-  it.each(['gemini-cli', 'google-antigravity', 'antigravity', 'nope'])('422 on /provider for %s', async (provider) => {
+  it.each(['cursor', 'google-antigravity', 'antigravity', 'nope'])('422 on /provider for %s', async (provider) => {
     const res = await post(`/api/projects/${P}/agents`, { provider, name: 'X' });
     expect(res.status).toBe(422);
     const body = (await res.json()) as { errors: { pointer: string }[] };

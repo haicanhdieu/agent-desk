@@ -306,7 +306,7 @@ Delivers the first part of WI-13. The script lists come from `next-stories.mjs f
 
 WI-13; BR-10, BR-20, BR-21, BR-32 at component level.
 
-- [ ] **Step 1: Write the two BR-32 cases first**, in the group "wizard Agent step: pick and set up any runnable agent" of `setup.route.test.tsx`. The session access answer holds `project:create` (org), `agent:read` and `project:read`, plus one of the two permissions:
+- [x] **Step 1: Write the two BR-32 cases first**, in the group "wizard Agent step: pick and set up any runnable agent" of `setup.route.test.tsx`. The session access answer holds `project:create` (org), `agent:read` and `project:read`, plus one of the two permissions:
 
 ```ts
 it.each([
@@ -322,12 +322,12 @@ it.each([
 ```
 
   `cachedPlugins` reads the project plugins query from the test's `QueryClient`. Use the file's own way to find a card; the one card may be read-only, not a radio. Before the list arrives the step shows only the own agent to everyone, so the wait is what makes the test mean something.
-- [ ] **Step 2: Run them** with `-t "BR-32"` on the route as it is. Expected: FAIL because Codex and OpenCode are in the step. If they pass, the wait is wrong.
-- [ ] **Step 3: Implement `agentProviders`.** Keep a kind when it is the current one, or when `anyKind` is true and its plugin is in `plugins`. Drop `available`, the appended chips and the import of the old list. `mayChangeAgents` stays as it is. This is display only; the API still refuses the save.
-- [ ] **Step 4: Run** `-t "BR-32"` and `-t "every runnable kind is a card to an owner"`. Expected: PASS.
-- [ ] **Step 5: Fixture rows.** Add both rows to `platformPluginRows` with `enabled: false, explicit: false` (see Agent calls) and none to `orgPluginRows`. Drop `available` from `effectiveAgentChoices`. Then change the exact lists that follow: `plugins.test.ts` "offers every agent plugin in the picker by default" becomes `['claude', 'codex', 'opencode', 'gemini-cli', 'github-copilot-cli']`; the platform lists in `contract.test.ts` and `plugins.route.test.tsx` gain both ids in fixture order. The org lists and the `mixed` pickers do not change.
-- [ ] **Step 6: RunActivity cases (BR-10).** Add or complete, in `RunActivity.test.tsx`: all three `unsupported` and no current task shows "Activity is not reported by this agent" and not "No activity reported yet"; the same with a current task does not show it; one kind `reported` with no items shows "No activity reported yet"; `legacy` shows "No activity reported yet". The existing "no per-kind notes" case stays (BR-21).
-- [ ] **Step 7: Tests that used the list.** None is weakened:
+- [x] **Step 2: Run them** with `-t "BR-32"` on the route as it is. Expected: FAIL because Codex and OpenCode are in the step. If they pass, the wait is wrong.
+- [x] **Step 3: Implement `agentProviders`.** Keep a kind when it is the current one, or when `anyKind` is true and its plugin is in `plugins`. Drop `available`, the appended chips and the import of the old list. `mayChangeAgents` stays as it is. This is display only; the API still refuses the save.
+- [x] **Step 4: Run** `-t "BR-32"` and `-t "every runnable kind is a card to an owner"`. Expected: PASS.
+- [x] **Step 5: Fixture rows.** Add both rows to `platformPluginRows` with `enabled: false, explicit: false` (see Agent calls) and none to `orgPluginRows`. Drop `available` from `effectiveAgentChoices`. Then change the exact lists that follow: `plugins.test.ts` "offers every agent plugin in the picker by default" becomes `['claude', 'codex', 'opencode', 'gemini-cli', 'github-copilot-cli']`; the platform lists in `contract.test.ts` and `plugins.route.test.tsx` gain both ids in fixture order. The org lists and the `mixed` pickers do not change.
+- [x] **Step 6: RunActivity cases (BR-10).** Add or complete, in `RunActivity.test.tsx`: all three `unsupported` and no current task shows "Activity is not reported by this agent" and not "No activity reported yet"; the same with a current task does not show it; one kind `reported` with no items shows "No activity reported yet"; `legacy` shows "No activity reported yet". The existing "no per-kind notes" case stays (BR-21).
+- [x] **Step 7: Tests that used the list.** None is weakened:
   - `ProviderPicker.test.tsx`: cards only; the BR-19 empty case also asserts no "Coming soon" text and nothing under the message.
   - `ProviderMark.test.tsx`: the muted tint cases go; logos of the five installed agents stay covered.
   - `AgentPane.test.tsx`: drop the list import. Add that Gemini CLI offers exactly "API key", "Vertex AI", "Sign-in file" with the first checked and only the selected one's field, and that GitHub Copilot CLI offers exactly "GitHub token" and "API endpoint and key" with the address field only for the second, and needs a model there (BR-3, BR-23, BR-25).
@@ -336,8 +336,8 @@ it.each([
   - `mocks.test.ts` and `agents.map.test.ts`: five kinds, no `available`.
   - `agentsHandlers.test.ts`: in the 422 case `gemini-cli` leaves the literal ids, because the mocks have it now, and `cursor` takes its place: `['cursor', 'google-antigravity', 'antigravity', 'nope']`. `github-copilot-cli` is not added.
   - `agentsApi.ts` and `handlers.ts`: comments only.
-- [ ] **Step 8: Run** every case changed above by name, then `pnpm --filter @agentdesk/web typecheck`. Expected: PASS, and `git grep -n "COMING_SOON\|ComingSoon" apps/web/src` prints nothing.
-- [ ] **Step 9: Commit** `feat(web): show only agents that can be picked in project setup`.
+- [x] **Step 8: Run** every case changed above by name, then `pnpm --filter @agentdesk/web typecheck`. Expected: PASS, and `git grep -n "COMING_SOON\|ComingSoon" apps/web/src` prints nothing.
+- [x] **Step 9: Commit** `feat(web): show only agents that can be picked in project setup`.
 
 ### Task 3: Mock e2e of the removal, the own agent and the activity line
 

@@ -17,7 +17,13 @@ describe('the plugins mock default seed', () => {
 
   it('offers every agent plugin in the picker by default', () => {
     mockDb.reset();
-    expect(availablePlugins(ids.org.alice).agents.map((a) => a.id)).toEqual(['claude', 'codex', 'opencode']);
+    expect(availablePlugins(ids.org.alice).agents.map((a) => a.id)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+      'gemini-cli',
+      'github-copilot-cli',
+    ]);
   });
 
   it('offers every installed board connector by default, Trello included (BR-9)', () => {

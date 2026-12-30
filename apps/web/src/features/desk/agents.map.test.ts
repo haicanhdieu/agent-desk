@@ -94,7 +94,6 @@ describe('agent plugin helpers (the pickers read the effective plugins)', () => 
       kind: 'some-new-agent',
       label: 'Some New Agent',
       logo: 'some-logo',
-      available: true,
     });
   });
 
@@ -132,11 +131,10 @@ describe('agent plugin helpers (the pickers read the effective plugins)', () => 
     expect(row.logo).toBe('some-logo');
   });
 
-  it('providerPickerChoicesOf lists the enabled plugins as available cards, then the Coming-soon chips', () => {
-    const choices = providerPickerChoicesOf([codexPlugin as AgentPluginDto]);
-    expect(choices[0]).toEqual({ kind: 'codex', label: 'OpenAI Codex', logo: 'codex', available: true });
-    expect(choices.slice(1).every((c) => !c.available)).toBe(true);
-    expect(choices.some((c) => c.kind === 'claude')).toBe(false);
+  it('providerPickerChoicesOf lists the enabled plugins as cards and nothing else', () => {
+    expect(providerPickerChoicesOf([codexPlugin as AgentPluginDto])).toEqual([
+      { kind: 'codex', label: 'OpenAI Codex', logo: 'codex' },
+    ]);
   });
 
   it('agentCapabilitiesOf prefers the plugin data, keeps a known kind readable when its plugin is off, and has none for an unknown id', () => {
