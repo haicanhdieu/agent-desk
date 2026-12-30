@@ -457,7 +457,7 @@ WI-11. Everything run here uses fake hosts on a docker network with no route out
 
 Shape: `plugins/codex-agent/src/{sign-in,pod-access}.ts`. BR-26, BR-30.
 
-- [ ] **Step 1: Write the pod access cases.** Routes, header form and variables are exactly the three Gemini rows of the spec's broker table, all methods, `attach` `{ kind: 'header', name: 'x-goog-api-key' }` with no prefix for both keys and Bearer for the file:
+- [x] **Step 1: Write the pod access cases.** Routes, header form and variables are exactly the three Gemini rows of the spec's broker table, all methods, `attach` `{ kind: 'header', name: 'x-goog-api-key' }` with no prefix for both keys and Bearer for the file:
 
 ```ts
 it('swaps the Vertex AI key only on the three aiplatform hosts', () => {
@@ -479,11 +479,11 @@ it.each(['not a sign-in file', '{}', NO_REFRESH_TOKEN, '[]'])('declares nothing 
 ```
 
   Also: `GEMINI_API_KEY` has no `placeholderPrefix`; the file's `POST oauth2.googleapis.com/token` is an answer route whose body holds the placeholder; `tokeninfo` and `userinfo` are exact paths; a pretty-printed file is accepted (Review Focus).
-- [ ] **Step 2: Write the sign-in cases** with `recordedTransport` and an injected `now`: the expiry comes from `expiry_date` (milliseconds) and is `null` when that is missing or not a number; the renewal posts form fields `client_id`, `client_secret`, `grant_type=refresh_token`, `refresh_token` to `https://oauth2.googleapis.com/token`; the stored refresh token is kept when Google sends none back and the new `expiry_date` is `now + expires_in`; `invalid_grant` throws `PluginError('reauth')`; a 5xx, a network failure and a bad body throw `PluginError('unavailable')`; no thrown error, as text or JSON, holds a token or the app secret.
-- [ ] **Step 3: Run** both groups by name in `test/pod-access.test.ts`. Expected: FAIL, modules missing.
-- [ ] **Step 4: Implement** both files. The two constants carry the comment the spec asks for: where Google publishes the secret, and that it opens nothing without a person's own sign-in.
-- [ ] **Step 5: Run** the same cases. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(gemini-cli): serve a Google sign-in through the broker`. If the push is stopped for the constant, tell the human; do not change the value's form.
+- [x] **Step 2: Write the sign-in cases** with `recordedTransport` and an injected `now`: the expiry comes from `expiry_date` (milliseconds) and is `null` when that is missing or not a number; the renewal posts form fields `client_id`, `client_secret`, `grant_type=refresh_token`, `refresh_token` to `https://oauth2.googleapis.com/token`; the stored refresh token is kept when Google sends none back and the new `expiry_date` is `now + expires_in`; `invalid_grant` throws `PluginError('reauth')`; a 5xx, a network failure and a bad body throw `PluginError('unavailable')`; no thrown error, as text or JSON, holds a token or the app secret.
+- [x] **Step 3: Run** both groups by name in `test/pod-access.test.ts`. Expected: FAIL, modules missing.
+- [x] **Step 4: Implement** both files. The two constants carry the comment the spec asks for: where Google publishes the secret, and that it opens nothing without a person's own sign-in.
+- [x] **Step 5: Run** the same cases. Expected: PASS.
+- [x] **Step 6: Commit** `feat(gemini-cli): serve a Google sign-in through the broker`. If the push is stopped for the constant, tell the human; do not change the value's form.
 
 ### Task 7: Three Gemini guides and the guides index
 
