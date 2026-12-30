@@ -595,6 +595,33 @@ test.describe('#772: No automatic trigger', () => {
       await opened.getByRole('button', { name: 'Cancel' }).click();
     }
   });
+
+  test('#772: a repository-only project with no automatic trigger says so in the side menu', async ({ page }) => {
+    await open(page, 'repository-only');
+    const opened = await edit(page, 'Repository');
+    await pickOption(opened, 'Trigger mode', 'No automatic trigger');
+    await saveButton(opened, 'Repository').click();
+
+    // The side menu's dot for the repository carries the project's status as its title.
+    await expect(
+      page.getByRole('img', { name: 'Connected' }).and(page.getByTitle('No automatic trigger')),
+    ).toBeVisible();
+  });
+
+  test('#772: no automatic trigger stays picked on a connection that cannot take Webhook', async ({ page }) => {
+    // Jira cannot take Webhook yet, so picking it in the pane picks Polling over Webhook.
+    await answerJson(page, [
+      { path: `/api/projects/${INVOICER_API}/connections$`, body: [GITHUB, items.jiraBoardOnly] },
+    ]);
+    await open(page, 'webhook-ready');
+    const board = await edit(page, 'Board');
+    await pickOption(board, 'Trigger mode', 'No automatic trigger');
+
+    await connectionSelect(board).selectOption(items.jiraBoardOnly.id);
+
+    await expect(paneSelect(board, 'Trigger mode')).toContainText('No automatic trigger');
+    await expectMode(board, 'Webhook', 'disabled');
+  });
 });
 
 /** Opens the page in a shell scenario (no project connections scenario). */

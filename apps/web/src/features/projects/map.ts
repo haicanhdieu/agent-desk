@@ -134,12 +134,14 @@ export function worseSideStatus(
   const board = toConnectionStatus(dto, project, now, 'board', nameOf(project.boardProvider));
   if (dto.code === null) return { ...board, side: null };
   const code = toConnectionStatus(dto, project, now, 'code', nameOf(project.codeProvider));
+  // With no board, the board side only holds its stored default: the repository speaks for the project.
+  const noBoard = project.boardProvider === null;
   const worst =
-    TONE_RANK[code.tone] > TONE_RANK[board.tone]
+    noBoard || TONE_RANK[code.tone] > TONE_RANK[board.tone]
       ? { status: code, side: 'code' as const }
       : { status: board, side: 'board' as const };
   // Both work: the board's line, unless only the repository side has an automatic trigger.
-  if (worst.status.tone === 'ok') return { ...(board.mode === 'none' ? code : board), side: null };
+  if (worst.status.tone === 'ok') return { ...(noBoard || board.mode === 'none' ? code : board), side: null };
   return { ...worst.status, text: `${SIDE_PREFIX[worst.side]}${worst.status.text}`, side: worst.side };
 }
 

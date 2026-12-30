@@ -2252,6 +2252,18 @@ describe('trigger mode per side on save', () => {
     });
   });
 
+  it('moving the board onto a repository turned off in the same save reads its issues no more', async () => {
+    const path = repo();
+    const made = await create({ codeConnectionId: connectionId, repoPath: path, boardPath: 'dev/demo' });
+    expect(made.statusCode, made.body).toBe(200);
+    const id = (made.json() as ProjectDto).id;
+    t.temporal.reset();
+    const own = (made.json() as ProjectDto).boardConnectionId;
+    const res = await patch(id, { board: { connectionId: own, path }, codeTriggerMode: 'none' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(t.temporal.callsOfKind('start')).toEqual([]);
+  });
+
   it('saving Webhook on an app-level side makes no hook call and saves', async () => {
     const res = await create(legacySideBody({ connectionId, repoPath: repo(), codeTriggerMode: 'webhook' }));
     expect(res.statusCode, res.body).toBe(200);

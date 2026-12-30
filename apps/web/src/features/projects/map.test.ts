@@ -957,4 +957,21 @@ describe('a side with no automatic trigger', () => {
       text: 'No automatic trigger',
     });
   });
+
+  it('gives a repository-only project the status of its repository, not of the unset board', () => {
+    // The unset board keeps its stored default, Polling.
+    const connection = sidesConnection({}, off);
+    const repositoryOnly = {
+      ...project,
+      triggerMode: 'polling',
+      codeTriggerMode: 'none',
+      boardProvider: null,
+    } as const;
+    expect(worseSideStatus(connection, repositoryOnly, now)).toMatchObject({
+      mode: 'none',
+      tone: 'ok',
+      side: null,
+      text: 'No automatic trigger',
+    });
+  });
 });

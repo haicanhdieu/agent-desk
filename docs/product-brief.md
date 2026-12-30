@@ -128,7 +128,7 @@ Everything here is available unless marked **Partial** or **Planned**.
 
 - Comment commands on issues, on pull or merge requests, or on both, with an optional label filter.
 - Schedules with a time zone, at least 15 minutes apart, and **Run now** for scheduled spawners.
-- Comments arrive by webhook or by regular polling, chosen separately for the board and the repository. Polling works without a public URL.
+- Comments arrive by webhook or by regular polling, chosen separately for the board and the repository. Polling works without a public URL. A side can also have no automatic trigger, for projects that start runs only from scheduled spawners.
 - Status comments on the ticket, and `/reply` to answer a waiting run.
 - Guards: a limit on runs per ticket, and no duplicate active run for the same work on a ticket.
 - A list of ignored commands with the reason for each.
