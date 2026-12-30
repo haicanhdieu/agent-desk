@@ -4,6 +4,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-quer
 import { useEffect, useState } from 'react';
 import { useNow } from '@/app/useNow';
 import { projectPaths } from '../desk/frame';
+import { projectPluginsQuery } from '../projects/plugins';
 import { isStaleSetupScript, STALE_SETUP_SCRIPT, useCreateSetupTest } from '../setup-script/mutations';
 import { setupScriptSaveProblem, toRunnerSetupScriptProps, toSetupStepTest } from '../setup-script/map';
 import { setupQueries as scriptQueries } from '../setup-script/queries';
@@ -36,6 +37,8 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
   const { data: saved } = useSuspenseQuery(scriptQueries.script(org, projectId));
   const plugins = useQuery(scriptQueries.plugins(org, projectId));
   const latest = useQuery(scriptQueries.latest(org, projectId));
+  // Only to name the agent kind a test ran.
+  const agentPlugins = useQuery(projectPluginsQuery(projectId));
   const current = latest.data ?? null;
   const stream = useSetupTest(current?.id);
   const create = useCreateSetupTest(org, projectId);
@@ -56,6 +59,7 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
     plugins: plugins.data ?? null,
     latest: current,
     events: stream.events,
+    agentPlugins: agentPlugins.data?.agents,
   };
   const view = toRunnerSetupScriptProps(data, now);
 
@@ -88,7 +92,7 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       return;
     }
     setError(undefined);
-    create.mutate(body, { onError: fail });
+    create.mutate({ script: body }, { onError: fail });
   };
 
   return (

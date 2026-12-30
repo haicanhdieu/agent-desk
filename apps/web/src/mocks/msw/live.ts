@@ -241,12 +241,12 @@ function pluginsInSetup(testId: string): boolean {
   const test = setupTestRow(testId);
   if (!test) return false;
   const { state } = mockDb;
-  const agent = state.agents.find((a) => a.projectId === test.projectId && a.isDefault);
   const runner = Object.values(state.runners)
     .flat()
     .find((r) => r.id === test.runnerId);
   const env = runner && !runner.isDefault ? state.runnerEnv[runner.id] : state.environment[test.projectId];
-  return (agent?.provider === 'claude' || agent?.provider === 'codex') && !env?.some((e) => e.mode === 'setup_only');
+  const kind = test.agent?.kind;
+  return (kind === 'claude' || kind === 'codex') && !env?.some((e) => e.mode === 'setup_only');
 }
 
 /**

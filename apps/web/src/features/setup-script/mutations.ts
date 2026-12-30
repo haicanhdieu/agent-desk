@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import {
   ENV_CAP_DETAIL_PREFIX,
   ENV_SIZE_DETAIL_PREFIX,
+  type CreateSetupTestRequest,
   type EnvKind,
   type GatewaySpec,
   type SecretMode,
@@ -61,10 +62,10 @@ export function useSaveSetupScript(org: string, projectId: string, runnerId?: st
 export function useCreateSetupTest(org: string, projectId: string, runnerId?: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (script: string) =>
+    mutationFn: (body: CreateSetupTestRequest) =>
       runnerId === undefined
-        ? api.setupTests.create({ params: { projectId }, body: { script } })
-        : api.runnerSetupTests.create({ params: { runnerId }, body: { script } }),
+        ? api.setupTests.create({ params: { projectId }, body })
+        : api.runnerSetupTests.create({ params: { runnerId }, body }),
     onSuccess: async (test) => {
       qc.setQueryData(setupQueries.latest(org, projectId, runnerId).queryKey, test);
       await refreshRunners(qc, org, projectId, runnerId);

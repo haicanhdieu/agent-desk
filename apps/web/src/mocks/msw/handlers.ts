@@ -1366,7 +1366,13 @@ const setupVersionSummaries = (runner: RunnerDto, query: { page: number; pageSiz
     query,
   );
 
-async function createSetupTest(runner: RunnerDto, script: string): Promise<SetupTestDto> {
+async function createSetupTest(
+  runner: RunnerDto,
+  { script, agentId }: { script: string; agentId?: string | undefined },
+): Promise<SetupTestDto> {
+  // As the API: the asked agent of this project (else 404), or its default agent.
+  const agent = agentsOf(runner.projectId).find((a) => (agentId === undefined ? a.isDefault : a.id === agentId));
+  if (agentId !== undefined && !agent) throw notFound('Agent');
   const sha = await sha256Hex(script);
   // A runner has one test workspace at a time: its previous one ends.
   for (const t of setupTestsOf(runner)) endSetupTest(t);
@@ -1375,7 +1381,7 @@ async function createSetupTest(runner: RunnerDto, script: string): Promise<Setup
     projectId: runner.projectId,
     runnerId: runner.id,
     status: 'queued',
-    agent: null,
+    agent: agent ? { id: agent.id, name: agent.name, kind: agent.provider } : null,
     scriptSha256: sha,
     matchesCurrentScript: await matchesCurrent(runner, sha),
     checkoutSha: null,
@@ -1390,6 +1396,11 @@ async function createSetupTest(runner: RunnerDto, script: string): Promise<Setup
   rememberSetupTestScript(test.id, script);
   return test;
 }
+
+const latestSetupTest = (runner: RunnerDto, agentKind: string | undefined) =>
+  setupTestsOf(runner)
+    .filter((t) => agentKind === undefined || t.agent?.kind === agentKind)
+    .at(-1) ?? null;
 
 function createRunner(
   project: ProjectRow,
@@ -2112,11 +2123,11 @@ const impl: Impl = {
   'runnerSetupScript.put': ({ params, body }) => putSetupScript(runnerRow(params.runnerId), body),
   'runnerSetupScript.versions': ({ params, query }) => setupVersionSummaries(runnerRow(params.runnerId), query),
   'runnerSetupScript.version': ({ params }) => setupVersionOf(runnerRow(params.runnerId), params.version),
-  'runnerSetupTests.create': ({ params, body }) => createSetupTest(runnerRow(params.runnerId), body.script),
-  'runnerSetupTests.latest': ({ params }) => setupTestsOf(runnerRow(params.runnerId)).at(-1) ?? null,
-  'setupTests.create': ({ params, body }) =>
-    createSetupTest(defaultRunnerOf(projectRow(params.projectId).id), body.script),
-  'setupTests.latest': ({ params }) => setupTestsOf(defaultRunnerOf(projectRow(params.projectId).id)).at(-1) ?? null,
+  'runnerSetupTests.create': ({ params, body }) => createSetupTest(runnerRow(params.runnerId), body),
+  'runnerSetupTests.latest': ({ params, query }) => latestSetupTest(runnerRow(params.runnerId), query.agentKind),
+  'setupTests.create': ({ params, body }) => createSetupTest(defaultRunnerOf(projectRow(params.projectId).id), body),
+  'setupTests.latest': ({ params, query }) =>
+    latestSetupTest(defaultRunnerOf(projectRow(params.projectId).id), query.agentKind),
   'setupTests.end': ({ params }) => {
     const found = findSetupTest(params.setupTestId);
     if (!found) throw notFound('Setup test');

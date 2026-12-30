@@ -1,4 +1,6 @@
 import type {
+  AgentDto,
+  AgentPluginDto,
   EnvEntryDto,
   RunnerDto,
   RunnerSetupState,
@@ -203,7 +205,8 @@ describe('toRunnerSetupScriptProps', () => {
       expect(p.lastTest).toEqual({
         result: 'passed',
         matchesSaved: true,
-        summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 skipped, setup passed.',
+        summary:
+          'Today 14:22 by kim-hale, 2m 41s. Agent not recorded. Clone, 2 plugins installed, 1 skipped, setup passed.',
       });
       expect(p.test).toBeUndefined();
     });
@@ -942,5 +945,78 @@ describe('a setup test with blocked sites', () => {
       title: 'Setup script failed: exit 1',
       detail: text,
     });
+  });
+});
+
+describe('the agent of a setup test', () => {
+  const pick = (id: string, provider: string, name: string, isDefault = false) =>
+    ({ id, provider, name, isDefault }) as AgentDto;
+  const agents = [
+    pick('c1', 'codex', 'Second coder'),
+    pick('a1', 'claude', 'Agent'),
+    pick('a2', 'claude', 'Reviewer', true),
+    pick('o1', 'opencode', 'Open'),
+  ];
+  const plugin = (id: string, label: string) => ({ id, logo: id, capabilities: { label } }) as AgentPluginDto;
+  const agentPlugins = [
+    plugin('claude', 'Claude Code'),
+    plugin('codex', 'OpenAI Codex'),
+    plugin('opencode', 'OpenCode'),
+  ];
+  const openCode = { id: 'o1', name: 'Open', kind: 'opencode' };
+  const done = { status: 'passed' as const, finishedAt: local(14, 24, 41), endedAt: local(14, 24, 41) };
+  const failedOne = { installed: [], skipped: [], failed: ['lint@acme'] };
+
+  it('offers one choice per configured agent kind, the default first and marked', () => {
+    expect(props({ agents, agentPlugins }).testAgents).toEqual([
+      { id: 'a2', label: 'Claude Code (default)' },
+      { id: 'c1', label: 'OpenAI Codex' },
+      { id: 'o1', label: 'OpenCode' },
+    ]);
+  });
+
+  it('offers no choice while the agents are not known', () => {
+    expect(props()).not.toHaveProperty('testAgents');
+  });
+
+  it('says in the last-test summary which agent it tested, and counts failed plugins', () => {
+    const p = props({ agents, agentPlugins, latest: test({ ...done, agent: openCode, plugins: failedOne }) });
+    expect(p.lastTest?.summary).toBe('Today 14:22 by kim-hale, 2m 41s. Tested with OpenCode. 1 failed, setup passed.');
+    expect(p.lastTest?.pluginsFailed).toBe(1);
+  });
+
+  it('a test from before agents were stored says the agent was not recorded', () => {
+    const p = props({ agents, agentPlugins, latest: test({ ...done, agent: null }) });
+    expect(p.lastTest?.summary).toContain('Agent not recorded.');
+  });
+
+  it("names a kind with no installed plugin by the agent's name", () => {
+    const p = props({ agents, agentPlugins: [], latest: test({ ...done, agent: openCode }) });
+    expect(p.lastTest?.summary).toContain('Tested with Open.');
+  });
+
+  it('the running test names its agent, and only a test of another kind ignores the default preview', () => {
+    const other = props({ agents, agentPlugins, latest: test({ agent: openCode }) }).test;
+    expect(other?.agent).toBe('OpenCode');
+    expect(other?.otherAgent).toBe(true);
+    const same = props({ agents, agentPlugins, latest: test({ agent: { id: 'a1', name: 'Agent', kind: 'claude' } }) });
+    expect(same.test?.otherAgent).toBeUndefined();
+    expect(props({ latest: test() }).test?.agent).toBeUndefined();
+  });
+
+  it("does not show another kind's test results as the default agent's plugins", () => {
+    const p = props({
+      agents,
+      agentPlugins,
+      plugins: noPreview,
+      latest: test({ ...done, agent: openCode, plugins: failedOne }),
+    });
+    expect(p.plugins.plugins).toEqual([]);
+    expect(p.plugins.emptyNote).toContain('Test the setup');
+  });
+
+  it('the onboarding step says a failed plugin next to passed', () => {
+    const view = props({ latest: test({ ...done, plugins: failedOne }) });
+    expect(toSetupStepTest({ lastTest: view.lastTest })).toMatchObject({ title: 'Setup passed, 1 plugin failed' });
   });
 });

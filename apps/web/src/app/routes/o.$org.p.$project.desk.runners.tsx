@@ -32,6 +32,7 @@ import { useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { fieldErrorsFromProblem } from '@/features/desk/problem';
 import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
+import { projectPluginsQuery } from '@/features/projects/plugins';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
 import { toNetworkDraft, toRunnerGeneral, toRunnerListItem } from '@/features/runners/map';
 import {
@@ -594,6 +595,10 @@ function useRunnerScript(args: {
   });
   const plugins = useQuery({ ...setupQueries.plugins(org, projectId), enabled: onTab });
   const latest = useQuery({ ...setupQueries.latest(org, projectId, runnerId), enabled: onTab });
+  // What a test may run with: without `agent:read` there is no picker and the default agent is tested.
+  const mayReadAgents = useCan(org, 'agent:read', { projectId });
+  const agents = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: onTab && mayReadAgents });
+  const agentPlugins = useQuery({ ...projectPluginsQuery(projectId), enabled: onTab });
   const current = latest.data ?? null;
   const stream = useSetupTest(onTab ? current?.id : undefined);
 
@@ -654,6 +659,8 @@ function useRunnerScript(args: {
       plugins: plugins.data ?? null,
       latest: current,
       events: stream.events,
+      agents: agents.data?.items,
+      agentPlugins: agentPlugins.data?.agents,
     },
     now,
     { showEnded: logOpen },
@@ -673,7 +680,7 @@ function useRunnerScript(args: {
     );
   };
 
-  const onTest = (body: string) => {
+  const onTest = (body: string, agentId?: string) => {
     if (create.isPending) return;
     const problem = setupScriptSaveProblem(body, '');
     if (problem !== undefined) {
@@ -681,7 +688,10 @@ function useRunnerScript(args: {
       return;
     }
     setActionError(undefined);
-    create.mutate(body, { onSuccess: () => setLogOpen(false), onError: fail });
+    create.mutate(
+      { script: body, ...(agentId !== undefined && { agentId }) },
+      { onSuccess: () => setLogOpen(false), onError: fail },
+    );
   };
 
   const onEndTest = () => {

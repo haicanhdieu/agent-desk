@@ -137,7 +137,7 @@ describe('RunnerSetupScript', () => {
       'agentdesk: setup failed exit=1',
     );
     expect(
-      screen.getByText("Repo token and this runner's variables and secrets. Claude is not started."),
+      screen.getByText("Repo token and this runner's variables and secrets. The agent is not started."),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'End test' }));
     expect(onEndTest).toHaveBeenCalled();
@@ -693,5 +693,68 @@ describe('RunnerSetupScript in the shell', () => {
       />,
     );
     expect(screen.queryByText('Workspace setup needs attention')).toBeNull();
+  });
+});
+
+describe('RunnerSetupScript test agent', () => {
+  const testAgents = [
+    { id: 'a1', label: 'Claude Code (default)' },
+    { id: 'o1', label: 'OpenCode' },
+  ];
+  const passed = {
+    status: 'passed' as const,
+    phases: setupPhases.running,
+    plugins: [{ id: 'lint@acme', state: 'failed' as const }],
+    lines: [],
+    scriptLabel: 'Version 4',
+    checkout: 'a91c3e2',
+    started: '14:22',
+  };
+
+  it('preselects the default agent and tests with the one picked', async () => {
+    const user = userEvent.setup();
+    const onTest = vi.fn();
+    render(<RunnerSetupScript {...props} testAgents={testAgents} onTest={onTest} />);
+    const picker = screen.getByRole('combobox', { name: 'Test with' });
+    expect(picker).toHaveValue('a1');
+    await user.selectOptions(picker, 'o1');
+    await user.click(screen.getByRole('button', { name: 'Test setup' }));
+    expect(onTest).toHaveBeenCalledWith(setupScript, 'o1');
+  });
+
+  it('has no picker without agents to pick from', () => {
+    render(<RunnerSetupScript {...props} />);
+    expect(screen.queryByRole('combobox', { name: 'Test with' })).toBeNull();
+  });
+
+  it('a passed test with a failed plugin says so next to passed, and names its agent', () => {
+    render(<RunnerSetupScript {...props} test={{ ...passed, agent: 'OpenCode' }} />);
+    expect(screen.getByText('Setup passed, 1 plugin failed')).toBeInTheDocument();
+    const facts = screen.getByRole('complementary', { name: 'Test result' });
+    expect(within(facts).getByText('OpenCode')).toBeInTheDocument();
+  });
+
+  it('a test with no recorded agent says so', () => {
+    render(<RunnerSetupScript {...props} test={passed} />);
+    expect(screen.getByText('Agent not recorded')).toBeInTheDocument();
+  });
+
+  it("a test of another agent does not borrow the default agent's settings file", () => {
+    render(
+      <RunnerSetupScript
+        {...props}
+        plugins={{ plugins: [], settingsPath: '.claude/settings.json' }}
+        test={{ ...passed, plugins: [], agent: 'OpenCode', otherAgent: true }}
+      />,
+    );
+    expect(screen.getByText('The repo enables no plugins.')).toBeInTheDocument();
+  });
+
+  it('the last-test banner says a plugin failed next to passed', () => {
+    const lastTest = { result: 'passed' as const, summary: 'Today 14:22 by kim-hale.', pluginsFailed: 2 };
+    const { rerender } = render(<RunnerSetupScript {...props} lastTest={{ ...lastTest, matchesSaved: true }} />);
+    expect(screen.getByText('Last test passed, 2 plugins failed')).toBeInTheDocument();
+    rerender(<RunnerSetupScript {...props} lastTest={{ ...lastTest, matchesSaved: false }} />);
+    expect(screen.getByText('Last test passed, 2 plugins failed, and the script changed since')).toBeInTheDocument();
   });
 });

@@ -1,4 +1,6 @@
 import {
+  type AgentDto,
+  type AgentPluginDto,
   PutSetupScriptRequest,
   SetupScriptBody,
   type EnvEntryDto,
@@ -37,6 +39,28 @@ export interface SetupData {
   plugins: PluginsDto | null;
   latest: SetupTestDto | null;
   events: RunEventDto[];
+  /** The project's agents, to pick from; absent while unknown or when the viewer may not read them. */
+  agents?: AgentDto[] | undefined;
+  agentPlugins?: readonly AgentPluginDto[] | undefined;
+}
+
+type KindName = (agent: NonNullable<SetupTestDto['agent']>) => string;
+
+/** A test's agent kind as its plugin names it; the agent's own name when that plugin is not offered. */
+const kindNameOf =
+  (plugins: readonly AgentPluginDto[]): KindName =>
+  (agent) =>
+    plugins.find((p) => p.id === agent.kind)?.capabilities.label ?? agent.name;
+
+/** One choice per agent kind the project has, the default first: the default agent stands for its own kind. */
+function testAgentsOf(agents: AgentDto[], plugins: readonly AgentPluginDto[]) {
+  const ordered = [...agents].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  return ordered
+    .filter((a, i) => ordered.findIndex((b) => b.provider === a.provider) === i)
+    .map((a) => {
+      const label = kindNameOf(plugins)({ id: a.id, name: a.name, kind: a.provider });
+      return { id: a.id, label: a.isDefault ? `${label} (default)` : label };
+    });
 }
 
 const SHA7 = 7;
@@ -341,7 +365,7 @@ function setupOutcome(test: SetupTestDto, parsed: Parsed[], result: Result): str
   return result === 'passed' ? 'setup passed' : 'setup failed';
 }
 
-function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date): LastSetupTest | undefined {
+function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date, kindName: KindName): LastSetupTest | undefined {
   const result = resultOf(test, parsed);
   // Still running: nothing to report yet.
   if (result === undefined && !isEnded(test)) return undefined;
@@ -356,6 +380,7 @@ function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date): LastSetupT
   }
   const took = test.finishedAt === null ? '' : `, ${shortDuration(Date.parse(test.finishedAt) - created.getTime())}`;
   const { installed, skipped, failed } = test.plugins;
+  const tested = test.agent === null ? 'Agent not recorded' : `Tested with ${kindName(test.agent)}`;
   const parts = [
     test.checkoutSha !== null && 'Clone',
     installed.length > 0 && `${plural(installed.length, 'plugin', 'plugins')} installed`,
@@ -366,7 +391,8 @@ function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date): LastSetupT
   return {
     result,
     matchesSaved: test.matchesCurrentScript,
-    summary: `${when} by ${test.startedBy}${took}. ${parts.join(', ')}.`,
+    summary: `${when} by ${test.startedBy}${took}. ${tested}. ${parts.join(', ')}.`,
+    ...(failed.length > 0 && { pluginsFailed: failed.length }),
   };
 }
 
@@ -377,7 +403,14 @@ function pluginsNoteOf(status: SetupTestView['status'], phases: SetupPhase[], pa
   return setupRanFirst(parsed) ? 'Plugins install after setup.' : 'No plugin results yet.';
 }
 
-function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto | null, now: Date) {
+function testView(
+  test: SetupTestDto,
+  parsed: Parsed[],
+  script: SetupScriptDto | null,
+  now: Date,
+  kindName: KindName,
+  otherAgent: boolean,
+) {
   const states = pluginStates(test, parsed);
   // A test that ended without a result shows as failed in its log.
   const status: SetupTestView['status'] = resultOf(test, parsed) ?? (isEnded(test) ? 'failed' : 'running');
@@ -389,6 +422,8 @@ function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto |
     status,
     phases,
     plugins: states,
+    ...(test.agent !== null && { agent: kindName(test.agent) }),
+    ...(otherAgent && { otherAgent }),
     ...(pluginsNote !== undefined && { pluginsNote }),
     lines: logLines(parsed),
     ...(failure && { failure }),
@@ -437,10 +472,14 @@ export function toRunnerSetupScriptProps(
   now: Date,
   opts: { showEnded?: boolean } = {},
 ): SetupViewProps {
-  const { script, runnerName, runnerSize, versions, plugins, latest, events } = data;
+  const { script, runnerName, runnerSize, versions, plugins, latest, events, agents, agentPlugins = [] } = data;
   const parsed = parseEvents(events);
+  const kindName = kindNameOf(agentPlugins);
+  const defaultKind = agents?.find((a) => a.isDefault)?.provider;
+  /** The preview is the default agent's: another kind's test says nothing about it. */
+  const otherAgent = defaultKind !== undefined && !!latest?.agent && latest.agent.kind !== defaultKind;
   const open = latest !== null && (isOpen(latest) || opts.showEnded === true);
-  const lastTest = latest === null ? undefined : lastTestOf(latest, parsed, now);
+  const lastTest = latest === null ? undefined : lastTestOf(latest, parsed, now, kindName);
   return {
     runnerName,
     ...(runnerSize && { runnerSize: runnerSizeText(runnerSize) }),
@@ -453,7 +492,8 @@ export function toRunnerSetupScriptProps(
             savedBy: script.createdBy,
             savedAgo: relativeTime(script.createdAt, now),
           },
-    ...pluginPanel(plugins, latest, parsed),
+    ...pluginPanel(plugins, otherAgent ? null : latest, parsed),
+    ...(agents && agents.length > 0 && { testAgents: testAgentsOf(agents, agentPlugins) }),
     versions: versions.map((v): ScriptVersion => ({
       version: v.version,
       author: v.createdBy,
@@ -461,7 +501,7 @@ export function toRunnerSetupScriptProps(
       ...(v.note !== null && { note: v.note }),
     })),
     ...(lastTest && { lastTest }),
-    ...(latest !== null && open && { test: testView(latest, parsed, script, now) }),
+    ...(latest !== null && open && { test: testView(latest, parsed, script, now, kindName, otherAgent) }),
   };
 }
 
@@ -472,11 +512,13 @@ export function toRunnerSetupScriptProps(
  */
 export function toSetupStepTest(view: Pick<SetupViewProps, 'test' | 'lastTest'>): SetupStepTest {
   const { test, lastTest } = view;
+  const failed = test ? test.plugins.filter((p) => p.state === 'failed').length : (lastTest?.pluginsFailed ?? 0);
+  const passedTitle = failed > 0 ? `Setup passed, ${plural(failed, 'plugin', 'plugins')} failed` : 'Setup passed';
   if (test === undefined) {
     if (lastTest === undefined || lastTest.result === 'ended') return { state: 'idle' };
     return {
       state: lastTest.result,
-      title: lastTest.result === 'passed' ? 'Setup passed' : 'Setup failed',
+      title: lastTest.result === 'passed' ? passedTitle : 'Setup failed',
       detail: lastTest.summary,
     };
   }
@@ -487,7 +529,7 @@ export function toSetupStepTest(view: Pick<SetupViewProps, 'test' | 'lastTest'>)
   }
   return {
     state: test.status,
-    title: test.status === 'passed' ? 'Setup passed' : 'Setup failed',
+    title: test.status === 'passed' ? passedTitle : 'Setup failed',
     detail: lastTest?.summary ?? '',
   };
 }
