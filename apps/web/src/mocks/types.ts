@@ -87,7 +87,7 @@ export type TicketGroup = {
 };
 
 /** How a project hears about new comments. Webhook is the default; polling works with no public URL. */
-export type TriggerMode = 'webhook' | 'polling';
+export type TriggerMode = 'webhook' | 'polling' | 'none';
 /** Polling interval choices. Minimum and default 5 min. */
 export type PollInterval = '5 min' | '10 min' | '15 min' | '30 min';
 

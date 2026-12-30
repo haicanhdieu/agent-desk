@@ -441,6 +441,14 @@ describe('WebhookConfigDialog managed body', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('#772: a board with no automatic trigger is not promised Polling', async () => {
+    render(<WebhookConfigDialog {...mprops({ config: managed({ webhooks: [ACTIVE] }), boardHasNoTrigger: true })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from Example Board Provider' }));
+    expect(
+      screen.getByText('Remove the webhook from Example Board Provider? The board stays on No automatic trigger.'),
+    ).toBeInTheDocument();
+  });
+
   it('BR-12: Remove asks to confirm with Cancel focused; Cancel removes nothing', async () => {
     const onRemove = vi.fn();
     render(<WebhookConfigDialog {...mprops({ config: managed({ webhooks: [ACTIVE] }), onRemove })} />);

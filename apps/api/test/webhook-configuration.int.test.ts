@@ -796,7 +796,7 @@ describe('managed webhooks: create, status and remove (fake-board)', () => {
   const remove = (cookie: string, project: string, webhookId: string) =>
     send('DELETE', `/api/projects/${project}/webhooks/${webhookId}`, cookie);
   const status = (cookie: string, m: { project: string; connection: string }) => get(cookie, m.project, m.connection);
-  const setMode = (project: string, mode: 'webhook' | 'polling') =>
+  const setMode = (project: string, mode: 'webhook' | 'polling' | 'none') =>
     admin.query(`update projects set trigger_mode = $1, code_trigger_mode = $1 where id = $2`, [mode, project]);
   const modeOf = async (project: string): Promise<string | undefined> =>
     (await admin.query<{ m: string }>('select trigger_mode as m from projects where id = $1', [project])).rows[0]?.m;
@@ -913,6 +913,16 @@ describe('managed webhooks: create, status and remove (fake-board)', () => {
     expect(await flagOf(m.connection)).toBeNull();
     expect(await controls().managedHooks(m.external)).toEqual([]);
     expect((await status(owner, m)).json<WebhookConfigurationDto>().configured).toBe(false);
+  });
+
+  it('removing the webhook of a board with no automatic trigger leaves it off', async () => {
+    const m = await managedProject('mw-remove-off');
+    const dto = (await create(owner, m.project, m.connection)).json<WebhookConfigurationDto>();
+    await setMode(m.project, 'none');
+    const res = await remove(owner, m.project, dto.managed?.webhooks[0]?.id ?? '');
+    expect(res.statusCode, res.body).toBe(204);
+    expect(await modeOf(m.project)).toBe('none');
+    expect(await flagOf(m.connection)).toBeNull();
   });
 
   it('removing an old-board webhook keeps the current webhook, the flag and the mode', async () => {

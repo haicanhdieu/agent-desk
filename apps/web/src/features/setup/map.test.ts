@@ -5,7 +5,7 @@ import { setupConnections } from '@/mocks/dto/boards';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { providerFixtures } from '@/mocks/dto/providers';
 import { ruleFixtures } from '@/mocks/dto/rules';
-import { credentialDetail, readySidesOf, ruleWhere, triggerModesFor } from './map';
+import { credentialDetail, lastEvent, readySidesOf, ruleWhere, triggerModesFor } from './map';
 
 const base = agentsFixture[0];
 if (!base) throw new Error('agent fixture missing');
@@ -123,6 +123,14 @@ describe('readySidesOf', () => {
         { label: 'Repository', text: 'last checked just now (polling)' },
       ],
     });
+  });
+
+  it('a side with no automatic trigger says so in its row and its listening part', () => {
+    const off = side({ mode: 'none', webhook: null });
+    const out = readySidesOf(intervals, { ...off, code: side({}) }, now);
+    expect(out?.triggers[1]).toEqual({ label: 'Board trigger', value: 'No automatic trigger' });
+    expect(out?.lastEvent.sides[0]).toEqual({ label: 'Board', text: 'no automatic trigger' });
+    expect(lastEvent({ ...off, code: null }, now)).toEqual({ mode: 'none', at: '' });
   });
 
   // A saved Webhook side that is not ready is not "set up": the line says there is no webhook.

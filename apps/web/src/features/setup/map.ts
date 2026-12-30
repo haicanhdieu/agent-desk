@@ -10,7 +10,7 @@ import type {
   TriggerMode,
 } from '@agentdesk/contracts';
 import { agentCapabilitiesOf } from '@/mocks/agent';
-import { triggerSideCopy } from '@/mocks/connection';
+import { connectionCopy, triggerSideCopy } from '@/mocks/connection';
 import type { PollInterval } from '@/mocks/types';
 import { formatLimit } from '../duration';
 import { pollIntervalLabel, webhookSideNeedsWarning } from '../projects/map';
@@ -54,7 +54,8 @@ export const credentialDetail = (
 };
 
 /** SetupReady: what was heard last. */
-export function lastEvent(dto: ProjectConnectionDto, now: Date): { mode: 'webhook' | 'polling'; at: string } {
+export function lastEvent(dto: ProjectConnectionDto, now: Date): { mode: TriggerMode; at: string } {
+  if (dto.mode === 'none') return { mode: 'none', at: '' };
   if (dto.mode === 'webhook') {
     const at = dto.webhook?.lastEventAt;
     const action = dto.webhook?.lastEventAction ?? 'event';
@@ -86,19 +87,21 @@ export function readySidesOf(
   const parts = READY_SIDES.map(({ key, trigger, label }) => {
     const side = key === 'code' ? code : dto;
     const seconds = key === 'code' ? intervals.codePollIntervalSeconds : intervals.pollIntervalSeconds;
-    const value = side.mode === 'webhook' ? 'Webhook' : `Polling every ${pollIntervalLabel(seconds)}`;
+    const value = connectionCopy.triggerSummary(side.mode, pollIntervalLabel(seconds));
     const lastEventAt = side.webhook?.lastEventAt;
     const lastCheckedAt = side.polling?.lastCheckedAt;
     const text =
-      side.mode === 'webhook'
-        ? webhookSideNeedsWarning(side.webhookReady)
-          ? triggerSideCopy.sideNoWebhook
-          : lastEventAt
-            ? `Webhook, ${side.webhook?.lastEventAction ?? 'event'} at ${clockTime(lastEventAt)}`
-            : triggerSideCopy.sideWebhookNoComment
-        : lastCheckedAt
-          ? triggerSideCopy.sideLastChecked(relativeTime(lastCheckedAt, now))
-          : 'not checked yet (polling)';
+      side.mode === 'none'
+        ? triggerSideCopy.sideNoTrigger
+        : side.mode === 'webhook'
+          ? webhookSideNeedsWarning(side.webhookReady)
+            ? triggerSideCopy.sideNoWebhook
+            : lastEventAt
+              ? `Webhook, ${side.webhook?.lastEventAction ?? 'event'} at ${clockTime(lastEventAt)}`
+              : triggerSideCopy.sideWebhookNoComment
+          : lastCheckedAt
+            ? triggerSideCopy.sideLastChecked(relativeTime(lastCheckedAt, now))
+            : 'not checked yet (polling)';
     return { trigger: { label: trigger, value }, heard: { label, text } };
   });
   // The board's row and part come first on the line, worded ("Board: ... Repository: ...").

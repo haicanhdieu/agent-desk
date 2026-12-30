@@ -1285,13 +1285,13 @@ describe('projects', () => {
     });
     expect(expectContract('projects.connection', empty)).toEqual({
       mode: 'webhook',
-      modes: ['webhook', 'polling'],
+      modes: ['webhook', 'polling', 'none'],
       webhookReady: { ready: true, reason: null },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
       code: {
         mode: 'webhook',
-        modes: ['webhook', 'polling'],
+        modes: ['webhook', 'polling', 'none'],
         webhookReady: { ready: true, reason: null },
         webhook: { lastEventAt: null, lastEventAction: null },
         polling: null,
@@ -2252,6 +2252,18 @@ describe('trigger mode per side on save', () => {
     });
   });
 
+  it('moving the board onto a repository turned off in the same save reads its issues no more', async () => {
+    const path = repo();
+    const made = await create({ codeConnectionId: connectionId, repoPath: path, boardPath: 'dev/demo' });
+    expect(made.statusCode, made.body).toBe(200);
+    const id = (made.json() as ProjectDto).id;
+    t.temporal.reset();
+    const own = (made.json() as ProjectDto).boardConnectionId;
+    const res = await patch(id, { board: { connectionId: own, path }, codeTriggerMode: 'none' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(t.temporal.callsOfKind('start')).toEqual([]);
+  });
+
   it('saving Webhook on an app-level side makes no hook call and saves', async () => {
     const res = await create(legacySideBody({ connectionId, repoPath: repo(), codeTriggerMode: 'webhook' }));
     expect(res.statusCode, res.body).toBe(200);
@@ -2951,7 +2963,7 @@ describe('Webhook needs a configured connection (ADR-0106)', () => {
     const notReady = await single(false);
     const view = await readView(notReady.id);
     expect(view.webhookReady).toEqual({ ready: false, reason: 'not_configured' });
-    expect(view.modes).toEqual(['webhook', 'polling']);
+    expect(view.modes).toEqual(['webhook', 'polling', 'none']);
     expect(view).not.toHaveProperty('delivery');
     expect(view).not.toHaveProperty('registration');
     const ready = await readView((await single(true)).id);
@@ -3093,7 +3105,7 @@ describe('GitLab listener mode', () => {
 describe('a board change on a managed webhook board (BR-11, BR-13, BR-32)', () => {
   let seq = 0;
   /** A project with a fake code connection and a fake-board (managed) board connection, saved in `mode`. */
-  async function managed(mode: 'webhook' | 'polling') {
+  async function managed(mode: 'webhook' | 'polling' | 'none') {
     const created = await createBareProject(`p12-managed-${(seq += 1)}`);
     const res = await t.app.inject({
       method: 'POST',
@@ -3143,6 +3155,13 @@ describe('a board change on a managed webhook board (BR-11, BR-13, BR-32)', () =
     expect(res.json()).toMatchObject({ triggerMode: 'polling' });
     expect(await state(id, boardId)).toEqual({ mode: 'polling', flag: null });
     expect(t.temporal.calls.some((c) => c.scheduleId?.includes(id))).toBe(true);
+  });
+
+  it('changing the board of a board with no automatic trigger keeps it off and clears the flag', async () => {
+    const { id, boardId } = await managed('none');
+    const res = await patch(id, { board: { connectionId: boardId, path: 'dev/demo-2' } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await state(id, boardId)).toEqual({ mode: 'none', flag: null });
   });
 
   it('clearing the board does the same', async () => {
@@ -3238,6 +3257,21 @@ describe('connection health and Check now per side', () => {
   const noChoiceTime = (id: string) =>
     asOrg(aliceOrg, 'update projects set board_chosen_at = null, code_chosen_at = null where id = $1', [id]);
 
+  it('no automatic trigger: both sides save, show no webhook or poll, and leave no poll schedule or final poll', async () => {
+    const { id } = await mixed('polling', 'polling');
+    t.temporal.reset();
+    const res = await patch(id, { triggerMode: 'none', codeTriggerMode: 'none' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ triggerMode: 'none', codeTriggerMode: 'none' });
+    expect(t.temporal.calls.filter((c) => c.kind !== 'scheduleDelete' && c.scheduleId?.includes(id))).toEqual([]);
+    expect(t.temporal.calls.filter((c) => c.workflowId?.includes(id))).toEqual([]);
+    const off = { mode: 'none', modes: ['webhook', 'polling', 'none'], webhook: null, polling: null };
+    expect(await readDto(id)).toMatchObject({ ...off, code: off });
+    const check = await checkNow(id);
+    expect(check.statusCode, check.body).toBe(409);
+    expect(check.json()).toMatchObject({ detail: expect.stringContaining('no automatic trigger') });
+  });
+
   it('mixed project health reports each side', async () => {
     const { id, codeConn } = await mixed('webhook', 'webhook');
     await noChoiceTime(id);
@@ -3248,7 +3282,7 @@ describe('connection health and Check now per side', () => {
     const dto = await readDto(id);
     expect(dto).toMatchObject({
       mode: 'webhook',
-      modes: ['webhook', 'polling'],
+      modes: ['webhook', 'polling', 'none'],
       webhookReady: { ready: true, reason: null },
       webhook: { lastEventAt: '2026-01-02T00:00:00.000Z', lastEventAction: 'edited' },
       polling: null,

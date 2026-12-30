@@ -36,7 +36,8 @@ export type PauseReason = z.infer<typeof PauseReason>;
 export const SessionClosedHow = z.enum(['person', 'idle', 'crash', 'time_limit']);
 export type SessionClosedHow = z.infer<typeof SessionClosedHow>;
 
-export const TriggerMode = z.enum(['webhook', 'polling']);
+/** How a side hears of new comments; `none`: no automatic trigger, neither channel starts anything (ADR-0106). */
+export const TriggerMode = z.enum(['webhook', 'polling', 'none']);
 export type TriggerMode = z.infer<typeof TriggerMode>;
 
 export const POLL_INTERVALS = [300, 600, 900, 1800] as const;

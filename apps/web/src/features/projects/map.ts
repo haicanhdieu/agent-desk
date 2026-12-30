@@ -10,7 +10,7 @@ import {
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import type { ProjectMenuProps, RepoBlockProps } from '@/components';
-import { projectNoticeCopy, repositoryBoardCopy, triggerSideCopy } from '@/mocks/connection';
+import { connectionCopy, projectNoticeCopy, repositoryBoardCopy, triggerSideCopy } from '@/mocks/connection';
 import type { MissingConnection } from '@/components/ProjectNotices';
 import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/mocks/types';
 import type { BlockAction, BlockProblem, SideBlockProps } from '@/components/SideBlock';
@@ -103,6 +103,7 @@ export function toConnectionStatus(
       text: `Polling every ${pollIntervalLabel(seconds)}`,
     };
   }
+  if (dto.mode === 'none') return { mode: 'none', tone: 'ok', text: connectionCopy.noTrigger };
   // A Webhook side whose connection is not ready has no hook set up: that is known at once, not after two silent days.
   if (webhookSideNeedsWarning(dto.webhookReady)) {
     return { mode: 'webhook', tone: 'warn', text: `No webhook on ${providerName ?? 'the provider'}` };
@@ -133,11 +134,14 @@ export function worseSideStatus(
   const board = toConnectionStatus(dto, project, now, 'board', nameOf(project.boardProvider));
   if (dto.code === null) return { ...board, side: null };
   const code = toConnectionStatus(dto, project, now, 'code', nameOf(project.codeProvider));
+  // With no board, the board side only holds its stored default: the repository speaks for the project.
+  const noBoard = project.boardProvider === null;
   const worst =
-    TONE_RANK[code.tone] > TONE_RANK[board.tone]
+    noBoard || TONE_RANK[code.tone] > TONE_RANK[board.tone]
       ? { status: code, side: 'code' as const }
       : { status: board, side: 'board' as const };
-  if (worst.status.tone === 'ok') return { ...board, side: null };
+  // Both work: the board's line, unless only the repository side has an automatic trigger.
+  if (worst.status.tone === 'ok') return { ...(noBoard || board.mode === 'none' ? code : board), side: null };
   return { ...worst.status, text: `${SIDE_PREFIX[worst.side]}${worst.status.text}`, side: worst.side };
 }
 
@@ -329,7 +333,10 @@ export function sideProblemsOf(facts: BoardFacts, side: TriggerSide): SideProble
   if (side === 'code' || !sharesConnection(facts.project)) {
     if (own.health === 'needs_reconnect' || paused === 'token_revoked') found.add('reconnect');
     if (own.health === 'unavailable') found.add('unavailable');
-    if (facts.mappingCounts?.[own.connectionId] === 0) found.add('nobody_matched');
+    // A side that is off takes no comment, so nobody has to be matched for it; on a shared connection, for neither.
+    const off = (s: TriggerSide) => sideStateOf(facts.connection, s).mode === 'none';
+    const unused = off(side) && (!sharesConnection(facts.project) || off('board'));
+    if (!unused && facts.mappingCounts?.[own.connectionId] === 0) found.add('nobody_matched');
   }
   if (own.health === 'working') {
     if (state.mode === 'webhook' && !state.webhookReady.ready) found.add('webhook_not_set_up');
@@ -405,7 +412,8 @@ export function boardStatusOf(facts: BoardFacts): BoardStatus {
     const interval = pollIntervalLabel(sideOf(facts.project, unchecked).intervalSeconds);
     return { kind: 'first_check', tone: 'ok', text: copy.firstCheck(interval) };
   }
-  return { kind: 'working', tone: 'ok', text: copy.working };
+  const off = chosen.every((side) => sideStateOf(facts.connection, side).mode === 'none');
+  return { kind: 'working', tone: 'ok', text: off ? copy.workingNoTrigger : copy.working };
 }
 
 /** The label of a side's trigger mode, following the side rule (BR-12). */
@@ -546,7 +554,7 @@ export function sideBlockOf(facts: BoardFacts, side: TriggerSide, input: SideBlo
     },
     trigger: {
       label: copy.triggerLabel(commentsLabelOf(facts.project, side, facts.providers)),
-      mode: state.mode === 'webhook' ? copy.webhook : copy.polling(interval),
+      mode: state.mode === 'none' ? copy.noTrigger : state.mode === 'webhook' ? copy.webhook : copy.polling(interval),
       ...(activity && { activity }),
       ...(state.mode === 'polling' &&
         input.canCheck &&

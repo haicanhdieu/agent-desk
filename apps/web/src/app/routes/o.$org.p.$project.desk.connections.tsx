@@ -474,7 +474,13 @@ function ConnectionsRoute() {
       { webhookId },
       {
         onSuccess: () =>
-          toast.show({ tone: 'ok', title: current ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.' }),
+          toast.show({
+            tone: 'ok',
+            title:
+              current && health.data?.mode !== 'none'
+                ? 'Webhook removed. The board is on Polling.'
+                : 'Webhook removed.',
+          }),
         // Gone at the provider already: no error and no success toast; the status is read again on settle.
         onError: (e) => setAlreadyDeleted(e instanceof ApiError && e.status === 404),
       },
@@ -534,7 +540,10 @@ function ConnectionsRoute() {
           ...(initialMethod !== undefined && { initialMethod }),
           // New credentials remove a managed webhook: say so while this connection has one (BR-36).
           ...(paneTarget.connection?.webhook.configured === true &&
-            paneTarget.provider?.webhookSetup?.managed !== undefined && { webhookConfigured: true }),
+            paneTarget.provider?.webhookSetup?.managed !== undefined && {
+              webhookConfigured: true,
+              boardHasNoTrigger: health.data?.mode === 'none',
+            }),
         };
 
   // One pane at a time: the plugin choices, an agent's form or a connector's form. The last one opened is the one in
@@ -659,6 +668,7 @@ function ConnectionsRoute() {
             {...(managedSetup !== undefined && {
               onCreate: createManagedWebhook,
               onRemove: removeManagedWebhook,
+              boardHasNoTrigger: health.data?.mode === 'none',
               creating: createWebhook.isPending,
               removing: removeWebhook.isPending,
               alreadyDeleted,

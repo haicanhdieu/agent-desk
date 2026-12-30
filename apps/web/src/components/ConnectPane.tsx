@@ -74,6 +74,8 @@ export interface ConnectPaneProps {
   connectionId?: string;
   /** The connection being reconnected has a managed webhook at the provider: a note says new credentials remove it. */
   webhookConfigured?: boolean;
+  /** That connection's board has no automatic trigger, so removing the webhook leaves its mode. */
+  boardHasNoTrigger?: boolean;
   /** The field key the provider refused, so its message sits on that field. */
   refusedField?: string;
   /** Why the request failed as a whole: the provider refused, could not be reached, or something else. */
@@ -164,6 +166,7 @@ function ConnectPaneBody({
   onChooseAccount,
   onStopWaiting,
   webhookConfigured,
+  boardHasNoTrigger,
   refusedField,
   error,
   initialFields,
@@ -373,8 +376,11 @@ function ConnectPaneBody({
           )}
           {webhookConfigured && (
             <p className={styles.note}>
-              New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook.
-              If the old credentials no longer work, delete the old webhook at {provider.displayName}.
+              {boardHasNoTrigger
+                ? 'New credentials remove the webhook. The board stays on No automatic trigger.'
+                : 'New credentials remove the webhook and set the board to Polling.'}{' '}
+              Create it again with Configure webhook. If the old credentials no longer work, delete the old webhook at{' '}
+              {provider.displayName}.
             </p>
           )}
           {step === 'fields' && guideLine}

@@ -61,11 +61,14 @@ function ProblemLines({ problem, lead }: { problem: TriggerProblem; lead: string
   );
 }
 
-/** One side's trigger: Webhook / Polling (as the connection allows), each with its help, and the interval while polling. */
+/**
+ * One side's trigger: Webhook / Polling / No automatic trigger (as the connection allows), each with its help, and the
+ * interval while polling.
+ */
 export function TriggerModeSetting({
   mode,
   interval,
-  modes = ['webhook', 'polling'],
+  modes = ['webhook', 'polling', 'none'],
   webhookReady,
   onChange,
   readOnly = false,
@@ -93,13 +96,20 @@ export function TriggerModeSetting({
   if (readOnly) {
     return (
       <div className={styles.triggerMode}>
-        <span>{mode === 'polling' ? t.pollingReadOnly(interval) : t.webhookReadOnly}</span>
+        <span>
+          {mode === 'polling' ? t.pollingReadOnly(interval) : mode === 'none' ? t.noneReadOnly : t.webhookReadOnly}
+        </span>
         {notReady && <span className={`muted ${styles.triggerHelp}`}>{t.webhookNotReady}</span>}
       </div>
     );
   }
 
   const pane = repositoryBoardCopy.pane;
+  const modeHelp: Record<TriggerMode, string> = {
+    webhook: pane.webhookHelp(provider),
+    polling: pane.pollingHelp(provider),
+    none: pane.noTriggerHelp,
+  };
   return (
     <fieldset disabled={busy} style={noBorder} className={styles.triggerMode} {...aria}>
       <legend>{pane.triggerTitle}</legend>
@@ -112,11 +122,12 @@ export function TriggerModeSetting({
         options={shownModes.map((m) => ({
           value: m,
           title: modeText(m),
-          description: m === 'webhook' ? pane.webhookHelp(provider) : pane.pollingHelp(provider),
+          description: modeHelp[m],
           disabled: m === 'webhook' && notReady && mode !== 'webhook',
         }))}
         onChange={(m) => onChange?.({ mode: m, interval })}
       />
+      {mode === 'none' && <span className={styles.triggerHelp}>{pane.noTriggerReply}</span>}
       {webhookNote && <span className={styles.triggerHelp}>{webhookNote}</span>}
       {notReady &&
         (webhookReady.reason === 'deployment_not_ready' ? (

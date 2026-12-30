@@ -19,13 +19,15 @@ const meta = {
   title: 'Components/TriggerModeSetting',
   component: TriggerModeSetting,
   parameters: { layout: 'padded' },
-  args: { mode: 'polling', interval: '5 min', modes: ['webhook', 'polling'], provider: 'Jira' },
+  args: { mode: 'polling', interval: '5 min', modes: ['webhook', 'polling', 'none'], provider: 'Jira' },
   render: (args) => <Demo {...args} />,
 } satisfies Meta<typeof TriggerModeSetting>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+/** Neither channel starts anything; only scheduled spawners start runs. */
+export const NoAutomaticTrigger: Story = { args: { mode: 'none', modes: ['webhook', 'polling', 'none'] } };
 export const SettingUp: Story = { args: { mode: 'webhook', state: 'setting_up' } };
 export const Unavailable: Story = {
   args: {

@@ -103,6 +103,7 @@ function WebhookSetup({
   const now = useNow();
   const qc = useQueryClient();
   const config = useWebhookConfiguration(org, projectId, connectionId);
+  const boardHasNoTrigger = useQuery(projectsQueries.connection(org, projectId)).data?.mode === 'none';
   const save = useSaveWebhookConfiguration(org, projectId);
   const create = useCreateWebhook(org, projectId);
   const remove = useRemoveWebhook(org, projectId);
@@ -151,6 +152,7 @@ function WebhookSetup({
           setAlreadyDeleted(false);
           create.mutate({ connectionId }, { onSuccess: () => toast.show({ tone: 'ok', title: 'Webhook created.' }) });
         },
+        boardHasNoTrigger,
         onRemove: (webhookId: string) => {
           if (writing) return;
           const current = config.data?.managed?.webhooks.find((w) => w.id === webhookId)?.current === true;
@@ -162,7 +164,8 @@ function WebhookSetup({
               onSuccess: () =>
                 toast.show({
                   tone: 'ok',
-                  title: current ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.',
+                  title:
+                    current && !boardHasNoTrigger ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.',
                 }),
               // Gone at the provider already: no error and no success toast; the status is read again on settle.
               onError: (e) => setAlreadyDeleted(e instanceof ApiError && e.status === 404),
@@ -403,7 +406,8 @@ function useRepositoryBoard(org: string, projectId: string) {
             // A connection that cannot take Webhook picks Polling; the reason shows next to Webhook (BR-16). Going
             // back to the saved connection brings its saved mode back, so Save moves nothing that was not picked.
             ...(back && saved && { mode: saved.mode, intervalSeconds: saved.intervalSeconds }),
-            ...(!back && !webhook && { mode: 'polling' }),
+            // No automatic trigger works on any connection, so it stays picked.
+            ...(!back && !webhook && edit.mode !== 'none' && { mode: 'polling' }),
           });
         },
         onPathChange: (path) => change({ path: path === '' ? null : path }),
@@ -412,7 +416,7 @@ function useRepositoryBoard(org: string, projectId: string) {
         mode: edit.mode,
         interval: pollIntervalLabel(edit.intervalSeconds),
         provider: provider?.displayName ?? '',
-        modes: takesWebhook ? ['webhook', 'polling'] : ['polling'],
+        modes: takesWebhook ? ['webhook', 'polling', 'none'] : ['polling', 'none'],
         webhookReady: takesWebhook ? readyFor(picked, same) : { ready: true, reason: null },
         ...(!takesWebhook && provider && { unavailable: { reason: `${provider.displayName} does not send webhooks` } }),
         ...(provider && {

@@ -13,7 +13,7 @@ export type WebhookReasonKey =
   | 'conflict'
   | 'unavailable';
 
-// Trigger mode (webhook or polling) and connection status. Every user-facing string for this
+// Trigger mode (webhook, polling or none) and connection status. Every user-facing string for this
 // lives here so it is easy to keep in step with design/archived-prototype (Setup1, Setup1Polling,
 // Setup1PollingOk, SetupReady, Projects, RunsProblems) and the PRD.
 
@@ -45,12 +45,18 @@ export const providerCopy = (provider: string) => ({
 
 const defaultProviderCopy = providerCopy(DEFAULT_PROVIDER_NAME);
 
+/** The "no automatic trigger" mode: its name and what it means. */
+const NO_TRIGGER = 'No automatic trigger';
+const NO_TRIGGER_HELP =
+  'Disable automatic webhook and polling triggers. Runs can still be started by scheduled spawners.';
+
 export const connectionCopy = {
   // Setup step 1: the mode choice.
   modeLabel: 'How Agent Desk hears about new comments',
   modes: {
     webhook: { title: 'Webhook', description: defaultProviderCopy.webhookDescription },
     polling: { title: 'Polling', description: 'Works without a public URL. Runs start up to one interval later.' },
+    none: { title: NO_TRIGGER, description: NO_TRIGGER_HELP },
   } satisfies Record<TriggerMode, { title: string; description: string }>,
   reconnectTitle: defaultProviderCopy.reconnectTitle,
   reconnectBody: defaultProviderCopy.reconnectBody,
@@ -85,7 +91,8 @@ export const connectionCopy = {
     tokenRevoked: 'token revoked',
     rateLimited: (minutes: number) => `rate limited, retry in ${minutes} min`,
   },
-  menuWarning: { webhook: 'webhooks', polling: 'polling' } satisfies Record<TriggerMode, string>,
+  menuWarning: { webhook: 'webhooks', polling: 'polling', none: 'trigger' } satisfies Record<TriggerMode, string>,
+  noTrigger: NO_TRIGGER,
 
   // Actions.
   switchToPolling: 'Switch to polling',
@@ -102,7 +109,7 @@ export const connectionCopy = {
   lastChecked: (at: string) => `Last checked: ${at} (polling)`,
   triggerTerm: 'Trigger',
   triggerSummary: (mode: TriggerMode, interval: PollInterval = DEFAULT_POLL_INTERVAL) =>
-    mode === 'webhook' ? 'Webhook' : `Polling every ${interval}`,
+    mode === 'none' ? NO_TRIGGER : mode === 'webhook' ? 'Webhook' : `Polling every ${interval}`,
 } as const;
 
 /** What a webhook side is called in a sentence. */
@@ -166,6 +173,8 @@ export const triggerSideCopy = {
   webhookNotConfiguredError: 'Webhook is not configured for this connection yet. Configure it first, or use Polling.',
   pollingReadOnly: (interval: PollInterval) => `Polling · check every ${interval}`,
   webhookReadOnly: 'Webhook',
+  noneReadOnly: NO_TRIGGER,
+  sideNoTrigger: 'no automatic trigger',
   webhookNotReady: 'Webhook is not ready.',
 
   // Setup step 1: a mode group per side.
@@ -321,6 +330,7 @@ export const repositoryBoardCopy = {
   triggerLabel: (comments: string) => `Trigger mode for ${comments}`,
   webhook: 'Webhook',
   polling: (interval: PollInterval) => `Polling every ${interval}`,
+  noTrigger: NO_TRIGGER,
   checkNow: 'Check now',
   checking: 'Checking…',
   checkRefused: (provider: string, at: string) => `${provider} is limiting requests. You can check again after ${at}.`,
@@ -350,6 +360,7 @@ export const repositoryBoardCopy = {
     waitingComment: (side: 'board' | 'repository') => `Ready. Waiting for the first comment on the ${side}.`,
     firstCheck: (interval: PollInterval) => `Ready. First check within ${interval}.`,
     working: 'Working. New comments reach Agent Desk.',
+    workingNoTrigger: 'No automatic trigger. Only scheduled spawners start runs.',
   },
   pane: {
     connection: 'Connection',
@@ -358,6 +369,8 @@ export const repositoryBoardCopy = {
     triggerHint: 'how Agent Desk notices new comments here',
     webhookHelp: (provider: string) => `${provider} tells Agent Desk in seconds.`,
     pollingHelp: (provider: string) => `Agent Desk asks ${provider} for new comments. No setup.`,
+    noTriggerHelp: NO_TRIGGER_HELP,
+    noTriggerReply: 'A /reply on the ticket is ignored here. Answer a waiting run in its terminal.',
     notSetUp: (provider: string) => `Not set up for ${provider} yet.`,
     checkEvery: 'Check every',
     remove: 'Remove from project',

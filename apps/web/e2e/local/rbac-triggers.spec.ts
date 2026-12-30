@@ -817,6 +817,24 @@ test.describe('BO-1, BO-2: a bot-written trigger on a PR follows the comment cla
     const again = await b.api.post(adoptPath(p1, mine.triggerId));
     expect(again.status(), 'an adopted command cannot be adopted twice').toBe(409);
   });
+
+  test('#772: a command refused as unlinked, whose side then gets no automatic trigger, is still adopted by a member as a manual run', async () => {
+    const { o, b, p1 } = cast;
+    const mine = await refusedTrigger(p1, REPO_P1);
+    await ok(await o.api.patch(`/api/projects/${p1}`, { data: { codeTriggerMode: 'none' } }), 200, 'side off');
+    // The side is really off: a new command there is refused for that reason.
+    const off = await newTicket(o, REPO_P1);
+    const ignored = await commentAs(o, await commenterOf(cast, b), p1, REPO_P1, off, 'webhook');
+    expect(ignored.outcome).toBe('ignored_side_no_trigger');
+
+    const adopted = RunNowResponse.parse(
+      await ok(await b.api.post(adoptPath(p1, mine.triggerId)), 201, 'member adopt'),
+    );
+    started.push(adopted.runId);
+    const run = await runOf(o.page, adopted.runId);
+    expect(run.triggerSource, 'started by hand').toBe('manual');
+    expect(run.ownerUserId, 'the run is owned by the member who adopted it').toBe(b.userId);
+  });
 });
 
 test.describe('BR-72: a bot-written trigger whose origin owner lost run:create starts nothing', () => {

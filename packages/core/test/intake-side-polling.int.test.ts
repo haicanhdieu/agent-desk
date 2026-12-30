@@ -26,6 +26,7 @@ import {
   IGNORED_SIDE_POLLING,
   MemorySecretStore,
   processTicketEvent,
+  resolvePendingTrigger,
   stubProviderPackage,
   type DeliverReply,
   runPodConfigFrom,
@@ -34,7 +35,7 @@ import {
 } from '../src';
 import { botTriggerEvent, seedClaim } from './fixtures/bot-comment';
 
-type Mode = 'webhook' | 'polling';
+type Mode = 'webhook' | 'polling' | 'none';
 
 let pgServer: TestPg;
 let db: Db;
@@ -400,6 +401,18 @@ describe('intake gate: webhook deliveries for a Polling side', () => {
     expect((await inboundOf(s))[0]).toMatchObject({ outcome: 'ignored_side_polling', side: 'code' });
   });
 
+  it('a webhook to a side with no automatic trigger is ignored with no run and no ticket call', async () => {
+    const s = await seed({ board: 'none', code: 'none' });
+    const { deps, startRun } = harness();
+    ticketFetches.count = 0;
+    expect((await processTicketEvent(deps, boardEvent(s), 'webhook')).outcome).toBe('ignored_side_no_trigger');
+    expect((await processTicketEvent(deps, codeEvent(s), 'webhook')).outcome).toBe('ignored_side_no_trigger');
+    expect(ticketFetches.count).toBe(0);
+    expect(startRun).not.toHaveBeenCalled();
+    expect(await runsOf(s)).toHaveLength(0);
+    expect((await inboundOf(s))[0]).toMatchObject({ detail: 'side has no automatic trigger' });
+  });
+
   it('a webhook to a Webhook side still creates a run, and the inbound row records the side', async () => {
     const s = await seed({ board: 'webhook', code: 'polling' });
     const { deps, startRun } = harness();
@@ -407,6 +420,17 @@ describe('intake gate: webhook deliveries for a Polling side', () => {
     expect(result.outcome).toBe('run_created');
     expect(startRun).toHaveBeenCalledTimes(1);
     expect((await inboundOf(s))[0]).toMatchObject({ outcome: 'run_created', side: 'board' });
+  });
+
+  it('#772: a command or /reply read by a poll of a side with no automatic trigger starts and answers nothing', async () => {
+    const s = await seed({ board: 'none', code: 'none' });
+    const { deps, startRun } = harness();
+    expect((await processTicketEvent(deps, boardEvent(s), 'poll')).outcome).toBe('ignored_side_no_trigger');
+    const reply = { ...codeEvent(s), body: '/reply yes' };
+    expect((await processTicketEvent(deps, reply, 'poll')).outcome).toBe('ignored_side_no_trigger');
+    expect(deps.deliverReply).not.toHaveBeenCalled();
+    expect(startRun).not.toHaveBeenCalled();
+    expect(await runsOf(s)).toHaveLength(0);
   });
 
   it('the poll channel for a Polling side still creates a run', async () => {
@@ -475,6 +499,27 @@ describe('pending trigger: the poll channel', () => {
     expect((await processTicketEvent(deps, e, 'poll')).outcome).toBe('run_created');
     expect(startRun).toHaveBeenCalledTimes(1);
     expect(await triggersOf(s)).toHaveLength(0);
+  });
+
+  it('#772: a command held from a poll starts nothing once its side has no automatic trigger', async () => {
+    const s = await seed({ board: 'polling', code: 'polling' });
+    const { deps, startRun } = harness();
+    const e = botTriggerEvent(boardEvent(s), '2026-11-12T00:00:00Z');
+    expect((await processTicketEvent(deps, e, 'poll')).outcome).toBe('pending_owner');
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ triggerMode: 'none' }).where(eq(projects.id, s.projectId)),
+    );
+    const claimer = await claimerRun(s);
+    await seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId: claimer, commentId: e.commentId });
+    const [held] = await triggersOf(s);
+    await resolvePendingTrigger(deps, { orgId: s.orgId, projectId: s.projectId, pendingTriggerId: held!.id });
+    expect(startRun).not.toHaveBeenCalled();
+    expect(await runsOf(s)).toHaveLength(1);
+    expect((await triggersOf(s))[0]).toMatchObject({ status: 'refused' });
+    expect((await inboundOf(s))[0]).toMatchObject({
+      outcome: 'ignored_side_no_trigger',
+      detail: 'side has no automatic trigger',
+    });
   });
 
   it('N17: an edited bot comment fed twice on the poll channel under one comment id holds once and starts at most one run', async () => {

@@ -489,6 +489,15 @@ describe('ConnectPane data-driven help', () => {
     expect(screen.queryByText(/New credentials remove the webhook/)).toBeNull();
   });
 
+  it('#772: says a board with no automatic trigger stays so under new credentials', () => {
+    render(<ConnectPane {...props({ provider: acme, webhookConfigured: true, boardHasNoTrigger: true })} />);
+    expect(
+      screen.getByText(
+        'New credentials remove the webhook. The board stays on No automatic trigger. Create it again with Configure webhook. If the old credentials no longer work, delete the old webhook at Acme Board.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('a failure clears the secret fields and keeps the key', async () => {
     const { rerender } = render(<ConnectPane {...props({ provider: trelloLike })} />);
     await userEvent.type(field('API key'), 'my-key');

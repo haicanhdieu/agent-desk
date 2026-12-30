@@ -652,6 +652,29 @@ const shared = () =>
     }),
   });
 
+describe('#772: nobody matched on a side with no automatic trigger', () => {
+  const offSides = (boardMode: 'none' | 'polling', codeMode: 'none' | 'webhook'): ProjectConnectionDto => {
+    const dto = sidesConnection();
+    return { ...dto, mode: boardMode, code: dto.code && { ...dto.code, mode: codeMode } };
+  };
+
+  it('#772: does not warn for a side that is off, so the status says it has no automatic trigger', () => {
+    const status = boardStatusOf(
+      facts({ connection: offSides('none', 'none'), mappingCounts: { [jira.id]: 0, [gh.id]: 0 } }),
+    );
+    expect(status.text).toBe(repositoryBoardCopy.status.workingNoTrigger);
+  });
+
+  it('#772: still warns on a shared connection while the board takes comments', () => {
+    const block = sideBlockOf(
+      { ...shared(), connection: offSides('polling', 'none'), mappingCounts: { [gh.id]: 0 } },
+      'code',
+      blockInput,
+    );
+    expect(block.problems?.map((p) => p.text)).toContain(repositoryBoardCopy.status.nobodyMatched('GitHub'));
+  });
+});
+
 describe('sideBlockOf', () => {
   it('BR-13: a shared connection problem shows once, on Repository, with Reconnect', () => {
     const code = sideBlockOf(shared(), 'code', blockInput);
@@ -926,5 +949,52 @@ describe('webhookLeftBy: what a removal leaves at the provider (BR-17)', () => {
   it('a hand-made webhook is left only by a side on Webhook', () => {
     expect(webhookLeftBy(polled(), 'board')).toBeUndefined();
     expect(webhookLeftBy(polled(), 'code')).toBe('manual');
+  });
+});
+
+describe('a side with no automatic trigger', () => {
+  const off = { mode: 'none' as const, webhook: null, polling: null };
+  const offConnection = (): ProjectConnectionDto => ({ ...sidesConnection({}, off), ...off });
+
+  it('reads as No automatic trigger in its block, with no activity and no Check now', () => {
+    const block = sideBlockOf(facts({ connection: offConnection() }), 'board', blockInput);
+    expect(block.trigger).toMatchObject({ mode: 'No automatic trigger' });
+    expect(block.trigger?.activity).toBeUndefined();
+    expect(block.trigger?.checkNow).toBeUndefined();
+  });
+
+  it('with no automatic trigger on any side the page status says so', () => {
+    expect(boardStatusOf(facts({ connection: offConnection() }))).toMatchObject({
+      text: copy.workingNoTrigger,
+      tone: 'ok',
+    });
+  });
+
+  it('gives the project the status of the side that still has a trigger', () => {
+    const connection = { ...sidesConnection(), ...off };
+    const status = worseSideStatus(connection, { ...project, triggerMode: 'none' }, now);
+    expect(status).toMatchObject({ mode: 'webhook', tone: 'ok', side: null });
+    expect(worseSideStatus(offConnection(), project, now)).toMatchObject({
+      mode: 'none',
+      tone: 'ok',
+      text: 'No automatic trigger',
+    });
+  });
+
+  it('gives a repository-only project the status of its repository, not of the unset board', () => {
+    // The unset board keeps its stored default, Polling.
+    const connection = sidesConnection({}, off);
+    const repositoryOnly = {
+      ...project,
+      triggerMode: 'polling',
+      codeTriggerMode: 'none',
+      boardProvider: null,
+    } as const;
+    expect(worseSideStatus(connection, repositoryOnly, now)).toMatchObject({
+      mode: 'none',
+      tone: 'ok',
+      side: null,
+      text: 'No automatic trigger',
+    });
   });
 });

@@ -165,6 +165,28 @@ test('TC-2.2: a reply that reaches intake through the poll channel only is deliv
   }
 });
 
+test('#772: /reply on a side with no automatic trigger leaves the run in Needs you', async ({ page }) => {
+  const r = await waitingRun(page);
+  const off = await page.request.patch(`/api/projects/${r.projectId}`, {
+    data: { triggerMode: 'none', codeTriggerMode: 'none' },
+  });
+  expect(off.ok(), 'turn both sides off').toBe(true);
+  try {
+    const res = await post(page, {
+      projectId: r.projectId,
+      ticket: r.ticket,
+      body: '/reply Off-side-marker',
+      author: r.as.providerLogin,
+      authorId: r.as.providerUserId,
+    });
+    expect(res.outcome).toBe('ignored_side_no_trigger');
+    await expectUnchanged(page, r.runId, 'Off-side-marker');
+  } finally {
+    await page.request.patch(`/api/projects/${r.projectId}`, { data: BOTH_WEBHOOK }).catch(() => null);
+    await cancel(page, r.runId);
+  }
+});
+
 test('TC-3.1: the owner answers a paused run: it resumes with the text', async ({ page }) => {
   const r = await waitingRun(page);
   const stopped = await page.request.post(`/api/runs/${r.runId}/stop`);

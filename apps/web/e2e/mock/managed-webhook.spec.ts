@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, OTHER_PROJECT, answerJson, answerRequest, seedLists } from './mock';
-import { closeSelect, expectMode, openSelect, paneSelect } from '../select';
+import { closeSelect, expectMode, openSelect, paneSelect, pickOption } from '../select';
 
 /*
  * The managed webhook flow of the Connections page, mocked (ADR-0106).
@@ -746,6 +746,74 @@ test.describe('Add pane BR-14: Reconnect', () => {
     await hook.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
     await expect(boardMode(page, 'Polling')).toBeVisible();
+  });
+});
+
+test.describe('#772: a board with no automatic trigger is not promised Polling', () => {
+  /** Saves the board with no automatic trigger on Sources, keeping the page session, and returns to Connections. */
+  async function boardOff(page: Page): Promise<void> {
+    await seed(page, { status: 'active' });
+    await openConnections(page);
+    await goToRepoBoard(page);
+    const pane = await editBoard(page);
+    await pickOption(pane, 'Trigger mode', 'No automatic trigger');
+    await pane.getByRole('button', { name: 'Save board' }).click();
+    await expect(boardBlock(page).getByText('No automatic trigger', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+  }
+
+  test('#772: the remove confirmation and toast keep the board on no automatic trigger', async ({ page }) => {
+    await boardOff(page);
+    const dialog = await openWebhook(page);
+    await dialog.getByRole('button', { name: 'Remove from Trello' }).click();
+    await expect(
+      dialog.getByText('Remove the webhook from Trello? The board stays on No automatic trigger.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(toast(page, 'Webhook removed.')).toBeVisible();
+    await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await goToRepoBoard(page);
+    await expect(boardBlock(page).getByText('No automatic trigger', { exact: true })).toBeVisible();
+  });
+
+  test('#772: removing the webhook from Sources keeps the board on no automatic trigger', async ({ page }) => {
+    await seed(page, {});
+    await openConnections(page);
+    await goToRepoBoard(page);
+    let pane = await editBoard(page);
+    await pickOption(pane, 'Trigger mode', 'No automatic trigger');
+    await pane.getByRole('button', { name: 'Save board' }).click();
+    await expect(boardBlock(page).getByText('No automatic trigger', { exact: true })).toBeVisible();
+
+    pane = await editBoard(page);
+    await pane.getByRole('button', { name: 'Set up webhook' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Configure webhook' });
+    await dialog.getByRole('button', { name: 'Create webhook' }).click();
+    await expect(toast(page, 'Webhook created.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove from Trello' }).click();
+    await expect(
+      dialog.getByText('Remove the webhook from Trello? The board stays on No automatic trigger.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(toast(page, 'Webhook removed.')).toBeVisible();
+    await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
+    await expect(toast(page, 'Webhook removed. The board is on Polling.')).toHaveCount(0);
+  });
+
+  test('#772: the reconnect note says the board stays on no automatic trigger', async ({ page }) => {
+    await boardOff(page);
+    await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
+    await page
+      .getByRole('dialog', { name: 'Actions for Trello connection' })
+      .getByRole('button', { name: 'Reconnect', exact: true })
+      .click();
+    const pane = page.getByRole('complementary');
+    await expect(
+      pane.getByText(/New credentials remove the webhook\. The board stays on No automatic trigger\./),
+    ).toBeVisible();
+    await expect(pane.getByText(/set the board to Polling/)).toHaveCount(0);
   });
 });
 

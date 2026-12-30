@@ -127,9 +127,9 @@ Agent Desk creates and removes the board's webhook for you ([ADR-0106](../adr/01
 1. Pick the board for the project first (**Sources** > **Choose board**). The dialog needs a board.
 2. Open the `...` menu of the Trello connection and choose **Configure webhook** (needs `connection:create`).
 3. The dialog shows the board, the Webhook URL (`https://<your-agent-desk-host>/webhooks/trello/<orgId>/<connectionId>`) and **Not created**. Click **Create webhook**. Trello sends a `HEAD` request to the callback URL first and must get a `200`.
-4. The webhook is **Active on Trello**. Creating does not switch the mode: on **Sources**, select **Edit** on the Board block, choose **Webhook** and **Save board** afterwards. **Remove from Trello** asks for confirmation, deletes it and sets the board to Polling.
+4. The webhook is **Active on Trello**. Creating does not switch the mode: on **Sources**, select **Edit** on the Board block, choose **Webhook** and **Save board** afterwards. **Remove from Trello** asks for confirmation, deletes it and sets a board on Webhook to Polling.
 
-A webhook left on an old board (after the board was changed or removed from the project) is listed with its own **Remove**. Changing the board, or reconnecting with a new key or token, sets the board to Polling. Disconnecting removes the webhook; if Trello cannot be reached, delete it in Trello.
+A webhook left on an old board (after the board was changed or removed from the project) is listed with its own **Remove**. Changing the board, or reconnecting with a new key or token, sets a board on Webhook to Polling (a board with **No automatic trigger** stays so). Disconnecting removes the webhook; if Trello cannot be reached, delete it in Trello.
 
 Quick end-to-end check: comment on the test card and see how fast the run appears (section 6.4); seconds means a webhook, one polling interval means polling.
 

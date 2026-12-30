@@ -8,6 +8,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { Client, Connection } from '@temporalio/client';
 import { z } from 'zod';
 import {
   AgentDto,
@@ -365,9 +366,11 @@ const Reason = z
 
 // ---- UI locators ----
 
+type UiMode = 'Webhook' | 'Polling' | 'No automatic trigger';
+
 /** How a side's block names its trigger mode. */
-const shownMode = (page: Page, mode: 'Webhook' | 'Polling', side: BoardSide = 'Board'): Locator =>
-  sideBlock(page, side).getByText(mode === 'Webhook' ? 'Webhook' : 'Polling every 10 min', { exact: true });
+const shownMode = (page: Page, mode: UiMode, side: BoardSide = 'Board'): Locator =>
+  sideBlock(page, side).getByText(mode === 'Polling' ? 'Polling every 10 min' : mode, { exact: true });
 const checkNow = (page: Page, side: BoardSide = 'Board'): Locator =>
   sideBlock(page, side).getByRole('button', { name: 'Check now', exact: true });
 const isPollOf =
@@ -384,7 +387,7 @@ const openDesk = async (projectId: string): Promise<Page> => {
 /** Picks `mode` in a side's Edit pane, saves, and waits for the save to be answered. */
 async function pickMode(
   page: Page,
-  mode: 'Webhook' | 'Polling',
+  mode: UiMode,
   side: BoardSide = 'Board',
 ): Promise<Awaited<ReturnType<Page['waitForResponse']>>> {
   await openSidePane(page, side);
@@ -546,6 +549,109 @@ test.describe('BR-16: a webhook delivered to a Polling side is ignored', () => {
     const res = await deliver(conn, ticketNumber, commentId, `wrong-${WEBHOOK_SECRET}`);
     expect(res.status(), await res.text()).toBe(401);
     expect(await ignoredFor(p.id), 'nothing is listed').toEqual([]);
+  });
+});
+
+// ---- #772: no automatic trigger ----
+
+/** Fires a scheduled spawner's Temporal Schedule now, as its cron time would (`spawnScheduleId`, temporal-names.ts). */
+async function fireSchedule(spawnerId: string): Promise<void> {
+  const connection = await Connection.connect({ address: process.env['TEMPORAL_ADDRESS'] ?? '127.0.0.1:7233' });
+  try {
+    const client = new Client({ connection, namespace: process.env['TEMPORAL_NAMESPACE'] ?? 'agentdesk' });
+    await client.schedule.getHandle(`spawn-${spawnerId}`).trigger();
+  } finally {
+    await connection.close();
+  }
+}
+
+test.describe('#772: a side with no automatic trigger', () => {
+  test('#772: saved from both panes, a webhook and Check now start nothing, and a scheduled spawner still runs', async () => {
+    const p = await projectOn({ configured: true, runnable: true });
+    const page = await openDesk(p.id);
+    for (const side of ['Repository', 'Board'] as const) {
+      expect((await pickMode(page, 'No automatic trigger', side)).status()).toBe(200);
+      await expect(shownMode(page, 'No automatic trigger', side)).toBeVisible();
+      await expect(checkNow(page, side)).toHaveCount(0);
+    }
+    const saved = await readProject(p.id);
+    expect([saved.triggerMode, saved.codeTriggerMode]).toEqual(['none', 'none']);
+
+    const api = w().page.request;
+    const poll = await api.post(`/api/projects/${p.id}/connection/poll`);
+    expect(poll.status(), await poll.text()).toBe(409);
+
+    const { ticketNumber, res } = await webhookComment(p.conn);
+    expect(res.status(), await res.text()).toBeLessThan(300);
+    await expectNoRun(p.id, ticketNumber);
+    await expect
+      .poll(
+        async () => (await ignoredFor(p.id)).filter((e) => e.ticketRef?.replace(/^#/, '') === String(ticketNumber)),
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        expect.objectContaining({ outcome: 'ignored_side_no_trigger', detail: 'side has no automatic trigger' }),
+      ]);
+
+    // The Ignored list names the reason, and the setup-ready page names the mode of both sides.
+    const { slug } = w();
+    await page.goto(`/o/${slug}/p/${p.id}/runs?filter=ignored`);
+    await expect(page.getByText('No automatic trigger', { exact: true })).toBeVisible();
+    await ok(await page.request.patch(`/api/projects/${p.id}`, { data: { setupStep: 'ready' } }), 200, 'finish setup');
+    await page.goto(`/o/${slug}/projects/new/ready?project=${p.id}`);
+    await expect(page.getByText('Board: no automatic trigger. Repository: no automatic trigger.')).toBeVisible();
+
+    const spawner = RuleDto.parse(
+      await ok(
+        await api.post(`/api/projects/${p.id}/rules`, {
+          data: {
+            name: 'tm nightly',
+            trigger: { type: 'schedule', cron: '0 3 * * *', timeZone: 'UTC' },
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create schedule spawner',
+      ),
+    );
+    await fireSchedule(spawner.id);
+    await expect
+      .poll(
+        async () => {
+          const list = RunListResponse.parse(
+            await ok(await api.get(`/api/projects/${p.id}/runs?filter=all&pageSize=100`), 200, 'run list'),
+          );
+          started.push(...list.items.map((r) => r.id));
+          return list.items.map((r) => r.triggerSource);
+        },
+        { timeout: 60_000, intervals: [500, 1000] },
+      )
+      .toEqual(['schedule']);
+  });
+
+  test('#772: a Polling side turned off stays quiet, and its comments stay ignored once it polls again', async () => {
+    const p = await projectOn({ runnable: true });
+    const page = await openDesk(p.id);
+    for (const side of ['Repository', 'Board'] as const) {
+      expect((await pickMode(page, 'No automatic trigger', side)).status()).toBe(200);
+    }
+    const missed = await newIssue();
+    await storeComment(p.conn, missed);
+    await expectNoRun(p.id, missed);
+
+    for (const side of ['Repository', 'Board'] as const) {
+      expect((await pickMode(page, 'Polling', side)).status()).toBe(200);
+    }
+    // A later comment shows the poll ran; the one written while the side was off is not picked up by it.
+    const later = await newIssue();
+    await storeComment(p.conn, later);
+    const polled = page.waitForResponse(isPollOf(p.id));
+    await checkNow(page).click();
+    expect((await polled).status(), 'Check now is accepted').toBe(202);
+    await expectOneRun(p.id, later);
+    await expectNoRun(p.id, missed);
   });
 });
 

@@ -337,6 +337,8 @@ function pollRefusal(
   cursor: Pick<typeof pollCursors.$inferSelect, 'pausedReason' | 'nextPollAt'> | undefined,
   now: Date,
 ): string | undefined {
+  if (mode === 'none')
+    return 'This project has no automatic trigger, so there is nothing to poll. Switch to polling to check on demand.';
   if (mode !== 'polling')
     return 'This project uses webhooks, so there is nothing to poll. Switch to polling to check on demand.';
   const until = cursor?.nextPollAt && cursor.nextPollAt > now ? cursor.nextPollAt : undefined;
@@ -768,7 +770,8 @@ export class ProjectsService {
       const target = targets[side];
       if (!target) continue;
       const mode = sides[side].mode;
-      if (!target.bound.provider?.manifest.intake.some((m) => m === mode)) {
+      // No automatic trigger asks nothing of the provider.
+      if (mode !== 'none' && !target.bound.provider?.manifest.intake.some((m) => m === mode)) {
         throw connectionProblem(
           side === 'board' ? 'triggerMode' : 'codeTriggerMode',
           'this connection does not support the trigger mode; set the trigger mode in the same save',
@@ -1029,10 +1032,12 @@ export class ProjectsService {
       if (body.pollIntervalSeconds !== undefined) set.pollIntervalSeconds = body.pollIntervalSeconds;
       if (body.codeTriggerMode !== undefined) set.codeTriggerMode = body.codeTriggerMode;
       if (body.codePollIntervalSeconds !== undefined) set.codePollIntervalSeconds = body.codePollIntervalSeconds;
-      // A managed board's webhook belongs to that board: changing or clearing it returns the board to Polling and
-      // clears the connection's flag in this same update (the schedule is synced below through changedSides).
+      // A managed board's webhook belongs to that board: changing or clearing it clears the connection's flag in this
+      // same update and returns the board to Polling, unless it has no automatic trigger (the schedule is synced below
+      // through changedSides).
       if (changedSides.includes('board') && before.boardConnectionId !== null) {
-        if (await this.resetManagedBoard(tx, org.orgId, before.boardConnectionId)) set.triggerMode = 'polling';
+        const reset = await this.resetManagedBoard(tx, org.orgId, before.boardConnectionId);
+        if (reset && (set.triggerMode ?? before.triggerMode) !== 'none') set.triggerMode = 'polling';
       }
       if (body.runnerSize !== undefined) {
         await this.assertRunnerSizeFits(tx, before, body.runnerSize);
@@ -1137,6 +1142,7 @@ export class ProjectsService {
       // A board that moves onto the repository takes over its issues: the repository poll stops asking for them, so what
       // was written since its last poll is read by one more repository poll (below).
       const issuesMoved =
+        after.codeTriggerMode !== 'none' &&
         changedSides.includes('board') &&
         !changedSides.includes('code') &&
         polledBefore.includes('code') &&
@@ -1146,13 +1152,13 @@ export class ProjectsService {
     });
     const dto = await this.dtoOf(after, ctx);
 
-    // A side that left Polling is polled once more, so nothing that arrived since its last poll is lost. A failed start
+    // A side that left Polling for Webhook is polled once more (one turned off is not: nothing may start from it), so nothing that arrived since its last poll is lost. A failed start
     // is logged and the save stands. A side that was switched or cleared has nothing left to poll.
     const polledBefore = polledSides(before);
     const polledAfter = polledSides(after);
     const modeOf = (row: ProjectRow, side: TicketSide) => (side === 'board' ? row.triggerMode : row.codeTriggerMode);
     const left = polledBefore.filter(
-      (side) => !polledAfter.includes(side) && !changedSides.includes(side) && modeOf(after, side) !== 'polling',
+      (side) => !polledAfter.includes(side) && !changedSides.includes(side) && modeOf(after, side) === 'webhook',
     );
     for (const side of new Set<TicketSide>([...left, ...(issuesMoved ? (['code'] as const) : [])])) {
       await this.bestEffort(
@@ -1336,6 +1342,7 @@ export class ProjectsService {
     const modes = triggerModesOf({ intake: provider?.manifest.intake ?? [] });
     const webhookReady = webhookReadyFor(conn, provider);
     const shared = row.codeConnectionId !== null && row.codeConnectionId === row.boardConnectionId;
+    if (setting.mode === 'none') return { mode: setting.mode, modes, webhookReady, webhook: null, polling: null };
     if (setting.mode === 'webhook') {
       const last = await this.lastDelivery(tx, row, side);
       // One hook serves both sides of a shared connection, unless there is one per repository (the provider makes it or
@@ -1454,8 +1461,11 @@ export class ProjectsService {
       const settings = sidesOf(row);
       const sides = (['board', 'code'] as const).filter((s) => (side === undefined || s === side) && sideIsSet(row, s));
       const pollSides = sides.filter((s) => settings[s].mode === 'polling');
-      // A Webhook side has nothing to check on demand: only a Polling side can be polled now.
-      if (pollSides.length === 0) return { refusal: pollRefusal('webhook', undefined, new Date()) };
+      // Only a Polling side can be polled on demand.
+      if (pollSides.length === 0) {
+        const off = sides.length > 0 && sides.every((s) => settings[s].mode === 'none');
+        return { refusal: pollRefusal(off ? 'none' : 'webhook', undefined, new Date()) };
+      }
       const refusals: string[] = [];
       let due = false;
       for (const s of pollSides) {

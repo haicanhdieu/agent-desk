@@ -592,7 +592,7 @@ function connectionDto(row: ProjectRow): ProjectConnectionDto {
   const trig = db().triggers[row.id] ?? defaultTriggerState();
   return {
     mode: row.triggerMode,
-    modes: ['webhook', 'polling'],
+    modes: ['webhook', 'polling', 'none'],
     webhookReady: webhookReadyOf(row.boardConnectionId),
     webhook: row.triggerMode === 'webhook' ? trig.webhook : null,
     polling: row.triggerMode === 'polling' ? { intervalSeconds: row.pollIntervalSeconds, ...trig.polling } : null,
@@ -601,7 +601,7 @@ function connectionDto(row: ProjectRow): ProjectConnectionDto {
       row.codeConnectionId !== null
         ? {
             mode: row.codeTriggerMode,
-            modes: ['webhook', 'polling'],
+            modes: ['webhook', 'polling', 'none'],
             webhookReady: webhookReadyOf(row.codeConnectionId),
             webhook: row.codeTriggerMode === 'webhook' ? trig.webhook : null,
             polling:
@@ -1874,7 +1874,9 @@ const impl: Impl = {
         status: 409,
         title: 'Conflict',
         type: 'conflict',
-        detail: 'This project uses webhooks, so there is nothing to poll. Switch to polling to check on demand.',
+        detail: modes.every((mode) => mode === 'none')
+          ? 'This project has no automatic trigger, so there is nothing to poll. Switch to polling to check on demand.'
+          : 'This project uses webhooks, so there is nothing to poll. Switch to polling to check on demand.',
       });
     }
     if (reason)

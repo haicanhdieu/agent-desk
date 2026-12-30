@@ -1263,6 +1263,17 @@ describe('managed webhooks on connect, disconnect and reconnect', () => {
       expect(await t.secrets.get(connectionSecretName(c.orgId, m.id))).toEqual({ apiKey: 'fake-secret-board2' });
     });
 
+    it('a new key leaves a board with no automatic trigger off', async () => {
+      const c = await buildCast('cn-mw-off');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect((await api('PATCH', `/api/projects/${c.p1}`, c.owner, { triggerMode: 'none' })).statusCode).toBe(200);
+      const res = await reconnect(c, m.id, { ...m.fields, apiKey: 'fake-secret-board2' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await flagOf(c, m.id)).toBeNull();
+      expect(await modeOf(c)).toBe('none');
+    });
+
     it('connecting the same account again with a new key removes the old webhook and clears the flag', async () => {
       const c = await buildCast('cn-mw-connect-again');
       const m = await managed(c);
