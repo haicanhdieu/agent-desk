@@ -161,6 +161,21 @@ test.describe('the last minute before the run pauses (issue #761)', () => {
   });
 });
 
+test.describe('the same idle run on a desktop (issue #761)', () => {
+  test.use({ viewport: { width: 1280, height: 720 }, hasTouch: false });
+
+  test('a desktop click and a typed line on an idle run: the line shows in the terminal', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-11-12T14:15:30.000Z') });
+    await page.goto(runUrl(IDLE_RUN));
+    const t = await liveTerminal(page);
+    await expect(page.getByRole('button', { name: 'Keep session' })).toBeVisible();
+    await t.click();
+    await page.keyboard.type('hello phone');
+    await page.keyboard.press('Enter');
+    await expect(t).toContainText('> hello phone');
+  });
+});
+
 test.describe('BR-66: the extra keys row', () => {
   test('TC-66.1: the row sits under the terminal in order and wraps inside the window', async ({ page }) => {
     await page.goto(runUrl(IDLE_RUN));
