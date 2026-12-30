@@ -523,7 +523,6 @@ function projectRow(projectId: string): ProjectRow {
   return row;
 }
 
-/** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
 /**
  * The mock repo's plugin config per agent kind: Claude Code's and Codex's files are there, OpenCode has none. Claude Code
  * lists the project's mock plugins, which its tests change; the others list their own. A kind not listed declares no file
@@ -572,6 +571,7 @@ function projectPluginPreview(projectId: string): PluginsDto {
   return { ...stored, agents };
 }
 
+/** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
 function projectInScope(projectId: string): { user: MockUser; orgId: string } {
   const { user, orgId } = session();
   projectRow(projectId);

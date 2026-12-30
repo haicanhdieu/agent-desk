@@ -73,6 +73,8 @@ export const setupQueries = {
         runnerId === undefined
           ? api.setupTests.latest({ params: { projectId }, query: { agentKind } })
           : api.runnerSetupTests.latest({ params: { runnerId }, query: { agentKind } }),
+      // Only the newest test of any kind is streamed: a running test of another kind is polled until it ends.
+      refetchInterval: (query) => (query.state.data?.endedAt === null ? 5_000 : false),
     }),
   latest: (org: string, projectId: string, runnerId?: string) =>
     queryOptions({

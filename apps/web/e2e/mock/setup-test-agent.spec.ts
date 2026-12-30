@@ -72,6 +72,30 @@ test('#778: a test with a failed plugin says so next to passed, on the tested ag
   await expect(page.getByText('Setup passed, 1 plugin failed', { exact: true })).toBeVisible();
 });
 
+test('#778: the test controls and the help text fit the editor column at phone and narrow widths', async ({ page }) => {
+  await openScriptTab(page);
+  const expectHeadFits = async (button: string) => {
+    for (const width of [390, 640, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const head = page.getByRole('button', { name: button }).locator('..');
+      const fit = await head.evaluate((el) => ({
+        overflow: el.scrollWidth - el.clientWidth,
+        clippedDown: el.scrollHeight - el.clientHeight,
+        help: el.querySelector('p')?.getBoundingClientRect().width ?? 0,
+      }));
+      expect.soft(fit.overflow, `${button} at ${width}: sideways overflow`).toBeLessThanOrEqual(0);
+      expect.soft(fit.clippedDown, `${button} at ${width}: cut off below`).toBeLessThanOrEqual(0);
+      expect.soft(fit.help, `${button} at ${width}: help text width`).toBeGreaterThanOrEqual(200);
+    }
+  };
+  await expectHeadFits('Test setup');
+
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole('button', { name: 'Test setup' }).click();
+  await expect(page.getByRole('button', { name: 'Test again' })).toBeVisible();
+  await expectHeadFits('Test again');
+});
+
 for (const role of ['member', 'viewer'] as const) {
   test(`#778: a ${role} gets no agent picker and no per-agent list`, async ({ page }) => {
     await seedOnboarding(page, role);
