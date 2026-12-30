@@ -2,12 +2,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, seedAgents } from './mock';
 
 // The Plugins panel of a runner's Setup script tab against the mock server (#677, #778). The panel has one block per
-// agent kind of the project: a preview of what the repo enables for Claude Code, the last test's results for an agent
-// whose config Agent Desk does not preview. `--fake-plugin-failed=<id>` in the script makes the mocked setup test fail that plugin.
+// agent kind of the project, each a preview of what the repo enables for that agent, with its last test.
+// `--fake-plugin-failed=<id>` in the script makes the mocked setup test fail that plugin.
 
 const SUPERPOWERS = 'superpowers@claude-plugins-official';
 const CONTEXT7 = 'context7@claude-plugins-official';
 const ACME = 'acme-lint@acme-tools';
+const CODEX_PLUGIN = 'linear@openai-curated';
 const FAILED = 'Install failed, the run continued without it';
 
 const openScriptTab = async (page: Page): Promise<void> => {
@@ -46,23 +47,21 @@ test('the panel previews every plugin the repo enables, from any marketplace, an
   await expect(page.getByRole('list', { name: 'Setup phases' })).toContainText('2 installed, 1 failed');
 });
 
-test("with Codex as the default agent its block shows the last test, next to Claude Code's preview", async ({
-  page,
-}) => {
+test("with Codex as the default agent its block previews Codex's plugins, next to Claude Code's", async ({ page }) => {
   // The scenario's default agent is Codex.
   await seedAgents(page, 'swapDeleteFails');
   await openScriptTab(page);
   const panel = panelOf(page);
   const codex = panel.getByRole('group', { name: 'OpenAI Codex (default)' });
-  await expect(codex.getByText("Agent Desk cannot preview this agent's plugins.")).toBeVisible();
+  await expect(codex.getByText('.codex/config.toml')).toBeVisible();
+  await expect(codex.getByRole('listitem').filter({ has: page.getByTitle(CODEX_PLUGIN) })).toContainText(
+    'Will install',
+  );
   await expect(codex.getByText('Not tested on this runner')).toBeVisible();
   const claude = panel.getByRole('group', { name: 'Claude Code' });
   await expect(claude.getByText('.claude/settings.json')).toBeVisible();
 
   await testWithFailingPlugin(page);
-  await expect(codex.getByText('From the last test')).toBeVisible();
-  await expect(codex.getByRole('listitem').filter({ has: page.getByTitle(SUPERPOWERS) })).toContainText('Installed');
-  await expect(codex.getByRole('listitem').filter({ has: page.getByTitle(ACME) })).toContainText(FAILED);
   await expect(codex.getByText(/^Tested today .*: passed, 1 plugin failed$/)).toBeVisible();
   await expect(claude.getByText('Not tested on this runner')).toBeVisible();
 });

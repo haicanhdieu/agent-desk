@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { planPlugins } from '../select-plugins.mjs';
 
@@ -104,5 +105,19 @@ describe('opencode planPlugins', () => {
 
   it('plans nothing when the layers are not a list', () => {
     expect(planPlugins(null, REPO, () => false)).toEqual({ install: [], failed: [] });
+  });
+});
+
+// The API's JSONC preview reads the same cases, so the panel and the pod cannot disagree.
+const selection = JSON.parse(readFileSync(new URL('./fixtures/plugin-selection.json', import.meta.url), 'utf8')) as {
+  name: string;
+  layers: { path: string; plugins?: unknown[] }[];
+  install: string[];
+}[];
+
+describe('opencode planPlugins on the fixtures shared with the preview', () => {
+  it.each(selection)('plans $name', (c) => {
+    const layers = c.layers.map((layer) => doc(`${REPO}/${layer.path}`, layer.plugins));
+    expect(planPlugins(layers, REPO, () => false).install.map((p) => p.id)).toEqual(c.install);
   });
 });

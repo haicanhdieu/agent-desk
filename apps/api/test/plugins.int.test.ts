@@ -203,7 +203,7 @@ describe('plugins panel: one entry per agent kind configured in the project', ()
 
   it('says for each kind what its own config files give, default first', async () => {
     const { projectId, repoPath } = await projectWith('{"enabledPlugins":{"a@claude-plugins-official":true}}');
-    await store.writeRepoFile(repoPath, 'opencode.jsonc', '{}');
+    await store.writeRepoFile(repoPath, 'opencode.jsonc', '{ "plugins": ["lint@1"], /* pinned */ }');
     await addAgent(projectId, 'opencode', 'Alpha');
     await addAgent(projectId, 'codex', 'Beta');
     await addAgent(projectId, 'codex', 'Gamma');
@@ -220,10 +220,10 @@ describe('plugins panel: one entry per agent kind configured in the project', ()
       {
         kind: 'opencode',
         isDefault: false,
-        status: 'no_preview',
+        status: 'listed',
         configPaths: OPENCODE_PATHS,
         foundPaths: ['opencode.jsonc'],
-        plugins: [],
+        plugins: [{ id: 'lint@1', name: 'lint@1', store: '', state: 'will_install' }],
       },
     ]);
   });

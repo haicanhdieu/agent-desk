@@ -1748,15 +1748,20 @@ describe('MSW handler semantics', () => {
         plugins: [{ state: 'will_install' }, { state: 'will_install' }, { state: 'will_install' }],
       });
       await expect(api.setup.plugins({ params: { projectId: EMPTY } })).resolves.toMatchObject({ plugins: [] });
-      // The preview follows the default agent: Codex's plugin config is not previewed, whatever the repo holds.
+      // The top-level fields follow the default agent, and only an agent that names a settings file fills them.
       const lead = mockDb.state.agents.find((a) => a.projectId === P && a.isDefault);
       if (!lead) throw new Error('the seeded project has no default agent');
       const kind = lead.provider;
       lead.provider = 'codex';
       const codexLed = await api.setup.plugins({ params: { projectId: P } });
       expect(codexLed).toMatchObject({ plugins: [], settingsPath: null, settingsError: null });
-      // One entry per configured kind, the default's first; Codex's file is there but cannot be previewed.
-      expect(codexLed.agents[0]).toMatchObject({ kind: 'codex', isDefault: true, status: 'no_preview', plugins: [] });
+      // One entry per configured kind, the default's first, each previewed from its own config.
+      expect(codexLed.agents[0]).toMatchObject({
+        kind: 'codex',
+        isDefault: true,
+        status: 'listed',
+        plugins: [{ id: 'linear@openai-curated', state: 'will_install' }],
+      });
       expect(new Set(codexLed.agents.map((a) => a.kind)).size).toBe(codexLed.agents.length);
       lead.provider = kind;
       await expect(api.setupTests.latest({ params: { projectId: P } })).resolves.toBeNull();

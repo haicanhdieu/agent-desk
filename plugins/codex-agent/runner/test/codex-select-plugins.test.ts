@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { planPlugins } from '../select-plugins.mjs';
 
@@ -73,5 +74,18 @@ describe('codex planPlugins', () => {
 
   it('gives an empty plan for a config that declares nothing', () => {
     expect(planPlugins(undefined)).toEqual({ marketplaces: [], install: [], failed: [] });
+  });
+});
+
+// The API's TOML preview reads the same cases, so the panel and the pod cannot disagree.
+const selection = JSON.parse(readFileSync(new URL('./fixtures/plugin-selection.json', import.meta.url), 'utf8')) as {
+  name: string;
+  config: unknown;
+  install: string[];
+}[];
+
+describe('codex planPlugins on the fixtures shared with the preview', () => {
+  it.each(selection)('plans $name', (c) => {
+    expect(planPlugins(c.config).install).toEqual(c.install);
   });
 });

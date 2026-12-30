@@ -1,0 +1,123 @@
+[
+  {
+    "name": "package names and package objects",
+    "files": {
+      "opencode.json": "{\"model\":\"x/y\",\"plugins\":[\"a\",{\"package\":\"@s/b@2\",\"options\":{\"k\":1}},{\"package\":\"c\"}]}"
+    },
+    "layers": [
+      {
+        "path": "opencode.json",
+        "plugins": [
+          "a",
+          {
+            "package": "@s/b@2",
+            "options": {
+              "k": 1
+            }
+          },
+          {
+            "package": "c"
+          }
+        ]
+      }
+    ],
+    "install": ["a", "@s/b@2", "c"]
+  },
+  {
+    "name": "comments and trailing commas",
+    "files": {
+      "opencode.jsonc": "{\n  // the team plugins\n  \"plugins\": [\n    \"a\", /* \"nope\", */\n    \"git+https://host.example/org/tool.git\", // pinned\n  ],\n}\n"
+    },
+    "layers": [
+      {
+        "path": "opencode.jsonc",
+        "plugins": ["a", "git+https://host.example/org/tool.git"]
+      }
+    ],
+    "install": ["a", "git-tool"]
+  },
+  {
+    "name": "the singular plugin key with option pairs, ahead of plugins",
+    "files": {
+      "opencode.json": "{\"plugins\":[\"new\"],\"plugin\":[\"old\",[\"paired\",{\"x\":1}]]}"
+    },
+    "layers": [
+      {
+        "path": "opencode.json",
+        "plugins": [
+          "old",
+          {
+            "package": "paired",
+            "options": {
+              "x": 1
+            }
+          },
+          "new"
+        ]
+      }
+    ],
+    "install": ["old", "paired", "new"]
+  },
+  {
+    "name": "every project file, each package once",
+    "files": {
+      "opencode.json": "{\"plugins\":[\"a\"]}",
+      ".opencode/opencode.jsonc": "{\"plugins\":[\"a\",\"b\"]}"
+    },
+    "layers": [
+      {
+        "path": "opencode.json",
+        "plugins": ["a"]
+      },
+      {
+        "path": ".opencode/opencode.jsonc",
+        "plugins": ["a", "b"]
+      }
+    ],
+    "install": ["a", "b"]
+  },
+  {
+    "name": "switched off entries, local files and refused specs",
+    "files": {
+      ".opencode/opencode.json": "{\"plugins\":[\"-a\",\"./here.js\",\"../up\",\"file:///repo/abs.js\",\"ext::sh -c id\",\"b\"]}"
+    },
+    "layers": [
+      {
+        "path": ".opencode/opencode.json",
+        "plugins": ["-a", "./here.js", "../up", "file:///repo/abs.js", "ext::sh -c id", "b"]
+      }
+    ],
+    "install": ["b"]
+  },
+  {
+    "name": "ids never hold a source address",
+    "files": {
+      "opencode.json": "{\"plugins\":[\"git+https://u:tok@host.example/a/tool.git\",\"github:b/tool\",\"x@https://u:tok@host.example/x.tgz\",\"ext::y\",\"https://u:tok@host.example\"]}"
+    },
+    "layers": [
+      {
+        "path": "opencode.json",
+        "plugins": [
+          "git+https://u:tok@host.example/a/tool.git",
+          "github:b/tool",
+          "x@https://u:tok@host.example/x.tgz",
+          "ext::y",
+          "https://u:tok@host.example"
+        ]
+      }
+    ],
+    "install": ["git-tool", "git-tool-2", "x", "invalid-id-2"]
+  },
+  {
+    "name": "no plugins",
+    "files": {
+      "opencode.json": "{\"model\":\"x/y\",\"note\":\"// not a comment, /* nor this */\"}"
+    },
+    "layers": [
+      {
+        "path": "opencode.json"
+      }
+    ],
+    "install": []
+  }
+]
