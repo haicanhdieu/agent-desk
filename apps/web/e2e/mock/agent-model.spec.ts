@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   BUILTIN,
   FIRST_CREATED_AGENT,
@@ -11,6 +11,7 @@ import {
   openSideMenu,
   setAgentModels,
 } from './mock';
+import { ids } from '../../src/mocks/dto/ids';
 
 const GATEWAY = 'https://gateway.harbor-labs.com';
 const LOADED_NOTE = 'Loaded from the provider. Rules that don’t name a model use this one.';
@@ -419,5 +420,58 @@ test.describe('BR-17 saving a credential or address reloads the model list', () 
     await replaceCredential(page, 'sk-new-token');
     await expect(options(modelSelect(page))).toHaveText(['model-g1', 'model-g2', OTHER]);
     await expect(modelSelect(page).locator('option[value="model-a"]')).toHaveCount(0);
+  });
+});
+
+/** Opens the Add pane of a Gemini CLI agent from Connections, with its name and API key filled in. */
+async function addGemini(page: Page, name: string): Promise<Locator> {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  await page
+    .getByRole('complementary')
+    .getByRole('radio', { name: /^Gemini CLI/ })
+    .click();
+  const pane = page.getByRole('complementary', { name: 'Add agent' });
+  await pane.getByLabel('Name', { exact: true }).fill(name);
+  await pane
+    .locator('input:not([type="radio"])')
+    .and(pane.getByLabel('API key', { exact: true }))
+    .fill('e2e-key');
+  return pane;
+}
+
+const editAgent = async (page: Page, name: string) => {
+  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  await expect(agentPane(page).getByLabel('Name', { exact: true })).toHaveValue(name);
+};
+
+test.describe('tier1 BR-6: the models of a Gemini CLI agent', () => {
+  // The first record the mock store makes in a page load is the agent added below.
+  const added = ids.created(1);
+
+  test('TC-6.1: the two listed Gemini models and the default option are offered, and no other model', async ({
+    page,
+  }) => {
+    await setAgentModels(page, { [added]: { kind: 'live', ids: ['gemini-2.5-pro', 'gemini-2.5-flash'] } });
+    const pane = await addGemini(page, 'Gemini - Work');
+    await pane.getByRole('button', { name: 'Save agent' }).click();
+    await expect(pane).toHaveCount(0);
+    await editAgent(page, 'Gemini - Work');
+    await expect(options(modelSelect(page))).toHaveText([
+      'Gemini CLI default',
+      'gemini-2.5-pro',
+      'gemini-2.5-flash',
+      OTHER,
+    ]);
+  });
+
+  test('TC-6.4: a typed model name is saved and shown as the model of the agent', async ({ page }) => {
+    const pane = await addGemini(page, 'Gemini - Typed');
+    await pane.getByLabel('Default model').selectOption({ label: OTHER });
+    await pane.getByLabel('Model name').fill('my-typed-model');
+    await pane.getByRole('button', { name: 'Save agent' }).click();
+    await expect(pane).toHaveCount(0);
+    await editAgent(page, 'Gemini - Typed');
+    await expectTyped('my-typed-model')(page);
   });
 });

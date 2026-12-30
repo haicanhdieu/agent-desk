@@ -181,6 +181,12 @@ export const geminiSpecs: CliSpec[] = [
   },
   { kind: 'tool', tool: 'WriteFile', text: 'src/exporter.test.ts', call: 'gemini-4' },
   {
+    kind: 'result',
+    text: "@@ -0,0 +1,3 @@\n+import { test } from 'node:test';\n+\n+test('starts with a BOM', () => {});",
+    call: 'gemini-4',
+    format: 'diff',
+  },
+  {
     kind: 'agent',
     text: '## Done\n\nThe exporter now writes a **UTF-8 BOM**, so Excel shows accented names.\n\n- One new test covers the first three bytes',
   },

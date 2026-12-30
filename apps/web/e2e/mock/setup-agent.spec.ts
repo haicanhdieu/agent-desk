@@ -769,3 +769,12 @@ test.describe('the setup guide of the Agent step', () => {
     );
   });
 });
+
+test.describe('tier1 BR-3: the Gemini CLI card of the Agent step', () => {
+  test('TC-3.6: the three credential choices show, with "API key" preselected', async ({ page }) => {
+    await startWizard(page);
+    await pick(page, 'Gemini CLI');
+    await expect(credentialTypes(page).getByRole('radio')).toHaveText(['API key', 'Vertex AI', 'Sign-in file']);
+    await expect(credentialTypes(page).getByRole('radio', { name: 'API key', exact: true })).toBeChecked();
+  });
+});

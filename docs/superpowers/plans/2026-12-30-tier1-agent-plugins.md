@@ -699,11 +699,11 @@ WI-3, WI-5, WI-7. `ci.yml`, `coverage-thresholds.json` and `coverage-check.ts` a
 
 WI-6. Covers BR-1 (TC-1.2), BR-3 (TC-3.1 to TC-3.6), BR-5 (TC-5.1, TC-5.2, TC-5.5, TC-5.6), BR-6 (TC-6.1, TC-6.4), BR-7 (TC-7.1, TC-7.3, TC-7.4), BR-9 (TC-9.3), BR-18 (TC-18.6).
 
-- [ ] **Step 1: Correct the samples.** Compare the Gemini fixture with the built manifest (labels, help, value labels, models, `transcript` marks, reserved prefixes) and the sample transcript with the tool names and look the pinned CLI showed. Change the fixture, never the manifest. Do not add stories.
-- [ ] **Step 2: Editor cases** in `agents-editor.spec.ts`: TC-1.2 and TC-3.1 to TC-3.5 with the spec's exact texts, TC-3.5 at 390px wide. The connection cases answer `POST /api/agents/:agentId/test` with `answerJson` (`ok`, `rejected`, `unsupported`), save the agent, press Test connection in its row menu and expect "Ready", "Credential rejected" and "Not checkable". Update the header comment that names the old list.
-- [ ] **Step 3: The other cases.** TC-3.6 in `setup-agent.spec.ts`; TC-6.1 and TC-6.4 in `agent-model.spec.ts` with `setAgentModels`; TC-7.1, TC-7.3, TC-7.4 in `rule-effort.spec.ts`; TC-9.3 in `transcript.spec.ts`; TC-18.6 in `user-guides.spec.ts`.
-- [ ] **Step 4: Build the mock and run** each case by its title. Expected: PASS.
-- [ ] **Step 5: Commit** `test(web): cover the Gemini CLI form, models and transcript`.
+- [x] **Step 1: Correct the samples.** Compare the Gemini fixture with the built manifest (labels, help, value labels, models, `transcript` marks, reserved prefixes) and the sample transcript with the tool names and look the pinned CLI showed. Change the fixture, never the manifest. Do not add stories.
+- [x] **Step 2: Editor cases** in `agents-editor.spec.ts`: TC-1.2 and TC-3.1 to TC-3.5 with the spec's exact texts, TC-3.5 at 390px wide. The connection cases answer `POST /api/agents/:agentId/test` with `answerJson` (`ok`, `rejected`, `unsupported`), save the agent, press Test connection in its row menu and expect "Ready", "Credential rejected" and "Not checkable". Update the header comment that names the old list.
+- [x] **Step 3: The other cases.** TC-3.6 in `setup-agent.spec.ts`; TC-6.1 and TC-6.4 in `agent-model.spec.ts` with `setAgentModels`; TC-7.1, TC-7.3, TC-7.4 in `rule-effort.spec.ts`; TC-9.3 in `transcript.spec.ts`; TC-18.6 in `user-guides.spec.ts`.
+- [x] **Step 4: Build the mock and run** each case by its title. Expected: PASS.
+- [x] **Step 5: Commit** `test(web): cover the Gemini CLI form, models and transcript`.
 
 ### Task 14: Local e2e: Gemini runs
 
