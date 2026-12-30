@@ -531,7 +531,7 @@ WI-8. Sections as in `plugins/codex-agent/docs/user-guides/connect-codex-api-key
 - Consumes: Task 6's functions, Task 7's files, `BUILTIN_MODELS`.
 - Produces: `geminiCliAgent: AgentPackage` and `AgentModelsError` from `src/index.ts`; `createGeminiCliRuntime(deps: PluginDeps): AgentRuntime`; `fetchGeminiModels(fetchImpl: typeof fetch, key: string): Promise<{ id: string; label: string }[]>`; `statusOf(e: unknown)`.
 
-- [ ] **Step 1: Write the contract test.** `runAgentContractSuite(geminiCliAgent, …)` with the `api_key` choice and a recorded model list. Then:
+- [x] **Step 1: Write the contract test.** `runAgentContractSuite(geminiCliAgent, …)` with the `api_key` choice and a recorded model list. Then:
 
 ```ts
 expect(types.map((t) => [t.type, t.label, t.valueLabel ?? t.label])).toEqual([
@@ -547,11 +547,11 @@ expect(manifest).not.toHaveProperty('pricing');
 ```
 
   The help texts equal the spec's Copy. `brokerVerified` is not set yet; Task 11 adds it after its gate case passes. `guideProblems(g)` is `[]` for each guide, the three differ, and each holds the sentences of Task 7 step 2 (BR-19, BR-22, BR-27, BR-29).
-- [ ] **Step 2: Write the adapter test.** `credentialEnv` and `launchEnv` per the Shared names table (`AGENT=gemini-cli`, `AGENT_MODEL` only when not empty, `AGENTDESK_GEMINI_SIGN_IN` per type, no credential value, no `AGENT_EFFORT`). The API key list calls `GET https://generativelanguage.googleapis.com/v1beta/models` with the key in `x-goog-api-key` and not in the URL, keeps only entries whose `supportedGenerationMethods` has `generateContent`, strips `models/`, and follows `nextPageToken`. A name that is not a valid model id (over 200 characters, control characters) is dropped. `checkConnection`: 200 `ok`; 400 key invalid, 401 and 403 `rejected`; 500 and network down `unreachable`; bad body `invalid`. Vertex AI and sign-in file: `unsupported`, built-in names, and **no** outbound call. No error text holds the key.
-- [ ] **Step 3: Run** both files' cases by name. Expected: FAIL.
-- [ ] **Step 4: Implement.** Manifest `id: 'gemini-cli'`, `displayName` and `label` "Gemini CLI", `logo: 'gemini-cli'`, choices in the order above, `modelHelp` from Copy, `transcript` marks from what `spike.json` recorded.
-- [ ] **Step 5: Run** the same cases and typecheck. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(gemini-cli): add the manifest and adapter`.
+- [x] **Step 2: Write the adapter test.** `credentialEnv` and `launchEnv` per the Shared names table (`AGENT=gemini-cli`, `AGENT_MODEL` only when not empty, `AGENTDESK_GEMINI_SIGN_IN` per type, no credential value, no `AGENT_EFFORT`). The API key list calls `GET https://generativelanguage.googleapis.com/v1beta/models` with the key in `x-goog-api-key` and not in the URL, keeps only entries whose `supportedGenerationMethods` has `generateContent`, strips `models/`, and follows `nextPageToken`. A name that is not a valid model id (over 200 characters, control characters) is dropped. `checkConnection`: 200 `ok`; 400 key invalid, 401 and 403 `rejected`; 500 and network down `unreachable`; bad body `invalid`. Vertex AI and sign-in file: `unsupported`, built-in names, and **no** outbound call. No error text holds the key.
+- [x] **Step 3: Run** both files' cases by name. Expected: FAIL.
+- [x] **Step 4: Implement.** Manifest `id: 'gemini-cli'`, `displayName` and `label` "Gemini CLI", `logo: 'gemini-cli'`, choices in the order above, `modelHelp` from Copy, `transcript` marks from what `spike.json` recorded.
+- [x] **Step 5: Run** the same cases and typecheck. Expected: PASS.
+- [x] **Step 6: Commit** `feat(gemini-cli): add the manifest and adapter`.
 
 ### Task 9: Gemini launch: commands, prepare, settings and image
 
