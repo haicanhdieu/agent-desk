@@ -36,6 +36,8 @@ export const manifest: AgentManifest = {
         help: `Paste the oauth_creds.json file Gemini CLI writes when you sign in with Google. It works only with a Gemini Code Assist Standard or Enterprise licence. Also add GOOGLE_CLOUD_PROJECT as a project variable. ${SAVED}`,
         guide: guide('connect-gemini-cli-sign-in-file.md'),
         signInFile: true,
+        // The broker gate runs a whole sign-in with it (gate/spec.ts, case auth_json).
+        brokerVerified: true,
         checkedOnSave:
           'A run cannot use this file. Paste the whole oauth_creds.json file from a Google sign-in; it must include a refresh token.',
       },

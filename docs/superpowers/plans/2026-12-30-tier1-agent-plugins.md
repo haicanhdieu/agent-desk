@@ -630,13 +630,13 @@ Build on `images/runner/agents/{activity-line,comment-claims,comment-guard,chang
 
 BR-8, BR-11, BR-14, BR-15, BR-30. No shared gate code changes.
 
-- [ ] **Step 1: Contract cases.** Add `runAgentRunnerContractSuite({ runnerDir })`, the pin case (`runner.json` equals `spike.json` `pin`, version `0.74.1`) and "every shipped hook has a name". Add that `auth_json` has `brokerVerified: true`; it fails until step 4.
-- [ ] **Step 2: Write the gate spec** with hosts from `spike.json`. Each host returns null for a path the case does not declare. Commands as in the Codex spec without `plugin_install`, and `refresh_answered` for `auth_json`. Two rules of this plan:
+- [x] **Step 1: Contract cases.** Add `runAgentRunnerContractSuite({ runnerDir })`, the pin case (`runner.json` equals `spike.json` `pin`, version `0.74.1`) and "every shipped hook has a name". Add that `auth_json` has `brokerVerified: true`; it fails until step 4.
+- [x] **Step 2: Write the gate spec** with hosts from `spike.json`. Each host returns null for a path the case does not declare. Commands as in the Codex spec without `plugin_install`, and `refresh_answered` for `auth_json`. Two rules of this plan:
   - `resume_turn`: in the start phase the fake model says a marker text. On resume it asks for the "done" command only when the request body holds that marker, so a new conversation cannot pass.
   - The repository files hold a `.gemini/settings.json` whose `hooksConfig.disabled` lists every shipped hook name and our hook command. `refused_call`, `refused_create` and the state line must still pass.
-- [ ] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-coverage.test.ts -t "<case>"` for "every plugin folder and every built-in package has a gate spec", "every way to connect and every agent sign-in has a case", "a case proves the plugin install and the sign-in refresh", "every agent case with a sign-in proves" and "no fake host answers a path it does not know". Expected: PASS.
-- [ ] **Step 4: Build the worker and runner images** as `agentdesk-worker:ci` and `agentdesk-runner:ci` (the script's defaults) **and run** `GATE_ONLY=gemini-cli-agent bash scripts/smoke-broker.sh`. Expected: all three cases pass. Then set `brokerVerified: true` and run the contract case. If a case cannot pass, stop and report: the agent (or that sign-in choice) is not shipped. If there is no Docker engine, say so in the PR and leave `brokerVerified` unset until it has run.
-- [ ] **Step 5: Commit** `feat(gemini-cli): prove each sign-in choice in the broker gate`.
+- [x] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-coverage.test.ts -t "<case>"` for "every plugin folder and every built-in package has a gate spec", "every way to connect and every agent sign-in has a case", "a case proves the plugin install and the sign-in refresh", "every agent case with a sign-in proves" and "no fake host answers a path it does not know". Expected: PASS.
+- [x] **Step 4: Build the worker and runner images** as `agentdesk-worker:ci` and `agentdesk-runner:ci` (the script's defaults) **and run** `GATE_ONLY=gemini-cli-agent bash scripts/smoke-broker.sh`. Expected: all three cases pass. Then set `brokerVerified: true` and run the contract case. If a case cannot pass, stop and report: the agent (or that sign-in choice) is not shipped. If there is no Docker engine, say so in the PR and leave `brokerVerified` unset until it has run.
+- [x] **Step 5: Commit** `feat(gemini-cli): prove each sign-in choice in the broker gate`.
 
 ### Task 12: Register Gemini CLI
 
