@@ -720,12 +720,12 @@ WI-6. Covers BR-1 (TC-1.2), BR-3 (TC-3.1 to TC-3.6), BR-5 (TC-5.1, TC-5.2, TC-5.
 
 Covers BR-8 (TC-8.1, TC-8.4), BR-9 (TC-9.1), BR-11 (TC-11.1, TC-11.3), BR-13 (TC-13.1, TC-13.3), BR-14 (TC-14.1), BR-15 (TC-15.1 to TC-15.4), BR-31 (TC-31.1, TC-31.2, TC-31.5). The fake pod runs Claude's adapter for every kind, so these prove selection and lifecycle; Task 11 proves the CLI.
 
-- [ ] **Step 1: Runs.** TC-8.1 as TC-35.2 does (agent on the run, `agentdesk: agent gemini-cli model … endpoint default`, done); TC-8.4 with `--fake-question`; TC-9.1 opened by the member who started the run; TC-14.1 as TC-41.4 does.
-- [ ] **Step 2: Resume.** TC-11.1: Stop session, then Resume. TC-11.3 on a stack with `E2E_IDLE_END_SECONDS`, in the "paused runs" group. Both check the same agent and model, the earlier entries still there, new entries after them, and no new run in the list.
-- [ ] **Step 3: Credential and clash.** TC-15.1 to TC-15.4 as TC-52.4 does: a run that echoes `GEMINI_API_KEY`; the fake key is in no transcript, log, activity or ticket comment. TC-31.1, TC-31.2 and TC-31.5 with a project variable; the reason names the variable and its value shows nowhere.
-- [ ] **Step 4: Replies.** TC-13.1 (TC-3.1 pattern) and TC-13.3: type in the terminal of the waiting run, reply, and expect a ticket comment that says the reply failed and no continued run.
-- [ ] **Step 5: Run** each case by title with the stack up; wait on run status, never on time. Expected: PASS. Report TC-11.3 as not run if the short-idle stack was not used.
-- [ ] **Step 6: Commit** `test(e2e): cover Gemini CLI runs on the local stack`.
+- [x] **Step 1: Runs.** TC-8.1 as TC-35.2 does (agent on the run, `agentdesk: agent gemini-cli model … endpoint default`, done); TC-8.4 with `--fake-question`; TC-9.1 opened by the member who started the run; TC-14.1 as TC-41.4 does.
+- [x] **Step 2: Resume.** TC-11.1: Stop session, then Resume. TC-11.3 on a stack with `E2E_IDLE_END_SECONDS`, in the "paused runs" group. Both check the same agent and model, the earlier entries still there, new entries after them, and no new run in the list.
+- [x] **Step 3: Credential and clash.** TC-15.1 to TC-15.4 as TC-52.4 does: a run that echoes `GEMINI_API_KEY`; the fake key is in no transcript, log, activity or ticket comment. TC-31.1, TC-31.2 and TC-31.5 with a project variable; the reason names the variable and its value shows nowhere.
+- [x] **Step 4: Replies.** TC-13.1 (TC-3.1 pattern) and TC-13.3: type in the terminal of the waiting run, reply, and expect a ticket comment that says the reply failed and no continued run.
+- [x] **Step 5: Run** each case by title with the stack up; wait on run status, never on time. Expected: PASS. Report TC-11.3 as not run if the short-idle stack was not used.
+- [x] **Step 6: Commit** `test(e2e): cover Gemini CLI runs on the local stack`.
 
 ### Task 15: Local e2e: Gemini form, guides, permissions and plugin switch
 

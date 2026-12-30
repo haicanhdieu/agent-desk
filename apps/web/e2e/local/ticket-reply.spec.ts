@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import type { ProviderId } from '@agentdesk/contracts';
 import {
   API,
   FAKE_STATE_DIR,
@@ -11,6 +12,9 @@ import {
   postedComments,
   runOf,
   signInAndCreateProject,
+  swapPlaceholder,
+  touchPodFile,
+  runHeader,
   waitForStatus,
 } from './helpers';
 import { buildCast, disposeCast, providerUserOf, REPO_P1 } from './rbac-cast';
@@ -41,11 +45,14 @@ const podPane = (runId: string): Promise<string> =>
   readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/pane`, 'utf8').catch(() => '');
 
 /** A signed-in user, a new project, and a run that is in Needs you on a new ticket. */
-async function waitingRun(page: Page) {
+async function waitingRun(page: Page, opts: { provider?: ProviderId; flags?: string } = {}) {
   const { handle, projectId } = await signInAndCreateProject(page);
-  const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
+  if (opts.provider !== undefined) await swapPlaceholder(page.request, handle, projectId, opts.provider);
+  const runId = await commentOnNewTicket(page, handle, projectId, `/code-review ${opts.flags ?? ''}`.trim());
   // The provider user the helper mapped to the owner: later comments on the ticket come from it too.
   const as = await mappedAuthorOn(page.request, projectId);
+  // A long turn stays open until released; then the agent waits for an answer like any other.
+  if (opts.flags?.includes('--fake-long-turn')) await touchPodFile(runId, 'release-turn');
   await waitForStatus(page, runId, 'idle');
   const run = await runOf(page, runId);
   return {
@@ -334,3 +341,72 @@ test('TC-14.2: a reply of about 20,000 characters reaches the agent from its sta
   expect(await podPane(r.runId)).toContain('START-MARKER');
   await cancel(page, r.runId);
 });
+
+/** One row per agent added after the first three (tier 1 agent plugins). */
+const NEW_AGENT_REPLIES: { provider: ProviderId; label: string; delivered: string; typed: string }[] = [
+  { provider: 'gemini-cli', label: 'Gemini CLI', delivered: 'TC-13.1', typed: 'TC-13.3' },
+];
+
+for (const row of NEW_AGENT_REPLIES) {
+  test(`${row.delivered}: /reply to a waiting ${row.label} run resumes it, gives the agent the answer and it goes on`, async ({
+    page,
+  }) => {
+    const r = await waitingRun(page, { provider: row.provider, flags: '--fake-long-turn' });
+    try {
+      const res = await post(page, {
+        projectId: r.projectId,
+        ticket: r.ticket,
+        body: '/reply use the second option',
+        author: r.as.providerLogin,
+        authorId: r.as.providerUserId,
+      });
+      expect(res.outcome).toBe('reply_delivered');
+      await expect.poll(() => podPane(r.runId), { timeout: 90_000 }).toContain('use the second option');
+      await page.goto(`/o/${r.handle}/p/${r.projectId}/runs/${r.number}`);
+      await expect(runHeader(page).getByText('Running', { exact: true })).toBeVisible({ timeout: 60_000 });
+      expect((await runOf(page, r.runId)).agent.provider).toBe(row.provider);
+    } finally {
+      await cancel(page, r.runId);
+    }
+  });
+
+  test(`${row.typed}: /reply after a person typed into the waiting ${row.label} run is refused and the ticket is told`, async ({
+    page,
+  }) => {
+    const r = await waitingRun(page, { provider: row.provider });
+    try {
+      const idleEnd = async () => Date.parse((await runOf(page, r.runId)).idleEndsAt ?? '');
+      const before = await idleEnd();
+      await page.goto(`/o/${r.handle}/p/${r.projectId}/runs/${r.number}`);
+      const terminal = page.getByRole('group', { name: /terminal$/ });
+      await expect(terminal).toContainText('Fake Claude Code', { timeout: 30_000 });
+      // No Enter: a typed character starts no turn, so the run keeps waiting.
+      await terminal.click();
+      await page.keyboard.type('z');
+      await expect.poll(() => podInput(r.runId), { timeout: 15_000 }).toContain('z');
+      // The idle end moves once the run has heard of the typing.
+      await expect.poll(idleEnd, { timeout: 30_000 }).toBeGreaterThan(before);
+
+      await post(page, {
+        projectId: r.projectId,
+        ticket: r.ticket,
+        body: '/reply use the second option',
+        author: r.as.providerLogin,
+        authorId: r.as.providerUserId,
+      });
+      await expectUnchanged(page, r.runId, 'use the second option');
+      await expect
+        .poll(
+          async () =>
+            (await postedComments(page)).some(
+              (c) =>
+                c.ticketNumber === r.ticket && /could not [^\n]*your reply|reply[^\n]* (failed|refused)/i.test(c.body),
+            ),
+          { timeout: 30_000, message: 'a comment on the ticket says the reply failed' },
+        )
+        .toBe(true);
+    } finally {
+      await cancel(page, r.runId);
+    }
+  });
+}
