@@ -22,13 +22,24 @@ const ruleRow = (id: string) => {
   return rule;
 };
 const toggleFor = (command: string) => screen.getByRole('switch', { name: `Enable spawner /${command}` });
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Scripts `rules.update` answers per call (1-based, in arrival order). `fail` answers 500 after `delayMs`; `ok` writes
- * the store at once and answers after `delayMs`. Calls with no script fall through to the default handler.
+ * Holds an answer back until the test calls `open`, so what is checked while a request is in flight does not depend on
+ * how fast the machine is.
  */
-function scriptUpdates(script: Record<number, { outcome: 'fail' | 'ok'; delayMs: number }>) {
+function gate() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open };
+}
+
+/**
+ * Scripts `rules.update` answers per call (1-based, in arrival order). `fail` answers 500; `ok` writes the store at
+ * once. Both answer when `held` resolves (at once without it). Calls with no script fall through to the default handler.
+ */
+function scriptUpdates(script: Record<number, { outcome: 'fail' | 'ok'; held?: Promise<void> }>) {
   let call = 0;
   server.use(
     http.patch('*/api/rules/:ruleId', async ({ request, params }) => {
@@ -36,7 +47,7 @@ function scriptUpdates(script: Record<number, { outcome: 'fail' | 'ok'; delayMs:
       const step = script[call];
       if (!step) return undefined;
       if (step.outcome === 'fail') {
-        await sleep(step.delayMs);
+        await step.held;
         return HttpResponse.json(
           { type: 'urn:agentdesk:problem:internal', title: 'Internal server error', status: 500 },
           { status: 500, headers: { 'content-type': 'application/problem+json' } },
@@ -47,7 +58,7 @@ function scriptUpdates(script: Record<number, { outcome: 'fail' | 'ok'; delayMs:
       if (typeof body === 'object' && body !== null && 'enabled' in body && typeof body.enabled === 'boolean')
         rule.enabled = body.enabled;
       const answer = structuredClone(rule);
-      await sleep(step.delayMs);
+      await step.held;
       return HttpResponse.json(answer);
     }),
   );
@@ -132,14 +143,15 @@ describe('desk rules route', () => {
     });
 
     it('on a server error flips, then flips back and shows an error toast', async () => {
-      // The answer is held back a little so the in-flight (optimistic) state can be seen.
-      const { user } = await renderRoute(rulesPage, {
-        scenario: () => scenarios.serverError('rules.update', { delayMs: 50 }),
-      });
+      // The answer is held back so the in-flight (optimistic) state can be seen.
+      const failure = gate();
+      scriptUpdates({ 1: { outcome: 'fail', held: failure.opened } });
+      const { user } = await renderRoute(rulesPage);
       await user.click(await screen.findByRole('switch', { name: 'Enable spawner /code-build' }));
-      expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'false');
+      await waitFor(() => expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'false'));
       expect(screen.queryByRole('alert')).toBeNull();
 
+      failure.open();
       expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
       await waitFor(() => expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'true'));
       expect(ruleRow(ids.rule.r1).enabled).toBe(true);
@@ -147,42 +159,50 @@ describe('desk rules route', () => {
 
     it('a slow failing toggle of one rule rolls back only that rule', async () => {
       // Call 1 (code-build) fails late; call 2 (code-review) succeeds at once.
-      scriptUpdates({ 1: { outcome: 'fail', delayMs: 80 }, 2: { outcome: 'ok', delayMs: 0 } });
-      const { user } = await renderRoute(rulesPage);
+      const failure = gate();
+      scriptUpdates({ 1: { outcome: 'fail', held: failure.opened }, 2: { outcome: 'ok' } });
+      const { user, queryClient } = await renderRoute(rulesPage);
       await user.click(await screen.findByRole('switch', { name: 'Enable spawner /code-build' }));
       await user.click(toggleFor('code-review'));
-      await waitFor(() => expect(ruleRow(ids.rule.r2).enabled).toBe(false));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(1));
+      expect(ruleRow(ids.rule.r2).enabled).toBe(false);
 
+      failure.open();
       expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
       await waitFor(() => expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'true'));
-      expect(toggleFor('code-review')).toHaveAttribute('aria-checked', 'false');
-      await sleep(30);
       expect(toggleFor('code-review')).toHaveAttribute('aria-checked', 'false');
     });
 
     it('same rule toggled twice, the first fails late: the second outcome stands', async () => {
-      // Off (fails after 80 ms), then on again (succeeds at once).
-      scriptUpdates({ 1: { outcome: 'fail', delayMs: 80 }, 2: { outcome: 'ok', delayMs: 0 } });
-      const { user } = await renderRoute(`${rulesPage}`);
-      const sw = await screen.findByRole('switch', { name: 'Enable spawner /qa-e2e' });
-      await user.click(sw); // off → on (fails late)
-      await user.click(toggleFor('qa-e2e')); // on → off (succeeds)
-      await waitFor(() => expect(ruleRow(ids.rule.r5).enabled).toBe(false));
+      // Off → on (fails late), then on → off again (succeeds at once).
+      const failure = gate();
+      scriptUpdates({ 1: { outcome: 'fail', held: failure.opened }, 2: { outcome: 'ok' } });
+      const { user, queryClient } = await renderRoute(rulesPage);
+      await user.click(await screen.findByRole('switch', { name: 'Enable spawner /qa-e2e' }));
+      await waitFor(() => expect(toggleFor('qa-e2e')).toHaveAttribute('aria-checked', 'true'));
+      await user.click(toggleFor('qa-e2e'));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(1));
+
+      failure.open();
       expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
-      await sleep(30);
-      expect(toggleFor('qa-e2e')).toHaveAttribute('aria-checked', 'false');
+      await waitFor(() => expect(toggleFor('qa-e2e')).toHaveAttribute('aria-checked', 'false'));
       expect(ruleRow(ids.rule.r5).enabled).toBe(false);
     });
 
     it('same rule toggled twice, the first answer arrives last: the stale answer does not win', async () => {
       // Both succeed; the first answer (enabled false) arrives after the second (enabled true).
-      scriptUpdates({ 1: { outcome: 'ok', delayMs: 80 }, 2: { outcome: 'ok', delayMs: 0 } });
-      const { user } = await renderRoute(rulesPage);
+      const first = gate();
+      scriptUpdates({ 1: { outcome: 'ok', held: first.opened }, 2: { outcome: 'ok' } });
+      const { user, queryClient } = await renderRoute(rulesPage);
       await user.click(await screen.findByRole('switch', { name: 'Enable spawner /code-build' }));
+      await waitFor(() => expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'false'));
       await user.click(toggleFor('code-build'));
-      await sleep(150);
+      await waitFor(() => expect(queryClient.isMutating()).toBe(1));
+
+      first.open();
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await waitFor(() => expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'true'));
       expect(ruleRow(ids.rule.r1).enabled).toBe(true);
-      expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'true');
     });
   });
 
@@ -834,7 +854,8 @@ describe('desk rules route', () => {
     it('Review Focus 5: a toggle on page 2 flips that rule in its page and the whole set; a late failure reverts only it', async () => {
       seedRules(24);
       // Rule 22 is on page 2; opening it from page 1 reads the whole set, so both copies are cached.
-      scriptUpdates({ 1: { outcome: 'fail', delayMs: 80 }, 2: { outcome: 'ok', delayMs: 0 } });
+      const failure = gate();
+      scriptUpdates({ 1: { outcome: 'fail', held: failure.opened }, 2: { outcome: 'ok' } });
       const { user, queryClient } = await renderRoute(`${rulesPage}?spawner=${ruleId(22)}`);
       await screen.findByRole('navigation', { name: 'Pagination' });
       await page2(user);
@@ -842,12 +863,13 @@ describe('desk rules route', () => {
       expect(cachedPages(queryClient).length).toBeGreaterThanOrEqual(3);
 
       await user.click(toggleFor(commandOf(22)));
-      expect(toggleFor(commandOf(22))).toHaveAttribute('aria-checked', 'false');
+      await waitFor(() => expect(toggleFor(commandOf(22))).toHaveAttribute('aria-checked', 'false'));
       expect(enabledIn(cachedPages(queryClient), ruleId(22)).length).toBeGreaterThanOrEqual(2);
       expect(enabledIn(cachedPages(queryClient), ruleId(22)).every((e) => !e)).toBe(true);
       await user.click(toggleFor(commandOf(23)));
       await waitFor(() => expect(ruleRow(ruleId(23)).enabled).toBe(false));
 
+      failure.open();
       expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
       await waitFor(() => expect(toggleFor(commandOf(22))).toHaveAttribute('aria-checked', 'true'));
       expect(enabledIn(cachedPages(queryClient), ruleId(22)).every((e) => e)).toBe(true);
