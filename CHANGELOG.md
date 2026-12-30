@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.3.0](https://github.com/haicanhdieu/agent-desk/compare/v0.2.0...v0.3.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runner:** network access profiles per phase (Setup, Agent run) ([#740](https://github.com/haicanhdieu/agent-desk/issues/740))
+
+### Features
+
+* **agent:** add a developer analyst to dev-plan's brainstorm ([#728](https://github.com/haicanhdieu/agent-desk/issues/728)) ([39b5f9a](https://github.com/haicanhdieu/agent-desk/commit/39b5f9a1542753b9acb35d63d6ab20bd0c4f2451))
+* **contracts:** change the default ticket prompt for new runs ([#695](https://github.com/haicanhdieu/agent-desk/issues/695)) ([1966588](https://github.com/haicanhdieu/agent-desk/commit/19665887f5443b6047483a667837c26994b96e25))
+* **contracts:** give each trigger type its own platform prompt ([#754](https://github.com/haicanhdieu/agent-desk/issues/754)) ([6249df8](https://github.com/haicanhdieu/agent-desk/commit/6249df80106dc8da429d8ff34f42801aa596de00))
+* **contracts:** limit run network access ([#727](https://github.com/haicanhdieu/agent-desk/issues/727)) ([fa14bf8](https://github.com/haicanhdieu/agent-desk/commit/fa14bf81252bae53d9ee95fbc787245f5969310c))
+* **contracts:** rebuild repository and board settings per side ([#691](https://github.com/haicanhdieu/agent-desk/issues/691)) ([2e4078d](https://github.com/haicanhdieu/agent-desk/commit/2e4078dc621154a8040229264799d68a313a75c0))
+* **contracts:** release idle run pods and resume on reply ([#702](https://github.com/haicanhdieu/agent-desk/issues/702)) ([7bbc161](https://github.com/haicanhdieu/agent-desk/commit/7bbc1612dfba21c7d074971e88a0b628cf8aa586))
+* **core:** link hidden-output bot comments to their run ([#705](https://github.com/haicanhdieu/agent-desk/issues/705)) ([76891fe](https://github.com/haicanhdieu/agent-desk/commit/76891fe2ee34ac64bace568bd69ccdfdc704197e))
+* **core:** send only declared hosts through the broker, rest direct ([#700](https://github.com/haicanhdieu/agent-desk/issues/700)) ([cb63c77](https://github.com/haicanhdieu/agent-desk/commit/cb63c775fc857d940ed792180a62844b14f62d27))
+* **runner:** network access profiles per phase (Setup, Agent run) ([#740](https://github.com/haicanhdieu/agent-desk/issues/740)) ([609a187](https://github.com/haicanhdieu/agent-desk/commit/609a187ec1bb749f91821dd85dd839af332def8e))
+* **runner:** show run transcripts the way each agent's CLI does ([#704](https://github.com/haicanhdieu/agent-desk/issues/704)) ([39da1f2](https://github.com/haicanhdieu/agent-desk/commit/39da1f2b1b216c8bf7f561cb05d9c23ebdea4d6b))
+* **web:** format Markdown in what people and subagents wrote ([#713](https://github.com/haicanhdieu/agent-desk/issues/713)) ([dc315c9](https://github.com/haicanhdieu/agent-desk/commit/dc315c942305a2bf025317ce74ec39906cc5aea2))
+* **web:** give each Desk destination its own route, rename to Sources ([#738](https://github.com/haicanhdieu/agent-desk/issues/738)) ([559f59f](https://github.com/haicanhdieu/agent-desk/commit/559f59ffe9ebe36ad52cd05c0f3ad95fe9688574))
+* **web:** rebuild the Limits page and keep each run's time limit ([#725](https://github.com/haicanhdieu/agent-desk/issues/725)) ([0fe6c64](https://github.com/haicanhdieu/agent-desk/commit/0fe6c64aade7bbad5bf8d9d374ee24bae6e1179a))
+
+
+### Bug fixes
+
+* **api,web:** finish a first GitHub App connection that GitHub never sends back ([#724](https://github.com/haicanhdieu/agent-desk/issues/724)) ([8ee7254](https://github.com/haicanhdieu/agent-desk/commit/8ee7254891c07c4f51251fb7cd7f5aca7483168a))
+* **ci:** let a promotion to stable get past harmless stops ([#686](https://github.com/haicanhdieu/agent-desk/issues/686)) ([0586dd4](https://github.com/haicanhdieu/agent-desk/commit/0586dd412ceea57e7936f738738f492889149650))
+* **contracts:** default ticket prompt is just the ticket and args lines ([#701](https://github.com/haicanhdieu/agent-desk/issues/701)) ([a43e392](https://github.com/haicanhdieu/agent-desk/commit/a43e3926545e4ea0aad713d992cd9dee00b8899a))
+* **core:** the local fake gateway now trusts the dev CA for the dev Gateway ([fa14bf8](https://github.com/haicanhdieu/agent-desk/commit/fa14bf81252bae53d9ee95fbc787245f5969310c))
+* **runner:** install plugins in setup for Claude Code and Codex ([#744](https://github.com/haicanhdieu/agent-desk/issues/744)) ([5b9a2f9](https://github.com/haicanhdieu/agent-desk/commit/5b9a2f94b17125b70f29e6e285f80e4a2ab0ff9f))
+* **scripts:** stop broker smoke checks piping into grep -q ([#747](https://github.com/haicanhdieu/agent-desk/issues/747)) ([18cc5b6](https://github.com/haicanhdieu/agent-desk/commit/18cc5b635d92e8b16e3416b16dc6642d2e898f00))
+* **web:** align run header refs and link them with icons ([#749](https://github.com/haicanhdieu/agent-desk/issues/749)) ([e75bfd3](https://github.com/haicanhdieu/agent-desk/commit/e75bfd3c6cfe82fc26c44b2181d5185453863249))
+* **web:** draw a gear icon on the project Advance menu item ([#745](https://github.com/haicanhdieu/agent-desk/issues/745)) ([f7bc679](https://github.com/haicanhdieu/agent-desk/commit/f7bc67906122f01af6268a6f908306a288e255ec))
+* **web:** keep a settings block's Edit button in view at 240 px ([#720](https://github.com/haicanhdieu/agent-desk/issues/720)) ([5bbb4c9](https://github.com/haicanhdieu/agent-desk/commit/5bbb4c96ea75f738412b78ee548612532972c0d3))
+* **web:** make every run sidebar section collapsible and capped ([#732](https://github.com/haicanhdieu/agent-desk/issues/732)) ([45a4d8e](https://github.com/haicanhdieu/agent-desk/commit/45a4d8e6148c6c9720b3fdba29ec6b4ded57d248))
+* **web:** make repository, board and trigger mode selectors dropdowns ([#731](https://github.com/haicanhdieu/agent-desk/issues/731)) ([790820a](https://github.com/haicanhdieu/agent-desk/commit/790820a16f88634946e39e2039315a51502b7b2c))
+* **web:** use danger style for Remove from project in the side edit pane ([#737](https://github.com/haicanhdieu/agent-desk/issues/737)) ([003b29b](https://github.com/haicanhdieu/agent-desk/commit/003b29b61bb41bcf86386f08a5c2715098166919))
+* **worker:** keep asking for a capacity slot for 15 minutes ([#739](https://github.com/haicanhdieu/agent-desk/issues/739)) ([700227c](https://github.com/haicanhdieu/agent-desk/commit/700227c14ea9561da3426e9ae9458ced3d4d7908))
+* **worker:** retry a setup test's first slot request for 15 minutes ([#756](https://github.com/haicanhdieu/agent-desk/issues/756)) ([41fef2a](https://github.com/haicanhdieu/agent-desk/commit/41fef2a3ddfab5c0bb339def0e492e72a604b642))
+* **worker:** stop recording a pushed branch's PR as the run's opener ([#715](https://github.com/haicanhdieu/agent-desk/issues/715)) ([5be60e4](https://github.com/haicanhdieu/agent-desk/commit/5be60e4ce3aae8df6845bfec66a83af409f9f25e))
+
 ## [0.2.0](https://github.com/haicanhdieu/agent-desk/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
