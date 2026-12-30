@@ -216,7 +216,7 @@ const geminiCli = AgentPluginDto.parse({
     ],
     effortLevels: [],
   },
-  skillFolder: '.gemini/skills',
+  skillFolder: '.agents/skills',
   transcript: {
     userMark: '>',
     agentMark: '✦',
@@ -270,7 +270,7 @@ const copilotCli = AgentPluginDto.parse({
     ].map((id) => ({ id, label: id })),
     effortLevels: [],
   },
-  skillFolder: '.github/skills',
+  skillFolder: '.agents/skills',
   transcript: {
     userMark: '❯',
     agentMark: '●',
