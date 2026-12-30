@@ -126,11 +126,8 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
           <dt
             ref={labelRef}
             onMouseEnter={() => !touching.current && setTip((t) => t || 'hover')}
-            onMouseLeave={() => {
-              // After a tap, the tap's scroll into view can move the page under a resting mouse pointer, which sends a leave.
-              const midTouch = touching.current;
-              setTip((t) => (t === 'tap' && !midTouch ? t : false));
-            }}
+            // A tap-opened tooltip ignores leaves: a tap's scroll into view may move the page under a resting mouse pointer.
+            onMouseLeave={() => setTip((t) => (t === 'tap' ? t : false))}
           >
             Est. cost
             <button

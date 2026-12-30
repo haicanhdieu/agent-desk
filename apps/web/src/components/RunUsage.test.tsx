@@ -165,6 +165,22 @@ describe('RunUsage', () => {
     });
 
     it.each([
+      ['mouse enter', (label: HTMLElement) => fireEvent.mouseEnter(label)],
+      // The tap already focused the trigger, so send the focus event itself.
+      ['focus', () => fireEvent.focus(trigger())],
+    ])('a %s after the tap does not let a later mouse leave close the tooltip', async (_way, reach) => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      const label = screen.getByText('Est. cost', { selector: 'dt' });
+
+      reach(label);
+      fireEvent.mouseLeave(label);
+
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
+
+    it.each([
       [
         'an outside tap',
         (user: ReturnType<typeof userEvent.setup>) =>
@@ -465,13 +481,19 @@ describe('RunUsage', () => {
       const label = screen.getByText('Est. cost', { selector: 'dt' });
       const trigger = screen.getByRole('button', { name: 'About estimated cost' });
       // jsdom has no PointerEvent, so fireEvent would drop pointerType.
-      const touch = new MouseEvent('pointerdown', { bubbles: true });
-      Object.defineProperty(touch, 'pointerType', { value: 'touch' });
+      const touch = () => {
+        const down = new MouseEvent('pointerdown', { bubbles: true });
+        Object.defineProperty(down, 'pointerType', { value: 'touch' });
+        fireEvent(trigger, down);
+      };
 
-      fireEvent(trigger, touch);
-      expect(screen.getByRole('tooltip')).toBeInTheDocument();
-      // While the touch is under way, the mouse events a browser emulates for it must not move the tooltip.
+      touch();
+      // A leave during the touch, as a scroll can send on a slow tap or long press, keeps it open.
       fireEvent.mouseLeave(label);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      // A second touch closes it, and the mouse events a browser emulates for that touch must not reopen it.
+      touch();
       fireEvent.mouseEnter(label);
       expect(screen.queryByRole('tooltip')).toBeNull();
 
