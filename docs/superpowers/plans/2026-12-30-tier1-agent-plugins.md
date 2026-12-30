@@ -817,14 +817,14 @@ The same red case as in PR 2 applies between Task 17 and Task 22.
 
 WI-12. Fake hosts on a network with no route out, placeholder credentials, scratch files outside the repo.
 
-- [ ] **Step 1: Skeleton** as in Task 5 step 1, for this folder. Expected: the `app-images.test.ts` case "builds from the repo root" passes.
-- [ ] **Step 2: Pin** `@github/copilot@1.0.129`: npm integrity, shasum, the tarball's sha256, and the sha256 of the linux-arm64 binary with its installed path. Keep a note of where the package's licence text is installed.
-- [ ] **Step 3: Run the pinned CLI** in the runner image with the spec's start command and policy file, for both choices, against fake GitHub, Copilot and own-provider hosts whose answers are written from the vendor's documents and the package's API schema. Record a good turn with a tool call and a subagent, a refused credential per choice, an unknown model and a quota error. Set a placeholder `GH_TOKEN` too and record what the CLI tries after a refusal. Record hosts, paths, header form, and whether the `github_pat_` and `sk-` placeholders are accepted.
-- [ ] **Step 4: Resume checks**, the same six as Task 5 step 4, with `--resume=<id>`. Also: an id that does not exist must fail visibly.
-- [ ] **Step 5: Session sync.** With the GitHub token choice and a fake account that allows cloud sessions, record every request on start, on resume and for a second `copilot -p` session, with the flag and the settings of the spec. Then run once without them to learn which request an upload makes. If none is seen, `spike.json` says so.
-- [ ] **Step 6: Stop rules. Stop and report to the human if:** the CLI calls a token-exchange path or takes a reply that hands the pod a real token (the GitHub token choice does not ship until the worker does the exchange; the own provider is not affected); a request uploads a session and cannot be turned off (the GitHub token choice stops); a resume cannot be made to work (the plugin stops).
-- [ ] **Step 7: Record** as in Task 5 steps 6 and 7, plus `sessionSync`. The secret check here is `git grep -nE "ghp_|github_pat_|gho_|sk-" plugins/github-copilot-cli-agent`: only obvious fakes.
-- [ ] **Step 8: Commit** `feat(github-copilot-cli): record the pinned CLI against fake hosts`.
+- [x] **Step 1: Skeleton** as in Task 5 step 1, for this folder. Expected: the `app-images.test.ts` case "builds from the repo root" passes.
+- [x] **Step 2: Pin** `@github/copilot@1.0.129`: npm integrity, shasum, the tarball's sha256, and the sha256 of the linux-arm64 binary with its installed path. Keep a note of where the package's licence text is installed.
+- [x] **Step 3: Run the pinned CLI** in the runner image with the spec's start command and policy file, for both choices, against fake GitHub, Copilot and own-provider hosts whose answers are written from the vendor's documents and the package's API schema. Record a good turn with a tool call and a subagent, a refused credential per choice, an unknown model and a quota error. Set a placeholder `GH_TOKEN` too and record what the CLI tries after a refusal. Record hosts, paths, header form, and whether the `github_pat_` and `sk-` placeholders are accepted.
+- [x] **Step 4: Resume checks**, the same six as Task 5 step 4, with `--resume=<id>`. Also: an id that does not exist must fail visibly.
+- [x] **Step 5: Session sync.** With the GitHub token choice and a fake account that allows cloud sessions, record every request on start, on resume and for a second `copilot -p` session, with the flag and the settings of the spec. Then run once without them to learn which request an upload makes. If none is seen, `spike.json` says so.
+- [x] **Step 6: Stop rules. Stop and report to the human if:** the CLI calls a token-exchange path or takes a reply that hands the pod a real token (the GitHub token choice does not ship until the worker does the exchange; the own provider is not affected); a request uploads a session and cannot be turned off (the GitHub token choice stops); a resume cannot be made to work (the plugin stops).
+- [x] **Step 7: Record** as in Task 5 steps 6 and 7, plus `sessionSync`. The secret check here is `git grep -nE "ghp_|github_pat_|gho_|sk-" plugins/github-copilot-cli-agent`: only obvious fakes.
+- [x] **Step 8: Commit** `feat(github-copilot-cli): record the pinned CLI against fake hosts`.
 
 ### Task 18: Two Copilot guides and the guides index
 

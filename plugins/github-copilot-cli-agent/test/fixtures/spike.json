@@ -1,0 +1,260 @@
+{
+  "version": "1.0.129",
+  "recordedOn": "2026-12-30, linux-arm64, inside node:22 slim under tmux, on a docker network with no route out, every request through a logging HTTPS proxy, with placeholder credentials. Not checked with a real account.",
+  "pin": {
+    "package": "@github/copilot",
+    "version": "1.0.129",
+    "npmIntegrity": "sha512-UT56Hs6lRB7NJwyk+05LgadZuGA/r7iMcCiL5piczOSr4z6EalUwrln1KOkrG2N5JEoGHFqbc0Pt78l5BWnAjw==",
+    "npmShasum": "bce0705a216317b058ae2dd40e0925b1b057c453",
+    "sha256": "a44f833ff0cf993597f69d7162720859822534a656259f4576bba36b23fdda72",
+    "linuxArm64": {
+      "package": "@github/copilot-linux-arm64",
+      "npmIntegrity": "sha512-5kkwnnEWwznzaC6Bc/75+a9K6KQXs2bPmi30ga4cdiyp9AAinluh3ewnQLq7Qs65U1MC8Ro8HQE56+LwDMvmZA==",
+      "tarballSha256": "1bc81a192e5f7088b878f95cd77d26c937cad449d034f970d8ee8a1ba36eb4a4",
+      "binaryPath": "lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-arm64/copilot",
+      "binarySha256": "c32e59c1b1b881c8110b4fd6a80d3cb0069374a5f21741fb6e0fe75fa8016d71"
+    },
+    "licence": [
+      "lib/node_modules/@github/copilot/LICENSE.md",
+      "lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-arm64/LICENSE.md"
+    ],
+    "note": "binaryPath and licence are relative to the install prefix (/usr/local in the runner image). On its first run the binary unpacks about 350 MB into ~/.cache/copilot."
+  },
+  "credentialEnv": {
+    "oauth_token": "COPILOT_GITHUB_TOKEN",
+    "api_key": "COPILOT_PROVIDER_API_KEY",
+    "source": "observed on the fake host",
+    "note": "The placeholders github_pat_... and sk-... were accepted and sent unchanged. api_key also needs COPILOT_PROVIDER_BASE_URL, TYPE=openai, WIRE_API=completions, TRANSPORT=http, a model and COPILOT_OFFLINE=true."
+  },
+  "home": {
+    "env": "COPILOT_HOME",
+    "authFile": null,
+    "default": "~/.copilot",
+    "source": "observed on the fake host"
+  },
+  "endpointEnv": "COPILOT_PROVIDER_BASE_URL",
+  "endpointNote": "Own provider only. observed on the fake host",
+  "modelFlag": "--model=<name>",
+  "builtinModels": [
+    {
+      "id": "claude-opus-5.5",
+      "label": "Claude Opus 5.5"
+    },
+    {
+      "id": "claude-sonnet-5.5",
+      "label": "Claude Sonnet 5.5"
+    },
+    {
+      "id": "claude-haiku-5.5",
+      "label": "Claude Haiku 5.5"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "label": "GPT-6.2 Sol"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "label": "GPT-6.2 Astra"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "label": "Gemini 4 Carbon"
+    }
+  ],
+  "builtinModelsNote": "The names of the design. They were not read from the pinned CLI and no real plan was asked. Labels are ours.",
+  "modelList": {
+    "url": "<address>/models",
+    "auth": "Authorization: Bearer <api key>",
+    "appliesTo": "api_key only",
+    "answerShape": "{ data: [{ id }] }",
+    "source": "documented"
+  },
+  "check": {
+    "url": "<address>/models",
+    "appliesTo": "api_key; oauth_token is unsupported",
+    "results": "200 with data = ok; 401, 403 = rejected",
+    "source": "documented"
+  },
+  "hosts": {
+    "oauth_token": ["api.github.com", "api.githubcopilot.com", "telemetry.githubusercontent.com"],
+    "api_key": ["<the host of the address>"],
+    "paths": {
+      "oauth_token": [
+        "GET api.github.com /copilot_internal/user",
+        "GET api.github.com /copilot_internal/managed_settings",
+        "GET api.github.com /copilot_internal/team_customizations",
+        "GET api.github.com /repos/github/copilot-cli/releases",
+        "GET api.github.com /repos/<owner>/<repo>/{issues,pulls}",
+        "GET api.github.com /repos/<owner>/<repo>/copilot_internal/embeddings_index",
+        "POST api.github.com /graphql",
+        "GET api.githubcopilot.com /meta",
+        "GET api.githubcopilot.com /models",
+        "POST api.githubcopilot.com /chat/completions",
+        "GET api.githubcopilot.com /agents/tasks/<session id>",
+        "GET api.githubcopilot.com /agents/swe/custom-agents/<owner>/<repo>",
+        "GET api.githubcopilot.com /agents/swe/internal/memory/v0/enabled",
+        "POST telemetry.githubusercontent.com /telemetry"
+      ],
+      "api_key": ["POST <address>/chat/completions"]
+    },
+    "source": "observed on the fake host",
+    "note": "The Copilot host comes from endpoints.api of /copilot_internal/user; the individual, business and enterprise variants are documented, not run. The /repos and /graphql calls carry the Copilot token, not GH_TOKEN, and /repos/github/copilot-cli/releases is asked despite --no-auto-update. Request bodies to the Copilot host are zstd compressed."
+  },
+  "answersTheFakeNeeded": {
+    "source": "observed on the fake host",
+    "meta": "{ models: { data: [<model>] } }; without it no model loads and no prompt runs",
+    "notFound": "a GitHub 404 without an x-github-request-id header is reported as a proxy in the way"
+  },
+  "headerForm": {
+    "oauth_token": "Authorization: Bearer <token> (/repos and /graphql: Authorization: token <token>)",
+    "api_key": "Authorization: Bearer <key>",
+    "tokenExchange": "none: the CLI sent the credential itself in every request and asked no exchange path",
+    "source": "observed on the fake host"
+  },
+  "refusals": {
+    "source": "observed on the fake host",
+    "oauth_token_401_or_403_at_start": "the CLI says the token could not be validated and asks for /login; no session starts and NO HOOK FIRES",
+    "fallbackToGhToken": "after the refusal the CLI tried GH_TOKEN on api.github.com /copilot_internal/user; with no COPILOT_GITHUB_TOKEN it would use GH_TOKEN",
+    "api_key_401_or_403": "\"Authentication failed with provider\"; ErrorOccurred with error_context model_call and recoverable TRUE (1 to 3 times); no Stop",
+    "unknown_model": "ErrorOccurred model_call, recoverable TRUE; no Stop (both choices)",
+    "quota_429": "about 70 seconds of retries, ErrorOccurred recoverable TRUE each time, then a rate limit line and session.error in the session log; no Stop",
+    "quota_402": "the same as unknown_model",
+    "note": "recoverable was never false in any refusal recorded here"
+  },
+  "folderTrust": {
+    "source": "observed on the fake host",
+    "dialog": "the start command of the design stops at \"Confirm folder trust\"; --allow-all does not answer it",
+    "skippedBy": ["trustedFolders: [\"<folder>\"] in ~/.copilot/config.json", "COPILOT_ALLOW_ALL=true"],
+    "note": "Trust loads the repository's own hooks, skills and MCP servers. Policy hooks still ran with the repository's disableAllHooks: true."
+  },
+  "resume": {
+    "command": "copilot --allow-all --no-auto-update --disable-builtin-mcps --sync-session=off [--model=] --resume=<uuid> [-i <prompt>]",
+    "source": "observed on the fake host",
+    "observed": {
+      "promptWithResume": true,
+      "secondResume": true,
+      "killedInTheModelCall": true,
+      "afterABranchSwitch": true,
+      "withANewerSessionInTheFolder": true,
+      "promptWithResumeLargeLog": "history in the model request for session logs of 1 MB, 2 MB and 3 MB",
+      "withoutPrompt": "the conversation opens and no model request is made",
+      "bothChoices": "the five checks before the large log passed with the token; with the own provider too",
+      "killedBeforeTheFirstPromptWasSaved": "fails visibly: exit 1",
+      "unknownId": "exit 1 with a list of the resume forms"
+    }
+  },
+  "sessionSync": {
+    "source": "observed on the fake host",
+    "account": "the fake /copilot_internal/user said cloud_session_storage_enabled: true",
+    "uploadRequests": [
+      "POST api.github.com /cmc_internal/api/agents/sessions",
+      "POST api.github.com /cmc_internal/api/agents/sessions/<id>/events",
+      "GET api.github.com /cmc_internal/api/agents/sessions/<id> (resume)"
+    ],
+    "withDefaults": "uploads on start and on resume, after a GET /repos/<owner>/<repo>",
+    "withFlagAndSettings": "no upload request on start, on resume or for a second copilot -p session",
+    "flagOffSettingsOn": "no upload",
+    "noFlagSettingsOff": "no upload (a second interactive session)",
+    "repositorySettings": ".github/copilot/settings.json with remoteExport and remoteSessions true did not turn it on",
+    "copilotP": "a copilot -p session made no upload even with sync forced on, so it proves nothing by itself",
+    "note": "The upload path is on api.github.com and outside the design's broker routes for Copilot (/user, /copilot_internal/**)."
+  },
+  "status": {
+    "mechanism": "policy hooks from /etc/github-copilot/policy.d/*.json ({version: 1, hooks: {<event>: [{type: command, bash, timeoutSec}]}}); one JSON object on stdin",
+    "source": "observed on the fake host",
+    "events": [
+      "SessionStart",
+      "SessionEnd",
+      "UserPromptSubmit",
+      "PreToolUse",
+      "PostToolUse",
+      "PostToolUseFailure",
+      "ErrorOccurred",
+      "Stop",
+      "SubagentStart",
+      "SubagentStop",
+      "Notification",
+      "PreCompact"
+    ],
+    "verifiedEvents": [
+      "SessionStart",
+      "SessionEnd",
+      "UserPromptSubmit",
+      "PreToolUse",
+      "PostToolUse",
+      "ErrorOccurred",
+      "Stop",
+      "SubagentStart",
+      "SubagentStop",
+      "Notification"
+    ],
+    "payloadCommon": ["session_id", "timestamp", "cwd", "hook_event_name"],
+    "names": "Registered under PascalCase names a payload has snake_case fields, hook_event_name and Claude tool names (Bash, AskUserQuestion). Under camelCase names (preToolUse, agentStop) the payload has camelCase fields, the CLI's tool names and NO event name. SubagentStart keeps camelCase and no hook_event_name either way.",
+    "retry": "Stop answering {\"decision\":\"block\",\"reason\"} fires UserPromptSubmit with the reason as prompt, then Stop with stop_hook_active true",
+    "deny": "PreToolUse answering {\"permissionDecision\":\"deny\",\"permissionDecisionReason\"} stops the call; no PostToolUse follows",
+    "subagentStop": "a subagent fires Stop too, with agent_id",
+    "askUser": "PreToolUse AskUserQuestion, Notification elicitation_dialog, PostToolUse after the person answers; --allow-all does not answer it"
+  },
+  "transcript": {
+    "path": "~/.copilot/session-state/<session id>/events.jsonl",
+    "source": "observed on the fake host",
+    "format": "JSONL: {type, data, id, timestamp, parentId}; user.message, assistant.message (content, toolRequests), tool.execution_start, tool.execution_complete (result.content, fileEdits), subagent.started/completed, session.usage_record, session.error",
+    "screenMarks": {
+      "userMark": "❯",
+      "agentMark": "",
+      "toolMark": "●"
+    }
+  },
+  "activityKinds": {
+    "source": "observed on the fake host",
+    "tasks": "unsupported: the to-do list is written by SQL through the sql tool; no payload carries the list",
+    "subagents": "reported: SubagentStart and SubagentStop",
+    "background": "reported: PostToolUse of Bash with tool_input.mode async names the shellId; Notification shell_completed names it when it ends"
+  },
+  "tokenCounts": {
+    "source": "observed on the fake host",
+    "where": "session log, session.usage_record data.usage",
+    "fields": ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"],
+    "mapping": "inputTokens = prompt_tokens, which includes cached; no cost"
+  },
+  "toolNames": {
+    "source": "observed on the fake host",
+    "declared": [
+      "bash",
+      "read_bash",
+      "stop_bash",
+      "list_bash",
+      "view",
+      "create",
+      "edit",
+      "web_fetch",
+      "fetch_copilot_cli_documentation",
+      "lexical_code_search",
+      "semantic_code_search",
+      "skill",
+      "ask_user",
+      "sql",
+      "session_store_sql",
+      "read_agent",
+      "list_agents",
+      "write_agent",
+      "manage_schedule",
+      "grep",
+      "glob",
+      "task",
+      "tool_search_tool"
+    ]
+  },
+  "parity": {
+    "start": true,
+    "watch": true,
+    "attach": true,
+    "pauseResume": true,
+    "finish": true,
+    "perAgentModel": true
+  },
+  "notes": [
+    "Not checked: attach by a person, /clear, a real GitHub account or provider, the individual, business and enterprise hosts.",
+    "The broker in front of these hosts was not run."
+  ]
+}
