@@ -191,11 +191,12 @@ describe('provider registry', () => {
     ).toThrow(/more than one plugin: claude-agent/);
   });
 
-  it('BUILTIN_AGENT_PACKAGES are the claude, codex and opencode agents', () => {
+  it('BUILTIN_AGENT_PACKAGES are the claude, codex, opencode and gemini-cli agents', () => {
     expect(BUILTIN_AGENT_PACKAGES.map((p) => agentPluginId(p.manifest))).toEqual([
       'claude-agent',
       'codex-agent',
       'opencode-agent',
+      'gemini-cli-agent',
     ]);
   });
 

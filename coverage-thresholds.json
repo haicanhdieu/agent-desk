@@ -18,6 +18,7 @@
     "plugin-claude-agent": { "lines": 80, "branches": 70 },
     "plugin-codex-agent": { "lines": 80, "branches": 70 },
     "plugin-opencode-agent": { "lines": 80, "branches": 70 },
+    "plugin-gemini-cli-agent": { "lines": 80, "branches": 70 },
     "plugin-github-login": { "lines": 80, "branches": 70 },
     "plugin-gitlab-login": { "lines": 80, "branches": 70 }
   },

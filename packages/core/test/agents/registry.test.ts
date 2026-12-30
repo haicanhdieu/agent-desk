@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { claudeAgent } from '@agentdesk/plugin-claude-agent';
 import { codexAgent } from '@agentdesk/plugin-codex-agent';
+import { geminiCliAgent } from '@agentdesk/plugin-gemini-cli-agent';
 import { opencodeAgent } from '@agentdesk/plugin-opencode-agent';
 import { CONTRACT_VERSION, agentPluginId, type AgentPackage } from '@agentdesk/plugin-sdk';
 import { createAgentRegistry } from '../../src/agents/registry';
@@ -36,11 +37,16 @@ function pkg(id: string, contractVersion: string = CONTRACT_VERSION): AgentPacka
 describe('agent registry with the real agent packages', () => {
   it('registers the packages named by their plugin ids', () => {
     const reg = createAgentRegistry({
-      enabled: ['claude-agent', 'codex-agent', 'opencode-agent'],
-      packages: [claudeAgent, codexAgent, opencodeAgent],
+      enabled: ['claude-agent', 'codex-agent', 'opencode-agent', 'gemini-cli-agent'],
+      packages: [claudeAgent, codexAgent, opencodeAgent, geminiCliAgent],
       log: { warn: vi.fn() },
     });
-    expect(reg.list().map((p) => agentPluginId(p.manifest))).toEqual(['claude-agent', 'codex-agent', 'opencode-agent']);
+    expect(reg.list().map((p) => agentPluginId(p.manifest))).toEqual([
+      'claude-agent',
+      'codex-agent',
+      'opencode-agent',
+      'gemini-cli-agent',
+    ]);
     expect(reg.get(claudeAgent.manifest.id)).toBe(claudeAgent);
   });
 
@@ -62,7 +68,7 @@ describe('agent registry with the real agent packages', () => {
   it('leaves out a real package whose plugin id is not enabled', () => {
     const reg = createAgentRegistry({
       enabled: ['claude-agent'],
-      packages: [claudeAgent, codexAgent, opencodeAgent],
+      packages: [claudeAgent, codexAgent, opencodeAgent, geminiCliAgent],
       log: { warn: vi.fn() },
     });
     expect(reg.list().map((p) => agentPluginId(p.manifest))).toEqual(['claude-agent']);

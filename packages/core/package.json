@@ -22,6 +22,7 @@
     "@agentdesk/plugin-claude-agent": "workspace:*",
     "@agentdesk/plugin-codex-agent": "workspace:*",
     "@agentdesk/plugin-fake-scm": "workspace:*",
+    "@agentdesk/plugin-gemini-cli-agent": "workspace:*",
     "@agentdesk/plugin-github-login": "workspace:*",
     "@agentdesk/plugin-github-scm": "workspace:*",
     "@agentdesk/plugin-gitlab-scm": "workspace:*",

@@ -870,6 +870,23 @@ export const fakeAuthJson = () =>
     },
   });
 
+/**
+ * A fake Google sign-in file for Gemini CLI (`oauth_creds.json`). `refreshToken: null` leaves the refresh token out,
+ * which a run cannot use; `padToBytes` pads the file to that exact size.
+ */
+export function fakeGoogleSignIn(over: { refreshToken?: string | null; padToBytes?: number } = {}): string {
+  const refreshToken = over.refreshToken === undefined ? `e2e-${randomBytes(8).toString('hex')}` : over.refreshToken;
+  const file = {
+    access_token: `e2e-${randomBytes(8).toString('hex')}`,
+    ...(refreshToken === null ? {} : { refresh_token: refreshToken }),
+    token_type: 'Bearer',
+    expiry_date: Date.now() + 3_600_000,
+  };
+  if (over.padToBytes === undefined) return JSON.stringify(file);
+  const empty = Buffer.byteLength(JSON.stringify({ ...file, padding: '' }));
+  return JSON.stringify({ ...file, padding: 'x'.repeat(Math.max(0, over.padToBytes - empty)) });
+}
+
 /** Given: a credential of the kind's first type for the agent, through the credential route (an OpenCode agent needs none). */
 export async function saveCredential(request: APIRequestContext, agentId: string, provider: ProviderId): Promise<void> {
   if (provider === 'opencode') return;
@@ -878,7 +895,9 @@ export async function saveCredential(request: APIRequestContext, agentId: string
       data:
         provider === 'claude'
           ? { type: 'oauth_token', value: newTokenValue() }
-          : { type: 'auth_json', value: fakeAuthJson() },
+          : provider === 'gemini-cli'
+            ? { type: 'api_key', value: `e2e-${randomBytes(8).toString('hex')}` }
+            : { type: 'auth_json', value: fakeAuthJson() },
     }),
     200,
     'set credential',

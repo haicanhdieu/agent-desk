@@ -1,6 +1,7 @@
 import { claudeAgent } from '@agentdesk/plugin-claude-agent';
 import { codexAgent } from '@agentdesk/plugin-codex-agent';
 import { fakeBoardProvider, fakeProvider } from '@agentdesk/plugin-fake-scm';
+import { geminiCliAgent } from '@agentdesk/plugin-gemini-cli-agent';
 import { githubProvider } from '@agentdesk/plugin-github-scm';
 import { githubLogin } from '@agentdesk/plugin-github-login';
 import { gitlabProvider } from '@agentdesk/plugin-gitlab-scm';
@@ -24,7 +25,7 @@ export const BUILTIN_PROVIDER_PACKAGES: readonly ProviderPackage[] = [
 ];
 
 /** The agent plugin packages this build ships. */
-export const BUILTIN_AGENT_PACKAGES: readonly AgentPackage[] = [claudeAgent, codexAgent, opencodeAgent];
+export const BUILTIN_AGENT_PACKAGES: readonly AgentPackage[] = [claudeAgent, codexAgent, opencodeAgent, geminiCliAgent];
 
 /** The distinct price catalog providers the agent manifests name. */
 export function pricingProviders(packages: readonly AgentPackage[] = BUILTIN_AGENT_PACKAGES): string[] {

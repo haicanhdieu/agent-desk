@@ -978,6 +978,9 @@ describe('agent kinds in the run Job', () => {
     ['opencode', 'api_key', 'AGENTDESK_LLM_API_KEY'],
     ['opencode', 'auth_json', null],
     ['opencode', null, null],
+    ['gemini-cli', 'api_key', 'GEMINI_API_KEY'],
+    ['gemini-cli', 'oauth_token', 'GOOGLE_API_KEY'],
+    ['gemini-cli', 'auth_json', null],
   ] as const)('%s with %s: AGENT and the credential env name come from the adapter', (kind, type, credEnv) => {
     const pkg = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === kind);
     if (!pkg) throw new Error(`no builtin agent package ${kind}`);
@@ -1000,6 +1003,44 @@ describe('agent kinds in the run Job', () => {
     const env = job.spec?.template.spec?.containers[0]?.env ?? [];
     expect(env).toContainEqual({ name: 'AGENT', value: kind });
     expect(secretKeysOf(job)).toEqual(credentialEnvKeys.filter((k) => k !== ''));
+  });
+
+  const geminiJob = (type: 'api_key' | 'oauth_token', projectName: string): V1Job => {
+    const pkg = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'gemini-cli');
+    if (!pkg) throw new Error('no builtin agent package gemini-cli');
+    const adapter = pkg.create({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => new Date(),
+      publicOrigin: 'http://localhost',
+      log: { warn: () => undefined },
+    });
+    const credEnv = adapter.credentialEnv(type);
+    return buildRunJob(
+      input({
+        agentEnv: adapter.launchEnv({ model: '', baseUrl: null, credentialType: type }),
+        credentialEnvKeys: credEnv === null ? [] : [credEnv],
+        projectEnv: { plain: [], secretNames: [projectName] },
+      }),
+    );
+  };
+
+  it.each([
+    ['api_key', 'GEMINI_API_KEY'],
+    ['oauth_token', 'GOOGLE_API_KEY'],
+  ] as const)('gemini-cli with %s: a project variable %s clashes, naming only the variable (BR-31)', (type, name) => {
+    let err: unknown;
+    try {
+      geminiJob(type, name);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ProjectEnvClashError);
+    expect((err as ProjectEnvClashError).envName).toBe(name);
+  });
+
+  it('gemini-cli with the API key: a project variable GOOGLE_API_KEY does not clash (BR-31)', () => {
+    expect(secretKeysOf(geminiJob('api_key', 'GOOGLE_API_KEY'))).toContain('GEMINI_API_KEY');
   });
 
   it('a name, label or model with shell metacharacters reaches the spec only as a quoted env value', () => {

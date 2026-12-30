@@ -16,9 +16,9 @@ const KEY = 'sk-multi-secret-0001';
 let t: TestApp;
 const logged: string[] = [];
 const httpCalls: { url: string; headers: Record<string, string> }[] = [];
-const PLUGINS = 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent';
+const PLUGINS =
+  'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent,gemini-cli-agent';
 const NOT_INSTALLED = [
-  'gemini-cli',
   'github-copilot-cli',
   'cursor',
   'amp',
@@ -444,6 +444,73 @@ describe('credential rules (BR-12, BR-13, BR-14, BR-15)', () => {
       await call('GET', `/api/agents/${none.id}/models`, w.owner),
     ) as AgentModelsDto;
     expect(mc).toMatchObject({ source: 'builtin', reason: 'no_credential' });
+  });
+});
+
+describe('Gemini CLI agents (BR-4, BR-26)', () => {
+  const REFUSED =
+    'A run cannot use this file. Paste the whole oauth_creds.json file from a Google sign-in; it must include a refresh token.';
+  const signIn = (note: string, refresh: string | null = `rt-fake-${note}`) =>
+    JSON.stringify({
+      access_token: `at-fake-${note}`,
+      ...(refresh === null ? {} : { refresh_token: refresh }),
+      expiry_date: 4102444800000,
+    });
+  const gemini = async () => {
+    const w = await world();
+    const a = await makeAgent(t, w.owner, w.projectId, { provider: 'gemini-cli', name: 'Gem' });
+    return { w, a };
+  };
+  const credentialOf = async (w: World, id: string) =>
+    (await listAgents(w.owner, w.projectId)).items.find((x) => x.id === id)?.credential;
+
+  it('a saved Gemini agent has no value in its answer, audit row or log', async () => {
+    const { w, a } = await gemini();
+    logged.length = 0;
+    const res = await putCred(a.id, { type: 'api_key', value: KEY }, w.owner);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain(KEY);
+    expect(await t.secrets.get(credentialSecretName(w.orgId, a.id))).toEqual({ type: 'api_key', value: KEY });
+    expect(JSON.stringify(await listAgents(w.owner, w.projectId))).not.toContain(KEY);
+    expect(JSON.stringify(await rowsOf(w.orgId, sql`select * from audit_log`))).not.toContain(KEY);
+    expect(logged.join('')).not.toContain(KEY);
+  });
+
+  it('refuses an unusable sign-in file with 422 on /value and stores nothing', async () => {
+    const { w, a } = await gemini();
+    const before = t.secrets.names().length;
+    const res = await putCred(a.id, { type: 'auth_json', value: signIn('canary-unusable', null) }, w.owner);
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toMatchObject({ errors: [{ pointer: '/value', detail: REFUSED }] });
+    expect(res.body).not.toContain('canary-unusable');
+    expect(t.secrets.names()).toHaveLength(before);
+    expect((await credentialOf(w, a.id))?.set).toBe(false);
+  });
+
+  it('stores a usable sign-in file', async () => {
+    const { w, a } = await gemini();
+    const value = signIn('usable');
+    expect((await putCred(a.id, { type: 'auth_json', value }, w.owner)).statusCode).toBe(200);
+    expect(await t.secrets.get(credentialSecretName(w.orgId, a.id))).toEqual({ type: 'auth_json', value });
+  });
+
+  it('with the credential broker off, stores a sign-in file the broker could not serve', async () => {
+    const { w, a } = await gemini();
+    const broker = t.config.RUN_CREDENTIAL_BROKER;
+    t.config.RUN_CREDENTIAL_BROKER = 'off';
+    try {
+      const res = await putCred(a.id, { type: 'auth_json', value: signIn('off', null) }, w.owner);
+      expect(res.statusCode).toBe(200);
+    } finally {
+      t.config.RUN_CREDENTIAL_BROKER = broker;
+    }
+  });
+
+  it('refuses an address for Gemini with 422 on /baseUrl', async () => {
+    const { w, a } = await gemini();
+    const res = await putCred(a.id, { type: 'api_key', value: KEY, baseUrl: 'https://llm.example.com/v1' }, w.owner);
+    expect(res.statusCode).toBe(422);
+    expect(pointersOf(res)).toContain('/baseUrl');
   });
 });
 

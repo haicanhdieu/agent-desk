@@ -764,6 +764,7 @@ describe('fake-pod.mjs', () => {
         ['claude', 'haiku'],
         ['codex', 'gpt-6-sol'],
         ['opencode', 'opencode/big-pickle'],
+        ['gemini-cli', 'gemini-2.5-pro'],
       ])('prints the launch line for %s', async (kind, model) => {
         await boot({ AGENT: kind, AGENT_MODEL: model });
         expect(logLines()[0]).toBe(`agentdesk: agent ${kind} model ${model} effort default endpoint default`);
@@ -997,6 +998,18 @@ describe('fake-pod.mjs', () => {
         );
         await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1', FAKE_AGENT_RUNNER_DIR: runner });
         expect(read('pane')).toBe(`${saved}Agent Desk: carry on. /tmp is gone.\r\n`);
+      });
+
+      it('writes the continue prompt when commands.sh passes it behind the -i flag, as Gemini does', async () => {
+        const saved = await saveSession();
+        const runner = join(dir, 'runner');
+        mkdirSync(runner);
+        writeFileSync(
+          join(runner, 'commands.sh'),
+          `AGENT_RESUME_CMD='exec agent --resume x \${RUN_CONTINUE:+-i "Agent Desk: carry on with Gemini."}'\n`,
+        );
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1', FAKE_AGENT_RUNNER_DIR: runner });
+        expect(read('pane')).toBe(`${saved}Agent Desk: carry on with Gemini.\r\n`);
       });
 
       it('a ticket-reply resume of a --fake-long-turn run keeps its turn open, with no prompt', async () => {

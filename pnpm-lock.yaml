@@ -477,6 +477,9 @@ importers:
       '@agentdesk/plugin-fake-scm':
         specifier: workspace:*
         version: link:../../plugins/fake-scm
+      '@agentdesk/plugin-gemini-cli-agent':
+        specifier: workspace:*
+        version: link:../../plugins/gemini-cli-agent
       '@agentdesk/plugin-github-login':
         specifier: workspace:*
         version: link:../../plugins/github-login
