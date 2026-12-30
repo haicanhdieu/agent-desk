@@ -138,23 +138,45 @@ async function asOrg<T>(org: string, fn: (c: pg.Client) => Promise<T>): Promise<
   }
 }
 
-/** A queued test; with no `runnerId` the rollout trigger puts it on the project's default runner. */
+/**
+ * A queued test; with no `runnerId` the rollout trigger puts it on the project's default runner. As the API does, it
+ * saves the agent asked for: by default the project's default agent (none when there is none); null saves none.
+ */
 async function seedTest(
   script: string | null = SCRIPT,
   status = 'queued',
   runnerId: string | null = null,
+  agent: { id: string } | 'default' | null = 'default',
 ): Promise<SetupTestRef> {
   const id = await asOwner(async (c) => {
     const r = await c.query<{ id: string }>(
-      `insert into setup_tests (org_id, project_id, runner_id, status, script_sha256, script_body, started_by)
-       values ($1, $2, $5, $3, 'sha', $4, 'user-1') returning id`,
-      [ORG, projectId, status, script, runnerId],
+      `insert into setup_tests (org_id, project_id, runner_id, status, script_sha256, script_body, started_by,
+         agent_id, agent_name, agent_kind)
+       select $1, $2, $5, $3, 'sha', $4, 'user-1', a.id, a.name, a.provider
+       from (select 1) one
+       left join agents a on a.project_id = $2 and (a.id = $6 or ($7 and a.is_default))
+       returning id`,
+      [ORG, projectId, status, script, runnerId, agent === 'default' ? null : (agent?.id ?? null), agent === 'default'],
     );
     const v = r.rows[0]?.id;
     if (!v) throw new Error('seed failed');
     return v;
   });
   return { orgId: ORG, setupTestId: id };
+}
+
+/** An agent of the test project. */
+async function seedAgent(name: string, provider: string, isDefault: boolean): Promise<{ id: string }> {
+  return asOwner(async (c) => {
+    const r = await c.query<{ id: string }>(
+      `insert into agents (org_id, project_id, name, provider, model, max_turns, is_default)
+       values ($1, $2, $3, $4, '', 30, $5) returning id`,
+      [ORG, projectId, name, provider, isDefault],
+    );
+    const id = r.rows[0]?.id;
+    if (!id) throw new Error('seed failed');
+    return { id };
+  });
 }
 
 function deps(over: Partial<SetupTestActivityDeps> = {}): SetupTestActivityDeps {
@@ -344,32 +366,53 @@ describe('createSetupTestJob', () => {
   });
 
   it.each([
-    ['claude', 'claude'],
-    ['codex', 'codex'],
-    ['opencode', 'opencode'],
-    [null, undefined],
-  ])("the test pod runs the plugin step of the project's default agent (%s)", async (provider, agent) => {
-    await asOwner(async (c) => {
-      // A second agent that is not the default must not decide.
-      const add = (name: string, p: string, isDefault: boolean) =>
-        c.query(
-          `insert into agents (org_id, project_id, name, provider, model, max_turns, is_default)
-           values ($1, $2, $3, $4, '', 30, $5)`,
-          [ORG, projectId, name, p, isDefault],
-        );
-      await add('Other', 'codex', false);
-      if (provider !== null) await add('Main', provider, true);
-    });
+    { saved: 'codex', main: 'claude' },
+    { saved: 'opencode', main: 'claude' },
+    { saved: 'claude', main: 'codex' },
+  ])('the test pod runs the plugin step of the saved agent ($saved, default $main)', async ({ saved, main }) => {
     try {
-      const ref = await seedTest();
+      await seedAgent('Main', main, true);
+      const other = await seedAgent('Other', saved, false);
+      const ref = await seedTest(SCRIPT, 'queued', null, other);
       const acts = createSetupTestActivities(deps());
       await acts.createSetupTestJob(ref);
       const env = await kube.podEnv(setupTestJobName(ref.setupTestId));
-      expect(env?.AGENT).toBe(agent);
+      expect(env?.AGENT).toBe(saved);
       // Only the kind: a setup test gets no model, address or credential of the agent.
       expect(env).not.toHaveProperty('AGENT_MODEL');
       expect(env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
       await acts.finalizeSetupTest(ref);
+    } finally {
+      await asOwner((c) => c.query('delete from agents where project_id = $1', [projectId]));
+    }
+  });
+
+  it("a test with no saved agent keeps the image's agent, whatever the default is now", async () => {
+    try {
+      await seedAgent('Main', 'codex', true);
+      const ref = await seedTest(SCRIPT, 'queued', null, null);
+      const acts = createSetupTestActivities(deps());
+      await acts.createSetupTestJob(ref);
+      expect(await kube.podEnv(setupTestJobName(ref.setupTestId))).not.toHaveProperty('AGENT');
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      await asOwner((c) => c.query('delete from agents where project_id = $1', [projectId]));
+    }
+  });
+
+  it('a test whose saved agent was deleted fails non-retryably and creates nothing', async () => {
+    try {
+      await seedAgent('Main', 'claude', true);
+      const other = await seedAgent('Other', 'codex', false);
+      const ref = await seedTest(SCRIPT, 'queued', null, other);
+      await asOwner((c) => c.query('delete from agents where id = $1', [other.id]));
+      const acts = createSetupTestActivities(deps());
+      await expect(acts.createSetupTestJob(ref)).rejects.toMatchObject({
+        message: 'the agent of this setup test was deleted',
+        nonRetryable: true,
+      });
+      expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
+      expect(await kube.getRunPod(setupTestJobName(ref.setupTestId))).toBeNull();
     } finally {
       await asOwner((c) => c.query('delete from agents where project_id = $1', [projectId]));
     }
@@ -848,15 +891,10 @@ describe('createSetupTestJob project env', () => {
         if (secret) {
           await setEntry('E2E_UNNAMED', 'secret', 'unnamed-value-2', defaultRunnerId, 'setup_only');
         }
-        await asOwner((c) =>
-          c.query(
-            `insert into agents (org_id, project_id, name, provider, model, max_turns, is_default)
-             values ($1, $2, 'Main', $3, '', 30, true)`,
-            [ORG, projectId, provider],
-          ),
-        );
+        await seedAgent('Main', installs ? 'opencode' : 'claude', true);
+        const saved = await seedAgent('Saved', provider, false);
         try {
-          const ref = await seedTest(script);
+          const ref = await seedTest(script, 'queued', null, saved);
           const acts = createSetupTestActivities(deps({ kube: capturing() }));
           await acts.createSetupTestJob(ref);
           const pod = (jobs[0] as V1Job).spec?.template.spec;
@@ -1983,6 +2021,22 @@ describe("a setup test takes its runner's network access", () => {
     expect(everything).not.toContain(GATEWAY_VALUE);
     expect(everything).not.toContain('E2E_GW');
     expect(everything).not.toContain(AGENT_KEY);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('the policy opens the model API of the saved agent, not of the default one', async () => {
+    await setNetwork('limited');
+    await addAgent(true);
+    const other = await seedAgent('Other', 'codex', false);
+    const name = credentialSecretName(ORG, other.id);
+    await secrets.put(name, credentialSecretData('api_key', 'sk-openai-agent-key-123456', null));
+    ids.push(name);
+    const ref = await seedTest('make setup', 'queued', null, other);
+    const acts = createSetupTestActivities(on());
+    await acts.createSetupTestJob(ref);
+    const hosts = (await policyOf(ref))?.profiles.setup?.always.map((a) => a.host);
+    expect(hosts).toContain('api.openai.com');
+    expect(hosts).not.toContain('api.anthropic.com');
     await acts.finalizeSetupTest(ref);
   });
 

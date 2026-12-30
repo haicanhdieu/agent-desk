@@ -202,7 +202,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
   }
 
   /**
-   * The `AGENT` value a run of this agent kind would get, so the plugin step is the project agent's. Only the kind is
+   * The `AGENT` value a run of this agent kind would get, so the plugin step is the tested agent's. Only the kind is
    * taken: a test gets no model, address or credential. No agent (or no plugin for it) leaves the image's default.
    */
   function runnerKindOf(provider: string | null): string | undefined {
@@ -213,8 +213,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
   }
 
   /**
-   * The hosts and paths of the model API of the project's default agent, for the policy of a locked test only: the
-   * test gets no credential of it. Null when there is no agent or no usable credential.
+   * The hosts and paths of the model API of the tested agent, for the policy of a locked test only: the test gets no
+   * credential of it. Null when there is no agent or no usable credential.
    */
   async function agentAccessOf(
     orgId: string,
@@ -264,6 +264,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
           codeConnectionId: projects.codeConnectionId,
+          savedAgentId: setupTests.agentId,
+          // The agent the test was started with, never the current default. Null when none was saved or it is gone.
           agent: { id: agents.id, provider: agents.provider, baseUrl: agents.baseUrl },
           networkLevel: runners.networkLevel,
           allowedRules: runners.allowedRules,
@@ -272,7 +274,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         .from(setupTests)
         .innerJoin(projects, eq(projects.id, setupTests.projectId))
         .leftJoin(runners, and(eq(runners.id, setupTests.runnerId), eq(runners.projectId, setupTests.projectId)))
-        .leftJoin(agents, and(eq(agents.projectId, projects.id), eq(agents.isDefault, true)))
+        .leftJoin(agents, and(eq(agents.projectId, setupTests.projectId), eq(agents.id, setupTests.agentId)))
         .where(eq(setupTests.id, ref.setupTestId));
       if (!r) return undefined;
       const { joinedRunnerId: id, networkLevel, allowedRules, allowPackageManagers } = r;
@@ -289,6 +291,10 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     if (row.endedAt !== null || !isLive(row.status)) return;
     // The runner was deleted after the test started: there is no environment to test the script in.
     if (row.runnerId === null) throw ApplicationFailure.nonRetryable('the runner of this setup test was deleted');
+    // Another agent's plugins would be reported under the saved agent's name.
+    if (row.savedAgentId !== null && row.agent === null) {
+      throw ApplicationFailure.nonRetryable('the agent of this setup test was deleted');
+    }
     // A project whose repository was removed has nothing to check out.
     if (row.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     if (!row.defaultBranch) throw ApplicationFailure.nonRetryable('the project has no default branch to check out');
