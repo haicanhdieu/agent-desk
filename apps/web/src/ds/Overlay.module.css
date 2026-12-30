@@ -106,6 +106,25 @@
   font-size: 15px;
 }
 
+/* Phone: the actions take their own line under the text. Beside it they squeeze the text into a column a few characters
+   wide, so tall that the terminal below keeps a single row (issue #761). */
+@media (max-width: 639px) {
+  .banner {
+    flex-wrap: wrap;
+  }
+  .banner .b-body {
+    flex-basis: 0;
+  }
+  .banner > .b-actions {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+  /* A caller may pass a fragment with no buttons (a viewer's countdown): no empty line, no extra gap. */
+  .banner > .b-actions:empty {
+    display: none;
+  }
+}
+
 .overlay {
   position: fixed;
   inset: 0;

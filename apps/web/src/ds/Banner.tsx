@@ -56,6 +56,7 @@ export function Banner({
         inlineTitle && styles.inlineTitle,
       )}
       role={role}
+      data-banner
     >
       {icon && (
         <span className={styles['b-ico']} style={iconColor ? { color: iconColor } : undefined}>

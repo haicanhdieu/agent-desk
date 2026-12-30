@@ -30,6 +30,22 @@ function Gallery() {
       >
         The token expired.
       </Banner>
+      <h2>Two actions and long text (stacked under the text on a phone)</h2>
+      <Banner
+        tone="idle"
+        icon={<Icon name="info" size={16} />}
+        title="This run is about to pause"
+        actions={
+          <>
+            <Button size="sm">Finish run</Button>
+            <Button size="sm" variant="primary">
+              Keep session
+            </Button>
+          </>
+        }
+      >
+        Nothing has been typed for a while. Keep the session to carry on in the same terminal, or finish the run now.
+      </Banner>
       <h2>Flush (attached to the terminal)</h2>
       <Banner tone="ok" flush icon={<StatusIcon status="succeeded" size={16} />} title="Run succeeded">
         Finished in 4m 12s.

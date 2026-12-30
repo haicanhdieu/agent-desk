@@ -129,6 +129,71 @@ test.describe('BR-60: watch, type and run actions at 390', () => {
   });
 });
 
+test.describe('the last minute before the run pauses (issue #761)', () => {
+  test('the countdown leaves room for the terminal: the typed line stays visible', async ({ page }) => {
+    // 30 s before run 62's idle deadline, so the countdown banner and both its buttons are on screen.
+    await page.clock.install({ time: new Date('2026-11-12T14:15:30.000Z') });
+    await page.goto(runUrl(IDLE_RUN));
+    const t = await liveTerminal(page);
+    await expect(page.getByRole('button', { name: 'Keep session' })).toBeVisible();
+    await t.tap();
+    await page.keyboard.type('still here');
+    await page.keyboard.press('Enter');
+    await expect(t).toContainText('> still here');
+  });
+
+  test('a viewer has no countdown buttons and no blank line under the countdown text', async ({ page }) => {
+    await seedOnboarding(page, 'viewer');
+    await page.clock.install({ time: new Date('2026-11-12T14:15:30.000Z') });
+    await page.goto(runUrl(IDLE_RUN, 'acme'));
+    const timer = page.getByRole('timer');
+    await expect(timer).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Keep session' })).toHaveCount(0);
+    const below = await page
+      .locator('[data-banner]')
+      .filter({ has: timer })
+      .evaluate((banner) => {
+        // Only children that take space: an empty actions wrapper must not count as content.
+        const boxes = Array.from(banner.children, (c) => c.getBoundingClientRect()).filter((b) => b.height > 0);
+        const content = Math.max(...boxes.map((b) => b.bottom));
+        return banner.getBoundingClientRect().bottom - content;
+      });
+    // The banner's own 12px padding and 1px border, nothing more.
+    expect(below).toBeLessThanOrEqual(14);
+  });
+});
+
+test.describe('the same idle run on a desktop (issue #761)', () => {
+  test.use({ viewport: { width: 1280, height: 720 }, hasTouch: false });
+
+  test('a desktop click and a typed line on an idle run: the line shows in the terminal', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-11-12T14:15:30.000Z') });
+    await page.goto(runUrl(IDLE_RUN));
+    const t = await liveTerminal(page);
+    await expect(page.getByRole('button', { name: 'Keep session' })).toBeVisible();
+    await t.click();
+    await page.keyboard.type('hello phone');
+    await page.keyboard.press('Enter');
+    await expect(t).toContainText('> hello phone');
+  });
+
+  // The issue's own steps: no fixed clock, so the run is whatever the real time makes it; with and without touch.
+  for (const hasTouch of [false, true]) {
+    test.describe(`on the real clock, hasTouch ${hasTouch}`, () => {
+      test.use({ hasTouch });
+
+      test(`the issue's steps at 1280 (hasTouch ${hasTouch}): click, type a line, Enter`, async ({ page }) => {
+        await page.goto(runUrl(IDLE_RUN));
+        const t = await liveTerminal(page);
+        await t.click();
+        await page.keyboard.type('hello phone');
+        await page.keyboard.press('Enter');
+        await expect(t).toContainText('> hello phone');
+      });
+    });
+  }
+});
+
 test.describe('BR-66: the extra keys row', () => {
   test('TC-66.1: the row sits under the terminal in order and wraps inside the window', async ({ page }) => {
     await page.goto(runUrl(IDLE_RUN));
