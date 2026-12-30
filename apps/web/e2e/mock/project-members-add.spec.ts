@@ -192,7 +192,7 @@ test.describe('BR-7: the Person picker and the field errors', () => {
     await expect(combobox(page)).toHaveValue(/\(person\d+\)$|^Person \d+$/);
   });
 
-  test('TC-7.12: arrowing down the loaded people reaches Load more people without loading page 2', async ({ page }) => {
+  test('#762: arrowing down the loaded people reaches Load more people without loading page 2', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
     const seen = watchPicker(page);
     await openAdd(page);
