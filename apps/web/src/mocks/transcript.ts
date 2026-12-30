@@ -1,7 +1,15 @@
 import type { AgentTranscriptStyle } from '@agentdesk/contracts';
 import type { TranscriptItem } from '@/components/TranscriptThread';
 import { transcriptItems } from '@/features/runs/transcript';
-import { claudeSpecs, codexSpecs, oldSpecs, opencodeSpecs, type CliSpec } from './dto/cliTranscripts';
+import {
+  claudeSpecs,
+  codexSpecs,
+  copilotSpecs,
+  geminiSpecs,
+  oldSpecs,
+  opencodeSpecs,
+  type CliSpec,
+} from './dto/cliTranscripts';
 import { agentPluginDtos } from './dto/plugins';
 import { entriesFrom } from './dto/sessionRuns';
 
@@ -135,10 +143,15 @@ function cliTranscript(provider: string, name: string, specs: CliSpec[]): CliTra
   };
 }
 
-export const cliTranscriptFixtures: Record<'claude' | 'codex' | 'opencode' | 'old', CliTranscript> = {
+export const cliTranscriptFixtures: Record<
+  'claude' | 'codex' | 'opencode' | 'gemini' | 'copilot' | 'old',
+  CliTranscript
+> = {
   claude: cliTranscript('claude', 'Claude', claudeSpecs),
   codex: cliTranscript('codex', 'Codex', codexSpecs),
   opencode: cliTranscript('opencode', 'OpenCode', opencodeSpecs),
+  gemini: cliTranscript('gemini-cli', 'Gemini', geminiSpecs),
+  copilot: cliTranscript('github-copilot-cli', 'Copilot', copilotSpecs),
   old: cliTranscript('claude', 'Claude', oldSpecs),
 };
 

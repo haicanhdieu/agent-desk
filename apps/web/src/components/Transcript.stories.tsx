@@ -29,6 +29,8 @@ const cli = ({ look, items, subagents }: CliTranscript): TranscriptProps => ({
 export const Claude: Story = { args: cli(cliTranscriptFixtures.claude) };
 export const Codex: Story = { args: cli(cliTranscriptFixtures.codex) };
 export const OpenCode: Story = { args: cli(cliTranscriptFixtures.opencode) };
+export const GeminiCli: Story = { args: cli(cliTranscriptFixtures.gemini) };
+export const GitHubCopilotCli: Story = { args: cli(cliTranscriptFixtures.copilot) };
 /** Saved before outputs and subagents were: notices and commands still read as the CLI prints them. */
 export const OldRun: Story = { args: cli(cliTranscriptFixtures.old) };
 /** An agent whose manifest gives no look. */

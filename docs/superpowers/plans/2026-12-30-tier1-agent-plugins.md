@@ -270,11 +270,11 @@ graph LR
 
 Delivers the first part of WI-13. The script lists come from `next-stories.mjs files`; do not add files.
 
-- [ ] **Step 1: Promote.** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote tier1-agent-plugins`. Never copy or retype a next file. On `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `--finish`. Expected: the folder `apps/web/design/next-stories/tier1-agent-plugins/` is gone.
-- [ ] **Step 2: Check the promoted stories.** Run the story cases of the touched stories in Storybook (`pnpm --filter @agentdesk/web storybook`): AgentPane, ProviderPicker, ProviderMark, ProjectPluginPicker, RunActivity `Unsupported`, Transcript `GeminiCli` and `GitHubCopilotCli`, Setup `Setup2AgentGemini` and `Setup2AgentOwnOnly`, Connections. Then `pnpm --filter @agentdesk/web exec vitest run src/components/RunActivity.test.tsx -t "no per-kind notes"`. Expected: PASS. Typecheck is **not** clean yet: the setup route still passes the old list and `available` until Task 2, and tests that import the list fail until then. The spec says so; do not patch around it here.
-- [ ] **Step 3: Commit** `feat(web): promote the tier 1 agent stories`.
-- [ ] **Step 4: Set the skill folder.** In `apps/web/src/mocks/dto/plugins.ts` set `skillFolder: '.agents/skills'` on both new agents (drawn as `.gemini/skills` and `.github/skills`). Nothing else changes.
-- [ ] **Step 5: Commit** `fix(web): use the shared skills folder in the new agent fixtures`.
+- [x] **Step 1: Promote.** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote tier1-agent-plugins`. Never copy or retype a next file. On `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `--finish`. Expected: the folder `apps/web/design/next-stories/tier1-agent-plugins/` is gone.
+- [x] **Step 2: Check the promoted stories.** Run the story cases of the touched stories in Storybook (`pnpm --filter @agentdesk/web storybook`): AgentPane, ProviderPicker, ProviderMark, ProjectPluginPicker, RunActivity `Unsupported`, Transcript `GeminiCli` and `GitHubCopilotCli`, Setup `Setup2AgentGemini` and `Setup2AgentOwnOnly`, Connections. Then `pnpm --filter @agentdesk/web exec vitest run src/components/RunActivity.test.tsx -t "no per-kind notes"`. Expected: PASS. Typecheck is **not** clean yet: the setup route still passes the old list and `available` until Task 2, and tests that import the list fail until then. The spec says so; do not patch around it here.
+- [x] **Step 3: Commit** `feat(web): promote the tier 1 agent stories`.
+- [x] **Step 4: Set the skill folder.** In `apps/web/src/mocks/dto/plugins.ts` set `skillFolder: '.agents/skills'` on both new agents (drawn as `.gemini/skills` and `.github/skills`). Nothing else changes.
+- [x] **Step 5: Commit** `fix(web): use the shared skills folder in the new agent fixtures`.
 
 ### Task 2: Setup step and web tests without the old list
 

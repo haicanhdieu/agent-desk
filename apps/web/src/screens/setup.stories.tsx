@@ -110,7 +110,7 @@ const setup2Props = {
 type Canvas = ReturnType<typeof within>;
 const pickRadio = (c: Canvas, name: string) => userEvent.click(c.getByRole('radio', { name }));
 
-/** The board: nothing picked, the three agents and the ten Coming soon chips; no field shows yet. */
+/** Nothing picked: one card per installed agent; no field shows yet. */
 export const Setup2DefaultAgent: Story = {
   name: 'Setup 2, add agent, nothing picked',
   render: () => <Setup2Screen {...setup2Props} />,
@@ -277,6 +277,28 @@ export const Setup2AgentFieldErrors: Story = {
   play: async ({ canvasElement }) => {
     await pickRadio(within(canvasElement), 'Claude Code');
   },
+};
+
+/** Gemini CLI picked: its three credential choices, the API key preselected. */
+export const Setup2AgentGemini: Story = {
+  name: 'Setup 2, add agent, Gemini CLI picked',
+  render: () => <Setup2Screen {...setup2Props} />,
+  play: async ({ canvasElement }) => pickRadio(within(canvasElement), 'Gemini CLI'),
+};
+
+/** A person who may not change agents or their credentials sees only the project's own agent. */
+export const Setup2AgentOwnOnly: Story = {
+  name: "Setup 2, only the project's own agent",
+  render: () => (
+    <Setup2Screen
+      {...setup2Props}
+      providers={providerPickerChoices.filter((p) => p.kind === 'claude')}
+      savedProvider="claude"
+      savedName="Claude"
+      credentialSaved
+      credentialInfo={{ setAt: '12 Oct 2026', setBy: 'kim-hale' }}
+    />
+  ),
 };
 
 /** Continue with no agent picked: the message under the cards. */

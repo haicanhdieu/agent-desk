@@ -495,14 +495,8 @@ export interface ProviderOptionView {
   label: string;
   logo: string;
 }
-export interface ComingSoonOptionView {
-  id: string;
-  label: string;
-  logo: string;
-}
 export interface ProviderPickerOptions {
   runnable: ProviderOptionView[];
-  comingSoon: ComingSoonOptionView[];
 }
 
 /** One runnable provider as the Add and Edit pane needs it: the contracts capability row plus its kind. */
