@@ -50,7 +50,9 @@ function Toggle({
 /** Side panel section with a run's token usage, estimated cost and the models it used. Collapsible. */
 export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }: RunUsageProps) {
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
-  const [tipOpen, setTipOpen] = useState(false);
+  // What opened the tooltip, or false when it is closed. A tap-opened one does not close when the pointer leaves.
+  const [tip, setTip] = useState<false | 'hover' | 'tap'>(false);
+  const tipOpen = tip !== false;
   const tableId = useId();
   const modelsId = useId();
   const tipId = useId();
@@ -62,13 +64,13 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
     if (!tipOpen) return undefined;
     const onPointerDown = (e: PointerEvent) => {
       if (e.target instanceof Node && labelRef.current?.contains(e.target)) return;
-      setTipOpen(false);
+      setTip(false);
     };
     // Capture phase, so this Escape closes only the tooltip and never also a drawer or dialog that holds the panel.
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      setTipOpen(false);
+      setTip(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown, true);
@@ -123,8 +125,12 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
         <div className={styles.cost}>
           <dt
             ref={labelRef}
-            onMouseEnter={() => !touching.current && setTipOpen(true)}
-            onMouseLeave={() => setTipOpen(false)}
+            onMouseEnter={() => !touching.current && setTip((t) => t || 'hover')}
+            onMouseLeave={() => {
+              // After a tap, the tap's scroll into view can move the page under a resting mouse pointer, which sends a leave.
+              const midTouch = touching.current;
+              setTip((t) => (t === 'tap' && !midTouch ? t : false));
+            }}
           >
             Est. cost
             <button
@@ -134,7 +140,7 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
               aria-describedby={tipOpen ? tipId : undefined}
               onPointerDown={(e) => {
                 touching.current = e.pointerType === 'touch';
-                if (touching.current) setTipOpen((o) => !o);
+                if (touching.current) setTip((t) => (t ? false : 'tap'));
               }}
               onPointerCancel={() => {
                 touching.current = false;
@@ -142,10 +148,10 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
               onClick={() => {
                 touching.current = false;
               }}
-              onFocus={() => !touching.current && setTipOpen(true)}
+              onFocus={() => !touching.current && setTip((t) => t || 'hover')}
               onBlur={() => {
                 touching.current = false;
-                setTipOpen(false);
+                setTip(false);
               }}
             >
               <Icon name="info" size={13} />

@@ -154,6 +154,16 @@ describe('RunUsage', () => {
       expect(screen.queryByRole('tooltip')).toBeNull();
     });
 
+    it('a mouse leave after the tap, as when the page scrolls under a resting pointer, keeps the tooltip open', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+
+      fireEvent.mouseLeave(screen.getByText('Est. cost', { selector: 'dt' }));
+
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
+
     it('tapping outside the tooltip closes it', async () => {
       const user = userEvent.setup();
       renderUsage(runUsageViews.SinglePriceDate);
