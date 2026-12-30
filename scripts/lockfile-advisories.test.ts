@@ -36,15 +36,37 @@ function resolvedVersions(lockfile: string): Map<string, string[]> {
 
 const ADVISORIES = [
   {
-    alert: 20,
+    alert: '#20',
     name: 'katex',
     from: '0.11.0',
     before: '0.18.2',
     summary: 'prototype pollution bypasses trust restrictions',
   },
-  { alert: 18, name: 'minimatch', from: '7.0.0', before: '11.0.1', summary: 'DoS via globparts amplification' },
-  { alert: 17, name: 'glob', from: '9.0.0', before: '14.0.2', summary: 'AbortSignal cancellation bypass' },
-  { alert: 1, name: 'esbuild', from: '0.0.0', before: '0.25.0', summary: 'dev server readable by any website' },
+  { alert: '#18', name: 'minimatch', from: '7.0.0', before: '11.0.1', summary: 'DoS via globparts amplification' },
+  { alert: '#17', name: 'glob', from: '9.0.0', before: '14.0.2', summary: 'AbortSignal cancellation bypass' },
+  { alert: '#1', name: 'esbuild', from: '0.0.0', before: '0.25.0', summary: 'dev server readable by any website' },
+  // cross-spawn (issue #781): Windows command and argument injection.
+  {
+    alert: 'GHSA-ghv9-86vm-4v8m',
+    name: 'cross-spawn',
+    from: '7.0.0',
+    before: '7.1.0',
+    summary: 'command injection when spawning batch files',
+  },
+  {
+    alert: 'GHSA-m6qr-m48x-3xhh',
+    name: 'cross-spawn',
+    from: '7.0.4',
+    before: '7.1.0',
+    summary: 'argument injection through backslash and quote handling',
+  },
+  {
+    alert: 'GHSA-w3gc-668g-rf8f',
+    name: 'cross-spawn',
+    from: '7.0.0',
+    before: '7.1.1',
+    summary: 'command injection when the command is not a plain name or path',
+  },
 ] as const;
 
 describe('pnpm-lock.yaml', () => {
@@ -54,7 +76,7 @@ describe('pnpm-lock.yaml', () => {
     expect(resolved.get('esbuild')?.length).toBeGreaterThan(0);
   });
 
-  it.each(ADVISORIES)('resolves no $name version affected by Dependabot alert #$alert ($summary)', (advisory) => {
+  it.each(ADVISORIES)('resolves no $name version affected by Dependabot alert $alert ($summary)', (advisory) => {
     const affected = (resolved.get(advisory.name) ?? []).filter((v) => inRange(v, advisory.from, advisory.before));
     expect(affected).toEqual([]);
   });
