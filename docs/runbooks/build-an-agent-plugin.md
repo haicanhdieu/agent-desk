@@ -9,7 +9,8 @@ Add a new agent CLI (like Claude Code, Codex or OpenCode) as a plugin: its packa
 1. Create `plugins/<id>-agent` with the same files as `plugins/codex-agent`: `package.json` (`@agentdesk/plugin-<id>-agent`), `src/` (manifest and runtime), `test/contract.test.ts`, `tsconfig.json` and `vitest.config.ts`. The vitest `include` MUST list both `test/**/*.test.ts` and `runner/test/**/*.test.ts`.
 2. Import only `@agentdesk/plugin-sdk`, `zod` and Node built-ins (the plugin boundary check and lint enforce it).
 3. Add one line to `packages/core/src/providers/builtin.ts`, and name the plugin in `PROVIDER_PLUGINS`.
-4. In `test/contract.test.ts` call `runAgentContractSuite` and `runAgentRunnerContractSuite({ runnerDir })` from `@agentdesk/plugin-sdk/testkit`, as the other agent plugins do. The runner suite checks that `runner.json` parses, every file it names exists, the hook exits 0 on a malformed payload, activity lines parse, `seq` never goes backwards, a replay adds no new item, and nothing is written outside the state dir.
+4. If the CLI installs plugins listed in the repository, name those files in the manifest's `pluginConfigPaths` and give the package a `previewPlugins` that parses them as the runner's `select-plugins.mjs` does, with one fixture both read ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). Without it the app shows that agent's plugins only from a setup test.
+5. In `test/contract.test.ts` call `runAgentContractSuite` and `runAgentRunnerContractSuite({ runnerDir })` from `@agentdesk/plugin-sdk/testkit`, as the other agent plugins do. The runner suite checks that `runner.json` parses, every file it names exists, the hook exits 0 on a malformed payload, activity lines parse, `seq` never goes backwards, a replay adds no new item, and nothing is written outside the state dir.
 
 ## 2. The runner folder
 

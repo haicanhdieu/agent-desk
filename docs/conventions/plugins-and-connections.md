@@ -13,12 +13,13 @@ The product concept behind plugins, enablement and connections, so nav, settings
 
 ## 2. Vocabulary
 
-| Word       | Means                                                                       | Not                                    |
-| ---------- | --------------------------------------------------------------------------- | -------------------------------------- |
-| plugin     | the installed package that can be enabled or disabled (Plugins pages)       | a project's saved credentials          |
-| kind       | what a plugin offers: `agent`, `repo`, `board`, ...                         | a separate page or menu per kind       |
-| connection | one project's link to an enabled plugin, with its credentials (Connections) | the plugin itself                      |
-| agent      | a plugin of kind `agent`, connected like any other plugin                   | a top-level area with its own nav item |
+| Word        | Means                                                                       | Not                                    |
+| ----------- | --------------------------------------------------------------------------- | -------------------------------------- |
+| plugin      | the installed package that can be enabled or disabled (Plugins pages)       | a project's saved credentials          |
+| kind        | what a plugin offers: `agent`, `repo`, `board`, ...                         | a separate page or menu per kind       |
+| connection  | one project's link to an enabled plugin, with its credentials (Connections) | the plugin itself                      |
+| agent       | a plugin of kind `agent`, connected like any other plugin                   | a top-level area with its own nav item |
+| repo plugin | an add-on of a coding tool's CLI, listed in the repository's own config     | an Agent Desk plugin                   |
 
 ## 3. Rules
 
@@ -26,6 +27,8 @@ The product concept behind plugins, enablement and connections, so nav, settings
 - **MUST** keep enablement (Plugins, platform and org) and credentials (Connections, project) on separate pages. Why: different people own them, with different permissions (ADR-0104).
 - **MUST** use the words in §2 in UI copy, code names and docs. Why: "connector", "agent" and "plugin" used loosely is how earlier designs went wrong.
 - **SHOULD** tell a project admin when a plugin they need is not enabled for the org, instead of hiding it with no reason. Why: a plugin that is missing with no explanation leaves the admin guessing. ADR-0114 lists the org-admin side as a known gap: the org plugin list leaves out a platform-disabled plugin, so an org admin cannot see why it is missing.
+
+- **MUST** keep how an agent reads repo plugins in its own agent plugin (`pluginConfigPaths`, `previewPlugins`); the apps and `core` name no agent's config file or format. Why: a new agent then needs no change outside its package (ADR-0105, ADR-0114).
 
 ## Related
 

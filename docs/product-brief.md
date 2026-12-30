@@ -152,7 +152,7 @@ Everything here is available unless marked **Partial** or **Planned**.
 
 ### Runners, secrets and network
 
-- Several named runners per project, each with its own size and setup script. A setup can be tested before use.
+- Several named runners per project, each with its own size and setup script. A setup can be tested before use, with any agent the project uses, one per test.
 - Three ways to handle a runner secret:
 
 | Mode       | What the agent can see                                                            |
@@ -231,7 +231,7 @@ Nothing is deleted. Connections, agents and credentials stay saved, and work aga
 - **Agent plugin:** new runs that use it fail. Runs that already started can continue and resume.
 - **Repository or board plugin:** its comments no longer start runs. Runs in progress or paused can also fail, because they lose their connection.
 
-A coding tool's own plugins, such as those listed in a repository's `.claude/settings.json`, are something else. They add abilities to the agent inside a run.
+A coding tool's own plugins, such as those listed in a repository's `.claude/settings.json`, are something else. They add abilities to the agent inside a run. A runner's setup script tab lists, for each agent in the project, which of them will install from the default branch, or that there is no config for it. A setup test that passes with a failed plugin says so.
 
 For how plugins work inside, see the [architecture brief](./architecture-brief.md).
 

@@ -207,9 +207,10 @@ Shared code uses neutral words such as connection, code, board and agent. Provid
 How it fits together:
 
 - **A plugin is a manifest plus a runtime.** The manifest is data: names, form fields, help text, secret shapes. The web app renders it without knowing the provider.
+- **Agent plugins preview repository plugins.** Each names the config files it reads and parses them for the API, so the runner's setup tab can list, per agent, what a run will install ([ADR-0114](adr/0114-plugin-availability.md)).
 - **Plugins declare pod access.** `podAccess` lists the hosts, paths and credentials a run may use. The worker turns it into the broker grant. No declaration means no access.
 - **Installing is a build and config choice.** `packages/core/src/providers/builtin.ts` lists the packages in the build. `PROVIDER_PLUGINS` selects connectors and agents. Platform and organization switches can then turn those off. Login methods are set up by platform admins instead.
-- **The contract is versioned.** `CONTRACT_VERSION` is `2.20.0`. A connector or agent with another major version is not loaded; a login plugin with one stops the API at boot.
+- **The contract is versioned.** `CONTRACT_VERSION` is `2.23.0`. A connector or agent with another major version is not loaded; a login plugin with one stops the API at boot.
 
 More in [ADR-0105](adr/0105-provider-plugins-and-connections.md) and [ADR-0114](adr/0114-plugin-availability.md). To build one, see the [agent plugin runbook](runbooks/build-an-agent-plugin.md).
 
