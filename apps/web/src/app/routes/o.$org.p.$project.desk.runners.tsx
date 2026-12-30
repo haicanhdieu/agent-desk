@@ -7,7 +7,7 @@ import {
   type SetupScriptDto,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -601,6 +601,17 @@ function useRunnerScript(args: {
   const agentPlugins = useQuery({ ...projectPluginsQuery(projectId), enabled: onTab });
   const current = latest.data ?? null;
   const stream = useSetupTest(onTab ? current?.id : undefined);
+  const kinds = plugins.data?.agents.map((a) => a.kind) ?? [];
+  const byKind = useQueries({
+    queries: kinds.map((kind) => ({ ...setupQueries.latestOfKind(org, projectId, kind, runnerId), enabled: onTab })),
+  });
+  const kindTests = Object.fromEntries(
+    kinds.map((kind, i) => {
+      const q = byKind[i];
+      if (q?.data !== undefined) return [kind, { test: q.data }];
+      return [kind, q?.isError ? { failed: true as const } : undefined];
+    }),
+  );
 
   const goToPage = (p: number, replace = false) =>
     void navigate({ search: (prev) => ({ ...prev, page: pageToSearch(p) }), replace });
@@ -661,6 +672,7 @@ function useRunnerScript(args: {
       events: stream.events,
       agents: agents.data?.items,
       agentPlugins: agentPlugins.data?.agents,
+      kindTests,
     },
     now,
     { showEnded: logOpen },

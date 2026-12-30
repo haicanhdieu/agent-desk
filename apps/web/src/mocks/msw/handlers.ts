@@ -524,13 +524,43 @@ function projectRow(projectId: string): ProjectRow {
 }
 
 /** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
-/** As the API: the preview follows the default agent, and only an agent that names a settings file has one. */
+/**
+ * The mock repo's plugin config per agent kind: Claude Code's file is there and previewed, Codex has a file the preview
+ * cannot read, OpenCode has none. A kind not listed declares no file.
+ */
+const MOCK_AGENT_CONFIG: Partial<Record<string, { configPaths: string[]; found: boolean }>> = {
+  claude: { configPaths: ['.claude/settings.json'], found: true },
+  codex: { configPaths: ['.codex/config.toml'], found: true },
+  opencode: { configPaths: ['opencode.json', 'opencode.jsonc'], found: false },
+};
+
+/**
+ * As the API: one entry per agent kind of the project, the default first. The top-level fields follow the default agent,
+ * and only an agent that names a settings file has a preview.
+ */
 function projectPluginPreview(projectId: string): PluginsDto {
-  const lead = agentsOf(projectId)[0];
-  if (lead && !agentPluginDtos.find((a) => a.id === lead.provider)?.agentPlugins) {
-    return { plugins: [], settingsPath: null, settingsError: null, agents: [] };
-  }
-  return db().plugins[projectId] ?? noPlugins();
+  const stored = db().plugins[projectId] ?? noPlugins();
+  const own = [...agentsOf(projectId)].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  const previewable = (kind: string) => !!agentPluginDtos.find((a) => a.id === kind)?.agentPlugins;
+  const kinds = [...new Set(own.map((a) => a.provider))];
+  const agents = kinds.map((kind): PluginsDto['agents'][number] => {
+    const { configPaths = [], found = false } = MOCK_AGENT_CONFIG[kind] ?? {};
+    const listed = previewable(kind);
+    let status: PluginsDto['agents'][number]['status'] = 'no_preview';
+    if (listed) status = stored.settingsError === null ? 'listed' : 'unreadable';
+    else if (configPaths.length > 0 && !found) status = 'no_config';
+    return {
+      kind,
+      isDefault: own.some((a) => a.isDefault && a.provider === kind),
+      status,
+      configPaths,
+      foundPaths: found && status !== 'unreadable' ? configPaths : [],
+      plugins: listed && stored.settingsError === null ? stored.plugins : [],
+    };
+  });
+  const lead = own[0];
+  if (lead && !previewable(lead.provider)) return { plugins: [], settingsPath: null, settingsError: null, agents };
+  return { ...stored, agents };
 }
 
 function projectInScope(projectId: string): { user: MockUser; orgId: string } {

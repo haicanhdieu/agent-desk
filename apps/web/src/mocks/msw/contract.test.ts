@@ -1753,12 +1753,11 @@ describe('MSW handler semantics', () => {
       if (!lead) throw new Error('the seeded project has no default agent');
       const kind = lead.provider;
       lead.provider = 'codex';
-      await expect(api.setup.plugins({ params: { projectId: P } })).resolves.toEqual({
-        plugins: [],
-        settingsPath: null,
-        settingsError: null,
-        agents: [],
-      });
+      const codexLed = await api.setup.plugins({ params: { projectId: P } });
+      expect(codexLed).toMatchObject({ plugins: [], settingsPath: null, settingsError: null });
+      // One entry per configured kind, the default's first; Codex's file is there but cannot be previewed.
+      expect(codexLed.agents[0]).toMatchObject({ kind: 'codex', isDefault: true, status: 'no_preview', plugins: [] });
+      expect(new Set(codexLed.agents.map((a) => a.kind)).size).toBe(codexLed.agents.length);
       lead.provider = kind;
       await expect(api.setupTests.latest({ params: { projectId: P } })).resolves.toBeNull();
     });

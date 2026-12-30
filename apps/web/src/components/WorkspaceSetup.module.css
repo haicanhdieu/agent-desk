@@ -122,3 +122,34 @@
 .faint {
   color: var(--faint);
 }
+
+.agentBlocks {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.agentBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.agentBlock + .agentBlock {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.agentName {
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.agentPath {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.agentWarn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

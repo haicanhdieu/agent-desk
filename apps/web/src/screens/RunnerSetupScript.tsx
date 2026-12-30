@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Banner, Button, Field, Icon, LabelChip, Select, Skeleton, StatusBadge, StatusIcon, TextInput } from '@/ds';
 import {
+  AgentPluginBlocks,
   CodeEditor,
   KeyValue,
   PluginList,
@@ -16,6 +17,7 @@ import {
   type PaginationProps,
   findMatches,
   logText,
+  type AgentPluginBlock,
   type PluginListProps,
   type ScriptVersion,
   type SetupPhase,
@@ -117,6 +119,8 @@ export interface RunnerSetupScriptProps {
   /** 1-based lines marked as changed against the saved version. */
   changedLines?: number[];
   plugins: PluginListProps;
+  /** One block per agent kind of the project; when given, the panel shows these instead of `plugins`. */
+  agentBlocks?: AgentPluginBlock[];
   /** The agent kinds to test with, the default first (preselected). Absent: no picker, the default is tested. */
   testAgents?: TestAgentOption[];
   /** The plugins panel shows this runner's last test, because the default agent's plugins cannot be previewed. */
@@ -277,6 +281,7 @@ export function RunnerSetupScript({
   draft,
   changedLines = [],
   plugins,
+  agentBlocks,
   pluginsFromTest = false,
   testAgents = [],
   versions,
@@ -499,9 +504,17 @@ export function RunnerSetupScript({
           <>
             <Section
               title="Plugins"
-              aside={<span className="faint">{pluginsFromTest ? 'From the last test' : 'Same for every runner'}</span>}
+              aside={
+                <span className="faint">
+                  {agentBlocks
+                    ? 'Same for every runner, from the default branch'
+                    : pluginsFromTest
+                      ? 'From the last test'
+                      : 'Same for every runner'}
+                </span>
+              }
             >
-              <PluginList {...plugins} />
+              {agentBlocks ? <AgentPluginBlocks blocks={agentBlocks} /> : <PluginList {...plugins} />}
             </Section>
             <Section
               title="Version history"

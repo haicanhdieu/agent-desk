@@ -67,8 +67,13 @@ export function useCreateSetupTest(org: string, projectId: string, runnerId?: st
         ? api.setupTests.create({ params: { projectId }, body })
         : api.runnerSetupTests.create({ params: { runnerId }, body }),
     onSuccess: async (test) => {
-      qc.setQueryData(setupQueries.latest(org, projectId, runnerId).queryKey, test);
-      await refreshRunners(qc, org, projectId, runnerId);
+      const { queryKey } = setupQueries.latest(org, projectId, runnerId);
+      qc.setQueryData(queryKey, test);
+      // Each kind's own latest test: the one that was the latest until now may have finished since it was read.
+      await Promise.all([
+        qc.invalidateQueries({ queryKey, predicate: (q) => q.queryKey.length > queryKey.length }),
+        refreshRunners(qc, org, projectId, runnerId),
+      ]);
     },
   });
 }

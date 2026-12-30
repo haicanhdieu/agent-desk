@@ -14,7 +14,7 @@ import {
   type SetupTestDto,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
-import type { EnvEntryRow, ScriptVersion, SetupPhase, TermLine, TermTone } from '@/components';
+import type { AgentPluginBlock, EnvEntryRow, ScriptVersion, SetupPhase, TermLine, TermTone } from '@/components';
 import type { LastSetupTest, RunnerSetupScriptProps, SetupStepTest, SetupTestView } from '@/screens';
 import type { FrameWarning } from '@/screens/DeskFrame';
 import { runnerSizeText } from '../runners/map';
@@ -42,7 +42,12 @@ export interface SetupData {
   /** The project's agents, to pick from; absent while unknown or when the viewer may not read them. */
   agents?: AgentDto[] | undefined;
   agentPlugins?: readonly AgentPluginDto[] | undefined;
+  /** The runner's latest test of each agent kind; a kind with no entry is still loading. */
+  kindTests?: Readonly<Record<string, KindTest | undefined>> | undefined;
 }
+
+/** One kind's latest test as fetched: `test` is null when the kind has none; `failed`: it could not be loaded. */
+export type KindTest = { test: SetupTestDto | null } | { failed: true };
 
 type KindName = (agent: NonNullable<SetupTestDto['agent']>) => string;
 
@@ -403,6 +408,77 @@ function pluginsNoteOf(status: SetupTestView['status'], phases: SetupPhase[], pa
   return setupRanFirst(parsed) ? 'Plugins install after setup.' : 'No plugin results yet.';
 }
 
+/** How the runner's last test of one agent kind went, as the kind's plugin block says it. */
+function testedLine(test: SetupTestDto | null, now: Date): NonNullable<AgentPluginBlock['tested']> {
+  if (test === null) return { text: 'Not tested on this runner' };
+  const result = stateResultOf(test);
+  if (result === undefined && !isEnded(test)) return { text: 'Testing now' };
+  const created = new Date(test.createdAt);
+  const when = sameDay(created, now) ? `today ${clockTime(test.createdAt)}` : relativeTime(test.createdAt, now);
+  if (result === undefined) return { text: `Tested ${when}: ended without a result`, tone: 'warn' };
+  const failed = test.plugins.failed.length;
+  const outcome = [
+    result === 'passed' ? 'passed' : 'setup failed',
+    failed > 0 && `${plural(failed, 'plugin', 'plugins')} failed`,
+  ].filter((x): x is string => x !== false);
+  const older = test.matchesCurrentScript ? '' : ' on an older script';
+  const tone = result === 'failed' ? 'err' : failed > 0 ? 'warn' : undefined;
+  return { text: `Tested ${when}${older}: ${outcome.join(', ')}`, ...(tone && { tone }) };
+}
+
+/** Why a kind's list may be incomplete: one file is named, more are not listed one by one. */
+function unreadableText([path, ...more]: string[]): string {
+  return path !== undefined && more.length === 0
+    ? `Could not read ${path} from the repository.`
+    : "Could not read all of this agent's plugin config from the repository.";
+}
+
+/** One plugin block per agent kind the preview lists. A kind without a preview shows what its last test did. */
+function agentBlocksOf(data: SetupData, parsed: Parsed[], now: Date): AgentPluginBlock[] | undefined {
+  const { plugins: preview, latest, kindTests = {}, agents = [], agentPlugins = [] } = data;
+  if (!preview || preview.agents.length === 0) return undefined;
+  return preview.agents.map((entry): AgentPluginBlock => {
+    const { kind, status, configPaths, foundPaths } = entry;
+    const fallback = agents.find((a) => a.provider === kind)?.name ?? kind;
+    const name = kindNameOf(agentPlugins)({ id: kind, name: fallback, kind });
+    // The latest test is streamed, so it is newer than what was fetched for its kind.
+    const isLatest = latest?.agent?.kind === kind;
+    const fetched = isLatest ? { test: latest } : kindTests[kind];
+    const block: AgentPluginBlock = {
+      kind,
+      label: entry.isDefault ? `${name} (default)` : name,
+      paths: foundPaths,
+      plugins: entry.plugins.map(({ id, state }) => ({ id, state })),
+      ...(fetched && {
+        tested:
+          'failed' in fetched
+            ? { text: 'Could not load the last test.', tone: 'err' as const }
+            : testedLine(fetched.test, now),
+      }),
+    };
+    if (status === 'no_config') {
+      const warn = preview.agents.some((other) => other.kind !== kind && other.plugins.length > 0);
+      const [addPath] = configPaths;
+      return { ...block, noConfig: { warn, ...(addPath !== undefined && { addPath }) } };
+    }
+    if (status === 'unreadable') return { ...block, error: unreadableText(configPaths) };
+    if (status === 'listed') return block;
+    if (!fetched) return { ...block, loading: true };
+    const tested = 'failed' in fetched ? null : fetched.test;
+    const rows = tested === null ? [] : pluginStates(tested, isLatest ? parsed : []);
+    const emptyNote =
+      tested === null
+        ? "Agent Desk cannot preview this agent's plugins. Test the setup to see what installs and what fails."
+        : 'No plugin results from the last test.';
+    return {
+      ...block,
+      plugins: rows,
+      ...(tested !== null && { fromTest: true }),
+      ...(rows.length === 0 && { emptyNote }),
+    };
+  });
+}
+
 function testView(
   test: SetupTestDto,
   parsed: Parsed[],
@@ -480,6 +556,7 @@ export function toRunnerSetupScriptProps(
   const otherAgent = defaultKind !== undefined && !!latest?.agent && latest.agent.kind !== defaultKind;
   const open = latest !== null && (isOpen(latest) || opts.showEnded === true);
   const lastTest = latest === null ? undefined : lastTestOf(latest, parsed, now, kindName);
+  const agentBlocks = agentBlocksOf(data, parsed, now);
   return {
     runnerName,
     ...(runnerSize && { runnerSize: runnerSizeText(runnerSize) }),
@@ -493,6 +570,7 @@ export function toRunnerSetupScriptProps(
             savedAgo: relativeTime(script.createdAt, now),
           },
     ...pluginPanel(plugins, otherAgent ? null : latest, parsed),
+    ...(agentBlocks && { agentBlocks }),
     ...(agents && agents.length > 0 && { testAgents: testAgentsOf(agents, agentPlugins) }),
     versions: versions.map((v): ScriptVersion => ({
       version: v.version,

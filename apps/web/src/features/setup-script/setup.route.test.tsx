@@ -322,6 +322,36 @@ describe('desk setup route', () => {
       expect(within(facts).getByText('OpenAI Codex')).toBeInTheDocument();
     });
 
+    it('lists a block per agent kind, warns of a missing config and keeps each kind its own tested line', async () => {
+      const def = mockDb.state.agents.find((a) => a.projectId === projectId && a.isDefault);
+      if (!def) throw new Error('no default agent in the mock store');
+      mockDb.state.agents = mockDb.state.agents.filter((a) => a.projectId !== projectId || a.id === def.id);
+      const open = { ...def, id: mockDb.nextId(), name: 'Open', provider: 'opencode', isDefault: false };
+      mockDb.state.agents.push(open);
+      const { user } = await renderRoute(base());
+      const block = (name: RegExp) => within(screen.getByRole('group', { name }));
+      await screen.findByRole('group', { name: /OpenCode/ });
+      expect(block(/Claude Code \(default\)/).getByText('.claude/settings.json')).toBeInTheDocument();
+      expect(block(/OpenCode/).getByText('No plugin config. Runs install none.')).toBeInTheDocument();
+      expect(await block(/OpenCode/).findByText('Not tested on this runner')).toBeInTheDocument();
+      expect(await block(/Claude Code/).findByText('Not tested on this runner')).toBeInTheDocument();
+
+      const testKind = async (id: string, button: string) => {
+        await user.selectOptions(screen.getByRole('combobox', { name: 'Test with' }), id);
+        await user.click(screen.getByRole('button', { name: button }));
+        await screen.findByText('Setting up');
+        serverSays({ status: 'passed', finishedAt: new Date().toISOString(), endedAt: new Date().toISOString() });
+        await screen.findByRole('group', { name: /OpenCode/ });
+      };
+      await testKind(open.id, 'Test setup');
+      expect(block(/OpenCode/).getByText(/^Tested today \d\d:\d\d: passed$/)).toBeInTheDocument();
+      expect(block(/Claude Code/).getByText('Not tested on this runner')).toBeInTheDocument();
+      // The other kind's line stays once a newer test is the latest one.
+      await testKind(def.id, 'Test setup');
+      expect(await block(/OpenCode/).findByText(/^Tested today \d\d:\d\d: passed$/)).toBeInTheDocument();
+      expect(block(/Claude Code/).getByText(/^Tested today/)).toBeInTheDocument();
+    });
+
     it('a failed setup is reported as failed once its workspace is gone, with the exit code in the log', async () => {
       const { user } = await startTest();
       serverLogs(1, { kind: 'checkout', text: 'x', sha: SHA });

@@ -65,6 +65,15 @@ export const setupQueries = {
       queryKey: [...setupKey(org, projectId), 'plugins'] as const,
       queryFn: () => api.setup.plugins({ params: { projectId } }),
     }),
+  /** The newest test of one agent kind. Its key is under `latest`'s, so what refetches that refetches these too. */
+  latestOfKind: (org: string, projectId: string, agentKind: string, runnerId?: string) =>
+    queryOptions({
+      queryKey: [...setupKey(org, projectId, runnerId), 'latest-test', agentKind] as const,
+      queryFn: () =>
+        runnerId === undefined
+          ? api.setupTests.latest({ params: { projectId }, query: { agentKind } })
+          : api.runnerSetupTests.latest({ params: { runnerId }, query: { agentKind } }),
+    }),
   latest: (org: string, projectId: string, runnerId?: string) =>
     queryOptions({
       queryKey: [...setupKey(org, projectId, runnerId), 'latest-test'] as const,
