@@ -14,6 +14,7 @@ const row = (page: Page) =>
 async function openNeedsYou(page: Page): Promise<void> {
   await page.goto(runsUrl);
   await page.getByLabel('Filter by status').getByText('Needs you', { exact: false }).first().click();
+  await expect(page).toHaveURL(/filter=needs_you/);
   // "Needs you" holds more runs than one page of 20, and Run 73 is on the second.
   await page.getByRole('navigation', { name: 'Pagination' }).getByRole('button', { name: 'Next' }).click();
 }

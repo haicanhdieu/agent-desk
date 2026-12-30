@@ -123,6 +123,8 @@ test.describe('BR-2: range text', () => {
   });
 
   test('TC-2.2: 12,480 runs, ?page=312 groups the thousands', async ({ page }) => {
+    // Raises the test's own limit above the wait for the first row in openRuns.
+    test.slow();
     await seedLists(page, { runs: { total: 12480 } });
     await openRuns(page, '?page=312');
     await expect(rangeOf(page)).toHaveText('Showing 6,221–6,240 of 12,480');
