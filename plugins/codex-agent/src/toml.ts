@@ -45,7 +45,9 @@ function unescape(body: string, multiline: boolean): string {
   });
 }
 
-export function parseToml(text: string): TomlTable {
+export function parseToml(source: string): TomlTable {
+  // A byte order mark is not part of the document.
+  const text = source.replace(/^\uFEFF/, '');
   let at = 0;
   const root: TomlTable = new Map();
   const headers = new Set<TomlTable>();

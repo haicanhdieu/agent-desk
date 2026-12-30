@@ -52,6 +52,13 @@ describe('codex previewPlugins (twin of the runner selector)', () => {
     expect(answer.unreadable).toBe(true);
   });
 
+  it('skips a byte order mark', () => {
+    expect(preview('\uFEFF[plugins."a@acme"]\n')).toEqual({
+      plugins: [{ id: 'a@acme', name: 'a', store: 'acme' }],
+      unreadable: false,
+    });
+  });
+
   it('gives nothing for no file', () => {
     expect(codexAgent.previewPlugins?.([])).toEqual({ plugins: [], unreadable: false });
   });
