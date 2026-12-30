@@ -31,6 +31,7 @@ COPY packages/plugin-sdk/package.json packages/plugin-sdk/
 COPY plugins/claude-agent/package.json plugins/claude-agent/
 COPY plugins/codex-agent/package.json plugins/codex-agent/
 COPY plugins/fake-scm/package.json plugins/fake-scm/
+COPY plugins/gemini-cli-agent/package.json plugins/gemini-cli-agent/
 COPY plugins/github-login/package.json plugins/github-login/
 COPY plugins/github-scm/package.json plugins/github-scm/
 COPY plugins/google-login/package.json plugins/google-login/
