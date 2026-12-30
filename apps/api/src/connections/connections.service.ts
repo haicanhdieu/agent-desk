@@ -1152,7 +1152,7 @@ export class ConnectionsService {
         .where(eq(projects.id, projectId))
         .limit(1),
     );
-    if (project?.board === row.id && project.mode !== 'polling') {
+    if (project?.board === row.id && project.mode === 'webhook') {
       await this.projectsService.update({ orgId, userId }, projectId, { triggerMode: 'polling' });
     }
   }

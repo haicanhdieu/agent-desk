@@ -34,7 +34,7 @@ import {
 } from '../src';
 import { botTriggerEvent, seedClaim } from './fixtures/bot-comment';
 
-type Mode = 'webhook' | 'polling';
+type Mode = 'webhook' | 'polling' | 'none';
 
 let pgServer: TestPg;
 let db: Db;
@@ -398,6 +398,18 @@ describe('intake gate: webhook deliveries for a Polling side', () => {
     expect(startRun).not.toHaveBeenCalled();
     expect(await runsOf(s)).toHaveLength(0);
     expect((await inboundOf(s))[0]).toMatchObject({ outcome: 'ignored_side_polling', side: 'code' });
+  });
+
+  it('a webhook to a side with no automatic trigger is ignored with no run and no ticket call', async () => {
+    const s = await seed({ board: 'none', code: 'none' });
+    const { deps, startRun } = harness();
+    ticketFetches.count = 0;
+    expect((await processTicketEvent(deps, boardEvent(s), 'webhook')).outcome).toBe('ignored_side_no_trigger');
+    expect((await processTicketEvent(deps, codeEvent(s), 'webhook')).outcome).toBe('ignored_side_no_trigger');
+    expect(ticketFetches.count).toBe(0);
+    expect(startRun).not.toHaveBeenCalled();
+    expect(await runsOf(s)).toHaveLength(0);
+    expect((await inboundOf(s))[0]).toMatchObject({ detail: 'side has no automatic trigger' });
   });
 
   it('a webhook to a Webhook side still creates a run, and the inbound row records the side', async () => {

@@ -486,6 +486,7 @@ const REASONS: Record<string, string> = {
   ignored_active_run: 'Same skill already running',
   ignored_rule_disabled: 'Rule is off',
   ignored_no_command: 'Not a command',
+  ignored_side_no_trigger: 'No automatic trigger',
 };
 
 /**

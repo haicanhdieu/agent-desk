@@ -46,10 +46,10 @@ describe('webhookReadyOf', () => {
 
 describe('triggerModesOf', () => {
   it.each([
-    ['a plugin with webhook and polling offers both', ['webhook', 'polling'], ['webhook', 'polling']],
-    ['a plugin with webhook only still offers both', ['webhook'], ['webhook', 'polling']],
-    ['a plugin without webhook offers polling only', ['polling'], ['polling']],
-    ['a plugin with no intake offers polling only', [], ['polling']],
+    ['a plugin with webhook and polling offers both and none', ['webhook', 'polling'], ['webhook', 'polling', 'none']],
+    ['a plugin with webhook only still offers both and none', ['webhook'], ['webhook', 'polling', 'none']],
+    ['a plugin without webhook offers polling and none', ['polling'], ['polling', 'none']],
+    ['a plugin with no intake offers polling and none', [], ['polling', 'none']],
   ] as const)('%s', (_name, intake, modes) => {
     expect(triggerModesOf({ intake })).toEqual(modes);
   });

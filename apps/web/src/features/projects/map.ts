@@ -10,7 +10,7 @@ import {
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import type { ProjectMenuProps, RepoBlockProps } from '@/components';
-import { projectNoticeCopy, repositoryBoardCopy, triggerSideCopy } from '@/mocks/connection';
+import { connectionCopy, projectNoticeCopy, repositoryBoardCopy, triggerSideCopy } from '@/mocks/connection';
 import type { MissingConnection } from '@/components/ProjectNotices';
 import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/mocks/types';
 import type { BlockAction, BlockProblem, SideBlockProps } from '@/components/SideBlock';
@@ -103,6 +103,7 @@ export function toConnectionStatus(
       text: `Polling every ${pollIntervalLabel(seconds)}`,
     };
   }
+  if (dto.mode === 'none') return { mode: 'none', tone: 'ok', text: connectionCopy.noTrigger };
   // A Webhook side whose connection is not ready has no hook set up: that is known at once, not after two silent days.
   if (webhookSideNeedsWarning(dto.webhookReady)) {
     return { mode: 'webhook', tone: 'warn', text: `No webhook on ${providerName ?? 'the provider'}` };
@@ -137,7 +138,8 @@ export function worseSideStatus(
     TONE_RANK[code.tone] > TONE_RANK[board.tone]
       ? { status: code, side: 'code' as const }
       : { status: board, side: 'board' as const };
-  if (worst.status.tone === 'ok') return { ...board, side: null };
+  // Both work: the board's line, unless only the repository side has an automatic trigger.
+  if (worst.status.tone === 'ok') return { ...(board.mode === 'none' ? code : board), side: null };
   return { ...worst.status, text: `${SIDE_PREFIX[worst.side]}${worst.status.text}`, side: worst.side };
 }
 
@@ -405,7 +407,8 @@ export function boardStatusOf(facts: BoardFacts): BoardStatus {
     const interval = pollIntervalLabel(sideOf(facts.project, unchecked).intervalSeconds);
     return { kind: 'first_check', tone: 'ok', text: copy.firstCheck(interval) };
   }
-  return { kind: 'working', tone: 'ok', text: copy.working };
+  const off = chosen.every((side) => sideStateOf(facts.connection, side).mode === 'none');
+  return { kind: 'working', tone: 'ok', text: off ? copy.workingNoTrigger : copy.working };
 }
 
 /** The label of a side's trigger mode, following the side rule (BR-12). */
@@ -546,7 +549,7 @@ export function sideBlockOf(facts: BoardFacts, side: TriggerSide, input: SideBlo
     },
     trigger: {
       label: copy.triggerLabel(commentsLabelOf(facts.project, side, facts.providers)),
-      mode: state.mode === 'webhook' ? copy.webhook : copy.polling(interval),
+      mode: state.mode === 'none' ? copy.noTrigger : state.mode === 'webhook' ? copy.webhook : copy.polling(interval),
       ...(activity && { activity }),
       ...(state.mode === 'polling' &&
         input.canCheck &&

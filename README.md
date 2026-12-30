@@ -56,7 +56,7 @@ Steps can chain. A skill can have the agent comment the next command, such as `/
 
 - Comment commands on issues, pull or merge requests, or both, with an optional label filter.
 - Schedules (cron with a time zone, at least 15 minutes apart) and **Run now** for runs with no ticket.
-- Webhook or polling, chosen per side (board and code), so a deployment without a public URL still works.
+- Webhook or polling, chosen per side (board and code), so a deployment without a public URL still works. A side can also have no automatic trigger, for projects that start runs only from scheduled spawners.
 - Status comments on the ticket: queued, started, question, paused, finished. Answer a question with `/reply`.
 - Guards: a limit on runs per ticket, one active run per spawner and ticket, and a list of ignored commands with the reason.
 

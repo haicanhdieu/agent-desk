@@ -198,7 +198,9 @@ export class ManagedWebhooksService {
             .set({ webhookConfiguredAt: null })
             .where(and(eq(connections.id, row.id), eq(connections.ownerProjectId, projectId))),
         );
-        await this.projectsService.update(org, projectId, { triggerMode: 'polling' });
+        if (project.triggerMode === 'webhook') {
+          await this.projectsService.update(org, projectId, { triggerMode: 'polling' });
+        }
       }
       return;
     }
@@ -250,7 +252,11 @@ export class ManagedWebhooksService {
   ): Promise<{ boardConnectionId: string | null; boardPath: string | null }> {
     const [project] = await withOrg(this.db, orgId, (tx) =>
       tx
-        .select({ boardConnectionId: projects.boardConnectionId, boardPath: projects.boardPath })
+        .select({
+          boardConnectionId: projects.boardConnectionId,
+          boardPath: projects.boardPath,
+          triggerMode: projects.triggerMode,
+        })
         .from(projects)
         .where(eq(projects.id, projectId))
         .limit(1),

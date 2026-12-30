@@ -554,25 +554,27 @@ describe('webhook state on connection DTOs and trigger modes (BR-29, BR-30)', ()
     expect(after?.configuredAt).not.toBeNull();
   });
 
-  it('/repos: Webhook and Polling are always offered; a not configured connection carries the reason not_configured', async () => {
+  it('/repos: every mode is offered; a not configured connection carries the reason not_configured', async () => {
     const conn = await connectToken('avail3');
     const repos = await reposOf(conn.id);
     expect(repos.length).toBeGreaterThan(0);
     for (const r of repos)
-      expect(r).toMatchObject({ triggerModes: ['webhook', 'polling'], webhookReason: 'not_configured' });
+      expect(r).toMatchObject({ triggerModes: ['webhook', 'polling', 'none'], webhookReason: 'not_configured' });
   });
 
   it('/repos and /boards: a configured connection has no reason', async () => {
     const conn = await connectToken('avail4');
     expect((await configure(conn.id)).statusCode).toBe(200);
     const repos = await reposOf(conn.id);
-    for (const r of repos) expect(r).toMatchObject({ triggerModes: ['webhook', 'polling'], webhookReason: null });
+    for (const r of repos)
+      expect(r).toMatchObject({ triggerModes: ['webhook', 'polling', 'none'], webhookReason: null });
     const boards = expectContract(
       'projectConnections.boards',
       await inject('GET', `${connectionsUrl()}/${conn.id}/boards`, admin),
     ) as BoardDto[];
     expect(boards.length).toBeGreaterThan(0);
-    for (const b of boards) expect(b).toMatchObject({ triggerModes: ['webhook', 'polling'], webhookReason: null });
+    for (const b of boards)
+      expect(b).toMatchObject({ triggerModes: ['webhook', 'polling', 'none'], webhookReason: null });
   });
 
   it("another org's admin cannot read this connection's modes (404)", async () => {

@@ -225,6 +225,8 @@ const FINAL_STATUSES = ['succeeded', 'failed', 'cancelled', 'timed_out'];
 const RUN_COMMENT_UNIQUE = 'runs_project_trigger_comment_key';
 /** Outcome of a webhook delivery to a side whose trigger mode is polling. */
 export const IGNORED_SIDE_POLLING = 'ignored_side_polling';
+/** The outcome of a webhook delivery for a side with no automatic trigger. */
+export const IGNORED_SIDE_NO_TRIGGER = 'ignored_side_no_trigger';
 
 const MAX_COMMAND_COLUMN = 100;
 export const TICKET_TIMEOUT_MS = 5000;
@@ -504,8 +506,8 @@ async function prefetchTicket(
     if (!rule?.enabled) return undefined;
     const proj = await loadProjectContext(tx, projectId);
     if (!proj) return undefined;
-    // Same gate as `decideInTx`: a leftover hook on a Polling side is ignored there, so it costs no provider call here.
-    if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) === 'polling') {
+    // Same gate as `decideInTx`: a leftover hook on a side not on Webhook is ignored there, so it costs no provider call here.
+    if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) !== 'webhook') {
       return undefined;
     }
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
@@ -707,9 +709,13 @@ async function decideInTx(
   if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
   const event = personalBoardEvent(incoming, proj);
   if (event.side === 'board' && !proj.board) return finish('ignored_unknown_project', 'project has no board');
-  // A side that polls takes no webhook deliveries: its tickets arrive through the poll, so a delivery starts nothing.
-  if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) === 'polling') {
-    return finish(IGNORED_SIDE_POLLING, 'side uses polling');
+  // Only a Webhook side takes deliveries: a Polling side's tickets arrive through the poll, and a side with no
+  // automatic trigger takes none, so the delivery starts nothing.
+  const sideMode = event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode;
+  if (channel === 'webhook' && sideMode !== 'webhook') {
+    return sideMode === 'none'
+      ? finish(IGNORED_SIDE_NO_TRIGGER, 'side has no automatic trigger')
+      : finish(IGNORED_SIDE_POLLING, 'side uses polling');
   }
   // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
   const problem = connectionProblem(deps.host, proj, event.side);

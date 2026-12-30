@@ -154,7 +154,13 @@ export function SetupReady({
         <b className={styles.semi}>{c.listeningTitle}</b> {c.listeningBody}{' '}
         {'sides' in lastEvent
           ? lastEvent.sides.map((s) => t.sideListening(s.label, s.text)).join(' ')
-          : `${lastEvent.mode === 'webhook' ? c.lastEvent(lastEvent.at) : c.lastChecked(lastEvent.at)}.`}
+          : `${
+              lastEvent.mode === 'none'
+                ? c.noTrigger
+                : lastEvent.mode === 'webhook'
+                  ? c.lastEvent(lastEvent.at)
+                  : c.lastChecked(lastEvent.at)
+            }.`}
       </Banner>
       <div className={styles.summaryBlock}>
         <h2 className="h3">What you set up</h2>

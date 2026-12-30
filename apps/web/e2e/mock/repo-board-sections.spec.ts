@@ -563,6 +563,40 @@ test.describe('BR-8: a connection that is not ready turns Webhook off on both si
   });
 });
 
+test.describe('#772: No automatic trigger', () => {
+  const HELP = 'Disable automatic webhook and polling triggers. Runs can still be started by scheduled spawners.';
+
+  test('#772: each side can be saved with no automatic trigger, shown with its helper text', async ({ page }) => {
+    await open(page, 'webhook-ready');
+    for (const side of ['Repository', 'Board'] as const) {
+      const opened = await edit(page, side);
+      const modes = await openSelect(opened, 'Trigger mode');
+      await expect(modes.getByRole('radio', { name: 'No automatic trigger' })).toHaveAccessibleDescription(HELP);
+      await pickOption(opened, 'Trigger mode', 'No automatic trigger');
+      await expect(opened.getByLabel('Check every')).toHaveCount(0);
+      await saveButton(opened, side).click();
+
+      await expect(pane(page, side)).toHaveCount(0);
+      await expect(block(page, side).getByText('No automatic trigger', { exact: true })).toBeVisible();
+      await expect(block(page, side).getByRole('button', { name: 'Check now' })).toHaveCount(0);
+      // The source stays configured.
+      await expect(block(page, side).getByRole('button', { name: `Edit ${side.toLowerCase()}` })).toBeVisible();
+      const reopened = await edit(page, side);
+      await expect(paneSelect(reopened, 'Trigger mode')).toContainText('No automatic trigger');
+      await reopened.getByRole('button', { name: 'Cancel' }).click();
+    }
+  });
+
+  test('#772: a connection with no webhook set up still offers no automatic trigger', async ({ page }) => {
+    await open(page, 'gitlab-bot');
+    for (const side of ['Repository', 'Board'] as const) {
+      const opened = await edit(page, side);
+      await expectMode(opened, 'No automatic trigger', 'enabled');
+      await opened.getByRole('button', { name: 'Cancel' }).click();
+    }
+  });
+});
+
 /** Opens the page in a shell scenario (no project connections scenario). */
 async function openShell(page: Page, scenario: Parameters<typeof seedShell>[1]): Promise<void> {
   await seedShell(page, scenario);
@@ -1014,7 +1048,7 @@ test.describe('#729: the Edit pane selectors are dropdowns', () => {
       await expect(opened).toBeVisible();
 
       const modes = await openSelect(opened, 'Trigger mode');
-      await expect(modes.getByRole('radio')).toHaveCount(2);
+      await expect(modes.getByRole('radio')).toHaveCount(3);
       await pickOption(opened, 'Trigger mode', 'Polling');
       await expect(paneSelect(opened, 'Trigger mode')).toContainText('Polling');
       await expect(opened.getByRole('radio')).toHaveCount(0);

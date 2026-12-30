@@ -21,6 +21,7 @@ export * from './router/prompt';
 export * from './prompt-template-store';
 export {
   IGNORED_SIDE_POLLING,
+  IGNORED_SIDE_NO_TRIGGER,
   OWNER_UNDETECTED_NOTICE,
   TicketFetchTimeoutError,
   processTicketEvent,

@@ -28,7 +28,11 @@ export async function pickOption(pane: Locator, label: PaneSelect, name: string 
 }
 
 /** Whether a trigger mode is offered and can be picked. Leaves the dropdown closed. */
-export async function expectMode(pane: Locator, mode: 'Webhook' | 'Polling', state: 'enabled' | 'disabled') {
+export async function expectMode(
+  pane: Locator,
+  mode: 'Webhook' | 'Polling' | 'No automatic trigger',
+  state: 'enabled' | 'disabled',
+) {
   const radio = (await openSelect(pane, 'Trigger mode')).getByRole('radio', { name: mode, exact: true });
   if (state === 'enabled') await expect(radio).toBeEnabled();
   else await expect(radio).toBeDisabled();

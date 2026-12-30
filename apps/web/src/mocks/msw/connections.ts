@@ -240,7 +240,7 @@ export function removeManagedWebhook(
   }
   if (hook.board.path === project.boardPath) {
     row.webhook = { ...row.webhook, configured: false, configuredAt: null };
-    Object.assign(project, { triggerMode: 'polling' });
+    if (project.triggerMode === 'webhook') Object.assign(project, { triggerMode: 'polling' });
   }
 }
 
@@ -715,7 +715,9 @@ export function replaceProjectCredential(
   if (changed && isManaged(row)) {
     managedWebhookMock.hooks = [];
     row.webhook = { ...row.webhook, configured: false, configuredAt: null };
-    if (project.boardConnectionId === row.id) Object.assign(project, { triggerMode: 'polling' });
+    if (project.boardConnectionId === row.id && project.triggerMode === 'webhook') {
+      Object.assign(project, { triggerMode: 'polling' });
+    }
   }
   row.health = 'working';
   return row;

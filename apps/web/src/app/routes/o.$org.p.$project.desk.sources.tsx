@@ -403,7 +403,8 @@ function useRepositoryBoard(org: string, projectId: string) {
             // A connection that cannot take Webhook picks Polling; the reason shows next to Webhook (BR-16). Going
             // back to the saved connection brings its saved mode back, so Save moves nothing that was not picked.
             ...(back && saved && { mode: saved.mode, intervalSeconds: saved.intervalSeconds }),
-            ...(!back && !webhook && { mode: 'polling' }),
+            // No automatic trigger works on any connection, so it stays picked.
+            ...(!back && !webhook && edit.mode !== 'none' && { mode: 'polling' }),
           });
         },
         onPathChange: (path) => change({ path: path === '' ? null : path }),
@@ -412,7 +413,7 @@ function useRepositoryBoard(org: string, projectId: string) {
         mode: edit.mode,
         interval: pollIntervalLabel(edit.intervalSeconds),
         provider: provider?.displayName ?? '',
-        modes: takesWebhook ? ['webhook', 'polling'] : ['polling'],
+        modes: takesWebhook ? ['webhook', 'polling', 'none'] : ['polling', 'none'],
         webhookReady: takesWebhook ? readyFor(picked, same) : { ready: true, reason: null },
         ...(!takesWebhook && provider && { unavailable: { reason: `${provider.displayName} does not send webhooks` } }),
         ...(provider && {

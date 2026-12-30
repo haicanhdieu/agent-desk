@@ -928,3 +928,33 @@ describe('webhookLeftBy: what a removal leaves at the provider (BR-17)', () => {
     expect(webhookLeftBy(polled(), 'code')).toBe('manual');
   });
 });
+
+describe('a side with no automatic trigger', () => {
+  const off = { mode: 'none' as const, webhook: null, polling: null };
+  const offConnection = (): ProjectConnectionDto => ({ ...sidesConnection({}, off), ...off });
+
+  it('reads as No automatic trigger in its block, with no activity and no Check now', () => {
+    const block = sideBlockOf(facts({ connection: offConnection() }), 'board', blockInput);
+    expect(block.trigger).toMatchObject({ mode: 'No automatic trigger' });
+    expect(block.trigger?.activity).toBeUndefined();
+    expect(block.trigger?.checkNow).toBeUndefined();
+  });
+
+  it('with no automatic trigger on any side the page status says so', () => {
+    expect(boardStatusOf(facts({ connection: offConnection() }))).toMatchObject({
+      text: copy.workingNoTrigger,
+      tone: 'ok',
+    });
+  });
+
+  it('gives the project the status of the side that still has a trigger', () => {
+    const connection = { ...sidesConnection(), ...off };
+    const status = worseSideStatus(connection, { ...project, codeTriggerMode: 'webhook' }, now);
+    expect(status).toMatchObject({ mode: 'webhook', tone: 'ok', side: null });
+    expect(worseSideStatus(offConnection(), project, now)).toMatchObject({
+      mode: 'none',
+      tone: 'ok',
+      text: 'No automatic trigger',
+    });
+  });
+});

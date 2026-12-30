@@ -22,6 +22,26 @@ describe('TriggerModeSetting', () => {
     expect(screen.getByRole('combobox', { name: 'Check every' })).toHaveValue('10 min');
   });
 
+  it('offers No automatic trigger with its helper text, and no interval while picked', async () => {
+    const onChange = vi.fn();
+    const modes: TriggerModeSettingProps['modes'] = ['webhook', 'polling', 'none'];
+    const { rerender } = render(<TriggerModeSetting {...base} modes={modes} onChange={onChange} />);
+    await open();
+    const none = within(group()).getByRole('radio', { name: 'No automatic trigger' });
+    expect(none).toHaveAccessibleDescription(
+      'Disable automatic webhook and polling triggers. Runs can still be started by scheduled spawners.',
+    );
+    await userEvent.click(none);
+    expect(onChange).toHaveBeenCalledWith({ mode: 'none', interval: '10 min' });
+    rerender(<TriggerModeSetting {...base} modes={modes} mode="none" />);
+    expect(screen.queryByRole('combobox', { name: 'Check every' })).toBeNull();
+  });
+
+  it('readOnly shows "No automatic trigger"', () => {
+    render(<TriggerModeSetting {...base} mode="none" readOnly />);
+    expect(screen.getByText('No automatic trigger')).toBeInTheDocument();
+  });
+
   it('picking an interval reports it with the mode', async () => {
     const onChange = vi.fn();
     render(<TriggerModeSetting {...base} onChange={onChange} />);

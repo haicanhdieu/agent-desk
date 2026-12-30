@@ -26,7 +26,10 @@ export function webhookReadyOf(facts: { available: boolean; configuredAt: Date |
   return { ready: true, reason: null };
 }
 
-/** The modes a side can be saved with: both whenever the plugin takes webhooks, whether or not the connection is ready. */
+/**
+ * The modes a side can be saved with: Webhook whenever the plugin takes webhooks (ready connection or not), and always
+ * Polling and no automatic trigger.
+ */
 export function triggerModesOf(i: { intake: readonly TriggerMode[] }): TriggerMode[] {
-  return i.intake.includes('webhook') ? ['webhook', 'polling'] : ['polling'];
+  return i.intake.includes('webhook') ? ['webhook', 'polling', 'none'] : ['polling', 'none'];
 }
