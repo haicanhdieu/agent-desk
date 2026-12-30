@@ -164,6 +164,26 @@ describe('RunUsage', () => {
       expect(screen.getByRole('tooltip')).toBeInTheDocument();
     });
 
+    it.each([
+      [
+        'an outside tap',
+        (user: ReturnType<typeof userEvent.setup>) =>
+          user.pointer({ keys: '[TouchA]', target: screen.getByText('Total tokens', { selector: 'dt' }) }),
+      ],
+      ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+      ['blur', (user: ReturnType<typeof userEvent.setup>) => user.tab()],
+    ])('a tap-opened tooltip that stayed open through a mouse leave still closes on %s', async (_way, close) => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      fireEvent.mouseLeave(screen.getByText('Est. cost', { selector: 'dt' }));
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      await close(user);
+
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
     it('tapping outside the tooltip closes it', async () => {
       const user = userEvent.setup();
       renderUsage(runUsageViews.SinglePriceDate);
