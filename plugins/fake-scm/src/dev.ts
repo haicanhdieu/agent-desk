@@ -110,8 +110,8 @@ export const FAKE_GATEWAY_SECRET_VALUE = 'test-token-not-real-gateway';
 const SCM_PREFIX = '/scm';
 const BOARD_PREFIX = '/board';
 const MAX_BODY_BYTES = 64 * 1024;
-/** A card comment may come padded: e2e needs a body larger than the buffers on its way (#774). */
-const MAX_CARD_COMMENT_BYTES = 1024 * 1024;
+/** A card comment may come padded: e2e needs a body larger than the run gateway holds, 32 MiB (#774). */
+const MAX_CARD_COMMENT_BYTES = 48 * 1024 * 1024;
 const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
 /** What the broker puts in a pod where the real value belongs: a request still carrying it was never swapped. */
 const PLACEHOLDER_MARK = 'agentdesk-placeholder-';

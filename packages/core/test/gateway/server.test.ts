@@ -83,10 +83,16 @@ async function brokerDouble(
   const requests: string[] = [];
   /** The length of each body that came through whole. */
   const bodies: number[] = [];
+  /** `broken`: requests that ended short of their body. `closed`: tunnels that ended. */
+  const seen = { broken: 0, closed: 0 };
   const inner = createHttpServer((req, res) => {
     requests.push(req.url ?? '');
     let length = 0;
     req.on('data', (c: Buffer) => (length += c.length));
+    req.on('error', () => {});
+    req.on('close', () => {
+      if (!req.complete) seen.broken += 1;
+    });
     // Answered once the body is in, as a site does that reads it.
     req.on('end', () => {
       bodies.push(length);
@@ -98,6 +104,7 @@ async function brokerDouble(
     connects.push({ target: req.url ?? '', auth: req.headers['proxy-authorization'] });
     cleanups.push(() => socket.destroy());
     socket.on('error', () => {});
+    socket.on('close', () => (seen.closed += 1));
     // A broker that is restarting: the connection ends with no answer.
     if (connects.length <= (o.drop ?? 0)) return void socket.destroy();
     if (o.answer) return void socket.end(o.answer);
@@ -114,7 +121,7 @@ async function brokerDouble(
     });
   });
   const { port, counter } = await listen(front, o.port);
-  return { url: `http://grant-name:proxy%40key@127.0.0.1:${port}`, connects, requests, bodies, counter };
+  return { url: `http://grant-name:proxy%40key@127.0.0.1:${port}`, connects, requests, bodies, seen, counter };
 }
 
 interface Start {
@@ -722,15 +729,107 @@ describe('gateway: broker hosts', () => {
     await vi.waitFor(() => expect(broker.bodies).toEqual([LARGE]));
   });
 
-  it('answers 502 to a body too large to hold while the broker is waited for', async () => {
-    const broker = await brokerDouble({ drop: Infinity });
-    const { brokerWait } = heldWaits();
-    const { port } = await start({ always, broker, brokerWait, heldBodyBytes: 64 * 1024 });
+  /** Far less than `LARGE`: a waiting request with such a body fills it. */
+  const HOLD = 64 * 1024;
+
+  it('sends a body too large to hold whole, once, when the broker is back', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
     const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
     const answer = readUntil(socket, complete);
     socket.write(largePost);
-    expect(parse(await answer).status).toBe(502);
-    expect(broker.connects).toHaveLength(1);
+    await entered(1);
+    waits[0]?.end();
+    expect(parse(await answer).status).toBe(200);
+    expect(broker.bodies).toEqual([LARGE]);
+    expect(broker.requests).toEqual(['/repos/a/b/x']);
+  });
+
+  // With such a body the rest of it fits the buffers on its way, so its end is read before the client's.
+  it.each([1, 16 * 1024, 128 * 1024])(
+    'never completes a request whose client left with a body %i bytes over the hold',
+    async (over) => {
+      const broker = await brokerDouble({ drop: 1 });
+      const { brokerWait, waits, entered } = heldWaits();
+      const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+      const socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+      const size = HOLD + over;
+      const headers = [`Content-Length: ${size}`];
+      socket.write(
+        requestText('code.test', { target: '/repos/a/b/x', method: 'POST', headers, body: 'x'.repeat(size) }),
+      );
+      await entered(1);
+      await new Promise<void>((done) => socket.end(() => done()));
+      socket.destroy();
+      waits[0]?.end();
+      // Either the gateway saw the close while it waited and sent nothing, or it breaks off what it had begun to send.
+      await vi.waitFor(() => expect(waits[0]?.signal.aborted || broker.seen.broken === 1).toBe(true), {
+        timeout: 3000,
+      });
+      expect(broker.bodies).toEqual([]);
+    },
+  );
+
+  it('sends an HTTP/2 body too large to hold whole, once, when the broker is back', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+    const tls = await secured(await tunnel(port, 'code.test:443'), 'code.test', ['h2']);
+    const live = h2Connect('https://code.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const stream = live.request({ ':path': '/repos/a/b/x', ':method': 'POST' });
+    stream.on('error', () => {});
+    stream.end(Buffer.alloc(LARGE, 1));
+    await entered(1);
+    waits[0]?.end();
+    await vi.waitFor(() => expect(broker.bodies).toEqual([LARGE]), { timeout: 3000 });
+    expect(broker.requests).toEqual(['/repos/a/b/x']);
+  });
+
+  it.each(['cancelled its stream', 'closed its socket'])(
+    'sends no HTTP/2 request whose client %s during the wait',
+    async (dropped) => {
+      const broker = await brokerDouble({ drop: 1 });
+      const { brokerWait, waits, entered } = heldWaits();
+      const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+      const raw = await tunnel(port, 'code.test:443');
+      const tls = await secured(raw, 'code.test', ['h2']);
+      const live = h2Connect('https://code.test', { createConnection: () => tls });
+      live.on('error', () => {});
+      cleanups.push(() => live.destroy());
+      const stream = live.request({ ':path': '/repos/a/b/x', ':method': 'POST' });
+      stream.on('error', () => {});
+      // Sent whole, so nothing but the client's leaving keeps it from being forwarded.
+      stream.end(Buffer.alloc(1024, 1));
+      await entered(1);
+      if (dropped === 'cancelled its stream') stream.close(h2.NGHTTP2_CANCEL);
+      // No GOAWAY and no reset, as of a client process that is killed.
+      else raw.destroy();
+      await vi.waitFor(() => expect(waits[0]?.signal.aborted).toBe(true));
+      expect(broker.requests).toEqual([]);
+    },
+  );
+
+  it('does not forward an upgrade whose client left while the broker was retried', async () => {
+    const broker = await brokerDouble({ drop: 1 });
+    const own: { socket?: TLSSocket } = {};
+    const { port } = await start({
+      always,
+      broker,
+      // The client leaves during the wait and the next attempt is made all the same, so its tunnel opens.
+      brokerWait: (_ms, signal) =>
+        new Promise((done) => {
+          signal.addEventListener('abort', () => done());
+          own.socket?.end(() => own.socket?.destroy());
+        }),
+    });
+    own.socket = await secured(await tunnel(port, 'code.test:443'), 'code.test');
+    own.socket.write(requestText('code.test', { target: '/repos/a/b/x', headers: websocket }));
+    // The second tunnel opens and is closed unused.
+    await vi.waitFor(() => expect(broker.seen.closed).toBe(2), { timeout: 3000 });
+    expect(broker.connects).toHaveLength(2);
     expect(broker.requests).toEqual([]);
   });
 

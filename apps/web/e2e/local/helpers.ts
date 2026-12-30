@@ -2031,6 +2031,8 @@ export interface BrokerCallSpec {
   url: string;
   headers?: Record<string, string>;
   body?: string;
+  /** The pod pads `body` with spaces to this length before it sends it. */
+  padTo?: number;
   /** Calls of one list with the same `session` go in order over one TLS connection. */
   session?: string;
   /** Over HTTP/2, on a connection of its own, with no total time limit. */

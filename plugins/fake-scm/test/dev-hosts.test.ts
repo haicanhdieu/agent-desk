@@ -183,6 +183,13 @@ describe('the fake board host', () => {
     expect(await fakeHostReadBacks(store).postedComments({ repoPath: 'dev/demo', ticketRef: '#3' })).toHaveLength(1);
     expect((await fetch(`${base}/board/dev/demo/3/other?key=k`)).status).toBe(404);
   });
+
+  it('takes a comment padded past what the run gateway holds of a body', async () => {
+    await seed();
+    const body = JSON.stringify({ text: 'padded' }).padEnd(33 * 1024 * 1024, ' ');
+    const posted = await fetch(`${base}/board/dev/demo/3/comments?key=k`, { method: 'POST', body });
+    expect(posted.status).toBe(201);
+  });
 });
 
 describe('the fake gateway host', () => {

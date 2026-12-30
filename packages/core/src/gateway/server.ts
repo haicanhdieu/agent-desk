@@ -10,7 +10,7 @@ import {
 } from 'node:http';
 import { createServer as createH2Server, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
-import { pipeline, Transform, type Duplex, type Readable, type TransformCallback } from 'node:stream';
+import { pipeline, Transform, type Duplex, type Readable, type TransformCallback, type Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { connect as tlsConnect, createSecureContext, TLSSocket, type SecureContext } from 'node:tls';
 import { issueLeaf, type PemPair } from '../broker/ca';
@@ -76,6 +76,8 @@ const BROKER_FIRST_WAIT_MS = 500;
 const BROKER_LONGEST_WAIT_MS = 8_000;
 /** Of request bodies, held in all while their requests wait for the broker. It comes out of the pod's memory. */
 const HELD_BODY_BYTES = 32 * 1024 * 1024;
+/** How long the close of a client that sent its whole body is given to be read, after a body too large to hold. */
+const CLIENT_CLOSE_MS = 500;
 const MADE_UP = /^198\.1[89]\./;
 const AUTHORITY = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?$/i;
 /** Headers that concern one connection only, and those that would rewrite the request the policy judged. */
@@ -113,7 +115,7 @@ const connectionLost = (error: unknown): boolean =>
 
 /** What a request does with the wait for its upstream. */
 interface Waiter {
-  /** Aborted when the request is no longer to be sent: its client is gone, or it cannot be held. */
+  /** Aborted when the request is no longer to be sent, as its client is gone. */
   leave: AbortSignal;
   /** Called before each wait for the broker. */
   onWait?: () => void;
@@ -200,6 +202,27 @@ function responseHeaders(res: IncomingMessage): Record<string, string | string[]
     if (value !== undefined && name !== 'host' && !DROPPED.has(name)) out[name] = value;
   }
   return out;
+}
+
+/**
+ * Keeps back the last piece of a body, and so the end of its request, until the close of its client had time to be
+ * read: a body left unread did not show it. The request of a client that left is broken off and never arrives whole.
+ */
+function lastPieceHeldBack(up: ClientRequest, clientLeft: () => boolean): Transform {
+  let last: Buffer | undefined;
+  return new Transform({
+    transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
+      if (last) this.push(last);
+      last = chunk;
+      done();
+    },
+    flush(done: TransformCallback): void {
+      void sleep(CLIENT_CLOSE_MS).then(() => {
+        if (clientLeft()) return void up.destroy();
+        done(null, last);
+      });
+    },
+  });
 }
 
 function answer(res: Response, status: number, text: string): void {
@@ -409,19 +432,21 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
 
   /**
    * Takes the body of `req` while its upstream is waited for: a body left unread pauses the client's connection, and a
-   * paused one does not show that the client has gone. `full` is called once no more can be held.
+   * paused one does not show that the client has gone. Once no more can be held the rest is left unread, and the
+   * request has `overflowed`.
    */
-  const bodyHold = (req: Request, full: () => void) => {
+  const bodyHold = (req: Request) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let holding = false;
+    let overflowed = false;
     const keep = (chunk: Buffer) => {
       chunks.push(chunk);
       size += chunk.length;
       heldBytes += chunk.length;
       if (heldBytes <= (options.heldBodyBytes ?? HELD_BODY_BYTES)) return;
+      overflowed = true;
       req.pause();
-      full();
     };
     const free = () => {
       req.off('data', keep);
@@ -435,8 +460,9 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
         holding = true;
         req.on('data', keep);
       },
+      overflowed: () => overflowed,
       /** Writes what was held, ahead of the rest of the body. */
-      sendTo: (up: ClientRequest): void => {
+      sendTo: (up: Writable): void => {
         for (const chunk of free()) up.write(chunk);
       },
       drop: (): void => {
@@ -459,7 +485,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     if (unframed) headers['transfer-encoding'] = 'chunked';
     // Aborted when nothing more is to be done for this request: see `Waiter`.
     const left = new AbortController();
-    const held = bodyHold(req, () => left.abort());
+    const held = bodyHold(req);
     const waiter: Waiter = { leave: left.signal, onWait: held.start };
     const failed = (error: unknown): void => {
       held.drop();
@@ -474,6 +500,9 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       left.abort();
       held.drop();
     });
+    const clientLeft = () =>
+      gone ||
+      ('stream' in req ? req.stream.destroyed || req.stream.aborted : req.socket.destroyed || req.socket.readableEnded);
     const relay = (up: ClientRequest): void => {
       let response: IncomingMessage | undefined;
       // A connection whose answer arrived whole is kept or closed by its owner, not here.
@@ -498,17 +527,17 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       });
       const body: Readable = req;
       body.on('error', () => up.destroy());
-      held.sendTo(up);
-      body.pipe(up);
+      let into: Writable = up;
+      if (held.overflowed()) {
+        into = lastPieceHeldBack(up, clientLeft);
+        into.pipe(up);
+      }
+      held.sendTo(into);
+      body.pipe(into);
     };
     const fresh = async (): Promise<void> => {
       const socket = await openUpstream(site, verdict.via, waiter);
       if (gone) return void socket.destroy();
-      // Too large to hold: whether its client is still there was not seen, so it is not sent.
-      if (left.signal.aborted) {
-        socket.destroy();
-        throw new Error('the body is too large to hold');
-      }
       const up = httpRequest({ ...requestOptions(req, site, target, socket), headers });
       up.on('close', () => socket.destroy());
       relay(up);
@@ -665,6 +694,8 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       if (tls.alpnProtocol !== 'h2') return serveHttp(tls, site);
       // Node's own TLS server clears this; on a bare TLSSocket it stays set, and HTTP/2 would wait for it forever.
       Object.assign(tls, { secureConnecting: false });
+      // HTTP/2 keeps a session whose client only closed its side open: its requests would be sent for a client gone.
+      tls.once('end', () => tls.destroy());
       opening = { site, raw: socket };
       h2.emit('connection', tls);
       opening = undefined;
