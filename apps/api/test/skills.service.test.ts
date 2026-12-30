@@ -18,6 +18,7 @@ function foreignAgent(): (typeof BUILTIN_AGENT_PACKAGES)[number] {
       id: 'foreign',
       skillFolder: '.foreign/skills',
       agentPlugins: { settingsPath: '.foreign/settings.json' },
+      pluginConfigPaths: ['.foreign/settings.json'],
     },
   };
 }
@@ -75,10 +76,24 @@ describe('plugins service: the settings file comes from the agent manifest', () 
     );
     const result = await new PluginsService(skills, registry()).get(ORG, PROJECT_ID);
     expect(read).toHaveBeenCalledWith('.foreign/settings.json');
-    expect(result).toEqual({ plugins: [], settingsPath: '.foreign/settings.json', settingsError: null, agents: [] });
+    expect(result).toEqual({
+      plugins: [],
+      settingsPath: '.foreign/settings.json',
+      settingsError: null,
+      agents: [
+        {
+          kind: 'foreign',
+          isDefault: true,
+          status: 'no_config',
+          configPaths: ['.foreign/settings.json'],
+          foundPaths: [],
+          plugins: [],
+        },
+      ],
+    });
   });
 
-  it('previews nothing when the default agent has no settings file it can read, even if another agent has one', async () => {
+  it('previews nothing for a default agent with no settings file it can read, even if another agent has one', async () => {
     if (!CODEX) throw new Error('codex agent package missing');
     const both = createAgentRegistry({
       enabled: ['foreign-agent', 'codex-agent'],
@@ -92,7 +107,22 @@ describe('plugins service: the settings file comes from the agent manifest', () 
       both,
     );
     const result = await new PluginsService(skills, both).get(ORG, PROJECT_ID);
+    expect(read.mock.calls).toEqual([['.codex/config.toml']]);
+    expect(result).toMatchObject({ plugins: [], settingsPath: null, settingsError: null });
+    expect(result.agents).toMatchObject([{ kind: 'codex', status: 'no_config' }]);
+  });
+
+  it('has no preview for a configured kind that no installed agent plugin declares', async () => {
+    const read = vi.fn(async (_path: string) => null);
+    const skills = new SkillsService(
+      stubDb([{ id: 'a1', name: 'Gone', provider: 'gone', isDefault: true }]),
+      stubHost(read),
+      registry(),
+    );
+    const result = await new PluginsService(skills, registry()).get(ORG, PROJECT_ID);
     expect(read).not.toHaveBeenCalled();
-    expect(result).toEqual({ plugins: [], settingsPath: null, settingsError: null, agents: [] });
+    expect(result.agents).toEqual([
+      { kind: 'gone', isDefault: true, status: 'no_preview', configPaths: [], foundPaths: [], plugins: [] },
+    ]);
   });
 });
