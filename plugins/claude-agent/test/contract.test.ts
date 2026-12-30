@@ -25,10 +25,8 @@ describe('claude manifest host fields', () => {
       skillFolder: '.claude/skills',
       reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
     });
-    expect(claudeAgent.manifest.agentPlugins).toStrictEqual({
-      settingsPath: '.claude/settings.json',
-      configPaths: ['.claude/settings.json'],
-    });
+    expect(claudeAgent.manifest.agentPlugins).toStrictEqual({ settingsPath: '.claude/settings.json' });
+    expect(claudeAgent.manifest.pluginConfigPaths).toStrictEqual(['.claude/settings.json']);
   });
 });
 

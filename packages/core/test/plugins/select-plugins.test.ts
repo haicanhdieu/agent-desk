@@ -11,7 +11,12 @@ const base = BUILTIN_AGENT_PACKAGES[0];
 if (base === undefined) throw new Error('no builtin agent package');
 
 // The builtin manifest minus the optional hints, so a case sets only what it asserts on.
-const { terminal: _terminal, agentPlugins: _agentPlugins, ...bare } = base.manifest;
+const {
+  terminal: _terminal,
+  agentPlugins: _agentPlugins,
+  pluginConfigPaths: _pluginConfigPaths,
+  ...bare
+} = base.manifest;
 const manifestOf = (over: Partial<AgentManifest>): AgentManifest => ({ ...bare, ...over });
 
 const vendor = (id: string, over: Partial<AgentManifest>): AgentPackage =>
@@ -32,24 +37,25 @@ describe('agentPluginStores reads the manifest', () => {
     expect(agentPluginStores([manifestOf({ id: 'vendor-b' })])).toEqual([]);
   });
 
-  it('leaves out an agent that names config files but no settings file the host can preview', () => {
-    const agentPlugins = { configPaths: ['.vendor/config.toml'] };
-    expect(agentPluginStores([manifestOf({ id: 'vendor-a', agentPlugins })])).toEqual([]);
+  it('leaves out an agent that declares only pluginConfigPaths, with no settings file to preview', () => {
+    const pluginConfigPaths = ['.vendor/config.toml'];
+    expect(agentPluginStores([manifestOf({ id: 'vendor-a', pluginConfigPaths })])).toEqual([]);
   });
 
   it('every builtin agent that declares CLI plugins is listed with its own settings path', () => {
     const manifests = BUILTIN_AGENT_PACKAGES.map((p) => p.manifest);
     const listed = agentPluginStores(manifests);
-    const declared = manifests.flatMap((m) => (m.agentPlugins?.settingsPath ? [m.id] : []));
+    const declared = manifests.flatMap((m) => (m.agentPlugins ? [m.id] : []));
     expect(listed.map((l) => l.agentId)).toEqual(declared);
   });
 });
 
 describe('agentConfigFiles reads the manifest', () => {
   it('returns the config files each manifest declares', () => {
-    const configPaths = ['vendor.json', '.vendor/config.toml'];
-    expect(agentConfigFiles([manifestOf({ id: 'vendor-a', agentPlugins: { configPaths } })])).toEqual([
-      { agentId: 'vendor-a', configPaths },
+    const pluginConfigPaths = ['vendor.json', '.vendor/config.toml'];
+    const agentPlugins = { settingsPath: '.vendor/settings.json' };
+    expect(agentConfigFiles([manifestOf({ id: 'vendor-a', agentPlugins, pluginConfigPaths })])).toEqual([
+      { agentId: 'vendor-a', configPaths: pluginConfigPaths },
     ]);
   });
 

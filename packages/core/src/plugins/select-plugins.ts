@@ -49,14 +49,13 @@ export interface AgentPluginStores {
   settingsPath: string;
 }
 
-/** The agents whose plugin settings the host can preview: those whose manifest names a `settingsPath`. */
+/** The agents whose plugin settings the host can preview: those whose manifest declares `agentPlugins`. */
 export function agentPluginStores(
   manifests: readonly Pick<AgentManifest, 'id' | 'agentPlugins'>[],
 ): AgentPluginStores[] {
-  return manifests.flatMap((m) => {
-    const settingsPath = m.agentPlugins?.settingsPath;
-    return settingsPath === undefined ? [] : [{ agentId: m.id, settingsPath }];
-  });
+  return manifests.flatMap((m) =>
+    m.agentPlugins ? [{ agentId: m.id, settingsPath: m.agentPlugins.settingsPath }] : [],
+  );
 }
 
 export interface AgentConfigFiles {
@@ -65,12 +64,13 @@ export interface AgentConfigFiles {
   configPaths: string[];
 }
 
-/** The plugin config files each agent manifest declares; an agent with no CLI plugins is left out. */
-export function agentConfigFiles(manifests: readonly Pick<AgentManifest, 'id' | 'agentPlugins'>[]): AgentConfigFiles[] {
+/** The plugin config files each agent manifest declares; an agent that names none is left out. */
+export function agentConfigFiles(
+  manifests: readonly Pick<AgentManifest, 'id' | 'agentPlugins' | 'pluginConfigPaths'>[],
+): AgentConfigFiles[] {
   return manifests.flatMap((m) => {
-    const { settingsPath, configPaths } = m.agentPlugins ?? {};
-    // A manifest built before `configPaths` names only its settings file.
-    const paths = configPaths ?? (settingsPath === undefined ? undefined : [settingsPath]);
-    return paths === undefined ? [] : [{ agentId: m.id, configPaths: paths }];
+    // A manifest built before `pluginConfigPaths` names only its settings file.
+    const configPaths = m.pluginConfigPaths ?? (m.agentPlugins ? [m.agentPlugins.settingsPath] : undefined);
+    return configPaths ? [{ agentId: m.id, configPaths }] : [];
   });
 }

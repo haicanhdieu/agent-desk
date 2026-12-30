@@ -49,7 +49,7 @@ export const manifest: AgentManifest = {
   skillFolder: '.agents/skills',
   reservedEnvPrefixes: ['CODEX_'],
   // The file runner/plugins.sh reads.
-  agentPlugins: { configPaths: ['.codex/config.toml'] },
+  pluginConfigPaths: ['.codex/config.toml'],
   // The runner's transcript adapter puts the CLI's own mark in each tool label (`$`, `• Edited`), so there is none here.
   transcript: {
     userMark: '›',

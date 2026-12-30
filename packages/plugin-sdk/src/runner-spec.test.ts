@@ -147,14 +147,18 @@ describe('AgentManifest runner fields', () => {
     expect(AgentManifestSchema.safeParse(full).success).toBe(true);
   });
 
-  it('accepts agentPlugins that declare only config files, with no file the host previews', () => {
-    const agentPlugins = { configPaths: ['.vendor/config.toml', 'vendor.json'] };
-    expect(AgentManifestSchema.parse({ ...base, agentPlugins }).agentPlugins).toStrictEqual(agentPlugins);
+  it('accepts pluginConfigPaths, with or without a settings file the host previews', () => {
+    const pluginConfigPaths = ['.vendor/config.toml', 'vendor.json'];
+    expect(AgentManifestSchema.parse({ ...base, pluginConfigPaths }).pluginConfigPaths).toStrictEqual(
+      pluginConfigPaths,
+    );
+    const agentPlugins = { settingsPath: '.vendor/settings.json' };
+    expect(AgentManifestSchema.safeParse({ ...base, agentPlugins, pluginConfigPaths }).success).toBe(true);
   });
 
-  it('rejects agentPlugins that name no file at all', () => {
-    for (const agentPlugins of [{}, { configPaths: [] }, { configPaths: [''] }]) {
-      expect(AgentManifestSchema.safeParse({ ...base, agentPlugins }).success).toBe(false);
+  it('rejects empty pluginConfigPaths and agentPlugins without a settingsPath', () => {
+    for (const over of [{ pluginConfigPaths: [] }, { pluginConfigPaths: [''] }, { agentPlugins: {} }]) {
+      expect(AgentManifestSchema.safeParse({ ...base, ...over }).success).toBe(false);
     }
   });
 

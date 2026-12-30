@@ -118,17 +118,10 @@ export const AgentManifestSchema = z.object({
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
   /** How the saved transcript is drawn; a neutral style when absent. */
   transcript: AgentTranscriptStyleSchema.optional(),
-  /**
-   * Where the agent keeps its CLI plugins, as repo paths. `configPaths`: every file a run reads them from.
-   * `settingsPath`: the one file the host can preview. At least one of the two.
-   */
-  agentPlugins: z
-    .object({
-      settingsPath: z.string().min(1).optional(),
-      configPaths: z.array(z.string().min(1)).min(1).optional(),
-    })
-    .refine((v) => v.settingsPath !== undefined || v.configPaths !== undefined, 'names no config file')
-    .optional(),
+  /** Where the agent keeps its CLI plugins: the settings file the host can preview. */
+  agentPlugins: z.object({ settingsPath: z.string().min(1) }).optional(),
+  /** The repo files a run of this agent reads its plugins from; `agentPlugins.settingsPath` alone when absent. */
+  pluginConfigPaths: z.array(z.string().min(1)).min(1).optional(),
 });
 export type AgentManifest = z.infer<typeof AgentManifestSchema>;
 
