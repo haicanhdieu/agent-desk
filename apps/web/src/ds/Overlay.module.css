@@ -119,6 +119,10 @@
     flex-basis: 100%;
     flex-wrap: wrap;
   }
+  /* A caller may pass a fragment with no buttons (a viewer's countdown): no empty line, no extra gap. */
+  .banner > .b-actions:empty {
+    display: none;
+  }
 }
 
 .overlay {

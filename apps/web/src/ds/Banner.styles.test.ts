@@ -14,4 +14,8 @@ describe('banner on a phone', () => {
     expect(phoneCss).toMatch(/\.banner \.b-body\s*\{[^}]*flex-basis:\s*0/);
     expect(phoneCss).toMatch(/\.banner > \.b-actions\s*\{[^}]*flex-basis:\s*100%[^}]*flex-wrap:\s*wrap/);
   });
+
+  it('gives an actions wrapper with no buttons no line of its own, so it takes no height from the terminal', () => {
+    expect(phoneCss).toMatch(/\.banner > \.b-actions:empty\s*\{[^}]*display:\s*none/);
+  });
 });

@@ -141,6 +141,24 @@ test.describe('the last minute before the run pauses (issue #761)', () => {
     await page.keyboard.press('Enter');
     await expect(t).toContainText('> still here');
   });
+
+  test('a viewer has no countdown buttons and no blank line under the countdown text', async ({ page }) => {
+    await seedOnboarding(page, 'viewer');
+    await page.clock.install({ time: new Date('2026-11-12T14:15:30.000Z') });
+    await page.goto(runUrl(IDLE_RUN, 'acme'));
+    const timer = page.getByRole('timer');
+    await expect(timer).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Keep session' })).toHaveCount(0);
+    // The timer sits in the title, the title in the text column, the text column in the banner.
+    const below = await timer.evaluate((el) => {
+      const text = el.parentElement?.parentElement;
+      const banner = text?.parentElement;
+      if (!text || !banner) throw new Error('the countdown is not in a banner');
+      return banner.getBoundingClientRect().bottom - text.getBoundingClientRect().bottom;
+    });
+    // The banner's own 12px padding and 1px border, nothing more.
+    expect(below).toBeLessThanOrEqual(14);
+  });
 });
 
 test.describe('BR-66: the extra keys row', () => {
