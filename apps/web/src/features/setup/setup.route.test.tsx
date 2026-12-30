@@ -1137,11 +1137,8 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
   const cachedPlugins = (qc: QueryClient) => qc.getQueryData(projectPluginsQuery(P).queryKey);
   const AGENT_CARD = /^(Claude Code|OpenAI Codex|OpenCode|Gemini CLI|GitHub Copilot CLI)$/;
 
-  it.each([
-    ['without agent:update', 'secret:update'],
-    ['without secret:update', 'agent:update'],
-  ] as const)('BR-32: a person %s sees only the project agent', async (_name, extra) => {
-    const id = seedPlaceholder();
+  /** The signed-in person holds `extra` but not both of agent:update and secret:update. */
+  function mayNotChangeAgents(extra: 'agent:update' | 'secret:update') {
     const permissions = (['project:create', 'agent:read', 'project:read', extra] as const).map((permission) => ({
       permission,
       condition: 'any' as const,
@@ -1154,6 +1151,14 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
         }),
       ),
     );
+  }
+
+  it.each([
+    ['without agent:update', 'secret:update'],
+    ['without secret:update', 'agent:update'],
+  ] as const)('BR-32: a person %s sees only the project agent', async (_name, extra) => {
+    const id = seedPlaceholder();
+    mayNotChangeAgents(extra);
     const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
     await waitFor(() => expect(cachedPlugins(queryClient)?.agents.length).toBeGreaterThan(1));
     expect(screen.getAllByRole('radio', { name: AGENT_CARD })).toHaveLength(1);
@@ -1208,6 +1213,16 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
     await waitFor(() => expect(cachedPlugins(queryClient)?.agents).toEqual([]));
     expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeChecked();
+    expect(screen.queryByText(NO_AGENTS)).toBeNull();
+  });
+
+  it('BR-32: a person who may not change agents keeps the unsaved placeholder card when its plugin is off', async () => {
+    enabledAgentPlugins([]);
+    const id = seedPlaceholder();
+    mayNotChangeAgents('secret:update');
+    const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
+    await waitFor(() => expect(cachedPlugins(queryClient)?.agents).toEqual([]));
+    expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeInTheDocument();
     expect(screen.queryByText(NO_AGENTS)).toBeNull();
   });
 

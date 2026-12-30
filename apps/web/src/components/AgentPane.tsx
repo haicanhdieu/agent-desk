@@ -41,7 +41,7 @@ export interface AgentPaneProps {
   mode: AgentPaneMode;
   /** The runnable providers with their capability rows. The pane names no provider itself. */
   kinds: AgentKindView[];
-  /** The picker's cards and Coming soon chips. Not shown when `preselectedProvider` is given. */
+  /** The picker's cards. Not shown when `preselectedProvider` is given. */
   providers: ProviderPickerOption[];
   /** Add from the Add connector picker: the plugin already chosen there. The form shows it fixed, with no second provider picker. */
   preselectedProvider?: string;

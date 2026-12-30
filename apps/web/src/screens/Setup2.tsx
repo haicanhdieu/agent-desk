@@ -48,7 +48,7 @@ export interface Setup2Props extends SetupNav {
   repo: string;
   /** The runnable providers with their capability rows; the step names no provider itself. */
   kinds: AgentKindView[];
-  /** The picker's cards and Coming soon chips. */
+  /** The picker's cards. */
   providers: ProviderPickerOption[];
   /** A return visit: the saved agent's provider, shown selected and read-only. */
   savedProvider?: string;
