@@ -44,6 +44,16 @@ describe('opencode planPlugins', () => {
     expect(ids).toEqual(['@s/n@?1', 'x', 'git-tool', 'git-scp', 'git-short', 'git-bare', 'invalid-id']);
   });
 
+  it('shows no part of an scp address written without the git user', () => {
+    const ids = plan([
+      'tok@host.example:org/repo',
+      'tok@host.example/org/repo',
+      'tok@myhost:repo',
+      'alias@npm:@scope/real@1',
+    ]).install.map((p) => p.id);
+    expect(ids).toEqual(['invalid-id', 'invalid-id-2', 'invalid-id-3', 'alias']);
+  });
+
   it('gives every selected plugin its own id, so one result cannot hide another', () => {
     const { install, failed } = plan([
       'git+https://u:tok@host.example/team-a/plugin.git',

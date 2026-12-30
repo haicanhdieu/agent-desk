@@ -13,6 +13,9 @@ const CONFIG_FILES = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.jso
 const PACKAGE = /^((?:@[A-Za-z0-9~][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~][A-Za-z0-9._~-]*)(?:@(.*))?$/;
 /** A protocol (`git+https:`, `github:`), an scp address (`git@host:`) or a bare `owner/repo`: never a registry name. */
 const GIT_SPEC = /^(?:[a-z][a-z0-9+.-]*:|git@|[^@/]+\/)/i;
+/** A version that is itself a source: the part before it is the package's name. Anything else with `:` or `/` may be an
+ * scp address (`token@host:path`), whose first part is a credential. */
+const SOURCE = /^(?:npm|file|github|gitlab|bitbucket|workspace|link|https?|ssh|git(?:\+[a-z]+)?):/i;
 const LOCAL = /^(?:\.{1,2}(?:\/|$)|\/|file:)/;
 /** `<helper>::<address>` makes git run `git-remote-<helper>` (`ext::` runs any command), alone or as an alias target. */
 const REMOTE_HELPER = /(?:^|@)[a-z0-9+.-]+::/i;
@@ -48,7 +51,8 @@ function packageId(spec) {
   const name = match?.[1];
   if (!name) return 'invalid-id';
   const version = match[2] ?? '';
-  return (version === '' || /[:/]/.test(version) ? name : `${name}@${sanitise(version)}`).slice(0, ID_MAX);
+  if (/[:/]/.test(version)) return SOURCE.test(version) ? name.slice(0, ID_MAX) : 'invalid-id';
+  return (version === '' ? name : `${name}@${sanitise(version)}`).slice(0, ID_MAX);
 }
 
 /**

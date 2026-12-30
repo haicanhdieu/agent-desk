@@ -7,6 +7,9 @@ import type { PluginConfigFile, PluginPreview } from '@agentdesk/plugin-sdk';
 
 const PACKAGE = /^((?:@[A-Za-z0-9~][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~][A-Za-z0-9._~-]*)(?:@(.*))?$/;
 const GIT_SPEC = /^(?:[a-z][a-z0-9+.-]*:|git@|[^@/]+\/)/i;
+/** A version that is itself a source: the part before it is the package's name. Anything else with `:` or `/` may be an
+ * scp address (`token@host:path`), whose first part is a credential. */
+const SOURCE = /^(?:npm|file|github|gitlab|bitbucket|workspace|link|https?|ssh|git(?:\+[a-z]+)?):/i;
 const LOCAL = /^(?:\.{1,2}(?:\/|$)|\/|file:)/;
 const REMOTE_HELPER = /(?:^|@)[a-z0-9+.-]+::/i;
 /** OpenCode replaces these before it reads the config, with values the API does not have. */
@@ -71,7 +74,8 @@ function packageId(spec: string): string {
   const name = match?.[1];
   if (!name) return 'invalid-id';
   const version = match[2] ?? '';
-  const shown = version === '' || /[:/]/.test(version) ? name : `${name}@${version.replace(/[^A-Za-z0-9._-]/g, '?')}`;
+  if (/[:/]/.test(version)) return SOURCE.test(version) ? name.slice(0, ID_MAX) : 'invalid-id';
+  const shown = version === '' ? name : `${name}@${version.replace(/[^A-Za-z0-9._-]/g, '?')}`;
   return shown.slice(0, ID_MAX);
 }
 
@@ -106,7 +110,8 @@ export function previewOpencodePlugins(files: readonly PluginConfigFile[]): Plug
     }
     const read = specsOf(config);
     unreadable ||= read.unreadable;
-    specs.push(...read.specs);
+    // Not `push(...read.specs)`: a very long list would overflow the argument stack.
+    for (const spec of read.specs) specs.push(spec);
   }
 
   // The runner names its refused specs `invalid-id` before it names the packages, so they take those ids first.

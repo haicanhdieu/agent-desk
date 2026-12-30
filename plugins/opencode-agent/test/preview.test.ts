@@ -57,6 +57,24 @@ describe('opencode previewPlugins (twin of the runner selector)', () => {
     expect(answer.unreadable).toBe(true);
   });
 
+  it('shows no part of an scp address written without the git user', () => {
+    const specs = [
+      'tok@host.example:org/repo',
+      'tok@host.example/org/repo',
+      'tok@myhost:repo',
+      'alias@npm:@scope/real@1',
+    ];
+    const answer = preview({ 'opencode.json': JSON.stringify({ plugins: specs }) });
+    expect(answer.plugins.map((p) => p.id)).toEqual(['invalid-id', 'invalid-id-2', 'invalid-id-3', 'alias']);
+  });
+
+  it('reads a list too long to pass as function arguments', () => {
+    const specs = Array.from({ length: 200_000 }, (_, i) => `p${i}`);
+    const answer = preview({ 'opencode.json': JSON.stringify({ plugins: specs }) });
+    expect(answer.unreadable).toBe(false);
+    expect(answer.plugins).toHaveLength(specs.length);
+  });
+
   it('gives nothing for no file', () => {
     expect(opencodeAgent.previewPlugins?.([])).toEqual({ plugins: [], unreadable: false });
   });
