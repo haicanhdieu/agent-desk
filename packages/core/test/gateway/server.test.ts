@@ -788,29 +788,31 @@ describe('gateway: broker hosts', () => {
     expect(broker.requests).toEqual(['/repos/a/b/x']);
   });
 
-  it.each(['cancelled its stream', 'closed its socket'])(
-    'sends no HTTP/2 request whose client %s during the wait',
-    async (dropped) => {
-      const broker = await brokerDouble({ drop: 1 });
-      const { brokerWait, waits, entered } = heldWaits();
-      const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
-      const raw = await tunnel(port, 'code.test:443');
-      const tls = await secured(raw, 'code.test', ['h2']);
-      const live = h2Connect('https://code.test', { createConnection: () => tls });
-      live.on('error', () => {});
-      cleanups.push(() => live.destroy());
-      const stream = live.request({ ':path': '/repos/a/b/x', ':method': 'POST' });
-      stream.on('error', () => {});
-      // Sent whole, so nothing but the client's leaving keeps it from being forwarded.
-      stream.end(Buffer.alloc(1024, 1));
-      await entered(1);
-      if (dropped === 'cancelled its stream') stream.close(h2.NGHTTP2_CANCEL);
-      // No GOAWAY and no reset, as of a client process that is killed.
-      else raw.destroy();
-      await vi.waitFor(() => expect(waits[0]?.signal.aborted).toBe(true));
-      expect(broker.requests).toEqual([]);
-    },
-  );
+  it.each([
+    ['cancelled its stream', 1024],
+    ['closed its socket', 1024],
+    ['cancelled its stream', HOLD + 1024],
+    ['closed its socket', HOLD + 1024],
+  ])('completes no HTTP/2 request whose client %s during the wait (body of %i bytes)', async (dropped, size) => {
+    const broker = await brokerDouble({ drop: 1 });
+    const { brokerWait, waits, entered } = heldWaits();
+    const { port } = await start({ always, broker, brokerWait, heldBodyBytes: HOLD });
+    const raw = await tunnel(port, 'code.test:443');
+    const tls = await secured(raw, 'code.test', ['h2']);
+    const live = h2Connect('https://code.test', { createConnection: () => tls });
+    live.on('error', () => {});
+    cleanups.push(() => live.destroy());
+    const stream = live.request({ ':path': '/repos/a/b/x', ':method': 'POST' });
+    stream.on('error', () => {});
+    // Sent whole, so nothing but the client's leaving keeps it from being forwarded.
+    stream.end(Buffer.alloc(size, 1));
+    await entered(1);
+    if (dropped === 'cancelled its stream') stream.close(h2.NGHTTP2_CANCEL);
+    // No GOAWAY and no reset, as of a client process that is killed.
+    else raw.destroy();
+    await vi.waitFor(() => expect(waits[0]?.signal.aborted).toBe(true));
+    expect(broker.requests).toEqual([]);
+  });
 
   it('does not forward an upgrade whose client left while the broker was retried', async () => {
     const broker = await brokerDouble({ drop: 1 });
