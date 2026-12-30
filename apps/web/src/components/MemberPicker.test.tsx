@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { manyPickerOptions, memberPickerOptions } from '@/mocks';
@@ -306,6 +306,26 @@ describe('MemberPicker paging', () => {
     });
     await user.click(screen.getByRole('combobox'));
     expect(failed.onLoadMore).not.toHaveBeenCalled();
+  });
+});
+
+describe('MemberPicker paging by keyboard', () => {
+  /** jsdom does not scroll: move the scroll box as the browser does after `scrollToIndex`. */
+  const scrollTo = (row: number) => {
+    const box = screen.getByRole('listbox').parentElement as HTMLElement;
+    box.scrollTop = row * ROW;
+    fireEvent.scroll(box);
+  };
+
+  it('keeps "Load more people" after End scrolls to the last person, and still loads on a later user scroll', async () => {
+    const user = userEvent.setup();
+    const { onLoadMore } = setup({ options: manyPickerOptions.slice(0, 20), hasMore: true, total: 45 });
+    await user.click(screen.getByRole('combobox'));
+    await user.keyboard('{End}');
+    scrollTo(20 - PICKER_ROWS);
+    expect(onLoadMore).not.toHaveBeenCalled();
+    fireEvent.wheel(screen.getByRole('listbox'));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -172,11 +172,16 @@ test.describe('BR-7: the Person picker and the field errors', () => {
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'pickerMany' });
+    const seen = watchPicker(page);
     await openAdd(page);
     await combobox(page).click();
     await expect(options(page).first()).toBeVisible();
     // End goes to the last person, ArrowDown to the "Load more people" option.
     await page.keyboard.press('End');
+    // Let the list handle the scroll that End caused: it must not load the next page by itself.
+    await expect(dialog(page).locator('[role="option"][data-active]')).toBeInViewport();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(seen.map((r) => r.page)).not.toContain('2');
     await page.keyboard.press('ArrowDown');
     await expect(options(page).filter({ hasText: 'Load more people' })).toHaveAttribute('data-active', 'true');
     await page.keyboard.press('Enter');

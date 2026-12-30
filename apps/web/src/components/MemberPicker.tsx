@@ -92,6 +92,9 @@ export function MemberPicker(p: MemberPickerProps) {
   const requestedAt = useRef(-1);
   const focusAfterLoad = useRef<number | null>(null);
   const [moreLoaded, setMoreLoaded] = useState(0);
+  // A list scrolled by arrow keys, Home or End must not page by itself: "Load more people" would be gone on arrival.
+  const [scrolledByKeys, setScrolledByKeys] = useState(false);
+  const scrolledByUser = () => setScrolledByKeys(false);
 
   const busy = state.kind === 'loadingMore' || state.kind === 'searching' || state.kind === 'loading';
   const endRow = hasMore && options.length > 0;
@@ -118,14 +121,14 @@ export function MemberPicker(p: MemberPickerProps) {
 
   // Scroll-driven paging: ask once per loaded count, and never while loading or after a failed page.
   useEffect(() => {
-    if (!open) return;
+    if (!open || scrolledByKeys) return;
     const loading = busy || state.kind === 'error' || state.kind === 'loadMoreError';
     if (requestedAt.current === options.length) return;
     if (shouldLoadMore({ lastRenderedIndex: lastRendered, loadedCount: options.length, hasMore, loading })) {
       requestedAt.current = options.length;
       p.onLoadMore();
     }
-  }, [open, lastRendered, options.length, hasMore, busy, state.kind, p]);
+  }, [open, scrolledByKeys, lastRendered, options.length, hasMore, busy, state.kind, p]);
 
   // A new search starts a new list: forget which page was asked for and any pending focus move.
   useEffect(() => {
@@ -153,6 +156,7 @@ export function MemberPicker(p: MemberPickerProps) {
   const moveTo = (i: number) => {
     if (count === 0) return;
     const next = Math.max(0, Math.min(count - 1, i));
+    setScrolledByKeys(true);
     virtualizer.scrollToIndex(next);
     setActive(next);
   };
@@ -269,7 +273,14 @@ export function MemberPicker(p: MemberPickerProps) {
           )}
           {empty && <div className={styles.note}>{query.trim() ? copy.noMatch(query.trim()) : copy.empty}</div>}
           {count > 0 && (
-            <div ref={scrollRef} className={styles.scroll} style={{ height: Math.min(count, PICKER_ROWS) * ROW_PX }}>
+            <div
+              ref={scrollRef}
+              className={styles.scroll}
+              style={{ height: Math.min(count, PICKER_ROWS) * ROW_PX }}
+              onWheel={scrolledByUser}
+              onTouchStart={scrolledByUser}
+              onPointerDown={scrolledByUser}
+            >
               <div
                 id={listId}
                 role="listbox"
