@@ -14,126 +14,43 @@
 
 <p align="center">
   <a href="https://agent-desk-docs.myairi.app/">Docs</a> ·
-  <a href="#what-works-today">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#works-with">Works with</a> ·
   <a href="#security">Security</a>
 </p>
 
-<img src="docs/images/run-detail.jpg" alt="A live run: the agent terminal beside its ticket, time and token usage">
+<img src="docs/images/run-detail.png" alt="A live run: the agent's terminal beside its ticket, runner, time and token usage">
 
 ## What is Agent Desk?
 
-Most teams already run their work on a ticket board. Someone writes the problem on a ticket, assigns it to a person, and that person follows the team's instructions for the step, does the job and reports back on the ticket.
+Most teams already run their work on a ticket board. Someone writes the problem on a ticket, assigns it to a person, and that person does the job and reports back on the ticket.
 
-Agent Desk lets you assign the same ticket to an AI agent instead. The agent follows the same written instructions (skills) and reports back on the same ticket. To do that, an agent needs more than a model: a machine to run its command-line tool on, credentials, a way to read the ticket and the skills, to know when it has been asked, and to post the result. Agent Desk provides that. It is the glue between your ticket tracker and your agents, with runner sandboxes, access control and an operator view around it.
+Agent Desk lets you give the same ticket to an AI agent. Comment a command such as `/code-build`, and an agent like Claude Code starts in its own sandbox, with your repository checked out and your team's written instructions to follow. It reports back on the ticket. You can watch it work, answer its questions and type into its terminal.
 
-The first version ships what a software development workflow needs (build, review, fix). The model is not tied to code, and the plan is to extend it to any business workflow. See [Beyond software](#beyond-software) for what that takes today.
+An agent on a laptop works for one person. Agent Desk adds what a team needs around it: a separate machine for each job, credentials that nobody passes around, control over who can start and stop work, and limits on what it uses.
 
-## Where it fits
+## How it works
 
 ```mermaid
 flowchart LR
-  T["Ticket tracker<br>issues, boards"] -- "comment /command" --> D["Agent Desk"]
+  T["Ticket or pull request"] -- "comment /command" --> D["Agent Desk"]
   S["Schedule or Run now"] --> D
-  D -- "starts" --> R["Runner sandbox<br>agent CLI + repository + skills"]
+  D -- "starts" --> R["Sandbox<br>agent + repository + skill"]
   R -- "reports back" --> T
   P["People"] -- "watch, answer, step in" --> D
   D <--> R
 ```
 
-1. **Write a skill:** the procedure for one step, stored in your repository.
-2. **Add a spawner:** which comment command or schedule runs which skill, with which agent.
-3. **Trigger it:** comment `/code-review` on a pull request, wait for the schedule, or press **Run now**.
-4. **Follow along:** watch the run, answer its question with `/reply` on the ticket, or type into its terminal.
+1. **Connect your sources:** a code repository and, if your tickets live elsewhere, a board.
+2. **Write a skill:** the instructions for one kind of work, stored in your repository.
+3. **Add a spawner:** the rule that says which command or schedule runs which skill, with which agent and on which runner.
+4. **Start it:** comment `/code-build` on an issue, or wait for the schedule.
+5. **Follow along:** watch the run, answer its question with `/reply` on the ticket, or step into its terminal.
 
-Steps can chain. A skill can have the agent comment the next command, such as `/code-review` on the pull request it just opened; Agent Desk runs that follow-up as the person who owned the first run.
+Steps can chain. A skill can tell the agent to comment `/code-review` on the pull request it just opened. That starts the next run, which belongs to the person who owned the first one.
 
-## What works today
-
-### Tickets and triggers
-
-<img src="docs/images/spawners.jpg" alt="Spawners that start runs from comment commands">
-
-- Comment commands on issues, pull or merge requests, or both, with an optional label filter.
-- Schedules (cron with a time zone, at least 15 minutes apart) and **Run now** for runs with no ticket.
-- Webhook or polling, chosen per side (board and code), so a deployment without a public URL still works. A side can also have no automatic trigger, for projects that start runs only from scheduled spawners.
-- Status comments on the ticket: queued, started, question, paused, finished. Answer a question with `/reply`.
-- Guards: a limit on runs per ticket, one active run per spawner and ticket, and a list of ignored commands with the reason.
-
-### Skills
-
-- Skills are `SKILL.md` files in the project's repository, shared by every agent in the project through links.
-- Create and edit them in the web app. Every change opens a pull or merge request, so a person reviews what agents are told.
-- Project setup offers two starter skills, `code-build` and `code-review`.
-
-### Agents
-
-- Several named agent configurations per project, one of them the default; a spawner can pick another, plus the model and effort.
-- Use a subscription token or sign-in file, or an API key. Claude Code and OpenCode can also point at your own API address.
-- Each run records its prompt, token usage and an estimated cost (priced for Claude Code today).
-
-### Watch and step in
-
-<img src="docs/images/runs.jpg" alt="Active runs grouped by ticket, with status, trigger and cost">
-
-- Live status, the agent's task list and subagents, a readable transcript, and the terminal in the browser.
-- Finish, Stop, Resume or Cancel. A stopped or idle session is kept on its own disk and resumes where it left off.
-- A crashed or lost pod parks the run instead of failing it, and Agent Desk can resume it automatically, up to a set number of tries.
-
-### Runners and capacity
-
-<img src="docs/images/runners.jpg" alt="Runner settings with CPU, memory and runs at once">
-
-- Named runners per project, each with its own CPU, memory, setup script, variables and secrets. Test a setup before you use it.
-- CPU and memory limits for the platform, each organization and each project, with a guaranteed share and a maximum. Extra runs wait in a queue that shows why.
-
-### Teams, access and operations
-
-- Organizations and projects. Joining is by invitation only.
-- Four roles (owner, admin, member, viewer), granted for a whole organization or one project. A member controls only their own runs.
-- Ticket commenters are mapped to Agent Desk users, so a comment starts a run only for someone allowed to.
-- Audit logs for the platform, each organization and each project.
-- A platform admin area: organizations (including suspend), capacity, sign-in methods, which plugins are on, and the system prompts for ticket and scheduled runs.
-
-## Works with
-
-| Area            | Today                                      | Planned                                  |
-| --------------- | ------------------------------------------ | ---------------------------------------- |
-| Agents          | Claude Code, OpenAI Codex, OpenCode        | Gemini CLI, GitHub Copilot CLI and more  |
-| Code hosts      | GitHub, GitLab                             |                                          |
-| Ticket trackers | GitHub Issues, GitLab Issues, Jira, Trello | Other trackers, such as Monday and Asana |
-| Sign-in         | GitHub, GitLab, Google, Keycloak, OIDC     |                                          |
-
-Agents, code hosts and trackers are plugins, switched on or off for the platform and for each organization. A new one is a plugin package; see the [docs](https://agent-desk-docs.myairi.app/) and [build-an-agent-plugin.md](docs/runbooks/build-an-agent-plugin.md).
-
-## Beyond software
-
-Agent Desk can run any step you can write as a skill, but today a few things are code-shaped:
-
-- **Every project needs a code repository.** Skills live in it, and each run starts with a checkout of it.
-- **Tickets can live elsewhere.** A project can pair its repository with a Jira or Trello board.
-- **Board access covers the run's own ticket.** On Jira or Trello, the agent can read its ticket and post comments. The real credentials stay outside the sandbox. For anything else on the board, add your own token as a runner secret.
-- **The default prompt talks about tickets and a repository.** A platform admin can rewrite it.
-
-## Vision
-
-Not built yet, and subject to change:
-
-- More agents (Gemini, Grok and others) and more trackers (Monday, Asana and others).
-- Templates and integrations for workflows outside software development.
-- A supported way to deploy it: releases publish versioned images, but there is no install package or chart yet.
-
-## Security
-
-- **One sandbox per run.** A separate Kubernetes Job, non-root, with all Linux capabilities dropped and no Kubernetes API token.
-- **Secrets stay out of the database.** They live in Kubernetes Secrets, and stored run output, transcripts and prompts are redacted.
-- **Checked triggers.** Webhook signatures are verified, and a comment starts a run only if its author is mapped to a user allowed to run it.
-- **Separated tenants.** Organizations are isolated with Postgres row-level security, and every API route, stream and terminal has a permission check.
-- **Reviewed instructions.** Skill changes go through a pull or merge request.
-
-Agents run without permission prompts inside their sandbox. Each runner sets how much of the network its setup and its agent can reach: None, Limited (the default for a new runner) or Full. By default Agent Desk also installs a Kubernetes network policy that blocks private addresses, which works only if your cluster's network plugin enforces it. Give agents only the access you would give the job.
-
-To report a vulnerability, use GitHub's private vulnerability reporting, not a public issue.
+The [product brief](docs/product-brief.md) explains each concept with examples.
 
 ## Quick start
 
@@ -147,16 +64,130 @@ devbox run dev
 
 Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To trigger your first run, follow [Run Agent Desk locally](docs/runbooks/local-dev.md). For real agents on a local Kubernetes, see [connect-github-app-local.md](docs/runbooks/connect-github-app-local.md).
 
-## Use a stable release
+## Features
 
-`main` is where development happens and can be unstable. To run a stable Agent Desk, pin a release from the [releases page](https://github.com/haicanhdieu/agent-desk/releases): clone its tag (`git clone --branch vX.Y.Z https://github.com/haicanhdieu/agent-desk.git`) or the `stable` branch, which holds only promoted changes, or use its images, `ghcr.io/haicanhdieu/agent-desk-{api,worker,web,runner}:X.Y.Z` (linux/arm64). Each release lists its changes and image references. To upgrade, see [releases.md](docs/runbooks/releases.md).
+### Start work from a ticket or a schedule
+
+<img src="docs/images/spawners.png" alt="Spawners: four start from ticket commands and two run on a schedule">
+
+- **Commands:** comment on an issue, a pull or merge request, or either, with an optional label filter. Commands work in the repository and on a separate board.
+- **Schedules:** set times in your time zone, at least 15 minutes apart, or press **Run now** on a scheduled spawner. These runs need no ticket.
+- **Triggers:** choose webhook, polling or no automatic trigger, separately for the repository and the board. Polling works without a public URL.
+- **Replies on the ticket:** Agent Desk posts the run's status there, and `/reply` answers an agent that is waiting for you.
+- **Guards:** limit the runs per ticket. A second run of the same work on a ticket is refused while the first is active. Every ignored command is listed with the reason.
+
+### Choose the agent and its instructions
+
+- **Several agents per project:** each has its own tool, model and credential, and one is the default. A spawner can pick another agent, model or effort level.
+- **Your own accounts:** sign in with a subscription or use an API key. Claude Code and OpenCode can also point at your own API address.
+- **Skills:** `SKILL.md` files in your repository, shared by all agents in the project. You can edit them in the web app, and every change opens a pull or merge request for review.
+- **Starting points:** project setup offers two starter skills, `code-build` and `code-review`. A spawner can also use a custom prompt instead of a skill.
+- **Agent plugins:** plugins that your repository declares for Claude Code, Codex or OpenCode are installed for each new run.
+
+### Watch, answer and step in
+
+<img src="docs/images/runs.png" alt="Runs grouped by ticket: one waits for an answer, two are running, one is queued and one has succeeded">
+
+- **Live view:** the agent's real terminal in your browser, with the tasks and subagents it reports beside it.
+- **Transcript:** a saved, readable record that looks like the agent's own command line, subagents included.
+- **Control:** Finish, Stop, Resume or Cancel a run, or keep a waiting session open longer.
+- **Pause and continue:** a run that waits too long gives its machine back. Reply or resume within the keep time, and it continues where it stopped.
+- **Crash recovery:** if a sandbox crashes, the run is paused instead of failed. It can resume by itself, up to a set number of tries.
+
+### Give each job the right sandbox
+
+<img src="docs/images/runners.png" alt="Runner settings: environment variables, and secrets in Setup only, Gateway and Exposed mode">
+
+- **Runners:** named setups with their own CPU, memory, variables, secrets and setup script. Test a setup before you use it.
+- **Network access:** None, Limited or Full, set separately for setup and for the agent. New runners start at Limited, and a run lists the sites that were blocked.
+- **Secrets:** each secret has one of three modes.
+
+| Mode       | What the agent can see                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------- |
+| Gateway    | A placeholder. The real value is added outside the sandbox, only for the sites you list           |
+| Setup only | Nothing, unless your setup script saves it. The value is there only while the sandbox is prepared |
+| Exposed    | The real value. An organization can restrict or forbid this mode                                  |
+
+### Control capacity and cost
+
+<img src="docs/images/limits.png" alt="Project limits: runs per ticket, run time, pause after no activity and how long sessions are kept">
+
+- **Capacity:** CPU and memory limits for the platform, each organization and each project, with a guaranteed share and a maximum. Unused capacity can be borrowed. Runs that don't fit wait in a queue that shows why.
+- **Run limits:** how long a run may work, how long it may wait for you, and how long its session is kept.
+- **Usage:** Claude Code runs show tokens and an estimated cost. OpenCode runs show tokens only, and Codex runs show neither yet.
+
+### Manage people and access
+
+- **Organizations and projects:** people join by invitation only.
+- **Four roles:** owner, admin, member and viewer. Admin, member and viewer can be given for one project. A member controls only their own runs.
+- **Ticket commands follow the same rules:** a comment starts a run only if its author is matched to an Agent Desk user who may start runs.
+- **Audit logs:** for the platform, each organization and each project.
+- **Platform admin area:** organizations, capacity, sign-in methods, plugins, and the system prompts for ticket and scheduled runs.
+
+## Works with
+
+| Area          | Today                                                         | Planned                        |
+| ------------- | ------------------------------------------------------------- | ------------------------------ |
+| Agents        | Claude Code, OpenAI Codex, OpenCode                           | Gemini CLI, GitHub Copilot CLI |
+| Code hosts    | GitHub, GitLab                                                |                                |
+| Ticket boards | GitHub Issues, GitLab Issues, Jira Cloud, Trello              | Monday, Asana                  |
+| Sign-in       | GitHub, GitLab, Google, Keycloak, any OpenID Connect provider |                                |
+
+Agents, code hosts and boards are plugins, which can be switched off for the platform or for one organization. A new installation starts with GitHub and the three agents, and the operator adds GitLab, Jira and Trello in the configuration. A platform admin sets up the sign-in methods.
+
+The [connection guides](docs/user-guides/README.md) show how to connect each one. To add an agent, see [build-an-agent-plugin.md](docs/runbooks/build-an-agent-plugin.md).
+
+### Work outside software
+
+Agent Desk can run any step you can write as a skill. Today a few things still assume code:
+
+- Every project needs a code repository, because skills live there and each run starts with a checkout of it. Tickets can live on a Jira or Trello board.
+- On Jira and Trello, the agent can read its own ticket and post comments. For anything else on the board, add your own token as a runner secret.
+- The default prompt talks about tickets and a repository. A platform admin can rewrite it.
+
+## Security
+
+- **One sandbox per run:** a separate Kubernetes Job that runs as non-root, with all Linux capabilities dropped and no Kubernetes API token.
+- **Credentials stay outside:** in production, the sandbox gets placeholders for the code host, board and model credentials. A separate service adds the real ones to the requests a run may make.
+- **Secrets stay out of the database:** they live in Kubernetes Secrets, and known secret values are removed from saved output, transcripts and prompts.
+- **Checked triggers:** webhook signatures are verified before Agent Desk acts on a delivery.
+- **Separated customers:** Postgres row-level security keeps organizations apart, and every API route, live stream and terminal has a permission check.
+
+**What to know before you give agents access:**
+
+- Claude Code and Codex run without permission prompts inside the sandbox, and a ticket can contain text written by a stranger. Give a run only the access you would give the job.
+- An agent can use its connection for as long as the run lives. On GitHub, that can include merging a pull request.
+- Blocking private network addresses needs a cluster network plugin that enforces network policies. Limited and None network access need [prepared servers](docs/runbooks/platform-setup.md#preparing-the-servers), and have been tested in containers but not yet on a real Kubernetes cluster.
+
+The [architecture brief](docs/architecture-brief.md#6-security) covers the design and its known gaps. To report a vulnerability, use GitHub's private vulnerability reporting, not a public issue.
+
+## Run your own
+
+There is no install package or Helm chart yet, so you provide the deployment: Postgres, Temporal, and a Kubernetes cluster for the runs. Start with [Set up the platform](docs/runbooks/platform-setup.md).
+
+`main` is where development happens and can be unstable. For a stable version, pick one from the [releases page](https://github.com/haicanhdieu/agent-desk/releases). Each release lists its changes and its images, `ghcr.io/haicanhdieu/agent-desk-{api,worker,web,runner}:X.Y.Z` (linux/arm64 only for now). To read the matching code, clone its tag:
+
+```bash
+git clone --branch vX.Y.Z https://github.com/haicanhdieu/agent-desk.git
+```
+
+The `stable` branch holds only changes chosen for a release. To upgrade, see [releases.md](docs/runbooks/releases.md).
+
+## Roadmap
+
+Not built yet, and subject to change:
+
+- More agents and more ticket boards, as listed under [Works with](#works-with).
+- Templates and integrations for work outside software development.
+- An install package, so you don't have to write the deployment yourself.
 
 ## Learn more
 
-- [Docs](https://agent-desk-docs.myairi.app/)
+- [Docs site](https://agent-desk-docs.myairi.app/)
 - [Product brief](docs/product-brief.md): concepts, features, plugins, roles and tenancy
 - [Architecture brief](docs/architecture-brief.md): components, data model, code layout and security
-- [Runbooks](docs/runbooks/README.md): local setup, tests, connecting providers
+- [Connection guides](docs/user-guides/README.md): GitHub, GitLab, Jira, Trello, agents and sign-in
+- [Runbooks](docs/runbooks/README.md): local setup, tests, platform setup and releases
 - [Architecture decisions](docs/adr/README.md)
 
 ## Contributing
