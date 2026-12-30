@@ -1,9 +1,12 @@
 import { randomBytes } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { SetupTestDto } from '@agentdesk/contracts';
 import {
   asPlatformAdmin,
   createAgent,
+  FAKE_STATE_DIR,
   inviteAndSignIn,
   ok,
   platformOrgIdBySlug,
@@ -86,6 +89,33 @@ test('#778: a setup test with an agent whose plugin is turned off is refused and
     expect((await latest())?.id).toBe(before?.id);
   } finally {
     await pa.dispose();
+  }
+});
+
+test('#778: the Codex and OpenCode blocks list their repo config, showing no part of an scp address', async ({
+  page,
+}) => {
+  const { handle } = await signInAndCreateProject(page);
+  const project = await createFakeProject(
+    { api: page.request },
+    { repoPath: 'dev/demo-2', name: 'Plugin configs', triggerMode: 'polling' },
+  );
+  await createAgent(page.request, handle, project.id, { provider: 'codex', name: `Codex ${handle}` });
+  await createAgent(page.request, handle, project.id, { provider: 'opencode', name: `OpenCode ${handle}` });
+  // The fake SCM reads repo files from its state folder. Only this case seeds this repo, and it cleans up.
+  const repo = join(FAKE_STATE_DIR, 'repo-files', 'dev', 'demo-2');
+  try {
+    await mkdir(join(repo, '.codex'), { recursive: true });
+    // With a byte order mark, as some editors save it.
+    await writeFile(join(repo, '.codex', 'config.toml'), '\uFEFF[plugins."linear@openai-curated"]\n');
+    await writeFile(join(repo, 'opencode.json'), '{"plugins":["tok@host.example:org/repo"]}');
+    await openScriptTab(page, handle, project.id);
+
+    await expect(blockOf(page, 'OpenAI Codex').getByTitle('linear@openai-curated')).toBeVisible();
+    await expect(blockOf(page, 'OpenCode').getByTitle('invalid-id')).toBeVisible();
+    await expect(panelOf(page).getByText(/tok@|host\.example/)).toHaveCount(0);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
   }
 });
 
