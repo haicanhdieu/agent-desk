@@ -67,6 +67,28 @@ const ADVISORIES = [
     before: '7.1.1',
     summary: 'command injection when the command is not a plain name or path',
   },
+  // The same three advisories have separate 6.x ranges.
+  {
+    alert: 'GHSA-ghv9-86vm-4v8m',
+    name: 'cross-spawn',
+    from: '0.0.0',
+    before: '6.0.7',
+    summary: '6.x: command injection when spawning batch files',
+  },
+  {
+    alert: 'GHSA-m6qr-m48x-3xhh',
+    name: 'cross-spawn',
+    from: '6.0.6',
+    before: '6.0.7',
+    summary: '6.x: argument injection through backslash and quote handling',
+  },
+  {
+    alert: 'GHSA-w3gc-668g-rf8f',
+    name: 'cross-spawn',
+    from: '0.0.0',
+    before: '6.0.8',
+    summary: '6.x: command injection when the command is not a plain name or path',
+  },
 ] as const;
 
 describe('pnpm-lock.yaml', () => {
