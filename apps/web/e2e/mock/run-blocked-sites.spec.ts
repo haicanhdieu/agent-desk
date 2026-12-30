@@ -330,6 +330,7 @@ const failedTest = (runnerId: string, exitCode: number | null): SetupTestDto => 
   projectId: P,
   runnerId,
   status: 'failed',
+  agent: null,
   scriptSha256: '9'.repeat(64),
   matchesCurrentScript: true,
   checkoutSha: null,

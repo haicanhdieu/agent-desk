@@ -19,6 +19,7 @@ const ended: SetupTestDto = {
   projectId: 'a0000000-0000-4000-8000-000000000001',
   runnerId: null,
   status: 'failed',
+  agent: null,
   scriptSha256: 'a'.repeat(64),
   matchesCurrentScript: true,
   checkoutSha: null,

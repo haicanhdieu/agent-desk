@@ -512,6 +512,7 @@ function seedTest(projectId: string, status: 'passed' | 'failed', matchesCurrent
     projectId,
     runnerId: null,
     status,
+    agent: null,
     scriptSha256: 'a'.repeat(64),
     matchesCurrentScript,
     checkoutSha: 'a91c3e2' + '0'.repeat(33),

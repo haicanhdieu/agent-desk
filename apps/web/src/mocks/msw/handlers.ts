@@ -1375,6 +1375,7 @@ async function createSetupTest(runner: RunnerDto, script: string): Promise<Setup
     projectId: runner.projectId,
     runnerId: runner.id,
     status: 'queued',
+    agent: null,
     scriptSha256: sha,
     matchesCurrentScript: await matchesCurrent(runner, sha),
     checkoutSha: null,

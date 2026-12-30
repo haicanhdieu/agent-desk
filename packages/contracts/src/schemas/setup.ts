@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ProviderId } from '../enums';
 import { Id, Timestamp } from './common';
 
 export const SETUP_SCRIPT_MAX_BYTES = 65536;
@@ -43,6 +44,10 @@ export const SetupTestPlugins = z.object({
 });
 export type SetupTestPlugins = z.infer<typeof SetupTestPlugins>;
 
+/** The agent a setup test ran with, as it was when the test started. `kind` is the agent's plugin id. */
+export const SetupTestAgent = z.object({ id: Id, name: z.string(), kind: ProviderId });
+export type SetupTestAgent = z.infer<typeof SetupTestAgent>;
+
 /** A setup test. The script text is never part of it, only its hash. */
 export const SetupTestDto = z.object({
   id: Id,
@@ -50,6 +55,8 @@ export const SetupTestDto = z.object({
   /** The runner the test ran on; null for a test from before runners. */
   runnerId: Id.nullable(),
   status: SetupTestStatus,
+  /** Null when the test did not record its agent. */
+  agent: SetupTestAgent.nullable(),
   scriptSha256: z.string(),
   /** The tested script is still the project's current script. */
   matchesCurrentScript: z.boolean(),
@@ -64,8 +71,13 @@ export const SetupTestDto = z.object({
 });
 export type SetupTestDto = z.infer<typeof SetupTestDto>;
 
-export const CreateSetupTestRequest = z.object({ script: SetupScriptBody });
+/** Without `agentId` the test runs the project's default agent. */
+export const CreateSetupTestRequest = z.object({ script: SetupScriptBody, agentId: Id.optional() });
 export type CreateSetupTestRequest = z.infer<typeof CreateSetupTestRequest>;
+
+/** Without `agentKind` the latest test of any agent; with it, the latest test that ran that kind. */
+export const LatestSetupTestQuery = z.object({ agentKind: ProviderId.optional() });
+export type LatestSetupTestQuery = z.infer<typeof LatestSetupTestQuery>;
 
 export const PluginState = z.enum(['will_install']);
 export type PluginState = z.infer<typeof PluginState>;

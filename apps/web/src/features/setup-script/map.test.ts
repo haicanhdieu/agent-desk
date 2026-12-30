@@ -43,6 +43,7 @@ const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   projectId: PROJECT,
   runnerId: null,
   status: 'running',
+  agent: null,
   scriptSha256: 'a'.repeat(64),
   matchesCurrentScript: true,
   checkoutSha: null,

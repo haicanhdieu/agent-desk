@@ -64,6 +64,7 @@ export function toSetupTestDto(row: SetupTestRow, currentScript: string | null):
     projectId: row.projectId,
     runnerId: row.runnerId,
     status: row.status,
+    agent: null,
     scriptSha256: row.scriptSha256,
     matchesCurrentScript: row.scriptSha256 === sha256Hex(currentScript ?? ''),
     checkoutSha: row.checkoutSha,
