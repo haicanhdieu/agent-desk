@@ -149,13 +149,15 @@ test.describe('the last minute before the run pauses (issue #761)', () => {
     const timer = page.getByRole('timer');
     await expect(timer).toBeVisible();
     await expect(page.getByRole('button', { name: 'Keep session' })).toHaveCount(0);
-    // The timer sits in the title, the title in the text column, the text column in the banner.
-    const below = await timer.evaluate((el) => {
-      const text = el.parentElement?.parentElement;
-      const banner = text?.parentElement;
-      if (!text || !banner) throw new Error('the countdown is not in a banner');
-      return banner.getBoundingClientRect().bottom - text.getBoundingClientRect().bottom;
-    });
+    const below = await page
+      .locator('[data-banner]')
+      .filter({ has: timer })
+      .evaluate((banner) => {
+        // Only children that take space: an empty actions wrapper must not count as content.
+        const boxes = Array.from(banner.children, (c) => c.getBoundingClientRect()).filter((b) => b.height > 0);
+        const content = Math.max(...boxes.map((b) => b.bottom));
+        return banner.getBoundingClientRect().bottom - content;
+      });
     // The banner's own 12px padding and 1px border, nothing more.
     expect(below).toBeLessThanOrEqual(14);
   });
@@ -174,6 +176,22 @@ test.describe('the same idle run on a desktop (issue #761)', () => {
     await page.keyboard.press('Enter');
     await expect(t).toContainText('> hello phone');
   });
+
+  // The issue's own steps: no fixed clock, so the run is whatever the real time makes it; with and without touch.
+  for (const hasTouch of [false, true]) {
+    test.describe(`on the real clock, hasTouch ${hasTouch}`, () => {
+      test.use({ hasTouch });
+
+      test(`the issue's steps at 1280 (hasTouch ${hasTouch}): click, type a line, Enter`, async ({ page }) => {
+        await page.goto(runUrl(IDLE_RUN));
+        const t = await liveTerminal(page);
+        await t.click();
+        await page.keyboard.type('hello phone');
+        await page.keyboard.press('Enter');
+        await expect(t).toContainText('> hello phone');
+      });
+    });
+  }
 });
 
 test.describe('BR-66: the extra keys row', () => {
