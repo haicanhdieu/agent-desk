@@ -15,6 +15,7 @@ import {
   ProjectDto,
   RuleDto,
   RunListResponse,
+  RunNowResponse,
   pageOf,
   AuditEntryDto,
   type ConnectionDto,
@@ -365,9 +366,11 @@ const Reason = z
 
 // ---- UI locators ----
 
+type UiMode = 'Webhook' | 'Polling' | 'No automatic trigger';
+
 /** How a side's block names its trigger mode. */
-const shownMode = (page: Page, mode: 'Webhook' | 'Polling', side: BoardSide = 'Board'): Locator =>
-  sideBlock(page, side).getByText(mode === 'Webhook' ? 'Webhook' : 'Polling every 10 min', { exact: true });
+const shownMode = (page: Page, mode: UiMode, side: BoardSide = 'Board'): Locator =>
+  sideBlock(page, side).getByText(mode === 'Polling' ? 'Polling every 10 min' : mode, { exact: true });
 const checkNow = (page: Page, side: BoardSide = 'Board'): Locator =>
   sideBlock(page, side).getByRole('button', { name: 'Check now', exact: true });
 const isPollOf =
@@ -384,7 +387,7 @@ const openDesk = async (projectId: string): Promise<Page> => {
 /** Picks `mode` in a side's Edit pane, saves, and waits for the save to be answered. */
 async function pickMode(
   page: Page,
-  mode: 'Webhook' | 'Polling',
+  mode: UiMode,
   side: BoardSide = 'Board',
 ): Promise<Awaited<ReturnType<Page['waitForResponse']>>> {
   await openSidePane(page, side);
@@ -546,6 +549,56 @@ test.describe('BR-16: a webhook delivered to a Polling side is ignored', () => {
     const res = await deliver(conn, ticketNumber, commentId, `wrong-${WEBHOOK_SECRET}`);
     expect(res.status(), await res.text()).toBe(401);
     expect(await ignoredFor(p.id), 'nothing is listed').toEqual([]);
+  });
+});
+
+// ---- #772: no automatic trigger ----
+
+test.describe('#772: a side with no automatic trigger', () => {
+  test('#772: saved from both panes, a webhook and Check now start nothing, and a scheduled spawner still runs', async () => {
+    const p = await projectOn({ configured: true, runnable: true });
+    const page = await openDesk(p.id);
+    for (const side of ['Repository', 'Board'] as const) {
+      expect((await pickMode(page, 'No automatic trigger', side)).status()).toBe(200);
+      await expect(shownMode(page, 'No automatic trigger', side)).toBeVisible();
+      await expect(checkNow(page, side)).toHaveCount(0);
+    }
+    const saved = await readProject(p.id);
+    expect([saved.triggerMode, saved.codeTriggerMode]).toEqual(['none', 'none']);
+
+    const api = w().page.request;
+    const poll = await api.post(`/api/projects/${p.id}/connection/poll`);
+    expect(poll.status(), await poll.text()).toBe(409);
+
+    const { ticketNumber, res } = await webhookComment(p.conn);
+    expect(res.status(), await res.text()).toBeLessThan(300);
+    await expectNoRun(p.id, ticketNumber);
+    await expect
+      .poll(
+        async () => (await ignoredFor(p.id)).filter((e) => e.ticketRef?.replace(/^#/, '') === String(ticketNumber)),
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        expect.objectContaining({ outcome: 'ignored_side_no_trigger', detail: 'side has no automatic trigger' }),
+      ]);
+
+    const spawner = RuleDto.parse(
+      await ok(
+        await api.post(`/api/projects/${p.id}/rules`, {
+          data: {
+            name: 'tm nightly',
+            trigger: { type: 'schedule', cron: '0 3 * * *', timeZone: 'UTC' },
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create schedule spawner',
+      ),
+    );
+    const { runId } = RunNowResponse.parse(await ok(await api.post(`/api/rules/${spawner.id}/runs`), 202, 'run now'));
+    started.push(runId);
   });
 });
 
