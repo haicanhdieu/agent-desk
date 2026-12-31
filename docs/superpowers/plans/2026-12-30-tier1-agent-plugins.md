@@ -746,13 +746,13 @@ Covers BR-8 (TC-8.1, TC-8.4), BR-9 (TC-9.1), BR-11 (TC-11.1, TC-11.3), BR-13 (TC
 
 WI-7, WI-8. Covers BR-1 (the Gemini half of TC-1.1 and TC-1.3), BR-2 (TC-2.1), BR-4 (TC-4.1), BR-16 (the Gemini half of TC-16.1 to TC-16.5), BR-17 (TC-17.1 to TC-17.4), BR-18 (TC-18.1 to TC-18.3), BR-19 (TC-19.1 to TC-19.3), BR-22 (TC-22.1 to TC-22.3), BR-26 (TC-26.1 to TC-26.5), BR-27 (TC-27.1), BR-29 (TC-29.1).
 
-- [ ] **Step 1: Form.** In `agents-multi.spec.ts` take `gemini-cli` out of `NOT_INSTALLED` (11 stay). Write TC-4.1 and TC-26.1 to TC-26.5 with `fakeGoogleSignIn`; the two size cases use exactly 65,536 and 65,537 bytes. After each refusal reload and check that no agent is listed and that no part of the file is on the page. The TC-26 cases need the broker on; skip with that reason on a stack without it.
-- [ ] **Step 2: Setup.** TC-2.1, and the card count in TC-53.4 and TC-53.5 becomes four.
-- [ ] **Step 3: Guides.** Give `firstParagraph` the plugin folder and pass the Claude folder in its two old callers. One table over the three choices runs TC-18, TC-19 and TC-22; TC-27.1 and TC-29.1 are their own cases. Each opens the guide from the form, checks the dialog title `Gemini CLI setup guide: <choice>` and the sentences of Task 7 step 2.
-- [ ] **Step 4: Permissions.** In `rbac-agents.spec.ts`, beside the existing Connections cases: member and viewer get the no-access page with no agent data (403 on the API); owner, org admin and project admin see and can change the Gemini agent and find Gemini CLI in Add connector. Go through the real guard.
-- [ ] **Step 5: Plugin switch.** In `plugins.spec.ts`, as its BR-15 to BR-17 cases do: TC-17.1, TC-17.2, TC-17.3 (`expectPluginDisabledFailure`), TC-17.4. In `platform-plugins.spec.ts`: Gemini CLI is a choice with logo and name while on, and gone while off. Every case switches the plugin back on in `finally`.
-- [ ] **Step 6: Run** each case by title with the stack up. Expected: PASS.
-- [ ] **Step 7: Commit** `test(e2e): cover the Gemini CLI form, guides and access`.
+- [x] **Step 1: Form.** In `agents-multi.spec.ts` take `gemini-cli` out of `NOT_INSTALLED` (11 stay). Write TC-4.1 and TC-26.1 to TC-26.5 with `fakeGoogleSignIn`; the two size cases use exactly 65,536 and 65,537 bytes. After each refusal check the "credential not saved" banner and the reason on the credential field, then reload and check that the agent is listed as Needs credential with no stored credential and that no part of the file is on the page. A refused credential on Add keeps the agent and shows the reason on the field too (`agent.form.ts`, with its unit case). The TC-26 cases need the broker on; skip with that reason on a stack without it.
+- [x] **Step 2: Setup.** TC-2.1, and the card count in TC-53.4 and TC-53.5 becomes four.
+- [x] **Step 3: Guides.** Give `firstParagraph` the plugin folder and pass the Claude folder in its two old callers. One table over the three choices runs TC-18, TC-19 and TC-22; TC-27.1 and TC-29.1 are their own cases. Each opens the guide from the form, checks the dialog title `Gemini CLI setup guide: <choice>` and the sentences of Task 7 step 2.
+- [x] **Step 4: Permissions.** In `rbac-agents.spec.ts`, beside the existing Connections cases: member and viewer get the no-access page with no agent data (403 on the API); owner, org admin and project admin see and can change the Gemini agent and find Gemini CLI in Add connector. Go through the real guard.
+- [x] **Step 5: Plugin switch.** In `plugins.spec.ts`, as its BR-15 to BR-17 cases do: TC-17.1, TC-17.2, TC-17.3 (`expectPluginDisabledFailure`), TC-17.4. In `platform-plugins.spec.ts`: Gemini CLI is a choice with logo and name while on, and gone while off. Every case switches the plugin back on in `finally`.
+- [x] **Step 6: Run** each case by title with the stack up. Expected: PASS.
+- [x] **Step 7: Commit** `test(e2e): cover the Gemini CLI form, guides and access`.
 
 ### Task 16: Docs of the Gemini PR
 

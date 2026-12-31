@@ -285,6 +285,35 @@ describe('useSaveAgent add', () => {
     ).not.toContain(secret);
   });
 
+  it.each([
+    { pointer: '/value', field: 'value' as const, detail: 'A run cannot use this file.' },
+    { pointer: '/baseUrl', field: 'baseUrl' as const, detail: 'Use a public https address.' },
+  ])(
+    'a credential refused on add at $pointer is shown on the $field field until clearPartial (BR-26)',
+    async ({ pointer, field, detail }) => {
+      scenarios.problem('agents.putCredential', {
+        status: 422,
+        title: 'Validation failed',
+        type: 'validation',
+        errors: [{ pointer, detail }],
+      });
+      const { wrapper } = withClient();
+      const { result } = renderHook(() => useSaveAgent('alice', projectId), { wrapper });
+      await act(async () => {
+        await result.current.add({
+          ...noValues,
+          provider: 'claude',
+          name: 'Claude - Refused',
+          credential: { type: 'api_key', value: secret, baseUrl: 'https://llm.example.com' },
+        });
+      });
+      expect(result.current.fieldErrors).toEqual({ [field]: detail });
+      act(() => result.current.clearPartial());
+      expect(result.current.partial).toBeUndefined();
+      expect(result.current.fieldErrors).toEqual({});
+    },
+  );
+
   it('a 256-character name is accepted; 257 shows the field error and sends nothing (BR-8)', async () => {
     const sent = requestLog();
     const { wrapper } = withClient();

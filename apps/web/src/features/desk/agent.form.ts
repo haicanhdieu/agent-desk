@@ -180,8 +180,14 @@ export function useSaveAgent(org: string, projectId: string) {
           steps.credential = 'done';
         } catch (e) {
           const problem = fieldErrorsFromProblem(e, CREDENTIAL_POINTERS);
-          const reason = problem.fields.credential ?? problem.fields.address ?? problem.form ?? GENERIC_FORM_ERROR;
+          const { credential, address } = problem.fields;
+          const reason = credential ?? address ?? problem.form ?? GENERIC_FORM_ERROR;
           steps.credential = 'failed';
+          // The pane resumes on the agent as Edit: the reason shows on the field as well as in the banner.
+          setFieldErrors({
+            ...(credential !== undefined && { value: credential }),
+            ...(address !== undefined && { baseUrl: address }),
+          });
           setPartial({
             agentId,
             reason,
@@ -271,7 +277,11 @@ export function useSaveAgent(org: string, projectId: string) {
       setFieldErrors({});
       setPartial(undefined);
     },
-    clearPartial: () => setPartial(undefined),
+    /** The credential was saved after a partial add: drops its banner and field messages. */
+    clearPartial: () => {
+      setFieldErrors({});
+      setPartial(undefined);
+    },
   };
 }
 

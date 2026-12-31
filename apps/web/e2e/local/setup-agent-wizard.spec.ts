@@ -26,7 +26,7 @@ import { withScope } from './onboarding-scope';
 
 /*
  * Local end-to-end for the wizard's Agent step on the real stack (ADR-0111, BR-50
- * swap part, BR-53, BR-63, BR-64, BR-65). Every case signs in as a new owner of its own e2e-<rand> org and creates its own
+ * swap part, BR-53, BR-63, BR-64, BR-65, and BR-2 of spec 2026-12-30-tier1-agent-plugins). Every case signs in as a new owner of its own e2e-<rand> org and creates its own
  * project, so the cases leave nothing shared behind. The stack runs with AGENT_MODELS_SOURCE=builtin. The offline stack
  * cannot make a credential test come out "Ready", so the step ends through "Continue anyway" when the test is rejected or
  * unreachable (`continueAgentStep`). A credential typed here is never printed. A partly failed swap cannot be forced on
@@ -43,7 +43,7 @@ test.beforeAll(async ({ request }) => {
 
 const agentHeading = (page: Page) => page.getByRole('heading', { name: 'Add your agent', level: 1 });
 const pick = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
-const PROVIDER_LABELS = ['Claude Code', 'OpenAI Codex', 'OpenCode'] as const;
+const PROVIDER_LABELS = ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI'] as const;
 
 /** The secret files the fake store holds for one agent (names end with `-agent-<id>.json`). */
 async function secretFiles(agentId: string): Promise<string[]> {
@@ -91,14 +91,14 @@ async function expectPickerUntouched(page: Page): Promise<void> {
 }
 
 test.describe('BR-53: the Agent step on the real stack', () => {
-  test('TC-53.4: an owner opens step 2 of a new project with nothing preselected, three provider cards and no Coming soon chip', async ({
+  test('TC-53.4: an owner opens step 2 of a new project with nothing preselected, four provider cards and no Coming soon chip', async ({
     page,
   }) => {
     await signInAndStartProject(page);
     await expectPickerUntouched(page);
   });
 
-  test('TC-53.5: an org admin opens step 2 and sees the same three cards and no chip', async ({ browser }) => {
+  test('TC-53.5: an org admin opens step 2 and sees the same four cards and no chip', async ({ browser }) => {
     await withScope(async (scope) => {
       const org = await scope.org('o');
       const owner = await scope.person(browser);
@@ -114,6 +114,36 @@ test.describe('BR-53: the Agent step on the real stack', () => {
       await grant(scope.pa, org.id, userId, 'admin', { type: 'org' });
       await openAgentStepOfNewProject(page, org.slug, project.id);
       await expectPickerUntouched(page);
+    });
+  });
+});
+
+// ---- tier1 BR-2: the new agent is a card that can be picked ----
+
+test.describe('BR-2: Gemini CLI in the Agent step', () => {
+  test('TC-2.1: an org admin picks the Gemini CLI card and its three credential choices show', async ({ browser }) => {
+    await withScope(async (scope) => {
+      const org = await scope.org('o');
+      const owner = await scope.person(browser);
+      const ownerPage = await owner.newPage();
+      await inviteAndSignIn(ownerPage, scope.pa, org.id, scope.handle('owner'), 'owner', { type: 'org' });
+      const project = await createFakeProject({ api: owner.request }, { repoPath: REPO_P1, triggerMode: 'webhook' });
+      const adminContext = await scope.person(browser);
+      const page = await adminContext.newPage();
+      const { userId } = await inviteAndSignIn(page, scope.pa, org.id, scope.handle('admin'), 'viewer', {
+        type: 'org',
+      });
+      await grant(scope.pa, org.id, userId, 'admin', { type: 'org' });
+      await openAgentStepOfNewProject(page, org.slug, project.id);
+
+      await pick(page, 'Gemini CLI');
+
+      await expect(page.getByRole('radio', { name: 'Gemini CLI', exact: true })).toBeChecked();
+      const choices = page.getByRole('radiogroup', { name: 'Credential type' });
+      await expect(choices.getByRole('radio')).toHaveCount(3);
+      for (const choice of ['API key', 'Vertex AI', 'Sign-in file']) {
+        await expect(choices.getByRole('radio', { name: choice, exact: true })).toBeEnabled();
+      }
     });
   });
 });

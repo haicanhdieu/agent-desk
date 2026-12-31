@@ -4,6 +4,7 @@ import type { PluginSettingDto } from '@agentdesk/contracts';
 import {
   API,
   asPlatformAdmin,
+  inviteAndSignIn,
   listPlugins,
   newOrgUser,
   newPluginOrg,
@@ -19,6 +20,7 @@ import {
 
 // BR-2 to BR-5 and BR-14 of the plugin management spec (the platform page and its API), on the real stack.
 // Serial: it changes platform-wide settings, and puts them back in afterAll. Each case uses a fresh org with a random-suffix name.
+// Also BR-1 of spec 2026-12-30-tier1-agent-plugins: Gemini CLI in Add connector while its plugin is on (TC-1.1, TC-1.3).
 
 test.describe.configure({ mode: 'serial' });
 
@@ -53,6 +55,7 @@ test.afterAll(async () => {
 
 test.beforeEach(async () => {
   await setPlatformPlugin(pa, 'codex', true);
+  await setPlatformPlugin(pa, 'gemini-cli', true);
 });
 
 /** Opens the Add connector choices of the project and waits for them to load (Claude is always on). */
@@ -79,6 +82,52 @@ async function openPlatformPage(browser: Browser): Promise<{ page: Page; close: 
   await expect(heading(page)).toBeVisible();
   return { page, close: () => context.close() };
 }
+
+/** A project admin of a fresh org, on their open Add connector pane. */
+async function asProjectAdminChoices(browser: Browser, run: (page: Page) => Promise<void>): Promise<void> {
+  await withOrg(browser, async (org) => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await inviteAndSignIn(page, pa, org.orgId, `padmin-${org.handle}`, 'admin', {
+        type: 'project',
+        projectIds: [org.projectId],
+      });
+      await openConnections(page, org.handle, org.projectId);
+      await openAddConnector(page);
+      await expect(page.getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible();
+      await run(page);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test.describe('tier1 BR-1: Gemini CLI as a choice in Add connector', () => {
+  const geminiChoice = (page: Page): Locator => page.getByRole('radio', { name: 'Gemini CLI', exact: true });
+
+  test('TC-1.1: with the plugin on, a project admin sees Gemini CLI as a choice with its logo and name', async ({
+    browser,
+  }) => {
+    await asProjectAdminChoices(browser, async (page) => {
+      const card = page.locator('label').filter({ has: geminiChoice(page) });
+      await expect(card.getByText('Gemini CLI', { exact: true })).toBeVisible();
+      // The start of the Gemini CLI mark: a monogram or another vendor's mark does not match.
+      await expect(card.locator('svg path[d^="M16.793 10.358"]')).toBeVisible();
+    });
+  });
+
+  test('TC-1.3: with the plugin switched off on the platform, Gemini CLI is not a choice', async ({ browser }) => {
+    try {
+      await setPlatformPlugin(pa, 'gemini-cli', false);
+      await asProjectAdminChoices(browser, async (page) => {
+        await expect(geminiChoice(page)).toHaveCount(0);
+      });
+    } finally {
+      await setPlatformPlugin(pa, 'gemini-cli', true);
+    }
+  });
+});
 
 test.describe('BR-2: platform plugins denied to non-platform-admins', () => {
   test('TC-2.1: an org admin who is not a platform admin opening /platform/plugins sees no access and no plugin', async ({

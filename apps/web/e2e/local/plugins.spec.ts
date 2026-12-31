@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { AuditEntryDto, PlatformAuditEntryDto, type PluginSettingDto } from '@agentdesk/contracts';
+import { AuditEntryDto, PlatformAuditEntryDto, RunListResponse, type PluginSettingDto } from '@agentdesk/contracts';
 import {
   addFakeTicket,
   API,
@@ -12,6 +13,7 @@ import {
   connectFake,
   connectorsList,
   createAgent,
+  inviteAndSignIn,
   FAKE_STATE_DIR,
   listConnections,
   listPlugins,
@@ -19,12 +21,14 @@ import {
   ok,
   openAddConnector,
   openAgent,
+  openConnections,
   platformAdminContext,
   platformAuditFor,
   platformOrgIdBySlug,
   podLogLines,
   readAgent,
   restorePlatformPlugins,
+  ruleWithAgent,
   runHeader,
   runOf,
   saveCredential,
@@ -39,7 +43,8 @@ import {
 // BR-7, BR-8 (env default), BR-15 to BR-18, BR-20 to BR-22 of the plugin management spec: runs, audit and refused writes
 // on the real stack. Serial: it changes platform-wide settings and puts them back in afterAll. Every case that needs an
 // org uses a fresh one. The BR-7 and BR-8 cases run only on a stack started with PLUGINS_DEFAULT_ENABLED=false and
-// E2E_PLUGIN_DEFAULT_OFF=1 (they are skipped, and so not run, anywhere else).
+// E2E_PLUGIN_DEFAULT_OFF=1 (they are skipped, and so not run, anywhere else). Also BR-17 of spec
+// 2026-12-30-tier1-agent-plugins: the Gemini CLI plugin switched off (TC-17.1 to TC-17.4).
 
 test.describe.configure({ mode: 'serial', timeout: 240_000 });
 
@@ -99,6 +104,30 @@ async function newRunProject(page: Page): Promise<{ handle: string; projectId: s
 
 async function cancelQuietly(page: Page, runId: string): Promise<void> {
   await cancelRun(page, runId).catch(() => undefined);
+}
+
+/** The run ended failed with the plugin_disabled reason, never started: on the API, the run page and the runs list. */
+async function expectPluginDisabledFailure(
+  page: Page,
+  handle: string,
+  projectId: string,
+  runId: string,
+): Promise<void> {
+  await waitForStatus(page, runId, 'failed', 90_000);
+  const run = await runOf(page, runId);
+  const failure = FailureRun.parse(run);
+  expect(failure.failureCode).toBe('plugin_disabled');
+  expect(failure.failureReason ?? '', 'the reason says a plugin is disabled').toMatch(/disabled/i);
+  expect(run.startedAt, 'the run never started').toBeNull();
+  expect(await podLogLines(runId), 'no pod started for the run').toEqual([]);
+  expect(existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}`), 'no Job directory for the run').toBe(false);
+
+  await page.goto(runUrl(handle, projectId, run.number));
+  await expect(runHeader(page).getByText('Failed', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(failure.failureReason ?? '', { exact: false }).first()).toBeVisible();
+
+  await page.goto(runsUrl(handle, projectId));
+  await expect(page.getByText('Failed').first()).toBeVisible({ timeout: 30_000 });
 }
 
 // ---- BR-7, BR-8: the operator's env default (gated stack) ----
@@ -164,36 +193,12 @@ test.describe('BR-7, BR-8: the env default', () => {
 
 test.describe('plugin enforcement on runs, audit and writes', () => {
   test.beforeEach(async () => {
-    for (const id of ['claude', 'codex', 'fake']) await setPlatformPlugin(pa, id, true);
+    for (const id of ['claude', 'codex', 'fake', 'gemini-cli']) await setPlatformPlugin(pa, id, true);
   });
 
   // ---- BR-15: a new run on a disabled agent plugin ----
 
   test.describe('BR-15: a new run on a disabled agent plugin', () => {
-    /** The run ended failed with the plugin_disabled reason, never started: on the API, the run page and the runs list. */
-    async function expectPluginDisabledFailure(
-      page: Page,
-      handle: string,
-      projectId: string,
-      runId: string,
-    ): Promise<void> {
-      await waitForStatus(page, runId, 'failed', 90_000);
-      const run = await runOf(page, runId);
-      const failure = FailureRun.parse(run);
-      expect(failure.failureCode).toBe('plugin_disabled');
-      expect(failure.failureReason ?? '', 'the reason says a plugin is disabled').toMatch(/disabled/i);
-      expect(run.startedAt, 'the run never started').toBeNull();
-      expect(await podLogLines(runId), 'no pod started for the run').toEqual([]);
-      expect(existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}`), 'no Job directory for the run').toBe(false);
-
-      await page.goto(runUrl(handle, projectId, run.number));
-      await expect(runHeader(page).getByText('Failed', { exact: true })).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText(failure.failureReason ?? '', { exact: false }).first()).toBeVisible();
-
-      await page.goto(runsUrl(handle, projectId));
-      await expect(page.getByText('Failed').first()).toBeVisible({ timeout: 30_000 });
-    }
-
     test('TC-15.1: with Claude disabled at the platform, a manual start creates a run that ends Failed with the plugin-disabled reason', async ({
       page,
     }) => {
@@ -552,6 +557,166 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
         ).toEqual([]);
       } finally {
         await org.close();
+      }
+    });
+  });
+
+  // ---- tier1 BR-17: the Gemini CLI plugin switched off ----
+
+  test.describe('tier1 BR-17: Gemini CLI switched off', () => {
+    const GEMINI = 'Gemini CLI';
+    const rand = (): string => randomBytes(3).toString('hex');
+
+    /** A Gemini CLI agent with a fake key on the project. */
+    async function geminiAgent(page: Page, handle: string, projectId: string): Promise<string> {
+      const agent = await createAgent(page.request, handle, projectId, {
+        provider: 'gemini-cli',
+        name: `Gemini-${rand()}`,
+      });
+      await saveCredential(page.request, agent.id, 'gemini-cli');
+      return agent.id;
+    }
+
+    /** A person with the `admin` role over `scope`, in a context of their own, opens Add connector: no Gemini CLI. */
+    async function expectNoGeminiChoice(
+      browser: Browser,
+      project: { handle: string; projectId: string; orgId: string },
+    ): Promise<void> {
+      const context = await browser.newContext();
+      try {
+        const page = await context.newPage();
+        await inviteAndSignIn(page, pa, project.orgId, `padmin-${rand()}`, 'admin', {
+          type: 'project',
+          projectIds: [project.projectId],
+        });
+        await openConnections(page, project.handle, project.projectId);
+        const pane = await openAddConnector(page);
+        await expect(pane.getByRole('radio', { name: CLAUDE, exact: true })).toBeVisible();
+        await expect(pane.getByRole('radio', { name: GEMINI, exact: true })).toHaveCount(0);
+      } finally {
+        await context.close();
+      }
+    }
+
+    async function switchOff(page: Page): Promise<void> {
+      await switchOf(page, GEMINI).click();
+      await page
+        .getByRole('dialog', { name: `Disable ${GEMINI}?` })
+        .getByRole('button', { name: 'Disable', exact: true })
+        .click();
+      await expect(rowOf(page, GEMINI)).toContainText('Disabled');
+    }
+
+    test('TC-17.1: a platform admin switches the Gemini CLI plugin off and a project admin no longer has the choice', async ({
+      page,
+      browser,
+    }) => {
+      const project = await newRunProject(page);
+      const platformContext = await platformAdminContext(browser);
+      try {
+        const platform = await platformContext.newPage();
+        await openPlatformPage(platform);
+        await switchOff(platform);
+
+        await expectNoGeminiChoice(browser, project);
+      } finally {
+        await setPlatformPlugin(pa, 'gemini-cli', true);
+        await platformContext.close();
+      }
+    });
+
+    test('TC-17.2: an org admin switches the Gemini CLI plugin off and a project admin no longer has the choice', async ({
+      page,
+      browser,
+    }) => {
+      const project = await newRunProject(page);
+      const context = await browser.newContext();
+      try {
+        const admin = await context.newPage();
+        await inviteAndSignIn(admin, pa, project.orgId, `oadmin-${rand()}`, 'admin', { type: 'org' });
+        await admin.goto(orgPluginsPath(project.handle));
+        await expect(heading(admin)).toBeVisible();
+        await switchOff(admin);
+
+        await expectNoGeminiChoice(browser, project);
+      } finally {
+        await setOrgPlugin(page.request, project.orgId, 'gemini-cli', true);
+        await context.close();
+      }
+    });
+
+    test('TC-17.3: Run now on a spawner naming a Gemini CLI agent with the plugin off makes a run that fails and never goes live', async ({
+      page,
+    }) => {
+      const { handle, projectId } = await newRunProject(page);
+      const agentId = await geminiAgent(page, handle, projectId);
+      const name = `Nightly ${rand()}`;
+      await ok(
+        await page.request.post(`/api/projects/${projectId}/rules`, {
+          data: {
+            name,
+            trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+            enabled: false,
+            kind: 'prompt',
+            prompt: 'Update the docs.',
+            agentId,
+          },
+        }),
+        201,
+        'create scheduled spawner',
+      );
+      try {
+        await setPlatformPlugin(pa, 'gemini-cli', false);
+
+        await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+        await page.getByRole('button', { name: `More actions for ${name}` }).click();
+        await page
+          .getByRole('dialog', { name: `Actions for ${name}` })
+          .getByRole('button', { name: 'Run now' })
+          .click();
+        await expect(page.getByText('Run started', { exact: true })).toBeVisible();
+        let runId = '';
+        await expect
+          .poll(async () => {
+            const runs = RunListResponse.parse(
+              await ok(await page.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs'),
+            ).items;
+            runId = runs.find((r) => r.ruleName === name)?.id ?? '';
+            return runId;
+          })
+          .not.toBe('');
+
+        await expectPluginDisabledFailure(page, handle, projectId, runId);
+      } finally {
+        await setPlatformPlugin(pa, 'gemini-cli', true);
+      }
+    });
+
+    test('TC-17.4: a stopped Gemini CLI run resumes and goes live again with the plugin switched off', async ({
+      page,
+    }) => {
+      const { handle, projectId } = await newRunProject(page);
+      const agentId = await geminiAgent(page, handle, projectId);
+      const command = `gemini-${rand()}`;
+      await ruleWithAgent(page.request, handle, projectId, { command, agentId });
+      const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
+      try {
+        await waitForStatus(page, runId, 'idle', 90_000);
+        await ok(await page.request.post(`/api/runs/${runId}/stop`), 202, 'stop');
+        await waitForStatus(page, runId, 'paused', 90_000);
+
+        await setPlatformPlugin(pa, 'gemini-cli', false);
+
+        const run = await runOf(page, runId);
+        await page.goto(runUrl(handle, projectId, run.number));
+        await expect(runHeader(page).getByText('Paused', { exact: true })).toBeVisible({ timeout: 15_000 });
+        await page.getByRole('button', { name: 'Resume' }).click();
+
+        await waitForStatus(page, runId, 'idle', 120_000);
+        expect(FailureRun.parse(await runOf(page, runId)).failureCode).toBeNull();
+      } finally {
+        await cancelQuietly(page, runId);
+        await setPlatformPlugin(pa, 'gemini-cli', true);
       }
     });
   });

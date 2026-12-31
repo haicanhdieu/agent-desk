@@ -23,6 +23,7 @@ import {
   deleteAgent,
   deskAgentUrl,
   fakeAuthJson,
+  fakeGoogleSignIn,
   isCredentialPut,
   newToken,
   newTokenValue,
@@ -74,7 +75,6 @@ const RawAgents = z.object({
   items: z.array(z.object({ id: z.string(), credential: z.record(z.string(), z.unknown()) })),
 });
 const NOT_INSTALLED = [
-  'gemini-cli',
   'github-copilot-cli',
   'cursor',
   'amp',
@@ -843,6 +843,142 @@ test.describe('BR-51: refused agent and credential requests', () => {
     expect(await pointers(res)).toContain('/value');
     expect((await agentById(page.request, projectId, agent.id)).credential.set).toBe(false);
     expect(await secretFiles(agent.id)).toEqual([]);
+  });
+});
+
+/*
+ * The Gemini CLI agent form (spec 2026-12-30-tier1-agent-plugins: BR-4, BR-26).
+ */
+
+const REFUSED_FILE =
+  'A run cannot use this file. Paste the whole oauth_creds.json file from a Google sign-in; it must include a refresh token.';
+
+const secretInput = (page: Page) => page.getByRole('complementary').locator('input[type="password"]');
+
+/** Opens Add connector, picks Gemini CLI and fills the form with one credential choice; nothing is saved yet. */
+async function fillGeminiAgent(page: Page, name: string, choice: string, secret: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gemini CLI', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  await page.getByRole('radio', { name: choice, exact: true }).click();
+  await secretInput(page).fill(secret);
+}
+
+/** Presses "Save agent" and returns the status the credential save answered. */
+async function saveNewAgent(page: Page): Promise<number> {
+  const answered = page.waitForResponse(isCredentialPut);
+  await page.getByRole('button', { name: 'Save agent' }).click();
+  return (await answered).status();
+}
+
+/** None of `parts` is in the page's text or markup. */
+async function expectNotOnPage(page: Page, parts: string[]): Promise<void> {
+  const shown = `${await page.locator('body').innerText()}\n${await page.content()}`;
+  for (const [index, part] of parts.entries()) {
+    expect(shown.includes(part), `part ${index} of the secret is on the page`).toBe(false);
+  }
+}
+
+/** The token values of a fake sign-in file. */
+function tokensOf(file: string): string[] {
+  const parsed = z.object({ access_token: z.string(), refresh_token: z.string().optional() }).parse(JSON.parse(file));
+  return [parsed.access_token, ...(parsed.refresh_token === undefined ? [] : [parsed.refresh_token])];
+}
+
+test.describe('BR-4: a saved Gemini CLI agent', () => {
+  test('TC-4.1: an agent saved with an API key is listed after a reload and the key is shown nowhere', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Gemini ${rand()}`;
+    const key = `e2e-${randomBytes(12).toString('hex')}`;
+    await openList(page, handle, projectId);
+    await fillGeminiAgent(page, name, 'API key', key);
+    expect(await saveNewAgent(page)).toBe(200);
+    await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+    await page.reload();
+    await expect(rowOf(page, name)).toBeVisible();
+    await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await expect(agentPane(page).getByText(SET_LINE)).toBeVisible();
+    await expect(secretInput(page)).toHaveCount(0);
+    await expectNotOnPage(page, [key]);
+  });
+});
+
+test.describe('BR-26: an unusable Google sign-in file is refused', () => {
+  test.skip(process.env['E2E_BROKER_OFF'] === '1', 'needs the credential broker on (RUN_CREDENTIAL_BROKER=on)');
+
+  /**
+   * Saves a new agent with a file the case refuses, checks the banner and the field with `onField`, reloads, and checks
+   * that the agent is listed as Needs credential with nothing stored and no part of the file is on the page.
+   */
+  async function expectRefused(page: Page, file: string, parts: string[], onField: () => Promise<void>): Promise<void> {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Gemini ${rand()}`;
+    const before = (await listAgents(page.request, projectId)).map((a) => a.id);
+    await openList(page, handle, projectId);
+    await fillGeminiAgent(page, name, 'Sign-in file', file);
+    expect(await saveNewAgent(page)).toBe(422);
+    await expect(agentPane(page).getByText('Agent saved, credential not saved:')).toBeVisible();
+    await onField();
+    await expectNotOnPage(page, parts);
+
+    await page.reload();
+    await expect(rowOf(page, name)).toContainText('Needs credential');
+    const added = (await listAgents(page.request, projectId)).filter((a) => !before.includes(a.id));
+    expect(added.map((a) => ({ name: a.name, set: a.credential.set }))).toEqual([{ name, set: false }]);
+    await expectNotOnPage(page, parts);
+  }
+
+  const fieldInvalid = (page: Page) => () => expect(secretInput(page)).toHaveAttribute('aria-invalid', 'true');
+
+  test('TC-26.1: a file with no refresh token is refused with what a usable file needs and the agent keeps no credential', async ({
+    page,
+  }) => {
+    const file = fakeGoogleSignIn({ refreshToken: null });
+    await expectRefused(page, file, tokensOf(file), () =>
+      expect(page.getByRole('group', { name: 'Credential', exact: true }).getByText(REFUSED_FILE)).toBeVisible(),
+    );
+  });
+
+  test('TC-26.2: text that is not a sign-in file is refused on the credential field and the agent keeps no credential', async ({
+    page,
+  }) => {
+    const text = 'not a sign-in file';
+    await expectRefused(page, text, [text], fieldInvalid(page));
+  });
+
+  for (const c of [
+    { id: 'TC-26.3', what: 'a usable file with a refresh token', size: undefined },
+    {
+      id: 'TC-26.4',
+      what: 'a usable file of exactly 65,536 bytes',
+      size: 65_536,
+    },
+  ]) {
+    test(`${c.id}: ${c.what} is saved and listed, and the file is not shown`, async ({ page }) => {
+      const { handle, projectId } = await signInAndStartProject(page);
+      const name = `Gemini ${rand()}`;
+      const file = fakeGoogleSignIn(c.size === undefined ? {} : { padToBytes: c.size });
+      if (c.size !== undefined) expect(Buffer.byteLength(file)).toBe(c.size);
+      await openList(page, handle, projectId);
+      await fillGeminiAgent(page, name, 'Sign-in file', file);
+      expect(await saveNewAgent(page)).toBe(200);
+      await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+      await page.reload();
+      await expect(rowOf(page, name)).toBeVisible();
+      await expectNotOnPage(page, tokensOf(file));
+    });
+  }
+
+  test('TC-26.5: an otherwise usable file of 65,537 bytes is refused on the credential field and the agent keeps no credential', async ({
+    page,
+  }) => {
+    const file = fakeGoogleSignIn({ padToBytes: 65_537 });
+    expect(Buffer.byteLength(file)).toBe(65_537);
+    await expectRefused(page, file, [...tokensOf(file), 'x'.repeat(64)], fieldInvalid(page));
   });
 });
 

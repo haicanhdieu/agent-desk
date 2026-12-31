@@ -17,7 +17,8 @@ import {
 
 /*
  * Local end-to-end for the plugin setup guides served by the real API (spec 2026-12-29-plugin-user-guides: TC-5.6,
- * TC-6.1 to TC-6.5, TC-10.13, TC-10.14). Each test adds nothing: it only opens forms and guides.
+ * TC-6.1 to TC-6.5, TC-10.13, TC-10.14), and for the Gemini CLI guides (spec 2026-12-30-tier1-agent-plugins: TC-18.1 to
+ * TC-18.3, TC-19.1 to TC-19.3, TC-22.1 to TC-22.3, TC-27.1, TC-29.1). Each test adds nothing: it only opens forms and guides.
  * TC-5.6, TC-6.1 and TC-6.2 need the GitHub plugins (`PROVIDER_PLUGINS=github-code,github-board` plus the
  * `.env.example` list) and always run: on a stack without them they fail. Nothing is ever submitted to GitHub
  * (docs/runbooks/tests-and-e2e.md §3a).
@@ -29,12 +30,9 @@ function publicOrigin(baseURL: string | undefined): string {
   return new URL(z.url().parse(process.env['PUBLIC_ORIGIN'] ?? baseURL)).origin;
 }
 
-/** The first paragraph of a Claude Code guide in the repo: what the running API has to serve. */
-function firstParagraph(file: string): string {
-  const text = readFileSync(
-    new URL(`../../../../plugins/claude-agent/docs/user-guides/${file}`, import.meta.url),
-    'utf8',
-  );
+/** The first paragraph of a guide of `plugin` (its folder under `plugins/`): what the running API has to serve. */
+function firstParagraph(plugin: string, file: string): string {
+  const text = readFileSync(new URL(`../../../../plugins/${plugin}/docs/user-guides/${file}`, import.meta.url), 'utf8');
   const sentence = text.split('\n').find((line) => line !== '' && !line.startsWith('#'));
   // Up to the first mark the rendered guide drops.
   return z.string().min(20).parse(sentence?.split(/[*`[]/)[0]?.trim());
@@ -189,11 +187,100 @@ test.describe('Claude Code guides', () => {
 
       const body = await openGuide(page, pane, `Claude Code setup guide: ${c.choice}`);
 
-      await expect(body).toContainText(firstParagraph(c.file));
+      await expect(body).toContainText(firstParagraph('claude-agent', c.file));
       await expect(body).toContainText('Add your agent');
       await expect(body).toContainText('Credential type');
     });
   }
+});
+
+const GEMINI_CHOICES = [
+  {
+    n: 1,
+    choice: 'API key',
+    file: 'connect-gemini-cli-api-key.md',
+    create: 'Select Create API key and pick the project.',
+    who: 'a person with a Google account who may create API keys in the Google Cloud project',
+    billing: 'Google bills the use to the Google Cloud project that owns the key, per token at API rates',
+    error: 'A project variable has the same name as the credential variable, GEMINI_API_KEY',
+  },
+  {
+    n: 2,
+    choice: 'Vertex AI',
+    file: 'connect-gemini-cli-vertex-ai.md',
+    create: 'Select Create credentials, then API key.',
+    who: 'a person allowed to create API keys in the Google Cloud project',
+    billing: 'Google bills the use to the Google Cloud project that owns the key, per model and token.',
+    error: 'A project variable has the same name as the credential variable, GOOGLE_API_KEY',
+  },
+  {
+    n: 3,
+    choice: 'Sign-in file',
+    file: 'connect-gemini-cli-sign-in-file.md',
+    create: 'Choose Sign in with Google',
+    who: 'a person who holds a Gemini Code Assist Standard or Enterprise licence',
+    billing: 'The licence is a subscription, so runs are billed through it and not per token.',
+    error: 'A run cannot use this file',
+  },
+] as const;
+
+/** The guide of one choice of the Gemini CLI agent form. */
+async function openGeminiGuide(choice: string): Promise<Locator> {
+  const pane = await pickPlugin('Gemini CLI', 'Add agent');
+  await pane.getByRole('radio', { name: choice, exact: true }).click();
+  return openGuide(page, pane, `Gemini CLI setup guide: ${choice}`);
+}
+
+test.describe('Gemini CLI guides', () => {
+  for (const c of GEMINI_CHOICES) {
+    test(`TC-18.${c.n}: "Read the setup guide" with ${c.choice} selected opens that choice's guide`, async () => {
+      const body = await openGeminiGuide(c.choice);
+
+      await expect(body).toContainText(firstParagraph('gemini-cli-agent', c.file));
+      for (const other of GEMINI_CHOICES.filter((o) => o.n !== c.n)) {
+        await expect(body).not.toContainText(firstParagraph('gemini-cli-agent', other.file));
+      }
+    });
+
+    test(`TC-19.${c.n}: the ${c.choice} guide says where to create it, who can, billing, errors and dated vendor docs`, async () => {
+      const body = await openGeminiGuide(c.choice);
+
+      await expect(body).toContainText(c.create);
+      await expect(body.getByRole('heading', { name: 'Who can do it' })).toBeVisible();
+      await expect(body).toContainText(c.who);
+      await expect(body).toContainText(c.billing);
+      await expect(body.getByRole('heading', { name: 'Common errors' })).toBeVisible();
+      await expect(body).toContainText(c.error);
+      await expect(body.getByRole('heading', { name: 'Official docs' })).toBeVisible();
+      const docs = body.getByRole('listitem').filter({ hasText: /, checked \d{4}-\d{2}-\d{2}$/ });
+      await expect(docs.first().getByRole('link')).toHaveAttribute('href', /^https:\/\//);
+    });
+
+    test(`TC-22.${c.n}: the ${c.choice} guide warns that a run can stay showing as working`, async () => {
+      const body = await openGeminiGuide(c.choice);
+
+      await expect(body).toContainText(
+        'A used-up quota, an overloaded service or a wrong model name can leave a run showing as working.',
+      );
+      await expect(body).toContainText("check the run's terminal");
+      if (c.choice === 'Sign-in file') await expect(body).toContainText('So can a sign-in withdrawn during a run.');
+    });
+  }
+
+  test('TC-27.1: the sign-in file guide says which licences work and which accounts do not', async () => {
+    const body = await openGeminiGuide('Sign-in file');
+
+    await expect(body).toContainText('Only a Gemini Code Assist Standard or Enterprise licence works.');
+    await expect(body).toContainText("Google's free, AI Pro and AI Ultra accounts do not work");
+  });
+
+  test('TC-29.1: the sign-in file guide says to set GOOGLE_CLOUD_PROJECT as a project variable', async () => {
+    const body = await openGeminiGuide('Sign-in file');
+
+    await expect(body).toContainText(
+      "Set GOOGLE_CLOUD_PROJECT as a project variable to the licence's Google Cloud project ID",
+    );
+  });
 });
 
 test('Regression: the served OpenCode credentials file guide keeps deleting the file as its own step', async () => {
