@@ -1169,6 +1169,8 @@ for (const row of NEW_AGENT_RUNS) {
       }) => {
         const { handle, projectId } = await signInAndCreateProject(page);
         const key = `e2e-key-${randomBytes(8).toString('hex')}`;
+        // A Google API key that is not the run's own, as a repository can hold one: its shape alone masks it.
+        const found = `AIza${randomBytes(18).toString('hex').slice(0, 35)}`;
         const agent = await newAgent(page, handle, projectId, row, { type: 'api_key', value: key });
         const command = await ruleFor(page, handle, projectId, agent.id);
         const runId = await commentOnNewTicket(
@@ -1193,10 +1195,10 @@ for (const row of NEW_AGENT_RUNS) {
 
           // The fake pod holds only a placeholder, so the case hands it the key to print: in its output (a typed line),
           // in an activity item and in the question it asks, which the app quotes on the ticket.
-          await appendFile(`${podDir}/input`, `key-is ${key}\r`);
+          await appendFile(`${podDir}/input`, `key-is ${key} found-is ${found}\r`);
           await expect
             .poll(async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n'), { timeout: 30_000 })
-            .toContain('key-is ***');
+            .toContain('key-is *** found-is ***');
           await print(
             `agentdesk: activity ${b64(
               JSON.stringify({
@@ -1234,10 +1236,12 @@ for (const row of NEW_AGENT_RUNS) {
           // TC-15.1: the transcript.
           await expect(savedTranscript(page)).toContainText('key-is ***', { timeout: 30_000 });
           expect(JSON.stringify(await transcriptOf(page, runId))).not.toContain(key);
+          expect(JSON.stringify(await transcriptOf(page, runId))).not.toContain(found);
           // TC-15.2: the run log.
           const log = await (await page.request.get(`/api/runs/${runId}/log`)).text();
           expect(log).toContain('***');
           expect(log).not.toContain(key);
+          expect(log).not.toContain(found);
           // TC-15.3: the activity panel.
           const activity = page.locator('section').filter({ has: page.getByText('Activity', { exact: true }) });
           await expect(activity).toContainText('Printed ***');

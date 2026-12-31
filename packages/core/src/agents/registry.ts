@@ -1,4 +1,5 @@
 import { CONTRACT_VERSION, agentPluginId, type AgentManifest, type AgentPackage } from '@agentdesk/plugin-sdk';
+import { setSecretShapes } from '../redact';
 
 const major = (v: string): string => v.split('.')[0] ?? '';
 
@@ -50,6 +51,10 @@ export function createAgentRegistry(i: {
     );
   }
   const manifests = (): AgentManifest[] => [...installed.values()].map((p) => p.manifest);
+  setSecretShapes(
+    manifests().flatMap((m) => m.secretShapes),
+    'agents',
+  );
   return {
     get: (id) => installed.get(id),
     list: () => [...installed.values()],

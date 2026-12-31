@@ -20,7 +20,8 @@ runAgentContractSuite(geminiCliAgent, {
       body: recorded,
     },
   ],
-  credential: { type: 'api_key', value: 'fake-gemini-key-123' },
+  // Shaped as `secretShapes` says; built here so no scanner takes it for a real key.
+  credential: { type: 'api_key', value: `AIza${'fake'.repeat(8)}key` },
   baseUrl: null,
 });
 

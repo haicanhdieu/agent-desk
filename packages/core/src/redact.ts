@@ -144,12 +144,15 @@ export function maskCacheSize(): number {
   return maskCache.size;
 }
 
-/** Token shapes the installed provider plugins declare (manifest `secretShapes`), as compiled global regexes. */
-let providerPatterns: RegExp[] = [];
+/** Token shapes the installed plugins declare (manifest `secretShapes`), as compiled global regexes, per registry. */
+const pluginPatterns: Record<'providers' | 'agents', RegExp[]> = { providers: [], agents: [] };
 
-/** Replaces the provider token shapes `redact` masks. The registry calls it with every installed manifest's shapes. */
-export function setSecretShapes(sources: readonly string[]): void {
-  providerPatterns = sources.map((s) => new RegExp(s, 'g'));
+/**
+ * Replaces the token shapes of one plugin registry that `redact` masks. The provider and the agent registry each call it
+ * with every installed manifest's shapes.
+ */
+export function setSecretShapes(sources: readonly string[], registry: 'providers' | 'agents' = 'providers'): void {
+  pluginPatterns[registry] = sources.map((s) => new RegExp(s, 'g'));
 }
 
 /** Replaces every given secret (and the values inside a pasted credentials file) and well-known token pattern with `***`. */
@@ -162,7 +165,7 @@ export function redact(text: string, secrets: string[]): string {
   }
   out = out.replace(PEM_BLOCK, '***');
   for (const p of PATTERNS) out = out.replace(p, '***');
-  for (const p of providerPatterns) out = out.replace(p, '***');
+  for (const p of [...pluginPatterns.providers, ...pluginPatterns.agents]) out = out.replace(p, '***');
   return out;
 }
 

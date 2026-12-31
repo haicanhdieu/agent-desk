@@ -50,7 +50,8 @@ export const manifest: AgentManifest = {
     builtinModels: [...BUILTIN_MODELS],
     effortLevels: [],
   },
-  secretShapes: [],
+  // A Google API key, access token and refresh token.
+  secretShapes: ['AIza[A-Za-z0-9_-]{35}', 'ya29\\.[A-Za-z0-9_.-]{20,}', '1//[A-Za-z0-9_-]{30,}'],
   skillFolder: '.agents/skills',
   reservedEnvPrefixes: ['GEMINI_', 'GOOGLE_GEMINI_', 'GOOGLE_GENAI_'],
   // The marks the pinned CLI drew (test/fixtures/spike.json), with tool calls in boxes.

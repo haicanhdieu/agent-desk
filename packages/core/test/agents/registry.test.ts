@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claudeAgent } from '@agentdesk/plugin-claude-agent';
 import { codexAgent } from '@agentdesk/plugin-codex-agent';
 import { geminiCliAgent } from '@agentdesk/plugin-gemini-cli-agent';
@@ -6,6 +6,7 @@ import { githubCopilotCliAgent } from '@agentdesk/plugin-github-copilot-cli-agen
 import { opencodeAgent } from '@agentdesk/plugin-opencode-agent';
 import { CONTRACT_VERSION, agentPluginId, type AgentPackage } from '@agentdesk/plugin-sdk';
 import { createAgentRegistry } from '../../src/agents/registry';
+import { redact, setSecretShapes } from '../../src/redact';
 
 function pkg(id: string, contractVersion: string = CONTRACT_VERSION): AgentPackage {
   return {
@@ -113,5 +114,16 @@ describe('agent registry', () => {
       expect.objectContaining({ agent: 'old', contractVersion: '99.0.0', supported: CONTRACT_VERSION }),
       expect.stringContaining('left out'),
     );
+  });
+});
+
+describe('agent secret shapes', () => {
+  afterEach(() => setSecretShapes([], 'agents'));
+
+  it('masks a Google key or token that is not the run’s own', () => {
+    createAgentRegistry({ enabled: ['gemini-cli-agent'], packages: [geminiCliAgent], log: { warn: vi.fn() } });
+    // Built here so no scanner takes them for real ones.
+    const found = [`AIza${'x'.repeat(35)}`, `ya29.${'y'.repeat(40)}`, `1//${'z'.repeat(43)}`];
+    expect(redact(found.join(' '), [])).toBe('*** *** ***');
   });
 });
