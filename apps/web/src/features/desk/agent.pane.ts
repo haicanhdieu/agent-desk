@@ -289,6 +289,8 @@ export function useAgentPane({
   };
   const onReplaceCredential: AgentPaneProps['onReplaceCredential'] = async (credential, { makeDefault }) => {
     const afterPartialAdd = saver.partial?.agentId === saved.id;
+    // What the add refused says nothing about this attempt.
+    saver.clearFieldErrors();
     const done = await replace.replace(credential.type, credential.value, credential.baseUrl);
     // The pane reads the agent from the list: refresh it after any attempt (a failed write after an address change
     // leaves the new address with no credential).

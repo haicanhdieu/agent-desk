@@ -272,6 +272,8 @@ export function useSaveAgent(org: string, projectId: string) {
     progress,
     fieldErrors,
     partial,
+    /** Drops the field messages only: a new credential attempt replaces them, the partial-add banner stays. */
+    clearFieldErrors: () => setFieldErrors({}),
     /** Drops the field messages and the partial-add banner (the pane closed or changed). */
     reset: () => {
       setFieldErrors({});

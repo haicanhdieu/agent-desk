@@ -4,6 +4,7 @@ import { act, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentPaneValues } from '@/components';
+import { ToastProvider } from '@/ds';
 import { agentPaneAgent } from '@/mocks/agent';
 import { agentsFixture } from '@/mocks/dto/agents';
 import type { AgentPaneAgent } from '@/mocks/types';
@@ -21,6 +22,7 @@ import {
   type AddResult,
   type EditResult,
 } from './agent.form';
+import { useAgentPane, useAgentTester } from './agent.pane';
 import { checklistKey } from '../onboarding/checklist';
 import { setupQueries } from '../setup-script/queries';
 import { agentsKey, deskQueries, rulesKey } from './queries';
@@ -363,6 +365,63 @@ describe('useSaveAgent add', () => {
     expect(keys).toContainEqual(checklistKey('alice'));
     // An agent added later gets its folder links; the scan must not wait out its staleTime.
     expect(keys).toContainEqual(deskQueries.skillLinks('alice', projectId).queryKey);
+  });
+});
+
+describe('useAgentPane after a partial add', () => {
+  it('a replace refused only on the address no longer shows the refusal of the added file (F3-6)', async () => {
+    const refuse = (pointer: string, detail: string) =>
+      scenarios.problem('agents.putCredential', {
+        status: 422,
+        title: 'Validation failed',
+        type: 'validation',
+        errors: [{ pointer, detail }],
+      });
+    refuse('/value', 'A run cannot use this file.');
+    const { wrapper: Query } = withClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(Query, null, createElement(ToastProvider, null, children));
+    let createdId: string | undefined;
+    const initialProps: { add?: string; edit?: string } = { add: 'claude' };
+    const { result, rerender } = renderHook(
+      (param: { add?: string; edit?: string }) =>
+        useAgentPane({
+          org: 'alice',
+          projectId,
+          add: param.add,
+          edit: param.edit,
+          mayUpdate: true,
+          maySecret: true,
+          tester: useAgentTester('alice', projectId),
+          plugins: [],
+          onClose: () => undefined,
+          onBack: () => undefined,
+          onOpenAgent: (id) => (createdId = id),
+        }),
+      { wrapper, initialProps },
+    );
+
+    act(() =>
+      result.current.pane?.onSubmit?.({
+        ...noValues,
+        provider: 'claude',
+        name: 'Claude - Refused',
+        credential: { type: 'api_key', value: secret },
+      }),
+    );
+    await vi.waitFor(() => expect(createdId).toBeDefined());
+    rerender({ edit: createdId });
+    await vi.waitFor(() => expect(result.current.pane?.agent).toBeDefined());
+    expect(result.current.pane?.fieldErrors).toEqual({ value: 'A run cannot use this file.' });
+
+    refuse('/baseUrl', 'Use a public https address.');
+    await act(async () => {
+      await result.current.pane?.onReplaceCredential?.(
+        { type: 'api_key', value: secret, baseUrl: 'https://llm.example.com' },
+        { makeDefault: false },
+      );
+    });
+    expect(result.current.pane?.fieldErrors).toEqual({ baseUrl: 'Use a public https address.' });
   });
 });
 
