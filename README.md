@@ -79,7 +79,7 @@ Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To tri
 ### Choose the agent and its instructions
 
 - **Several agents per project:** each has its own tool, model and credential, and one is the default. A spawner can pick another agent, model or effort level.
-- **Your own accounts:** sign in with a subscription or use an API key. Claude Code and OpenCode can also point at your own API address.
+- **Your own accounts:** sign in with a subscription or use an API key. Claude Code, OpenCode and GitHub Copilot CLI can also point at your own API address.
 - **Skills:** `SKILL.md` files in your repository, shared by all agents in the project. You can edit them in the web app, and every change opens a pull or merge request for review.
 - **Starting points:** project setup offers two starter skills, `code-build` and `code-review`. A spawner can also use a custom prompt instead of a skill.
 - **Agent plugins:** plugins that your repository declares for Claude Code, Codex or OpenCode are installed for each new run.
@@ -114,7 +114,7 @@ Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To tri
 
 - **Capacity:** CPU and memory limits for the platform, each organization and each project, with a guaranteed share and a maximum. Unused capacity can be borrowed. Runs that don't fit wait in a queue that shows why.
 - **Run limits:** how long a run may work, how long it may wait for you, and how long its session is kept.
-- **Usage:** Claude Code runs show tokens and an estimated cost. OpenCode and Gemini CLI runs show tokens only, and Codex runs show neither yet.
+- **Usage:** Claude Code runs show tokens and an estimated cost. OpenCode, Gemini CLI and GitHub Copilot CLI runs show tokens only, and Codex runs show neither yet.
 
 ### Manage people and access
 
@@ -126,16 +126,16 @@ Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To tri
 
 ## Works with
 
-| Area          | Today                                                         | Planned            |
-| ------------- | ------------------------------------------------------------- | ------------------ |
-| Agents        | Claude Code, OpenAI Codex, OpenCode, Gemini CLI               | GitHub Copilot CLI |
-| Code hosts    | GitHub, GitLab                                                |                    |
-| Ticket boards | GitHub Issues, GitLab Issues, Jira Cloud, Trello              | Monday, Asana      |
-| Sign-in       | GitHub, GitLab, Google, Keycloak, any OpenID Connect provider |                    |
+| Area          | Today                                                               | Planned       |
+| ------------- | ------------------------------------------------------------------- | ------------- |
+| Agents        | Claude Code, OpenAI Codex, OpenCode, Gemini CLI, GitHub Copilot CLI |               |
+| Code hosts    | GitHub, GitLab                                                      |               |
+| Ticket boards | GitHub Issues, GitLab Issues, Jira Cloud, Trello                    | Monday, Asana |
+| Sign-in       | GitHub, GitLab, Google, Keycloak, any OpenID Connect provider       |               |
 
-Agents, code hosts and boards are plugins, which can be switched off for the platform or for one organization. A new installation starts with GitHub and the four agents, and the operator adds GitLab, Jira and Trello in the configuration. A platform admin sets up the sign-in methods.
+Agents, code hosts and boards are plugins, which can be switched off for the platform or for one organization. A new installation starts with GitHub and the five agents, and the operator adds GitLab, Jira and Trello in the configuration. A platform admin sets up the sign-in methods.
 
-The [connection guides](docs/user-guides/README.md) show how to connect each one. Gemini CLI was tested against stand-in Google servers only, not checked with a real account. To add an agent, see [build-an-agent-plugin.md](docs/runbooks/build-an-agent-plugin.md).
+The [connection guides](docs/user-guides/README.md) show how to connect each one. Gemini CLI and GitHub Copilot CLI were tested against stand-in vendor servers only, not checked with a real account. To add an agent, see [build-an-agent-plugin.md](docs/runbooks/build-an-agent-plugin.md).
 
 ### Work outside software
 
@@ -155,7 +155,7 @@ Agent Desk can run any step you can write as a skill. Today a few things still a
 
 **What to know before you give agents access:**
 
-- Claude Code, Codex and Gemini CLI run without permission prompts inside the sandbox, and a ticket can contain text written by a stranger. Give a run only the access you would give the job.
+- Claude Code, Codex, Gemini CLI and GitHub Copilot CLI run without permission prompts inside the sandbox, and a ticket can contain text written by a stranger. Give a run only the access you would give the job.
 - An agent can use its connection for as long as the run lives. On GitHub, that can include merging a pull request.
 - Blocking private network addresses needs a cluster network plugin that enforces network policies. Limited and None network access need [prepared servers](docs/runbooks/platform-setup.md#preparing-the-servers), and have been tested in containers but not yet on a real Kubernetes cluster.
 

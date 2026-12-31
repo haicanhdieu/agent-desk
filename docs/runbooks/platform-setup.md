@@ -39,7 +39,7 @@ The migrate step (`apps/api/src/migrate.ts`) also needs `DATABASE_ADMIN_URL` and
 
 The `api` and `worker` images already set `NODE_ENV=production`, so these rules apply without a setting, and `/api/docs` (Swagger) is not served. `DATABASE_OWNER_URL` (connection as `agentdesk_owner`) and `DATABASE_ADMIN_URL` (a Postgres superuser on the `postgres` database) are optional for the api and worker; only the migrate step needs the admin URL and fails without it.
 
-**Agents.** With `PROVIDER_PLUGINS` unset, every agent the build ships is installed. A deployment that sets its own list MUST add `gemini-cli-agent` to offer Gemini CLI.
+**Agents.** With `PROVIDER_PLUGINS` unset, every agent the build ships is installed. A deployment that sets its own list MUST add `gemini-cli-agent` to offer Gemini CLI and `github-copilot-cli-agent` to offer GitHub Copilot CLI. The runner image and the worker MUST be deployed together.
 
 **Gemini CLI sign-in renewal (optional).** For agents that use a pasted Google sign-in file, set `AGENTDESK_GEMINI_OAUTH_CLIENT_ID` and `AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET` on the worker to the published OAuth client values of Gemini CLI, the secret through your secret manager. Without them a sign-in is used until its token expires and is not renewed; the worker logs `Google sign-in renewal is not configured`. API key and Vertex AI agents need neither.
 
@@ -107,7 +107,7 @@ Runs and setup tests accept a repository (code) connection that holds a personal
 
 ### Jira and Trello (optional)
 
-Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS`, keeping the agent ids (`claude-agent,codex-agent,opencode-agent,gemini-cli-agent`), and restart the api and worker ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
+Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS`, keeping the agent ids (`claude-agent,codex-agent,opencode-agent,gemini-cli-agent,github-copilot-cli-agent`), and restart the api and worker ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
 
 **Jira.** Connect with the pasted token way (site URL, email, API token). It needs no deployment config, and there is no Atlassian OAuth app or `JIRA_CLIENT_*` setting. The token's account needs "Browse users and groups" for the provider-users list. Connecting also tries to register a `comment_created` webhook. That needs Jira admin permission on the site; if it is refused the api logs it and the project keeps polling.
 

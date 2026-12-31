@@ -1,6 +1,6 @@
 # Build an agent plugin
 
-Add a new agent CLI (like Claude Code, Codex, OpenCode or Gemini CLI) as a plugin: its package, its runner folder and its tests. The rules are in [ADR-0105](../adr/0105-provider-plugins-and-connections.md) (plugin contract and runner layout), [ADR-0107](../adr/0107-run-sandbox-and-secrets.md) (the pod and the image), [ADR-0108](../adr/0108-run-lifecycle.md) (the line protocol, including the activity line) and [ADR-0111](../adr/0111-agents-models-prompts-usage.md) (agent behaviour).
+Add a new agent CLI (like Claude Code, Codex, OpenCode, Gemini CLI or GitHub Copilot CLI) as a plugin: its package, its runner folder and its tests. The rules are in [ADR-0105](../adr/0105-provider-plugins-and-connections.md) (plugin contract and runner layout), [ADR-0107](../adr/0107-run-sandbox-and-secrets.md) (the pod and the image), [ADR-0108](../adr/0108-run-lifecycle.md) (the line protocol, including the activity line) and [ADR-0111](../adr/0111-agents-models-prompts-usage.md) (agent behaviour).
 
 **Applies to:** a new `plugins/<id>-agent` package. Adding a dependency (a new package, a CLI, a CI action) needs human approval first ([AGENTS.md](../../AGENTS.md)).
 
@@ -51,6 +51,8 @@ Add a new agent CLI (like Claude Code, Codex, OpenCode or Gemini CLI) as a plugi
 ```
 
 - `install.version` MUST be an exact version. `install.sha256` is the digest of the package tarball; `install-agents.mjs` refuses a mismatch. The field is optional in the schema, but every built-in plugin sets it, and so MUST a new one.
+- `install.verify` is an optional list of `{ "path", "sha256" }`, the path relative to the install dir; the build refuses a mismatch. Use it for a platform binary that the CLI's package pulls in (GitHub Copilot CLI pins its linux arm64 binary, so an amd64 build fails).
+- An address the CLI is given (an own provider) is passed on by `commands.sh` as `AGENT_ENDPOINT_URL`, so the runner checks it as public and shows its origin on the launch line. It runs before `prepare.sh`.
 - `managedConfigs[].target` MUST be an absolute path under `/etc`; the Dockerfile refuses anything else. Each file is copied there root-owned with mode 0644, so the run user cannot edit it. A plugin may list several (Gemini CLI has one per sign-in choice).
 - Every `plugins/<id>-agent` with a `runner/` folder MUST have `runner/runner.json`: the image build reads it for each such folder.
 - `pluginsInstall` is left out when the agent installs no repository plugins.

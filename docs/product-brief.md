@@ -140,7 +140,7 @@ Everything here is available unless marked **Partial** or **Planned**.
 - Skills are viewed, created and edited in the web app. Every change opens a pull or merge request, so a person can review it.
 - Two starter skills, `code-build` and `code-review`, are offered during project setup.
 - A spawner can use a custom prompt instead of a skill.
-- **Partial:** usage and cost. Claude Code runs show tokens and an estimated cost. OpenCode and Gemini CLI show tokens without a cost. Codex shows neither.
+- **Partial:** usage and cost. Claude Code runs show tokens and an estimated cost. OpenCode, Gemini CLI and GitHub Copilot CLI show tokens without a cost. Codex shows neither.
 
 ### Watching and stepping in
 
@@ -202,11 +202,12 @@ One plugin can be both repository and board. Signing in with GitHub and connecti
 | OpenAI Codex                                     | Agent                | A sign-in file, or an API key                                               |
 | OpenCode                                         | Agent                | A credentials file, or an API address and key. Can be empty                 |
 | Gemini CLI                                       | Agent                | An API key, a Google Cloud API key for Vertex AI, or a Google sign-in file  |
+| GitHub Copilot CLI                               | Agent                | A GitHub token, or an API endpoint and key                                  |
 | GitHub, GitLab, Google, Keycloak, OpenID Connect | Sign-in              | A platform admin enters the details of an app registered with that provider |
 
-Gemini CLI was tested against stand-in Google servers only, not checked with a real account. OpenID Connect covers any other identity system that supports that standard. A "fake" plugin exists for development and tests only.
+Gemini CLI and GitHub Copilot CLI were tested against stand-in vendor servers only, not checked with a real account. OpenID Connect covers any other identity system that supports that standard. A "fake" plugin exists for development and tests only.
 
-**Planned:** more agents (GitHub Copilot CLI and others), and more boards, such as Monday and Asana. Ready-made workflows outside software development are also planned. Every project needs a code repository, even if its tickets live elsewhere.
+**Planned:** more agents, and more boards, such as Monday and Asana. Ready-made workflows outside software development are also planned. Every project needs a code repository, even if its tickets live elsewhere.
 
 ### Turning a plugin on
 
