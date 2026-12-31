@@ -1360,7 +1360,88 @@ test.describe('#729: the dropdowns on a phone screen', () => {
     const picked = cards.locator(':scope > *').filter({ has: page.getByRole('radio', { checked: true }) });
     await expect(picked).toBeInViewport({ ratio: 1 });
   });
+
+  // On the 844px phone of this block the control sits too low for the list to fit under it; 1100px leaves the room.
+  for (const { height, where } of [
+    { height: 1100, where: 'below' },
+    { height: 844, where: 'above' },
+  ]) {
+    test(`#783: a searchable repository list that opens ${where} stays on screen with its search box, also filtered`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height });
+      await nineRepositories(page);
+      const opened = await choose(page, 'Repository');
+      await connectionSelect(opened).selectOption(items.githubBoth.id);
+
+      const cards = await openSelect(opened, 'Repository');
+
+      const list = opened.getByRole('dialog', { name: 'Repository', exact: true });
+      const search = opened.getByRole('searchbox', { name: 'Search repositories' });
+      await expect(list).toBeInViewport({ ratio: 1 });
+      await expect(search).toBeInViewport({ ratio: 1 });
+      const control = await paneSelect(opened, 'Repository').boundingBox();
+      const box = await list.boundingBox();
+      const searchBefore = await search.boundingBox();
+      if (!control || !box || !searchBefore) throw new Error('the control, the list and its search box must show');
+      expect(box.y < control.y ? 'above' : 'below').toBe(where);
+
+      await search.fill('repo-9');
+
+      await expect(cards.getByRole('radio')).toHaveCount(1);
+      await expect(list).toBeInViewport({ ratio: 1 });
+      await expect(search).toBeInViewport({ ratio: 1 });
+      expect((await search.boundingBox())?.y).toBe(searchBefore.y);
+    });
+  }
+
+  test('#783: an open Trigger mode list stays beside its control when the screen gets shorter', async ({ page }) => {
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Repository');
+    await openSelect(opened, 'Trigger mode');
+    const list = opened.getByRole('dialog', { name: 'Trigger mode', exact: true });
+    await expect(list).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 390, height: 740 });
+
+    await expect(list).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => gapToControl(paneSelect(opened, 'Trigger mode'), list)).toBe(4);
+  });
+
+  test('#783: an open Trigger mode list stays beside its control when the pane scrolls', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 560 });
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Repository');
+    await openSelect(opened, 'Trigger mode');
+    const list = opened.getByRole('dialog', { name: 'Trigger mode', exact: true });
+    const control = paneSelect(opened, 'Trigger mode');
+    const before = await control.boundingBox();
+
+    await control.evaluate((el) => {
+      let scroller = el.parentElement;
+      while (
+        scroller &&
+        !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      )
+        scroller = scroller.parentElement;
+      if (!scroller) throw new Error('nothing around the control scrolls');
+      scroller.scrollBy(0, 40);
+    });
+
+    // The case only means something once the control has moved.
+    expect((await control.boundingBox())?.y).not.toBe(before?.y);
+    await expect.poll(() => gapToControl(control, list)).toBe(4);
+    await expect(list).toBeInViewport({ ratio: 1 });
+  });
 });
+
+/** The room between a control and its open list, whichever side of it the list is on. */
+async function gapToControl(control: Locator, list: Locator): Promise<number> {
+  const a = await control.boundingBox();
+  const b = await list.boundingBox();
+  if (!a || !b) throw new Error('the control and the open list must both be on screen');
+  return Math.round(b.y < a.y ? a.y - (b.y + b.height) : b.y - (a.y + a.height));
+}
 
 /** How each line of the removed status banner began. No block says any of these. */
 const BANNER_LINE =
