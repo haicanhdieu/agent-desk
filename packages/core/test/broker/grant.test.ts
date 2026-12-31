@@ -239,6 +239,8 @@ describe('fillPathTemplate', () => {
   it.each([
     ['the whole id', '*'],
     ['its last segment', 'a/*'],
+    ['the whole id as a double star', '**'],
+    ['its last segment as a double star', 'a/**'],
   ])('refuses an id whose segment would read as a wildcard: %s', (_name, bad) => {
     expect(fillPathTemplate('/r/{repoPath}', { ...run, repoPath: bad })).toBeNull();
   });
