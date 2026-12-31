@@ -170,8 +170,9 @@ switch (input.hook_event_name) {
     if (isAsk) emit('working');
     break;
   case 'ErrorOccurred':
-    // Only a model call the CLI says it cannot recover from.
-    if (own && input.error_context === 'model_call' && input.recoverable === false) emit('needs_input', 'error -');
+    // Any failed model call: the CLI marks a refused key or an unknown model `recoverable` too, and then fires no Stop.
+    // The next tool call or prompt puts the run back to working.
+    if (own && input.error_context === 'model_call') emit('needs_input', 'error -');
     break;
   case 'Stop':
     if (!own) break;

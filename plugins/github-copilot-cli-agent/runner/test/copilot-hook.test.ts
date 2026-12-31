@@ -93,11 +93,27 @@ describe('copilot hook state lines', () => {
     expect(await lines()).toEqual(['agentdesk: state needs_input error -']);
   });
 
+  // The CLI marks every refusal it was recorded with as recoverable, and then fires no Stop.
+  it.each(['unauthorized', 'model_not_supported'])(
+    'the recorded %s model call error is needs_input error',
+    async (code) => {
+      const event = await recorded('ErrorOccurred', (e) => JSON.stringify(e.error).includes(code));
+      expect(event.recoverable).toBe(true);
+      send(event);
+      expect(await lines()).toEqual(['agentdesk: state needs_input error -']);
+    },
+  );
+
+  it('a tool call after a model call error is working again', async () => {
+    send(await recorded('ErrorOccurred'));
+    send(await recorded('PreToolUse'));
+    expect(await lines()).toEqual(['agentdesk: state needs_input error -', 'agentdesk: state working']);
+  });
+
   it.each([
     ['tool_execution', false],
     ['system', false],
     ['user_input', false],
-    ['model_call', true],
   ])('an error in %s with recoverable %s changes nothing', async (context, recoverable) => {
     send(await failure(context, recoverable));
     expect(await lines()).toEqual([]);

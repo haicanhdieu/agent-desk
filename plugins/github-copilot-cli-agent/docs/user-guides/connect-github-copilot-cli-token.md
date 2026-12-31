@@ -65,13 +65,13 @@ A GitHub token cannot be tested on its own, so the agent shows **Not checkable**
 
 ## Common errors
 
-| Problem                                     | Fix                                                                                                                          |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| A run fails at start                        | A project variable has the same name as the credential variable, `COPILOT_GITHUB_TOKEN`. Remove it                           |
-| The run's terminal asks you to sign in      | GitHub refused the token: it is expired, classic, copied only in part or lacks **Copilot Requests**. Replace it on the agent |
-| A run keeps showing as working              | Check the run's terminal for a sign-in, rate limit or model name message                                                     |
-| Runs stop on a rate limit or a used-up plan | Wait for the limit to reset, or check the token owner's Copilot plan                                                         |
-| Runs cannot use a model                     | Pick another model, or check that the token owner's plan allows it                                                           |
+| Problem                                     | Fix                                                                                                                                                                              |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A run fails at start                        | A project variable has the same name as the credential variable, `COPILOT_GITHUB_TOKEN`. Remove it                                                                               |
+| The run's terminal asks you to sign in      | GitHub refused the token: it is expired, classic, copied only in part or lacks **Copilot Requests**. Replace it on the agent. The run shows as needing you after about 5 minutes |
+| A run needs you but asked nothing           | Check the run's terminal for a sign-in, rate limit or model name message                                                                                                         |
+| Runs stop on a rate limit or a used-up plan | Wait for the limit to reset, or check the token owner's Copilot plan                                                                                                             |
+| Runs cannot use a model                     | Pick another model, or check that the token owner's plan allows it                                                                                                               |
 
 Agent Desk marks the repository folder as trusted, so the repository's own hooks, skills and MCP servers load in a run. They and the repository's own commands see the run's values too, so connect only repositories you trust with them.
 

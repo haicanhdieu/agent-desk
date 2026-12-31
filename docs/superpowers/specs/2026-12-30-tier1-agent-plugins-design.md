@@ -724,7 +724,7 @@ The repository's own commands in the agent's shell see these values too, and the
 
 **State when the vendor refuses the credential or a turn fails:**
 
-- Copilot: `errorOccurred` with `errorContext: model_call` and `recoverable: false` gives `needs_input error -`. Other contexts change nothing.
+- Copilot: any `errorOccurred` with `errorContext: model_call` gives `needs_input error -`, whatever `recoverable` says: the CLI marks a refused key and an unknown model recoverable and then fires no other hook. The next tool call or prompt gives `working` again. Other contexts change nothing. A token refused at start fires no hook, so the startup check gives needs-input after 5 minutes.
 - Gemini: AfterAgent with `prompt_response` exactly `[no response text]` and no declared state gives `needs_input error -`, without asking for another turn. If text came before the failure, the normal end-of-turn rule applies: one more turn is asked for, and `stop_hook_active` then gives `needs_input undeclared`.
 - Known gap, Gemini: on the sign-in screen (a 401) and on the quota, overload or unknown-model dialog no hook fires, so the run stays "working" until a person looks or its time limit ends it. This is written in ADR-0105 and the guide.
 - Sign-in file: a sign-in Google no longer accepts fails the run at start with a clear reason (`AgentSignInReauth`), or shows as needs-input by the startup check. If it is withdrawn while a run is working, the known gap applies.
@@ -880,7 +880,7 @@ Every credential choice has a broker gate case: Gemini API key, Vertex AI key an
 
 Hook tests on recorded payloads cover the states in Other decisions:
 
-- Copilot: a non-recoverable `model_call` error gives `needs_input error -`; other contexts and a recoverable error change nothing.
+- Copilot: any `model_call` error gives `needs_input error -`; other contexts change nothing.
 - Gemini: the exact `[no response text]` gives `needs_input error -` with no further turn; with text it asks once more, then `stop_hook_active` gives `needs_input undeclared`; a declared state wins.
 
 Resume (BR-11, BR-13), for both agents:
