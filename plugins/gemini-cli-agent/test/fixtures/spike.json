@@ -1,0 +1,222 @@
+{
+  "version": "0.74.1",
+  "recordedOn": "2026-12-30, linux-arm64, inside node:22 slim under tmux, on a docker network with no route out, with placeholder credentials. Not checked with a real account.",
+  "pin": {
+    "package": "@google/gemini-cli",
+    "version": "0.74.1",
+    "npmIntegrity": "sha512-QeBEtT+qh/1nqv+MxV6gGlGNzitJ0X5B2cy77vmAz35vlcwxYYGua1H7KsSn38MUsEceL7IqV7Ok/kgoAb/ZJg==",
+    "npmShasum": "0fa536e116d80e3e3c44cea93a74dceac65b6899",
+    "sha256": "12d15ca4ec5e94022ef7a82ea18328beb3c785d3cdb5fc1c42504f84bf2ae412"
+  },
+  "credentialEnv": {
+    "api_key": "GEMINI_API_KEY",
+    "oauth_token": "GOOGLE_API_KEY",
+    "auth_json": null,
+    "source": "observed on the fake host",
+    "note": "auth_json is the file ~/.gemini/oauth_creds.json (0600). The sign-in choice also needs GOOGLE_GENAI_USE_GCA=true and, for a licence, GOOGLE_CLOUD_PROJECT (documented)."
+  },
+  "home": {
+    "env": null,
+    "authFile": "oauth_creds.json",
+    "default": "~/.gemini",
+    "source": "observed on the fake host"
+  },
+  "endpointEnv": "GOOGLE_GEMINI_BASE_URL",
+  "endpointNote": "Set to the public Google address by the runner; Gemini has no address field in Agent Desk. documented",
+  "modelFlag": "--model=<name>",
+  "builtinModels": [
+    {
+      "id": "gemini-3.8-flash",
+      "label": "Gemini 3.8 Flash"
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "label": "Gemini 3.5 Flash"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "label": "Gemini 3.5 Flash Lite"
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "label": "Gemini 3.1 Flash Lite"
+    },
+    {
+      "id": "gemini-3-flash",
+      "label": "Gemini 3 Flash"
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "label": "Gemini 2.5 Pro"
+    },
+    {
+      "id": "gemma-4-31b-it",
+      "label": "Gemma 4 31B"
+    },
+    {
+      "id": "gemma-4-26b-a4b-it",
+      "label": "Gemma 4 26B A4B"
+    }
+  ],
+  "builtinModelsNote": "VALID_GEMINI_MODELS of the pinned package (config/models.js) without previews and without the \"none\" placeholder. Labels are ours. Read in the package, not run.",
+  "modelList": {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models",
+    "auth": "x-goog-api-key: <api key>",
+    "appliesTo": "api_key only",
+    "answerShape": "{ models: [{ name: \"models/<id>\", displayName, supportedGenerationMethods: [] }], nextPageToken? }",
+    "source": "documented"
+  },
+  "check": {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models",
+    "appliesTo": "api_key; oauth_token and auth_json are unsupported",
+    "results": "200 with models = ok; 400 API_KEY_INVALID, 401, 403 = rejected",
+    "source": "documented"
+  },
+  "hosts": {
+    "api_key": ["generativelanguage.googleapis.com"],
+    "oauth_token": ["aiplatform.googleapis.com"],
+    "auth_json": ["cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com"],
+    "paths": {
+      "api_key": [
+        "POST /v1beta/models/<model>:generateContent",
+        "POST /v1beta/models/<model>:streamGenerateContent?alt=sse"
+      ],
+      "oauth_token": [
+        "POST /v1beta1/publishers/google/models/<model>:generateContent",
+        "POST /v1beta1/publishers/google/models/<model>:streamGenerateContent?alt=sse"
+      ],
+      "auth_json": [
+        "POST cloudcode-pa /v1internal:loadCodeAssist",
+        "POST cloudcode-pa /v1internal:listExperiments",
+        "POST cloudcode-pa /v1internal:retrieveUserQuota",
+        "POST cloudcode-pa /v1internal:generateContent",
+        "POST cloudcode-pa /v1internal:streamGenerateContent",
+        "POST oauth2 /tokeninfo",
+        "GET www /oauth2/v2/userinfo"
+      ]
+    },
+    "source": "observed on the fake host",
+    "note": "The us and eu aiplatform hosts are documented, not run. The sign-in refresh (POST oauth2 /token) was not triggered: the file had a far expiry_date."
+  },
+  "headerForm": {
+    "api_key": "x-goog-api-key: <key>",
+    "oauth_token": "x-goog-api-key: <key>",
+    "auth_json": "Authorization: Bearer <access_token>",
+    "tokenExchange": "none: the CLI sent the credential itself in every request",
+    "source": "observed on the fake host"
+  },
+  "refusals": {
+    "source": "observed on the fake host",
+    "api_key_400_key_invalid": "no sign-in screen; API error on screen; AfterAgent with prompt_response \"[no response text]\"",
+    "api_key_401": "the same as 400",
+    "vertex_400_key_invalid": "the same as api_key",
+    "vertex_401": "the same as api_key",
+    "sign_in_file_refused_at_start": "tokeninfo refused: the CLI prints a Google authorization URL and asks for a code; no hook fires",
+    "sign_in_file_refused_during_a_turn": "401 from cloudcode-pa: AfterAgent with \"[no response text]\"",
+    "unknown_model": "dialog \"Model ... was not found or is invalid\" (Keep trying / Stop); no hook after PreCompress; without --model the dialog names the routing model and offers another one",
+    "quota_429": "retries for more than 80 seconds with \"Thinking...\"; no hook after PreCompress"
+  },
+  "resume": {
+    "command": "gemini --approval-mode yolo --skip-trust [--model=] --resume <uuid> [-i <prompt>]",
+    "source": "observed on the fake host",
+    "observed": {
+      "promptWithResume": "history in the model request for session logs of 36 KB, 176 KB and 526 KB (3 of 3 each)",
+      "promptWithResumeLargeLog": "LOST in 1 of 3 runs at 1.75 MB and in 1 of 1 at 5 MB: the request held only the session context and the new prompt, while the session looked resumed",
+      "cause": "read in the package (interactiveCli, useSessionResume and the initialPrompt effect): the -i prompt is submitted without waiting for resumeChat",
+      "slowBeforeAgentHook": "a BeforeAgent hook that waits 4 seconds kept the history in 3 of 3 runs at 5 MB. This is a timing margin, not a guarantee",
+      "secondResume": true,
+      "killedInTheFirstModelCall": true,
+      "killedAfterAToolCall": true,
+      "afterABranchSwitch": true,
+      "withANewerSessionInTheFolder": true,
+      "killedBeforeTheFirstPromptWasSaved": "fails visibly: exit 42, \"Error resuming session: Invalid session identifier\"",
+      "unknownId": "exit 42 with the same message",
+      "sessionIdReusedOnStart": "exit 42, \"already exists\""
+    }
+  },
+  "systemSettings": {
+    "source": "observed on the fake host",
+    "ownership": "the CLI SKIPS a system settings file that is not owned by root, or that is in a folder that is not root-owned or is group or world writable. This holds for GEMINI_CLI_SYSTEM_SETTINGS_PATH too: a copy made by the runner user (in $RUN_DIR or /tmp) is ignored as a whole, with only a warning on screen",
+    "repositorySettings": "with --skip-trust, .gemini/settings.json of the repository was not applied at all, on a start and on a resume. With the folder trusted (~/.gemini/trustedFolders.json or GEMINI_CLI_TRUST_WORKSPACE=true) it did switch off system hooks by name",
+    "hookName": "name, else command; hooksConfig.disabled lists are merged as a union"
+  },
+  "status": {
+    "mechanism": "command hooks from settings.json; one JSON object on stdin",
+    "source": "observed on the fake host",
+    "events": [
+      "SessionStart",
+      "SessionEnd",
+      "BeforeAgent",
+      "AfterAgent",
+      "BeforeTool",
+      "AfterTool",
+      "PreCompress",
+      "Notification"
+    ],
+    "verifiedEvents": [
+      "SessionStart",
+      "SessionEnd",
+      "BeforeAgent",
+      "AfterAgent",
+      "BeforeTool",
+      "AfterTool",
+      "PreCompress"
+    ],
+    "payloadCommon": ["session_id", "transcript_path", "cwd", "hook_event_name", "timestamp"],
+    "retry": "AfterAgent answering {\"decision\":\"deny\",\"reason\"} fires BeforeAgent with the reason as prompt, then AfterAgent with stop_hook_active true and the same original prompt"
+  },
+  "transcript": {
+    "path": "~/.gemini/tmp/<project>/chats/session-<time>-<first 8 of id>.jsonl; subagents in chats/<session id>/<id>.jsonl",
+    "source": "observed on the fake host",
+    "format": "JSONL: a header {sessionId, projectHash, startTime, kind}; messages {id, timestamp, type: user|gemini, content, toolCalls?, tokens?, model?}; {\"$set\": {...}} updates. A gemini message is written again under the same id when it changes, so the last line of an id wins. A tool call has name, args, status, result and resultDisplay (an edit carries fileDiff)",
+    "screenMarks": {
+      "userMark": ">",
+      "agentMark": "\u2726",
+      "toolMark": "\u2713"
+    }
+  },
+  "activityKinds": {
+    "source": "observed on the fake host",
+    "tasks": "unsupported: the pinned CLI offers the model no todo or task tool",
+    "subagents": "reported: BeforeTool and AfterTool of invoke_agent",
+    "background": "the start is seen (run_shell_command with is_background, the answer names the PID); no hook or payload reports the end"
+  },
+  "tokenCounts": {
+    "source": "observed on the fake host",
+    "where": "session log, \"tokens\" of each gemini message",
+    "fields": ["input", "output", "cached", "thoughts", "tool", "total"],
+    "mapping": "input = promptTokenCount, which includes cached (documented); output = candidatesTokenCount without thoughts; no cost"
+  },
+  "toolNames": {
+    "source": "observed on the fake host",
+    "declared": [
+      "update_topic",
+      "list_directory",
+      "read_file",
+      "grep_search",
+      "glob",
+      "replace",
+      "write_file",
+      "web_fetch",
+      "run_shell_command",
+      "list_background_processes",
+      "read_background_output",
+      "google_web_search",
+      "ask_user",
+      "invoke_agent",
+      "activate_skill"
+    ]
+  },
+  "parity": {
+    "start": true,
+    "watch": true,
+    "attach": true,
+    "pauseResume": true,
+    "finish": true,
+    "perAgentModel": true
+  },
+  "notes": [
+    "pauseResume depends on the resume prompt form: see resume.observed.promptWithResumeLargeLog",
+    "Not checked: attach by a person, /clear, a real Google account, the sign-in refresh."
+  ]
+}

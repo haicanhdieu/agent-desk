@@ -500,6 +500,11 @@ describe('opencode entrypoint', () => {
       managedConfigs: { file: string; target: string }[];
     };
     expect(spec.managedConfigs).toContainEqual({ file: 'managed-config.json', target: '/etc/opencode/opencode.json' });
-    expect(docker).toContain('/etc/opencode/opencode.json');
+    // The image names no target itself: it copies every runner.json managedConfigs entry to its target.
+    expect(docker).toContain('COPY plugins/ /tmp/agentdesk-build/plugins/');
+    expect(docker).toMatch(/for \(const c of spec\.managedConfigs \?\? \[\]\)/);
+    expect(docker).toMatch(
+      /fs\.copyFileSync\(path\.join\(dir, c\.file\), c\.target\);[\s\\]+fs\.chmodSync\(c\.target, 0o644\);/,
+    );
   });
 });

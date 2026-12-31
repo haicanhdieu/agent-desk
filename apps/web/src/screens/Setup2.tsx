@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { RunnerSize } from '@agentdesk/contracts';
+import { AgentBaseUrl, type RunnerSize } from '@agentdesk/contracts';
 import { Banner, Field, Icon, RadioCard, StatusIcon, TextInput } from '@/ds';
 import {
   GuideDialog,
@@ -48,7 +48,7 @@ export interface Setup2Props extends SetupNav {
   repo: string;
   /** The runnable providers with their capability rows; the step names no provider itself. */
   kinds: AgentKindView[];
-  /** The picker's cards and Coming soon chips. */
+  /** The picker's cards. */
   providers: ProviderPickerOption[];
   /** A return visit: the saved agent's provider, shown selected and read-only. */
   savedProvider?: string;
@@ -211,6 +211,10 @@ export function Setup2({
     } else if (!cap.credentialOptional && typed === '' && !credentialSaved) {
       found.credential = 'Paste the token to continue.';
     }
+    // The agent is saved before its credential, so an address the API would refuse is stopped here.
+    const badAddress = typedAddress === '' ? undefined : AgentBaseUrl.safeParse(typedAddress).error?.issues[0]?.message;
+    // Set only when there is a message: an `undefined` entry would still stop Continue below.
+    if (badAddress) found.baseUrl = badAddress;
     setLocal(found);
     // The message sits on the entry, which a saved row hides: open it.
     if (found.credential && showSaved) setReplacing(true);

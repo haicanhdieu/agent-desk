@@ -34,7 +34,7 @@ const s2 = (extra = {}) => (
 );
 /** The write-only secret box (a credential type card can carry the same name). */
 const secretBox = (name: string) => screen.getByLabelText(name, { selector: 'input[type="password"]' });
-/** The step's text without the provider cards and chips (which name every provider). */
+/** The step's text without the provider cards (which name every provider). */
 const withoutPicker = (container: HTMLElement) => {
   const copy = container.cloneNode(true) as HTMLElement;
   copy.querySelector('fieldset')?.remove();
@@ -162,15 +162,14 @@ describe('Setup2 (FR-3, BR-53)', () => {
     expect(screen.getByRole('group', { name: 'Agent' })).toBeInTheDocument();
     expect(screen.queryByText(/Add the Claude credential/)).toBeNull();
   });
-  it('preselects nothing: three runnable cards, ten Coming soon chips, no credential field', () => {
+  it('preselects nothing: five cards, no chip, no credential field', () => {
     render(s2());
-    expect(screen.getAllByRole('radio')).toHaveLength(3);
-    for (const name of ['Claude Code', 'OpenAI Codex', 'OpenCode']) {
+    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    for (const name of ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI']) {
       expect(screen.getByRole('radio', { name })).not.toBeChecked();
     }
-    expect(screen.getAllByRole('img', { name: /, coming soon$/ })).toHaveLength(10);
-    expect(screen.getByRole('img', { name: 'Google Antigravity, coming soon' })).toBeInTheDocument();
-    expect(screen.queryByRole('radio', { name: /Google Antigravity/ })).toBeNull();
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
+    expect(screen.queryByRole('img', { name: /coming soon/i })).toBeNull();
     expect(screen.queryByLabelText('Token')).toBeNull();
     expect(screen.queryByLabelText('Default model')).toBeNull();
     expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
@@ -435,11 +434,57 @@ describe('Setup2 (FR-3, BR-53)', () => {
     expect(onContinue).not.toHaveBeenCalled();
     expect(screen.getByText('Paste the token to continue.')).toBeInTheDocument();
   });
-  it('the Coming soon providers cannot be picked', async () => {
+  it('BR-3, BR-23: Gemini CLI offers its three credential types, the first picked, one field at a time', async () => {
     render(s2());
-    await userEvent.click(screen.getByRole('img', { name: 'Cursor, coming soon' }));
-    expect(screen.queryByLabelText('Token')).toBeNull();
-    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    await pick('Gemini CLI');
+    const group = screen.getByRole('radiogroup', { name: 'Credential type' });
+    const names = ['API key', 'Vertex AI', 'Sign-in file'];
+    const fields = ['API key', 'Google Cloud API key', 'oauth_creds.json contents'];
+    expect(within(group).getAllByRole('radio')).toHaveLength(3);
+    expect(within(group).getByRole('radio', { name: 'API key' })).toBeChecked();
+    for (const [i, name] of names.entries()) {
+      await userEvent.click(within(group).getByRole('radio', { name }));
+      for (const [j, field] of fields.entries()) {
+        const found = screen.queryByLabelText(field, { selector: 'input[type="password"], textarea' });
+        if (i === j) expect(found).toBeInTheDocument();
+        else expect(found).toBeNull();
+      }
+      expect(screen.queryByLabelText('API endpoint')).toBeNull();
+      expect(screen.queryByLabelText('API address')).toBeNull();
+    }
+  });
+  it('BR-23, BR-25: GitHub Copilot CLI offers a token, or an endpoint and key that needs a model', async () => {
+    const onContinue = vi.fn();
+    render(s2({ onContinue }));
+    await pick('GitHub Copilot CLI');
+    const group = screen.getByRole('radiogroup', { name: 'Credential type' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(2);
+    expect(within(group).getByRole('radio', { name: 'GitHub token' })).toBeChecked();
+    expect(secretBox('GitHub token')).toBeInTheDocument();
+    expect(screen.queryByLabelText('API endpoint')).toBeNull();
+    await userEvent.click(within(group).getByRole('radio', { name: 'API endpoint and key' }));
+    expect(screen.queryByLabelText('GitHub token', { selector: 'input[type="password"]' })).toBeNull();
+    await userEvent.type(screen.getByLabelText('API endpoint'), 'https://llm.example.com/v1');
+    await userEvent.type(secretBox('API key'), 'sk-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('Enter the model your endpoint serves.')).toBeInTheDocument();
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+  it('BR-25: an address that is not public https stops Continue, shows the rule and keeps the key', async () => {
+    const onContinue = vi.fn();
+    render(s2({ onContinue }));
+    await pick('GitHub Copilot CLI');
+    await userEvent.click(screen.getByRole('radio', { name: 'API endpoint and key' }));
+    const endpoint = screen.getByLabelText('API endpoint');
+    await userEvent.type(endpoint, 'https://10.0.0.5/v1');
+    await userEvent.type(secretBox('API key'), 'sk-1');
+    await userEvent.selectOptions(screen.getByLabelText('Default model'), 'Other model…');
+    await userEvent.type(screen.getByLabelText('Model name'), 'my-model');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(endpoint).toHaveAttribute('aria-invalid', 'true');
+    expect(endpoint).toHaveAccessibleDescription(/Use a public https address with no username/);
+    expect(secretBox('API key')).toHaveValue('sk-1');
   });
   it('a return visit shows the saved provider read-only with its fields', () => {
     render(s2({ savedProvider: 'codex', credentialType: 'api_key', credentialSaved: true }));
@@ -913,8 +958,8 @@ describe('Setup2 setup guide', () => {
   });
 
   it('guide button stays enabled when agents cannot be changed', async () => {
-    // What the route passes for a person who may not change agents: only the saved kind is available, read-only.
-    const providers = providerPickerChoices.map((p) => ({ ...p, available: p.kind === 'codex' }));
+    // What the route passes for a person who may not change agents: only the saved kind, read-only.
+    const providers = providerPickerChoices.filter((p) => p.kind === 'codex');
     render(s2({ providers, savedProvider: 'codex', credentialType: 'api_key', credentialSaved: true }));
     expect(screen.getByRole('radio', { name: 'OpenAI Codex' })).toBeDisabled();
     expect(guideButton()).toBeEnabled();

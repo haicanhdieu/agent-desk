@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+// Test stub for the Copilot CLI: logs argv, the values of the environment names listed in STUB_ENV_NAMES (comma list;
+// null for a name that is not set), and the GH_TOKEN a `bash -c` child of the CLI gets, as its tool shell would.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+
+const names = (process.env.STUB_ENV_NAMES ?? '').split(',').filter(Boolean);
+const env = Object.fromEntries(names.map((name) => [name, process.env[name] ?? null]));
+const childToken = execFileSync('bash', ['-c', 'printf %s "${GH_TOKEN-}"'], { encoding: 'utf8' });
+appendFileSync(
+  process.env.STUB_LOG,
+  `${JSON.stringify({ cmd: 'copilot', argv: process.argv.slice(2), env, childToken })}\n`,
+);

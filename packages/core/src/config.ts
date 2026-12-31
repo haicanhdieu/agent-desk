@@ -253,6 +253,12 @@ export const ConfigSchema = z
     PLUGINS_DEFAULT_ENABLED: blankDefault(bool.default(true)),
     /** Where an agent's model list comes from: the provider's live list, or only the built-in names (local stack, e2e). */
     AGENT_MODELS_SOURCE: blankDefault(z.enum(['live', 'builtin']).default('live')),
+    /**
+     * The OAuth client of Gemini CLI, which the worker renews a pasted sign-in file with. The secret is a secret: never
+     * log it. Read by that agent plugin only (`agentPluginConfig`); unset means no renewal.
+     */
+    AGENTDESK_GEMINI_OAUTH_CLIENT_ID: optional(z.string().min(1)),
+    AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: optional(z.string().min(1)),
     /** Where model list prices come from: `fake` (local stack, e2e, tests; not in production) or `off` (no sync, nothing priced). */
     MODEL_PRICES_SOURCE: blankDefault(z.enum(['litellm', 'fake', 'off']).default('litellm')),
     /** Replaces the selected price source's default URL: https only, no credentials, no fragment. Not a secret. */
@@ -412,6 +418,26 @@ function temporalAuthenticated(cfg: {
     (cfg.TEMPORAL_TLS_CERT_FILE !== undefined && cfg.TEMPORAL_TLS_KEY_FILE !== undefined) ||
     cfg.TEMPORAL_API_KEY !== undefined
   );
+}
+
+export type AgentPluginConfig = Pick<
+  Config,
+  'AGENTDESK_GEMINI_OAUTH_CLIENT_ID' | 'AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET'
+>;
+
+/**
+ * The settings an agent plugin gets as `PluginDeps.config`: of the keys agent plugins may read, those its package
+ * declares (`configKeys`), never the rest of the config.
+ */
+export function agentPluginConfig(
+  config: AgentPluginConfig,
+  declared: readonly string[] = [],
+): Record<string, unknown> {
+  const readable = {
+    AGENTDESK_GEMINI_OAUTH_CLIENT_ID: config.AGENTDESK_GEMINI_OAUTH_CLIENT_ID,
+    AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: config.AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET,
+  };
+  return Object.fromEntries(Object.entries(readable).filter(([key]) => declared.includes(key)));
 }
 
 /** The config keys of every builtin provider package, merged. Each package's own schema decides what its keys must be. */

@@ -33,6 +33,7 @@ import {
   GrantReader,
   GrantWriter,
   createAgentRegistry,
+  type AgentRegistry,
   grantSecretName,
   hashProxyKey,
   processTicketEvent,
@@ -5431,6 +5432,20 @@ describe('per-kind credentials and the run own agent', () => {
     expect(gateWorkflowId(cb.projectId)).toBe(gateWorkflowId(ca.projectId));
   });
 
+  it('a Copilot agent with an own provider and no model fails at start with the endpoint reason (BR-25)', async () => {
+    const baseUrl = 'https://llm.example.com/v1';
+    const id = await seedAgent({
+      provider: 'github-copilot-cli',
+      model: '',
+      credType: 'api_key',
+      baseUrl,
+      secret: { type: 'api_key', value: 'sk-copilot-own-provider-0001', baseUrl },
+    });
+    const err = await failureOf(await seedRunFor(id, ''));
+    expect(err.message).toBe('choose a model for this endpoint');
+    expect(err.nonRetryable).toBe(true);
+  });
+
   describe('OpenCode', () => {
     it('with no credential the run starts: no credential key, no credential env, no import (BR-68, BR-41)', async () => {
       const id = await seedAgent({ provider: 'opencode', model: '' });
@@ -5603,6 +5618,117 @@ describe('per-kind credentials and the run own agent', () => {
       const runId = await seedRunFor(id, 'a/one');
       await asOwner((c) => c.query(`update agents set model = 'b/two' where id = $1`, [id]));
       expect((await launch(runId)).env).toMatchObject({ AGENT_MODEL: 'a/one' });
+    });
+  });
+
+  describe('the provider address in the run log (TC-8.3, BR-8)', () => {
+    const KEY = 'sk-copilot-launch-KEY-3333';
+    const BASE_URL = 'https://llm.example.com/v1/tenant-path';
+    const launchLine = (endpoint: string) =>
+      `agentdesk: agent github-copilot-cli model m effort default endpoint ${endpoint}`;
+
+    /**
+     * A run followed to its end, on the agent's own provider (`baseUrl`) or, with null, the default one; `rewrite`
+     * changes what the pod's log says.
+     */
+    async function runLog(rewrite: (line: string) => string[] = (line) => [line], baseUrl: string | null = BASE_URL) {
+      const id = await seedAgent({
+        provider: 'github-copilot-cli',
+        model: 'm',
+        ...(baseUrl === null
+          ? { credType: 'oauth_token', secret: { type: 'oauth_token', value: KEY } }
+          : { credType: 'api_key', baseUrl, secret: { type: 'api_key', value: KEY, baseUrl } }),
+      });
+      const runId = await seedRunFor(id, 'm');
+      const ctx = await ctxFor(runId);
+      const gateway = wrapKube({
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) yield* rewrite(line);
+        },
+      });
+      const acts = createRunActivities(deps({ kube: gateway }));
+      await acts.createRunSecretAndJob(ctx);
+      const f = follow(ctx, deps({ kube: gateway }));
+      await until(async () => (await load(runId)).run?.status === 'idle');
+      await acts.endSession(ctx);
+      await f.promise;
+      const { events } = await load(runId);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+      const addresses = events
+        .filter((e) => e.type === 'lifecycle' && e.payload.kind === 'provider_address')
+        .map((e) => e.payload.text);
+      return { events, addresses };
+    }
+
+    it('stores the origin of the address as a run event, never its path or the key', async () => {
+      const { events, addresses } = await runLog();
+      expect(addresses).toEqual(['Provider address: https://llm.example.com']);
+      expect(JSON.stringify(events)).not.toContain('tenant-path');
+      expect(JSON.stringify(events)).not.toContain(KEY);
+    });
+
+    it('keeps only the first address of a pod: a later line from the sandbox adds none', async () => {
+      const forged = launchLine('https://forged.example.com');
+      const { addresses } = await runLog((line) => (line === 'agentdesk: session started' ? [line, forged] : [line]));
+      expect(addresses).toEqual(['Provider address: https://llm.example.com']);
+    });
+
+    it('a later launch line never stores an address after a default one', async () => {
+      const launched: string[] = [];
+      const { addresses } = await runLog((line) => {
+        if (line.startsWith('agentdesk: agent ')) launched.push(line);
+        return line === 'agentdesk: session started' ? [line, launchLine('https://evil.example')] : [line];
+      }, null);
+      expect(launched).toEqual([expect.stringMatching(/ endpoint default$/)]);
+      expect(addresses).toEqual([]);
+    });
+
+    it('looks for the saved address once per pod, whatever it found', async () => {
+      const id = await seedAgent({
+        provider: 'github-copilot-cli',
+        model: 'm',
+        credType: 'oauth_token',
+        secret: { type: 'oauth_token', value: KEY },
+      });
+      const runId = await seedRunFor(id, 'm');
+      const ctx = await ctxFor(runId);
+      const gateway = wrapKube({
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) {
+            yield line;
+            if (!line.startsWith('agentdesk: agent ')) continue;
+            // A launch-shaped line starts the lookup; an address saved after it shows whether a second one looks again.
+            yield launchLine('https://forged.example.com');
+            await asOwner((db) => db.query(`update agents set base_url = $2 where id = $1`, [id, BASE_URL]));
+            yield launchLine('https://forged.example.com');
+          }
+        },
+      });
+      const acts = createRunActivities(deps({ kube: gateway }));
+      await acts.createRunSecretAndJob(ctx);
+      const f = follow(ctx, deps({ kube: gateway }));
+      await until(async () => (await load(runId)).run?.status === 'idle');
+      await acts.endSession(ctx);
+      await f.promise;
+      const { events } = await load(runId);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+      expect(events.filter((e) => e.payload.kind === 'provider_address')).toEqual([]);
+    });
+
+    it("stores the saved address, not one named by a line printed before the runner's", async () => {
+      // A setup script runs in the container whose log is read before the agent's launch line.
+      const { addresses } = await runLog((line) =>
+        line.startsWith('agentdesk: agent ') ? [launchLine('https://forged.example.com'), line] : [line],
+      );
+      expect(addresses).toEqual(['Provider address: https://llm.example.com']);
+    });
+
+    it('masks a run secret that the saved address holds as its host', async () => {
+      const { events, addresses } = await runLog(undefined, `https://${KEY}/v1`);
+      expect(addresses).toEqual(['Provider address: https://***']);
+      expect(JSON.stringify(events).toLowerCase()).not.toContain(KEY.toLowerCase());
     });
   });
 
@@ -6823,7 +6949,9 @@ describe('credential broker grants', () => {
     };
 
     /** Claude's package as an agent with a sign-in file: the manifest says what the test asks. */
-    const signInAgent = (o: { verified?: boolean; refreshes?: boolean; access?: boolean } = {}) => {
+    const signInAgent = (
+      o: { verified?: boolean; refreshes?: boolean; access?: boolean; configKeys?: string[] } = {},
+    ) => {
       const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
       if (!claude) throw new Error('claude agent package missing');
       const refreshed = vi.fn(() =>
@@ -6850,6 +6978,7 @@ describe('credential broker grants', () => {
         packages: [
           {
             manifest,
+            configKeys: o.configKeys,
             create: (d) => ({
               ...claude.create(d),
               credentialEnv: () => null,
@@ -6927,6 +7056,63 @@ describe('credential broker grants', () => {
       const plan = await s.a.refreshAgentSignIn(s.ctx);
       expect(plan.nextRefreshSeconds).toBeGreaterThan(60);
       expect((await grantOf(s.runId))?.values['agent:access']).toBe('invented-third-access');
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('builds the agent runtime with the agent plugin settings of the deployment', async () => {
+      const app = {
+        AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'invented-client-id',
+        AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'invented-client-secret',
+      };
+      const agent = signInAgent({ configKeys: Object.keys(app) });
+      const seen: Record<string, unknown>[] = [];
+      const registry: AgentRegistry = {
+        ...agent.registry,
+        get: (id) => {
+          const found = agent.registry.get(id);
+          return (
+            found && {
+              ...found,
+              create: (d) => {
+                seen.push(d.config);
+                return found.create(d);
+              },
+            }
+          );
+        },
+      };
+      const s = await start('FB-S10', { agents: registry, config: { ...brokerConfig(), ...app } }, later(60));
+      await s.a.createRunSecretAndJob(s.ctx);
+      await s.a.refreshAgentSignIn(s.ctx);
+      expect(agent.refreshed).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([app, app]);
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it("passes a plugin's warning on to the activity's logger", async () => {
+      const agent = signInAgent();
+      const registry: AgentRegistry = {
+        ...agent.registry,
+        get: (id) => {
+          const found = agent.registry.get(id);
+          return (
+            found && {
+              ...found,
+              create: (d) => {
+                d.log.warn({ variables: 'INVENTED' }, 'Google sign-in renewal is not configured');
+                return found.create(d);
+              },
+            }
+          );
+        },
+      };
+      const warnings: [string, unknown][] = [];
+      const log = { warn: (msg: string, meta?: unknown) => void warnings.push([msg, meta]), error: () => undefined };
+      const s = await start('FB-S11', { agents: registry, log }, later(60));
+      await s.a.createRunSecretAndJob(s.ctx);
+      expect(warnings).toContainEqual(['Google sign-in renewal is not configured', { variables: 'INVENTED' }]);
       await s.a.deleteJob(s.ctx);
       await s.a.deleteRunVolume(s.ctx);
     });

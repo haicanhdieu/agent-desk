@@ -236,6 +236,15 @@ describe('fillPathTemplate', () => {
     expect(fillPathTemplate('/issues/{ticketRef}', { ...run, ticketRef: 'evil.com/x' })).toBeNull();
   });
 
+  it.each([
+    ['the whole id', '*'],
+    ['its last segment', 'a/*'],
+    ['the whole id as a double star', '**'],
+    ['its last segment as a double star', 'a/**'],
+  ])('refuses an id whose segment would read as a wildcard: %s', (_name, bad) => {
+    expect(fillPathTemplate('/r/{repoPath}', { ...run, repoPath: bad })).toBeNull();
+  });
+
   it('returns null for a missing id and the template for none', () => {
     expect(fillPathTemplate('/r/{repoPath}', { ...run, repoPath: null })).toBeNull();
     expect(fillPathTemplate('/static', { repoPath: null, ticketRef: null, boardPath: null })).toBe('/static');

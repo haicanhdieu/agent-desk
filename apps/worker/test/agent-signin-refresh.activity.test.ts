@@ -67,17 +67,23 @@ beforeAll(async () => {
   ca = await createRunCa({ clock: { now: () => NOW }, validForMs: 60_000 });
 });
 
-async function setup(expiresAt: string | null, runIds = [RUN_1]) {
+async function setup(
+  expiresAt: string | null,
+  runIds = [RUN_1],
+  signIn: { value: string; runtime: SignInRuntime } = {
+    value: file('access-0', expiresAt),
+    runtime: stubRuntime().runtime,
+  },
+) {
   const secrets = new MemorySecretStore();
-  await secrets.put(SECRET, credentialSecretData('auth_json', file('access-0', expiresAt), null));
+  await secrets.put(SECRET, credentialSecretData('auth_json', signIn.value, null));
   const backend = new MemoryGrantBackend('broker');
   const grants = new GrantWriter(backend);
   const grantReader = new GrantReader(backend, { ttlMs: 0, clock: { now: () => NOW } });
   const warn = vi.fn();
-  const { runtime } = stubRuntime();
   for (const runId of runIds) {
-    const access = runtime.podAccess!({
-      credential: { type: 'auth_json', value: file('access-0', expiresAt) },
+    const access = signIn.runtime.podAccess!({
+      credential: { type: 'auth_json', value: signIn.value },
       baseUrl: null,
     });
     const compiled = compileGrant({
@@ -200,6 +206,50 @@ describe('refreshAgentSignInFile', () => {
     expect(error).toMatchObject({ nonRetryable: false });
     expect(String(error)).not.toContain(REFRESH);
     expect(s.warn).not.toHaveBeenCalled();
+  });
+});
+
+// The real Gemini package against a fake token endpoint. Every value here is made up.
+describe('refreshAgentSignInFile with the Gemini CLI plugin (BR-14, BR-30)', () => {
+  const gemini = (respond: () => Response) =>
+    BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'gemini-cli')!.create({
+      config: {
+        AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'fake-client-id',
+        AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'fake-client-secret',
+      },
+      fetch: () => Promise.resolve(respond()),
+      now: () => NOW,
+      publicOrigin: 'https://desk.example.com',
+      log: { warn: () => undefined },
+    });
+  const signInFile = JSON.stringify({
+    access_token: 'at-fake-0',
+    refresh_token: REFRESH,
+    expiry_date: NOW.getTime() + 60_000,
+  });
+  it('on invalid_grant fails for good and warns once with the plugin id only', async () => {
+    const runtime = gemini(() => new Response('{"error":"invalid_grant"}', { status: 400 }));
+    const s = await setup(null, [RUN_1], { value: signInFile, runtime });
+    const error = await refreshAgentSignInFile(s.deps, run(RUN_1), runtime, 'gemini-cli-agent').then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ type: 'AgentSignInReauth', nonRetryable: true });
+    expect((await s.secrets.get(SECRET))?.value).toBe(signInFile);
+    expect((await s.grant(RUN_1))?.values['agent:access']).toBe('at-fake-0');
+    expect(s.warn.mock.calls).toEqual([[expect.any(String), { agentPlugin: 'gemini-cli-agent' }]]);
+    expect(JSON.stringify([s.warn.mock.calls, String(error)])).not.toContain(REFRESH);
+  });
+
+  it('near expiry changes the grant value under the same placeholder', async () => {
+    const runtime = gemini(() => new Response('{"access_token":"at-fake-1","expires_in":3600}', { status: 200 }));
+    const s = await setup(null, [RUN_1], { value: signInFile, runtime });
+    const before = await s.grant(RUN_1);
+    await refreshAgentSignInFile(s.deps, run(RUN_1), runtime, 'gemini-cli-agent');
+    const after = await s.grant(RUN_1);
+    expect(after?.values['agent:access']).toBe('at-fake-1');
+    expect(after?.placeholders).toEqual(before?.placeholders);
+    expect((await s.secrets.get(SECRET))?.value).toContain('"access_token":"at-fake-1"');
   });
 });
 

@@ -1,0 +1,7 @@
+{
+  "object": "list",
+  "data": [
+    { "id": "gpt-6.2-sol", "object": "model" },
+    { "id": "qwen/qwen4-coder", "object": "model" }
+  ]
+}

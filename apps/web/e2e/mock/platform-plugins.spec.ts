@@ -51,7 +51,8 @@ const heading = (page: Page): Locator => page.getByRole('heading', { name: 'Plug
 const list = (page: Page): Locator => page.getByRole('table');
 const rowOf = (page: Page, name: string): Locator =>
   page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
-const switchOf = (page: Page, name: string): Locator => page.getByRole('switch', { name: `Enable ${name}` });
+const switchOf = (page: Page, name: string): Locator =>
+  page.getByRole('switch', { name: `Enable ${name}`, exact: true });
 
 test.describe('BR-1: the Plugins entry in Platform admin', () => {
   test('TC-1.1: the menu lists "Plugins" after "Login methods" and it opens the page', async ({ page }) => {
@@ -89,8 +90,8 @@ test.describe('BR-3: the plugin list', () => {
     await expect(list(page)).toHaveCount(1);
     await expect(list(page).getByRole('columnheader')).toHaveText(['Name', 'Kind', 'Status', 'Enable']);
 
-    // The header row and the six plugins.
-    await expect(list(page).getByRole('row')).toHaveCount(7);
+    // The header row and the eight plugins.
+    await expect(list(page).getByRole('row')).toHaveCount(9);
     const kindsOf: Record<string, string[]> = {
       Claude: ['agent'],
       Codex: ['agent'],
@@ -98,6 +99,8 @@ test.describe('BR-3: the plugin list', () => {
       GitHub: ['repo', 'board'],
       GitLab: ['repo', 'board'],
       Jira: ['board'],
+      'Gemini CLI': ['agent'],
+      'GitHub Copilot CLI': ['agent'],
     };
     for (const [name, kinds] of Object.entries(kindsOf)) {
       const cell = rowOf(page, name).getByRole('cell').nth(1);
@@ -107,6 +110,8 @@ test.describe('BR-3: the plugin list', () => {
     await expect(rowOf(page, 'Claude')).toContainText('Enabled');
     await expect(rowOf(page, 'Codex')).toContainText('Disabled');
     await expect(rowOf(page, 'GitLab')).toContainText('Disabled');
+    await expect(rowOf(page, 'Gemini CLI')).toContainText('Disabled');
+    await expect(rowOf(page, 'GitHub Copilot CLI')).toContainText('Disabled');
     for (const name of Object.keys(kindsOf)) {
       await expect(switchOf(page, name)).toBeVisible();
     }
@@ -114,17 +119,18 @@ test.describe('BR-3: the plugin list', () => {
 
   test('TC-3.6: a kind chip narrows the list and a second chip adds its kind', async ({ page }) => {
     await open(page);
-    await expect(list(page).getByRole('row')).toHaveCount(7);
+    await expect(list(page).getByRole('row')).toHaveCount(9);
 
     await page.getByRole('button', { name: 'agent', pressed: false, exact: true }).click();
-    // The header row and the three agents.
-    await expect(list(page).getByRole('row')).toHaveCount(4);
-    for (const name of ['Claude', 'Codex', 'OpenCode']) await expect(rowOf(page, name)).toBeVisible();
+    // The header row and the five agents.
+    await expect(list(page).getByRole('row')).toHaveCount(6);
+    for (const name of ['Claude', 'Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'])
+      await expect(rowOf(page, name)).toBeVisible();
     await expect(rowOf(page, 'Jira')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'repo', pressed: false, exact: true }).click();
     // The union: the agents plus GitHub and GitLab, still without Jira.
-    await expect(list(page).getByRole('row')).toHaveCount(6);
+    await expect(list(page).getByRole('row')).toHaveCount(8);
     await expect(rowOf(page, 'GitHub')).toBeVisible();
     await expect(rowOf(page, 'GitLab')).toBeVisible();
     await expect(rowOf(page, 'Jira')).toHaveCount(0);

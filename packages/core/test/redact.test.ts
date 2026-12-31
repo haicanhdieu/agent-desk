@@ -168,6 +168,24 @@ describe('credentials-file redaction', () => {
     },
   );
 
+  it('gemini-cli: masks an oauth_creds.json value and each nested string', () => {
+    const creds = {
+      access_token: canary('access'),
+      refresh_token: canary('refresh'),
+      id_token: canary('id'),
+      scope: canary('scope'),
+      token_type: 'Bearer',
+      expiry_date: 4102444800000,
+    };
+    const value = JSON.stringify(creds, null, 2);
+    const text = [`whole ${value}`, ...['access', 'refresh', 'id', 'scope'].map((n) => `at ${canary(n)} end`)].join(
+      '\n',
+    );
+    const out = redact(text, [value]);
+    for (const n of ['access', 'refresh', 'id', 'scope']) expect(out).not.toContain(canary(n));
+    expect(out).toContain('at *** end');
+  });
+
   it('skips short and non-string values', () => {
     const value = JSON.stringify({ a: 'abc', b: 1234567, c: true, d: null, e: ['xy', 'long-enough-value'] });
     expect(redact('abc 1234567 true null xy', [value])).toBe('abc 1234567 true null xy');

@@ -1,0 +1,21 @@
+{
+  "install": {
+    "package": "@google/gemini-cli",
+    "version": "0.74.1",
+    "sha256": "12d15ca4ec5e94022ef7a82ea18328beb3c785d3cdb5fc1c42504f84bf2ae412",
+    "bin": "gemini"
+  },
+  "managedConfigs": [
+    { "file": "managed-config.json", "target": "/etc/gemini-cli/settings.json" },
+    { "file": "managed-config.vertex.json", "target": "/etc/gemini-cli/settings.vertex.json" },
+    { "file": "managed-config.file.json", "target": "/etc/gemini-cli/settings.file.json" }
+  ],
+  "scripts": {
+    "hook": "hook.mjs",
+    "transcript": "transcript.mjs",
+    "activity": "activity.mjs",
+    "commands": "commands.sh",
+    "prepare": "prepare.sh"
+  },
+  "skillFolder": ".agents/skills"
+}

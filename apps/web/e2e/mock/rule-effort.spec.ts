@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
-import { INVOICER_API, ORG, options, seedAgents, seedProjectSpace } from './mock';
+import { INVOICER_API, ORG, agentLink, options, seedAgents, seedProjectSpace } from './mock';
 
 /*
  * The rule form's Effort field (ADR-0111): the levels of the chosen agent kind after
@@ -179,4 +179,74 @@ test.describe('a role without rule:update cannot change the effort of a rule', (
       expect(result.status).toBe(403);
     });
   }
+});
+
+const NO_EFFORT_NOTE = 'This agent has no effort setting; its default applies.';
+
+/** Adds an agent of `plugin` on Connections, then walks to a new spawner (a reload would drop the agent). */
+async function openRuleWithNewAgent(
+  page: Page,
+  agent: { plugin: RegExp; name: string; credential: string },
+): Promise<void> {
+  await seedAgents(page, 'perAgentModels');
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  await page.getByRole('complementary').getByRole('radio', { name: agent.plugin }).click();
+  const pane = page.getByRole('complementary', { name: 'Add agent' });
+  await pane.getByLabel('Name', { exact: true }).fill(agent.name);
+  await pane
+    .locator('input:not([type="radio"])')
+    .and(pane.getByLabel(agent.credential, { exact: true }))
+    .fill('e2e-key');
+  await pane.getByRole('button', { name: 'Save agent' }).click();
+  await expect(pane).toHaveCount(0);
+  await (await agentLink(page, 'Spawners')).click();
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'New spawner' }).click();
+  await expect(page.getByRole('heading', { name: 'New spawner' })).toBeVisible();
+}
+
+test.describe('tier1 BR-7: the effort levels of the spawner agent with Gemini CLI', () => {
+  const GEMINI = 'Gemini - Work';
+  const CLAUDE = 'Claude - Personal';
+
+  const openRuleWithGeminiAgent = (page: Page) =>
+    openRuleWithNewAgent(page, { plugin: /^Gemini CLI/, name: GEMINI, credential: 'API key' });
+
+  test('TC-7.1: a Gemini CLI agent disables Effort with the note', async ({ page }) => {
+    await openRuleWithGeminiAgent(page);
+    await agentSelect(page).selectOption({ label: GEMINI });
+    await expect(effortSelect(page)).toBeDisabled();
+    await expect(page.getByText(NO_EFFORT_NOTE)).toBeVisible();
+  });
+
+  test('TC-7.3: a Claude Code agent enables Effort with the levels low to max', async ({ page }) => {
+    await openRuleWithGeminiAgent(page);
+    await agentSelect(page).selectOption({ label: CLAUDE });
+    await expect(effortSelect(page)).toBeEnabled();
+    await expect(options(effortSelect(page))).toHaveText(CLAUDE_LEVELS);
+  });
+
+  test('TC-7.4: changing from Claude Code with a level picked to Gemini CLI disables Effort with no level', async ({
+    page,
+  }) => {
+    await openRuleWithGeminiAgent(page);
+    await agentSelect(page).selectOption({ label: CLAUDE });
+    await effortSelect(page).selectOption({ label: 'high' });
+    await agentSelect(page).selectOption({ label: GEMINI });
+    await expect(effortSelect(page)).toBeDisabled();
+    await expect(options(effortSelect(page))).toHaveText(['Default']);
+    await expect(page.getByText(NO_EFFORT_NOTE)).toBeVisible();
+  });
+});
+
+test.describe('tier1 BR-7: the effort levels of the spawner agent with GitHub Copilot CLI', () => {
+  const COPILOT = 'Copilot - Work';
+
+  test('TC-7.2: a GitHub Copilot CLI agent disables Effort with the note', async ({ page }) => {
+    await openRuleWithNewAgent(page, { plugin: /^GitHub Copilot CLI/, name: COPILOT, credential: 'GitHub token' });
+    await agentSelect(page).selectOption({ label: COPILOT });
+    await expect(effortSelect(page)).toBeDisabled();
+    await expect(page.getByText(NO_EFFORT_NOTE)).toBeVisible();
+  });
 });

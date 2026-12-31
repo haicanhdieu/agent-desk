@@ -40,7 +40,9 @@ export function alwaysReachable(parts: readonly ReachPart[], run: PodAccessRun):
   const entries = new Map<string, { host: string; port: number; via: ReachPart['via']; paths: Set<string> }>();
   for (const { access, via } of parts) {
     for (const route of access.routes) {
-      const paths = route.paths.flatMap((template) => fillRoutePath(template, run) ?? []);
+      // The gateway only says what may leave the pod and reads no `*` in a template, so a `/*` route is everything below
+      // its prefix there. The broker alone adds a credential, and on the one segment only.
+      const paths = route.paths.flatMap((template) => fillRoutePath(template, run)?.replace(/\/\*$/, '/**') ?? []);
       if (paths.length === 0) continue;
       for (const hostPort of grantHosts([route])) {
         const at = hostPort.lastIndexOf(':');

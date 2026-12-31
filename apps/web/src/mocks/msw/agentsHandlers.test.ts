@@ -102,7 +102,7 @@ describe('agents.create', () => {
     expect(e.errors).toEqual([{ pointer: '/name', detail: expect.any(String) }]);
   });
 
-  it.each(['gemini-cli', 'google-antigravity', 'antigravity', 'nope'])('422 on /provider for %s', async (provider) => {
+  it.each(['cursor', 'google-antigravity', 'antigravity', 'nope'])('422 on /provider for %s', async (provider) => {
     const res = await post(`/api/projects/${P}/agents`, { provider, name: 'X' });
     expect(res.status).toBe(422);
     const body = (await res.json()) as { errors: { pointer: string }[] };
@@ -281,6 +281,34 @@ describe('agents.test', () => {
     expect((await run((await byName('OpenCode - Credentials file')).id)).status).toBe('unsupported');
     expect((await run((await byName('OpenCode - Own endpoint')).id)).status).toBe('ok');
   });
+
+  it.each([undefined, 'testRejected', 'testUnreachable'] as const)(
+    'answers unsupported for a GitHub Copilot CLI token under scenario %s: only a key can be checked',
+    async (scenario) => {
+      scenarios.agents(scenario ?? 'perAgentModels');
+      const agent = await api.agents.create({ params, body: { provider: 'github-copilot-cli', name: 'Copilot' } });
+      await api.agents.putCredential({
+        params: { agentId: agent.id },
+        body: { type: 'oauth_token', value: 'e2e-not-a-real-token' },
+      });
+      expect((await run(agent.id)).status).toBe('unsupported');
+      expect((await byName('Copilot')).lastTest?.status).toBe('unsupported');
+    },
+  );
+
+  it.each([undefined, 'testRejected', 'testUnreachable'] as const)(
+    'answers unsupported for a Gemini CLI Vertex AI key under scenario %s: only an API key can be checked',
+    async (scenario) => {
+      scenarios.agents(scenario ?? 'perAgentModels');
+      const agent = await api.agents.create({ params, body: { provider: 'gemini-cli', name: 'Gemini' } });
+      await api.agents.putCredential({
+        params: { agentId: agent.id },
+        body: { type: 'oauth_token', value: 'e2e-not-a-real-key' },
+      });
+      expect((await run(agent.id)).status).toBe('unsupported');
+      expect((await byName('Gemini')).lastTest?.status).toBe('unsupported');
+    },
+  );
 
   it.each([
     ['testRejected', 'rejected'],

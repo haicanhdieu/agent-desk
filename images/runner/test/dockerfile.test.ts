@@ -95,6 +95,18 @@ describe('runner Dockerfile', () => {
 });
 
 describe('runner Dockerfile agent CLIs (BR-52)', () => {
+  const copilotSpike = () =>
+    JSON.parse(
+      readFileSync(join(pluginsDir, 'github-copilot-cli-agent', 'test', 'fixtures', 'spike.json'), 'utf8'),
+    ) as {
+      pin: {
+        package: string;
+        version: string;
+        sha256: string;
+        licence: string[];
+        linuxArm64: { binaryPath: string; binarySha256: string };
+      };
+    };
   const read = async () => readFile(dockerfile, 'utf8');
   const joined = async () => (await read()).replace(/\\\n/g, ' ');
   const pluginsDir = join(import.meta.dirname, '..', '..', '..', 'plugins');
@@ -104,7 +116,12 @@ describe('runner Dockerfile agent CLIs (BR-52)', () => {
       .map((n) => ({
         id: n.replace(/-agent$/, ''),
         spec: JSON.parse(readFileSync(join(pluginsDir, n, 'runner', 'runner.json'), 'utf8')) as {
-          install: { package: string; version: string };
+          install: {
+            package: string;
+            version: string;
+            sha256?: string;
+            verify?: { path: string; sha256: string }[];
+          };
           managedConfigs: { file: string; target: string }[];
         },
       }));
@@ -121,7 +138,7 @@ describe('runner Dockerfile agent CLIs (BR-52)', () => {
 
   it('every plugin runner.json pins an exact CLI version (drift)', () => {
     const all = runnerJsons();
-    expect(all.map((a) => a.id).sort()).toEqual(['claude', 'codex', 'opencode']);
+    expect(all.map((a) => a.id).sort()).toEqual(['claude', 'codex', 'gemini-cli', 'github-copilot-cli', 'opencode']);
     for (const { spec } of all) expect(spec.install.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
@@ -150,8 +167,44 @@ describe('runner Dockerfile agent CLIs (BR-52)', () => {
     expect(targets).toEqual({
       claude: ['/etc/claude-code/managed-settings.json'],
       codex: ['/etc/codex/requirements.toml'],
+      'gemini-cli': [
+        '/etc/gemini-cli/settings.json',
+        '/etc/gemini-cli/settings.vertex.json',
+        '/etc/gemini-cli/settings.file.json',
+      ],
+      'github-copilot-cli': ['/etc/github-copilot/policy.d/agentdesk.json'],
       opencode: ['/etc/opencode/opencode.json'],
     });
-    expect(j).toContain('/etc/claude-code/managed-settings.json');
+  });
+
+  it('sets the mode of every managed config in the copy loop, and names none in a later chmod', async () => {
+    const j = await joined();
+    expect(j).toMatch(
+      /fs\.copyFileSync\(path\.join\(dir, c\.file\), c\.target\);\s+fs\.chmodSync\(c\.target, 0o644\);/,
+    );
+    for (const chmod of j.matchAll(/chmod 0[0-7]{3} [^&\n]*/g)) expect(chmod[0]).not.toContain('/etc/');
+  });
+
+  it('verifies the linux-arm64 Copilot binary the spike recorded', () => {
+    const copilot = runnerJsons().find((a) => a.id === 'github-copilot-cli')?.spec.install;
+    const { pin } = copilotSpike();
+    expect(copilot).toMatchObject({ package: pin.package, version: pin.version, sha256: pin.sha256 });
+    expect(copilot?.verify).toEqual([{ path: pin.linuxArm64.binaryPath, sha256: pin.linuxArm64.binarySha256 }]);
+  });
+
+  it("removes nothing above the Copilot package's licence texts", async () => {
+    const j = await joined();
+    const copilot = runnerJsons().find((a) => a.id === 'github-copilot-cli')?.spec.install;
+    const removed = [...j.matchAll(/\brm (?:-[a-zA-Z]+ )+([^&;|\n]+)/g)].flatMap((m) =>
+      (m[1] ?? '').trim().split(/\s+/),
+    );
+    expect(removed.length).toBeGreaterThan(0);
+    for (const licence of copilotSpike().pin.licence) {
+      expect(licence.startsWith(`lib/node_modules/${copilot?.package}/`)).toBe(true);
+      for (const target of removed) {
+        expect(`/usr/local/${licence}`.startsWith(target.replace(/[*/]+$/, '')), target).toBe(false);
+      }
+    }
+    expect(j).not.toMatch(/-delete|LICEN[CS]E/);
   });
 });

@@ -31,7 +31,7 @@ afterAll(async () => {
 const putCred = (agentId: string, payload: object) =>
   t.app.inject({ method: 'PUT', url: `/api/agents/${agentId}/credential`, headers: { cookie: owner }, payload });
 
-// The kinds whose capability row has an address, each with the credential type that takes it.
+// Address refusals proven here; GitHub Copilot CLI's are in agents-multi.int.test.ts.
 const ADDRESS_KINDS = ['claude', 'opencode'] as const;
 const BAD_ADDRESSES: [string, string][] = [
   ['http scheme', 'http://llm.example.com/v1'],
@@ -59,15 +59,16 @@ describe('AgentBaseUrl on the credential route', () => {
 });
 
 describe('the capability row', () => {
-  it('only Claude (optional) and OpenCode (required with api_key) have an address; Codex refuses it on both types', async () => {
+  it('only Claude (optional), GitHub Copilot CLI and OpenCode (required with api_key) have an address; Codex refuses it on both types', async () => {
     const withAddress = BUILTIN_AGENT_PACKAGES.filter((p) => p.manifest.capabilities.baseUrl !== null)
       .map((p) => p.manifest.id)
       .sort();
-    expect(withAddress).toEqual(['claude', 'opencode']);
+    expect(withAddress).toEqual(['claude', 'github-copilot-cli', 'opencode']);
     const baseUrlOf = (id: string) =>
       BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === id)?.manifest.capabilities.baseUrl;
     expect(baseUrlOf('claude')?.requiredFor).toEqual([]);
     expect(baseUrlOf('opencode')?.requiredFor).toEqual(['api_key']);
+    expect(baseUrlOf('github-copilot-cli')?.requiredFor).toEqual(['api_key']);
     const codex = (await makeAgent(t, owner, projectId, { provider: 'codex', name: 'Addr codex' })).id;
     for (const [type, value] of [
       ['api_key', 'sk-addr-codex'],

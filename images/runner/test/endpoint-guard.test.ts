@@ -85,6 +85,7 @@ describe('entrypoint: agent address check at pod start', () => {
         }),
       },
     ],
+    ['github-copilot-cli', { AGENTDESK_COPILOT_BASE_URL: 'https://llm.example.com/v1' }],
   ])('%s: a name that resolves to a private address makes the agent refuse to start', async (agent, env) => {
     const r = await runEntrypoint(
       { AGENT: agent, ...env, AGENTDESK_GUARD_RESOLVE: resolveTo('llm.example.com', ['10.0.0.9']) },

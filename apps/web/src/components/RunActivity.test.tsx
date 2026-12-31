@@ -141,6 +141,35 @@ describe('RunActivity single list', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  const nothing = { supported: false } as const;
+  const unsupported = { tasks: nothing, subagents: nothing, background: nothing };
+  const task = { text: 'Fix the exporter', source: 'declared' } as const;
+
+  it('BR-10: an agent that reports no kind and no current task says activity is not reported', () => {
+    render(<RunActivity live activity={ready(unsupported)} />);
+    expect(screen.getByText('Activity is not reported by this agent')).toBeInTheDocument();
+    expect(screen.queryByText('No activity reported yet')).not.toBeInTheDocument();
+  });
+
+  it('BR-10: with a current task it does not say activity is not reported', () => {
+    render(<RunActivity live activity={ready({ ...unsupported, currentTask: task })} />);
+    expect(screen.getByText('Fix the exporter')).toBeInTheDocument();
+    expect(screen.queryByText('Activity is not reported by this agent')).not.toBeInTheDocument();
+  });
+
+  it('BR-10: one reported kind with no items says no activity was reported yet', () => {
+    render(<RunActivity live activity={ready({ ...unsupported, tasks: { supported: true, items: [] } })} />);
+    expect(screen.getByText('No activity reported yet')).toBeInTheDocument();
+    expect(screen.queryByText('Activity is not reported by this agent')).not.toBeInTheDocument();
+  });
+
+  it('BR-10: a run from before the feature says no activity was reported yet', () => {
+    const legacy = { supported: false, legacy: true } as const;
+    render(<RunActivity live activity={ready({ tasks: legacy, subagents: legacy, background: legacy })} />);
+    expect(screen.getByText('No activity reported yet')).toBeInTheDocument();
+    expect(screen.queryByText('Activity is not reported by this agent')).not.toBeInTheDocument();
+  });
+
   it('shows no per-kind notes for kinds the provider does not report', () => {
     render(
       <RunActivity

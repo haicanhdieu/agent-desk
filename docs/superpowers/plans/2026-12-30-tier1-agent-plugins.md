@@ -270,11 +270,11 @@ graph LR
 
 Delivers the first part of WI-13. The script lists come from `next-stories.mjs files`; do not add files.
 
-- [ ] **Step 1: Promote.** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote tier1-agent-plugins`. Never copy or retype a next file. On `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `--finish`. Expected: the folder `apps/web/design/next-stories/tier1-agent-plugins/` is gone.
-- [ ] **Step 2: Check the promoted stories.** Run the story cases of the touched stories in Storybook (`pnpm --filter @agentdesk/web storybook`): AgentPane, ProviderPicker, ProviderMark, ProjectPluginPicker, RunActivity `Unsupported`, Transcript `GeminiCli` and `GitHubCopilotCli`, Setup `Setup2AgentGemini` and `Setup2AgentOwnOnly`, Connections. Then `pnpm --filter @agentdesk/web exec vitest run src/components/RunActivity.test.tsx -t "no per-kind notes"`. Expected: PASS. Typecheck is **not** clean yet: the setup route still passes the old list and `available` until Task 2, and tests that import the list fail until then. The spec says so; do not patch around it here.
-- [ ] **Step 3: Commit** `feat(web): promote the tier 1 agent stories`.
-- [ ] **Step 4: Set the skill folder.** In `apps/web/src/mocks/dto/plugins.ts` set `skillFolder: '.agents/skills'` on both new agents (drawn as `.gemini/skills` and `.github/skills`). Nothing else changes.
-- [ ] **Step 5: Commit** `fix(web): use the shared skills folder in the new agent fixtures`.
+- [x] **Step 1: Promote.** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote tier1-agent-plugins`. Never copy or retype a next file. On `CONFLICT=` lines, resolve the markers in those files only, then run the same command with `--finish`. Expected: the folder `apps/web/design/next-stories/tier1-agent-plugins/` is gone.
+- [x] **Step 2: Check the promoted stories.** Run the story cases of the touched stories in Storybook (`pnpm --filter @agentdesk/web storybook`): AgentPane, ProviderPicker, ProviderMark, ProjectPluginPicker, RunActivity `Unsupported`, Transcript `GeminiCli` and `GitHubCopilotCli`, Setup `Setup2AgentGemini` and `Setup2AgentOwnOnly`, Connections. Then `pnpm --filter @agentdesk/web exec vitest run src/components/RunActivity.test.tsx -t "no per-kind notes"`. Expected: PASS. Typecheck is **not** clean yet: the setup route still passes the old list and `available` until Task 2, and tests that import the list fail until then. The spec says so; do not patch around it here.
+- [x] **Step 3: Commit** `feat(web): promote the tier 1 agent stories`.
+- [x] **Step 4: Set the skill folder.** In `apps/web/src/mocks/dto/plugins.ts` set `skillFolder: '.agents/skills'` on both new agents (drawn as `.gemini/skills` and `.github/skills`). Nothing else changes.
+- [x] **Step 5: Commit** `fix(web): use the shared skills folder in the new agent fixtures`.
 
 ### Task 2: Setup step and web tests without the old list
 
@@ -306,7 +306,7 @@ Delivers the first part of WI-13. The script lists come from `next-stories.mjs f
 
 WI-13; BR-10, BR-20, BR-21, BR-32 at component level.
 
-- [ ] **Step 1: Write the two BR-32 cases first**, in the group "wizard Agent step: pick and set up any runnable agent" of `setup.route.test.tsx`. The session access answer holds `project:create` (org), `agent:read` and `project:read`, plus one of the two permissions:
+- [x] **Step 1: Write the two BR-32 cases first**, in the group "wizard Agent step: pick and set up any runnable agent" of `setup.route.test.tsx`. The session access answer holds `project:create` (org), `agent:read` and `project:read`, plus one of the two permissions:
 
 ```ts
 it.each([
@@ -322,12 +322,12 @@ it.each([
 ```
 
   `cachedPlugins` reads the project plugins query from the test's `QueryClient`. Use the file's own way to find a card; the one card may be read-only, not a radio. Before the list arrives the step shows only the own agent to everyone, so the wait is what makes the test mean something.
-- [ ] **Step 2: Run them** with `-t "BR-32"` on the route as it is. Expected: FAIL because Codex and OpenCode are in the step. If they pass, the wait is wrong.
-- [ ] **Step 3: Implement `agentProviders`.** Keep a kind when it is the current one, or when `anyKind` is true and its plugin is in `plugins`. Drop `available`, the appended chips and the import of the old list. `mayChangeAgents` stays as it is. This is display only; the API still refuses the save.
-- [ ] **Step 4: Run** `-t "BR-32"` and `-t "every runnable kind is a card to an owner"`. Expected: PASS.
-- [ ] **Step 5: Fixture rows.** Add both rows to `platformPluginRows` with `enabled: false, explicit: false` (see Agent calls) and none to `orgPluginRows`. Drop `available` from `effectiveAgentChoices`. Then change the exact lists that follow: `plugins.test.ts` "offers every agent plugin in the picker by default" becomes `['claude', 'codex', 'opencode', 'gemini-cli', 'github-copilot-cli']`; the platform lists in `contract.test.ts` and `plugins.route.test.tsx` gain both ids in fixture order. The org lists and the `mixed` pickers do not change.
-- [ ] **Step 6: RunActivity cases (BR-10).** Add or complete, in `RunActivity.test.tsx`: all three `unsupported` and no current task shows "Activity is not reported by this agent" and not "No activity reported yet"; the same with a current task does not show it; one kind `reported` with no items shows "No activity reported yet"; `legacy` shows "No activity reported yet". The existing "no per-kind notes" case stays (BR-21).
-- [ ] **Step 7: Tests that used the list.** None is weakened:
+- [x] **Step 2: Run them** with `-t "BR-32"` on the route as it is. Expected: FAIL because Codex and OpenCode are in the step. If they pass, the wait is wrong.
+- [x] **Step 3: Implement `agentProviders`.** Keep a kind when it is the current one, or when `anyKind` is true and its plugin is in `plugins`. Drop `available`, the appended chips and the import of the old list. `mayChangeAgents` stays as it is. This is display only; the API still refuses the save.
+- [x] **Step 4: Run** `-t "BR-32"` and `-t "every runnable kind is a card to an owner"`. Expected: PASS.
+- [x] **Step 5: Fixture rows.** Add both rows to `platformPluginRows` with `enabled: false, explicit: false` (see Agent calls) and none to `orgPluginRows`. Drop `available` from `effectiveAgentChoices`. Then change the exact lists that follow: `plugins.test.ts` "offers every agent plugin in the picker by default" becomes `['claude', 'codex', 'opencode', 'gemini-cli', 'github-copilot-cli']`; the platform lists in `contract.test.ts` and `plugins.route.test.tsx` gain both ids in fixture order. The org lists and the `mixed` pickers do not change.
+- [x] **Step 6: RunActivity cases (BR-10).** Add or complete, in `RunActivity.test.tsx`: all three `unsupported` and no current task shows "Activity is not reported by this agent" and not "No activity reported yet"; the same with a current task does not show it; one kind `reported` with no items shows "No activity reported yet"; `legacy` shows "No activity reported yet". The existing "no per-kind notes" case stays (BR-21).
+- [x] **Step 7: Tests that used the list.** None is weakened:
   - `ProviderPicker.test.tsx`: cards only; the BR-19 empty case also asserts no "Coming soon" text and nothing under the message.
   - `ProviderMark.test.tsx`: the muted tint cases go; logos of the five installed agents stay covered.
   - `AgentPane.test.tsx`: drop the list import. Add that Gemini CLI offers exactly "API key", "Vertex AI", "Sign-in file" with the first checked and only the selected one's field, and that GitHub Copilot CLI offers exactly "GitHub token" and "API endpoint and key" with the address field only for the second, and needs a model there (BR-3, BR-23, BR-25).
@@ -336,8 +336,8 @@ it.each([
   - `mocks.test.ts` and `agents.map.test.ts`: five kinds, no `available`.
   - `agentsHandlers.test.ts`: in the 422 case `gemini-cli` leaves the literal ids, because the mocks have it now, and `cursor` takes its place: `['cursor', 'google-antigravity', 'antigravity', 'nope']`. `github-copilot-cli` is not added.
   - `agentsApi.ts` and `handlers.ts`: comments only.
-- [ ] **Step 8: Run** every case changed above by name, then `pnpm --filter @agentdesk/web typecheck`. Expected: PASS, and `git grep -n "COMING_SOON\|ComingSoon" apps/web/src` prints nothing.
-- [ ] **Step 9: Commit** `feat(web): show only agents that can be picked in project setup`.
+- [x] **Step 8: Run** every case changed above by name, then `pnpm --filter @agentdesk/web typecheck`. Expected: PASS, and `git grep -n "COMING_SOON\|ComingSoon" apps/web/src` prints nothing.
+- [x] **Step 9: Commit** `feat(web): show only agents that can be picked in project setup`.
 
 ### Task 3: Mock e2e of the removal, the own agent and the activity line
 
@@ -356,8 +356,8 @@ it.each([
 
 Covers BR-2 (TC-2.3, TC-2.4), BR-10 (TC-10.1 to TC-10.4), BR-20 (TC-20.1, TC-20.2), BR-21 (TC-21.1, TC-21.2), BR-32 (TC-32.1 to TC-32.3).
 
-- [ ] **Step 1: Agent step.** In `setup-agent.spec.ts` delete the `COMING_SOON` list. TC-53.1 becomes five provider cards and no chip. Write TC-2.3, TC-2.4 (plugin answer without `github-copilot-cli`), TC-20.1 and TC-20.2. Scope every "Coming soon" check to the Agent step, because the notification bell uses the same words.
-- [ ] **Step 2: BR-32.** Write TC-32.1 to TC-32.3 with `signInWith` and `project:create`, `agent:read`, `project:read` plus the case's own permissions. Each waits for the answer of `/api/projects/:projectId/available-plugins` before it checks absence:
+- [x] **Step 1: Agent step.** In `setup-agent.spec.ts` delete the `COMING_SOON` list. TC-53.1 becomes five provider cards and no chip. Write TC-2.3, TC-2.4 (plugin answer without `github-copilot-cli`), TC-20.1 and TC-20.2. Scope every "Coming soon" check to the Agent step, because the notification bell uses the same words.
+- [x] **Step 2: BR-32.** Write TC-32.1 to TC-32.3 with `signInWith` and `project:create`, `agent:read`, `project:read` plus the case's own permissions. Each waits for the answer of `/api/projects/:projectId/available-plugins` before it checks absence:
 
 ```ts
 const listed = page.waitForResponse((r) => /\/available-plugins$/.test(new URL(r.url()).pathname));
@@ -368,10 +368,10 @@ for (const name of ['OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CL
 ```
 
   If the browser mock answers without a network response, wait on a mark that `answerJson` leaves instead; never on time. See TC-32.1 fail once with Task 2's route change stashed.
-- [ ] **Step 3: Activity.** TC-10.1 to TC-10.4 and TC-21.1, TC-21.2 in `run-activity.spec.ts` with its `open(page, activity(...))` helper. The existing TC-11.2, TC-22.1, TC-22.2 and TC-31.x stay.
-- [ ] **Step 4: Pages that change with the data.** `phone-pages.spec.ts` TC-65.3 keeps the stacked cards and page fit and loses its chip part. `platform-plugins.spec.ts`: two more agent rows, both Disabled, so the counts in the list case and TC-3.6 go up by two, and the kinds table gains "Gemini CLI" and "GitHub Copilot CLI".
-- [ ] **Step 5: Build the mock and run** each case above by its title. Expected: PASS.
-- [ ] **Step 6: Commit** `test(web): cover the setup agent step without coming soon`.
+- [x] **Step 3: Activity.** TC-10.1 to TC-10.4 and TC-21.1, TC-21.2 in `run-activity.spec.ts` with its `open(page, activity(...))` helper. The existing TC-11.2, TC-22.1, TC-22.2 and TC-31.x stay.
+- [x] **Step 4: Pages that change with the data.** `phone-pages.spec.ts` TC-65.3 keeps the stacked cards and page fit and loses its chip part. `platform-plugins.spec.ts`: two more agent rows, both Disabled, so the counts in the list case and TC-3.6 go up by two, and the kinds table gains "Gemini CLI" and "GitHub Copilot CLI".
+- [x] **Step 5: Build the mock and run** each case above by its title. Expected: PASS.
+- [x] **Step 6: Commit** `test(web): cover the setup agent step without coming soon`.
 
 ### Task 4: Delete the list from contracts; API, local e2e and PR 1 docs
 
@@ -396,12 +396,12 @@ for (const name of ['OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CL
 - Consumes: Task 2, after which the web no longer imports the list.
 - Produces: the literal refused ids in `agents-multi.int.test.ts` and `agents-multi.spec.ts`, from which Tasks 12, 15, 23 and 26 take out one id each.
 
-- [ ] **Step 1: Make the refusal tests literal first.** In `agents-multi.int.test.ts` replace the import with the ten old ids plus `antigravity` and `nope` (12), drop the "at least 10" check, and rename the case to "refuses each provider that is not installed with 422 on /provider, and opencode is 201 (BR-51)". In the local `agents-multi.spec.ts` rename the const to `NOT_INSTALLED`, say "not installed" in TC-51.1 and TC-51.4, and send `amp` in TC-51.4. In `setup-agent-wizard.spec.ts` TC-53.4 and TC-53.5 expect three cards and no chip.
-- [ ] **Step 2: Skill folders.** Add both ids to `skill-folders.test.ts`: search order `['.agent/skills', '.agents/skills']`, link folder `.agents/skills`. They pass with no source change; that is the point (no new list entry).
-- [ ] **Step 3: Delete** the list file and its export. Change the comments that name it in `agents.service.ts` and `provider-pipe.ts`; no behaviour changes.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/api exec vitest run test/agents-multi.int.test.ts -t "not installed"`, `pnpm --filter @agentdesk/contracts exec vitest run src/skill-folders.test.ts -t "<case>"`, the local cases TC-51.1, TC-51.4, TC-53.4, TC-53.5 with the stack up, and typecheck of contracts, api and web. Expected: PASS; `git grep -n AGENT_KINDS_COMING_SOON` prints nothing. The bell in `TopBar.tsx` still says "Notifications (coming soon)".
-- [ ] **Step 5: Docs of PR 1.** ADR-0111: the "coming soon" rule becomes "an id no installed plugin carries is refused 422 on `/provider`", without the deleted path. ADR-0114: "or is on the coming-soon list" goes. Update both `Last verified` lines. `product-brief.md`: the Planned line no longer says agents are shown as "coming soon"; both new agents stay planned. `architecture-brief.md`: `CONTRACT_VERSION` 2.20.0 becomes 2.21.0. The README does not change in this PR.
-- [ ] **Step 6: Commit** `refactor(contracts): remove the coming soon agent list`.
+- [x] **Step 1: Make the refusal tests literal first.** In `agents-multi.int.test.ts` replace the import with the ten old ids plus `antigravity` and `nope` (12), drop the "at least 10" check, and rename the case to "refuses each provider that is not installed with 422 on /provider, and opencode is 201 (BR-51)". In the local `agents-multi.spec.ts` rename the const to `NOT_INSTALLED`, say "not installed" in TC-51.1 and TC-51.4, and send `amp` in TC-51.4. In `setup-agent-wizard.spec.ts` TC-53.4 and TC-53.5 expect three cards and no chip.
+- [x] **Step 2: Skill folders.** Add both ids to `skill-folders.test.ts`: search order `['.agent/skills', '.agents/skills']`, link folder `.agents/skills`. They pass with no source change; that is the point (no new list entry).
+- [x] **Step 3: Delete** the list file and its export. Change the comments that name it in `agents.service.ts` and `provider-pipe.ts`; no behaviour changes.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/api exec vitest run test/agents-multi.int.test.ts -t "not installed"`, `pnpm --filter @agentdesk/contracts exec vitest run src/skill-folders.test.ts -t "<case>"`, the local cases TC-51.1, TC-51.4, TC-53.4, TC-53.5 with the stack up, and typecheck of contracts, api and web. Expected: PASS; `git grep -n AGENT_KINDS_COMING_SOON` prints nothing. The bell in `TopBar.tsx` still says "Notifications (coming soon)".
+- [x] **Step 5: Docs of PR 1.** ADR-0111: the "coming soon" rule becomes "an id no installed plugin carries is refused 422 on `/provider`", without the deleted path. ADR-0114: "or is on the coming-soon list" goes. Update both `Last verified` lines. `product-brief.md`: the Planned line no longer says agents are shown as "coming soon"; both new agents stay planned. `architecture-brief.md`: `CONTRACT_VERSION` 2.20.0 becomes 2.21.0. The README does not change in this PR.
+- [x] **Step 6: Commit** `refactor(contracts): remove the coming soon agent list`.
 
 ---
 
@@ -433,14 +433,14 @@ Between Task 5 and Task 11 the case "every plugin folder and every built-in pack
 
 WI-11. Everything run here uses fake hosts on a docker network with no route out, and placeholder credentials. Scratch files stay out of the repo.
 
-- [ ] **Step 1: Skeleton.** Copy the Codex shape for the three config files. Add the `COPY plugins/gemini-cli-agent/package.json plugins/gemini-cli-agent/` line to the three app Dockerfiles. Run `pnpm install` so only this workspace package enters the lockfile. Run `pnpm exec vitest run --root scripts app-images.test.ts -t "builds from the repo root"`. Expected: PASS.
-- [ ] **Step 2: Pin.** `npm pack @google/gemini-cli@0.74.1` into a new empty scratch folder; record version, npm integrity, shasum and the tarball's sha256 in `spike.json` `pin`.
-- [ ] **Step 3: Run the pinned CLI** in the runner image (a scratch layer on top of it) under tmux, with the spec's start command and settings, a recording hook on every event, and a fake Google host that answers as the vendor documents. Record a good turn with a tool call, a refused API key both ways (400 key invalid, and 401), a refused Vertex AI key, a refused sign-in file, an unknown model and a quota error.
-- [ ] **Step 4: Resume checks.** Each must show earlier-turn text in the model request after the resume: a prompt sent together with `--resume`; a second resume; a process killed in mid-turn; a branch switch; a newer session in the same folder. A session that ended before its first turn was saved must fail visibly or start the work again, never look resumed with an empty history.
-- [ ] **Step 5: Stop rules. Stop, change nothing more, and report to the human if:** a refused API key fires no hook or opens the sign-in screen (BR-14); a resume cannot be made to work; the CLI swaps the credential for another token inside the sandbox (that sign-in choice stops, ADR-0107).
-- [ ] **Step 6: Record.** `spike.json` has the keys of the Codex one plus `hosts`, `headerForm`, `refusals`, `resume`, `activityKinds`, `tokenCounts` and `toolNames`; every fact is marked `documented` or `observed on the fake host`. Scrub the captured hooks and session log and store them. Name any hand-written fixture in the README. `BUILTIN_MODELS` is the pinned CLI's own valid-model list without previews.
-- [ ] **Step 7: Check** that no fixture holds a home path, a real name or anything that looks like a real key (`git grep -nE "AIza|ya29\.|1//" plugins/gemini-cli-agent` prints only obvious fakes), then typecheck the package.
-- [ ] **Step 8: Commit** `feat(gemini-cli): record the pinned CLI against fake hosts`.
+- [x] **Step 1: Skeleton.** Copy the Codex shape for the three config files. Add the `COPY plugins/gemini-cli-agent/package.json plugins/gemini-cli-agent/` line to the three app Dockerfiles. Run `pnpm install` so only this workspace package enters the lockfile. Run `pnpm exec vitest run --root scripts app-images.test.ts -t "builds from the repo root"`. Expected: PASS.
+- [x] **Step 2: Pin.** `npm pack @google/gemini-cli@0.74.1` into a new empty scratch folder; record version, npm integrity, shasum and the tarball's sha256 in `spike.json` `pin`.
+- [x] **Step 3: Run the pinned CLI** in the runner image (a scratch layer on top of it) under tmux, with the spec's start command and settings, a recording hook on every event, and a fake Google host that answers as the vendor documents. Record a good turn with a tool call, a refused API key both ways (400 key invalid, and 401), a refused Vertex AI key, a refused sign-in file, an unknown model and a quota error.
+- [x] **Step 4: Resume checks.** Each must show earlier-turn text in the model request after the resume: a prompt sent together with `--resume`; a second resume; a process killed in mid-turn; a branch switch; a newer session in the same folder. A session that ended before its first turn was saved must fail visibly or start the work again, never look resumed with an empty history.
+- [x] **Step 5: Stop rules. Stop, change nothing more, and report to the human if:** a refused API key fires no hook or opens the sign-in screen (BR-14); a resume cannot be made to work; the CLI swaps the credential for another token inside the sandbox (that sign-in choice stops, ADR-0107).
+- [x] **Step 6: Record.** `spike.json` has the keys of the Codex one plus `hosts`, `headerForm`, `refusals`, `resume`, `activityKinds`, `tokenCounts` and `toolNames`; every fact is marked `documented` or `observed on the fake host`. Scrub the captured hooks and session log and store them. Name any hand-written fixture in the README. `BUILTIN_MODELS` is the pinned CLI's own valid-model list without previews.
+- [x] **Step 7: Check** that no fixture holds a home path, a real name or anything that looks like a real key (`git grep -nE "AIza|ya29\.|1//" plugins/gemini-cli-agent` prints only obvious fakes), then typecheck the package.
+- [x] **Step 8: Commit** `feat(gemini-cli): record the pinned CLI against fake hosts`.
 
 ### Task 6: Google sign-in file and pod access
 
@@ -457,7 +457,7 @@ WI-11. Everything run here uses fake hosts on a docker network with no route out
 
 Shape: `plugins/codex-agent/src/{sign-in,pod-access}.ts`. BR-26, BR-30.
 
-- [ ] **Step 1: Write the pod access cases.** Routes, header form and variables are exactly the three Gemini rows of the spec's broker table, all methods, `attach` `{ kind: 'header', name: 'x-goog-api-key' }` with no prefix for both keys and Bearer for the file:
+- [x] **Step 1: Write the pod access cases.** Routes, header form and variables are exactly the three Gemini rows of the spec's broker table, all methods, `attach` `{ kind: 'header', name: 'x-goog-api-key' }` with no prefix for both keys and Bearer for the file:
 
 ```ts
 it('swaps the Vertex AI key only on the three aiplatform hosts', () => {
@@ -479,11 +479,11 @@ it.each(['not a sign-in file', '{}', NO_REFRESH_TOKEN, '[]'])('declares nothing 
 ```
 
   Also: `GEMINI_API_KEY` has no `placeholderPrefix`; the file's `POST oauth2.googleapis.com/token` is an answer route whose body holds the placeholder; `tokeninfo` and `userinfo` are exact paths; a pretty-printed file is accepted (Review Focus).
-- [ ] **Step 2: Write the sign-in cases** with `recordedTransport` and an injected `now`: the expiry comes from `expiry_date` (milliseconds) and is `null` when that is missing or not a number; the renewal posts form fields `client_id`, `client_secret`, `grant_type=refresh_token`, `refresh_token` to `https://oauth2.googleapis.com/token`; the stored refresh token is kept when Google sends none back and the new `expiry_date` is `now + expires_in`; `invalid_grant` throws `PluginError('reauth')`; a 5xx, a network failure and a bad body throw `PluginError('unavailable')`; no thrown error, as text or JSON, holds a token or the app secret.
-- [ ] **Step 3: Run** both groups by name in `test/pod-access.test.ts`. Expected: FAIL, modules missing.
-- [ ] **Step 4: Implement** both files. The two constants carry the comment the spec asks for: where Google publishes the secret, and that it opens nothing without a person's own sign-in.
-- [ ] **Step 5: Run** the same cases. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(gemini-cli): serve a Google sign-in through the broker`. If the push is stopped for the constant, tell the human; do not change the value's form.
+- [x] **Step 2: Write the sign-in cases** with `recordedTransport` and an injected `now`: the expiry comes from `expiry_date` (milliseconds) and is `null` when that is missing or not a number; the renewal posts form fields `client_id`, `client_secret`, `grant_type=refresh_token`, `refresh_token` to `https://oauth2.googleapis.com/token`; the stored refresh token is kept when Google sends none back and the new `expiry_date` is `now + expires_in`; `invalid_grant` throws `PluginError('reauth')`; a 5xx, a network failure and a bad body throw `PluginError('unavailable')`; no thrown error, as text or JSON, holds a token or the app secret.
+- [x] **Step 3: Run** both groups by name in `test/pod-access.test.ts`. Expected: FAIL, modules missing.
+- [x] **Step 4: Implement** both files. The two constants carry the comment the spec asks for: where Google publishes the secret, and that it opens nothing without a person's own sign-in.
+- [x] **Step 5: Run** the same cases. Expected: PASS.
+- [x] **Step 6: Commit** `feat(gemini-cli): serve a Google sign-in through the broker`. If the push is stopped for the constant, tell the human; do not change the value's form.
 
 ### Task 7: Three Gemini guides and the guides index
 
@@ -501,15 +501,15 @@ it.each(['not a sign-in file', '{}', NO_REFRESH_TOKEN, '[]'])('declares nothing 
 
 WI-8. Sections as in `plugins/codex-agent/docs/user-guides/connect-codex-api-key.md`. Task 8's contract test checks the content (this task has no code of its own to test).
 
-- [ ] **Step 1: Write the guides.** Each has: before you start, who can do it, create the value (exact steps and where), the field table with `- **<value label>**`, billing, "never shown again", errors, and official links with the date checked. Each names "Add your agent" and "Credential type", as the Codex guides do.
-- [ ] **Step 2: Sentences the rules fix.**
+- [x] **Step 1: Write the guides.** Each has: before you start, who can do it, create the value (exact steps and where), the field table with `- **<value label>**`, billing, "never shown again", errors, and official links with the date checked. Each names "Add your agent" and "Credential type", as the Codex guides do.
+- [x] **Step 2: Sentences the rules fix.**
   - All three (BR-22): a used-up quota, an overloaded service or a wrong model name can leave a run showing as working; check the run's terminal. The sign-in file guide says the same of a sign-in withdrawn during a run.
   - Errors in all three: a project variable with the same name as the credential variable (`GEMINI_API_KEY`, `GOOGLE_API_KEY`) makes the run fail at start (BR-31); the repository's own commands see the run's values too.
   - Sign-in file: only Gemini Code Assist Standard or Enterprise licences work; free, AI Pro and AI Ultra accounts do not (BR-27). Set `GOOGLE_CLOUD_PROJECT` as a project variable to the licence's Google Cloud project ID (BR-29). How to make and show `~/.gemini/oauth_creds.json`, and that it must hold a refresh token.
   - Vertex AI: the key needs neither a project ID nor a region.
   - A source note: checked against the vendor's documents and fake hosts, not with a real account.
-- [ ] **Step 3: Index.** Three rows in `docs/user-guides/README.md` in the existing table shape. Check each relative link opens the file.
-- [ ] **Step 4: Commit** `docs(gemini-cli): add the three setup guides`.
+- [x] **Step 3: Index.** Three rows in `docs/user-guides/README.md` in the existing table shape. Check each relative link opens the file.
+- [x] **Step 4: Commit** `docs(gemini-cli): add the three setup guides`.
 
 ### Task 8: Gemini manifest, model list and adapter
 
@@ -531,7 +531,7 @@ WI-8. Sections as in `plugins/codex-agent/docs/user-guides/connect-codex-api-key
 - Consumes: Task 6's functions, Task 7's files, `BUILTIN_MODELS`.
 - Produces: `geminiCliAgent: AgentPackage` and `AgentModelsError` from `src/index.ts`; `createGeminiCliRuntime(deps: PluginDeps): AgentRuntime`; `fetchGeminiModels(fetchImpl: typeof fetch, key: string): Promise<{ id: string; label: string }[]>`; `statusOf(e: unknown)`.
 
-- [ ] **Step 1: Write the contract test.** `runAgentContractSuite(geminiCliAgent, …)` with the `api_key` choice and a recorded model list. Then:
+- [x] **Step 1: Write the contract test.** `runAgentContractSuite(geminiCliAgent, …)` with the `api_key` choice and a recorded model list. Then:
 
 ```ts
 expect(types.map((t) => [t.type, t.label, t.valueLabel ?? t.label])).toEqual([
@@ -547,11 +547,11 @@ expect(manifest).not.toHaveProperty('pricing');
 ```
 
   The help texts equal the spec's Copy. `brokerVerified` is not set yet; Task 11 adds it after its gate case passes. `guideProblems(g)` is `[]` for each guide, the three differ, and each holds the sentences of Task 7 step 2 (BR-19, BR-22, BR-27, BR-29).
-- [ ] **Step 2: Write the adapter test.** `credentialEnv` and `launchEnv` per the Shared names table (`AGENT=gemini-cli`, `AGENT_MODEL` only when not empty, `AGENTDESK_GEMINI_SIGN_IN` per type, no credential value, no `AGENT_EFFORT`). The API key list calls `GET https://generativelanguage.googleapis.com/v1beta/models` with the key in `x-goog-api-key` and not in the URL, keeps only entries whose `supportedGenerationMethods` has `generateContent`, strips `models/`, and follows `nextPageToken`. A name that is not a valid model id (over 200 characters, control characters) is dropped. `checkConnection`: 200 `ok`; 400 key invalid, 401 and 403 `rejected`; 500 and network down `unreachable`; bad body `invalid`. Vertex AI and sign-in file: `unsupported`, built-in names, and **no** outbound call. No error text holds the key.
-- [ ] **Step 3: Run** both files' cases by name. Expected: FAIL.
-- [ ] **Step 4: Implement.** Manifest `id: 'gemini-cli'`, `displayName` and `label` "Gemini CLI", `logo: 'gemini-cli'`, choices in the order above, `modelHelp` from Copy, `transcript` marks from what `spike.json` recorded.
-- [ ] **Step 5: Run** the same cases and typecheck. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(gemini-cli): add the manifest and adapter`.
+- [x] **Step 2: Write the adapter test.** `credentialEnv` and `launchEnv` per the Shared names table (`AGENT=gemini-cli`, `AGENT_MODEL` only when not empty, `AGENTDESK_GEMINI_SIGN_IN` per type, no credential value, no `AGENT_EFFORT`). The API key list calls `GET https://generativelanguage.googleapis.com/v1beta/models` with the key in `x-goog-api-key` and not in the URL, keeps only entries whose `supportedGenerationMethods` has `generateContent`, strips `models/`, and follows `nextPageToken`. A name that is not a valid model id (over 200 characters, control characters) is dropped. `checkConnection`: 200 `ok`; 400 key invalid, 401 and 403 `rejected`; 500 and network down `unreachable`; bad body `invalid`. Vertex AI and sign-in file: `unsupported`, built-in names, and **no** outbound call. No error text holds the key.
+- [x] **Step 3: Run** both files' cases by name. Expected: FAIL.
+- [x] **Step 4: Implement.** Manifest `id: 'gemini-cli'`, `displayName` and `label` "Gemini CLI", `logo: 'gemini-cli'`, choices in the order above, `modelHelp` from Copy, `transcript` marks from what `spike.json` recorded.
+- [x] **Step 5: Run** the same cases and typecheck. Expected: PASS.
+- [x] **Step 6: Commit** `feat(gemini-cli): add the manifest and adapter`.
 
 ### Task 9: Gemini launch: commands, prepare, settings and image
 
@@ -574,18 +574,18 @@ expect(manifest).not.toHaveProperty('pricing');
 
 WI-1 (launch), WI-4. BR-7, BR-8, BR-11, BR-13.
 
-- [ ] **Step 1: Write the entrypoint cases**, shape of `codex-entrypoint.test.ts`, with a stub that logs its arguments and the environment names it is told to:
+- [x] **Step 1: Write the entrypoint cases**, shape of `codex-entrypoint.test.ts`, with a stub that logs its arguments and the environment names it is told to:
   - Start, per choice: exactly `gemini --approval-mode yolo --skip-trust [--model=<m>] --session-id <uuid> -i <prompt>`. A prompt with `"; $(id) \`x\`` is one argument. A model with spaces, quotes or a leading dash is one `--model=` element; an empty one adds none. No effort flag, with `AGENT_EFFORT` set too.
   - Three resume forms: `--resume <the saved uuid>` in place of `--session-id`, and never `$PROMPT`. Reply set: `-i` with the fixed frame that names the file, not its text. `RUN_CONTINUE`: `-i` with the fixed continue prompt. Neither: no `-i`. Model and sign-in choice are kept in all three.
   - Session id file: a start writes a new UUID over an older one and the CLI gets the same value; a resume passes it and leaves the file as it was. `it.each(['missing', '', 'not-a-uuid', '$(id)'])`: stdout has `agentdesk: resume failed (no saved session)`, exit 79, the CLI never starts.
   - Every line of the spec's Gemini Configuration table, per choice, also when the project set each name itself: the CLI's process has the table's value; `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` stay the project's own.
   - Settings copy: `GEMINI_CLI_SYSTEM_SETTINGS_PATH` points into `$RUN_DIR`; `selectedType` and `enforcedType` match the choice; every hook has a name; two starts give different names (read from the generated file, never asserted as values); the commands equal the shipped ones; the `/etc` source is unchanged.
   - Sign-in file: `~/.gemini/oauth_creds.json`, mode 0600, from `AGENT_CREDENTIAL_FILE`, never echoed. The launch line says `endpoint default`.
-- [ ] **Step 2: Write the image cases** in `dockerfile.test.ts`: the id list becomes `['claude', 'codex', 'gemini-cli', 'opencode']`; the targets gain `'gemini-cli': ['/etc/gemini-cli/settings.json']`; the managed-config loop sets the mode (`fs.chmodSync(c.target, 0o644)`), and no `/etc` config is named in the later `chmod 0644`. Replace the assertion that wants `/etc/claude-code/managed-settings.json` in the Dockerfile text with the loop check. The shipped settings have the exact values of the spec's list, `general.sessionRetention.enabled: false` among them.
-- [ ] **Step 3: Run** both files' new cases with `pnpm --filter @agentdesk/runner exec vitest run <file> -t "<case>"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** `runner.json`: package, version 0.74.1, `sha256` from `spike.json`, `bin: "gemini"`, one managed config, `skillFolder: ".agents/skills"`, no `pluginsInstall`. `commands.sh` defines `AGENT_START_CMD`, `AGENT_RESUME_CMD` and `AGENT_ENDPOINT_URL=''`. `prepare.sh`: the UUID comes from `/proc/sys/kernel/random/uuid` or `node`'s `randomUUID`; the settings copy is written by `node`, reading values from the environment only; the failure line goes to fd 4 because the script's own output is discarded. Set, do not unset, the variables the table gives as empty: a repository `.env` can fill a missing name. If the spike showed that a prompt sent with `--resume` needs another form, use that form and say so in the PR.
-- [ ] **Step 5: Run** the same cases. Expected: PASS. Then run the existing "codex" and "claude" managed-config cases of `dockerfile.test.ts` once more.
-- [ ] **Step 6: Commit** `feat(runner): start and resume Gemini CLI by its own session id`.
+- [x] **Step 2: Write the image cases** in `dockerfile.test.ts`: the id list becomes `['claude', 'codex', 'gemini-cli', 'opencode']`; the targets gain `'gemini-cli': ['/etc/gemini-cli/settings.json']`; the managed-config loop sets the mode (`fs.chmodSync(c.target, 0o644)`), and no `/etc` config is named in the later `chmod 0644`. Replace the assertion that wants `/etc/claude-code/managed-settings.json` in the Dockerfile text with the loop check. The shipped settings have the exact values of the spec's list, `general.sessionRetention.enabled: false` among them.
+- [x] **Step 3: Run** both files' new cases with `pnpm --filter @agentdesk/runner exec vitest run <file> -t "<case>"`. Expected: FAIL.
+- [x] **Step 4: Implement.** `runner.json`: package, version 0.74.1, `sha256` from `spike.json`, `bin: "gemini"`, one managed config, `skillFolder: ".agents/skills"`, no `pluginsInstall`. `commands.sh` defines `AGENT_START_CMD`, `AGENT_RESUME_CMD` and `AGENT_ENDPOINT_URL=''`. `prepare.sh`: the UUID comes from `/proc/sys/kernel/random/uuid` or `node`'s `randomUUID`; the settings copy is written by `node`, reading values from the environment only; the failure line goes to fd 4 because the script's own output is discarded. Set, do not unset, the variables the table gives as empty: a repository `.env` can fill a missing name. If the spike showed that a prompt sent with `--resume` needs another form, use that form and say so in the PR.
+- [x] **Step 5: Run** the same cases. Expected: PASS. Then run the existing "codex" and "claude" managed-config cases of `dockerfile.test.ts` once more.
+- [x] **Step 6: Commit** `feat(runner): start and resume Gemini CLI by its own session id`.
 
 ### Task 10: Gemini hook, transcript and activity scripts
 
@@ -607,12 +607,12 @@ WI-1 (launch), WI-4. BR-7, BR-8, BR-11, BR-13.
 
 Build on `images/runner/agents/{activity-line,comment-claims,comment-guard,change-request-report}.mjs` and `images/runner/agentdesk-status.mjs`; shape of `plugins/codex-agent/runner`. These scripts are outside coverage, so the cases below are the only proof.
 
-- [ ] **Step 1: Hook cases** on recorded payloads: a turn starts gives `working`; `prompt_response` exactly `[no response text]` with no declared state gives `needs_input error -` and asks for no further turn; with text it asks once more, then `stop_hook_active` gives `needs_input undeclared`; a declared `done` or question wins over both. BeforeTool denies a hidden comment and a hidden change request with the shared reasons and lets a visible one pass. A payload that is not JSON changes nothing and exits 0.
-- [ ] **Step 2: Transcript and usage cases** on the recorded session: user text, agent text, a failed command, a file read, an edit with its diff, a new file. A half-written last line and an unknown record type are skipped and the rest is kept; the half line is read once it is complete (Review Focus). `expectConformingUsageMapper` on the token counts, with no cost.
-- [ ] **Step 3: Activity cases:** a kind is `reported` only when a recorded payload proves it (see `spike.json` `activityKinds`), else `unsupported` (BR-10). A replayed payload gives no second line.
-- [ ] **Step 4: Canary cases** in the hook, transcript and activity tests: a fake credential in the payload is in no line these scripts add themselves, as in the Codex tests (BR-15).
-- [ ] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(gemini-cli): report state, transcript and activity`.
+- [x] **Step 1: Hook cases** on recorded payloads: a turn starts gives `working`; `prompt_response` exactly `[no response text]` with no declared state gives `needs_input error -` and asks for no further turn; with text it asks once more, then `stop_hook_active` gives `needs_input undeclared`; a declared `done` or question wins over both. BeforeTool denies a hidden comment and a hidden change request with the shared reasons and lets a visible one pass. A payload that is not JSON changes nothing and exits 0.
+- [x] **Step 2: Transcript and usage cases** on the recorded session: user text, agent text, a failed command, a file read, an edit with its diff, a new file. A half-written last line and an unknown record type are skipped and the rest is kept; the half line is read once it is complete (Review Focus). `expectConformingUsageMapper` on the token counts, with no cost.
+- [x] **Step 3: Activity cases:** a kind is `reported` only when a recorded payload proves it (see `spike.json` `activityKinds`), else `unsupported` (BR-10). A replayed payload gives no second line.
+- [x] **Step 4: Canary cases** in the hook, transcript and activity tests: a fake credential in the payload is in no line these scripts add themselves, as in the Codex tests (BR-15).
+- [x] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
+- [x] **Step 6: Commit** `feat(gemini-cli): report state, transcript and activity`.
 
 ### Task 11: Gemini gate cases on the real CLI
 
@@ -630,13 +630,13 @@ Build on `images/runner/agents/{activity-line,comment-claims,comment-guard,chang
 
 BR-8, BR-11, BR-14, BR-15, BR-30. No shared gate code changes.
 
-- [ ] **Step 1: Contract cases.** Add `runAgentRunnerContractSuite({ runnerDir })`, the pin case (`runner.json` equals `spike.json` `pin`, version `0.74.1`) and "every shipped hook has a name". Add that `auth_json` has `brokerVerified: true`; it fails until step 4.
-- [ ] **Step 2: Write the gate spec** with hosts from `spike.json`. Each host returns null for a path the case does not declare. Commands as in the Codex spec without `plugin_install`, and `refresh_answered` for `auth_json`. Two rules of this plan:
+- [x] **Step 1: Contract cases.** Add `runAgentRunnerContractSuite({ runnerDir })`, the pin case (`runner.json` equals `spike.json` `pin`, version `0.74.1`) and "every shipped hook has a name". Add that `auth_json` has `brokerVerified: true`; it fails until step 4.
+- [x] **Step 2: Write the gate spec** with hosts from `spike.json`. Each host returns null for a path the case does not declare. Commands as in the Codex spec without `plugin_install`, and `refresh_answered` for `auth_json`. Two rules of this plan:
   - `resume_turn`: in the start phase the fake model says a marker text. On resume it asks for the "done" command only when the request body holds that marker, so a new conversation cannot pass.
   - The repository files hold a `.gemini/settings.json` whose `hooksConfig.disabled` lists every shipped hook name and our hook command. `refused_call`, `refused_create` and the state line must still pass.
-- [ ] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-coverage.test.ts -t "<case>"` for "every plugin folder and every built-in package has a gate spec", "every way to connect and every agent sign-in has a case", "a case proves the plugin install and the sign-in refresh", "every agent case with a sign-in proves" and "no fake host answers a path it does not know". Expected: PASS.
-- [ ] **Step 4: Build the worker and runner images** as `agentdesk-worker:ci` and `agentdesk-runner:ci` (the script's defaults) **and run** `GATE_ONLY=gemini-cli-agent bash scripts/smoke-broker.sh`. Expected: all three cases pass. Then set `brokerVerified: true` and run the contract case. If a case cannot pass, stop and report: the agent (or that sign-in choice) is not shipped. If there is no Docker engine, say so in the PR and leave `brokerVerified` unset until it has run.
-- [ ] **Step 5: Commit** `feat(gemini-cli): prove each sign-in choice in the broker gate`.
+- [x] **Step 3: Run** `pnpm exec vitest run --root scripts broker-gate-coverage.test.ts -t "<case>"` for "every plugin folder and every built-in package has a gate spec", "every way to connect and every agent sign-in has a case", "a case proves the plugin install and the sign-in refresh", "every agent case with a sign-in proves" and "no fake host answers a path it does not know". Expected: PASS.
+- [x] **Step 4: Build the worker and runner images** as `agentdesk-worker:ci` and `agentdesk-runner:ci` (the script's defaults) **and run** `GATE_ONLY=gemini-cli-agent bash scripts/smoke-broker.sh`. Expected: all three cases pass. Then set `brokerVerified: true` and run the contract case. If a case cannot pass, stop and report: the agent (or that sign-in choice) is not shipped. If there is no Docker engine, say so in the PR and leave `brokerVerified` unset until it has run.
+- [x] **Step 5: Commit** `feat(gemini-cli): prove each sign-in choice in the broker gate`.
 
 ### Task 12: Register Gemini CLI
 
@@ -670,13 +670,13 @@ BR-8, BR-11, BR-14, BR-15, BR-30. No shared gate code changes.
 
 WI-3, WI-5, WI-7. `ci.yml`, `coverage-thresholds.json` and `coverage-check.ts` are protected: the PR waits for a human.
 
-- [ ] **Step 1: Change the tests first.** Pinned agent lists become `claude`, `codex`, `opencode`, `gemini-cli` (core registries, `plugin-management.int.test.ts`; the narrower lists there that switch plugins off gain it too). `job-spec.test.ts`: rows `['gemini-cli', 'api_key', 'GEMINI_API_KEY']`, `['gemini-cli', 'oauth_token', 'GOOGLE_API_KEY']`, `['gemini-cli', 'auth_json', null]`, and clash rows (BR-31): a project variable of the choice's own name throws `ProjectEnvClashError` naming only the variable, and `GOOGLE_API_KEY` with the API key choice does not. `fake-pod.test.ts`: the launch line for `gemini-cli` ends in `endpoint default`. `redact.test.ts`: an `oauth_creds.json` shape, each nested string masked. `coverage-check.test.ts` and `coverage-ratchet.test.ts`: `plugin-gemini-cli-agent`.
-- [ ] **Step 2: API cases** in `agents-multi.int.test.ts`: `gemini-cli` leaves the refused ids (11 stay). A saved Gemini agent has no value in its answer, audit row or log (BR-4). An unusable sign-in file is 422 on `/value` with the plugin's text, no part of the file in the answer and nothing stored; a usable one is stored; with the broker off it is stored as today (BR-26). A `baseUrl` for Gemini is 422 on `/baseUrl`.
-- [ ] **Step 3: Worker case** in `agent-signin-refresh.activity.test.ts`: the real Gemini package, refused by a fake token endpoint with `invalid_grant`, gives `AgentSignInReauth`, non-retryable, one warning with the plugin id only; near expiry the grant's value changes under the same placeholder (BR-14, BR-30).
-- [ ] **Step 4: Run** the changed cases by name. Expected: FAIL.
-- [ ] **Step 5: Implement.** One import and one entry in `builtin.ts`; the workspace dependency in core and `pnpm install`; `ENDPOINT_OF['gemini-cli']` returns `''`; the id in both places of `.env.example`; the `ci.yml` unit row `{ pkg: plugin-gemini-cli-agent, dir: plugins, path: plugins/gemini-cli-agent, script: 'test:coverage' }`; floors `{ "lines": 80, "branches": 70 }`; `PLUGIN_PACKAGES`; the helper functions. No source of `apps/api` or `apps/worker` changes. If one must, stop and report.
-- [ ] **Step 6: Run** the same cases, and typecheck core, api, worker and web. Expected: PASS.
-- [ ] **Step 7: Commit** `feat(core): install the Gemini CLI agent plugin`. In the PR body: a default install sees the agent enabled after the upgrade; an install with its own `PROVIDER_PLUGINS` adds the id; the runner image and the worker ship together (an old image exits 2, "unsupported agent").
+- [x] **Step 1: Change the tests first.** Pinned agent lists become `claude`, `codex`, `opencode`, `gemini-cli` (core registries, `plugin-management.int.test.ts`; the narrower lists there that switch plugins off gain it too). `job-spec.test.ts`: rows `['gemini-cli', 'api_key', 'GEMINI_API_KEY']`, `['gemini-cli', 'oauth_token', 'GOOGLE_API_KEY']`, `['gemini-cli', 'auth_json', null]`, and clash rows (BR-31): a project variable of the choice's own name throws `ProjectEnvClashError` naming only the variable, and `GOOGLE_API_KEY` with the API key choice does not. `fake-pod.test.ts`: the launch line for `gemini-cli` ends in `endpoint default`. `redact.test.ts`: an `oauth_creds.json` shape, each nested string masked. `coverage-check.test.ts` and `coverage-ratchet.test.ts`: `plugin-gemini-cli-agent`.
+- [x] **Step 2: API cases** in `agents-multi.int.test.ts`: `gemini-cli` leaves the refused ids (11 stay). A saved Gemini agent has no value in its answer, audit row or log (BR-4). An unusable sign-in file is 422 on `/value` with the plugin's text, no part of the file in the answer and nothing stored; a usable one is stored; with the broker off it is stored as today (BR-26). A `baseUrl` for Gemini is 422 on `/baseUrl`.
+- [x] **Step 3: Worker case** in `agent-signin-refresh.activity.test.ts`: the real Gemini package, refused by a fake token endpoint with `invalid_grant`, gives `AgentSignInReauth`, non-retryable, one warning with the plugin id only; near expiry the grant's value changes under the same placeholder (BR-14, BR-30).
+- [x] **Step 4: Run** the changed cases by name. Expected: FAIL.
+- [x] **Step 5: Implement.** One import and one entry in `builtin.ts`; the workspace dependency in core and `pnpm install`; `ENDPOINT_OF['gemini-cli']` returns `''`; the id in both places of `.env.example`; the `ci.yml` unit row `{ pkg: plugin-gemini-cli-agent, dir: plugins, path: plugins/gemini-cli-agent, script: 'test:coverage' }`; floors `{ "lines": 80, "branches": 70 }`; `PLUGIN_PACKAGES`; the helper functions. No source of `apps/api` or `apps/worker` changes. If one must, stop and report.
+- [x] **Step 6: Run** the same cases, and typecheck core, api, worker and web. Expected: PASS.
+- [x] **Step 7: Commit** `feat(core): install the Gemini CLI agent plugin`. In the PR body: a default install sees the agent enabled after the upgrade; an install with its own `PROVIDER_PLUGINS` adds the id; the runner image and the worker ship together (an old image exits 2, "unsupported agent").
 
 ### Task 13: Gemini web fixture check and mock e2e
 
@@ -699,11 +699,11 @@ WI-3, WI-5, WI-7. `ci.yml`, `coverage-thresholds.json` and `coverage-check.ts` a
 
 WI-6. Covers BR-1 (TC-1.2), BR-3 (TC-3.1 to TC-3.6), BR-5 (TC-5.1, TC-5.2, TC-5.5, TC-5.6), BR-6 (TC-6.1, TC-6.4), BR-7 (TC-7.1, TC-7.3, TC-7.4), BR-9 (TC-9.3), BR-18 (TC-18.6).
 
-- [ ] **Step 1: Correct the samples.** Compare the Gemini fixture with the built manifest (labels, help, value labels, models, `transcript` marks, reserved prefixes) and the sample transcript with the tool names and look the pinned CLI showed. Change the fixture, never the manifest. Do not add stories.
-- [ ] **Step 2: Editor cases** in `agents-editor.spec.ts`: TC-1.2 and TC-3.1 to TC-3.5 with the spec's exact texts, TC-3.5 at 390px wide. The connection cases answer `POST /api/agents/:agentId/test` with `answerJson` (`ok`, `rejected`, `unsupported`), save the agent, press Test connection in its row menu and expect "Ready", "Credential rejected" and "Not checkable". Update the header comment that names the old list.
-- [ ] **Step 3: The other cases.** TC-3.6 in `setup-agent.spec.ts`; TC-6.1 and TC-6.4 in `agent-model.spec.ts` with `setAgentModels`; TC-7.1, TC-7.3, TC-7.4 in `rule-effort.spec.ts`; TC-9.3 in `transcript.spec.ts`; TC-18.6 in `user-guides.spec.ts`.
-- [ ] **Step 4: Build the mock and run** each case by its title. Expected: PASS.
-- [ ] **Step 5: Commit** `test(web): cover the Gemini CLI form, models and transcript`.
+- [x] **Step 1: Correct the samples.** Compare the Gemini fixture with the built manifest (labels, help, value labels, models, `transcript` marks, reserved prefixes) and the sample transcript with the tool names and look the pinned CLI showed. Change the fixture, never the manifest. Do not add stories.
+- [x] **Step 2: Editor cases** in `agents-editor.spec.ts`: TC-1.2 and TC-3.1 to TC-3.5 with the spec's exact texts, TC-3.5 at 390px wide. The connection cases answer `POST /api/agents/:agentId/test` with `answerJson` (`ok`, `rejected`, `unsupported`), save the agent, press Test connection in its row menu and expect "Ready", "Credential rejected" and "Not checkable". Update the header comment that names the old list.
+- [x] **Step 3: The other cases.** TC-3.6 in `setup-agent.spec.ts`; TC-6.1 and TC-6.4 in `agent-model.spec.ts` with `setAgentModels`; TC-7.1, TC-7.3, TC-7.4 in `rule-effort.spec.ts`; TC-9.3 in `transcript.spec.ts`; TC-18.6 in `user-guides.spec.ts`.
+- [x] **Step 4: Build the mock and run** each case by its title. Expected: PASS.
+- [x] **Step 5: Commit** `test(web): cover the Gemini CLI form, models and transcript`.
 
 ### Task 14: Local e2e: Gemini runs
 
@@ -720,12 +720,12 @@ WI-6. Covers BR-1 (TC-1.2), BR-3 (TC-3.1 to TC-3.6), BR-5 (TC-5.1, TC-5.2, TC-5.
 
 Covers BR-8 (TC-8.1, TC-8.4), BR-9 (TC-9.1), BR-11 (TC-11.1, TC-11.3), BR-13 (TC-13.1, TC-13.3), BR-14 (TC-14.1), BR-15 (TC-15.1 to TC-15.4), BR-31 (TC-31.1, TC-31.2, TC-31.5). The fake pod runs Claude's adapter for every kind, so these prove selection and lifecycle; Task 11 proves the CLI.
 
-- [ ] **Step 1: Runs.** TC-8.1 as TC-35.2 does (agent on the run, `agentdesk: agent gemini-cli model … endpoint default`, done); TC-8.4 with `--fake-question`; TC-9.1 opened by the member who started the run; TC-14.1 as TC-41.4 does.
-- [ ] **Step 2: Resume.** TC-11.1: Stop session, then Resume. TC-11.3 on a stack with `E2E_IDLE_END_SECONDS`, in the "paused runs" group. Both check the same agent and model, the earlier entries still there, new entries after them, and no new run in the list.
-- [ ] **Step 3: Credential and clash.** TC-15.1 to TC-15.4 as TC-52.4 does: a run that echoes `GEMINI_API_KEY`; the fake key is in no transcript, log, activity or ticket comment. TC-31.1, TC-31.2 and TC-31.5 with a project variable; the reason names the variable and its value shows nowhere.
-- [ ] **Step 4: Replies.** TC-13.1 (TC-3.1 pattern) and TC-13.3: type in the terminal of the waiting run, reply, and expect a ticket comment that says the reply failed and no continued run.
-- [ ] **Step 5: Run** each case by title with the stack up; wait on run status, never on time. Expected: PASS. Report TC-11.3 as not run if the short-idle stack was not used.
-- [ ] **Step 6: Commit** `test(e2e): cover Gemini CLI runs on the local stack`.
+- [x] **Step 1: Runs.** TC-8.1 as TC-35.2 does (agent on the run, `agentdesk: agent gemini-cli model … endpoint default`, done); TC-8.4 with `--fake-question`; TC-9.1 opened by the member who started the run; TC-14.1 as TC-41.4 does.
+- [x] **Step 2: Resume.** TC-11.1: Stop session, then Resume. TC-11.3 on a stack with `E2E_IDLE_END_SECONDS`, in the "paused runs" group. Both check the same agent and model, the earlier entries still there, new entries after them, and no new run in the list.
+- [x] **Step 3: Credential and clash.** TC-15.1 to TC-15.4 as TC-52.4 does: a run that echoes `GEMINI_API_KEY`; the fake key is in no transcript, log, activity or ticket comment. TC-31.1, TC-31.2 and TC-31.5 with a project variable; the reason names the variable and its value shows nowhere.
+- [x] **Step 4: Replies.** TC-13.1 (TC-3.1 pattern) and TC-13.3: type in the terminal of the waiting run, reply, and expect a ticket comment that says the reply failed and no continued run.
+- [x] **Step 5: Run** each case by title with the stack up; wait on run status, never on time. Expected: PASS. Report TC-11.3 as not run if the short-idle stack was not used.
+- [x] **Step 6: Commit** `test(e2e): cover Gemini CLI runs on the local stack`.
 
 ### Task 15: Local e2e: Gemini form, guides, permissions and plugin switch
 
@@ -746,13 +746,13 @@ Covers BR-8 (TC-8.1, TC-8.4), BR-9 (TC-9.1), BR-11 (TC-11.1, TC-11.3), BR-13 (TC
 
 WI-7, WI-8. Covers BR-1 (the Gemini half of TC-1.1 and TC-1.3), BR-2 (TC-2.1), BR-4 (TC-4.1), BR-16 (the Gemini half of TC-16.1 to TC-16.5), BR-17 (TC-17.1 to TC-17.4), BR-18 (TC-18.1 to TC-18.3), BR-19 (TC-19.1 to TC-19.3), BR-22 (TC-22.1 to TC-22.3), BR-26 (TC-26.1 to TC-26.5), BR-27 (TC-27.1), BR-29 (TC-29.1).
 
-- [ ] **Step 1: Form.** In `agents-multi.spec.ts` take `gemini-cli` out of `NOT_INSTALLED` (11 stay). Write TC-4.1 and TC-26.1 to TC-26.5 with `fakeGoogleSignIn`; the two size cases use exactly 65,536 and 65,537 bytes. After each refusal reload and check that no agent is listed and that no part of the file is on the page. The TC-26 cases need the broker on; skip with that reason on a stack without it.
-- [ ] **Step 2: Setup.** TC-2.1, and the card count in TC-53.4 and TC-53.5 becomes four.
-- [ ] **Step 3: Guides.** Give `firstParagraph` the plugin folder and pass the Claude folder in its two old callers. One table over the three choices runs TC-18, TC-19 and TC-22; TC-27.1 and TC-29.1 are their own cases. Each opens the guide from the form, checks the dialog title `Gemini CLI setup guide: <choice>` and the sentences of Task 7 step 2.
-- [ ] **Step 4: Permissions.** In `rbac-agents.spec.ts`, beside the existing Connections cases: member and viewer get the no-access page with no agent data (403 on the API); owner, org admin and project admin see and can change the Gemini agent and find Gemini CLI in Add connector. Go through the real guard.
-- [ ] **Step 5: Plugin switch.** In `plugins.spec.ts`, as its BR-15 to BR-17 cases do: TC-17.1, TC-17.2, TC-17.3 (`expectPluginDisabledFailure`), TC-17.4. In `platform-plugins.spec.ts`: Gemini CLI is a choice with logo and name while on, and gone while off. Every case switches the plugin back on in `finally`.
-- [ ] **Step 6: Run** each case by title with the stack up. Expected: PASS.
-- [ ] **Step 7: Commit** `test(e2e): cover the Gemini CLI form, guides and access`.
+- [x] **Step 1: Form.** In `agents-multi.spec.ts` take `gemini-cli` out of `NOT_INSTALLED` (11 stay). Write TC-4.1 and TC-26.1 to TC-26.5 with `fakeGoogleSignIn`; the two size cases use exactly 65,536 and 65,537 bytes. After each refusal check the "credential not saved" banner and the reason on the credential field, then reload and check that the agent is listed as Needs credential with no stored credential and that no part of the file is on the page. A refused credential on Add keeps the agent and shows the reason on the field too (`agent.form.ts`, with its unit case). The TC-26 cases need the broker on; skip with that reason on a stack without it.
+- [x] **Step 2: Setup.** TC-2.1, and the card count in TC-53.4 and TC-53.5 becomes four.
+- [x] **Step 3: Guides.** Give `firstParagraph` the plugin folder and pass the Claude folder in its two old callers. One table over the three choices runs TC-18, TC-19 and TC-22; TC-27.1 and TC-29.1 are their own cases. Each opens the guide from the form, checks the dialog title `Gemini CLI setup guide: <choice>` and the sentences of Task 7 step 2.
+- [x] **Step 4: Permissions.** In `rbac-agents.spec.ts`, beside the existing Connections cases: member and viewer get the no-access page with no agent data (403 on the API); owner, org admin and project admin see and can change the Gemini agent and find Gemini CLI in Add connector. Go through the real guard.
+- [x] **Step 5: Plugin switch.** In `plugins.spec.ts`, as its BR-15 to BR-17 cases do: TC-17.1, TC-17.2, TC-17.3 (`expectPluginDisabledFailure`), TC-17.4. In `platform-plugins.spec.ts`: Gemini CLI is a choice with logo and name while on, and gone while off. Every case switches the plugin back on in `finally`.
+- [x] **Step 6: Run** each case by title with the stack up. Expected: PASS.
+- [x] **Step 7: Commit** `test(e2e): cover the Gemini CLI form, guides and access`.
 
 ### Task 16: Docs of the Gemini PR
 
@@ -776,15 +776,15 @@ WI-7, WI-8. Covers BR-1 (the Gemini half of TC-1.1 and TC-1.3), BR-2 (TC-2.1), B
 
 WI-9. ADRs cite code paths only, never this plan or the spec.
 
-- [ ] **Step 1: ADRs**, each with its `Last verified` line.
+- [x] **Step 1: ADRs**, each with its `Last verified` line.
   - 0105: the plugin and its install digest; the gap where no hook fires (sign-in screen, quota, overload, unknown model), so the run stays "working".
   - 0107: the three credentials and the sign-in file through the broker; the settings copy with random hook names and its limit (same user); the managed config target; modes set in the copy loop.
   - 0111, "Agent plugins": Gemini CLI, no effort levels, no prices, "not checked with a real account"; it starts under a random session id that `prepare.sh` saves in `$HOME/.agentdesk/agent-session-id`, a resume reopens exactly that id and never the latest session, and a missing or invalid id ends the pod with "resume failed (no saved session)", exit 79. Cite `commands.sh` and `prepare.sh`.
   - 0111, "Consequences and known gaps": after `/clear` in the terminal, a resume reopens the conversation from before it.
-- [ ] **Step 2: Runbooks.** `build-an-agent-plugin.md`: every built-in sets `install.sha256`; add `gate/spec.ts`, `pluginsInstall`, the app Dockerfiles, the CI and coverage lists, the fake-pod table, managed config modes and the guide step. `recapture-activity-fixtures.md`: how Task 5 captured the Gemini fixtures. `local-dev.md` and `platform-setup.md`: the new id, and that an own `PROVIDER_PLUGINS` must add it.
-- [ ] **Step 3: Briefs and README.** Gemini CLI moves from planned to available; Copilot stays planned. Plugin table, usage and activity lines, agent CLIs, sign-in files and the plugin folder tree.
-- [ ] **Step 4: Check** every claim against the branch and each cited path with `ls`. If the build differs from the spec, report it to the human.
-- [ ] **Step 5: Commit** `docs: describe the Gemini CLI agent`.
+- [x] **Step 2: Runbooks.** `build-an-agent-plugin.md`: every built-in sets `install.sha256`; add `gate/spec.ts`, `pluginsInstall`, the app Dockerfiles, the CI and coverage lists, the fake-pod table, managed config modes and the guide step. `recapture-activity-fixtures.md`: how Task 5 captured the Gemini fixtures. `local-dev.md` and `platform-setup.md`: the new id, and that an own `PROVIDER_PLUGINS` must add it.
+- [x] **Step 3: Briefs and README.** Gemini CLI moves from planned to available; Copilot stays planned. Plugin table, usage and activity lines, agent CLIs, sign-in files and the plugin folder tree.
+- [x] **Step 4: Check** every claim against the branch and each cited path with `ls`. If the build differs from the spec, report it to the human.
+- [x] **Step 5: Commit** `docs: describe the Gemini CLI agent`.
 
 ---
 
@@ -817,14 +817,14 @@ The same red case as in PR 2 applies between Task 17 and Task 22.
 
 WI-12. Fake hosts on a network with no route out, placeholder credentials, scratch files outside the repo.
 
-- [ ] **Step 1: Skeleton** as in Task 5 step 1, for this folder. Expected: the `app-images.test.ts` case "builds from the repo root" passes.
-- [ ] **Step 2: Pin** `@github/copilot@1.0.129`: npm integrity, shasum, the tarball's sha256, and the sha256 of the linux-arm64 binary with its installed path. Keep a note of where the package's licence text is installed.
-- [ ] **Step 3: Run the pinned CLI** in the runner image with the spec's start command and policy file, for both choices, against fake GitHub, Copilot and own-provider hosts whose answers are written from the vendor's documents and the package's API schema. Record a good turn with a tool call and a subagent, a refused credential per choice, an unknown model and a quota error. Set a placeholder `GH_TOKEN` too and record what the CLI tries after a refusal. Record hosts, paths, header form, and whether the `github_pat_` and `sk-` placeholders are accepted.
-- [ ] **Step 4: Resume checks**, the same six as Task 5 step 4, with `--resume=<id>`. Also: an id that does not exist must fail visibly.
-- [ ] **Step 5: Session sync.** With the GitHub token choice and a fake account that allows cloud sessions, record every request on start, on resume and for a second `copilot -p` session, with the flag and the settings of the spec. Then run once without them to learn which request an upload makes. If none is seen, `spike.json` says so.
-- [ ] **Step 6: Stop rules. Stop and report to the human if:** the CLI calls a token-exchange path or takes a reply that hands the pod a real token (the GitHub token choice does not ship until the worker does the exchange; the own provider is not affected); a request uploads a session and cannot be turned off (the GitHub token choice stops); a resume cannot be made to work (the plugin stops).
-- [ ] **Step 7: Record** as in Task 5 steps 6 and 7, plus `sessionSync`. The secret check here is `git grep -nE "ghp_|github_pat_|gho_|sk-" plugins/github-copilot-cli-agent`: only obvious fakes.
-- [ ] **Step 8: Commit** `feat(github-copilot-cli): record the pinned CLI against fake hosts`.
+- [x] **Step 1: Skeleton** as in Task 5 step 1, for this folder. Expected: the `app-images.test.ts` case "builds from the repo root" passes.
+- [x] **Step 2: Pin** `@github/copilot@1.0.129`: npm integrity, shasum, the tarball's sha256, and the sha256 of the linux-arm64 binary with its installed path. Keep a note of where the package's licence text is installed.
+- [x] **Step 3: Run the pinned CLI** in the runner image with the spec's start command and policy file, for both choices, against fake GitHub, Copilot and own-provider hosts whose answers are written from the vendor's documents and the package's API schema. Record a good turn with a tool call and a subagent, a refused credential per choice, an unknown model and a quota error. Set a placeholder `GH_TOKEN` too and record what the CLI tries after a refusal. Record hosts, paths, header form, and whether the `github_pat_` and `sk-` placeholders are accepted.
+- [x] **Step 4: Resume checks**, the same six as Task 5 step 4, with `--resume=<id>`. Also: an id that does not exist must fail visibly.
+- [x] **Step 5: Session sync.** With the GitHub token choice and a fake account that allows cloud sessions, record every request on start, on resume and for a second `copilot -p` session, with the flag and the settings of the spec. Then run once without them to learn which request an upload makes. If none is seen, `spike.json` says so.
+- [x] **Step 6: Stop rules. Stop and report to the human if:** the CLI calls a token-exchange path or takes a reply that hands the pod a real token (the GitHub token choice does not ship until the worker does the exchange; the own provider is not affected); a request uploads a session and cannot be turned off (the GitHub token choice stops); a resume cannot be made to work (the plugin stops).
+- [x] **Step 7: Record** as in Task 5 steps 6 and 7, plus `sessionSync`. The secret check here is `git grep -nE "ghp_|github_pat_|gho_|sk-" plugins/github-copilot-cli-agent`: only obvious fakes.
+- [x] **Step 8: Commit** `feat(github-copilot-cli): record the pinned CLI against fake hosts`.
 
 ### Task 18: Two Copilot guides and the guides index
 
@@ -841,10 +841,10 @@ WI-12. Fake hosts on a network with no route out, placeholder credentials, scrat
 
 WI-8. Same sections and source note as Task 7 step 1. Task 19's contract test checks the content.
 
-- [ ] **Step 1: Token guide.** A fine-grained token with the Copilot Requests permission, and where to create it. It belongs to one person, all the project's runs use that person's Copilot plan, and classic `ghp_` tokens do not work (BR-28). It is separate from the project's GitHub connection. Agent Desk turns session sync off; do not turn it on in the terminal, because a copy already uploaded stays in the token owner's account. Error: a project variable `COPILOT_GITHUB_TOKEN` makes the run fail at start (BR-31).
-- [ ] **Step 2: Endpoint guide.** An OpenAI-compatible chat-completions address on public https, a key and a model name, all required; the model must support tool calling and streaming. Azure, Anthropic, Google and Responses API types are not supported. Billed by that provider; no GitHub account is needed for the model. Error: a project variable `COPILOT_PROVIDER_API_KEY` makes the run fail at start. Both guides say the repository's own commands see the run's values.
-- [ ] **Step 3: Index.** Two rows in `docs/user-guides/README.md`.
-- [ ] **Step 4: Commit** `docs(github-copilot-cli): add the two setup guides`.
+- [x] **Step 1: Token guide.** A fine-grained token with the Copilot Requests permission, and where to create it. It belongs to one person, all the project's runs use that person's Copilot plan, and classic `ghp_` tokens do not work (BR-28). It is separate from the project's GitHub connection. Agent Desk turns session sync off; do not turn it on in the terminal, because a copy already uploaded stays in the token owner's account. Error: a project variable `COPILOT_GITHUB_TOKEN` makes the run fail at start (BR-31).
+- [x] **Step 2: Endpoint guide.** An OpenAI-compatible chat-completions address on public https, a key and a model name, all required; the model must support tool calling and streaming. Azure, Anthropic, Google and Responses API types are not supported. Billed by that provider; no GitHub account is needed for the model. Error: a project variable `COPILOT_PROVIDER_API_KEY` makes the run fail at start. Both guides say the repository's own commands see the run's values.
+- [x] **Step 3: Index.** Two rows in `docs/user-guides/README.md`.
+- [x] **Step 4: Commit** `docs(github-copilot-cli): add the two setup guides`.
 
 ### Task 19: Copilot manifest, pod access and adapter
 
@@ -869,7 +869,7 @@ WI-8. Same sections and source note as Task 7 step 1. Task 19's contract test ch
 
 Shape: `plugins/opencode-agent/src` for the address and `modelsUrl`. BR-5, BR-6, BR-23, BR-25.
 
-- [ ] **Step 1: Contract test.** `runAgentContractSuite` with the `api_key` choice and an address. Then:
+- [x] **Step 1: Contract test.** `runAgentContractSuite` with the `api_key` choice and an address. Then:
 
 ```ts
 expect(types.map((t) => [t.type, t.label, t.valueLabel ?? t.label])).toEqual([
@@ -883,7 +883,7 @@ expect(manifest).not.toHaveProperty('pricing');
 ```
 
   Help texts and the address help equal the spec's Copy. Both guides pass `guideProblems`, differ, and hold the sentences of Task 18.
-- [ ] **Step 2: Pod access test.** The two Copilot rows of the spec's broker table, Bearer, with the header form the spike recorded:
+- [x] **Step 2: Pod access test.** The two Copilot rows of the spec's broker table, Bearer, with the header form the spike recorded:
 
 ```ts
 const token = copilotPodAccess({ type: 'oauth_token', value: 'github_pat_fake' }, null);
@@ -896,9 +896,9 @@ expect(own?.routes.flatMap((r) => r.hosts)).toEqual(['models.example.com']); // 
 ```
 
   `pathsOn` is a local helper. An own provider with no address or an invalid one, and an `auth_json`, give `null`.
-- [ ] **Step 3: Adapter test.** `launchEnv`: `AGENT=github-copilot-cli`, `AGENT_MODEL` when not empty, `AGENTDESK_COPILOT_BASE_URL` for the own provider only, no credential value, no effort. Own provider: `GET <address>/models` with the Bearer key; `it.each(['https://h.example/v1', 'https://h.example/v1/'])` asks `https://h.example/v1/models` (Review Focus); the ids come back live and hostile names are dropped; 200 `ok`, 401 and 403 `rejected`, 500 and network down `unreachable`, bad body `invalid`, no address no call. Two agents with different addresses and keys never cross. GitHub token: `unsupported`, the six built-in names, no outbound call. No error text holds a key.
-- [ ] **Step 4: Run** the cases by name, see them FAIL, implement (manifest `id: 'github-copilot-cli'`, `displayName` and `label` "GitHub Copilot CLI", `logo: 'github-copilot-cli'`), run again. Expected: PASS, typecheck clean.
-- [ ] **Step 5: Commit** `feat(github-copilot-cli): add the manifest and adapter`.
+- [x] **Step 3: Adapter test.** `launchEnv`: `AGENT=github-copilot-cli`, `AGENT_MODEL` when not empty, `AGENTDESK_COPILOT_BASE_URL` for the own provider only, no credential value, no effort. Own provider: `GET <address>/models` with the Bearer key; `it.each(['https://h.example/v1', 'https://h.example/v1/'])` asks `https://h.example/v1/models` (Review Focus); the ids come back live and hostile names are dropped; 200 `ok`, 401 and 403 `rejected`, 500 and network down `unreachable`, bad body `invalid`, no address no call. Two agents with different addresses and keys never cross. GitHub token: `unsupported`, the six built-in names, no outbound call. No error text holds a key.
+- [x] **Step 4: Run** the cases by name, see them FAIL, implement (manifest `id: 'github-copilot-cli'`, `displayName` and `label` "GitHub Copilot CLI", `logo: 'github-copilot-cli'`), run again. Expected: PASS, typecheck clean.
+- [x] **Step 5: Commit** `feat(github-copilot-cli): add the manifest and adapter`.
 
 ### Task 20: Copilot launch: commands, prepare, policy file and image
 
@@ -921,13 +921,15 @@ expect(own?.routes.flatMap((r) => r.hosts)).toEqual(['models.example.com']); // 
 
 WI-2 (launch), WI-4 (licence). BR-7, BR-8, BR-11, BR-13.
 
-- [ ] **Step 1: Entrypoint cases**, as in Task 9 step 1 for: arguments per choice, shell characters, the model element, no effort flag, the three resume forms, and the session id file with its four bad values. The start line is exactly `copilot --allow-all --no-auto-update --disable-builtin-mcps --sync-session=off [--model=<m>] --session-id=<uuid> -i <prompt>`; a resume has `--resume=<uuid>` instead and never `$PROMPT`. `--sync-session=off` is there on the start and on all three resume forms, for both choices.
-- [ ] **Step 2: Settings file cases**, on a start and on a resume: `~/.copilot/settings.json` gets `remoteExport: false` and `remoteSessions: false` and keeps its other keys; a file that was missing is made; a file that is not valid JSON is replaced by one with only those two keys and the run starts (Review Focus). A project's `COPILOT_HOME` does not move it.
-- [ ] **Step 3: Variable cases:** every line of the spec's Copilot Configuration table, per choice, also when the project set each name. `COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE` is unset; `COPILOT_OFFLINE` is `true` for the own provider only; `COPILOT_GH_HOST` is `github.com` while a project's `GH_HOST` stays.
-- [ ] **Step 4: Address cases.** A Copilot row in the `endpoint-guard.test.ts` table: `{ AGENTDESK_COPILOT_BASE_URL: 'https://llm.example.com/v1' }` that resolves to a private address exits 80 before the agent starts. In the entrypoint test the launch line shows the origin for the own provider and `endpoint default` for the token.
-- [ ] **Step 5: Image cases** in `dockerfile.test.ts`: the id list gains `github-copilot-cli`; the target is `/etc/github-copilot/policy.d/agentdesk.json`. `install.verify` names the linux-arm64 binary. No step of the Dockerfile removes the package's licence text; assert that on the path the spike recorded.
-- [ ] **Step 6: Run** the cases by name, see them FAIL, implement, run again. `managed-config.json` holds only the policy hooks. `commands.sh` sets `AGENT_ENDPOINT_URL="${AGENTDESK_COPILOT_BASE_URL-}"`, because the check runs before `prepare.sh`. The settings file is written by `node`. The Dockerfile needs no change. Expected: PASS.
-- [ ] **Step 7: Commit** `feat(runner): start and resume GitHub Copilot CLI with session sync off`.
+- [x] **Step 1: Entrypoint cases**, as in Task 9 step 1 for: arguments per choice, shell characters, the model element, no effort flag, the three resume forms, and the session id file with its four bad values. The start line is exactly `copilot --allow-all --no-auto-update --disable-builtin-mcps --sync-session=off [--model=<m>] --session-id=<uuid> -i <prompt>`; a resume has `--resume=<uuid>` instead and never `$PROMPT`. `--sync-session=off` is there on the start and on all three resume forms, for both choices.
+- [x] **Step 2: Settings file cases**, on a start and on a resume: `~/.copilot/settings.json` gets `remoteExport: false` and `remoteSessions: false` and keeps its other keys; a file that was missing is made; a file that is not valid JSON is replaced by one with only those two keys and the run starts (Review Focus). A project's `COPILOT_HOME` does not move it.
+- [x] **Step 3: Variable cases:** every line of the spec's Copilot Configuration table, per choice, also when the project set each name. `COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE` is unset; `COPILOT_OFFLINE` is `true` for the own provider only; `COPILOT_GH_HOST` is `github.com` while a project's `GH_HOST` stays.
+- [x] **Step 3a: Token cases** (`commands.sh`, not `prepare.sh`, which `token-env.sh` would undo): every start and resume form, both choices, with the workspace token or its broker placeholder in the token file: `GH_TOKEN` and `GITHUB_TOKEN` are empty in the CLI's process and `GH_TOKEN` is back in a `bash -c` child. The CLI's arguments are unchanged. That the pinned CLI's tool shell gets it is task 22's to check.
+- [x] **Step 3b: Trust cases**, on a start and on a resume: `trustedFolders` in `~/.copilot/config.json` is exactly the repository folder and the other keys stay; a missing or unreadable file is replaced; the folder is passed to `node` as an argument. `COPILOT_ALLOW_ALL` is not set.
+- [x] **Step 4: Address cases.** A Copilot row in the `endpoint-guard.test.ts` table: `{ AGENTDESK_COPILOT_BASE_URL: 'https://llm.example.com/v1' }` that resolves to a private address exits 80 before the agent starts. In the entrypoint test the launch line shows the origin for the own provider and `endpoint default` for the token.
+- [x] **Step 5: Image cases** in `dockerfile.test.ts`: the id list gains `github-copilot-cli`; the target is `/etc/github-copilot/policy.d/agentdesk.json`. `install.verify` names the linux-arm64 binary. No step of the Dockerfile removes the package's licence text; assert that on the path the spike recorded.
+- [x] **Step 6: Run** the cases by name, see them FAIL, implement, run again. `managed-config.json` holds only the policy hooks. `commands.sh` sets `AGENT_ENDPOINT_URL="${AGENTDESK_COPILOT_BASE_URL-}"`, because the check runs before `prepare.sh`. The settings file is written by `node`. The Dockerfile needs no change. Expected: PASS.
+- [x] **Step 7: Commit** `feat(runner): start and resume GitHub Copilot CLI with session sync off`.
 
 ### Task 21: Copilot hook, transcript and activity scripts
 
@@ -948,12 +950,12 @@ WI-2 (launch), WI-4 (licence). BR-7, BR-8, BR-11, BR-13.
 
 The same neutral helpers as Task 10; the cases below are the only proof of these scripts.
 
-- [ ] **Step 1: Hook cases:** `errorOccurred` with `errorContext: "model_call"` and `recoverable: false` gives `needs_input error -`; the contexts `tool_execution`, `system` and `user_input`, and a recoverable `model_call`, change nothing. `agentStop` without a declared state asks for one more turn, then gives `needs_input undeclared`; a declared state wins. `preToolUse` denies a hidden comment and a hidden change request and lets a visible one pass.
-- [ ] **Step 2: Transcript cases** on the recorded `events.jsonl`, with the same entry kinds and the same half-line and unknown-record cases as Task 10 step 2. Usage lines only if the recorded log holds token counts; then add `expectConformingUsageMapper` to this file. If not, a case proves that no usage line is printed.
-- [ ] **Step 3: Activity cases:** subagents are `reported` from `subagentStart` and `subagentStop`; tasks and background only when a recorded payload proves them, else `unsupported`. A replayed payload gives no second line.
-- [ ] **Step 4: Canary cases** as in Task 10 step 4 (BR-15).
-- [ ] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(github-copilot-cli): report state, transcript and activity`.
+- [x] **Step 1: Hook cases:** any `errorOccurred` with `errorContext: "model_call"`, recoverable or not, gives `needs_input error -`, and the next `preToolUse` gives `working`; the contexts `tool_execution`, `system` and `user_input` change nothing. `agentStop` without a declared state asks for one more turn, then gives `needs_input undeclared`; a declared state wins. `preToolUse` denies a hidden comment and a hidden change request and lets a visible one pass.
+- [x] **Step 2: Transcript cases** on the recorded `events.jsonl`, with the same entry kinds and the same half-line and unknown-record cases as Task 10 step 2. Usage lines only if the recorded log holds token counts; then add `expectConformingUsageMapper` to this file. If not, a case proves that no usage line is printed.
+- [x] **Step 3: Activity cases:** subagents are `reported` from `subagentStart` and `subagentStop`; tasks and background only when a recorded payload proves them, else `unsupported`. A replayed payload gives no second line.
+- [x] **Step 4: Canary cases** as in Task 10 step 4 (BR-15).
+- [x] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
+- [x] **Step 6: Commit** `feat(github-copilot-cli): report state, transcript and activity`.
 
 ### Task 22: Copilot gate cases on the real CLI
 
@@ -970,13 +972,13 @@ The same neutral helpers as Task 10; the cases below are the only proof of these
 
 BR-8, BR-11, BR-14, BR-15. No shared gate code changes.
 
-- [ ] **Step 1: Contract cases:** `runAgentRunnerContractSuite({ runnerDir })` and the pin case (version `1.0.129`).
-- [ ] **Step 2: Write the gate spec.** Commands and the marker rule of `resume_turn` are as in Task 11 step 2. Hosts answer only the declared paths:
+- [x] **Step 1: Contract cases:** `runAgentRunnerContractSuite({ runnerDir })` and the pin case (version `1.0.129`).
+- [x] **Step 2: Write the gate spec.** Commands and the marker rule of `resume_turn` are as in Task 11 step 2. Hosts answer only the declared paths:
   - a session upload is an unknown request and fails the case; never put its path on an "allowed 404" list
   - a token-exchange call is an unknown request too, so the stop rule stays pinned
   - in the own-provider case any GitHub host is unknown
-- [ ] **Step 3: Run** the five `broker-gate-coverage.test.ts` cases of Task 11 step 3, then build the images and run `GATE_ONLY=github-copilot-cli-agent bash scripts/smoke-broker.sh`. Expected: both cases pass. A case that cannot pass stops its choice; report it. With no Docker engine, say so in the PR.
-- [ ] **Step 4: Commit** `feat(github-copilot-cli): prove both sign-in choices in the broker gate`.
+- [x] **Step 3: Run** the five `broker-gate-coverage.test.ts` cases of Task 11 step 3, then build the images and run `GATE_ONLY=github-copilot-cli-agent bash scripts/smoke-broker.sh`. Expected: both cases pass. A case that cannot pass stops its choice; report it. With no Docker engine, say so in the PR.
+- [x] **Step 4: Commit** `feat(github-copilot-cli): prove both sign-in choices in the broker gate`.
 
 ### Task 23: Register GitHub Copilot CLI
 
@@ -1010,12 +1012,12 @@ BR-8, BR-11, BR-14, BR-15. No shared gate code changes.
 
 WI-3, WI-5, WI-7. The same protected files as Task 12.
 
-- [ ] **Step 1: Tests first.** The lists of Task 12 step 1 gain `github-copilot-cli` last. `job-spec.test.ts`: rows for `oauth_token` and `api_key`, and one clash row each (BR-31). `fake-pod.test.ts`: `endpoint default` without an address, and the origin with `AGENTDESK_COPILOT_BASE_URL`.
-- [ ] **Step 2: Routes case** in `builtin-routes.test.ts`: one grant with the GitHub code part and the Copilot part. The code placeholder is not swapped on any `githubcopilot.com` host, nor on `/user` or `/copilot_internal/**`; the Copilot placeholder opens no `/repos` or `/graphql` path.
-- [ ] **Step 3: API cases** in `agents-multi.int.test.ts`: `github-copilot-cli` leaves the refused ids (10 stay). Own provider: no address 422 on `/baseUrl`; an empty key refused; a private and a non-https address 422; an address with a GitHub token 422; nothing stored in each (BR-25). Test and models ask `<address>/models` through the recorded fetch, the key is in no body or log, and two agents never cross (BR-5, BR-6).
-- [ ] **Step 4: Worker case** in `run.activities.int.test.ts`: an own-provider agent with no model fails at start with today's reason. It must pass with no change to `apps/worker/src`; if it does not, stop and report.
-- [ ] **Step 5: Run** the changed cases, see them FAIL (the worker case may pass once the plugin is installed), then implement as in Task 12 step 5 for this package, with `ENDPOINT_OF['github-copilot-cli']` returning `process.env.AGENTDESK_COPILOT_BASE_URL ?? ''`. Run again and typecheck core, api, worker and web. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(core): install the GitHub Copilot CLI agent plugin`. The PR body carries the same rollout lines as Task 12 step 7.
+- [x] **Step 1: Tests first.** The lists of Task 12 step 1 gain `github-copilot-cli` last. `job-spec.test.ts`: rows for `oauth_token` and `api_key`, and one clash row each (BR-31). `fake-pod.test.ts`: `endpoint default` without an address, and the origin with `AGENTDESK_COPILOT_BASE_URL`.
+- [x] **Step 2: Routes case** in `builtin-routes.test.ts`: one grant with the GitHub code part and the Copilot part. The code placeholder is not swapped on any `githubcopilot.com` host, nor on `/user` or `/copilot_internal/**`; the Copilot placeholder opens no `/repos` or `/graphql` path.
+- [x] **Step 3: API cases** in `agents-multi.int.test.ts`: `github-copilot-cli` leaves the refused ids (10 stay). Own provider: no address 422 on `/baseUrl`; an empty key refused; a private and a non-https address 400; an address with a GitHub token 422; nothing stored in each (BR-25). Test and models ask `<address>/models` through the recorded fetch, the key is in no body or log, and two agents never cross (BR-5, BR-6).
+- [x] **Step 4: Worker case** in `run.activities.int.test.ts`: an own-provider agent with no model fails at start with today's reason. It must pass with no change to `apps/worker/src`; if it does not, stop and report.
+- [x] **Step 5: Run** the changed cases, see them FAIL (the worker case may pass once the plugin is installed), then implement as in Task 12 step 5 for this package, with `ENDPOINT_OF['github-copilot-cli']` returning `process.env.AGENTDESK_COPILOT_BASE_URL ?? ''`. Run again and typecheck core, api, worker and web. Expected: PASS.
+- [x] **Step 6: Commit** `feat(core): install the GitHub Copilot CLI agent plugin`. The PR body carries the same rollout lines as Task 12 step 7.
 
 ### Task 24: Copilot web fixture check and mock e2e
 
@@ -1036,10 +1038,10 @@ WI-3, WI-5, WI-7. The same protected files as Task 12.
 
 WI-6. Covers BR-5 (TC-5.3, TC-5.4, TC-5.7), BR-6 (TC-6.2, TC-6.3), BR-7 (TC-7.2), BR-9 (TC-9.4), BR-23 (TC-23.1 to TC-23.4), BR-25 (TC-25.5).
 
-- [ ] **Step 1: Correct the samples** as in Task 13 step 1, for the Copilot fixture and transcript.
-- [ ] **Step 2: Write the cases.** `agents-editor.spec.ts`: TC-23.1 to TC-23.3, TC-25.5, and TC-5.3, TC-5.4, TC-5.7 expecting "Ready", "Can't reach address" and "Not checkable" the way Task 13 does. `setup-agent.spec.ts`: TC-23.4. `agent-model.spec.ts`: TC-6.2, TC-6.3. `rule-effort.spec.ts`: TC-7.2. `transcript.spec.ts`: TC-9.4.
-- [ ] **Step 3: Build the mock and run** each case by its title. Expected: PASS.
-- [ ] **Step 4: Commit** `test(web): cover the GitHub Copilot CLI form, models and transcript`.
+- [x] **Step 1: Correct the samples** as in Task 13 step 1, for the Copilot fixture and transcript.
+- [x] **Step 2: Write the cases.** `agents-editor.spec.ts`: TC-23.1 to TC-23.3, TC-25.5, and TC-5.3, TC-5.4, TC-5.7 expecting "Ready", "Can't reach address" and "Not checkable" the way Task 13 does. `setup-agent.spec.ts`: TC-23.4. `agent-model.spec.ts`: TC-6.2, TC-6.3. `rule-effort.spec.ts`: TC-7.2. `transcript.spec.ts`: TC-9.4.
+- [x] **Step 3: Build the mock and run** each case by its title. Expected: PASS.
+- [x] **Step 4: Commit** `test(web): cover the GitHub Copilot CLI form, models and transcript`.
 
 ### Task 25: Local e2e: Copilot runs
 
@@ -1055,10 +1057,10 @@ WI-6. Covers BR-5 (TC-5.3, TC-5.4, TC-5.7), BR-6 (TC-6.2, TC-6.3), BR-7 (TC-7.2)
 
 Covers BR-8 (TC-8.2, TC-8.3), BR-9 (TC-9.2), BR-11 (TC-11.2, TC-11.4), BR-13 (TC-13.2), BR-14 (TC-14.2), BR-31 (TC-31.3, TC-31.4).
 
-- [ ] **Step 1: Add the Copilot rows** to `NEW_AGENT_RUNS` and `NEW_AGENT_REPLIES` for TC-8.2, TC-9.2, TC-11.2, TC-11.4 and TC-13.2.
-- [ ] **Step 2: Own cases.** TC-8.3 as TC-52.4 does: the log shows the origin of `https://models.example.com/v1`, and the key nowhere. TC-14.2 in a project with a code connection: the run fails at start and never goes live. TC-31.3 and TC-31.4.
-- [ ] **Step 3: Run** each case by title with the stack up; TC-11.4 needs the short-idle stack. Expected: PASS.
-- [ ] **Step 4: Commit** `test(e2e): cover GitHub Copilot CLI runs on the local stack`.
+- [x] **Step 1: Add the Copilot rows** to `NEW_AGENT_RUNS` and `NEW_AGENT_REPLIES` for TC-8.2, TC-9.2, TC-11.2, TC-11.4 and TC-13.2.
+- [x] **Step 2: Own cases.** TC-8.3 as TC-52.4 does: the log shows the origin of `https://models.example.com/v1`, and the key nowhere. TC-14.2 in a project with a code connection: the run fails at start and never goes live. TC-31.3 and TC-31.4.
+- [x] **Step 3: Run** each case by title with the stack up; TC-11.4 needs the short-idle stack. Expected: PASS.
+- [x] **Step 4: Commit** `test(e2e): cover GitHub Copilot CLI runs on the local stack`.
 
 ### Task 26: Local e2e: Copilot form and guides, and the cases with both agents
 
@@ -1077,12 +1079,12 @@ Covers BR-8 (TC-8.2, TC-8.3), BR-9 (TC-9.2), BR-11 (TC-11.2, TC-11.4), BR-13 (TC
 
 Covers BR-1 (TC-1.1 and TC-1.3 complete), BR-2 (TC-2.2), BR-4 (TC-4.2), BR-16 (TC-16.1 to TC-16.5 complete), BR-18 (TC-18.4, TC-18.5), BR-19 (TC-19.4, TC-19.5), BR-25 (TC-25.1 to TC-25.4, TC-25.6), BR-28 (TC-28.1).
 
-- [ ] **Step 1: Form.** In `agents-multi.spec.ts` take `github-copilot-cli` out of `NOT_INSTALLED` (10 stay). Write TC-4.2, TC-25.1 to TC-25.4 and TC-25.6; after each refusal reload and check that no agent is listed.
-- [ ] **Step 2: Setup.** TC-2.2; the card count in TC-53.4 and TC-53.5 becomes five.
-- [ ] **Step 3: Guides.** Two rows in Task 15's guide table for TC-18.4, TC-18.5, TC-19.4 and TC-19.5, and TC-28.1.
-- [ ] **Step 4: Both agents.** TC-1.1 and TC-1.3 in `platform-plugins.spec.ts`: with Gemini CLI off, GitHub Copilot CLI is still a choice. In `rbac-agents.spec.ts` the project gets a Copilot agent too: member and viewer see neither; owner, org admin and project admin find both in Add connector.
-- [ ] **Step 5: Run** each case by title with the stack up. Expected: PASS.
-- [ ] **Step 6: Commit** `test(e2e): cover the GitHub Copilot CLI form, guides and access`.
+- [x] **Step 1: Form.** In `agents-multi.spec.ts` take `github-copilot-cli` out of `NOT_INSTALLED` (10 stay). Write TC-4.2, TC-25.1 to TC-25.4 and TC-25.6; after each refusal reload and check that no agent is listed.
+- [x] **Step 2: Setup.** TC-2.2; the card count in TC-53.4 and TC-53.5 becomes five.
+- [x] **Step 3: Guides.** Two rows in Task 15's guide table for TC-18.4, TC-18.5, TC-19.4 and TC-19.5, and TC-28.1.
+- [x] **Step 4: Both agents.** TC-1.1 and TC-1.3 in `platform-plugins.spec.ts`: with Gemini CLI off, GitHub Copilot CLI is still a choice. In `rbac-agents.spec.ts` the project gets a Copilot agent too: member and viewer see neither; owner, org admin and project admin find both in Add connector.
+- [x] **Step 5: Run** each case by title with the stack up. Expected: PASS.
+- [x] **Step 6: Commit** `test(e2e): cover the GitHub Copilot CLI form, guides and access`.
 
 ### Task 27: Docs of the Copilot PR
 
@@ -1106,14 +1108,14 @@ Covers BR-1 (TC-1.1 and TC-1.3 complete), BR-2 (TC-2.2), BR-4 (TC-4.2), BR-16 (T
 
 WI-9. The same rules as Task 16.
 
-- [ ] **Step 1: ADRs**, each with its `Last verified` line.
+- [x] **Step 1: ADRs**, each with its `Last verified` line.
   - 0105: the plugin, its package digest and the arm64 binary digest.
   - 0107: both credentials through the broker, no `/repos` or `/graphql` route for the Copilot token, and the policy file target.
   - 0111, "Agent plugins": GitHub Copilot CLI, no effort levels, no prices, "not checked with a real account"; the session id bullet names it too. New bullet: session sync to the token owner's GitHub account is off, by `--sync-session=off` on start and resume and by `remoteExport: false` and `remoteSessions: false` in `~/.copilot/settings.json`, written before every start and resume.
   - 0111, "Consequences and known gaps": the `/clear` bullet names Copilot too. New bullet: the agent, or a person in the terminal, can turn sync on by hand, and the broker does not stop it, because the token's Copilot routes are `/**`. Word both from what Task 17 saw.
-- [ ] **Step 2: Runbooks, briefs and README.** The new id in `local-dev.md` and `platform-setup.md`; the Copilot capture in `recapture-activity-fixtures.md`; in `build-an-agent-plugin.md` only what this plugin adds (`install.verify`, an address passed on by `commands.sh`). GitHub Copilot CLI moves from planned to available in both briefs and the README; nothing else in the planned list changes.
-- [ ] **Step 3: Check** every claim and cited path against the branch.
-- [ ] **Step 4: Commit** `docs: describe the GitHub Copilot CLI agent`.
+- [x] **Step 2: Runbooks, briefs and README.** The new id in `local-dev.md` and `platform-setup.md`; the Copilot capture in `recapture-activity-fixtures.md`; in `build-an-agent-plugin.md` only what this plugin adds (`install.verify`, an address passed on by `commands.sh`). GitHub Copilot CLI moves from planned to available in both briefs and the README; nothing else in the planned list changes.
+- [x] **Step 3: Check** every claim and cited path against the branch.
+- [x] **Step 4: Commit** `docs: describe the GitHub Copilot CLI agent`.
 
 ---
 

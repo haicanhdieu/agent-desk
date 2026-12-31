@@ -2815,7 +2815,7 @@ function contractHandler<K extends JsonKey>(key: K, run: Impl[K]): HttpHandler {
       const params = parsePart(def.params, rawParams, 'path parameters');
       const rawBody = def.body ? await readBody(request) : undefined;
       if (key === 'agents.create' && typeof params === 'object' && params !== null && 'projectId' in params) {
-        // The project is checked first (404); then a Coming-soon or unknown provider is 422 on /provider, not a shape error.
+        // The project is checked first (404); then an unknown provider is 422 on /provider, not a shape error.
         projectRow(String(params.projectId));
         refuseUnknownProvider(rawBody);
       }

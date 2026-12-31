@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { credentialSecretName } from '@agentdesk/core';
 import type { AgentHttpGet } from '../src/agents/agents.service';
 import { withOrg } from '@agentdesk/db';
-import { AGENT_KINDS_COMING_SOON, type AgentDto, type AgentModelsDto, type Page } from '@agentdesk/contracts';
+import { type AgentDto, type AgentModelsDto, type Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -16,7 +16,22 @@ const KEY = 'sk-multi-secret-0001';
 let t: TestApp;
 const logged: string[] = [];
 const httpCalls: { url: string; headers: Record<string, string> }[] = [];
-const PLUGINS = 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent';
+const PLUGINS = [
+  'github-code,github-board,fake-code,fake-board',
+  'claude-agent,codex-agent,opencode-agent,gemini-cli-agent,github-copilot-cli-agent',
+].join(',');
+const NOT_INSTALLED = [
+  'cursor',
+  'amp',
+  'aider',
+  'cline',
+  'goose',
+  'qwen-code',
+  'kiro',
+  'google-antigravity',
+  'antigravity',
+  'nope',
+];
 const agentHttp: AgentHttpGet = (url, headers) => {
   httpCalls.push({ url: url.toString(), headers });
   return Promise.resolve({ status: 200, json: { data: [{ id: `m-${headers['x-api-key'] ?? 'none'}` }] } });
@@ -179,11 +194,9 @@ describe('create and default (BR-6, BR-62)', () => {
     ).toBe(201);
   });
 
-  it('refuses each Coming-soon and unknown provider with 422 on /provider, and opencode is 201 (BR-51)', async () => {
+  it('refuses each provider that is not installed with 422 on /provider, and opencode is 201 (BR-51)', async () => {
     const w = await world();
-    const names = [...AGENT_KINDS_COMING_SOON.map((k) => k.id), 'antigravity', 'nope'];
-    expect(names.length).toBeGreaterThanOrEqual(10);
-    for (const provider of names) {
+    for (const provider of NOT_INSTALLED) {
       const res = await create(w, { provider, name: `x-${provider}` });
       expect(res.statusCode, provider).toBe(422);
       expect(pointersOf(res)).toContain('/provider');
@@ -432,6 +445,136 @@ describe('credential rules (BR-12, BR-13, BR-14, BR-15)', () => {
       await call('GET', `/api/agents/${none.id}/models`, w.owner),
     ) as AgentModelsDto;
     expect(mc).toMatchObject({ source: 'builtin', reason: 'no_credential' });
+  });
+});
+
+describe('Gemini CLI agents (BR-4, BR-26)', () => {
+  const REFUSED =
+    'A run cannot use this file. Paste the whole oauth_creds.json file from a Google sign-in; it must include a refresh token.';
+  const signIn = (note: string, refresh: string | null = `rt-fake-${note}`) =>
+    JSON.stringify({
+      access_token: `at-fake-${note}`,
+      ...(refresh === null ? {} : { refresh_token: refresh }),
+      expiry_date: 4102444800000,
+    });
+  const gemini = async () => {
+    const w = await world();
+    const a = await makeAgent(t, w.owner, w.projectId, { provider: 'gemini-cli', name: 'Gem' });
+    return { w, a };
+  };
+  const credentialOf = async (w: World, id: string) =>
+    (await listAgents(w.owner, w.projectId)).items.find((x) => x.id === id)?.credential;
+
+  it('a saved Gemini agent has no value in its answer, audit row or log', async () => {
+    const { w, a } = await gemini();
+    logged.length = 0;
+    const res = await putCred(a.id, { type: 'api_key', value: KEY }, w.owner);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain(KEY);
+    expect(await t.secrets.get(credentialSecretName(w.orgId, a.id))).toEqual({ type: 'api_key', value: KEY });
+    expect(JSON.stringify(await listAgents(w.owner, w.projectId))).not.toContain(KEY);
+    expect(JSON.stringify(await rowsOf(w.orgId, sql`select * from audit_log`))).not.toContain(KEY);
+    expect(logged.join('')).not.toContain(KEY);
+  });
+
+  it('refuses an unusable sign-in file with 422 on /value and stores nothing', async () => {
+    const { w, a } = await gemini();
+    const before = t.secrets.names().length;
+    const res = await putCred(a.id, { type: 'auth_json', value: signIn('canary-unusable', null) }, w.owner);
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toMatchObject({ errors: [{ pointer: '/value', detail: REFUSED }] });
+    expect(res.body).not.toContain('canary-unusable');
+    expect(t.secrets.names()).toHaveLength(before);
+    expect((await credentialOf(w, a.id))?.set).toBe(false);
+  });
+
+  it('stores a usable sign-in file', async () => {
+    const { w, a } = await gemini();
+    const value = signIn('usable');
+    expect((await putCred(a.id, { type: 'auth_json', value }, w.owner)).statusCode).toBe(200);
+    expect(await t.secrets.get(credentialSecretName(w.orgId, a.id))).toEqual({ type: 'auth_json', value });
+  });
+
+  it('with the credential broker off, stores a sign-in file the broker could not serve', async () => {
+    const { w, a } = await gemini();
+    const broker = t.config.RUN_CREDENTIAL_BROKER;
+    t.config.RUN_CREDENTIAL_BROKER = 'off';
+    try {
+      const res = await putCred(a.id, { type: 'auth_json', value: signIn('off', null) }, w.owner);
+      expect(res.statusCode).toBe(200);
+    } finally {
+      t.config.RUN_CREDENTIAL_BROKER = broker;
+    }
+  });
+
+  it('refuses an address for Gemini with 422 on /baseUrl', async () => {
+    const { w, a } = await gemini();
+    const res = await putCred(a.id, { type: 'api_key', value: KEY, baseUrl: 'https://llm.example.com/v1' }, w.owner);
+    expect(res.statusCode).toBe(422);
+    expect(pointersOf(res)).toContain('/baseUrl');
+  });
+});
+
+describe('GitHub Copilot CLI agents with an own provider (BR-5, BR-6, BR-25)', () => {
+  const ADDRESS = 'https://llm.example.com/v1';
+  const copilot = async (name = 'Cop', w?: World) => {
+    const world_ = w ?? (await world());
+    const a = await makeAgent(t, world_.owner, world_.projectId, { provider: 'github-copilot-cli', name });
+    return { w: world_, a };
+  };
+
+  it.each([
+    // An empty key and a bad address are refused by the request contract (400, as for every agent kind); the rules of
+    // this agent kind are the service's (422).
+    ['no address', { type: 'api_key', value: KEY }, 422, '/baseUrl'],
+    ['an empty key', { type: 'api_key', value: '', baseUrl: ADDRESS }, 400, '/value'],
+    ['a private address', { type: 'api_key', value: KEY, baseUrl: 'https://10.0.0.5/v1' }, 400, '/baseUrl'],
+    ['a non-https address', { type: 'api_key', value: KEY, baseUrl: 'http://llm.example.com/v1' }, 400, '/baseUrl'],
+    ['an address with a GitHub token', { type: 'oauth_token', value: KEY, baseUrl: ADDRESS }, 422, '/baseUrl'],
+  ])('refuses %s and stores nothing (BR-25)', async (_n, payload, status, pointer) => {
+    const { w, a } = await copilot();
+    const before = t.secrets.names().length;
+    const res = await putCred(a.id, payload, w.owner);
+    expect(res.statusCode).toBe(status);
+    expect(pointersOf(res)).toContain(pointer);
+    expect(res.body).not.toContain(KEY);
+    expect(t.secrets.names()).toHaveLength(before);
+    expect((await listAgents(w.owner, w.projectId)).items.find((x) => x.id === a.id)?.credential.set).toBe(false);
+  });
+
+  it('Test and models ask <address>/models with the own key, which is in no body or log, and two agents never cross (BR-5, BR-6)', async () => {
+    const { w, a } = await copilot('Cop A');
+    const { a: b } = await copilot('Cop B', w);
+    const keys = { a: 'sk-copilot-own-key-a', b: 'sk-copilot-own-key-b' };
+    logged.length = 0;
+    httpCalls.length = 0;
+    const bodies: string[] = [];
+    for (const [agent, key, baseUrl] of [
+      [a, keys.a, 'https://a.example.com/v1/'],
+      [b, keys.b, 'https://b.example.com/openai'],
+    ] as const) {
+      const put = await putCred(agent.id, { type: 'api_key', value: key, baseUrl }, w.owner);
+      expect(put.statusCode).toBe(200);
+      const tested = await call('POST', `/api/agents/${agent.id}/test`, w.owner);
+      expect(expectContract('agents.test', tested)).toMatchObject({ status: 'ok' });
+      const models = await call('GET', `/api/agents/${agent.id}/models`, w.owner);
+      expect(expectContract('agents.models', models)).toMatchObject({ source: 'live', models: [{ id: 'm-none' }] });
+      bodies.push(put.body, tested.body, models.body);
+    }
+    expect(httpCalls.map((c) => [c.url, c.headers['authorization']])).toEqual([
+      ['https://a.example.com/v1/models', `Bearer ${keys.a}`],
+      ['https://a.example.com/v1/models', `Bearer ${keys.a}`],
+      ['https://b.example.com/openai/models', `Bearer ${keys.b}`],
+      ['https://b.example.com/openai/models', `Bearer ${keys.b}`],
+    ]);
+    const everywhere = [
+      ...bodies,
+      logged.join(''),
+      JSON.stringify(await listAgents(w.owner, w.projectId)),
+      JSON.stringify(await rowsOf(w.orgId, sql`select * from audit_log`)),
+    ].join('\n');
+    expect(everywhere).not.toContain(keys.a);
+    expect(everywhere).not.toContain(keys.b);
   });
 });
 

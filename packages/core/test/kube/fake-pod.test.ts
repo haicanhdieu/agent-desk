@@ -764,6 +764,8 @@ describe('fake-pod.mjs', () => {
         ['claude', 'haiku'],
         ['codex', 'gpt-6-sol'],
         ['opencode', 'opencode/big-pickle'],
+        ['gemini-cli', 'gemini-2.5-pro'],
+        ['github-copilot-cli', 'gpt-6.2-sol'],
       ])('prints the launch line for %s', async (kind, model) => {
         await boot({ AGENT: kind, AGENT_MODEL: model });
         expect(logLines()[0]).toBe(`agentdesk: agent ${kind} model ${model} effort default endpoint default`);
@@ -772,6 +774,18 @@ describe('fake-pod.mjs', () => {
       it('codex ignores an Anthropic address: it has no address field', async () => {
         await boot({ AGENT: 'codex', ANTHROPIC_BASE_URL: 'https://gw.example.com/v1' });
         expect(logLines()[0]).toBe('agentdesk: agent codex model default effort default endpoint default');
+      });
+
+      it('github-copilot-cli with an own provider prints its origin and never the key', async () => {
+        await boot({
+          AGENT: 'github-copilot-cli',
+          AGENTDESK_COPILOT_BASE_URL: 'https://llm.example.com:8443/v1/path?x=1',
+          COPILOT_PROVIDER_API_KEY: 'sk-canary-copilot-provider-key',
+        });
+        expect(logLines()[0]).toBe(
+          'agentdesk: agent github-copilot-cli model default effort default endpoint https://llm.example.com:8443',
+        );
+        expect(read('log')).not.toContain('sk-canary-copilot-provider-key');
       });
 
       it('opencode with an own endpoint prints its origin and never the key', async () => {
@@ -997,6 +1011,18 @@ describe('fake-pod.mjs', () => {
         );
         await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1', FAKE_AGENT_RUNNER_DIR: runner });
         expect(read('pane')).toBe(`${saved}Agent Desk: carry on. /tmp is gone.\r\n`);
+      });
+
+      it('writes the continue prompt when commands.sh passes it behind the -i flag, as Gemini does', async () => {
+        const saved = await saveSession();
+        const runner = join(dir, 'runner');
+        mkdirSync(runner);
+        writeFileSync(
+          join(runner, 'commands.sh'),
+          `AGENT_RESUME_CMD='exec agent --resume x \${RUN_CONTINUE:+-i "Agent Desk: carry on with Gemini."}'\n`,
+        );
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RUN_CONTINUE: '1', FAKE_AGENT_RUNNER_DIR: runner });
+        expect(read('pane')).toBe(`${saved}Agent Desk: carry on with Gemini.\r\n`);
       });
 
       it('a ticket-reply resume of a --fake-long-turn run keeps its turn open, with no prompt', async () => {

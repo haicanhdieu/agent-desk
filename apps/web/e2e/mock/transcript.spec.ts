@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { copilotSpecs, geminiSpecs } from '../../src/mocks/dto/cliTranscripts';
 import {
   ENDING_RUN,
   EXPIRED_STOPPED_RUN,
@@ -744,5 +745,91 @@ test.describe('BR-56: agent-side error notice', () => {
     const prompt = await entries(page, 'user').first().boundingBox();
     const error = await notice.boundingBox();
     expect(error?.y ?? 0).toBeGreaterThan(prompt?.y ?? Infinity);
+  });
+});
+
+const CLI_AGENTS = {
+  gemini: { provider: 'gemini-cli', name: 'Gemini', specs: geminiSpecs },
+  copilot: { provider: 'github-copilot-cli', name: 'Copilot', specs: copilotSpecs },
+} as const;
+
+/**
+ * Answers one mocked run (TRANSCRIPT_CLAUDE_RUN) as a run of another agent: its detail names that agent and its
+ * transcript is that agent's sample (src/mocks/dto/cliTranscripts.ts). Call before the first `page.goto`.
+ */
+async function answerCliRun(page: Page, kind: keyof typeof CLI_AGENTS): Promise<void> {
+  const { provider, name, specs } = CLI_AGENTS[kind];
+  const items = specs.map((s, i) => ({
+    seq: i + 1,
+    at: new Date(Date.parse('2026-11-19T14:00:00.000Z') + (i + 1) * 20_000).toISOString(),
+    kind: s.kind,
+    tool: s.tool ?? null,
+    text: s.text,
+    truncated: s.truncated ?? false,
+    callId: s.call ?? null,
+    failed: s.failed ?? false,
+    format: s.format ?? null,
+    moreLines: s.moreLines ?? null,
+    note: s.note ?? null,
+    subagentEntries: 0,
+  }));
+  await page.addInitScript(
+    ({ agent, number, transcript }) => {
+      const original = window.fetch.bind(window);
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      window.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
+        if (/^\/api\/runs\/[^/]+\/transcript$/.test(url.pathname)) return json(transcript);
+        const res = await original(input, init);
+        const detail = new RegExp(`^/api/(projects/[^/]+/runs/${number}|runs/[^/]+)$`);
+        if (!res.ok || !detail.test(url.pathname)) return res;
+        const run = (await res.json()) as { number: number; agent: object };
+        return json(run.number === number ? { ...run, agent: { ...run.agent, ...agent } } : run);
+      };
+    },
+    { agent: { provider, name }, number: TRANSCRIPT_CLAUDE_RUN, transcript: { items, nextBefore: null } },
+  );
+}
+
+test.describe('tier1 BR-9: the transcript of a Gemini CLI run', () => {
+  test('TC-9.3: messages, a failed command, a file read, an edit with its diff, a new file and a closing message', async ({
+    page,
+  }) => {
+    await answerCliRun(page, 'gemini');
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const tool = (hasText: string) => entries(page, 'tool', hasText);
+    await expect(entries(page, 'user', 'make Excel show accented names')).toBeVisible();
+    await expect(entries(page, 'agent', "I'll look at the exporter and run the tests first.")).toBeVisible();
+    await expect(tool('Shell ls missing-folder')).toContainText(
+      "Failed: ls: cannot access 'missing-folder': No such file or directory",
+    );
+    await expect(tool('ReadFile src/exporter.ts')).toBeVisible();
+    const edit = tool('Edit src/exporter.ts');
+    await expect(edit).toContainText("-  await writeFile(path, body, 'utf8');");
+    await expect(edit).toContainText("+  await writeFile(path, BOM + body, 'utf8');");
+    await expect(tool('WriteFile src/exporter.test.ts')).toContainText("+test('starts with a BOM', () => {});");
+    await expect(entries(page, 'agent').last()).toContainText('One new test covers the first three bytes');
+  });
+});
+
+test.describe('tier1 BR-9: the transcript of a GitHub Copilot CLI run', () => {
+  test('TC-9.4: messages, a failed command, a file read, an edit with its diff, a new file and a closing message', async ({
+    page,
+  }) => {
+    await answerCliRun(page, 'copilot');
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const tool = (hasText: string) => entries(page, 'tool', hasText);
+    await expect(entries(page, 'user', 'make Excel show accented names')).toBeVisible();
+    await expect(entries(page, 'agent', "I'll look at the exporter and run the tests first.")).toBeVisible();
+    await expect(tool('bash ls missing-folder')).toContainText(
+      "Failed: ls: cannot access 'missing-folder': No such file or directory",
+    );
+    await expect(tool('view src/exporter.ts')).toBeVisible();
+    const edit = tool('edit src/exporter.ts');
+    await expect(edit).toContainText("-  await writeFile(path, body, 'utf8');");
+    await expect(edit).toContainText("+  await writeFile(path, BOM + body, 'utf8');");
+    await expect(tool('create src/exporter.test.ts')).toContainText("+test('starts with a BOM', () => {});");
+    await expect(entries(page, 'agent').last()).toContainText('One new test covers the first three bytes');
   });
 });

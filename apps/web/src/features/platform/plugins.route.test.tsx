@@ -46,7 +46,16 @@ describe('plugin queries: platform', () => {
     const { wrapper } = setup();
     const { result } = renderHook(() => usePlatformPlugins(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(idsOf(result.current.data)).toEqual(['claude', 'codex', 'opencode', 'github', 'gitlab', 'jira']);
+    expect(idsOf(result.current.data)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+      'github',
+      'gitlab',
+      'jira',
+      'gemini-cli',
+      'github-copilot-cli',
+    ]);
     expect(result.current.data?.find((p) => p.id === 'codex')).toMatchObject({ enabled: false, explicit: true });
   });
 

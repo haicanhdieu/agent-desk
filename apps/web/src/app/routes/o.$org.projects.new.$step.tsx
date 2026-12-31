@@ -1,10 +1,4 @@
-import {
-  AGENT_KINDS_COMING_SOON,
-  type AgentPluginDto,
-  type CreateRuleRequest,
-  type ProjectDto,
-  type RunnerSize,
-} from '@agentdesk/contracts';
+import type { AgentPluginDto, CreateRuleRequest, ProjectDto, RunnerSize } from '@agentdesk/contracts';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound, redirect, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -190,18 +184,20 @@ function kindViewsOf(current: string, plugins: readonly AgentPluginDto[]): Agent
   return agentKindViewsOf(plugins, current);
 }
 
-/** The picker's cards: the plugins that are on when the person may change agents, else only the project's own. */
-function agentProviders(current: string, anyKind: boolean, plugins: readonly AgentPluginDto[]): ProviderPickerOption[] {
+/**
+ * The picker's cards: the plugins that are on when the person may change agents, else only the project's own. The own
+ * kind stays when its plugin is off only with `keepCurrent`.
+ */
+function agentProviders(
+  current: string,
+  anyKind: boolean,
+  keepCurrent: boolean,
+  plugins: readonly AgentPluginDto[],
+): ProviderPickerOption[] {
   const on = new Set(plugins.map((p) => p.id));
-  return [
-    ...kindViewsOf(current, plugins).map((k) => ({
-      kind: k.kind,
-      label: k.label,
-      logo: k.logo,
-      available: (anyKind && on.has(k.kind)) || k.kind === current,
-    })),
-    ...AGENT_KINDS_COMING_SOON.map((c) => ({ kind: c.id, label: c.label, logo: c.logo, available: false })),
-  ];
+  return kindViewsOf(current, plugins)
+    .filter((k) => (on.has(k.kind) ? anyKind || k.kind === current : k.kind === current && keepCurrent))
+    .map((k) => ({ kind: k.kind, label: k.label, logo: k.logo }));
 }
 
 /** The standard names of a kind (BR-19): a kind other than the saved agent's never shows another kind's names. */
@@ -234,7 +230,8 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const { data: agent } = useSuspenseQuery(setupQueries.agent(org, projectId));
   const { save, continueAnyway, pending, progress } = useSaveAgentStep(org);
   // The agent plugins that are on for this organization (BR-19); the API stays the authority on the save.
-  const plugins = useProjectPlugins(projectId).data?.agents ?? NO_PLUGINS;
+  const listed = useProjectPlugins(projectId).data?.agents;
+  const plugins = listed ?? NO_PLUGINS;
   // The web session only shows or hides; the API refuses a person who may not change agents or secrets.
   const mayUpdateAgents = useCan(org, 'agent:update', { projectId });
   const maySetSecrets = useCan(org, 'secret:update', { projectId });
@@ -249,6 +246,10 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   // BR-65: coming back once setup has moved past this step, the provider is read-only, credential or not. A retry in
   // the same visit keeps the project at `agent` and reuses the created agent.
   const resumed = stepIndex(project.setupStep) > stepIndex('agent');
+  const saved = agent.credential.set || resumed;
+  // The unsaved placeholder is no choice once the list is in and its plugin is off (BR-20); a person who may not
+  // change agents, and a saved agent, still see their own.
+  const keepOwnCard = saved || !mayChangeAgents || listed === undefined;
 
   const onContinue = async (d: Setup2Draft) => {
     const size = d.runnerSize ?? project.defaultRunnerSize;
@@ -315,8 +316,8 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
       projectName={project.name}
       repo={project.repoPath ?? ''}
       kinds={kinds}
-      providers={agentProviders(agent.provider, mayChangeAgents, plugins)}
-      savedProvider={agent.credential.set || resumed ? agent.provider : undefined}
+      providers={agentProviders(agent.provider, mayChangeAgents, keepOwnCard, plugins)}
+      savedProvider={saved ? agent.provider : undefined}
       credentialType={agent.credential.type ?? undefined}
       credentialSaved={agent.credential.set}
       credentialInfo={

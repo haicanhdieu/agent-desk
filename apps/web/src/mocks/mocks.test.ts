@@ -1,4 +1,4 @@
-import { AGENT_KINDS_COMING_SOON, AgentDto, ProjectDto, RuleDto, RunDto } from '@agentdesk/contracts';
+import { AgentDto, ProjectDto, RuleDto, RunDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { RUN_STATUSES } from '@/ds';
@@ -11,6 +11,7 @@ import {
   agentsFixture,
   agentStatusView,
   manyAgents,
+  providerPickerChoices,
   providerPickerOptions,
   agentSettings,
   auditRows,
@@ -584,10 +585,12 @@ describe('agent configuration fixtures', () => {
     expect(new Set(many.map((a) => a.name)).size).toBe(30);
   });
 
-  it('offers three runnable providers and ten coming-soon ids', () => {
-    expect(providerPickerOptions.runnable.map((o) => o.kind)).toEqual(['claude', 'codex', 'opencode']);
-    expect(providerPickerOptions.comingSoon.map((o) => o.id)).toEqual(AGENT_KINDS_COMING_SOON.map((o) => o.id));
-    expect(providerPickerOptions.comingSoon).toHaveLength(10);
+  it('offers five runnable providers and nothing that cannot be picked', () => {
+    const kinds = ['claude', 'codex', 'opencode', 'gemini-cli', 'github-copilot-cli'];
+    expect(providerPickerOptions.runnable.map((o) => o.kind)).toEqual(kinds);
+    expect(Object.keys(providerPickerOptions)).toEqual(['runnable']);
+    expect(providerPickerChoices.map((o) => o.kind)).toEqual(kinds);
+    for (const o of providerPickerChoices) expect(o).not.toHaveProperty('available');
   });
 
   it('carries the five limits on every project fixture and a null agentId on a rule', () => {
@@ -637,8 +640,16 @@ describe('agent configuration fixtures', () => {
 
 describe('agent pane views', () => {
   it('has one capability view per runnable kind, with its kind', () => {
-    expect(agentKindViews.map((k) => k.kind)).toEqual(['claude', 'codex', 'opencode']);
+    expect(agentKindViews.map((k) => k.kind)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+      'gemini-cli',
+      'github-copilot-cli',
+    ]);
     expect(agentKindViews.find((k) => k.kind === 'opencode')?.credentialOptional).toBe(true);
+    expect(agentKindViews.find((k) => k.kind === 'gemini-cli')?.label).toBe('Gemini CLI');
+    expect(agentKindViews.find((k) => k.kind === 'github-copilot-cli')?.label).toBe('GitHub Copilot CLI');
   });
 
   it('builds one pane agent per agent fixture without any secret field', () => {

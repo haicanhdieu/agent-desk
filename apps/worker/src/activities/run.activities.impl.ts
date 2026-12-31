@@ -23,6 +23,8 @@ import {
   BROKER_CA_KEY,
   BROKER_PROXY_URL_KEY,
   BUILTIN_AGENT_PACKAGES,
+  agentPluginConfig,
+  type AgentPluginConfig,
   createAgentRegistry,
   createRunCa,
   compileGrant,
@@ -57,6 +59,7 @@ import {
   credentialSecretName,
   parseCredentialSecret,
   parseLogLine,
+  launchLineOrigin,
   redact,
   runJobName,
   runLabels,
@@ -201,6 +204,7 @@ export type RunActivityConfig = Pick<
   | 'RUN_LEASE_TTL_SECONDS'
   | 'RESOURCE_POOL_CPU_MILLICORES'
   | 'RESOURCE_POOL_MEMORY_MIB'
+  | keyof AgentPluginConfig
 >;
 
 export interface RunActivityTiming {
@@ -1265,11 +1269,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   /** The agent's runtime, as the run start and the sign-in refresh use it. */
   const agentRuntimeOf = (agentPackage: NonNullable<ReturnType<typeof agentRegistry.get>>) =>
     agentPackage.create({
-      config: {},
+      config: agentPluginConfig(deps.config, agentPackage.configKeys),
       fetch: globalThis.fetch,
       now: () => clock.now(),
       publicOrigin: deps.config.PUBLIC_ORIGIN,
-      log: { warn: () => undefined },
+      log: { warn: (fields, message) => warn(message, fields) },
     });
 
   async function refreshAgentSignIn(ctx: RunContext): Promise<TokenRefreshPlan> {
@@ -2037,6 +2041,36 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     storeLineEventIn(tx, runEventTable(ctx, floor), ['lifecycle', 'scrollback'], type, line, payload);
 
   /**
+   * Stores the origin of the agent's saved address, once per pod, so the run log shows it (BR-8). A launch line in the
+   * pod's log only says when: any process there can print one (a setup script even before the runner does), so the
+   * address is never taken from it. A run with no saved address stores nothing.
+   */
+  async function storeProviderAddress(ctx: RunContext, floor: number, line: number, secrets: string[]): Promise<void> {
+    await withOrg(db, ctx.orgId, async (tx) => {
+      await runEventTable(ctx, floor).lock(tx);
+      const [first] = await tx
+        .select({ seq: runEvents.seq })
+        .from(runEvents)
+        .where(
+          and(
+            eq(runEvents.runId, ctx.runId),
+            eq(runEvents.type, 'lifecycle'),
+            gt(runEvents.seq, floor),
+            sql`${runEvents.payload} ->> 'kind' = 'provider_address'`,
+          ),
+        )
+        .limit(1);
+      if (first) return;
+      const address = (await details(tx, ctx.orgId, ctx.runId))?.baseUrl;
+      if (!address || !URL.canParse(address)) return;
+      await storeLineEvent(tx, ctx, floor, 'lifecycle', line, {
+        kind: 'provider_address',
+        text: redact(`Provider address: ${new URL(address).origin}`, secrets),
+      });
+    });
+  }
+
+  /**
    * Seq of the run's latest `starting` status event: where the current pod's story begins (the first start, or the
    * latest resume). Log line numbers restart with every pod, so line dedupe and the `session_started` check only look
    * at events after it. 0 when none is stored.
@@ -2232,6 +2266,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const floorOf = (): Promise<number> => (floorRead ??= latestStartSeq(ctx));
     let scrollbackTail: string | undefined;
     const textTail: string[] = [];
+    // The pod's saved address is looked up once: any process there can print a launch-shaped line.
+    let addressSought = false;
     let secrets: string[] = [];
     const secretList = createSecretAccumulator();
     // Transcript entries go to their own table, not run_events, so a replayed line is deduped by source id there.
@@ -2463,6 +2499,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           } else if (parsed.kind === 'text') {
             textTail.push(redact(line, secrets));
             if (textTail.length > TEXT_TAIL_LINES) textTail.shift();
+            if (!addressSought && launchLineOrigin(line) !== undefined) {
+              await storeProviderAddress(ctx, floor, index, secrets);
+              addressSought = true;
+            }
           }
           return undefined;
         },

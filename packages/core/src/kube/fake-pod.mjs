@@ -268,7 +268,7 @@ const launchEndpoint = (address) => {
   return `${scheme}://${rest}`;
 };
 // Where each agent kind keeps its address (spike.json of each kind): claude reads ANTHROPIC_BASE_URL; codex has no address
-// field; opencode has no env variable, only the inline provider config (provider.agentdesk.options.baseURL), which never
+// field, and neither has gemini-cli; github-copilot-cli reads AGENTDESK_COPILOT_BASE_URL (its own provider only); opencode has no env variable, only the inline provider config (provider.agentdesk.options.baseURL), which never
 // holds the key. A kind not in this table is refused.
 const inlineBaseUrl = (raw) => {
   try {
@@ -281,6 +281,8 @@ const inlineBaseUrl = (raw) => {
 const ENDPOINT_OF = {
   claude: () => process.env.ANTHROPIC_BASE_URL ?? '',
   codex: () => '',
+  'gemini-cli': () => '',
+  'github-copilot-cli': () => process.env.AGENTDESK_COPILOT_BASE_URL ?? '',
   opencode: () => inlineBaseUrl(process.env.OPENCODE_CONFIG_CONTENT ?? ''),
 };
 const agentKind = process.env.AGENT || 'claude';
@@ -548,11 +550,12 @@ const pane = (text) => {
   if (volumeDir !== '' && !setupTest) appendFileSync(volumeFile('pane'), text);
 };
 
-// The prompt a requeued run gets, read from the agent's commands.sh (`${RUN_CONTINUE:+"..."}`), never copied here.
+// The prompt a requeued run gets, read from the agent's commands.sh (`${RUN_CONTINUE:+"..."}`, with `-i ` before the
+// text for Gemini CLI), never copied here.
 const continuePrompt = () => {
   const commands = runnerDir === '' ? '' : join(runnerDir, 'commands.sh');
   if (commands === '' || !existsSync(commands)) return '';
-  return /\$\{RUN_CONTINUE:\+"([^"]*)"\}/.exec(readFileSync(commands, 'utf8'))?.[1] ?? '';
+  return /\$\{RUN_CONTINUE:\+(?:-i )?"([^"]*)"\}/.exec(readFileSync(commands, 'utf8'))?.[1] ?? '';
 };
 
 // Claude-shaped session log on the fake volume (nothing when the transcript is off, like an old image).

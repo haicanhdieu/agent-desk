@@ -1,6 +1,7 @@
 import { NetworkProfile, PACKAGE_MANAGER_SITES, type RunnerNetworkAccess } from '@agentdesk/contracts';
 import type { PodAccess, PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
+import { compilePolicy } from '../../src/gateway/policy';
 import {
   NO_NETWORK,
   alwaysReachable,
@@ -88,6 +89,19 @@ describe('lockedContainers', () => {
 });
 
 describe('alwaysReachable', () => {
+  // The gateway reads no `*` in a template, so a `/*` route handed to it as written would block the call it is for.
+  it('lets the gateway pass the paths of a /* route, as everything below its prefix', () => {
+    const tasks: ReachPart = { partKey: 'agent', access: access('model.test', ['/agents/tasks/*']), via: 'broker' };
+    const [entry] = alwaysReachable([tasks], run);
+    expect(entry?.paths).toEqual(['/agents/tasks/**']);
+    const gateway = compilePolicy({ rules: [], always: entry === undefined ? [] : [entry] });
+    expect(gateway.decide({ host: 'model.test', port: 443, target: '/agents/tasks/a1' })).toEqual({
+      allowed: true,
+      via: 'broker',
+    });
+    expect(gateway.decide({ host: 'model.test', port: 443, target: '/agents/other' }).allowed).toBe(false);
+  });
+
   it('gives a run and a setup test the same sites', () => {
     const setupTest = alwaysReachable(
       [code, { ...agent, via: 'direct' }, { ...gatewaySecret, via: 'direct' }],

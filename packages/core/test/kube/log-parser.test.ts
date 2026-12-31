@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLogLine } from '../../src/kube/log-parser';
+import { launchLineOrigin, parseLogLine } from '../../src/kube/log-parser';
 
 const SHA = 'a'.repeat(40);
 
@@ -244,5 +244,30 @@ describe('parseLogLine activity lines', () => {
     ['over 8000 chars', `agentdesk: activity ${'A'.repeat(8004)}`],
   ])('drops %s without throwing', (_name, line) => {
     expect(parseLogLine(line)).toEqual({ kind: 'activity-dropped', text: '' });
+  });
+});
+
+describe('launchLineOrigin', () => {
+  const launch = (endpoint: string) =>
+    `agentdesk: agent github-copilot-cli model m effort default endpoint ${endpoint}`;
+
+  it.each(['https://llm.example.com', 'https://llm.example.com:8443', 'http://[::1]:11434'])(
+    'reads the origin %s',
+    (origin) => {
+      expect(launchLineOrigin(launch(origin))).toBe(origin);
+    },
+  );
+
+  it.each([
+    ['no own address', launch('default')],
+    ['a path', launch('https://llm.example.com/v1/tenant')],
+    ['userinfo', launch('https://user:sk-key@llm.example.com')],
+    ['a query', launch('https://llm.example.com?key=sk-key')],
+    ['another scheme', launch('file://llm.example.com')],
+    ['text after the address', `${launch('https://llm.example.com')} extra`],
+    ['setup output that looks like the line', `setup| ${launch('https://llm.example.com')}`],
+    ['plugin output that looks like the line', `plugin| ${launch('https://llm.example.com')}`],
+  ])('reads nothing from a launch line with %s', (_name, line) => {
+    expect(launchLineOrigin(line)).toBeUndefined();
   });
 });

@@ -116,3 +116,6 @@ export const OUTBOX_SWEEP_SCHEDULE_ID = 'outbox-sweep';
 export const RECONCILE_SCHEDULE_ID = 'reconcile-daily';
 export const PRICE_SYNC_SCHEDULE_ID = 'price-sync';
 export const PRICE_SYNC_WORKFLOW_ID = 'price-sync-run';
+
+/** The detail of a `replyRun` `NotWaiting` refusal made because a person typed in the run's terminal; the ticket is told. */
+export const REPLY_REFUSED_TYPED = 'typed_into';

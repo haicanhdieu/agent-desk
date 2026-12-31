@@ -160,6 +160,70 @@ export const codexSpecs: CliSpec[] = [
   { kind: 'notice', text: 'Worked for 52s', parent: 'codex-4' },
 ];
 
+export const geminiSpecs: CliSpec[] = [
+  { kind: 'user', text: 'Review the invoice exporter and make Excel show accented names.' },
+  { kind: 'agent', text: "I'll look at the exporter and run the tests first." },
+  { kind: 'tool', tool: 'Shell', text: 'ls missing-folder', call: 'gemini-1' },
+  {
+    kind: 'result',
+    text: "ls: cannot access 'missing-folder': No such file or directory",
+    call: 'gemini-1',
+    failed: true,
+  },
+  { kind: 'tool', tool: 'ReadFile', text: 'src/exporter.ts', call: 'gemini-2' },
+  { kind: 'agent', text: 'The file is written without a byte order mark. I will add one and a test.' },
+  { kind: 'tool', tool: 'Edit', text: 'src/exporter.ts', call: 'gemini-3' },
+  {
+    kind: 'result',
+    text: "@@ -4,3 +4,3 @@\n   const body = rows.map((r) => r.join(',')).join('\\n');\n-  await writeFile(path, body, 'utf8');\n+  await writeFile(path, BOM + body, 'utf8');\n }",
+    call: 'gemini-3',
+    format: 'diff',
+  },
+  { kind: 'tool', tool: 'WriteFile', text: 'src/exporter.test.ts', call: 'gemini-4' },
+  {
+    kind: 'result',
+    text: "@@ -0,0 +1,3 @@\n+import { test } from 'node:test';\n+\n+test('starts with a BOM', () => {});",
+    call: 'gemini-4',
+    format: 'diff',
+  },
+  {
+    kind: 'agent',
+    text: '## Done\n\nThe exporter now writes a **UTF-8 BOM**, so Excel shows accented names.\n\n- One new test covers the first three bytes',
+  },
+];
+
+export const copilotSpecs: CliSpec[] = [
+  { kind: 'user', text: 'Review the invoice exporter and make Excel show accented names.' },
+  { kind: 'agent', text: "I'll look at the exporter and run the tests first." },
+  { kind: 'tool', tool: 'bash', text: 'ls missing-folder', call: 'copilot-1' },
+  {
+    kind: 'result',
+    text: "ls: cannot access 'missing-folder': No such file or directory",
+    call: 'copilot-1',
+    failed: true,
+  },
+  { kind: 'tool', tool: 'view', text: 'src/exporter.ts', call: 'copilot-2' },
+  { kind: 'agent', text: 'The file is written without a byte order mark. I will add one and a test.' },
+  { kind: 'tool', tool: 'edit', text: 'src/exporter.ts', call: 'copilot-3' },
+  {
+    kind: 'result',
+    text: "@@ -4,3 +4,3 @@\n   const body = rows.map((r) => r.join(',')).join('\\n');\n-  await writeFile(path, body, 'utf8');\n+  await writeFile(path, BOM + body, 'utf8');\n }",
+    call: 'copilot-3',
+    format: 'diff',
+  },
+  { kind: 'tool', tool: 'create', text: 'src/exporter.test.ts', call: 'copilot-4' },
+  {
+    kind: 'result',
+    text: "@@ -1,0 +1,3 @@\n+import { test } from 'node:test';\n+\n+test('starts with a BOM', () => {});",
+    call: 'copilot-4',
+    format: 'diff',
+  },
+  {
+    kind: 'agent',
+    text: '## Done\n\nThe exporter now writes a **UTF-8 BOM**, so Excel shows accented names.\n\n- One new test covers the first three bytes',
+  },
+];
+
 export const opencodeSpecs: CliSpec[] = [
   { kind: 'user', text: 'Review the invoice exporter and make Excel show accented names.' },
   { kind: 'agent', text: "I'll look at the exporter and run the tests first." },

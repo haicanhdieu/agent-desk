@@ -1,17 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
+import { appendFile, readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
-import { expect, test, type Page } from '@playwright/test';
-import { RuleDto, RunListResponse, pageOf } from '@agentdesk/contracts';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { RuleDto, RunListResponse, pageOf, type ProviderId } from '@agentdesk/contracts';
 import {
   API,
   FAKE_STATE_DIR,
   agentPane,
+  asPlatformAdmin,
   cancelRun,
   commentOnNewTicket,
   createAgent,
   deleteAgent,
+  inviteAndSignIn,
   isCredentialPut,
   newToken,
   newTokenValue,
@@ -19,6 +21,7 @@ import {
   openAgent,
   addressInput,
   openAgentPane,
+  platformOrgIdBySlug,
   podLogLines,
   postedComments,
   readAgent,
@@ -31,10 +34,13 @@ import {
   lifecycleTexts,
   waitForStatus,
   runHeader,
+  runLogLines,
   editLimits,
   fillIdleSeconds,
   limitsCard,
   saveLimitsPane,
+  podInput,
+  touchPodFile,
 } from './helpers';
 
 /*
@@ -58,6 +64,94 @@ const IDLE_END_SECONDS = Number.parseInt(process.env['E2E_IDLE_END_SECONDS'] ?? 
 const idleStack = Number.isFinite(IDLE_END_SECONDS);
 
 const rand = () => randomBytes(3).toString('hex');
+
+type CredentialInput = { type: 'api_key' | 'oauth_token'; value: string; baseUrl?: string };
+const randomSecret = () => `e2e-${randomBytes(8).toString('hex')}`;
+/** A made-up value in the shape of a fine-grained GitHub token. */
+const randomGithubToken = () => `github_pat_${randomBytes(20).toString('hex')}`;
+
+/**
+ * One row per agent added after the first three (tier 1 agent plugins); each run case runs once per row. A case with no
+ * test-case id for the agent is left out of its row.
+ */
+const NEW_AGENT_RUNS: {
+  provider: ProviderId;
+  /** The agent is saved under its kind's name, so "shows <kind> as its agent" reads on the run page. */
+  label: string;
+  model: string;
+  tc: {
+    done: string;
+    needsYou?: string;
+    live: string;
+    noCredential: string;
+    stopResume: string;
+    idleResume: string;
+  };
+  /** The fake pod prints the variable `env` of the "API key" choice. */
+  printedKey?: { tc: string; env: string };
+  /** A project variable `env` with the same name as the one the `credential` choice gives the pod. */
+  clashes: { tc: string; env: string; choice: string; credential: () => CredentialInput }[];
+  /** A project variable `env`, which only another choice uses, beside the "API key" choice. */
+  otherStarts?: { tc: string; env: string };
+}[] = [
+  {
+    provider: 'gemini-cli',
+    label: 'Gemini CLI',
+    model: 'gemini-3.5-flash',
+    tc: {
+      done: 'TC-8.1',
+      needsYou: 'TC-8.4',
+      live: 'TC-9.1',
+      noCredential: 'TC-14.1',
+      stopResume: 'TC-11.1',
+      idleResume: 'TC-11.3',
+    },
+    printedKey: { tc: 'TC-15.1, TC-15.2, TC-15.3, TC-15.4', env: 'GEMINI_API_KEY' },
+    clashes: [
+      {
+        tc: 'TC-31.1',
+        env: 'GEMINI_API_KEY',
+        choice: 'API key',
+        credential: () => ({ type: 'api_key', value: randomSecret() }),
+      },
+      {
+        tc: 'TC-31.2',
+        env: 'GOOGLE_API_KEY',
+        choice: 'the other key choice',
+        credential: () => ({ type: 'oauth_token', value: randomSecret() }),
+      },
+    ],
+    otherStarts: { tc: 'TC-31.5', env: 'GOOGLE_API_KEY' },
+  },
+  {
+    provider: 'github-copilot-cli',
+    label: 'GitHub Copilot CLI',
+    model: 'claude-sonnet-5.5',
+    tc: {
+      done: 'TC-8.2',
+      live: 'TC-9.2',
+      // The project of signInAndCreateProject has a code connection, so a repository token exists.
+      noCredential: 'TC-14.2',
+      stopResume: 'TC-11.2',
+      idleResume: 'TC-11.4',
+    },
+    clashes: [
+      {
+        tc: 'TC-31.3',
+        env: 'COPILOT_GITHUB_TOKEN',
+        choice: 'GitHub token',
+        credential: () => ({ type: 'oauth_token', value: randomGithubToken() }),
+      },
+      {
+        tc: 'TC-31.4',
+        env: 'COPILOT_PROVIDER_API_KEY',
+        choice: 'API endpoint and key',
+        credential: () => ({ type: 'api_key', value: randomSecret(), baseUrl: 'https://models.example.com/v1' }),
+      },
+    ],
+  },
+];
+type NewAgent = (typeof NEW_AGENT_RUNS)[number];
 const runUrl = (handle: string, projectId: string, number: number) => `/o/${handle}/p/${projectId}/runs/${number}`;
 
 /** The first line of the pod's log, once the pod has written it. */
@@ -522,7 +616,7 @@ async function expectNowhere(
   await expect(
     page
       .getByRole('main')
-      .getByText(/Running|Idle|Needs you|Paused/)
+      .getByText(/Running|Idle|Needs you|Paused|Done/)
       .first(),
   ).toBeVisible();
   const text = await page.locator('body').innerText();
@@ -678,6 +772,23 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
     }
   });
 
+  for (const row of NEW_AGENT_RUNS) {
+    test(`${row.tc.idleResume}: a ${row.label} run paused by the idle end resumes its own conversation`, async ({
+      page,
+    }) => {
+      const { handle, projectId } = await signInAndCreateProject(page);
+      const agent = await newAgent(page, handle, projectId, row);
+      const command = await ruleFor(page, handle, projectId, agent.id);
+      const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
+      try {
+        await waitPaused(page, runId);
+        await expectResumeContinues(page, handle, projectId, runId, row);
+      } finally {
+        await cancelRun(page, runId).catch(() => undefined);
+      }
+    });
+  }
+
   test("TC-39.1: after the credential is replaced, a resumed run uses the new token, the same agent and the run's model", async ({
     page,
   }) => {
@@ -749,4 +860,491 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
       await cancelRun(page, runId).catch(() => undefined);
     }
   });
+});
+
+// ---- The agents of NEW_AGENT_RUNS. The fake pod runs Claude's adapter for every kind, so these prove that the kind is
+// selected and the run's lifecycle; the plugin's gate proves its CLI. ----
+
+/**
+ * A new agent of the row's kind with its model and, unless `credential` says otherwise, the credential of the kind's
+ * first choice; `credential: null` leaves it with none.
+ */
+async function newAgent(
+  page: Page,
+  handle: string,
+  projectId: string,
+  row: NewAgent,
+  credential?: CredentialInput | null,
+) {
+  const agent = await createAgent(page.request, handle, projectId, {
+    provider: row.provider,
+    name: row.label,
+    model: row.model,
+  });
+  if (credential === undefined) {
+    await saveCredential(page.request, agent.id, row.provider);
+  } else if (credential !== null) {
+    await ok(await page.request.put(`/api/agents/${agent.id}/credential`, { data: credential }), 200, 'credential');
+  }
+  return agent;
+}
+
+/** A new user with the built-in `member` role on the project, signed in in its own context; `close` ends it. */
+async function newProjectMember(browser: Browser, handle: string, projectId: string) {
+  const pa = await asPlatformAdmin();
+  const context = await browser.newContext();
+  try {
+    const member = await context.newPage();
+    const { userId } = await inviteAndSignIn(
+      member,
+      pa,
+      await platformOrgIdBySlug(pa, handle),
+      `e2e-${randomBytes(4).toString('hex')}`,
+      'member',
+      { type: 'project', projectIds: [projectId] },
+    );
+    return { member, userId, close: () => context.close() };
+  } catch (error) {
+    await context.close().catch(() => null);
+    throw error;
+  } finally {
+    await pa.dispose();
+  }
+}
+
+/**
+ * Given: a spawner naming the agent. A scheduled spawner with a prompt, so the case can press Run now and the prompt
+ * can tell the fake pod what to do. Presses Run now on the Spawners page and returns the run it started.
+ */
+async function runNow(
+  page: Page,
+  handle: string,
+  projectId: string,
+  agentId: string,
+  prompt = 'Update the docs.',
+): Promise<string> {
+  const name = `Nightly ${rand()}`;
+  await ok(
+    await page.request.post(`/api/projects/${projectId}/rules`, {
+      data: {
+        name,
+        trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+        enabled: false,
+        kind: 'prompt',
+        prompt,
+        agentId,
+      },
+    }),
+    201,
+    'create scheduled spawner',
+  );
+  await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+  await page.getByRole('button', { name: `More actions for ${name}` }).click();
+  await page
+    .getByRole('dialog', { name: `Actions for ${name}` })
+    .getByRole('button', { name: 'Run now' })
+    .click();
+  await expect(page.getByText('Run started', { exact: true })).toBeVisible();
+  let runId = '';
+  await expect
+    .poll(async () => {
+      runId = (await runList(page, projectId)).find((r) => r.ruleName === name)?.id ?? '';
+      return runId;
+    })
+    .not.toBe('');
+  return runId;
+}
+
+async function runList(page: Page, projectId: string) {
+  return RunListResponse.parse(
+    await ok(await page.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs'),
+  ).items;
+}
+
+const liveTerminal = (page: Page) => page.getByRole('group', { name: /terminal$/ });
+const savedTranscript = (page: Page) => page.getByRole('log', { name: 'Transcript of the agent conversation' });
+const statePill = (page: Page, label: string) => runHeader(page).getByText(label, { exact: true });
+
+async function openRunPage(page: Page, handle: string, projectId: string, runId: string): Promise<void> {
+  const run = await runOf(page, runId);
+  await page.goto(runUrl(handle, projectId, run.number));
+  await expect(runHeader(page)).toBeVisible();
+}
+
+/** Records, from now on, whether `text` was ever on the page. */
+async function watchText(page: Page, text: string): Promise<() => Promise<boolean>> {
+  const key = `__e2e_seen_${rand()}`;
+  await page.evaluate(
+    ({ t, k }) => {
+      const check = () => {
+        if (document.body.innerText.includes(t)) Reflect.set(window, k, true);
+      };
+      new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true });
+      check();
+    },
+    { t: text, k: key },
+  );
+  return () => page.evaluate((k) => Reflect.get(window, k) === true, key);
+}
+
+/**
+ * The paused run: open its page, press Resume. It shows resuming, goes live again on the same agent and model, the
+ * earlier transcript entries stay, the conversation goes on after them, and no new run appears.
+ */
+async function expectResumeContinues(
+  page: Page,
+  handle: string,
+  projectId: string,
+  runId: string,
+  row: NewAgent,
+): Promise<void> {
+  const agentId = (await runOf(page, runId)).agent.id;
+  const before = await transcriptOf(page, runId);
+  expect(before.length, 'the run has some transcript').toBeGreaterThan(0);
+  const runsBefore = (await runList(page, projectId)).map((r) => r.id);
+  await expect.poll(() => existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}`), { timeout: 30_000 }).toBe(false);
+
+  await openRunPage(page, handle, projectId, runId);
+  const sawResuming = await watchText(page, 'Resuming the run');
+  await page
+    .getByRole('region', { name: /^(Terminal|Transcript)$/ })
+    .getByRole('button', { name: 'Resume' })
+    .click();
+  await expect(liveTerminal(page)).toContainText('Fake Claude Code', { timeout: 90_000 });
+  expect(await sawResuming(), 'the run never showed it was resuming').toBe(true);
+  expect(await firstLine(runId)).toBe(
+    `agentdesk: agent ${row.provider} model ${row.model} effort default endpoint default`,
+  );
+  expect(await podLogLines(runId)).toContain('agentdesk: session resumed');
+  expect((await runOf(page, runId)).agent).toMatchObject({ id: agentId, name: row.label, model: row.model });
+
+  const replies = async () =>
+    (await transcriptOf(page, runId)).filter((e) => e.text.startsWith('Fake agent reply')).length;
+  const repliesBefore = await replies();
+  await liveTerminal(page).click();
+  await page.keyboard.type('AFTER-RESUME-MARKER');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => podInput(runId)).toContain('AFTER-RESUME-MARKER');
+  await expect
+    .poll(async () => (await transcriptOf(page, runId)).some((e) => e.text === 'AFTER-RESUME-MARKER'), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+  const after = (await transcriptOf(page, runId)).map((e) => e.text);
+  expect(after.slice(0, before.length), 'the earlier entries are still there, first').toEqual(
+    before.map((e) => e.text),
+  );
+  expect(after.indexOf('AFTER-RESUME-MARKER')).toBeGreaterThanOrEqual(before.length);
+  expect(
+    (await runList(page, projectId)).map((r) => r.id),
+    'no new run',
+  ).toEqual(runsBefore);
+
+  // The page shows the whole conversation once the pod is gone again.
+  await expect.poll(replies, { timeout: 30_000 }).toBeGreaterThan(repliesBefore);
+  await waitForStatus(page, runId, 'idle', 60_000);
+  await runHeader(page).getByRole('button', { name: 'Stop session' }).click();
+  await expect(savedTranscript(page)).toContainText('AFTER-RESUME-MARKER', { timeout: 60_000 });
+  await expect(savedTranscript(page)).toContainText('Fake agent reply 1');
+}
+
+for (const row of NEW_AGENT_RUNS) {
+  test.describe(`${row.label} runs`, () => {
+    test(`${row.tc.done}: Run now on a spawner naming a ${row.label} agent starts a run that goes live and reaches done`, async ({
+      page,
+    }) => {
+      const { handle, projectId } = await signInAndCreateProject(page);
+      const agent = await newAgent(page, handle, projectId, row);
+      const runId = await runNow(page, handle, projectId, agent.id, 'Update the docs. --fake-done');
+      try {
+        await expectRunDetailAgent(page, handle, projectId, runId, row.label, row.model);
+        await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible({ timeout: 60_000 });
+        await expect(statePill(page, 'Done')).toBeVisible({ timeout: 60_000 });
+        expect(await firstLine(runId)).toBe(
+          `agentdesk: agent ${row.provider} model ${row.model} effort default endpoint default`,
+        );
+        expect(await runLogLines(runId)).toContainEqual(expect.stringMatching(/^agentdesk: checkout /));
+        expect((await runOf(page, runId)).agent.id).toBe(agent.id);
+      } finally {
+        await cancelRun(page, runId).catch(() => undefined);
+      }
+    });
+
+    const { needsYou } = row.tc;
+    if (needsYou !== undefined) {
+      test(`${needsYou}: a ${row.label} run whose agent asks a question reaches needs you`, async ({ page }) => {
+        const { handle, projectId } = await signInAndCreateProject(page);
+        const agent = await newAgent(page, handle, projectId, row);
+        const runId = await runNow(page, handle, projectId, agent.id, 'Ask me first. --fake-question');
+        try {
+          await expectRunDetailAgent(page, handle, projectId, runId, row.label, row.model);
+          await expect(statePill(page, 'Needs you')).toBeVisible({ timeout: 60_000 });
+          expect(await firstLine(runId)).toMatch(new RegExp(`^agentdesk: agent ${row.provider} model `));
+        } finally {
+          await cancelRun(page, runId).catch(() => undefined);
+        }
+      });
+    }
+
+    test(`${row.tc.live}: a running ${row.label} run shows its live state, and messages and tool results as they arrive`, async ({
+      page,
+      browser,
+    }) => {
+      const { handle, projectId } = await signInAndCreateProject(page);
+      const agent = await newAgent(page, handle, projectId, row);
+      const command = await ruleFor(page, handle, projectId, agent.id);
+      const marker = `say-${rand()}`;
+      const { member, userId, close } = await newProjectMember(browser, handle, projectId);
+      let runId = '';
+      try {
+        // Given: a run started by a member, by the member's command comment (the owner only maps their provider user).
+        runId = await commentOnNewTicket(
+          page,
+          handle,
+          projectId,
+          `/${command} ${marker} --fake-long-turn --fake-tools`,
+          { userId },
+        );
+        expect((await runOf(member, runId)).ownerUserId, 'the member started the run').toBe(userId);
+        await openRunPage(member, handle, projectId, runId);
+        await expect(statePill(member, 'Running')).toBeVisible({ timeout: 60_000 });
+        await expect(liveTerminal(member)).toContainText(marker, { timeout: 30_000 });
+        const texts = async () => (await transcriptOf(member, runId)).map((e) => e.text).join('\n');
+        await expect.poll(texts, { timeout: 30_000 }).toContain(marker);
+        expect(await texts(), 'the turn is still open').not.toContain('OUTPUT-MARKER');
+        await touchPodFile(runId, 'release-turn');
+        await expect.poll(texts, { timeout: 30_000 }).toContain('OUTPUT-MARKER');
+        await expect(statePill(member, 'Needs you')).toBeVisible({ timeout: 30_000 });
+
+        // A live run shows the terminal; the page's Transcript takes its place once the pod is gone (ADR-0110).
+        await runHeader(member).getByRole('button', { name: 'Stop session' }).click();
+        await expect(savedTranscript(member)).toContainText(marker, { timeout: 60_000 });
+        await expect(savedTranscript(member)).toContainText('Fake agent reply 1');
+        await expect(savedTranscript(member)).toContainText('OUTPUT-MARKER');
+      } finally {
+        if (runId !== '') await cancelRun(page, runId).catch(() => undefined);
+        await close();
+      }
+    });
+
+    test(`${row.tc.noCredential}: a run on a ${row.label} agent with no credential fails at start and never works`, async ({
+      page,
+    }) => {
+      const { handle, projectId } = await signInAndCreateProject(page);
+      const agent = await newAgent(page, handle, projectId, row, null);
+      expect(agent.credential.set).toBe(false);
+      const runId = await runNow(page, handle, projectId, agent.id);
+      await waitForStatus(page, runId, 'failed', 90_000);
+      const run = await runOf(page, runId);
+      expect(run.failureReason).toContain('the agent has no credential set');
+      expect(run.startedAt, 'the run never started').toBeNull();
+      expect(await podLogLines(runId), 'no pod started for the run').toEqual([]);
+      expect(run.agent.id, 'no other agent ran').toBe(agent.id);
+      await openRunPage(page, handle, projectId, runId);
+      await expect(statePill(page, 'Failed')).toBeVisible();
+      await expect(page.getByText('the agent has no credential set').first()).toBeVisible();
+    });
+
+    test(`${row.tc.stopResume}: a stopped ${row.label} run resumes its own conversation with its agent and model`, async ({
+      page,
+    }) => {
+      const { handle, projectId } = await signInAndCreateProject(page);
+      const agent = await newAgent(page, handle, projectId, row);
+      const command = await ruleFor(page, handle, projectId, agent.id);
+      const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
+      try {
+        await waitForStatus(page, runId, 'idle', 90_000);
+        expect((await page.request.post(`/api/runs/${runId}/stop`)).ok(), 'stop').toBe(true);
+        await waitForStatus(page, runId, 'paused', 60_000);
+        await expectResumeContinues(page, handle, projectId, runId, row);
+      } finally {
+        await cancelRun(page, runId).catch(() => undefined);
+      }
+    });
+
+    const { printedKey } = row;
+    if (printedKey !== undefined) {
+      test(`${printedKey.tc}: a key the pod prints shows in no transcript, log, activity or ticket comment`, async ({
+        page,
+      }) => {
+        const { handle, projectId } = await signInAndCreateProject(page);
+        const key = `e2e-key-${randomBytes(8).toString('hex')}`;
+        // A Google API key that is not the run's own, as a repository can hold one: its shape alone masks it.
+        const found = `AIza${randomBytes(18).toString('hex').slice(0, 35)}`;
+        const agent = await newAgent(page, handle, projectId, row, { type: 'api_key', value: key });
+        const command = await ruleFor(page, handle, projectId, agent.id);
+        const runId = await commentOnNewTicket(
+          page,
+          handle,
+          projectId,
+          `/${command} --fake-long-turn --fake-activity-no-subagents --fake-echo-env=${printedKey.env}`,
+        );
+        const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
+        const print = (line: string) => appendFile(`${podDir}/log`, `${line}\n`);
+        const b64 = (text: string) => Buffer.from(text).toString('base64');
+        try {
+          await expect
+            .poll(async () => (await podLogLines(runId)).includes('agentdesk: state working'), { timeout: 90_000 })
+            .toBe(true);
+          const ticket = Number.parseInt(((await runOf(page, runId)).ticket?.ref ?? '').replace(/^#/, ''), 10);
+          const comments = async () =>
+            (await postedComments(page))
+              .filter((c) => c.ticketNumber === ticket)
+              .map((c) => c.body)
+              .join('\n');
+
+          // The fake pod holds only a placeholder, so the case hands it the key to print: in its output (a typed line),
+          // in an activity item and in the question it asks, which the app quotes on the ticket.
+          await appendFile(`${podDir}/input`, `key-is ${key} found-is ${found}\r`);
+          await expect
+            .poll(async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n'), { timeout: 30_000 })
+            .toContain('key-is *** found-is ***');
+          await print(
+            `agentdesk: activity ${b64(
+              JSON.stringify({
+                v: 1,
+                ops: [
+                  {
+                    kind: 'task',
+                    id: 'e2e-printed-key',
+                    text: `Printed ${key}`,
+                    status: 'running',
+                    source: 'declared',
+                    seq: 1000,
+                    startedAt: new Date().toISOString(),
+                  },
+                ],
+              }),
+            )}`,
+          );
+          await print(`agentdesk: state needs_input declared ${b64(`Is the key ${key}?`)}`);
+          await expect.poll(comments, { timeout: 30_000 }).toContain('Is the key ***?');
+          await touchPodFile(runId, 'release-turn');
+          // The typed line queued a second turn: wait for its end, so Finish run is not pressed mid-turn.
+          await expect
+            .poll(async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n'), { timeout: 30_000 })
+            .toContain('Fake agent reply 2');
+          await waitForStatus(page, runId, 'idle');
+
+          await openRunPage(page, handle, projectId, runId);
+          await expect(statePill(page, 'Needs you')).toBeVisible({ timeout: 30_000 });
+          await page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Finish run' }).click();
+          await expect(statePill(page, 'Succeeded')).toBeVisible({ timeout: 60_000 });
+          // The finish comment quotes the last output.
+          await expect.poll(comments, { timeout: 30_000 }).toContain('finished:');
+
+          // TC-15.1: the transcript.
+          await expect(savedTranscript(page)).toContainText('key-is ***', { timeout: 30_000 });
+          expect(JSON.stringify(await transcriptOf(page, runId))).not.toContain(key);
+          expect(JSON.stringify(await transcriptOf(page, runId))).not.toContain(found);
+          // TC-15.2: the run log.
+          const log = await (await page.request.get(`/api/runs/${runId}/log`)).text();
+          expect(log).toContain('***');
+          expect(log).not.toContain(key);
+          expect(log).not.toContain(found);
+          // TC-15.3: the activity panel.
+          const activity = page.locator('section').filter({ has: page.getByText('Activity', { exact: true }) });
+          await expect(activity).toContainText('Printed ***');
+          expect(await (await page.request.get(`/api/runs/${runId}/activity`)).text()).not.toContain(key);
+          // TC-15.4: the ticket's comments.
+          expect(await comments()).not.toContain(key);
+          expect(await page.locator('body').innerText()).not.toContain(key);
+        } finally {
+          await cancelRun(page, runId).catch(() => undefined);
+        }
+      });
+    }
+
+    for (const clash of row.clashes) {
+      test(`${clash.tc}: a project variable ${clash.env} fails a ${row.label} run on ${clash.choice}, naming only the variable`, async ({
+        page,
+      }) => {
+        const { handle, projectId } = await signInAndCreateProject(page);
+        const value = `e2e-var-${randomBytes(8).toString('hex')}`;
+        await ok(
+          await page.request.post(`/api/projects/${projectId}/env-vars`, { data: { name: clash.env, value } }),
+          201,
+          'project variable',
+        );
+        const agent = await newAgent(page, handle, projectId, row, clash.credential());
+        const runId = await runNow(page, handle, projectId, agent.id);
+        await waitForStatus(page, runId, 'failed', 90_000);
+        const run = await runOf(page, runId);
+        expect(run.failureReason).toContain(clash.env);
+        expect(run.startedAt, 'the run failed at start').toBeNull();
+        await openRunPage(page, handle, projectId, runId);
+        await expect(page.getByText(clash.env).first()).toBeVisible();
+        const shown = [
+          JSON.stringify(await runOf(page, runId)),
+          await (await page.request.get(`/api/runs/${runId}/log`)).text(),
+          JSON.stringify(await transcriptOf(page, runId)),
+          (await podLogLines(runId)).join('\n'),
+          await page.locator('body').innerText(),
+        ].join('\n');
+        expect(shown, "the variable's value shows nowhere").not.toContain(value);
+      });
+    }
+
+    const { otherStarts } = row;
+    if (otherStarts !== undefined) {
+      test(`${otherStarts.tc}: a project variable ${otherStarts.env} does not stop a ${row.label} run on "API key"`, async ({
+        page,
+      }) => {
+        const { handle, projectId } = await signInAndCreateProject(page);
+        await ok(
+          await page.request.post(`/api/projects/${projectId}/env-vars`, {
+            data: { name: otherStarts.env, value: `e2e-var-${randomBytes(8).toString('hex')}` },
+          }),
+          201,
+          'project variable',
+        );
+        const agent = await newAgent(page, handle, projectId, row);
+        const runId = await runNow(page, handle, projectId, agent.id);
+        try {
+          await waitForStatus(page, runId, 'idle', 90_000);
+          const run = await runOf(page, runId);
+          expect(run.failureReason).toBeNull();
+          expect(run.startedAt).not.toBeNull();
+        } finally {
+          await cancelRun(page, runId).catch(() => undefined);
+        }
+      });
+    }
+  });
+}
+
+test("TC-8.3: a GitHub Copilot CLI run on its own provider reaches done; its log shows the address's origin, never the key", async ({
+  page,
+}) => {
+  const { handle, projectId } = await signInAndCreateProject(page);
+  const agent = await createAgent(page.request, handle, projectId, {
+    provider: 'github-copilot-cli',
+    name: 'GitHub Copilot CLI',
+    model: 'my-model-a',
+  });
+  // Not saveOwnProvider: the case has to know the key to look for it.
+  const key = `e2e-key-${randomBytes(8).toString('hex')}`;
+  await ok(
+    await page.request.put(`/api/agents/${agent.id}/credential`, {
+      data: { type: 'api_key', value: key, baseUrl: 'https://models.example.com/v1' },
+    }),
+    200,
+    'endpoint and key',
+  );
+  const runId = await runNow(page, handle, projectId, agent.id, 'Update the docs. --fake-done');
+  try {
+    await openRunPage(page, handle, projectId, runId);
+    await expect(statePill(page, 'Done')).toBeVisible({ timeout: 60_000 });
+    const line = await firstLine(runId);
+    expect(line).toBe(
+      'agentdesk: agent github-copilot-cli model my-model-a effort default endpoint https://models.example.com',
+    );
+    // The run log the user opens, not only the pod's: the origin, without the address's path.
+    await expect
+      .poll(() => lifecycleTexts(page, runId), { timeout: 30_000 })
+      .toContain('Provider address: https://models.example.com');
+    await expectNowhere(page, handle, projectId, runId, [key], line);
+  } finally {
+    await cancelRun(page, runId).catch(() => undefined);
+  }
 });

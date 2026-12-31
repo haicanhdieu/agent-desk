@@ -275,7 +275,7 @@ export class AgentsService {
     this.pluginFetch = fetchFrom(http);
   }
 
-  /** The installed package of a provider id, or a 422 on `/provider` (a Coming-soon, unknown or not installed one). */
+  /** The installed package of a provider id, or a 422 on `/provider` (an unknown or not installed one). */
   private packageFor(provider: string): AgentPackage {
     const pkg = this.registry.get(provider);
     if (!pkg) {

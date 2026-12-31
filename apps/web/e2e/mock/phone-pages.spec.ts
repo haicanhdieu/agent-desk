@@ -409,6 +409,8 @@ test.describe('BR-65: entry, invitation and error pages at 390', () => {
 const TOKEN = 'sk-ant-oat01-e2e-not-a-real-token';
 const CODEX_FILE = '{"tokens":{"access_token":"e2e-not-a-real-token"}}';
 const ENDPOINT = 'https://llm.harbor-labs.com/v1';
+const GEMINI_KEY = 'e2e-not-a-real-gemini-key';
+const COPILOT_TOKEN = 'github_pat_e2e_not_a_real_token';
 const pickAgent = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
 const cont = (page: Page) => page.getByRole('button', { name: 'Continue', exact: true });
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1 });
@@ -494,28 +496,19 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await expect(row).toContainText(/Polling every \d+ min/);
   });
 
-  test('TC-65.3: the Agent step stacks its cards, wraps ten chips and every pick can be filled', async ({ page }) => {
+  test('TC-65.3: the Agent step stacks its cards and every pick can be filled', async ({ page }) => {
     await toAgentStep(page);
     await page.evaluate(() => document.fonts.ready);
-    const cards = ['Claude Code', 'OpenAI Codex', 'OpenCode'].map((n) =>
+    const cards = ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'].map((n) =>
       page.getByRole('radio', { name: n, exact: true }),
     );
     const boxes = [];
     for (const c of cards) boxes.push(await boxOf(c.locator('xpath=ancestor::label[1]')));
     // Stacked: each card below the one before it, all the same left edge.
-    expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);
-    expect(boxes[2]!.y).toBeGreaterThan(boxes[1]!.y + boxes[1]!.height - 1);
-    expect(Math.abs(boxes[0]!.x - boxes[2]!.x)).toBeLessThanOrEqual(1);
-    const chips = page.getByRole('img', { name: /, coming soon$/ });
-    await expect(chips).toHaveCount(10);
-    // Wrapped: every chip lies inside the 16px gutters, and they take more than one line.
-    const chipBoxes: Box[] = [];
-    for (let i = 0; i < 10; i += 1) chipBoxes.push(await boxOf(chips.nth(i)));
-    for (const b of chipBoxes) {
-      expect(b.x).toBeGreaterThanOrEqual(16 - 1);
-      expect(390 - (b.x + b.width)).toBeGreaterThanOrEqual(16 - 1);
+    for (let i = 1; i < boxes.length; i += 1) {
+      expect(boxes[i]!.y).toBeGreaterThan(boxes[i - 1]!.y + boxes[i - 1]!.height - 1);
+      expect(Math.abs(boxes[0]!.x - boxes[i]!.x)).toBeLessThanOrEqual(1);
     }
-    expect(new Set(chipBoxes.map((b) => Math.round(b.y))).size).toBeGreaterThan(1);
     await expectPageFits(page, 390);
 
     await pickAgent(page, 'Claude Code');
@@ -526,6 +519,17 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await expectPageFits(page, 390);
     await page.getByRole('textbox', { name: 'auth.json contents' }).fill(CODEX_FILE);
     await expectUsable(page, [page.getByRole('textbox', { name: 'auth.json contents' })]);
+
+    for (const [agent, field, value] of [
+      ['Gemini CLI', 'API key', GEMINI_KEY],
+      ['GitHub Copilot CLI', 'GitHub token', COPILOT_TOKEN],
+    ] as const) {
+      await pickAgent(page, agent);
+      await expectPageFits(page, 390);
+      const secret = page.getByRole('textbox', { name: field, exact: true });
+      await secret.fill(value);
+      await expectUsable(page, [secret, page.getByLabel('Default model')]);
+    }
 
     await pickAgent(page, 'OpenCode');
     // The credential-type cards stack too: one left edge, each below the one before.

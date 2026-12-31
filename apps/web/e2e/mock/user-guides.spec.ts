@@ -1172,3 +1172,30 @@ test.describe('BR-45: OpenCode with no sign-in', () => {
     await expect(guideDialog(page, TITLE)).toHaveCount(0);
   });
 });
+
+test.describe('tier1 BR-18: the guide follows the selected Gemini CLI choice', () => {
+  test('TC-18.6: after the API key guide, selecting Vertex AI opens the Vertex AI guide', async ({ page }) => {
+    await openConnections(page);
+    const choices = await openChoices(page);
+    await choices.getByRole('radio', { name: /^Gemini CLI/ }).click();
+    const form = addPane(page);
+    await expect(authChoice(form, 'API key')).toBeChecked();
+    const first = await expectAgentGuide(
+      page,
+      form,
+      'Gemini CLI setup guide: API key',
+      'Sample steps for Gemini CLI API key.',
+    );
+    await closeGuide(first);
+
+    await authChoice(form, 'Vertex AI').click();
+
+    const second = await expectAgentGuide(
+      page,
+      form,
+      'Gemini CLI setup guide: Vertex AI',
+      'Sample steps for Gemini CLI Vertex AI.',
+    );
+    await expect(guideBody(second)).not.toContainText('Sample steps for Gemini CLI API key.');
+  });
+});

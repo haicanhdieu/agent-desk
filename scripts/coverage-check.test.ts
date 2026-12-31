@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { checkCoverage, matchesGlob, patchLinesThreshold } from './coverage-check';
+import { PLUGIN_PACKAGES, checkCoverage, matchesGlob, patchLinesThreshold } from './coverage-check';
 
 const PKGS = [
   'api',
@@ -25,6 +25,8 @@ const PKGS = [
   'plugin-claude-agent',
   'plugin-codex-agent',
   'plugin-opencode-agent',
+  'plugin-gemini-cli-agent',
+  'plugin-github-copilot-cli-agent',
   'plugin-github-login',
   'plugin-gitlab-login',
 ];
@@ -212,6 +214,16 @@ describe('the real coverage-thresholds.json', () => {
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     .split('\0')
     .filter((f) => f !== '');
+
+  it('gates the Gemini CLI plugin package at the plugin floors', () => {
+    expect(PLUGIN_PACKAGES).toContain('plugin-gemini-cli-agent');
+    expect(raw).toMatchObject({ packages: { 'plugin-gemini-cli-agent': { lines: 80, branches: 70 } } });
+  });
+
+  it('gates the GitHub Copilot CLI plugin package at the plugin floors', () => {
+    expect(PLUGIN_PACKAGES).toContain('plugin-github-copilot-cli-agent');
+    expect(raw).toMatchObject({ packages: { 'plugin-github-copilot-cli-agent': { lines: 80, branches: 70 } } });
+  });
 
   it('configures sensitive groups', () => {
     const { sensitive } = z.object({ sensitive: z.array(z.unknown()).min(1) }).parse(raw);

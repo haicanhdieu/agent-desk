@@ -288,6 +288,19 @@ function parseChangeRequest(body: string): string[] {
   }
 }
 
+/** The runner's launch line with a custom address. Anchored: the value must be a bare http(s) origin and end the line. */
+const LAUNCH_ORIGIN =
+  /^agentdesk: agent [a-z][a-z0-9-]* model \S+ effort \S+ endpoint (https?:\/\/(?:[A-Za-z0-9._-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\])(?::\d{1,5})?)$/;
+
+/**
+ * The origin (scheme, host, port) of the agent's own provider address in a launch line. Undefined for any other line,
+ * for `endpoint default` and for a value that holds more than an origin (userinfo, path, query). It is read from pod
+ * output, so it is a signal only: never store or show the value as the run's address.
+ */
+export function launchLineOrigin(line: string): string | undefined {
+  return LAUNCH_ORIGIN.exec(line.trim())?.[1];
+}
+
 /** Same length and decode rules as `parseTranscript`; anything else is plain text. */
 function parseUsage(trimmed: string): UsageWireEntry | undefined {
   const body = USAGE.exec(trimmed)?.[1];

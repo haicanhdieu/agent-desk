@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
+import { AGENT_TEST_MESSAGES } from '@agentdesk/contracts';
 import { INVOICER_API, ORG, OTHER, options, seedAgents } from './mock';
 
 /*
  * The Add agent form on Connections (ADR-0111, BR-4, BR-5, BR-6, BR-8, BR-9, BR-44, BR-68, BR-69): the plugin is picked in
- * the Add connector choices, so the provider cards and Coming soon chips of the old pane are proved by connectors-list.spec.ts
- * (TC-9, TC-11) and the form has no provider picker.
+ * the Add connector choices, which connectors-list.spec.ts proves (TC-9, TC-11), and the form has no provider picker.
+ * The "tier1" blocks hold the Gemini CLI and GitHub Copilot CLI choices, fields, test results and required fields
+ * (BR-1, BR-3, BR-5, BR-23, BR-25).
  * Cases without a scenario run on the project as seeded (one agent, "Claude"); cases that need several agents use
  * `perAgentModels`, which seeds the seven fixture agents ("Claude - Personal" is the default). The mock store reseeds
  * on every page load, so a test opens the page once and walks by clicks.
@@ -509,4 +511,254 @@ test.describe('refused sign-in types', () => {
     await expect(row.getByText('Unavailable')).toBeVisible();
     await expect(row.getByText(MARKER)).toHaveCount(0);
   });
+});
+
+const GEMINI_SAVED = 'It is saved write-only and never shown again.';
+const GEMINI_FIELDS = {
+  'API key': {
+    label: 'API key',
+    help: `Create a key in Google AI Studio. Billed by Google to the project that owns the key. ${GEMINI_SAVED}`,
+  },
+  'Vertex AI': {
+    label: 'Google Cloud API key',
+    help: `Paste a Google Cloud API key that can use Vertex AI. Billed to the Google Cloud project that owns the key. ${GEMINI_SAVED}`,
+  },
+  'Sign-in file': {
+    label: 'oauth_creds.json contents',
+    help: `Paste the oauth_creds.json file Gemini CLI writes when you sign in with Google. It works only with a Gemini Code Assist Standard or Enterprise licence. Also add GOOGLE_CLOUD_PROJECT as a project variable. ${GEMINI_SAVED}`,
+  },
+} as const;
+type GeminiChoice = keyof typeof GEMINI_FIELDS;
+const GEMINI_CHOICES: GeminiChoice[] = ['API key', 'Vertex AI', 'Sign-in file'];
+const geminiChoice = (pane: Locator, name: GeminiChoice) =>
+  pane.getByRole('radiogroup', { name: 'Authentication' }).getByRole('radio', { name, exact: true });
+/** The credential's value field: a choice's radio may carry the same name ("API key"). */
+const valueField = (pane: Locator, label: string) =>
+  pane.locator('input:not([type="radio"]), textarea').and(pane.getByLabel(label, { exact: true }));
+
+/** Only the fields of `choice` are on the form. */
+async function expectOnlyFieldOf(pane: Locator, choice: GeminiChoice): Promise<void> {
+  for (const name of GEMINI_CHOICES) {
+    await expect(valueField(pane, GEMINI_FIELDS[name].label)).toHaveCount(name === choice ? 1 : 0);
+  }
+  await expect(pane.getByText(GEMINI_FIELDS[choice].help, { exact: true })).toBeVisible();
+}
+
+test.describe('tier1 BR-1: Gemini CLI is a choice in Add connector', () => {
+  test('TC-1.2: the choice shows the Gemini CLI logo and name, and picking it opens its agent form', async ({
+    page,
+  }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    const choice = page.getByRole('complementary').getByRole('radio', { name: /^Gemini CLI/ });
+    // The name and the logo are in the radio's label, not in the input itself.
+    const card = page
+      .getByRole('complementary')
+      .locator('label')
+      .filter({ has: page.getByRole('radio', { name: /^Gemini CLI/ }) });
+    await expect(card).toContainText('Gemini CLI');
+    // The start of the Gemini mark, as in TC-1.1: a monogram or another vendor's mark does not match.
+    await expect(card.locator('svg path[d^="M16.793 10.358"]')).toBeVisible();
+    await choice.click();
+    await expect(addPane(page).getByText('Gemini CLI', { exact: true }).first()).toBeVisible();
+    await expect(geminiChoice(addPane(page), 'API key')).toBeVisible();
+  });
+});
+
+test.describe('tier1 BR-3: the three credential choices of Gemini CLI', () => {
+  test('TC-3.1: three choices with "API key" preselected, its field and help, and no address field', async ({
+    page,
+  }) => {
+    await open(page);
+    const pane = await startAdd(page, 'Gemini CLI');
+    const auth = pane.getByRole('radiogroup', { name: 'Authentication' });
+    await expect(auth.getByRole('radio')).toHaveText(GEMINI_CHOICES);
+    await expect(geminiChoice(pane, 'API key')).toBeChecked();
+    await expectOnlyFieldOf(pane, 'API key');
+    await expect(pane.getByLabel('API address')).toHaveCount(0);
+    await expect(pane.getByLabel('API endpoint')).toHaveCount(0);
+  });
+
+  test('TC-3.2: "Vertex AI" shows only its field and help, with no project ID or region field', async ({ page }) => {
+    await open(page);
+    const pane = await startAdd(page, 'Gemini CLI');
+    await geminiChoice(pane, 'Vertex AI').click();
+    await expectOnlyFieldOf(pane, 'Vertex AI');
+    await expect(pane.getByLabel(/project id|region/i)).toHaveCount(0);
+  });
+
+  test('TC-3.3: "Sign-in file" shows only the oauth_creds.json contents field and its help', async ({ page }) => {
+    await open(page);
+    const pane = await startAdd(page, 'Gemini CLI');
+    await geminiChoice(pane, 'Sign-in file').click();
+    await expectOnlyFieldOf(pane, 'Sign-in file');
+  });
+
+  test('TC-3.4: back to "API key", only the API key field shows', async ({ page }) => {
+    await open(page);
+    const pane = await startAdd(page, 'Gemini CLI');
+    await geminiChoice(pane, 'Sign-in file').click();
+    await expectOnlyFieldOf(pane, 'Sign-in file');
+    await geminiChoice(pane, 'API key').click();
+    await expectOnlyFieldOf(pane, 'API key');
+  });
+
+  test('TC-3.5: at 390px wide all three choices still show', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    const pane = await startAdd(page, 'Gemini CLI');
+    for (const name of GEMINI_CHOICES) await expect(geminiChoice(pane, name)).toBeVisible();
+  });
+});
+
+/*
+ * The mock test route answers by scenario and keeps the answer on the agent, as the API does: `testRejected` refuses,
+ * with no scenario a key is accepted. A Vertex AI key and a sign-in file are never checkable.
+ */
+test.describe('tier1 BR-5: Test connection results of a Gemini CLI agent', () => {
+  const SIGN_IN_FILE = '{"access_token":"e2e-not-a-real-token","refresh_token":"e2e-not-a-real-refresh"}';
+  const cases = [
+    ['TC-5.1', 'API key', 'e2e-not-a-real-key', undefined, 'Ready', 'ok'],
+    ['TC-5.2', 'API key', 'e2e-wrong-key', 'testRejected', 'Credential rejected', 'rejected'],
+    ['TC-5.5', 'Vertex AI', 'e2e-not-a-real-key', undefined, 'Not checkable', 'unsupported'],
+    ['TC-5.6', 'Sign-in file', SIGN_IN_FILE, undefined, 'Not checkable', 'unsupported'],
+  ] as const;
+
+  for (const [tc, choice, value, scenario, word, status] of cases) {
+    test(`${tc}: a Gemini CLI agent with "${choice}" reads "${word}" after Test connection`, async ({ page }) => {
+      if (scenario !== undefined) await seedAgents(page, scenario);
+      const seen = logRequests(page);
+      await open(page);
+      const pane = await startAdd(page, 'Gemini CLI');
+      const name = `Gemini - ${tc}`;
+      await field(pane, 'Name').fill(name);
+      await geminiChoice(pane, choice).click();
+      await valueField(pane, GEMINI_FIELDS[choice].label).fill(value);
+      await save(pane).click();
+      await expect(addPane(page)).toHaveCount(0);
+      const row = rowOf(page, name);
+      // A person scrolls a low row into view before opening its menu; a scroll after the click would close the menu.
+      await row.scrollIntoViewIfNeeded();
+      await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+      const tests = () => apiCalls(seen, 'POST', /\/agents\/[^/]+\/test$/).length;
+      const before = tests();
+      await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+      // The toast is the answer to this press: the row may already read the word.
+      const notices = page.getByRole('region', { name: 'Notifications' }).getByRole('status');
+      await expect(notices.filter({ hasText: AGENT_TEST_MESSAGES[status] })).toContainText(name);
+      expect(tests()).toBe(before + 1);
+      await expect(row).toContainText(word);
+      if (word !== 'Not checkable') await expect(row).not.toContainText('Not checkable');
+    });
+  }
+});
+
+const COPILOT = 'GitHub Copilot CLI';
+const COPILOT_CHOICES = ['GitHub token', 'API endpoint and key'];
+const COPILOT_ENDPOINT = 'https://llm.harbor-labs.com/v1';
+const COPILOT_ENDPOINT_HELP =
+  'Must be an OpenAI-compatible chat-completions endpoint on public https. The model must support tool calling and streaming.';
+const copilotChoice = (pane: Locator, name: string) =>
+  pane.getByRole('radiogroup', { name: 'Authentication' }).getByRole('radio', { name, exact: true });
+const endpointField = (pane: Locator) => field(pane, 'API endpoint');
+/** A model typed under "Other model…", which an own endpoint starts on. */
+const typedModel = (pane: Locator) => pane.getByLabel('Model name');
+
+/** A Copilot add pane on "API endpoint and key" with its name, address and key filled in, and no model yet. */
+async function copilotEndpointPane(page: Page, name: string): Promise<Locator> {
+  const pane = await startAdd(page, COPILOT);
+  await field(pane, 'Name').fill(name);
+  await copilotChoice(pane, 'API endpoint and key').click();
+  await endpointField(pane).fill(COPILOT_ENDPOINT);
+  await valueField(pane, 'API key').fill('e2e-not-a-real-key');
+  return pane;
+}
+
+test.describe('tier1 BR-23: the two credential choices of GitHub Copilot CLI', () => {
+  test('TC-23.1: two choices with "GitHub token" preselected, its value field, and no address field', async ({
+    page,
+  }) => {
+    await open(page);
+    const pane = await startAdd(page, COPILOT);
+    const auth = pane.getByRole('radiogroup', { name: 'Authentication' });
+    await expect(auth.getByRole('radio')).toHaveText(COPILOT_CHOICES);
+    await expect(copilotChoice(pane, 'GitHub token')).toBeChecked();
+    await expect(valueField(pane, 'GitHub token')).toBeVisible();
+    await expect(endpointField(pane)).toHaveCount(0);
+    await expect(pane.getByLabel('API address')).toHaveCount(0);
+  });
+
+  test('TC-23.2: "API endpoint and key" shows the address field with its help and the "API key" field', async ({
+    page,
+  }) => {
+    await open(page);
+    const pane = await startAdd(page, COPILOT);
+    await copilotChoice(pane, 'API endpoint and key').click();
+    await expect(endpointField(pane)).toBeVisible();
+    await expect(pane.getByText(COPILOT_ENDPOINT_HELP, { exact: true })).toBeVisible();
+    await expect(valueField(pane, 'API key')).toBeVisible();
+  });
+
+  test('TC-23.3: back to "GitHub token", the address field is gone', async ({ page }) => {
+    await open(page);
+    const pane = await startAdd(page, COPILOT);
+    await copilotChoice(pane, 'API endpoint and key').click();
+    await expect(endpointField(pane)).toBeVisible();
+    await copilotChoice(pane, 'GitHub token').click();
+    await expect(endpointField(pane)).toHaveCount(0);
+  });
+});
+
+test.describe('tier1 BR-25: an own endpoint needs a model', () => {
+  test('TC-25.5: saving with the model empty is refused on the model field, and no agent is added', async ({
+    page,
+  }) => {
+    const seen = logRequests(page);
+    await open(page);
+    const pane = await copilotEndpointPane(page, 'Copilot - No model');
+    await expect(typedModel(pane)).toHaveValue('');
+    await save(pane).click();
+    await expect(pane.getByText('Enter the model your endpoint serves.', { exact: true })).toBeVisible();
+    await expect(typedModel(pane)).toHaveAttribute('aria-invalid', 'true');
+    await expect(pane).toBeVisible();
+    expect(apiCalls(seen, 'POST', /\/agents$/)).toHaveLength(0);
+    await expect(rowOf(page, 'Copilot - No model')).toHaveCount(0);
+  });
+});
+
+/* The mock test route answers by scenario, as for the Gemini CLI cases above. */
+test.describe('tier1 BR-5: Test connection results of a GitHub Copilot CLI agent', () => {
+  const cases = [
+    ['TC-5.3', 'API endpoint and key', undefined, 'Ready'],
+    ['TC-5.4', 'API endpoint and key', 'testUnreachable', "Can't reach address"],
+    ['TC-5.7', 'GitHub token', undefined, 'Not checkable'],
+  ] as const;
+
+  for (const [tc, choice, scenario, word] of cases) {
+    test(`${tc}: a GitHub Copilot CLI agent with "${choice}" reads "${word}" after Test connection`, async ({
+      page,
+    }) => {
+      if (scenario !== undefined) await seedAgents(page, scenario);
+      await open(page);
+      const name = `Copilot - ${tc}`;
+      let pane: Locator;
+      if (choice === 'API endpoint and key') {
+        pane = await copilotEndpointPane(page, name);
+        await typedModel(pane).fill('my-model-a');
+      } else {
+        pane = await startAdd(page, COPILOT);
+        await field(pane, 'Name').fill(name);
+        await valueField(pane, 'GitHub token').fill('e2e-not-a-real-token');
+      }
+      await save(pane).click();
+      await expect(addPane(page)).toHaveCount(0);
+      const row = rowOf(page, name);
+      // A person scrolls a low row into view before opening its menu; a scroll after the click would close the menu.
+      await row.scrollIntoViewIfNeeded();
+      await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+      await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+      await expect(row).toContainText(word);
+      if (word !== 'Not checkable') await expect(row).not.toContainText('Not checkable');
+    });
+  }
 });

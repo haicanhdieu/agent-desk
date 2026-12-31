@@ -171,5 +171,122 @@ const opencode = AgentPluginDto.parse({
   terminal: { themeRemap: '232' },
 });
 
+const SAVED = 'It is saved write-only and never shown again.';
+
+const geminiCli = AgentPluginDto.parse({
+  id: 'gemini-cli',
+  displayName: 'Gemini CLI',
+  logo: 'gemini-cli',
+  capabilities: {
+    label: 'Gemini CLI',
+    credentialTypes: [
+      {
+        type: 'api_key',
+        guide: sampleGuide('Gemini CLI API key'),
+        label: 'API key',
+        valueLabel: 'API key',
+        help: `Create a key in Google AI Studio. Billed by Google to the project that owns the key. ${SAVED}`,
+        runsRefused: false,
+      },
+      {
+        type: 'oauth_token',
+        guide: sampleGuide('Gemini CLI Vertex AI'),
+        label: 'Vertex AI',
+        valueLabel: 'Google Cloud API key',
+        help: `Paste a Google Cloud API key that can use Vertex AI. Billed to the Google Cloud project that owns the key. ${SAVED}`,
+        runsRefused: false,
+      },
+      {
+        type: 'auth_json',
+        guide: sampleGuide('Gemini CLI sign-in file'),
+        label: 'Sign-in file',
+        valueLabel: 'oauth_creds.json contents',
+        help: `Paste the oauth_creds.json file Gemini CLI writes when you sign in with Google. It works only with a Gemini Code Assist Standard or Enterprise licence. Also add GOOGLE_CLOUD_PROJECT as a project variable. ${SAVED}`,
+        runsRefused: false,
+      },
+    ],
+    baseUrl: null,
+    modelHelp: 'Rules that don’t name a model use this one.',
+    supportsMaxTurns: false,
+    credentialOptional: false,
+    modelOptional: true,
+    builtinModels: [
+      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+      { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
+      { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+      { id: 'gemini-3-flash', label: 'Gemini 3 Flash' },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+      { id: 'gemma-4-31b-it', label: 'Gemma 4 31B' },
+      { id: 'gemma-4-26b-a4b-it', label: 'Gemma 4 26B A4B' },
+    ],
+    effortLevels: [],
+  },
+  skillFolder: '.agents/skills',
+  transcript: {
+    userMark: '>',
+    agentMark: '✦',
+    toolMark: '✓',
+    resultMark: '',
+    toolLabel: 'words',
+    layout: 'panels',
+  },
+  reservedEnvPrefixes: ['GEMINI_', 'GOOGLE_GEMINI_', 'GOOGLE_GENAI_'],
+});
+
+const copilotCli = AgentPluginDto.parse({
+  id: 'github-copilot-cli',
+  displayName: 'GitHub Copilot CLI',
+  logo: 'github-copilot-cli',
+  capabilities: {
+    label: 'GitHub Copilot CLI',
+    credentialTypes: [
+      {
+        type: 'oauth_token',
+        guide: sampleGuide('GitHub Copilot CLI token'),
+        label: 'GitHub token',
+        valueLabel: 'GitHub token',
+        help: `Paste a fine-grained personal access token with the Copilot Requests permission. Runs use that person's Copilot plan. ${SAVED}`,
+        runsRefused: false,
+      },
+      {
+        type: 'api_key',
+        guide: sampleGuide('GitHub Copilot CLI API key'),
+        label: 'API endpoint and key',
+        valueLabel: 'API key',
+        help: `The key of your own model provider. No GitHub account is needed for the model. Billed by that provider. ${SAVED}`,
+        runsRefused: false,
+      },
+    ],
+    baseUrl: {
+      help: 'Must be an OpenAI-compatible chat-completions endpoint on public https. The model must support tool calling and streaming.',
+      requiredFor: ['api_key'],
+    },
+    modelHelp: 'Rules that don’t name a model use this one.',
+    supportsMaxTurns: false,
+    credentialOptional: false,
+    modelOptional: true,
+    builtinModels: [
+      { id: 'claude-opus-5.5', label: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5' },
+      { id: 'claude-haiku-5.5', label: 'Claude Haiku 5.5' },
+      { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+      { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
+      { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+    ],
+    effortLevels: [],
+  },
+  skillFolder: '.agents/skills',
+  transcript: {
+    userMark: '❯',
+    agentMark: '',
+    toolMark: '●',
+    resultMark: '',
+    toolLabel: 'words',
+    layout: 'lines',
+  },
+  reservedEnvPrefixes: ['COPILOT_', 'GITHUB_COPILOT_'],
+});
+
 /** Every installed agent plugin's capability data; a picker lists the ones the plugin settings leave on. */
-export const agentPluginDtos: AgentPluginDto[] = [claude, codex, opencode];
+export const agentPluginDtos: AgentPluginDto[] = [claude, codex, opencode, geminiCli, copilotCli];

@@ -26,7 +26,7 @@ import { withScope } from './onboarding-scope';
 
 /*
  * Local end-to-end for the wizard's Agent step on the real stack (ADR-0111, BR-50
- * swap part, BR-53, BR-63, BR-64, BR-65). Every case signs in as a new owner of its own e2e-<rand> org and creates its own
+ * swap part, BR-53, BR-63, BR-64, BR-65, and BR-2 of spec 2026-12-30-tier1-agent-plugins). Every case signs in as a new owner of its own e2e-<rand> org and creates its own
  * project, so the cases leave nothing shared behind. The stack runs with AGENT_MODELS_SOURCE=builtin. The offline stack
  * cannot make a credential test come out "Ready", so the step ends through "Continue anyway" when the test is rejected or
  * unreachable (`continueAgentStep`). A credential typed here is never printed. A partly failed swap cannot be forced on
@@ -43,7 +43,7 @@ test.beforeAll(async ({ request }) => {
 
 const agentHeading = (page: Page) => page.getByRole('heading', { name: 'Add your agent', level: 1 });
 const pick = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
-const PROVIDER_LABELS = ['Claude Code', 'OpenAI Codex', 'OpenCode'] as const;
+const PROVIDER_LABELS = ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'] as const;
 
 /** The secret files the fake store holds for one agent (names end with `-agent-<id>.json`). */
 async function secretFiles(agentId: string): Promise<string[]> {
@@ -82,17 +82,23 @@ async function expectPickerUntouched(page: Page): Promise<void> {
     await expect(radio).not.toBeChecked();
   }
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  // The top bar's notification bell says "coming soon" too, so both checks stay inside the step.
+  const step = page.getByRole('main');
+  await expect(step.getByRole('group', { name: 'Agent', exact: true }).getByRole('radio')).toHaveCount(
+    PROVIDER_LABELS.length,
+  );
+  await expect(step.getByText(/coming soon/i)).toHaveCount(0);
 }
 
 test.describe('BR-53: the Agent step on the real stack', () => {
-  test('TC-53.4: an owner opens step 2 of a new project with nothing preselected and three choosable providers', async ({
+  test('TC-53.4: an owner opens step 2 of a new project with nothing preselected, five provider cards and no Coming soon chip', async ({
     page,
   }) => {
     await signInAndStartProject(page);
     await expectPickerUntouched(page);
   });
 
-  test('TC-53.5: an org admin opens step 2 and sees the same picker', async ({ browser }) => {
+  test('TC-53.5: an org admin opens step 2 and sees the same five cards and no chip', async ({ browser }) => {
     await withScope(async (scope) => {
       const org = await scope.org('o');
       const owner = await scope.person(browser);
@@ -110,6 +116,41 @@ test.describe('BR-53: the Agent step on the real stack', () => {
       await expectPickerUntouched(page);
     });
   });
+});
+
+// ---- tier1 BR-2: the new agent is a card that can be picked ----
+
+test.describe('BR-2: the new agents in the Agent step', () => {
+  for (const c of [
+    { id: 'TC-2.1', card: 'Gemini CLI', choices: ['API key', 'Vertex AI', 'Sign-in file'] },
+    { id: 'TC-2.2', card: 'GitHub Copilot CLI', choices: ['GitHub token', 'API endpoint and key'] },
+  ]) {
+    test(`${c.id}: an org admin picks the ${c.card} card and its credential choices show`, async ({ browser }) => {
+      await withScope(async (scope) => {
+        const org = await scope.org('o');
+        const owner = await scope.person(browser);
+        const ownerPage = await owner.newPage();
+        await inviteAndSignIn(ownerPage, scope.pa, org.id, scope.handle('owner'), 'owner', { type: 'org' });
+        const project = await createFakeProject({ api: owner.request }, { repoPath: REPO_P1, triggerMode: 'webhook' });
+        const adminContext = await scope.person(browser);
+        const page = await adminContext.newPage();
+        const { userId } = await inviteAndSignIn(page, scope.pa, org.id, scope.handle('admin'), 'viewer', {
+          type: 'org',
+        });
+        await grant(scope.pa, org.id, userId, 'admin', { type: 'org' });
+        await openAgentStepOfNewProject(page, org.slug, project.id);
+
+        await pick(page, c.card);
+
+        await expect(page.getByRole('radio', { name: c.card, exact: true })).toBeChecked();
+        const choices = page.getByRole('radiogroup', { name: 'Credential type' });
+        await expect(choices.getByRole('radio')).toHaveCount(c.choices.length);
+        for (const choice of c.choices) {
+          await expect(choices.getByRole('radio', { name: choice, exact: true })).toBeEnabled();
+        }
+      });
+    });
+  }
 });
 
 // ---- BR-63 and BR-64: the picked provider replaces the placeholder, the walk reaches the last step, a run starts on it ----
@@ -259,6 +300,29 @@ test.describe('BR-63, BR-64: the wizard swap on the real stack', () => {
       }
     });
   }
+});
+
+test.describe('BR-25: the Agent step refuses a bad address before the agent is saved', () => {
+  test('BR-25: a private endpoint keeps the step open on the address field, keeps the key and saves no agent', async ({
+    page,
+  }) => {
+    const { projectId } = await signInAndStartProject(page);
+    const before = await listAgents(page, projectId);
+    const key = `e2e-key-${randomBytes(8).toString('hex')}`;
+    await pick(page, 'GitHub Copilot CLI');
+    await pick(page, 'API endpoint and key');
+    const endpoint = page.getByRole('textbox', { name: 'API endpoint' });
+    await endpoint.fill('https://10.0.0.5/v1');
+    await page.getByRole('textbox', { name: 'API key' }).fill(key);
+    await page.getByLabel('Model name').fill('my-model');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+
+    await expect(endpoint).toHaveAttribute('aria-invalid', 'true');
+    await expect(endpoint).toHaveAccessibleDescription(/Use a public https address/);
+    await expect(page.getByRole('textbox', { name: 'API key' })).toHaveValue(key);
+    await expect(agentHeading(page)).toBeVisible();
+    expect(await listAgents(page, projectId)).toEqual(before);
+  });
 });
 
 // ---- BR-65 and BR-50: leave after step 2 and resume; the compat route answers the new agent ----

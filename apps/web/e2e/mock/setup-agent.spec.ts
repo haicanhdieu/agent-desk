@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { AgentPluginDto } from '@agentdesk/contracts';
+import { ids } from '../../src/mocks/dto/ids';
 import { agentPluginDtos } from '../../src/mocks/dto/plugins';
 import { providerFixtures } from '../../src/mocks/dto/providers';
 import {
   BUILTIN,
   FIRST_CREATED_AGENT,
+  INVOICER_API,
   ORG,
   OTHER,
   answerJson,
@@ -57,6 +59,13 @@ async function resumeAgentStepWithCredential(page: Page) {
   await expect(workspaceHeading(page)).toBeVisible();
   await page.getByRole('link', { name: 'Back' }).click();
   await expect(agentHeading(page)).toBeVisible();
+}
+
+/** The project's available plugins, answered with these agent plugins. */
+async function answerAgentPlugins(page: Page, agents: AgentPluginDto[]): Promise<void> {
+  await answerJson(page, [
+    { path: '^/api/projects/[^/]+/available-plugins$', body: { agents, connectors: providerFixtures } },
+  ]);
 }
 
 test.describe('BR-18 the Agent step shows the API address and a Default model dropdown', () => {
@@ -147,18 +156,15 @@ const OPENCODE_FILE =
   '[{"id":"e2e","integrationID":"anthropic","active":true,"value":{"type":"key","key":"e2e-not-a-real-key"}}]';
 const ENDPOINT = 'https://llm.harbor-labs.com/v1';
 const STARTING_MODEL = { claude: 'opus', codex: 'gpt-6.1-sol', opencode: '' } as const;
-const COMING_SOON = [
-  'Gemini CLI',
-  'GitHub Copilot CLI',
-  'Cursor',
-  'Amp',
-  'Google Antigravity',
-  'Aider',
-  'Cline',
-  'Goose',
-  'Qwen Code',
-  'Kiro',
-];
+const AGENT_CARDS = ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'];
+/** The Agent step itself: the top bar's notification bell says "coming soon" too. */
+const agentStep = (page: Page) => page.getByRole('main');
+const agentCards = (page: Page) =>
+  agentStep(page).getByRole('group', { name: 'Agent', exact: true }).getByRole('radio');
+async function expectNoComingSoon(page: Page): Promise<void> {
+  await expect(agentStep(page).getByRole('img', { name: /coming soon/i })).toHaveCount(0);
+  await expect(agentStep(page).getByText(/coming soon/i)).toHaveCount(0);
+}
 const pick = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
 const cont = (page: Page) => page.getByRole('button', { name: 'Continue', exact: true }).click();
 // Only the agent rows: each carries the Agent type label, the repository and board rows do not.
@@ -212,18 +218,18 @@ async function openAgentsTab(page: Page): Promise<void> {
 }
 
 test.describe('BR-53: the Agent step offers every provider', () => {
-  test('TC-53.1: heading, stepper label, three provider cards, ten Coming-soon chips, nothing picked', async ({
+  test('TC-53.1: heading, stepper label, five provider cards, no Coming-soon chip, nothing picked', async ({
     page,
   }) => {
     await startWizard(page);
     await expect(agentHeading(page)).toBeVisible();
     await expect(stepper(page)).toBeVisible();
-    for (const label of ['Claude Code', 'OpenAI Codex', 'OpenCode']) {
+    for (const label of AGENT_CARDS) {
       await expect(page.getByRole('radio', { name: label, exact: true })).not.toBeChecked();
     }
     await expect(page.getByRole('radio', { name: 'Claude Code', exact: true })).toBeEnabled();
-    for (const name of COMING_SOON) await expect(page.getByRole('img', { name: `${name}, coming soon` })).toBeVisible();
-    await expect(page.getByRole('img', { name: /, coming soon$/ })).toHaveCount(10);
+    await expect(agentCards(page)).toHaveCount(AGENT_CARDS.length);
+    await expectNoComingSoon(page);
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
     await expect(page.getByLabel('Default model')).toHaveCount(0);
   });
@@ -527,6 +533,131 @@ test.describe('the test result of the Agent step', () => {
   }
 });
 
+test.describe('tier1 BR-2: the two new agents are cards of the Agent step', () => {
+  const NEW_AGENTS = ['Gemini CLI', 'GitHub Copilot CLI'];
+
+  test('TC-2.3: with nothing picked, Gemini CLI and GitHub Copilot CLI are each a card and no field shows', async ({
+    page,
+  }) => {
+    await answerAgentPlugins(page, agentPluginDtos);
+    await startWizard(page);
+    for (const name of NEW_AGENTS) {
+      const card = agentStep(page).getByRole('radio', { name, exact: true });
+      await expect(card).toBeEnabled();
+      await expect(card).not.toBeChecked();
+    }
+    await expect(agentStep(page).getByRole('textbox')).toHaveCount(0);
+    await expect(agentStep(page).locator('input[type="password"]')).toHaveCount(0);
+    await expect(agentStep(page).getByLabel('Default model')).toHaveCount(0);
+  });
+
+  test('TC-2.4: without the GitHub Copilot CLI plugin there is a Gemini CLI card and no Copilot card', async ({
+    page,
+  }) => {
+    await answerAgentPlugins(
+      page,
+      agentPluginDtos.filter((p) => p.id !== 'github-copilot-cli'),
+    );
+    await startWizard(page);
+    // The Gemini CLI card shows only once the plugin list is in, so the absence below is of the answered list.
+    await expect(agentStep(page).getByRole('radio', { name: 'Gemini CLI', exact: true })).toBeVisible();
+    await expect(agentStep(page).getByText('GitHub Copilot CLI', { exact: true })).toHaveCount(0);
+  });
+});
+
+test.describe('tier1 BR-20: no Coming soon in the Agent step', () => {
+  test('TC-20.1: only agent cards that can be picked show, with no chip and no "Coming soon" text', async ({
+    page,
+  }) => {
+    await answerAgentPlugins(page, agentPluginDtos);
+    await startWizard(page);
+    await expect(agentCards(page)).toHaveCount(AGENT_CARDS.length);
+    for (const name of AGENT_CARDS) {
+      await expect(agentStep(page).getByRole('radio', { name, exact: true })).toBeEnabled();
+    }
+    await expectNoComingSoon(page);
+  });
+
+  test('TC-20.2: with no agent plugin enabled the step says so, with no card, chip or "Coming soon" under it', async ({
+    page,
+  }) => {
+    await answerAgentPlugins(page, []);
+    await startWizard(page);
+    await expect(
+      agentStep(page).getByText('No agents are enabled for this organization. Ask an organization admin.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(agentStep(page).getByRole('radio')).toHaveCount(0);
+    await expectNoComingSoon(page);
+  });
+});
+
+/** Signs in as a person holding what opens the wizard's Agent step, plus `extra`. */
+async function signInWith(page: Page, extra: readonly string[]): Promise<void> {
+  await answerJson(page, [
+    {
+      path: '/me/access$',
+      body: {
+        userId: ids.user.alice,
+        platformAdmin: false,
+        assignments: [
+          {
+            roleKey: 'agent-step',
+            scope: { type: 'org' },
+            permissions: ['project:create', 'agent:read', 'project:read', ...extra].map((permission) => ({
+              permission,
+              condition: 'any',
+            })),
+          },
+        ],
+      },
+    },
+  ]);
+}
+
+test.describe('tier1 BR-32: only the own agent without the permission to change agents and credentials', () => {
+  /**
+   * The Agent step of invoicer-api, whose Claude Code agent has a saved credential. Returns once the project's plugin
+   * list is on screen: the mock's plugins carry setup guides and the web app's own capability table does not, so the
+   * guide button shows only after the list's answer is rendered.
+   */
+  async function openSavedAgentStep(page: Page, extra: readonly string[]): Promise<void> {
+    await signInWith(page, extra);
+    const listed = page.waitForResponse((r) => /\/available-plugins$/.test(new URL(r.url()).pathname));
+    await page.goto(`/o/${ORG}/projects/new/agent?project=${INVOICER_API}`);
+    await expect(agentHeading(page)).toBeVisible();
+    await listed;
+    await expect(guideButton(page)).toBeVisible();
+  }
+
+  const cases = [
+    ['TC-32.1', 'without agent:update', ['secret:update']],
+    ['TC-32.2', 'without secret:update', ['agent:update']],
+  ] as const;
+  for (const [id, title, extra] of cases) {
+    test(`${id}: ${title} only the Claude Code card shows, fixed, with the credential as set`, async ({ page }) => {
+      await openSavedAgentStep(page, extra);
+      await expect(agentCards(page)).toHaveCount(1);
+      const own = agentStep(page).getByRole('radio', { name: 'Claude Code', exact: true });
+      await expect(own).toBeChecked();
+      await expect(own).toBeDisabled();
+      await expect(agentStep(page).getByText(/^Set .* by kim-hale\. Hidden for good after saving\./)).toBeVisible();
+      for (const name of ['OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'])
+        await expect(agentStep(page).getByText(name, { exact: true })).toHaveCount(0);
+      await expectNoComingSoon(page);
+    });
+  }
+
+  test('TC-32.3: with agent:update and secret:update every enabled agent shows as a card', async ({ page }) => {
+    await openSavedAgentStep(page, ['agent:update', 'secret:update']);
+    await expect(agentCards(page)).toHaveCount(AGENT_CARDS.length);
+    for (const name of AGENT_CARDS) {
+      await expect(agentStep(page).getByRole('radio', { name, exact: true })).toBeVisible();
+    }
+  });
+});
+
 /*
  * The setup guides on the Agent step (spec 2026-12-29-plugin-user-guides: TC-10.11, TC-11.4, TC-12.4, TC-44.5,
  * TC-45.2). The mock catalog gives every credential type its own guide text.
@@ -535,6 +666,12 @@ const guideButton = (page: Page) => page.getByRole('button', { name: 'Read the s
 const guideDialog = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true });
 const guideBody = (page: Page, title: string) => guideDialog(page, title).getByRole('region', { name: 'Guide' });
 const credentialTypes = (page: Page) => page.getByRole('radiogroup', { name: 'Credential type' });
+/** Exactly these choices, in this order. A radio input has no text: its name comes from its label. */
+async function expectCredentialChoices(page: Page, names: string[]): Promise<void> {
+  const radios = credentialTypes(page).getByRole('radio');
+  await expect(radios).toHaveCount(names.length);
+  for (const [i, name] of names.entries()) await expect(radios.nth(i)).toHaveAccessibleName(name);
+}
 const CLAUDE_SUB_GUIDE = 'Claude Code setup guide: Subscription token';
 const CLAUDE_KEY_GUIDE = 'Claude Code setup guide: API key';
 
@@ -546,13 +683,6 @@ async function openSetupGuide(page: Page, title: string): Promise<void> {
 async function closeSetupGuide(page: Page, title: string): Promise<void> {
   await guideDialog(page, title).getByRole('button', { name: 'Close', exact: true }).click();
   await expect(guideDialog(page, title)).toHaveCount(0);
-}
-
-/** The project's available plugins, with the capability data of one agent plugin changed. */
-async function answerAgentGuides(page: Page, agents: AgentPluginDto[]): Promise<void> {
-  await answerJson(page, [
-    { path: '^/api/projects/[^/]+/available-plugins$', body: { agents, connectors: providerFixtures } },
-  ]);
 }
 
 test.describe('the setup guide of the Agent step', () => {
@@ -586,7 +716,7 @@ test.describe('the setup guide of the Agent step', () => {
             },
           },
     );
-    await answerAgentGuides(page, withoutGuide);
+    await answerAgentPlugins(page, withoutGuide);
     await startClaudeWizard(page);
 
     await expect(page.getByRole('textbox', { name: 'Subscription token' })).toBeVisible();
@@ -624,7 +754,7 @@ test.describe('the setup guide of the Agent step', () => {
       new URL('../../../../plugins/opencode-agent/docs/user-guides/connect-opencode-free.md', import.meta.url),
       'utf8',
     );
-    await answerAgentGuides(
+    await answerAgentPlugins(
       page,
       agentPluginDtos.map((p) =>
         p.id === 'opencode' ? { ...p, capabilities: { ...p.capabilities, noCredentialGuide: guide } } : p,
@@ -643,5 +773,29 @@ test.describe('the setup guide of the Agent step', () => {
     await expect(guideBody(page, title)).toContainText(
       'select a choice under Authentication (Credentials file or API endpoint and key) to see its guide.',
     );
+  });
+});
+
+test.describe('tier1 BR-3: the Gemini CLI card of the Agent step', () => {
+  test('TC-3.6: the three credential choices show, with "API key" preselected', async ({ page }) => {
+    await startWizard(page);
+    await pick(page, 'Gemini CLI');
+    await expectCredentialChoices(page, ['API key', 'Vertex AI', 'Sign-in file']);
+    await expect(credentialTypes(page).getByRole('radio', { name: 'API key', exact: true })).toBeChecked();
+  });
+});
+
+test.describe('tier1 BR-23: the GitHub Copilot CLI card of the Agent step', () => {
+  test('TC-23.4: two choices, and the address field shows only after "API endpoint and key" is selected', async ({
+    page,
+  }) => {
+    await startWizard(page);
+    await pick(page, 'GitHub Copilot CLI');
+    await expectCredentialChoices(page, ['GitHub token', 'API endpoint and key']);
+    await expect(credentialTypes(page).getByRole('radio', { name: 'GitHub token', exact: true })).toBeChecked();
+    const address = page.getByLabel('API endpoint', { exact: true });
+    await expect(address).toHaveCount(0);
+    await credentialTypes(page).getByRole('radio', { name: 'API endpoint and key', exact: true }).click();
+    await expect(address).toBeVisible();
   });
 });

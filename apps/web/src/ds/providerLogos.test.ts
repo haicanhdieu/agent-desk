@@ -1,14 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { AGENT_KINDS_COMING_SOON } from '@agentdesk/contracts';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { drawableLogo, providerLogos } from './providerLogos';
-
-/** Kinds that show the monogram on purpose, one reason each. A kind that gains a logo must leave this list. */
-const MONOGRAM_ONLY: Record<string, string> = {
-  aider:
-    'The only mark found is a traced bitmap that needs a transform to draw, and its logo terms are not stated (unconfirmed).',
-};
 
 /** The `logo` key each login plugin sends (its manifest `logo`). */
 const LOGIN_LOGO_KEYS = ['github', 'gitlab', 'google', 'keycloak', 'oidc'];
@@ -16,22 +9,15 @@ const LOGIN_LOGO_KEYS = ['github', 'gitlab', 'google', 'keycloak', 'oidc'];
 /** The `logo` key each board plugin sends (its manifest id). */
 const BOARD_LOGO_KEYS = ['jira', 'trello'];
 
-const logoKeys = [...agentPluginDtos.map((p) => p.logo), ...AGENT_KINDS_COMING_SOON.map((c) => c.logo)];
+const logoKeys = agentPluginDtos.map((p) => p.logo);
 
 describe('providerLogos', () => {
-  it('covers every kind derived from contracts', () => {
-    expect(logoKeys).toHaveLength(agentPluginDtos.length + AGENT_KINDS_COMING_SOON.length);
+  it('covers the logo of every installed agent', () => {
+    expect(logoKeys).toEqual(['claude', 'codex', 'opencode', 'gemini-cli', 'github-copilot-cli']);
   });
 
-  it.each(logoKeys)('%s has an entry or is on the monogram-only allow-list', (key) => {
-    expect(key in providerLogos || key in MONOGRAM_ONLY).toBe(true);
-  });
-
-  it('has no stale allow-list entry', () => {
-    for (const key of Object.keys(MONOGRAM_ONLY)) {
-      expect(logoKeys).toContain(key);
-      expect(providerLogos).not.toHaveProperty(key);
-    }
+  it.each(logoKeys)('%s has an entry', (key) => {
+    expect(providerLogos).toHaveProperty(key);
   });
 
   it('has no entry for an unknown kind', () => {

@@ -1,0 +1,23 @@
+{
+  "install": {
+    "package": "@github/copilot",
+    "version": "1.0.129",
+    "sha256": "a44f833ff0cf993597f69d7162720859822534a656259f4576bba36b23fdda72",
+    "bin": "copilot",
+    "verify": [
+      {
+        "path": "lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-arm64/copilot",
+        "sha256": "c32e59c1b1b881c8110b4fd6a80d3cb0069374a5f21741fb6e0fe75fa8016d71"
+      }
+    ]
+  },
+  "managedConfigs": [{ "file": "managed-config.json", "target": "/etc/github-copilot/policy.d/agentdesk.json" }],
+  "scripts": {
+    "hook": "hook.mjs",
+    "transcript": "transcript.mjs",
+    "activity": "activity.mjs",
+    "commands": "commands.sh",
+    "prepare": "prepare.sh"
+  },
+  "skillFolder": ".agents/skills"
+}

@@ -364,6 +364,94 @@ test.describe('BR-22: a run from before the feature', () => {
   });
 });
 
+test.describe('tier1 BR-10: an agent that reports no activity', () => {
+  const NOT_REPORTED = 'Activity is not reported by this agent';
+  const NOTHING_YET = 'No activity reported yet';
+  const none = { tasks: 'unsupported', subagents: 'unsupported', background: 'unsupported' } as const;
+
+  test('TC-10.1: with all three kinds unsupported and no current task the panel says it is not reported', async ({
+    page,
+  }) => {
+    await open(page, activity({ capabilities: none }));
+    await expect(page.getByText(NOT_REPORTED, { exact: true })).toBeVisible();
+    await expect(page.getByText(NOTHING_YET)).toHaveCount(0);
+  });
+
+  test('TC-10.2: with all three kinds unsupported and a current task the task shows, not the line', async ({
+    page,
+  }) => {
+    await open(page, activity({ currentTask: { text: 'Write tests', source: 'declared' }, capabilities: none }));
+    await expect(page.getByText('Current task · Declared')).toBeVisible();
+    await expect(page.getByText('Write tests', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(NOT_REPORTED)).toHaveCount(0);
+  });
+
+  test('TC-10.3: an agent that reports subagents, with none so far, reads "No activity reported yet"', async ({
+    page,
+  }) => {
+    await open(page, activity({ capabilities: { ...none, subagents: 'reported' } }));
+    await expect(page.getByText(NOTHING_YET, { exact: true })).toBeVisible();
+    await expect(page.getByText(NOT_REPORTED)).toHaveCount(0);
+  });
+
+  test('TC-10.4: a run from before the activity feature reads "No activity reported yet"', async ({ page }) => {
+    await open(
+      page,
+      activity({ capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' }, rev: 0 }),
+      FINISHED_RUN,
+    );
+    await expect(page.getByText(NOTHING_YET, { exact: true })).toBeVisible();
+    await expect(page.getByText(NOT_REPORTED)).toHaveCount(0);
+  });
+});
+
+test.describe('tier1 BR-21: an agent that reports only some kinds', () => {
+  const list = (page: Page) => page.getByRole('list', { name: 'Activity' });
+  const ofKind = (page: Page, kind: 'task' | 'subagent' | 'background') => list(page).locator(`[data-kind="${kind}"]`);
+  async function expectNoNoteAndNoZero(page: Page): Promise<void> {
+    const section = page.locator('section').filter({ has: page.getByText('Activity', { exact: true }) });
+    await expect(section.getByText(/not reported/i)).toHaveCount(0);
+    await expect(section.getByText(/^0$/)).toHaveCount(0);
+    await expect(section.getByText(/\b0 (tasks?|background)/i)).toHaveCount(0);
+  }
+
+  test('TC-21.1: subagents only: the two subagent items show, with no note and no 0 for the others', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      activity({
+        subagents: [
+          item('sa1', 'Review diff', 'running', 'delegated'),
+          item('sa2', 'Read the docs', 'completed', 'delegated'),
+        ],
+        capabilities: { tasks: 'unsupported', subagents: 'reported', background: 'unsupported' },
+      }),
+    );
+    await expect(ofKind(page, 'subagent')).toHaveCount(2);
+    await expect(list(page)).toContainText('Review diff');
+    await expect(list(page)).toContainText('Read the docs');
+    await expect(ofKind(page, 'task')).toHaveCount(0);
+    await expect(ofKind(page, 'background')).toHaveCount(0);
+    await expectNoNoteAndNoZero(page);
+  });
+
+  test('TC-21.2: tasks and subagents, not background jobs: both show, with no note and no 0', async ({ page }) => {
+    await open(
+      page,
+      activity({
+        tasks: [item('t1', 'Write tests', 'running')],
+        subagents: [item('sa1', 'Review diff', 'completed', 'delegated')],
+        capabilities: { tasks: 'reported', subagents: 'reported', background: 'unsupported' },
+      }),
+    );
+    await expect(ofKind(page, 'task')).toContainText('Write tests');
+    await expect(ofKind(page, 'subagent')).toContainText('Review diff');
+    await expect(ofKind(page, 'background')).toHaveCount(0);
+    await expectNoNoteAndNoZero(page);
+  });
+});
+
 test.describe('BR-31: a Codex-like run', () => {
   const codex = (goal: boolean) =>
     activity({

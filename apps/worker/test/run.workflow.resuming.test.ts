@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { REPLY_REFUSED_TYPED } from '@agentdesk/core';
 import { readFile } from 'node:fs/promises';
 import { Worker } from '@temporalio/worker';
 import { type WorkflowHandle } from '@temporalio/client';
@@ -520,7 +521,8 @@ describe('RunWorkflow replyRun (ticket answer)', () => {
     // No time given: the workflow stamps it with its own clock (the test server may have skipped ahead of ours).
     await h.signal(signals.personInput);
     await expect(h.executeUpdate(signals.replyRun, { args: [reply()], updateId: 'reply-c-3' })).rejects.toMatchObject({
-      cause: { type: 'NotWaiting' },
+      // The detail tells intake to answer on the ticket (core maps it; workflow code cannot import core).
+      cause: { type: 'NotWaiting', details: [REPLY_REFUSED_TYPED] },
     });
     expect(count(s, 'endSession')).toBe(0);
     await cancelRun(h);

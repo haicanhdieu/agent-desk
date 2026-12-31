@@ -1,7 +1,7 @@
 # 0114. Plugin availability
 
 - Status: Accepted
-- Last verified: 2026-12-16 against 780a025b; the repo plugin preview statements and the setup test refusal on 2026-12-30 with the #778 change, by reading the code
+- Last verified: 2026-12-16 against 780a025b; the repo plugin preview statements on 2026-12-24 against 1a7539a7; the setup test refusal on 2026-12-30 with the #778 change, by reading the code; the refusal of a kind that is not installed on 2026-12-30 with the #752 change
 - Replaces: none
 
 ## Scope
@@ -34,7 +34,7 @@ Which installed agent and connector plugins a platform, an organization and a pr
 
 - Disabling does not delete anything: agents, connections and their credentials stay as saved. `apps/api/src/plugins/plugins.service.ts`
 - A connection connect, reconnect or edit on a disabled connector is refused 409 `plugin_unavailable`. `apps/api/src/connections/connections.service.ts`
-- Creating, updating, testing or making default an agent, saving its credential and listing its live models on a disabled agent plugin are refused 409 `plugin_unavailable` before any credential or token work. Reads are not gated. A kind that is not installed (or is on the coming-soon list) is 422 on `/provider`. `apps/api/src/agents/agents.service.ts`
+- Creating, updating, testing or making default an agent, saving its credential and listing its live models on a disabled agent plugin are refused 409 `plugin_unavailable` before any credential or token work. Reads are not gated. A kind that is not installed is 422 on `/provider`. `apps/api/src/agents/agents.service.ts`
 - Starting a setup test whose agent (the named one, or the default) is on a disabled or uninstalled agent plugin is refused 409 `plugin_unavailable`. The worker does not check availability again, so a test already started still runs. The repo plugin preview is a read and also lists such a kind. `apps/api/src/setup/setup-tests.service.ts`, `apps/worker/src/activities/setup-test.activities.impl.ts`, `apps/api/src/setup/plugins.service.ts`
 - Intake ignores an event of a connector that has no enabled capability for the org: nothing is stored and no run starts. The check needs an org, so it runs on the per-connection webhook route and the dev fake route; the provider-wide webhook route that has no org (dev only) skips it. `apps/api/src/intake/intake.service.ts`
 - The worker's plugin host is built with the same availability check, so poll and comment intake bind a connector disabled for the org like a removed plugin and start no run. `apps/worker/src/worker.module.ts`, `packages/core/src/providers/host.ts`

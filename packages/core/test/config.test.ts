@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { agentPluginId } from '@agentdesk/plugin-sdk';
 import {
+  agentPluginConfig,
   assertBrokerConfig,
   findWorkspaceRoot,
   refusesUnverifiedSignIn,
@@ -189,6 +190,32 @@ describe('PROVIDER_PLUGINS', () => {
       'fake-code',
       'fake-board',
     ]);
+  });
+});
+
+describe('agent plugin settings', () => {
+  const app = {
+    AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'fake-client-id',
+    AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'fake-client-secret',
+  };
+
+  it('parses the Google app of Gemini CLI, and leaves it unset when absent or blank', () => {
+    expect(parseConfig({ ...base, ...app })).toMatchObject(app);
+    const blank = { AGENTDESK_GEMINI_OAUTH_CLIENT_ID: '', AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: '  ' };
+    for (const env of [base, { ...base, ...blank }]) {
+      const config = parseConfig(env);
+      expect(config.AGENTDESK_GEMINI_OAUTH_CLIENT_ID).toBeUndefined();
+      expect(config.AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET).toBeUndefined();
+    }
+  });
+
+  it('hands an agent plugin those keys and no other part of the config', () => {
+    const declared = [...Object.keys(app), 'DATABASE_APP_URL'];
+    expect(agentPluginConfig(parseConfig({ ...base, ...app }), declared)).toStrictEqual(app);
+  });
+
+  it('hands none of them to an agent plugin that declares no key', () => {
+    expect(agentPluginConfig(parseConfig({ ...base, ...app }), undefined)).toStrictEqual({});
   });
 });
 

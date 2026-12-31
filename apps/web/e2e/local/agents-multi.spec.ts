@@ -23,6 +23,7 @@ import {
   deleteAgent,
   deskAgentUrl,
   fakeAuthJson,
+  fakeGoogleSignIn,
   isCredentialPut,
   newToken,
   newTokenValue,
@@ -73,18 +74,7 @@ const dayOf = (iso: string) =>
 const RawAgents = z.object({
   items: z.array(z.object({ id: z.string(), credential: z.record(z.string(), z.unknown()) })),
 });
-const COMING_SOON = [
-  'gemini-cli',
-  'github-copilot-cli',
-  'cursor',
-  'amp',
-  'antigravity',
-  'aider',
-  'cline',
-  'goose',
-  'qwen-code',
-  'kiro',
-];
+const NOT_INSTALLED = ['cursor', 'amp', 'antigravity', 'aider', 'cline', 'goose', 'qwen-code', 'kiro'];
 
 const list = (page: Page) => page.getByRole('region', { name: 'Connectors list' });
 const rowOf = (page: Page, name: string) =>
@@ -753,10 +743,12 @@ test.describe('BR-50: the old agent route acts on the default agent', () => {
 });
 
 test.describe('BR-51: refused agent and credential requests', () => {
-  test('TC-51.1: each Coming-soon provider answers 422 on /provider and the list is unchanged', async ({ page }) => {
+  test('TC-51.1: each provider that is not installed answers 422 on /provider and the list is unchanged', async ({
+    page,
+  }) => {
     const { handle, projectId } = await signInAndStartProject(page);
     const before = (await listAgents(page.request, projectId)).map((a) => a.id).sort();
-    for (const provider of COMING_SOON) {
+    for (const provider of NOT_INSTALLED) {
       const res = await page.request.post(`/api/projects/${projectId}/agents`, {
         data: { provider, name: `${provider}-${rand()}` },
       });
@@ -785,16 +777,16 @@ test.describe('BR-51: refused agent and credential requests', () => {
     expect((await listAgents(page.request, projectId)).some((a) => a.id === created.id)).toBe(true);
   });
 
-  test('TC-51.4: a Coming-soon provider sent to PATCH agents/:id and PUT /agent leaves the provider unchanged', async ({
+  test('TC-51.4: a provider that is not installed sent to PATCH agents/:id and PUT /agent leaves the provider unchanged', async ({
     page,
   }) => {
     const { handle, projectId } = await signInAndStartProject(page);
     const agent = await agentOf(page, handle, projectId, 'claude');
-    const patch = await page.request.patch(`/api/agents/${agent.id}`, { data: { provider: 'gemini-cli' } });
+    const patch = await page.request.patch(`/api/agents/${agent.id}`, { data: { provider: 'amp' } });
     expect([200, 400, 422], await patch.text()).toContain(patch.status());
     await setDefaultAgent(page.request, handle, agent.id);
     const put = await page.request.put(`/api/projects/${projectId}/agent`, {
-      data: { provider: 'gemini-cli', model: 'sonnet', timeoutSeconds: 3600 },
+      data: { provider: 'amp', model: 'sonnet', timeoutSeconds: 3600 },
     });
     expect([200, 400, 422], await put.text()).toContain(put.status());
     expect((await agentById(page.request, projectId, agent.id)).provider).toBe('claude');
@@ -841,6 +833,256 @@ test.describe('BR-51: refused agent and credential requests', () => {
     expect(await pointers(res)).toContain('/value');
     expect((await agentById(page.request, projectId, agent.id)).credential.set).toBe(false);
     expect(await secretFiles(agent.id)).toEqual([]);
+  });
+});
+
+/*
+ * The Gemini CLI agent form (spec 2026-12-30-tier1-agent-plugins: BR-4, BR-26).
+ */
+
+const REFUSED_FILE =
+  'A run cannot use this file. Paste the whole oauth_creds.json file from a Google sign-in; it must include a refresh token.';
+
+const secretInput = (page: Page) => page.getByRole('complementary').locator('input[type="password"]');
+
+/** Opens Add connector, picks Gemini CLI and fills the form with one credential choice; nothing is saved yet. */
+async function fillGeminiAgent(page: Page, name: string, choice: string, secret: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gemini CLI', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  await page.getByRole('radio', { name: choice, exact: true }).click();
+  await secretInput(page).fill(secret);
+}
+
+/** Presses "Save agent" and returns the status the credential save answered. */
+async function saveNewAgent(page: Page): Promise<number> {
+  const answered = page.waitForResponse(isCredentialPut);
+  await page.getByRole('button', { name: 'Save agent' }).click();
+  return (await answered).status();
+}
+
+/** None of `parts` is in the page's text or markup. */
+async function expectNotOnPage(page: Page, parts: string[]): Promise<void> {
+  const shown = `${await page.locator('body').innerText()}\n${await page.content()}`;
+  for (const [index, part] of parts.entries()) {
+    expect(shown.includes(part), `part ${index} of the secret is on the page`).toBe(false);
+  }
+}
+
+/** The token values of a fake sign-in file. */
+function tokensOf(file: string): string[] {
+  const parsed = z.object({ access_token: z.string(), refresh_token: z.string().optional() }).parse(JSON.parse(file));
+  return [parsed.access_token, ...(parsed.refresh_token === undefined ? [] : [parsed.refresh_token])];
+}
+
+test.describe('BR-4: a saved Gemini CLI agent', () => {
+  test('TC-4.1: an agent saved with an API key is listed after a reload and the key is shown nowhere', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Gemini ${rand()}`;
+    const key = `e2e-${randomBytes(12).toString('hex')}`;
+    await openList(page, handle, projectId);
+    await fillGeminiAgent(page, name, 'API key', key);
+    expect(await saveNewAgent(page)).toBe(200);
+    await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+    await page.reload();
+    await expect(rowOf(page, name)).toBeVisible();
+    await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await expect(agentPane(page).getByText(SET_LINE)).toBeVisible();
+    await expect(secretInput(page)).toHaveCount(0);
+    await expectNotOnPage(page, [key]);
+  });
+});
+
+test.describe('BR-26: an unusable Google sign-in file is refused', () => {
+  test.skip(process.env['E2E_BROKER_OFF'] === '1', 'needs the credential broker on (RUN_CREDENTIAL_BROKER=on)');
+
+  /**
+   * Saves a new agent with a file the case refuses, checks the banner and the field with `onField`, reloads, and checks
+   * that the agent is listed as Needs credential with nothing stored and no part of the file is on the page.
+   */
+  async function expectRefused(page: Page, file: string, parts: string[], onField: () => Promise<void>): Promise<void> {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Gemini ${rand()}`;
+    const before = (await listAgents(page.request, projectId)).map((a) => a.id);
+    await openList(page, handle, projectId);
+    await fillGeminiAgent(page, name, 'Sign-in file', file);
+    expect(await saveNewAgent(page)).toBe(422);
+    await expect(agentPane(page).getByText('Agent saved, credential not saved:')).toBeVisible();
+    await onField();
+    await expectNotOnPage(page, parts);
+
+    await page.reload();
+    await expect(rowOf(page, name)).toContainText('Needs credential');
+    const added = (await listAgents(page.request, projectId)).filter((a) => !before.includes(a.id));
+    expect(added.map((a) => ({ name: a.name, set: a.credential.set }))).toEqual([{ name, set: false }]);
+    await expectNotOnPage(page, parts);
+  }
+
+  const fieldInvalid = (page: Page) => () => expect(secretInput(page)).toHaveAttribute('aria-invalid', 'true');
+
+  test('TC-26.1: a file with no refresh token is refused with what a usable file needs and the agent keeps no credential', async ({
+    page,
+  }) => {
+    const file = fakeGoogleSignIn({ refreshToken: null });
+    await expectRefused(page, file, tokensOf(file), () =>
+      expect(page.getByRole('group', { name: 'Credential', exact: true }).getByText(REFUSED_FILE)).toBeVisible(),
+    );
+  });
+
+  test('TC-26.2: text that is not a sign-in file is refused on the credential field and the agent keeps no credential', async ({
+    page,
+  }) => {
+    const text = 'not a sign-in file';
+    await expectRefused(page, text, [text], fieldInvalid(page));
+  });
+
+  for (const c of [
+    { id: 'TC-26.3', what: 'a usable file with a refresh token', size: undefined },
+    {
+      id: 'TC-26.4',
+      what: 'a usable file of exactly 65,536 bytes',
+      size: 65_536,
+    },
+  ]) {
+    test(`${c.id}: ${c.what} is saved and listed, and the file is not shown`, async ({ page }) => {
+      const { handle, projectId } = await signInAndStartProject(page);
+      const name = `Gemini ${rand()}`;
+      const file = fakeGoogleSignIn(c.size === undefined ? {} : { padToBytes: c.size });
+      if (c.size !== undefined) expect(Buffer.byteLength(file)).toBe(c.size);
+      await openList(page, handle, projectId);
+      await fillGeminiAgent(page, name, 'Sign-in file', file);
+      expect(await saveNewAgent(page)).toBe(200);
+      await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+      await page.reload();
+      await expect(rowOf(page, name)).toBeVisible();
+      await expectNotOnPage(page, tokensOf(file));
+    });
+  }
+
+  test('TC-26.5: an otherwise usable file of 65,537 bytes is refused on the credential field and the agent keeps no credential', async ({
+    page,
+  }) => {
+    const file = fakeGoogleSignIn({ padToBytes: 65_537 });
+    expect(Buffer.byteLength(file)).toBe(65_537);
+    await expectRefused(page, file, [...tokensOf(file), 'x'.repeat(64)], fieldInvalid(page));
+  });
+});
+
+/*
+ * The GitHub Copilot CLI agent form (spec 2026-12-30-tier1-agent-plugins: BR-4, BR-25).
+ */
+
+const COPILOT = 'GitHub Copilot CLI';
+const OWN_ENDPOINT = 'https://models.example.com/v1';
+
+const endpointField = (page: Page) =>
+  page.getByRole('complementary').getByRole('textbox', { name: 'API endpoint', exact: true });
+
+/** Opens Add connector, picks GitHub Copilot CLI and one credential choice; nothing is typed or saved yet. */
+async function pickCopilot(page: Page, name: string, choice: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  await page.getByRole('radio', { name: COPILOT, exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  await page.getByRole('radio', { name: choice, exact: true }).click();
+}
+
+test.describe('BR-4: a saved GitHub Copilot CLI agent', () => {
+  test('TC-4.2: an agent saved with a GitHub token is listed after a reload and the token is shown nowhere', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Copilot ${rand()}`;
+    const token = `github_pat_${randomBytes(20).toString('hex')}`;
+    await openList(page, handle, projectId);
+    await pickCopilot(page, name, 'GitHub token');
+    await secretInput(page).fill(token);
+    expect(await saveNewAgent(page)).toBe(200);
+    await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+    await page.reload();
+    await expect(rowOf(page, name)).toBeVisible();
+    await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await expect(agentPane(page).getByText(SET_LINE)).toBeVisible();
+    await expect(secretInput(page)).toHaveCount(0);
+    await expectNotOnPage(page, [token]);
+  });
+});
+
+test.describe('BR-25: the own endpoint of a GitHub Copilot CLI agent needs a public https address and a key', () => {
+  for (const c of [
+    { id: 'TC-25.1', what: 'no address', address: '', key: true, field: 'address' },
+    { id: 'TC-25.2', what: 'no key', address: OWN_ENDPOINT, key: false, field: 'key' },
+    { id: 'TC-25.3', what: 'an http address', address: 'http://models.example.com/v1', key: true, field: 'address' },
+    { id: 'TC-25.4', what: 'a private address', address: 'https://10.0.0.5/v1', key: true, field: 'address' },
+  ] as const) {
+    test(`${c.id}: saving with ${c.what} is refused on the ${c.field} field and no agent is listed`, async ({
+      page,
+    }) => {
+      const { handle, projectId } = await signInAndStartProject(page);
+      const name = `Copilot ${rand()}`;
+      const before = (await listAgents(page.request, projectId)).map((a) => a.id).sort();
+      await openList(page, handle, projectId);
+      await pickCopilot(page, name, 'API endpoint and key');
+      await endpointField(page).fill(c.address);
+      if (c.key) await secretInput(page).fill(`e2e-${randomBytes(8).toString('hex')}`);
+      await page.getByLabel('Model name').fill('my-model');
+      await page.getByRole('button', { name: 'Save agent' }).click();
+      await expect(c.field === 'key' ? secretInput(page) : endpointField(page)).toHaveAttribute('aria-invalid', 'true');
+
+      await page.reload();
+      await expect(list(page).getByRole('listitem').first()).toBeVisible();
+      await expect(rowOf(page, name)).toHaveCount(0);
+      expect((await listAgents(page.request, projectId)).map((a) => a.id).sort()).toEqual(before);
+    });
+  }
+
+  test('TC-25.6: an agent with a public https address, a key and the model my-model is saved and listed', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Copilot ${rand()}`;
+    await openList(page, handle, projectId);
+    await pickCopilot(page, name, 'API endpoint and key');
+    await endpointField(page).fill(OWN_ENDPOINT);
+    await secretInput(page).fill(`e2e-${randomBytes(8).toString('hex')}`);
+    await page.getByLabel('Model name').fill('my-model');
+    expect(await saveNewAgent(page)).toBe(200);
+    await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+    await page.reload();
+    await expect(rowOf(page, name)).toContainText('my-model');
+  });
+});
+
+test.describe('BR-25: every agent with an address refuses a bad one before the agent is created', () => {
+  test('BR-25: an OpenCode endpoint on http is refused on the address field, the key is kept and no agent is listed', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `OpenCode ${rand()}`;
+    const key = `e2e-${randomBytes(8).toString('hex')}`;
+    const before = (await listAgents(page.request, projectId)).map((a) => a.id).sort();
+    await openList(page, handle, projectId);
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    await page.getByRole('radio', { name: 'OpenCode', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+    await page.getByRole('radio', { name: 'API endpoint and key', exact: true }).click();
+    await endpointField(page).fill('http://models.example.com/v1');
+    await secretInput(page).fill(key);
+    await page.getByLabel('Model name').fill('my-model');
+    await page.getByRole('button', { name: 'Save agent' }).click();
+    await expect(endpointField(page)).toHaveAttribute('aria-invalid', 'true');
+    await expect(endpointField(page)).toHaveAccessibleDescription(/Use a public https address/);
+    await expect(secretInput(page)).toHaveValue(key);
+
+    await page.reload();
+    await expect(list(page).getByRole('listitem').first()).toBeVisible();
+    await expect(rowOf(page, name)).toHaveCount(0);
+    expect((await listAgents(page.request, projectId)).map((a) => a.id).sort()).toEqual(before);
   });
 });
 

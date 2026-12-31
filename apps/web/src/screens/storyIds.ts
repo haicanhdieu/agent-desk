@@ -1433,6 +1433,8 @@ export const screenStories = {
   'setup.Setup2AgentNoGuide': { title: 'Screens/Setup', exportName: 'Setup2AgentNoGuide' },
   'desk.DeskRunnerScriptPluginFailed': { title: 'Screens/Desk', exportName: 'DeskRunnerScriptPluginFailed' },
   'desk.DeskRunnerScriptAgents': { title: 'Screens/Desk', exportName: 'DeskRunnerScriptAgents' },
+  'setup.Setup2AgentGemini': { title: 'Screens/Setup', exportName: 'Setup2AgentGemini' },
+  'setup.Setup2AgentOwnOnly': { title: 'Screens/Setup', exportName: 'Setup2AgentOwnOnly' },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

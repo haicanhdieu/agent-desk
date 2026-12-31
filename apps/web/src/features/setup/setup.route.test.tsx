@@ -10,6 +10,8 @@ import { projectFixtures } from '@/mocks/dto/projects';
 import { mockDb } from '@/mocks/msw/db';
 import { problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
+import { tenantAccessFixtures } from '@/mocks/dto/access';
+import { projectPluginsQuery } from '../projects/plugins';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { setViewportWidth } from '@/test/fakeMatchMedia';
 import { renderRoute } from '@/test/renderRoute';
@@ -797,7 +799,7 @@ describe('setup agent step and step 4 model wiring', () => {
     const modelsPath = `/api/agents/${agentId}/models`;
     const agentGetPath = `/api/projects/${id}/agents`;
     const { router, user } = await renderRoute(`${base}/agent?project=${id}`);
-    await user.type(await addressBox(user), 'https://10.0.0.1');
+    await user.type(await addressBox(user), 'https://refused.example.com');
     await user.type(token(), TOKEN);
     const before = mockDb.requests('GET', modelsPath);
     const agentBefore = mockDb.requests('GET', agentGetPath);
@@ -1131,10 +1133,44 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     expect(rec.body(`POST ${agentsPath}`)).toEqual({ provider: 'opencode', name: 'OpenCode' });
   });
 
+  /** The project's agent plugins as the page holds them: the full list, once it has arrived. */
+  const cachedPlugins = (qc: QueryClient) => qc.getQueryData(projectPluginsQuery(P).queryKey);
+  const AGENT_CARD = /^(Claude Code|OpenAI Codex|OpenCode|Gemini CLI|GitHub Copilot CLI)$/;
+
+  /** The signed-in person holds `extra` but not both of agent:update and secret:update. */
+  function mayNotChangeAgents(extra: 'agent:update' | 'secret:update') {
+    const permissions = (['project:create', 'agent:read', 'project:read', extra] as const).map((permission) => ({
+      permission,
+      condition: 'any' as const,
+    }));
+    server.use(
+      routeHandler('me.access', async () =>
+        HttpResponse.json({
+          ...tenantAccessFixtures.admin,
+          assignments: [{ roleKey: 'partial-agent-editor', scope: { type: 'org' }, permissions }],
+        }),
+      ),
+    );
+  }
+
+  it.each([
+    ['without agent:update', 'secret:update'],
+    ['without secret:update', 'agent:update'],
+  ] as const)('BR-32: a person %s sees only the project agent', async (_name, extra) => {
+    const id = seedPlaceholder();
+    mayNotChangeAgents(extra);
+    const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
+    await waitFor(() => expect(cachedPlugins(queryClient)?.agents.length).toBeGreaterThan(1));
+    expect(screen.getAllByRole('radio', { name: AGENT_CARD })).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeInTheDocument();
+    for (const label of ['OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI'])
+      expect(screen.queryByText(label)).toBeNull();
+  });
+
   it('every runnable kind is a card to an owner, with the standard names of the picked kind', async () => {
     const id = seedPlaceholder();
     const { user } = await renderRoute(`${base}/agent?project=${id}`);
-    for (const label of ['Claude Code', 'OpenAI Codex', 'OpenCode']) {
+    for (const label of ['Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'GitHub Copilot CLI']) {
       expect(await screen.findByRole('radio', { name: label })).toBeEnabled();
     }
     await pick(user, 'OpenAI Codex');
@@ -1156,6 +1192,38 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeEnabled();
     expect(screen.getByRole('radio', { name: 'OpenCode' })).toBeEnabled();
     expect(screen.queryByRole('radio', { name: 'OpenAI Codex' })).toBeNull();
+  });
+
+  const NO_AGENTS = 'No agents are enabled for this organization. Ask an organization admin.';
+
+  it('BR-20: with no agent plugin on, the unsaved placeholder is no card and the step says no agents are enabled', async () => {
+    enabledAgentPlugins([]);
+    const id = seedPlaceholder();
+    await renderRoute(`${base}/agent?project=${id}`);
+    expect(await screen.findByText(NO_AGENTS)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: AGENT_CARD })).toBeNull();
+  });
+
+  it.each([
+    ['with a saved credential', () => seedAt('agent')],
+    ['resumed past the Agent step', () => seedPlaceholder('setup')],
+  ] as const)('BR-20: the own agent %s keeps its card when its plugin is off', async (_name, seed) => {
+    enabledAgentPlugins([]);
+    const id = seed();
+    const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
+    await waitFor(() => expect(cachedPlugins(queryClient)?.agents).toEqual([]));
+    expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeChecked();
+    expect(screen.queryByText(NO_AGENTS)).toBeNull();
+  });
+
+  it('BR-32: a person who may not change agents keeps the unsaved placeholder card when its plugin is off', async () => {
+    enabledAgentPlugins([]);
+    const id = seedPlaceholder();
+    mayNotChangeAgents('secret:update');
+    const { queryClient } = await renderRoute(`${base}/agent?project=${id}`);
+    await waitFor(() => expect(cachedPlugins(queryClient)?.agents).toEqual([]));
+    expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeInTheDocument();
+    expect(screen.queryByText(NO_AGENTS)).toBeNull();
   });
 
   it('a double Continue creates one agent', async () => {
