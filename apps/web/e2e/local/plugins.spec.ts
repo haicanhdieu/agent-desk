@@ -698,7 +698,8 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       const { handle, projectId } = await newRunProject(page);
       const agentId = await geminiAgent(page, handle, projectId);
       const command = `gemini-${rand()}`;
-      await ruleWithAgent(page.request, handle, projectId, { command, agentId });
+      // The comment below is on a PR; the helper's rules target issues unless told otherwise.
+      await ruleWithAgent(page.request, handle, projectId, { command, agentId, target: 'any' });
       const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
       try {
         await waitForStatus(page, runId, 'idle', 90_000);
