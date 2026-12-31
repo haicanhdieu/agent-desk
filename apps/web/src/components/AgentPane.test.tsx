@@ -271,6 +271,33 @@ describe('AgentPane add', () => {
     expect(screen.getByLabelText('API key')).toHaveValue('');
   });
 
+  it.each([
+    ['Claude Code', null, 'API address', 'Token'],
+    ['OpenCode', 'API endpoint and key', 'API endpoint', 'API key'],
+    ['GitHub Copilot CLI', 'API endpoint and key', 'API endpoint', 'API key'],
+  ])(
+    'BR-25: %s with an address that is not public https creates nothing, shows the rule and keeps the key',
+    async (provider, choice, addressLabel, keyLabel) => {
+      const { onSubmit } = setup();
+      await pick(provider);
+      await type('Name', 'Own');
+      if (choice) await pick(choice);
+      await type(addressLabel, 'http://llm.example/v1');
+      const keyInput = () => screen.getByLabelText(new RegExp(keyLabel, 'i'), { selector: 'input[type="password"]' });
+      await userEvent.type(keyInput(), 'sk-1');
+      if (choice) {
+        await userEvent.selectOptions(screen.getByLabelText('Default model'), 'Other model…');
+        await type('Model name', 'my-model');
+      }
+      await userEvent.click(screen.getByRole('button', { name: 'Save agent' }));
+      expect(onSubmit).not.toHaveBeenCalled();
+      const field = screen.getByLabelText(addressLabel);
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(/Use a public https address with no username/);
+      expect(keyInput()).toHaveValue('sk-1');
+    },
+  );
+
   it('BR-69: the API baseUrl message shows under the endpoint field', async () => {
     setup({ fieldErrors: { baseUrl: 'Use a public https address.' } });
     await pick('OpenCode');

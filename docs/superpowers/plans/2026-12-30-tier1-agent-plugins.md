@@ -1079,12 +1079,12 @@ Covers BR-8 (TC-8.2, TC-8.3), BR-9 (TC-9.2), BR-11 (TC-11.2, TC-11.4), BR-13 (TC
 
 Covers BR-1 (TC-1.1 and TC-1.3 complete), BR-2 (TC-2.2), BR-4 (TC-4.2), BR-16 (TC-16.1 to TC-16.5 complete), BR-18 (TC-18.4, TC-18.5), BR-19 (TC-19.4, TC-19.5), BR-25 (TC-25.1 to TC-25.4, TC-25.6), BR-28 (TC-28.1).
 
-- [ ] **Step 1: Form.** In `agents-multi.spec.ts` take `github-copilot-cli` out of `NOT_INSTALLED` (10 stay). Write TC-4.2, TC-25.1 to TC-25.4 and TC-25.6; after each refusal reload and check that no agent is listed.
-- [ ] **Step 2: Setup.** TC-2.2; the card count in TC-53.4 and TC-53.5 becomes five.
-- [ ] **Step 3: Guides.** Two rows in Task 15's guide table for TC-18.4, TC-18.5, TC-19.4 and TC-19.5, and TC-28.1.
-- [ ] **Step 4: Both agents.** TC-1.1 and TC-1.3 in `platform-plugins.spec.ts`: with Gemini CLI off, GitHub Copilot CLI is still a choice. In `rbac-agents.spec.ts` the project gets a Copilot agent too: member and viewer see neither; owner, org admin and project admin find both in Add connector.
-- [ ] **Step 5: Run** each case by title with the stack up. Expected: PASS.
-- [ ] **Step 6: Commit** `test(e2e): cover the GitHub Copilot CLI form, guides and access`.
+- [x] **Step 1: Form.** In `agents-multi.spec.ts` take `github-copilot-cli` out of `NOT_INSTALLED` (10 stay). Write TC-4.2, TC-25.1 to TC-25.4 and TC-25.6; after each refusal reload and check that no agent is listed.
+- [x] **Step 2: Setup.** TC-2.2; the card count in TC-53.4 and TC-53.5 becomes five.
+- [x] **Step 3: Guides.** Two rows in Task 15's guide table for TC-18.4, TC-18.5, TC-19.4 and TC-19.5, and TC-28.1.
+- [x] **Step 4: Both agents.** TC-1.1 and TC-1.3 in `platform-plugins.spec.ts`: with Gemini CLI off, GitHub Copilot CLI is still a choice. In `rbac-agents.spec.ts` the project gets a Copilot agent too: member and viewer see neither; owner, org admin and project admin find both in Add connector.
+- [x] **Step 5: Run** each case by title with the stack up. Expected: PASS.
+- [x] **Step 6: Commit** `test(e2e): cover the GitHub Copilot CLI form, guides and access`.
 
 ### Task 27: Docs of the Copilot PR
 

@@ -799,7 +799,7 @@ describe('setup agent step and step 4 model wiring', () => {
     const modelsPath = `/api/agents/${agentId}/models`;
     const agentGetPath = `/api/projects/${id}/agents`;
     const { router, user } = await renderRoute(`${base}/agent?project=${id}`);
-    await user.type(await addressBox(user), 'https://10.0.0.1');
+    await user.type(await addressBox(user), 'https://refused.example.com');
     await user.type(token(), TOKEN);
     const before = mockDb.requests('GET', modelsPath);
     const agentBefore = mockDb.requests('GET', agentGetPath);

@@ -470,6 +470,22 @@ describe('Setup2 (FR-3, BR-53)', () => {
     expect(screen.getByText('Enter the model your endpoint serves.')).toBeInTheDocument();
     expect(onContinue).not.toHaveBeenCalled();
   });
+  it('BR-25: an address that is not public https stops Continue, shows the rule and keeps the key', async () => {
+    const onContinue = vi.fn();
+    render(s2({ onContinue }));
+    await pick('GitHub Copilot CLI');
+    await userEvent.click(screen.getByRole('radio', { name: 'API endpoint and key' }));
+    const endpoint = screen.getByLabelText('API endpoint');
+    await userEvent.type(endpoint, 'https://10.0.0.5/v1');
+    await userEvent.type(secretBox('API key'), 'sk-1');
+    await userEvent.selectOptions(screen.getByLabelText('Default model'), 'Other model…');
+    await userEvent.type(screen.getByLabelText('Model name'), 'my-model');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(endpoint).toHaveAttribute('aria-invalid', 'true');
+    expect(endpoint).toHaveAccessibleDescription(/Use a public https address with no username/);
+    expect(secretBox('API key')).toHaveValue('sk-1');
+  });
   it('a return visit shows the saved provider read-only with its fields', () => {
     render(s2({ savedProvider: 'codex', credentialType: 'api_key', credentialSaved: true }));
     const codex = screen.getByRole('radio', { name: 'OpenAI Codex' });

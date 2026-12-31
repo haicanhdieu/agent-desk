@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { AgentBaseUrl } from '@agentdesk/contracts';
 import { Banner, Button, Checkbox, Field, Icon, SegmentedControl, TextInput } from '@/ds';
 import type { AgentKindView, AgentPaneAgent } from '@/mocks/types';
 import { AgentStatusMark } from './AgentStatus';
@@ -202,6 +203,9 @@ export function AgentPane({
       ? 'Enter the credential for this address.'
       : undefined;
   const liveAddressError = endpointMissing ? 'Enter the API endpoint for this key.' : undefined;
+  // Add saves the agent before its credential, so an address the API would refuse is stopped here (no half-made agent).
+  const badAddress =
+    mode === 'add' && typedAddress !== '' ? AgentBaseUrl.safeParse(typedAddress).error?.issues[0]?.message : undefined;
 
   const turns = maxTurns.trim();
   const turnsInvalid = turns !== '' && !/^[1-9]\d*$/.test(turns);
@@ -260,7 +264,8 @@ export function AgentPane({
     e.preventDefault();
     setAttempted(true);
     if (!cap || saving || readOnly) return;
-    if (localErrors.name || localErrors.model || localErrors.maxTurns || liveSecretError || liveAddressError) return;
+    if (localErrors.name || localErrors.model || localErrors.maxTurns) return;
+    if (liveSecretError || liveAddressError || badAddress) return;
     if (mode === 'edit' && needsAgain) return;
     const credential = mode === 'add' && secret !== '' ? credentialBody(secret) : null;
     onSubmit?.({
@@ -445,7 +450,7 @@ export function AgentPane({
                         ? `Changed from ${agent?.baseUrl || OWN_ADDRESS}. It is saved together with the new credential below.`
                         : baseUrl.help
                     }
-                    error={fieldErrors.baseUrl ?? liveAddressError}
+                    error={fieldErrors.baseUrl ?? liveAddressError ?? (attempted ? badAddress : undefined)}
                   >
                     {({ id, describedBy, invalid }) => (
                       <TextInput

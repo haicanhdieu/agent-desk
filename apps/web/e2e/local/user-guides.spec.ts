@@ -18,7 +18,8 @@ import {
 /*
  * Local end-to-end for the plugin setup guides served by the real API (spec 2026-12-29-plugin-user-guides: TC-5.6,
  * TC-6.1 to TC-6.5, TC-10.13, TC-10.14), and for the Gemini CLI guides (spec 2026-12-30-tier1-agent-plugins: TC-18.1 to
- * TC-18.3, TC-19.1 to TC-19.3, TC-22.1 to TC-22.3, TC-27.1, TC-29.1). Each test adds nothing: it only opens forms and guides.
+ * TC-18.3, TC-19.1 to TC-19.3, TC-22.1 to TC-22.3, TC-27.1, TC-29.1) and the GitHub Copilot CLI guides (TC-18.4, TC-18.5,
+ * TC-19.4, TC-19.5, TC-28.1). Each test adds nothing: it only opens forms and guides.
  * TC-5.6, TC-6.1 and TC-6.2 need the GitHub plugins (`PROVIDER_PLUGINS=github-code,github-board` plus the
  * `.env.example` list) and always run: on a stack without them they fail. Nothing is ever submitted to GitHub
  * (docs/runbooks/tests-and-e2e.md §3a).
@@ -194,6 +195,23 @@ test.describe('Claude Code guides', () => {
   }
 });
 
+interface GuideChoice {
+  n: number;
+  choice: string;
+  file: string;
+  create: string;
+  who: string;
+  billing: string;
+  error: string;
+}
+
+/** A new agent with its guide choices; `n` is the number of the case (TC-18.n, TC-19.n). */
+interface GuidedAgent {
+  name: string;
+  folder: string;
+  choices: readonly GuideChoice[];
+}
+
 const GEMINI_CHOICES = [
   {
     n: 1,
@@ -224,38 +242,83 @@ const GEMINI_CHOICES = [
   },
 ] as const;
 
-/** The guide of one choice of the Gemini CLI agent form. */
-async function openGeminiGuide(choice: string): Promise<Locator> {
-  const pane = await pickPlugin('Gemini CLI', 'Add agent');
+const GEMINI: GuidedAgent = { name: 'Gemini CLI', folder: 'gemini-cli-agent', choices: GEMINI_CHOICES };
+
+const COPILOT: GuidedAgent = {
+  name: 'GitHub Copilot CLI',
+  folder: 'github-copilot-cli-agent',
+  choices: [
+    {
+      n: 4,
+      choice: 'GitHub token',
+      file: 'connect-github-copilot-cli-token.md',
+      create: 'Select Generate token and copy it.',
+      who: 'a person with an active Copilot subscription, for their own token',
+      billing: "all the project's runs use that person's Copilot plan and count against its limits",
+      error: 'A project variable has the same name as the credential variable, COPILOT_GITHUB_TOKEN',
+    },
+    {
+      n: 5,
+      choice: 'API endpoint and key',
+      file: 'connect-github-copilot-cli-api-key.md',
+      create: "create it on the operator's key page",
+      who: 'its operator, or anyone the operator lets create a key',
+      billing: 'That provider bills the use.',
+      error: 'A project variable has the same name as the credential variable, COPILOT_PROVIDER_API_KEY',
+    },
+  ],
+};
+
+/** The guide of one choice of a new agent's form. */
+async function openAgentGuide(agent: string, choice: string): Promise<Locator> {
+  const pane = await pickPlugin(agent, 'Add agent');
   await pane.getByRole('radio', { name: choice, exact: true }).click();
-  return openGuide(page, pane, `Gemini CLI setup guide: ${choice}`);
+  return openGuide(page, pane, `${agent} setup guide: ${choice}`);
 }
 
-test.describe('Gemini CLI guides', () => {
+const openGeminiGuide = (choice: string): Promise<Locator> => openAgentGuide(GEMINI.name, choice);
+
+for (const agent of [GEMINI, COPILOT]) {
+  test.describe(`${agent.name} guides`, () => {
+    for (const c of agent.choices) {
+      test(`TC-18.${c.n}: "Read the setup guide" with ${c.choice} selected opens that choice's guide`, async () => {
+        const body = await openAgentGuide(agent.name, c.choice);
+
+        await expect(body).toContainText(firstParagraph(agent.folder, c.file));
+        for (const other of agent.choices.filter((o) => o.n !== c.n)) {
+          await expect(body).not.toContainText(firstParagraph(agent.folder, other.file));
+        }
+      });
+
+      test(`TC-19.${c.n}: the ${c.choice} guide says where to create it, who can, billing, errors and dated vendor docs`, async () => {
+        const body = await openAgentGuide(agent.name, c.choice);
+
+        await expect(body).toContainText(c.create);
+        await expect(body.getByRole('heading', { name: 'Who can do it' })).toBeVisible();
+        await expect(body).toContainText(c.who);
+        await expect(body).toContainText(c.billing);
+        await expect(body.getByRole('heading', { name: 'Common errors' })).toBeVisible();
+        await expect(body).toContainText(c.error);
+        await expect(body.getByRole('heading', { name: 'Official docs' })).toBeVisible();
+        const docs = body.getByRole('listitem').filter({ hasText: /, checked \d{4}-\d{2}-\d{2}$/ });
+        await expect(docs.first().getByRole('link')).toHaveAttribute('href', /^https:\/\//);
+      });
+    }
+  });
+}
+
+test.describe('GitHub Copilot CLI token ownership', () => {
+  test("TC-28.1: the GitHub token guide says whose token it is, whose plan the runs use and that classic tokens don't work", async () => {
+    const body = await openAgentGuide(COPILOT.name, 'GitHub token');
+
+    await expect(body).toContainText('The token belongs to one person');
+    await expect(body).toContainText("all the project's runs use that person's Copilot plan");
+    await expect(body).toContainText('Classic tokens, which start with ghp_, do not work.');
+  });
+});
+
+test.describe('Gemini CLI guides: what only they say', () => {
   for (const c of GEMINI_CHOICES) {
-    test(`TC-18.${c.n}: "Read the setup guide" with ${c.choice} selected opens that choice's guide`, async () => {
-      const body = await openGeminiGuide(c.choice);
-
-      await expect(body).toContainText(firstParagraph('gemini-cli-agent', c.file));
-      for (const other of GEMINI_CHOICES.filter((o) => o.n !== c.n)) {
-        await expect(body).not.toContainText(firstParagraph('gemini-cli-agent', other.file));
-      }
-    });
-
-    test(`TC-19.${c.n}: the ${c.choice} guide says where to create it, who can, billing, errors and dated vendor docs`, async () => {
-      const body = await openGeminiGuide(c.choice);
-
-      await expect(body).toContainText(c.create);
-      await expect(body.getByRole('heading', { name: 'Who can do it' })).toBeVisible();
-      await expect(body).toContainText(c.who);
-      await expect(body).toContainText(c.billing);
-      await expect(body.getByRole('heading', { name: 'Common errors' })).toBeVisible();
-      await expect(body).toContainText(c.error);
-      await expect(body.getByRole('heading', { name: 'Official docs' })).toBeVisible();
-      const docs = body.getByRole('listitem').filter({ hasText: /, checked \d{4}-\d{2}-\d{2}$/ });
-      await expect(docs.first().getByRole('link')).toHaveAttribute('href', /^https:\/\//);
-    });
-
     test(`TC-22.${c.n}: the ${c.choice} guide warns that a run can stay showing as working`, async () => {
       const body = await openGeminiGuide(c.choice);
 

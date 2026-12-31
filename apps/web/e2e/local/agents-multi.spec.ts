@@ -74,17 +74,7 @@ const dayOf = (iso: string) =>
 const RawAgents = z.object({
   items: z.array(z.object({ id: z.string(), credential: z.record(z.string(), z.unknown()) })),
 });
-const NOT_INSTALLED = [
-  'github-copilot-cli',
-  'cursor',
-  'amp',
-  'antigravity',
-  'aider',
-  'cline',
-  'goose',
-  'qwen-code',
-  'kiro',
-];
+const NOT_INSTALLED = ['cursor', 'amp', 'antigravity', 'aider', 'cline', 'goose', 'qwen-code', 'kiro'];
 
 const list = (page: Page) => page.getByRole('region', { name: 'Connectors list' });
 const rowOf = (page: Page, name: string) =>
@@ -979,6 +969,120 @@ test.describe('BR-26: an unusable Google sign-in file is refused', () => {
     const file = fakeGoogleSignIn({ padToBytes: 65_537 });
     expect(Buffer.byteLength(file)).toBe(65_537);
     await expectRefused(page, file, [...tokensOf(file), 'x'.repeat(64)], fieldInvalid(page));
+  });
+});
+
+/*
+ * The GitHub Copilot CLI agent form (spec 2026-12-30-tier1-agent-plugins: BR-4, BR-25).
+ */
+
+const COPILOT = 'GitHub Copilot CLI';
+const OWN_ENDPOINT = 'https://models.example.com/v1';
+
+const endpointField = (page: Page) =>
+  page.getByRole('complementary').getByRole('textbox', { name: 'API endpoint', exact: true });
+
+/** Opens Add connector, picks GitHub Copilot CLI and one credential choice; nothing is typed or saved yet. */
+async function pickCopilot(page: Page, name: string, choice: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  await page.getByRole('radio', { name: COPILOT, exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  await page.getByRole('radio', { name: choice, exact: true }).click();
+}
+
+test.describe('BR-4: a saved GitHub Copilot CLI agent', () => {
+  test('TC-4.2: an agent saved with a GitHub token is listed after a reload and the token is shown nowhere', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Copilot ${rand()}`;
+    const token = `github_pat_${randomBytes(20).toString('hex')}`;
+    await openList(page, handle, projectId);
+    await pickCopilot(page, name, 'GitHub token');
+    await secretInput(page).fill(token);
+    expect(await saveNewAgent(page)).toBe(200);
+    await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+    await page.reload();
+    await expect(rowOf(page, name)).toBeVisible();
+    await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await expect(agentPane(page).getByText(SET_LINE)).toBeVisible();
+    await expect(secretInput(page)).toHaveCount(0);
+    await expectNotOnPage(page, [token]);
+  });
+});
+
+test.describe('BR-25: the own endpoint of a GitHub Copilot CLI agent needs a public https address and a key', () => {
+  for (const c of [
+    { id: 'TC-25.1', what: 'no address', address: '', key: true, field: 'address' },
+    { id: 'TC-25.2', what: 'no key', address: OWN_ENDPOINT, key: false, field: 'key' },
+    { id: 'TC-25.3', what: 'an http address', address: 'http://models.example.com/v1', key: true, field: 'address' },
+    { id: 'TC-25.4', what: 'a private address', address: 'https://10.0.0.5/v1', key: true, field: 'address' },
+  ] as const) {
+    test(`${c.id}: saving with ${c.what} is refused on the ${c.field} field and no agent is listed`, async ({
+      page,
+    }) => {
+      const { handle, projectId } = await signInAndStartProject(page);
+      const name = `Copilot ${rand()}`;
+      const before = (await listAgents(page.request, projectId)).map((a) => a.id).sort();
+      await openList(page, handle, projectId);
+      await pickCopilot(page, name, 'API endpoint and key');
+      await endpointField(page).fill(c.address);
+      if (c.key) await secretInput(page).fill(`e2e-${randomBytes(8).toString('hex')}`);
+      await page.getByLabel('Model name').fill('my-model');
+      await page.getByRole('button', { name: 'Save agent' }).click();
+      await expect(c.field === 'key' ? secretInput(page) : endpointField(page)).toHaveAttribute('aria-invalid', 'true');
+
+      await page.reload();
+      await expect(list(page).getByRole('listitem').first()).toBeVisible();
+      await expect(rowOf(page, name)).toHaveCount(0);
+      expect((await listAgents(page.request, projectId)).map((a) => a.id).sort()).toEqual(before);
+    });
+  }
+
+  test('TC-25.6: an agent with a public https address, a key and the model my-model is saved and listed', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `Copilot ${rand()}`;
+    await openList(page, handle, projectId);
+    await pickCopilot(page, name, 'API endpoint and key');
+    await endpointField(page).fill(OWN_ENDPOINT);
+    await secretInput(page).fill(`e2e-${randomBytes(8).toString('hex')}`);
+    await page.getByLabel('Model name').fill('my-model');
+    expect(await saveNewAgent(page)).toBe(200);
+    await expect(toast(page, 'Agent saved')).toBeVisible({ timeout: 60_000 });
+
+    await page.reload();
+    await expect(rowOf(page, name)).toContainText('my-model');
+  });
+});
+
+test.describe('BR-25: every agent with an address refuses a bad one before the agent is created', () => {
+  test('BR-25: an OpenCode endpoint on http is refused on the address field, the key is kept and no agent is listed', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const name = `OpenCode ${rand()}`;
+    const key = `e2e-${randomBytes(8).toString('hex')}`;
+    const before = (await listAgents(page.request, projectId)).map((a) => a.id).sort();
+    await openList(page, handle, projectId);
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    await page.getByRole('radio', { name: 'OpenCode', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+    await page.getByRole('radio', { name: 'API endpoint and key', exact: true }).click();
+    await endpointField(page).fill('http://models.example.com/v1');
+    await secretInput(page).fill(key);
+    await page.getByLabel('Model name').fill('my-model');
+    await page.getByRole('button', { name: 'Save agent' }).click();
+    await expect(endpointField(page)).toHaveAttribute('aria-invalid', 'true');
+    await expect(endpointField(page)).toHaveAccessibleDescription(/Use a public https address/);
+    await expect(secretInput(page)).toHaveValue(key);
+
+    await page.reload();
+    await expect(list(page).getByRole('listitem').first()).toBeVisible();
+    await expect(rowOf(page, name)).toHaveCount(0);
+    expect((await listAgents(page.request, projectId)).map((a) => a.id).sort()).toEqual(before);
   });
 });
 

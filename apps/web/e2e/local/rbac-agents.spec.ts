@@ -363,32 +363,40 @@ test('TC-14.6: an admin opens Connections with ?edit= of an agent id that does n
 });
 
 /*
- * The Gemini CLI agent (spec 2026-12-30-tier1-agent-plugins, BR-16): the same permissions as any agent.
+ * The Gemini CLI and GitHub Copilot CLI agents (spec 2026-12-30-tier1-agent-plugins, BR-16): the same permissions as any
+ * agent.
  */
 
 const geminiOnP1 = (): Promise<AgentDto> =>
   createAgent(cast.o.api, 'owner', cast.p1, { provider: 'gemini-cli', name: `Gemini ${rand()}` });
 
+const copilotOnP1 = (): Promise<AgentDto> =>
+  createAgent(cast.o.api, 'owner', cast.p1, { provider: 'github-copilot-cli', name: `Copilot ${rand()}` });
+
 for (const [who, id] of [
   ['member', 'TC-16.1'],
   ['viewer', 'TC-16.2'],
 ] as const) {
-  test(`${id}: a ${who} of a project with a Gemini CLI agent gets the no-access page and 403, with no agent data`, async () => {
+  test(`${id}: a ${who} of a project with both new agents gets the no-access page and 403, with no agent data`, async () => {
     const actor = who === 'member' ? cast.c : cast.v;
-    const agent = await geminiOnP1();
+    const agents = [await geminiOnP1(), await copilotOnP1()];
     await actor.page.goto(connectionsUrl(cast.slug, cast.p1));
     await expect(noAccess(actor.page)).toBeVisible(FIRST);
     await expect(connectorsList(actor.page)).toHaveCount(0);
-    await expect(actor.page.getByText(agent.name, { exact: true })).toHaveCount(0);
     await expect(actor.page.getByRole('button', { name: 'Add connector', exact: true })).toHaveCount(0);
-    await expect(actor.page.getByRole('button', { name: `Edit ${agent.name}`, exact: true })).toHaveCount(0);
+    for (const agent of agents) {
+      await expect(actor.page.getByText(agent.name, { exact: true })).toHaveCount(0);
+      await expect(actor.page.getByRole('button', { name: `Edit ${agent.name}`, exact: true })).toHaveCount(0);
+    }
 
     const before = await snapshot(cast, cast.p1);
-    await denyEverything(actor, cast.p1, agent.id, who);
-    const created = await actor.api.post(`/api/projects/${cast.p1}/agents`, {
-      data: { provider: 'gemini-cli', name: `denied-${rand()}` },
-    });
-    expect(created.status(), await created.text()).toBe(403);
+    for (const agent of agents) {
+      await denyEverything(actor, cast.p1, agent.id, who);
+      const created = await actor.api.post(`/api/projects/${cast.p1}/agents`, {
+        data: { provider: agent.provider, name: `denied-${rand()}` },
+      });
+      expect(created.status(), await created.text()).toBe(403);
+    }
     expect(await snapshot(cast, cast.p1)).toEqual(before);
   });
 }
@@ -398,7 +406,7 @@ for (const [who, id, key] of [
   ['org admin', 'TC-16.4', 'd'],
   ['project admin', 'TC-16.5', 'a'],
 ] as const) {
-  test(`${id}: the ${who} sees and changes the Gemini CLI agent and can add Gemini CLI`, async () => {
+  test(`${id}: the ${who} sees and changes the Gemini CLI agent and can add Gemini CLI and GitHub Copilot CLI`, async () => {
     const actor = cast[key];
     const agent = await geminiOnP1();
     await openConnections(actor.page, cast.slug, cast.p1);
@@ -412,6 +420,7 @@ for (const [who, id, key] of [
 
     const pane = await openAddConnector(actor.page);
     await expect(pane.getByRole('radio', { name: 'Gemini CLI', exact: true })).toBeVisible();
+    await expect(pane.getByRole('radio', { name: 'GitHub Copilot CLI', exact: true })).toBeVisible();
   });
 }
 
