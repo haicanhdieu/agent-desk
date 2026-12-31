@@ -373,20 +373,23 @@ export function RunnerSetupScript({
       </Select>
     </label>
   );
+  // The picker comes last, so a wrapping head moves it down first. The test button shares the version line where the column
+  // has room for it beside at least 200px of text (it does in a 1280 window), and moves below the text otherwise. Save
+  // version and the picker may wrap.
   const headActions = test ? (
     <>
-      {picker}
       <Button icon="play" onClick={runTest}>
         Test again
       </Button>
       {save}
+      {picker}
     </>
   ) : (
     <>
-      {picker}
       <Button variant="primary" icon="play" onClick={runTest}>
         Test setup
       </Button>
+      {picker}
     </>
   );
   const testPluginsFailed = test?.plugins.filter((p) => p.state === 'failed').length ?? 0;
@@ -395,7 +398,13 @@ export function RunnerSetupScript({
     <div className={`${styles.deskRow} ${styles.setupDeskRow}`}>
       <div className={styles.setupDeskMain}>
         <div className={styles.setupDeskHead}>
-          <p className={`muted ${styles.grow} ${styles.helpLine13}`}>
+          {/* It scrolls when the head is short of height, so it takes keyboard focus. */}
+          <p
+            className={`muted ${styles.grow} ${styles.helpLine13}`}
+            tabIndex={0}
+            role="group"
+            aria-label="Script version"
+          >
             {dirty && script !== null && <LabelChip name="Unsaved changes" tone="idle" />} {metaText}
             {(lastTest || test) && <> {SETUP_TEST_SIZE_NOTE}</>}
           </p>
@@ -410,7 +419,7 @@ export function RunnerSetupScript({
         {test ? (
           <>
             <div className={`${styles.setupTestEditor} ${styles.setupTestEditorFit}`}>{editor}</div>
-            <div className={styles.setupPhaseBar}>
+            <div className={styles.setupPhaseBar} tabIndex={0} role="group" aria-label="Test phases">
               <StatusBadge status={testStatus[test.status].status} variant="pill">
                 {testStatus[test.status].label}
                 {test.status === 'passed' && testPluginsFailed > 0 && `, ${failedPlugins(testPluginsFailed)}`}

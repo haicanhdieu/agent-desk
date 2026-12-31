@@ -35,4 +35,19 @@ describe('PageHeader', () => {
     expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
     expect(container.querySelector('h1')).toBeNull();
   });
+
+  it('marks the header for the short-window layout only when compactWhenShort is on', () => {
+    const { container, rerender } = render(<PageHeader title="Runs" />);
+    const header = container.querySelector('header');
+    expect(header).not.toHaveAttribute('data-compact-when-short');
+    rerender(<PageHeader title="Runs" compactWhenShort />);
+    expect(header).toHaveAttribute('data-compact-when-short');
+  });
+
+  it('makes the meta a focusable, named scroll box with compactWhenShort', () => {
+    render(<PageHeader title="Runs" meta="A long description." compactWhenShort />);
+    expect(screen.getByRole('group', { name: 'About this page' })).toHaveAttribute('tabindex', '0');
+    // A page's own "Description" field must stay the only thing that label finds.
+    expect(screen.queryByLabelText(/description/i)).toBeNull();
+  });
 });

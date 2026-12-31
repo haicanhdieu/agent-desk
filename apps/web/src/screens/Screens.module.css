@@ -466,7 +466,7 @@
   border-bottom: 1px solid var(--line);
 }
 .setupDeskHead > p {
-  flex: 1 1 240px;
+  flex: 1 1 200px;
   align-self: stretch;
   min-height: 0;
   overflow-y: auto;
@@ -488,9 +488,11 @@
 }
 .setupEditorBox {
   flex: 1;
-  /* The editor itself keeps at least 120px; the border sits outside it. */
+  /* In a narrow column the last-test banner and the save bar leave no spare height in an 800px window (the column
+     scrolls), so this minimum is the editor's height there: more than the test view's editor, so hiding the log makes it
+     taller. The border sits outside it. */
   box-sizing: content-box;
-  min-height: 120px;
+  min-height: 168px;
   display: flex;
   flex-direction: column;
   margin: 0 20px;
@@ -536,6 +538,7 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
   white-space: nowrap;
   font-size: var(--fs-12_5);
 }
@@ -568,6 +571,38 @@
 }
 .setupSaveNote + .setupSaveNote {
   padding-top: 0;
+}
+/* A short window (not the phone layout, which scrolls): the head's text is one scrolling line, the phase bar one
+   scrolling row, and both are tighter, so the editor and the log still fit a 520px window. */
+@media (min-width: 640px) and (max-height: 600px) {
+  .setupDeskHead {
+    row-gap: 2px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .setupTestPick select {
+    height: 28px;
+  }
+  .setupTestEditorFit {
+    min-height: 44px;
+  }
+  .setupDeskHead > p {
+    align-self: center;
+    max-height: 1lh;
+  }
+  .setupPhaseBar {
+    flex-shrink: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .setupPhaseBar > * {
+    flex-shrink: 0;
+  }
+  .setupPhaseBar ul {
+    flex-wrap: nowrap;
+  }
 }
 .setupStepEditor {
   height: 232px;
@@ -1195,6 +1230,12 @@
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+/* Narrower than the other side panels, so "Test setup" fits beside the version text in a 1280 window. */
+.setupDeskRow > aside {
+  width: 300px;
+  flex-basis: 300px;
 }
 
 /* Phone (BR-65, TC-65.12), Workspace setup: the page still fills the window and its content area scrolls, not the document.

@@ -616,6 +616,15 @@ describe('DeskRunners page', () => {
   });
 
   describe('in the shell', () => {
+    it('every tab asks the header for the short-window layout, so the tab strip does not jump', () => {
+      const header = () => screen.getByRole('heading', { level: 1 }).closest('header');
+      const { rerender } = render(<DeskRunners {...propsFor(runnerIds.default, { tab: 'script' })} />);
+      for (const tab of ['script', 'general', 'environment', 'network'] as const) {
+        rerender(<DeskRunners {...propsFor(runnerIds.default, { tab })} />);
+        expect(header()).toHaveAttribute('data-compact-when-short');
+      }
+    });
+
     it('draws one main with the h1 Runners and New runner in the page header', () => {
       render(
         <ProjectShellFrame page="setup" fill>
