@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { promises as dns } from 'node:dns';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { BlockList, connect as netConnect, isIP, type Server, type Socket } from 'node:net';
 import { pipeline, Transform, type TransformCallback } from 'node:stream';
-import { createSecureContext, rootCertificates, TLSSocket, type SecureContext } from 'node:tls';
+import { connect as tlsConnect, createSecureContext, rootCertificates, TLSSocket, type SecureContext } from 'node:tls';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { trace } from '@opentelemetry/api';
 import { isBlockedIp } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
+import { raceConnect } from '../net/race-connect';
 import { issueLeaf } from './ca';
 import type { CommentBook } from './comment-book';
 import { isMutationOf, matchCommentReply, readChangeRequestLink, readCommentId } from './comment-replies';
@@ -118,6 +118,8 @@ const TEXT = {
 const LEAF_TTL_MS = 3_600_000;
 /** The most of a request body the broker reads before it answers the request itself. */
 const ANSWER_BODY_MAX = 64 * 1024;
+/** Of what a client sends ahead into a pass-through tunnel that is still connecting. */
+const EARLY_BYTES_MAX = 64 * 1024;
 const HOP_BY_HOP = new Set([
   'connection',
   'keep-alive',
@@ -146,6 +148,9 @@ interface Context {
 }
 
 const noop = (): void => undefined;
+
+/** An address of the host is in a blocked range. */
+class BlockedAddress extends Error {}
 
 /** Reads and drops the body; false as soon as it is over `max` bytes. */
 function discardBody(req: IncomingMessage, max: number): Promise<boolean> {
@@ -231,7 +236,8 @@ function decoders(encoding: string | undefined): Transform[] | null {
  */
 export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; close(): Promise<void> } {
   const tracer = trace.getTracer('agentdesk-broker');
-  const roots = [...rootCertificates, ...(o.upstreamCa ?? [])];
+  // Built once: reading the roots for every connection would cost far more than the connection itself.
+  const trust = createSecureContext({ ca: [...rootCertificates, ...(o.upstreamCa ?? [])] });
   const resolve = o.resolve ?? (async (host: string) => (await dns.lookup(host, { all: true })).map((a) => a.address));
   const allow = new BlockList();
   for (const cidr of o.allowCidrs) {
@@ -318,16 +324,23 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     return isIP(v4) === 4 ? allow.check(v4, 'ipv4') : allow.check(address, 'ipv6');
   };
 
-  /** The address to connect to, or null when any DNS answer is in a blocked range. Throws when nothing resolves. */
-  const pin = async (hostname: string): Promise<string | null> => {
+  /** The addresses to connect to. Throws `BlockedAddress` when any DNS answer is in a blocked range. */
+  const pin = async (hostname: string): Promise<string[]> => {
     const addresses = isIP(hostname) !== 0 ? [hostname] : await resolve(hostname);
-    const first = addresses[0];
-    if (first === undefined) throw new Error('no address');
+    if (addresses.length === 0) throw new Error('no address');
     for (const a of addresses) {
       const zone = a.split('%')[0] ?? '';
-      if (isIP(zone) === 0 || (isBlockedIp(zone) && !isAllowed(zone))) return null;
+      if (isIP(zone) === 0 || (isBlockedIp(zone) && !isAllowed(zone))) throw new BlockedAddress();
     }
-    return first;
+    return addresses;
+  };
+
+  /** An upstream socket `close` ends too. */
+  const track = <S extends Socket>(up: S): S => {
+    sockets.add(up);
+    up.on('error', () => up.destroy());
+    up.once('close', () => sockets.delete(up));
+    return up;
   };
 
   const leafContext = (grant: Grant, hostname: string): Promise<SecureContext> => {
@@ -559,17 +572,30 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     if (matched === null && req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
 
     const dialled = o.dial?.(ctx.hostname, ctx.port);
-    let address: string | null;
+    const port = dialled?.port ?? ctx.port;
+    // `servername` is the name the certificate is checked against.
+    const servername = isIP(ctx.hostname) === 0 ? { servername: dialled?.servername ?? ctx.hostname } : {};
+    const left = new AbortController();
+    res.once('close', () => left.abort());
+    if (res.destroyed) left.abort();
+    let upstream: Socket;
     try {
-      address = await pin(dialled?.address ?? ctx.hostname);
-    } catch {
+      // The request is made only on the winning connection, so it is never sent twice.
+      upstream = await raceConnect({
+        addresses: () => pin(dialled?.address ?? ctx.hostname),
+        open: (host) => track(tlsConnect({ host, port, ...servername, secureContext: trust })),
+        ready: 'secureConnect',
+        timeoutMs: limits.connectMs,
+        leave: left.signal,
+      });
+    } catch (error) {
       refuse(res, 502, TEXT.upstream);
-      done({ ...mark, status: 502, reason: 'upstream' });
+      done({ ...mark, status: 502, reason: error instanceof BlockedAddress ? 'blocked' : 'upstream' });
       return;
     }
-    if (address === null) {
-      refuse(res, 502, TEXT.upstream);
-      done({ ...mark, status: 502, reason: 'blocked' });
+    if (res.destroyed) {
+      upstream.destroy();
+      done({ ...mark, status: 502, reason: 'upstream' });
       return;
     }
 
@@ -587,23 +613,15 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       ? boundedCopy(grant.subjectId, onCopyLimit)
       : null;
 
-    const up = httpsRequest({
-      host: address,
-      port: dialled?.port ?? ctx.port,
-      // `servername` is the name the certificate is checked against.
-      ...(isIP(ctx.hostname) === 0 ? { servername: dialled?.servername ?? ctx.hostname } : {}),
+    const up = httpRequest({
+      createConnection: () => upstream,
       method,
       path: outPath,
-      headers,
-      agent: false,
-      ca: roots,
-      timeout: limits.connectMs,
+      headers: { ...headers, connection: 'close' },
     });
-    up.on('socket', (s) => {
-      // Past the handshake the limit is idle time, not connect time.
-      s.once('secureConnect', () => s.setTimeout(limits.idleMs));
-    });
-    up.on('timeout', () => up.destroy(new Error('upstream timeout')));
+    // Past the handshake the limit is idle time.
+    upstream.setTimeout(limits.idleMs, () => up.destroy(new Error('upstream timeout')));
+    up.on('close', () => upstream.destroy());
     let answered = false;
     res.on('close', () => up.destroy());
     req.on('error', () => up.destroy());
@@ -801,49 +819,53 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         return;
       }
 
-      let address: string | null;
+      // Read while connecting, so that a client that leaves is seen; what it sent ahead goes first.
+      const early = [head];
+      let held = head.length;
+      const hold = (chunk: Buffer): void => {
+        early.push(chunk);
+        held += chunk.length;
+        if (held > EARLY_BYTES_MAX) socket.pause();
+      };
+      const left = new AbortController();
+      const gone = (): void => left.abort();
+      socket.once('end', gone);
+      socket.once('close', gone);
+      if (socket.destroyed) gone();
+      socket.on('data', hold);
+      socket.resume();
+
+      let up: Socket;
       try {
-        address = await pin(parsed.hostname);
-      } catch {
+        up = await raceConnect({
+          addresses: () => pin(parsed.hostname),
+          open: (host) => track(netConnect({ host, port: parsed.port })),
+          ready: 'connect',
+          timeoutMs: limits.connectMs,
+          leave: left.signal,
+        });
+      } catch (error) {
         socket.end(plain(502, TEXT.upstream));
-        done({ ...who, status: 502, reason: 'upstream' });
+        done({ ...who, status: 502, reason: error instanceof BlockedAddress ? 'blocked' : 'upstream' });
         return;
       }
-      if (address === null) {
-        socket.end(plain(502, TEXT.upstream));
-        done({ ...who, status: 502, reason: 'blocked' });
-        return;
-      }
-      const up = netConnect({ host: address, port: parsed.port, timeout: limits.connectMs });
-      sockets.add(up);
-      up.on('timeout', () => {
-        if (up.connecting) {
-          socket.end(plain(502, TEXT.upstream));
-          done({ ...who, status: 502, reason: 'upstream' });
-        }
+      socket.pause();
+      socket.off('data', hold);
+      socket.off('end', gone);
+      if (socket.destroyed) {
         up.destroy();
-      });
-      up.on('close', () => {
-        sockets.delete(up);
-        socket.destroy();
-      });
+        return;
+      }
+      up.setTimeout(limits.idleMs, () => up.destroy());
+      up.on('close', () => socket.destroy());
       socket.on('close', () => up.destroy());
-      up.on('error', () => {
-        if (up.connecting) {
-          socket.end(plain(502, TEXT.upstream));
-          done({ ...who, status: 502, reason: 'upstream' });
-        }
-        socket.destroy();
-      });
-      up.once('connect', () => {
-        up.setTimeout(limits.idleMs);
-        socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-        if (head.length > 0) up.write(head);
-        socket.pipe(up);
-        up.pipe(socket);
-        socket.resume();
-        done({ ...who, status: 200 });
-      });
+      up.on('error', () => socket.destroy());
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      for (const chunk of early) if (chunk.length > 0) up.write(chunk);
+      socket.pipe(up);
+      up.pipe(socket);
+      socket.resume();
+      done({ ...who, status: 200 });
     })().catch(() => socket.destroy());
   });
 

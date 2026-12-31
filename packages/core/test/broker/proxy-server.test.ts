@@ -2462,3 +2462,153 @@ describe('createBrokerProxy: change request replies', () => {
     expect((await send(call)).links).toBeUndefined();
   });
 });
+
+describe('createBrokerProxy: overlapping connection attempts (#788)', () => {
+  /**
+   * Hands a connection to `port` on `host`, or with `port` 0 on a new one. The first `silent` are accepted and never
+   * answered; the rest reach `serve`. `open` counts those open now.
+   */
+  async function front(o: { host?: string; port?: number; silent?: number; serve?: (s: Socket) => void }) {
+    const seen = { connections: 0, open: 0 };
+    const held = new Set<Socket>();
+    const server = createTcpServer({ pauseOnConnect: true }, (socket) => {
+      held.add(socket);
+      seen.connections += 1;
+      seen.open += 1;
+      socket.on('error', () => undefined);
+      socket.once('close', () => (seen.open -= 1));
+      if (seen.connections <= (o.silent ?? 0) || o.serve === undefined) return void socket.resume();
+      o.serve(socket);
+    });
+    await new Promise<void>((done) => server.listen(o.port ?? 0, o.host ?? '127.0.0.1', done));
+    cleanups.push(() => {
+      for (const s of held) s.destroy();
+      server.close();
+    });
+    return { port: (server.address() as AddressInfo).port, seen };
+  }
+
+  /** A TCP pipe to the echo API: TLS passes through it. */
+  const toApi = (api: UpstreamDouble) => (socket: Socket) => {
+    const up = netConnect(api.port, '127.0.0.1');
+    up.on('error', () => socket.destroy());
+    socket.on('close', () => up.destroy());
+    socket.pipe(up).pipe(socket);
+    socket.resume();
+  };
+
+  async function declared(port: number, o: Parameters<typeof startProxy>[0] = {}) {
+    const h = await startProxy(o);
+    const target = `localhost:${port}`;
+    const run = await addRun(h, { routes: [headerRoute(target)] });
+    const send = (method = 'GET', body?: string) =>
+      viaProxy(h, run, {
+        target,
+        trust: run.ca.certPem,
+        method,
+        path: '/v1/things',
+        headers: {
+          authorization: `Bearer ${run.placeholder}`,
+          ...(body === undefined ? {} : { 'content-length': String(body.length) }),
+        },
+        ...(body === undefined ? {} : { body }),
+      });
+    return { h, send, target, run };
+  }
+
+  it.each([
+    ['GET', undefined],
+    ['POST', 'hello'],
+  ])('answers a %s in just over 1 s past a silent first address, sent once', async (method, body) => {
+    const api = await apiEcho();
+    const silent = await front({ silent: Infinity });
+    await front({ host: '::1', port: silent.port, serve: toApi(api) });
+    const { send } = await declared(silent.port, {
+      resolve: () => Promise.resolve(['127.0.0.1', '::1']),
+      allowCidrs: ['127.0.0.0/8', '::1/128'],
+    });
+    const sent = Date.now();
+    expect((await send(method, body)).status).toBe(200);
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(950);
+    expect(Date.now() - sent).toBeLessThan(2_500);
+    expect(api.requests.map((r) => [r.method, r.body])).toEqual([[method, body ?? '']]);
+    await vi.waitFor(() => expect(silent.seen.open).toBe(0));
+  });
+
+  it('uses a single address again when its first connection stays silent', async () => {
+    const api = await apiEcho();
+    const once = await front({ silent: 1, serve: toApi(api) });
+    const { send } = await declared(once.port);
+    expect((await send()).status).toBe(200);
+    expect(once.seen.connections).toBe(2);
+    expect(api.requests).toHaveLength(1);
+  });
+
+  it('gives up with one 502 at 10 s after three connections, none left open', async () => {
+    const silent = await front({});
+    const { h, send } = await declared(silent.port);
+    const sent = Date.now();
+    expect((await send()).status).toBe(502);
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(9_900);
+    expect(silent.seen.connections).toBe(3);
+    await vi.waitFor(() => expect(silent.seen.open).toBe(0));
+    expect(h.logs.filter((l) => l.reason === 'upstream')).toHaveLength(1);
+  }, 20_000);
+
+  it('makes no second attempt for a certificate it does not trust', async () => {
+    const other = await createUpstreamCa();
+    const api = await startApiEcho(other);
+    cleanups.push(() => api.close());
+    const counted = await front({ serve: toApi(api) });
+    const { send } = await declared(counted.port);
+    expect((await send()).status).toBe(502);
+    await new Promise((done) => setTimeout(done, 1_300));
+    expect(counted.seen.connections).toBe(1);
+  });
+
+  it('makes no attempt at all when one of the addresses is private', async () => {
+    const counted = await front({});
+    const { h, send } = await declared(counted.port, {
+      resolve: () => Promise.resolve(['127.0.0.1', '10.0.0.1']),
+    });
+    expect((await send()).status).toBe(502);
+    expect(h.logs.at(-1)?.reason).toBe('blocked');
+    expect(counted.seen.connections).toBe(0);
+  });
+
+  it('starts no new attempt once the client has left', async () => {
+    const silent = await front({});
+    const { h, target, run } = await declared(silent.port);
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    tls.write(`GET /v1/things HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+    await vi.waitFor(() => expect(silent.seen.connections).toBe(1));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(silent.seen).toEqual({ connections: 1, open: 0 });
+  });
+
+  describe('a pass-through tunnel', () => {
+    /** A host no route declares, so the broker only passes bytes. */
+    const open = async (o: Parameters<typeof startProxy>[0], port: number) => {
+      const h = await startProxy(o);
+      const run = await addRun(h, { routes: [headerRoute('declared.test:443')] });
+      return tunnel(h, `other.test:${port}`, basic(run.name, run.key));
+    };
+
+    it('tries the next checked address at once when the first refuses', async () => {
+      const api = await apiEcho();
+      // Nothing listens on 127.0.0.2.
+      const resolve = () => Promise.resolve(['127.0.0.2', '127.0.0.1']);
+      expect((await open({ resolve }, api.port)).status).toBe(200);
+    });
+
+    it('counts the DNS lookup in the connect limit', async () => {
+      const resolve = () => new Promise<string[]>(() => undefined);
+      expect((await open({ resolve, limits: { connectMs: 200 } }, 443)).status).toBe(502);
+    });
+  });
+});

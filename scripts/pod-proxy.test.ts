@@ -1,4 +1,3 @@
-import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { createServer, connect, Socket, type AddressInfo, type Server } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Grant } from '../packages/core/src/broker/grant';
@@ -134,19 +133,6 @@ async function roundTrip(socket: Socket, text: string): Promise<string> {
   const reply = readUntil(socket, (t) => t.length >= text.length);
   socket.write(text);
   return reply;
-}
-
-/** Resolves when the server on `port` has closed its side of the next connection it accepts. */
-function acceptedClose(port: number): Promise<void> {
-  return new Promise((done) => {
-    const accepted = (message: unknown) => {
-      const { socket } = message as { socket: Socket };
-      if (socket.localPort !== port) return;
-      unsubscribe('net.server.socket', accepted);
-      socket.once('close', () => done());
-    };
-    subscribe('net.server.socket', accepted);
-  });
 }
 
 describe('host choice', () => {
@@ -326,44 +312,66 @@ describe('paths', () => {
   };
 
   it('closes the upstream of a tool that reset while it connected (BR-2)', async () => {
-    const echo = await echoServer();
     const { pending, dialling, dial } = heldDial();
     const port = await proxy({ dial });
-    const closedByProxy = acceptedClose(port);
     const gone = sendConnect(port, 'registry.example.test:443');
     await dialling;
     gone.resetAndDestroy();
-    // The proxy must have seen the reset before its upstream connects.
-    await closedByProxy;
-    pending.connect(echo.port, '127.0.0.1');
     await vi.waitFor(() => expect(pending.destroyed).toBe(true));
   });
 
-  it('gives each address a share of the limit, so a silent one does not use it all (BR-2)', async () => {
-    const echo = await echoServer();
+  /** Dials whose sockets stay unconnected, with the address and time of each. Needs fake timers. */
+  const silentDials = () => {
+    const made: { address: string; at: number; socket: Socket }[] = [];
+    const dial = (address: string) => {
+      const socket = new Socket();
+      made.push({ address, at: Date.now(), socket });
+      return socket;
+    };
+    return { made, dial };
+  };
+
+  it.each([
+    ['the next address each time', [PUBLIC, '93.184.216.35'], [PUBLIC, '93.184.216.35', PUBLIC]],
+    ['a single address again', [PUBLIC], [PUBLIC, PUBLIC, PUBLIC]],
+  ])('#788: attempts overlap at 0, 1 and 3 s on %s, and one 502 comes at 10 s', async (_name, addresses, used) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const { pending, dialling, dial: silent } = heldDial();
-    const port = await proxy({
-      resolve: async () => [PUBLIC, '93.184.216.35'],
-      dial: (address) => (address === PUBLIC ? silent() : connect(echo.port, '127.0.0.1')),
-    });
+    const { made, dial } = silentDials();
+    const port = await proxy({ resolve: async () => addresses, dial });
     const answer = connectVia(port, 'registry.example.test:443');
-    await dialling;
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(pending.destroyed).toBe(true);
-    expect((await answer).status).toBe(200);
+    await vi.waitFor(() => expect(made).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(made.map((m) => m.address)).toEqual(used);
+    expect(made.map((m) => m.at - (made[0]?.at ?? 0))).toEqual([0, 1_000, 3_000]);
+    expect(made.map((m) => m.socket.destroyed)).toEqual([false, false, false]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await answer).status).toBe(502);
+    expect(made.map((m) => m.socket.destroyed)).toEqual([true, true, true]);
   });
 
-  it('gives an address 2 s before the next, however many there are (BR-2)', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const { pending, dialling, dial } = heldDial();
-    const port = await proxy({ resolve: async () => Array.from({ length: 10 }, () => PUBLIC), dial });
-    sendConnect(port, 'registry.example.test:443');
-    await dialling;
-    await vi.advanceTimersByTimeAsync(1_999);
-    expect(pending.destroyed).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
+  it('#788: a silent first address is passed by after 1 s, and closed', async () => {
+    const echo = await echoServer();
+    const pending = new Socket();
+    const dial = (address: string) => (address === PUBLIC ? pending : connect(echo.port, '127.0.0.1'));
+    const port = await proxy({ resolve: async () => [PUBLIC, '93.184.216.35'], dial });
+    const sent = Date.now();
+    const { status, socket } = await connectVia(port, 'registry.example.test:443');
+    expect(status).toBe(200);
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(950);
+    expect(Date.now() - sent).toBeLessThan(2_500);
+    expect(await roundTrip(socket, 'ping')).toBe('ping');
     expect(pending.destroyed).toBe(true);
+  });
+
+  it('#788: no new attempt starts once the tool has left', async () => {
+    const { made, dial } = silentDials();
+    const port = await proxy({ dial });
+    const gone = sendConnect(port, 'registry.example.test:443');
+    await vi.waitFor(() => expect(made).toHaveLength(1));
+    gone.end();
+    await new Promise((done) => setTimeout(done, 1_300));
+    expect(made).toHaveLength(1);
+    expect(made[0]?.socket.destroyed).toBe(true);
   });
 
   it.each([

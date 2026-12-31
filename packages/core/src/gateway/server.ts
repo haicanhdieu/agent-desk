@@ -16,6 +16,7 @@ import { connect as tlsConnect, createSecureContext, TLSSocket, type SecureConte
 import { issueLeaf, type PemPair } from '../broker/ca';
 import { DEFAULT_BROKER_LIMITS, type BrokerLimits } from '../broker/proxy-server';
 import { systemClock, type Clock } from '../clock';
+import { raceConnect } from '../net/race-connect';
 import { answerDns, createNameBook, isHostName, resolveChecked } from './dns';
 import type { BlockedReport } from './blocked-log';
 import { compilePolicy, type ProfilePolicy } from './policy';
@@ -117,7 +118,7 @@ const connectionLost = (error: unknown): boolean =>
 interface Waiter {
   /** Aborted when the request is no longer to be sent, as its client is gone. */
   leave: AbortSignal;
-  /** Called before each wait for the broker. */
+  /** Called before each wait for the broker, and once a direct connection is slow to be made. */
   onWait?: () => void;
 }
 
@@ -369,25 +370,33 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
   const openUpstream = async (site: Site, via: 'broker' | 'direct', waiter: Waiter): Promise<Socket> => {
     if (via === 'broker') return awaitedBrokerTunnel(site.host, site.port, waiter);
     const dialled = options.dial?.(site.host, site.port);
-    const address =
-      dialled?.address ??
-      (await resolveChecked(site.host, { allowCidrs: options.allowCidrs, resolve: options.resolve }));
-    const to = { host: address, port: dialled?.port ?? site.port };
-    if (!site.secure) return opened(track(netConnect(to)), 'connect');
+    const port = dialled?.port ?? site.port;
     const context = dialled?.ca ? createSecureContext({ ca: dialled.ca }) : publicRoots;
     // `servername` is the name the certificate is checked against; the connection goes to the checked address.
     const name = dialled?.servername ?? site.host;
-    return opened(
-      track(
-        tlsConnect({
-          ...to,
-          secureContext: context,
-          ...(isIP(name) ? {} : { servername: name }),
-          ALPNProtocols: ['http/1.1'],
-        }),
-      ),
-      'secureConnect',
-    );
+    const socket = await raceConnect({
+      addresses: dialled
+        ? () => Promise.resolve([dialled.address])
+        : () => resolveChecked(site.host, { allowCidrs: options.allowCidrs, resolve: options.resolve }),
+      open: (host) =>
+        track(
+          site.secure
+            ? tlsConnect({
+                host,
+                port,
+                secureContext: context,
+                ...(isIP(name) ? {} : { servername: name }),
+                ALPNProtocols: ['http/1.1'],
+              })
+            : netConnect({ host, port }),
+        ),
+      ready: site.secure ? 'secureConnect' : 'connect',
+      timeoutMs: limits.connectMs,
+      leave: AbortSignal.any([closing.signal, waiter.leave]),
+      onSlow: waiter.onWait,
+    });
+    socket.setTimeout(limits.idleMs, () => socket.destroy());
+    return socket;
   };
 
   /**

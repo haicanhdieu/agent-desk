@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, request, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   AccessDto,
   AgentDto,
@@ -37,6 +37,7 @@ import {
   echoEnv,
   fakeCardComments,
   fakeChangeRequests,
+  fakeGatewayHostUrl,
   fakeHostsUrl,
   fakePushedBranches,
   inviteAndSignIn,
@@ -654,6 +655,16 @@ test.describe('BR-20: a correctly set up run does its job at every level', () =>
 
 const RunnerList = pageOf(RunnerDto);
 
+/** The dev Gateway host takes its next connection and never answers it, as a stuck network does. */
+async function stallNextGatewayConnection(): Promise<void> {
+  const hosts = await request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    expect((await hosts.post(fakeGatewayHostUrl('/stall-next-connection'))).status()).toBe(204);
+  } finally {
+    await hosts.dispose();
+  }
+}
+
 /** The default runner holds a Gateway secret for the dev Gateway host until `drop` is called. */
 async function addGatewaySecret(runnerId: string): Promise<() => Promise<unknown>> {
   await ok(
@@ -670,6 +681,30 @@ async function addGatewaySecret(runnerId: string): Promise<() => Promise<unknown
   );
   return () => world.page.request.delete(`/api/runners/${runnerId}/env-secrets/${GW_NAME}`);
 }
+
+// Without overlapping attempts the one stuck connection is waited for 10 s and the call is answered 502.
+test.describe('#788: one stuck outbound connection does not fail a call', () => {
+  test("#788: a call on the gateway's direct route is answered", async () => {
+    const runId = await runWith(limited([GW_HOST]));
+    await stallNextGatewayConnection();
+    const done = await sendCalls(runId, [{ name: 'gw', method: 'GET', url: GW_URL }]);
+    // The dev Gateway host's own answer to a call with no token.
+    expect(done['gw']?.status, done['gw']?.body).toBe(401);
+  });
+
+  test('#788: a call the broker sends on is answered', async () => {
+    const drop = await addGatewaySecret(world.runnerId);
+    try {
+      const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
+      const headers = bearer(await placeholderOf(runId, GW_NAME));
+      await stallNextGatewayConnection();
+      const done = await sendCalls(runId, [{ name: 'gw', method: 'POST', url: GW_URL, headers, body: '{}' }]);
+      expectAnswered(done['gw']);
+    } finally {
+      await drop();
+    }
+  });
+});
 
 test.describe('BR-21: the sites of a Gateway secret', () => {
   for (const c of [

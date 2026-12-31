@@ -8,7 +8,10 @@ import { isBlockedAddress } from './agents/endpoint-guard.mjs';
 
 const LISTEN_PORT = 3130;
 const CONNECT_TIMEOUT_MS = 10_000;
-const MIN_ATTEMPT_MS = 2_000;
+/** When each attempt to a direct host starts, counted from the first. There are no more than these. */
+const ATTEMPT_AT_MS = [0, 1_000, 3_000];
+/** Of what a client sends ahead while its upstream is connecting. */
+const EARLY_BYTES_MAX = 64 * 1024;
 const CANNOT_REACH = 'the run could not reach this host';
 
 // Ranges the NetworkPolicy blocks and endpoint-guard.mjs does not.
@@ -92,30 +95,22 @@ function join(a, b) {
 }
 
 /**
- * One time limit over a lookup and every dial that follows it. With `left` addresses still to try, a dial gets an equal
- * share of the time left, at least 2 s, so a silent address leaves time for the next one.
- * @returns {{ within: <T>(step: Promise<T>) => Promise<T>, open: (socket: import('node:net').Socket, left?: number) => Promise<import('node:net').Socket>, expired: () => boolean, done: () => void }}
+ * One time limit over a lookup and every dial that follows it.
+ * @returns {{ within: <T>(step: Promise<T>) => Promise<T>, open: (socket: import('node:net').Socket) => Promise<import('node:net').Socket>, done: () => void }}
  */
 function deadline() {
-  let over = false;
-  const ends = Date.now() + CONNECT_TIMEOUT_MS;
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
   /** @type {Promise<never>} */
   const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      over = true;
-      reject(new Error('connect timeout'));
-    }, CONNECT_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error('connect timeout')), CONNECT_TIMEOUT_MS);
   });
   limit.catch(() => {});
   /** @template T @param {Promise<T>} step @returns {Promise<T>} */
   const within = (step) => Promise.race([step, limit]);
   return {
     within,
-    async open(socket, left = 1) {
-      const share = Math.max(MIN_ATTEMPT_MS, (ends - Date.now()) / left);
-      const attempt = left > 1 ? setTimeout(() => socket.destroy(new Error('attempt timeout')), share) : undefined;
+    async open(socket) {
       try {
         await within(
           new Promise((resolve, reject) => {
@@ -127,13 +122,65 @@ function deadline() {
       } catch (error) {
         socket.destroy();
         throw error;
-      } finally {
-        clearTimeout(attempt);
       }
     },
-    expired: () => over,
     done: () => clearTimeout(timer),
   };
+}
+
+/**
+ * Overlapping TCP attempts over the checked addresses, so one stuck connection does not fail the call (the gateway and
+ * the broker do the same, TLS included; this proxy ends no TLS). An attempt that fails starts the next one at once. The
+ * first that connects wins. `stop` closes every other socket and starts nothing more. Nothing is remembered.
+ * @param {string[]} addresses @param {(address: string) => import('node:net').Socket} dial
+ * @returns {{ connected: Promise<import('node:net').Socket>, stop: () => void }}
+ */
+function race(addresses, dial) {
+  /** @type {Set<import('node:net').Socket>} */
+  const open = new Set();
+  /** @type {NodeJS.Timeout | undefined} */
+  let next;
+  let over = false;
+  /** @param {import('node:net').Socket} [winner] */
+  const stop = (winner) => {
+    over = true;
+    clearTimeout(next);
+    for (const socket of open) if (socket !== winner) socket.destroy();
+  };
+  /** @type {Promise<import('node:net').Socket>} */
+  const connected = new Promise((done, fail) => {
+    const from = Date.now();
+    let started = 0;
+    const attempt = () => {
+      clearTimeout(next);
+      const address = addresses[started % addresses.length];
+      if (over) return;
+      if (address === undefined) return fail(new Error('no address'));
+      started += 1;
+      const socket = dial(address);
+      open.add(socket);
+      let lost = false;
+      const failed = () => {
+        if (lost || over) return;
+        lost = true;
+        open.delete(socket);
+        socket.destroy();
+        if (started < ATTEMPT_AT_MS.length) return attempt();
+        if (open.size === 0) fail(new Error('no address answered'));
+      };
+      socket.once('connect', () => {
+        if (over) return;
+        stop(socket);
+        done(socket);
+      });
+      socket.on('error', failed);
+      socket.once('close', failed);
+      const at = ATTEMPT_AT_MS[started];
+      if (at !== undefined) next = setTimeout(attempt, from + at - Date.now());
+    };
+    attempt();
+  });
+  return { connected, stop: () => stop() };
 }
 
 /**
@@ -183,26 +230,49 @@ export function startPodProxy(o) {
   /** @param {string} host @param {number} port @param {import('node:stream').Duplex} client @param {Buffer} head */
   async function direct(host, port, client, head) {
     const limit = deadline();
+    // Read while connecting, so that a client that leaves is seen; what it sent ahead goes first.
+    const early = [head];
+    let held = head.length;
+    /** @param {Buffer} chunk */
+    const hold = (chunk) => {
+      early.push(chunk);
+      held += chunk.length;
+      if (held > EARLY_BYTES_MAX) client.pause();
+    };
+    let gone = () => {};
+    /** @type {Promise<never>} */
+    const left = new Promise((_, reject) => {
+      gone = () => reject(new Error('the client left'));
+    });
+    left.catch(() => {});
+    client.once('end', gone);
+    client.once('close', gone);
+    client.on('data', hold);
+    /** @type {ReturnType<typeof race> | undefined} */
+    let attempts;
     try {
       const bare = host.replace(/^\[|\]$/g, '');
-      const addresses = isIP(bare) ? [bare] : await limit.within(resolve(bare));
+      const addresses = isIP(bare) ? [bare] : await limit.within(Promise.race([resolve(bare), left]));
       if (addresses.some((address) => isRefusedAddress(address, o.allowCidrs))) throw new Error('refused address');
+      if (client.destroyed) return;
       // By address, so no second lookup can answer differently from the one checked.
-      for (const [index, address] of addresses.entries()) {
-        if (client.destroyed || limit.expired()) break;
-        let upstream;
-        try {
-          upstream = await limit.open(dial(address, port), addresses.length - index);
-        } catch {
-          continue;
-        }
-        track(upstream);
-        client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-        upstream.write(head);
-        join(client, upstream);
-        return;
-      }
-      throw new Error('no address answered');
+      attempts = race(addresses, (address) => {
+        const socket = dial(address, port);
+        track(socket);
+        return socket;
+      });
+      const upstream = await limit.within(Promise.race([attempts.connected, left]));
+      client.pause();
+      client.off('data', hold);
+      client.off('end', gone);
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      for (const chunk of early) if (chunk.length > 0) upstream.write(chunk);
+      join(client, upstream);
+    } catch (error) {
+      attempts?.stop();
+      // Left flowing, so that the close that follows the 502 is seen.
+      client.off('data', hold);
+      throw error;
     } finally {
       limit.done();
     }

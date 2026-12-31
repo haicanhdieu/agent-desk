@@ -133,8 +133,9 @@ describe('isRefusedAddress', () => {
 describe('resolveChecked', () => {
   const o = (addresses: string[]) => ({ allowCidrs: '', resolve: async () => addresses });
 
-  it('returns the checked address', async () => {
-    expect(await resolveChecked('a.test', o(['93.184.216.34', '93.184.216.35']))).toBe('93.184.216.34');
+  it('returns every checked address, in the order of the answer', async () => {
+    const addresses = ['93.184.216.34', '93.184.216.35'];
+    expect(await resolveChecked('a.test', o(addresses))).toEqual(addresses);
   });
 
   it('refuses when any address is private, or there is none', async () => {
@@ -145,7 +146,7 @@ describe('resolveChecked', () => {
   it('judges an address literal without a lookup', async () => {
     const resolve = vi.fn(async () => ['93.184.216.34']);
     await expect(resolveChecked('10.0.0.5', { allowCidrs: '', resolve })).rejects.toThrow('refused address');
-    expect(await resolveChecked('10.0.0.5', { allowCidrs: '10.0.0.0/8', resolve })).toBe('10.0.0.5');
+    expect(await resolveChecked('10.0.0.5', { allowCidrs: '10.0.0.0/8', resolve })).toEqual(['10.0.0.5']);
     expect(resolve).not.toHaveBeenCalled();
   });
 
