@@ -294,7 +294,8 @@ const LAUNCH_ORIGIN =
 
 /**
  * The origin (scheme, host, port) of the agent's own provider address in a launch line. Undefined for any other line,
- * for `endpoint default` and for a value that holds more than an origin (userinfo, path, query).
+ * for `endpoint default` and for a value that holds more than an origin (userinfo, path, query). It is read from pod
+ * output, so it is a signal only: never store or show the value as the run's address.
  */
 export function launchLineOrigin(line: string): string | undefined {
   return LAUNCH_ORIGIN.exec(line.trim())?.[1];

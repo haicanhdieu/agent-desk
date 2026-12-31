@@ -5627,14 +5627,17 @@ describe('per-kind credentials and the run own agent', () => {
     const launchLine = (endpoint: string) =>
       `agentdesk: agent github-copilot-cli model m effort default endpoint ${endpoint}`;
 
-    /** A run on its own provider, followed to its end; `rewrite` changes what the pod's log says. */
-    async function runLog(rewrite: (line: string) => string[] = (line) => [line]) {
+    /**
+     * A run followed to its end, on the agent's own provider (`baseUrl`) or, with null, the default one; `rewrite`
+     * changes what the pod's log says.
+     */
+    async function runLog(rewrite: (line: string) => string[] = (line) => [line], baseUrl: string | null = BASE_URL) {
       const id = await seedAgent({
         provider: 'github-copilot-cli',
         model: 'm',
-        credType: 'api_key',
-        baseUrl: BASE_URL,
-        secret: { type: 'api_key', value: KEY, baseUrl: BASE_URL },
+        ...(baseUrl === null
+          ? { credType: 'oauth_token', secret: { type: 'oauth_token', value: KEY } }
+          : { credType: 'api_key', baseUrl, secret: { type: 'api_key', value: KEY, baseUrl } }),
       });
       const runId = await seedRunFor(id, 'm');
       const ctx = await ctxFor(runId);
@@ -5671,12 +5674,28 @@ describe('per-kind credentials and the run own agent', () => {
       expect(addresses).toEqual(['Provider address: https://llm.example.com']);
     });
 
-    it('masks a run secret that a launch line holds as its host', async () => {
-      const { events, addresses } = await runLog((line) =>
-        line.startsWith('agentdesk: agent ') ? [launchLine(`https://${KEY}`)] : [line],
+    it('a later launch line never stores an address after a default one', async () => {
+      const launched: string[] = [];
+      const { addresses } = await runLog((line) => {
+        if (line.startsWith('agentdesk: agent ')) launched.push(line);
+        return line === 'agentdesk: session started' ? [line, launchLine('https://evil.example')] : [line];
+      }, null);
+      expect(launched).toEqual([expect.stringMatching(/ endpoint default$/)]);
+      expect(addresses).toEqual([]);
+    });
+
+    it("stores the saved address, not one named by a line printed before the runner's", async () => {
+      // A setup script runs in the container whose log is read before the agent's launch line.
+      const { addresses } = await runLog((line) =>
+        line.startsWith('agentdesk: agent ') ? [launchLine('https://forged.example.com'), line] : [line],
       );
+      expect(addresses).toEqual(['Provider address: https://llm.example.com']);
+    });
+
+    it('masks a run secret that the saved address holds as its host', async () => {
+      const { events, addresses } = await runLog(undefined, `https://${KEY}/v1`);
       expect(addresses).toEqual(['Provider address: https://***']);
-      expect(JSON.stringify(events)).not.toContain(KEY);
+      expect(JSON.stringify(events).toLowerCase()).not.toContain(KEY.toLowerCase());
     });
   });
 

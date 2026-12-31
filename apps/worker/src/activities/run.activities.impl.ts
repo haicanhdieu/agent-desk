@@ -2041,16 +2041,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     storeLineEventIn(tx, runEventTable(ctx, floor), ['lifecycle', 'scrollback'], type, line, payload);
 
   /**
-   * Stores the provider address of a pod's launch line, so the run log shows it (BR-8). Only the pod's first one counts:
-   * the runner prints it before the agent starts, so a later line is sandbox output.
+   * Stores the origin of the agent's saved address, once per pod, so the run log shows it (BR-8). A launch line in the
+   * pod's log only says when: any process there can print one (a setup script even before the runner does), so the
+   * address is never taken from it. A run with no saved address stores nothing.
    */
-  async function storeProviderAddress(
-    ctx: RunContext,
-    floor: number,
-    line: number,
-    origin: string,
-    secrets: string[],
-  ): Promise<void> {
+  async function storeProviderAddress(ctx: RunContext, floor: number, line: number, secrets: string[]): Promise<void> {
     await withOrg(db, ctx.orgId, async (tx) => {
       await runEventTable(ctx, floor).lock(tx);
       const [first] = await tx
@@ -2066,9 +2061,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         )
         .limit(1);
       if (first) return;
+      const address = (await details(tx, ctx.orgId, ctx.runId))?.baseUrl;
+      if (!address || !URL.canParse(address)) return;
       await storeLineEvent(tx, ctx, floor, 'lifecycle', line, {
         kind: 'provider_address',
-        text: redact(`Provider address: ${origin}`, secrets),
+        text: redact(`Provider address: ${new URL(address).origin}`, secrets),
       });
     });
   }
@@ -2500,8 +2497,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           } else if (parsed.kind === 'text') {
             textTail.push(redact(line, secrets));
             if (textTail.length > TEXT_TAIL_LINES) textTail.shift();
-            const origin = launchLineOrigin(line);
-            if (origin !== undefined) await storeProviderAddress(ctx, floor, index, origin, secrets);
+            if (launchLineOrigin(line) !== undefined) await storeProviderAddress(ctx, floor, index, secrets);
           }
           return undefined;
         },
