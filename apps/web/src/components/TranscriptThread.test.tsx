@@ -356,7 +356,9 @@ describe('TranscriptThread', () => {
     );
     expect(container).not.toHaveTextContent('<task-notification>');
     expect(container).not.toHaveTextContent('@@ -');
-    expect(within(container).getAllByText(/^(Prompt|Claude|Codex|OpenCode|You)$/).length).toBeGreaterThan(2);
+    expect(
+      within(container).getAllByText(/^(Prompt|Claude|Codex|OpenCode|Gemini|Copilot|You)$/).length,
+    ).toBeGreaterThan(2);
   });
 
   it('has its own loading, error and empty states', async () => {

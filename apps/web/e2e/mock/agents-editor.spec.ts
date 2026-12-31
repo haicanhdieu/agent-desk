@@ -717,7 +717,7 @@ test.describe('tier1 BR-5: Test connection results of a GitHub Copilot CLI agent
   const cases = [
     ['TC-5.3', 'API endpoint and key', undefined, 'Ready'],
     ['TC-5.4', 'API endpoint and key', 'testUnreachable', "Can't reach address"],
-    ['TC-5.7', 'GitHub token', 'testUnsupported', 'Not checkable'],
+    ['TC-5.7', 'GitHub token', undefined, 'Not checkable'],
   ] as const;
 
   for (const [tc, choice, scenario, word] of cases) {

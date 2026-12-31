@@ -282,6 +282,20 @@ describe('agents.test', () => {
     expect((await run((await byName('OpenCode - Own endpoint')).id)).status).toBe('ok');
   });
 
+  it.each([undefined, 'testRejected', 'testUnreachable'] as const)(
+    'answers unsupported for a GitHub Copilot CLI token under scenario %s: only a key can be checked',
+    async (scenario) => {
+      scenarios.agents(scenario ?? 'perAgentModels');
+      const agent = await api.agents.create({ params, body: { provider: 'github-copilot-cli', name: 'Copilot' } });
+      await api.agents.putCredential({
+        params: { agentId: agent.id },
+        body: { type: 'oauth_token', value: 'e2e-not-a-real-token' },
+      });
+      expect((await run(agent.id)).status).toBe('unsupported');
+      expect((await byName('Copilot')).lastTest?.status).toBe('unsupported');
+    },
+  );
+
   it.each([
     ['testRejected', 'rejected'],
     ['testUnreachable', 'unreachable'],

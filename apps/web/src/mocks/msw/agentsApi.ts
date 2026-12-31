@@ -167,10 +167,12 @@ export function testAgent(agent: AgentDto): AgentConnectionDto {
     return result;
   }
   // A credentials file (Codex or OpenCode) has no way to be checked. A test scenario still bends a Codex file's answer
-  // (the wizard specs pair one with a rejected answer); an OpenCode file always reads as not checkable.
+  // (the wizard specs pair one with a rejected answer); an OpenCode file always reads as not checkable. So does any
+  // GitHub Copilot CLI credential that is not a key: its adapter checks keys only.
   const unsupported =
-    agent.credential.type === 'auth_json' &&
-    (agent.provider === 'opencode' || mockDb.state.agentTestScenario === undefined);
+    (agent.provider === 'github-copilot-cli' && agent.credential.type !== 'api_key') ||
+    (agent.credential.type === 'auth_json' &&
+      (agent.provider === 'opencode' || mockDb.state.agentTestScenario === undefined));
   const status = unsupported ? 'unsupported' : (mockDb.state.agentTestScenario ?? 'ok');
   const result = answer(status);
   if (result.status !== 'no_credential' && result.testedAt !== null) {
