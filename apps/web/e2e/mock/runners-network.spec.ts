@@ -238,6 +238,20 @@ test.describe('BR-1: picker and descriptions', () => {
   });
 });
 
+test.describe('#783: the level list on a phone screen', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('#783: the Network access list opens fully on screen', async ({ page }) => {
+    await open(page, LIMITED);
+    await openTab(page, LIMITED);
+
+    await levelButton(page).click();
+
+    await expect(levelRadio(page, 'Limited')).toBeFocused();
+    await expect(levelList(page)).toBeInViewport({ ratio: 1 });
+  });
+});
+
 test.describe('BR-2: Limited-only fields', () => {
   test('BR-2: TC-2.1: picking Limited on a Full runner shows the sites box and the checkbox', async ({ page }) => {
     await open(page, FULL);

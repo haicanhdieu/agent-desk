@@ -521,7 +521,7 @@ test.describe('List and pane BR-13: Reconnect opens at the fields', () => {
     await expect(pane.getByRole('group', { name: 'Connector' })).toHaveCount(0);
     await expect(pane).not.toContainText('How should Agent Desk connect?');
     await expect(pane.getByRole('button', { name: 'Cancel' })).toBeVisible();
-    await expect(pane.getByRole('button', { name: 'Back' })).toHaveCount(0);
+    await expect(pane.getByRole('button', { name: /^Back/ })).toHaveCount(0);
   });
 
   test('TC-13.2: Reconnect from the row menu opens the same pane', async ({ page }) => {

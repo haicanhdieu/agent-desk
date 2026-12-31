@@ -78,6 +78,7 @@ export function DeskFrame({
   meta,
   actions,
   fill,
+  compactWhenShort,
   children,
 }: {
   /** Shown above the header; not on Runners (`setup`), whose Setup script tab has its own last-test banner. */
@@ -89,13 +90,19 @@ export function DeskFrame({
   actions?: ReactNode;
   /** In the shell: the page fills the height and its panels scroll inside it. */
   fill?: boolean;
+  /** The header gives up height in a short window (PageHeader). */
+  compactWhenShort?: boolean;
   children?: ReactNode;
 }) {
   // The shell draws the bar and the menu: the frame is only the page's `main`, its header and the body.
   const banner = warning && active !== 'setup' ? <SetupWarningBanner warning={warning} /> : undefined;
   return (
     <main id="main" className={fill ? styles.shellMainFill : styles.shellMain}>
-      {title !== undefined ? <PageHeader title={title} meta={meta} actions={actions} banner={banner} /> : banner}
+      {title !== undefined ? (
+        <PageHeader title={title} meta={meta} actions={actions} banner={banner} compactWhenShort={compactWhenShort} />
+      ) : (
+        banner
+      )}
       {children}
     </main>
   );

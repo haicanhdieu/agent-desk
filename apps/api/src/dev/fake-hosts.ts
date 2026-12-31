@@ -1,5 +1,6 @@
 import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { createServer as createNetServer, type Server as NetServer, type Socket } from 'node:net';
 import { join } from 'node:path';
@@ -66,12 +67,29 @@ async function loadOrCreateCa(dir: string, clock: Clock): Promise<PemPair> {
   return ca;
 }
 
+/** How many of the next connections to one host are accepted and never answered, as a stuck network leaves them. */
+interface Stall {
+  next: number;
+}
+
+/** The Gateway host, plus `POST /stall-next-connection` for the e2e of a stuck outbound connection. */
+function stallable(stall: Stall): (req: IncomingMessage, res: ServerResponse) => void {
+  const handler = fakeGatewayHostHandler();
+  return (req, res) => {
+    if (req.method !== 'POST' || req.url !== '/stall-next-connection') return void handler(req, res);
+    stall.next += 1;
+    // Closed, so that the call after it needs a new connection.
+    res.writeHead(204, { connection: 'close' }).end();
+  };
+}
+
 /** Listens on 127.0.0.1 and ::1 (when the machine has it) on one port, handing each loopback socket to `target`. */
 async function listenLoopback(
   port: number,
   target: HttpsServer,
   prepare: () => Promise<void>,
   open: Set<Socket>,
+  stall: Stall = { next: 0 },
 ): Promise<{ port: number; servers: NetServer[] }> {
   const servers: NetServer[] = [];
   const make = (): NetServer => {
@@ -79,6 +97,12 @@ async function listenLoopback(
       acceptLoopback(socket, () => {
         open.add(socket);
         socket.once('close', () => open.delete(socket));
+        if (stall.next > 0) {
+          stall.next -= 1;
+          // Read and dropped, so that the close of the other side is seen.
+          socket.on('error', () => socket.destroy());
+          return void socket.resume();
+        }
         prepare().then(
           () => void target.emit('connection', socket),
           () => socket.destroy(),
@@ -127,9 +151,10 @@ export async function startDevFakeHosts(o: {
   const leaf = await issueLeaf(ca, LEAF_HOST, { clock: o.clock });
   let leafEnd = endOf(leaf.certPem);
 
+  const stall: Stall = { next: 0 };
   const servers = [
     createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, fakeHostHandler(o.store)),
-    createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, fakeGatewayHostHandler()),
+    createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem }, stallable(stall)),
   ];
   let minting: Promise<void> | null = null;
   /** Re-mints the leaf, in the open servers too, once it is within an hour of its end. */
@@ -161,6 +186,7 @@ export async function startDevFakeHosts(o: {
       servers[1] as HttpsServer,
       prepare,
       open,
+      stall,
     );
     listening.push(...gateway.servers);
     let closed: Promise<void> | null = null;

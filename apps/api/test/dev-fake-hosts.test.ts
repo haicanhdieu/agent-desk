@@ -3,7 +3,8 @@ import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { X509Certificate } from 'node:crypto';
-import type { TLSSocket } from 'node:tls';
+import { connect as netConnect } from 'node:net';
+import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   FAKE_GATEWAY_SECRET_VALUE,
@@ -290,5 +291,23 @@ describe('dev fake hosts: a stale CA on disk', () => {
     const { ports } = await start();
     const a = await call(ports.gateway, 'GET', '/', { headers: { authorization: FAKE_GATEWAY_SECRET_VALUE } });
     expect(a.status).toBe(200);
+  });
+});
+
+describe('a stalled connection (#788)', () => {
+  it('leaves the next connection to the Gateway host unanswered once, and serves the one after it', async () => {
+    const s = await start();
+    expect((await call(s.ports.gateway, 'POST', '/stall-next-connection')).status).toBe(204);
+    const stalled = netConnect(s.ports.gateway, '127.0.0.1');
+    stalled.on('error', () => undefined);
+    const handshake = tlsConnect({ socket: stalled, rejectUnauthorized: false });
+    handshake.on('error', () => undefined);
+    let secured = false;
+    handshake.once('secureConnect', () => (secured = true));
+    await new Promise((done) => setTimeout(done, 300));
+    // Served while the first one is still held.
+    expect((await call(s.ports.gateway, 'GET', '/')).status).toBe(401);
+    expect(secured).toBe(false);
+    handshake.destroy();
   });
 });
