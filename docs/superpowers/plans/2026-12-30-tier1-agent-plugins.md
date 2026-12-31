@@ -1057,10 +1057,10 @@ WI-6. Covers BR-5 (TC-5.3, TC-5.4, TC-5.7), BR-6 (TC-6.2, TC-6.3), BR-7 (TC-7.2)
 
 Covers BR-8 (TC-8.2, TC-8.3), BR-9 (TC-9.2), BR-11 (TC-11.2, TC-11.4), BR-13 (TC-13.2), BR-14 (TC-14.2), BR-31 (TC-31.3, TC-31.4).
 
-- [ ] **Step 1: Add the Copilot rows** to `NEW_AGENT_RUNS` and `NEW_AGENT_REPLIES` for TC-8.2, TC-9.2, TC-11.2, TC-11.4 and TC-13.2.
-- [ ] **Step 2: Own cases.** TC-8.3 as TC-52.4 does: the log shows the origin of `https://models.example.com/v1`, and the key nowhere. TC-14.2 in a project with a code connection: the run fails at start and never goes live. TC-31.3 and TC-31.4.
-- [ ] **Step 3: Run** each case by title with the stack up; TC-11.4 needs the short-idle stack. Expected: PASS.
-- [ ] **Step 4: Commit** `test(e2e): cover GitHub Copilot CLI runs on the local stack`.
+- [x] **Step 1: Add the Copilot rows** to `NEW_AGENT_RUNS` and `NEW_AGENT_REPLIES` for TC-8.2, TC-9.2, TC-11.2, TC-11.4 and TC-13.2.
+- [x] **Step 2: Own cases.** TC-8.3 as TC-52.4 does: the log shows the origin of `https://models.example.com/v1`, and the key nowhere. TC-14.2 in a project with a code connection: the run fails at start and never goes live. TC-31.3 and TC-31.4.
+- [x] **Step 3: Run** each case by title with the stack up; TC-11.4 needs the short-idle stack. Expected: PASS.
+- [x] **Step 4: Commit** `test(e2e): cover GitHub Copilot CLI runs on the local stack`.
 
 ### Task 26: Local e2e: Copilot form and guides, and the cases with both agents
 

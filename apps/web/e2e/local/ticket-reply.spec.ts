@@ -343,8 +343,9 @@ test('TC-14.2: a reply of about 20,000 characters reaches the agent from its sta
 });
 
 /** One row per agent added after the first three (tier 1 agent plugins). */
-const NEW_AGENT_REPLIES: { provider: ProviderId; label: string; delivered: string; typed: string }[] = [
+const NEW_AGENT_REPLIES: { provider: ProviderId; label: string; delivered: string; typed?: string }[] = [
   { provider: 'gemini-cli', label: 'Gemini CLI', delivered: 'TC-13.1', typed: 'TC-13.3' },
+  { provider: 'github-copilot-cli', label: 'GitHub Copilot CLI', delivered: 'TC-13.2' },
 ];
 
 for (const row of NEW_AGENT_REPLIES) {
@@ -370,43 +371,47 @@ for (const row of NEW_AGENT_REPLIES) {
     }
   });
 
-  test(`${row.typed}: /reply after a person typed into the waiting ${row.label} run is refused and the ticket is told`, async ({
-    page,
-  }) => {
-    const r = await waitingRun(page, { provider: row.provider });
-    try {
-      const idleEnd = async () => Date.parse((await runOf(page, r.runId)).idleEndsAt ?? '');
-      const before = await idleEnd();
-      await page.goto(`/o/${r.handle}/p/${r.projectId}/runs/${r.number}`);
-      const terminal = page.getByRole('group', { name: /terminal$/ });
-      await expect(terminal).toContainText('Fake Claude Code', { timeout: 30_000 });
-      // No Enter: a typed character starts no turn, so the run keeps waiting.
-      await terminal.click();
-      await page.keyboard.type('z');
-      await expect.poll(() => podInput(r.runId), { timeout: 15_000 }).toContain('z');
-      // The idle end moves once the run has heard of the typing.
-      await expect.poll(idleEnd, { timeout: 30_000 }).toBeGreaterThan(before);
+  const { typed } = row;
+  if (typed !== undefined) {
+    test(`${typed}: /reply after a person typed into the waiting ${row.label} run is refused and the ticket is told`, async ({
+      page,
+    }) => {
+      const r = await waitingRun(page, { provider: row.provider });
+      try {
+        const idleEnd = async () => Date.parse((await runOf(page, r.runId)).idleEndsAt ?? '');
+        const before = await idleEnd();
+        await page.goto(`/o/${r.handle}/p/${r.projectId}/runs/${r.number}`);
+        const terminal = page.getByRole('group', { name: /terminal$/ });
+        await expect(terminal).toContainText('Fake Claude Code', { timeout: 30_000 });
+        // No Enter: a typed character starts no turn, so the run keeps waiting.
+        await terminal.click();
+        await page.keyboard.type('z');
+        await expect.poll(() => podInput(r.runId), { timeout: 15_000 }).toContain('z');
+        // The idle end moves once the run has heard of the typing.
+        await expect.poll(idleEnd, { timeout: 30_000 }).toBeGreaterThan(before);
 
-      await post(page, {
-        projectId: r.projectId,
-        ticket: r.ticket,
-        body: '/reply use the second option',
-        author: r.as.providerLogin,
-        authorId: r.as.providerUserId,
-      });
-      await expectUnchanged(page, r.runId, 'use the second option');
-      await expect
-        .poll(
-          async () =>
-            (await postedComments(page)).some(
-              (c) =>
-                c.ticketNumber === r.ticket && /could not [^\n]*your reply|reply[^\n]* (failed|refused)/i.test(c.body),
-            ),
-          { timeout: 30_000, message: 'a comment on the ticket says the reply failed' },
-        )
-        .toBe(true);
-    } finally {
-      await cancel(page, r.runId);
-    }
-  });
+        await post(page, {
+          projectId: r.projectId,
+          ticket: r.ticket,
+          body: '/reply use the second option',
+          author: r.as.providerLogin,
+          authorId: r.as.providerUserId,
+        });
+        await expectUnchanged(page, r.runId, 'use the second option');
+        await expect
+          .poll(
+            async () =>
+              (await postedComments(page)).some(
+                (c) =>
+                  c.ticketNumber === r.ticket &&
+                  /could not [^\n]*your reply|reply[^\n]* (failed|refused)/i.test(c.body),
+              ),
+            { timeout: 30_000, message: 'a comment on the ticket says the reply failed' },
+          )
+          .toBe(true);
+      } finally {
+        await cancel(page, r.runId);
+      }
+    });
+  }
 }

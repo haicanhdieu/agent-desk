@@ -61,37 +61,39 @@ const idleStack = Number.isFinite(IDLE_END_SECONDS);
 
 const rand = () => randomBytes(3).toString('hex');
 
-/** One row per agent added after the first three (tier 1 agent plugins); each run case runs once per row. */
+type CredentialInput = { type: 'api_key' | 'oauth_token'; value: string; baseUrl?: string };
+const randomSecret = () => `e2e-${randomBytes(8).toString('hex')}`;
+/** A made-up value in the shape of a fine-grained GitHub token. */
+const randomGithubToken = () => `github_pat_${randomBytes(20).toString('hex')}`;
+
+/**
+ * One row per agent added after the first three (tier 1 agent plugins); each run case runs once per row. A case with no
+ * test-case id for the agent is left out of its row.
+ */
 const NEW_AGENT_RUNS: {
   provider: ProviderId;
   /** The agent is saved under its kind's name, so "shows <kind> as its agent" reads on the run page. */
   label: string;
   model: string;
-  /** The variable the "API key" choice gives the pod. */
-  keyEnv: string;
-  /** The choice that uses `otherKeyEnv` instead of `keyEnv`. */
-  otherType: 'oauth_token';
-  otherKeyEnv: string;
   tc: {
     done: string;
-    needsYou: string;
+    needsYou?: string;
     live: string;
     noCredential: string;
     stopResume: string;
     idleResume: string;
-    printedKey: string;
-    clash: string;
-    otherClash: string;
-    otherStarts: string;
   };
+  /** The fake pod prints the variable `env` of the "API key" choice. */
+  printedKey?: { tc: string; env: string };
+  /** A project variable `env` with the same name as the one the `credential` choice gives the pod. */
+  clashes: { tc: string; env: string; choice: string; credential: () => CredentialInput }[];
+  /** A project variable `env`, which only another choice uses, beside the "API key" choice. */
+  otherStarts?: { tc: string; env: string };
 }[] = [
   {
     provider: 'gemini-cli',
     label: 'Gemini CLI',
     model: 'gemini-3.5-flash',
-    keyEnv: 'GEMINI_API_KEY',
-    otherType: 'oauth_token',
-    otherKeyEnv: 'GOOGLE_API_KEY',
     tc: {
       done: 'TC-8.1',
       needsYou: 'TC-8.4',
@@ -99,11 +101,50 @@ const NEW_AGENT_RUNS: {
       noCredential: 'TC-14.1',
       stopResume: 'TC-11.1',
       idleResume: 'TC-11.3',
-      printedKey: 'TC-15.1, TC-15.2, TC-15.3, TC-15.4',
-      clash: 'TC-31.1',
-      otherClash: 'TC-31.2',
-      otherStarts: 'TC-31.5',
     },
+    printedKey: { tc: 'TC-15.1, TC-15.2, TC-15.3, TC-15.4', env: 'GEMINI_API_KEY' },
+    clashes: [
+      {
+        tc: 'TC-31.1',
+        env: 'GEMINI_API_KEY',
+        choice: 'API key',
+        credential: () => ({ type: 'api_key', value: randomSecret() }),
+      },
+      {
+        tc: 'TC-31.2',
+        env: 'GOOGLE_API_KEY',
+        choice: 'the other key choice',
+        credential: () => ({ type: 'oauth_token', value: randomSecret() }),
+      },
+    ],
+    otherStarts: { tc: 'TC-31.5', env: 'GOOGLE_API_KEY' },
+  },
+  {
+    provider: 'github-copilot-cli',
+    label: 'GitHub Copilot CLI',
+    model: 'claude-sonnet-5.5',
+    tc: {
+      done: 'TC-8.2',
+      live: 'TC-9.2',
+      // The project of signInAndCreateProject has a code connection, so a repository token exists.
+      noCredential: 'TC-14.2',
+      stopResume: 'TC-11.2',
+      idleResume: 'TC-11.4',
+    },
+    clashes: [
+      {
+        tc: 'TC-31.3',
+        env: 'COPILOT_GITHUB_TOKEN',
+        choice: 'GitHub token',
+        credential: () => ({ type: 'oauth_token', value: randomGithubToken() }),
+      },
+      {
+        tc: 'TC-31.4',
+        env: 'COPILOT_PROVIDER_API_KEY',
+        choice: 'API endpoint and key',
+        credential: () => ({ type: 'api_key', value: randomSecret(), baseUrl: 'https://models.example.com/v1' }),
+      },
+    ],
   },
 ];
 type NewAgent = (typeof NEW_AGENT_RUNS)[number];
@@ -571,7 +612,7 @@ async function expectNowhere(
   await expect(
     page
       .getByRole('main')
-      .getByText(/Running|Idle|Needs you|Paused/)
+      .getByText(/Running|Idle|Needs you|Paused|Done/)
       .first(),
   ).toBeVisible();
   const text = await page.locator('body').innerText();
@@ -820,23 +861,25 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
 // ---- The agents of NEW_AGENT_RUNS. The fake pod runs Claude's adapter for every kind, so these prove that the kind is
 // selected and the run's lifecycle; the plugin's gate proves its CLI. ----
 
-/** A new agent of the row's kind with its model; `credential: null` leaves it with none. */
+/**
+ * A new agent of the row's kind with its model and, unless `credential` says otherwise, the credential of the kind's
+ * first choice; `credential: null` leaves it with none.
+ */
 async function newAgent(
   page: Page,
   handle: string,
   projectId: string,
   row: NewAgent,
-  credential: { type: 'api_key' | 'oauth_token'; value: string } | null = {
-    type: 'api_key',
-    value: `e2e-${randomBytes(8).toString('hex')}`,
-  },
+  credential?: CredentialInput | null,
 ) {
   const agent = await createAgent(page.request, handle, projectId, {
     provider: row.provider,
     name: row.label,
     model: row.model,
   });
-  if (credential !== null) {
+  if (credential === undefined) {
+    await saveCredential(page.request, agent.id, row.provider);
+  } else if (credential !== null) {
     await ok(await page.request.put(`/api/agents/${agent.id}/credential`, { data: credential }), 200, 'credential');
   }
   return agent;
@@ -1000,18 +1043,21 @@ for (const row of NEW_AGENT_RUNS) {
       }
     });
 
-    test(`${row.tc.needsYou}: a ${row.label} run whose agent asks a question reaches needs you`, async ({ page }) => {
-      const { handle, projectId } = await signInAndCreateProject(page);
-      const agent = await newAgent(page, handle, projectId, row);
-      const runId = await runNow(page, handle, projectId, agent.id, 'Ask me first. --fake-question');
-      try {
-        await expectRunDetailAgent(page, handle, projectId, runId, row.label, row.model);
-        await expect(statePill(page, 'Needs you')).toBeVisible({ timeout: 60_000 });
-        expect(await firstLine(runId)).toMatch(new RegExp(`^agentdesk: agent ${row.provider} model `));
-      } finally {
-        await cancelRun(page, runId).catch(() => undefined);
-      }
-    });
+    const { needsYou } = row.tc;
+    if (needsYou !== undefined) {
+      test(`${needsYou}: a ${row.label} run whose agent asks a question reaches needs you`, async ({ page }) => {
+        const { handle, projectId } = await signInAndCreateProject(page);
+        const agent = await newAgent(page, handle, projectId, row);
+        const runId = await runNow(page, handle, projectId, agent.id, 'Ask me first. --fake-question');
+        try {
+          await expectRunDetailAgent(page, handle, projectId, runId, row.label, row.model);
+          await expect(statePill(page, 'Needs you')).toBeVisible({ timeout: 60_000 });
+          expect(await firstLine(runId)).toMatch(new RegExp(`^agentdesk: agent ${row.provider} model `));
+        } finally {
+          await cancelRun(page, runId).catch(() => undefined);
+        }
+      });
+    }
 
     test(`${row.tc.live}: a running ${row.label} run shows its live state, and messages and tool results as they arrive`, async ({
       page,
@@ -1082,96 +1128,96 @@ for (const row of NEW_AGENT_RUNS) {
       }
     });
 
-    test(`${row.tc.printedKey}: a key the pod prints shows in no transcript, log, activity or ticket comment`, async ({
-      page,
-    }) => {
-      const { handle, projectId } = await signInAndCreateProject(page);
-      const key = `e2e-key-${randomBytes(8).toString('hex')}`;
-      const agent = await newAgent(page, handle, projectId, row, { type: 'api_key', value: key });
-      const command = await ruleFor(page, handle, projectId, agent.id);
-      const runId = await commentOnNewTicket(
+    const { printedKey } = row;
+    if (printedKey !== undefined) {
+      test(`${printedKey.tc}: a key the pod prints shows in no transcript, log, activity or ticket comment`, async ({
         page,
-        handle,
-        projectId,
-        `/${command} --fake-long-turn --fake-activity-no-subagents --fake-echo-env=${row.keyEnv}`,
-      );
-      const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
-      const print = (line: string) => appendFile(`${podDir}/log`, `${line}\n`);
-      const b64 = (text: string) => Buffer.from(text).toString('base64');
-      try {
-        await expect
-          .poll(async () => (await podLogLines(runId)).includes('agentdesk: state working'), { timeout: 90_000 })
-          .toBe(true);
-        const ticket = Number.parseInt(((await runOf(page, runId)).ticket?.ref ?? '').replace(/^#/, ''), 10);
-        const comments = async () =>
-          (await postedComments(page))
-            .filter((c) => c.ticketNumber === ticket)
-            .map((c) => c.body)
-            .join('\n');
-
-        // The fake pod holds only a placeholder, so the case hands it the key to print: in its output (a typed line),
-        // in an activity item and in the question it asks, which the app quotes on the ticket.
-        await appendFile(`${podDir}/input`, `key-is ${key}\r`);
-        await expect
-          .poll(async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n'), { timeout: 30_000 })
-          .toContain('key-is ***');
-        await print(
-          `agentdesk: activity ${b64(
-            JSON.stringify({
-              v: 1,
-              ops: [
-                {
-                  kind: 'task',
-                  id: 'e2e-printed-key',
-                  text: `Printed ${key}`,
-                  status: 'running',
-                  source: 'declared',
-                  seq: 1000,
-                  startedAt: new Date().toISOString(),
-                },
-              ],
-            }),
-          )}`,
+      }) => {
+        const { handle, projectId } = await signInAndCreateProject(page);
+        const key = `e2e-key-${randomBytes(8).toString('hex')}`;
+        const agent = await newAgent(page, handle, projectId, row, { type: 'api_key', value: key });
+        const command = await ruleFor(page, handle, projectId, agent.id);
+        const runId = await commentOnNewTicket(
+          page,
+          handle,
+          projectId,
+          `/${command} --fake-long-turn --fake-activity-no-subagents --fake-echo-env=${printedKey.env}`,
         );
-        await print(`agentdesk: state needs_input declared ${b64(`Is the key ${key}?`)}`);
-        await expect.poll(comments, { timeout: 30_000 }).toContain('Is the key ***?');
-        await touchPodFile(runId, 'release-turn');
-        // The typed line queued a second turn: wait for its end, so Finish run is not pressed mid-turn.
-        await expect
-          .poll(async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n'), { timeout: 30_000 })
-          .toContain('Fake agent reply 2');
-        await waitForStatus(page, runId, 'idle');
+        const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
+        const print = (line: string) => appendFile(`${podDir}/log`, `${line}\n`);
+        const b64 = (text: string) => Buffer.from(text).toString('base64');
+        try {
+          await expect
+            .poll(async () => (await podLogLines(runId)).includes('agentdesk: state working'), { timeout: 90_000 })
+            .toBe(true);
+          const ticket = Number.parseInt(((await runOf(page, runId)).ticket?.ref ?? '').replace(/^#/, ''), 10);
+          const comments = async () =>
+            (await postedComments(page))
+              .filter((c) => c.ticketNumber === ticket)
+              .map((c) => c.body)
+              .join('\n');
 
-        await openRunPage(page, handle, projectId, runId);
-        await expect(statePill(page, 'Needs you')).toBeVisible({ timeout: 30_000 });
-        await page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Finish run' }).click();
-        await expect(statePill(page, 'Succeeded')).toBeVisible({ timeout: 60_000 });
-        // The finish comment quotes the last output.
-        await expect.poll(comments, { timeout: 30_000 }).toContain('finished:');
+          // The fake pod holds only a placeholder, so the case hands it the key to print: in its output (a typed line),
+          // in an activity item and in the question it asks, which the app quotes on the ticket.
+          await appendFile(`${podDir}/input`, `key-is ${key}\r`);
+          await expect
+            .poll(async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n'), { timeout: 30_000 })
+            .toContain('key-is ***');
+          await print(
+            `agentdesk: activity ${b64(
+              JSON.stringify({
+                v: 1,
+                ops: [
+                  {
+                    kind: 'task',
+                    id: 'e2e-printed-key',
+                    text: `Printed ${key}`,
+                    status: 'running',
+                    source: 'declared',
+                    seq: 1000,
+                    startedAt: new Date().toISOString(),
+                  },
+                ],
+              }),
+            )}`,
+          );
+          await print(`agentdesk: state needs_input declared ${b64(`Is the key ${key}?`)}`);
+          await expect.poll(comments, { timeout: 30_000 }).toContain('Is the key ***?');
+          await touchPodFile(runId, 'release-turn');
+          // The typed line queued a second turn: wait for its end, so Finish run is not pressed mid-turn.
+          await expect
+            .poll(async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n'), { timeout: 30_000 })
+            .toContain('Fake agent reply 2');
+          await waitForStatus(page, runId, 'idle');
 
-        // TC-15.1: the transcript.
-        await expect(savedTranscript(page)).toContainText('key-is ***', { timeout: 30_000 });
-        expect(JSON.stringify(await transcriptOf(page, runId))).not.toContain(key);
-        // TC-15.2: the run log.
-        const log = await (await page.request.get(`/api/runs/${runId}/log`)).text();
-        expect(log).toContain('***');
-        expect(log).not.toContain(key);
-        // TC-15.3: the activity panel.
-        const activity = page.locator('section').filter({ has: page.getByText('Activity', { exact: true }) });
-        await expect(activity).toContainText('Printed ***');
-        expect(await (await page.request.get(`/api/runs/${runId}/activity`)).text()).not.toContain(key);
-        // TC-15.4: the ticket's comments.
-        expect(await comments()).not.toContain(key);
-        expect(await page.locator('body').innerText()).not.toContain(key);
-      } finally {
-        await cancelRun(page, runId).catch(() => undefined);
-      }
-    });
+          await openRunPage(page, handle, projectId, runId);
+          await expect(statePill(page, 'Needs you')).toBeVisible({ timeout: 30_000 });
+          await page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Finish run' }).click();
+          await expect(statePill(page, 'Succeeded')).toBeVisible({ timeout: 60_000 });
+          // The finish comment quotes the last output.
+          await expect.poll(comments, { timeout: 30_000 }).toContain('finished:');
 
-    for (const clash of [
-      { tc: row.tc.clash, type: 'api_key', env: row.keyEnv, choice: 'API key' },
-      { tc: row.tc.otherClash, type: row.otherType, env: row.otherKeyEnv, choice: 'the other key choice' },
-    ] as const) {
+          // TC-15.1: the transcript.
+          await expect(savedTranscript(page)).toContainText('key-is ***', { timeout: 30_000 });
+          expect(JSON.stringify(await transcriptOf(page, runId))).not.toContain(key);
+          // TC-15.2: the run log.
+          const log = await (await page.request.get(`/api/runs/${runId}/log`)).text();
+          expect(log).toContain('***');
+          expect(log).not.toContain(key);
+          // TC-15.3: the activity panel.
+          const activity = page.locator('section').filter({ has: page.getByText('Activity', { exact: true }) });
+          await expect(activity).toContainText('Printed ***');
+          expect(await (await page.request.get(`/api/runs/${runId}/activity`)).text()).not.toContain(key);
+          // TC-15.4: the ticket's comments.
+          expect(await comments()).not.toContain(key);
+          expect(await page.locator('body').innerText()).not.toContain(key);
+        } finally {
+          await cancelRun(page, runId).catch(() => undefined);
+        }
+      });
+    }
+
+    for (const clash of row.clashes) {
       test(`${clash.tc}: a project variable ${clash.env} fails a ${row.label} run on ${clash.choice}, naming only the variable`, async ({
         page,
       }) => {
@@ -1182,10 +1228,7 @@ for (const row of NEW_AGENT_RUNS) {
           201,
           'project variable',
         );
-        const agent = await newAgent(page, handle, projectId, row, {
-          type: clash.type,
-          value: `e2e-${randomBytes(8).toString('hex')}`,
-        });
+        const agent = await newAgent(page, handle, projectId, row, clash.credential());
         const runId = await runNow(page, handle, projectId, agent.id);
         await waitForStatus(page, runId, 'failed', 90_000);
         expect((await runOf(page, runId)).failureReason).toContain(clash.env);
@@ -1202,27 +1245,62 @@ for (const row of NEW_AGENT_RUNS) {
       });
     }
 
-    test(`${row.tc.otherStarts}: a project variable ${row.otherKeyEnv} does not stop a ${row.label} run on "API key"`, async ({
-      page,
-    }) => {
-      const { handle, projectId } = await signInAndCreateProject(page);
-      await ok(
-        await page.request.post(`/api/projects/${projectId}/env-vars`, {
-          data: { name: row.otherKeyEnv, value: `e2e-var-${randomBytes(8).toString('hex')}` },
-        }),
-        201,
-        'project variable',
-      );
-      const agent = await newAgent(page, handle, projectId, row);
-      const runId = await runNow(page, handle, projectId, agent.id);
-      try {
-        await waitForStatus(page, runId, 'idle', 90_000);
-        const run = await runOf(page, runId);
-        expect(run.failureReason).toBeNull();
-        expect(run.startedAt).not.toBeNull();
-      } finally {
-        await cancelRun(page, runId).catch(() => undefined);
-      }
-    });
+    const { otherStarts } = row;
+    if (otherStarts !== undefined) {
+      test(`${otherStarts.tc}: a project variable ${otherStarts.env} does not stop a ${row.label} run on "API key"`, async ({
+        page,
+      }) => {
+        const { handle, projectId } = await signInAndCreateProject(page);
+        await ok(
+          await page.request.post(`/api/projects/${projectId}/env-vars`, {
+            data: { name: otherStarts.env, value: `e2e-var-${randomBytes(8).toString('hex')}` },
+          }),
+          201,
+          'project variable',
+        );
+        const agent = await newAgent(page, handle, projectId, row);
+        const runId = await runNow(page, handle, projectId, agent.id);
+        try {
+          await waitForStatus(page, runId, 'idle', 90_000);
+          const run = await runOf(page, runId);
+          expect(run.failureReason).toBeNull();
+          expect(run.startedAt).not.toBeNull();
+        } finally {
+          await cancelRun(page, runId).catch(() => undefined);
+        }
+      });
+    }
   });
 }
+
+test("TC-8.3: a GitHub Copilot CLI run on its own provider reaches done; its log shows the address's origin, never the key", async ({
+  page,
+}) => {
+  const { handle, projectId } = await signInAndCreateProject(page);
+  const agent = await createAgent(page.request, handle, projectId, {
+    provider: 'github-copilot-cli',
+    name: 'GitHub Copilot CLI',
+    model: 'my-model-a',
+  });
+  // Not saveOwnProvider: the case has to know the key to look for it.
+  const key = `e2e-key-${randomBytes(8).toString('hex')}`;
+  await ok(
+    await page.request.put(`/api/agents/${agent.id}/credential`, {
+      data: { type: 'api_key', value: key, baseUrl: 'https://models.example.com/v1' },
+    }),
+    200,
+    'endpoint and key',
+  );
+  const runId = await runNow(page, handle, projectId, agent.id, 'Update the docs. --fake-done');
+  try {
+    await openRunPage(page, handle, projectId, runId);
+    await expect(statePill(page, 'Done')).toBeVisible({ timeout: 60_000 });
+    const line = await firstLine(runId);
+    expect(line).toBe(
+      'agentdesk: agent github-copilot-cli model my-model-a effort default endpoint https://models.example.com',
+    );
+    await expectNowhere(page, handle, projectId, runId, [key], line);
+  } finally {
+    await cancelRun(page, runId).catch(() => undefined);
+  }
+});
