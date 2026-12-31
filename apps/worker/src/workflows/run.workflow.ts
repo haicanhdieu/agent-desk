@@ -91,6 +91,8 @@ import {
   keepSessionRejection,
   nextTurnState,
   replyRejection,
+  REPLY_REFUSED_TYPED,
+  TYPED_REPLY_REJECTION,
   stopSessionRejection,
   stopSessionSettled,
   stoppedStatus,
@@ -745,7 +747,11 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           parkKind,
           patched: ticketReply,
         });
-        if (rejection !== undefined) throw ApplicationFailure.nonRetryable(rejection, 'NotWaiting');
+        if (rejection !== undefined) {
+          // The detail lets intake tell the ticket; a rejected update is not in history, so no patch is needed.
+          const details = rejection === TYPED_REPLY_REJECTION ? [REPLY_REFUSED_TYPED] : [];
+          throw ApplicationFailure.nonRetryable(rejection, 'NotWaiting', ...details);
+        }
         if (typeof arg?.text !== 'string' || arg.text.trim() === '' || typeof arg.login !== 'string') {
           throw ApplicationFailure.nonRetryable('The reply has no text', 'InvalidReply');
         }

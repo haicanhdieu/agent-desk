@@ -74,6 +74,13 @@ export interface IntakeDeps {
 export const OWNER_UNDETECTED_NOTICE =
   "Agent Desk did not start this command: it could not work out which person's run posted the comment, so there is no owner to start it as. Post the command again yourself to start it.";
 
+/**
+ * Posted on the ticket when a `/reply` is refused because a person typed into the waiting run. Fixed text, never the reply,
+ * and its first line is not a command.
+ */
+export const REPLY_TYPED_NOTICE =
+  "Agent Desk could not resume the run from your reply: a person has typed in the run's terminal since the agent started waiting. The run did not take the reply and is still waiting.\n\nAnswer in the run's terminal, or try `/reply` again later.";
+
 /** Where to post `OWNER_UNDETECTED_NOTICE`, decided inside the intake transaction and posted after it commits. */
 export interface OwnerNotice {
   side: TicketSide;
@@ -210,6 +217,8 @@ export async function fetchBySide(
 interface PendingReply {
   inboundId: string;
   reply: RunReply;
+  /** Where a refusal is told. */
+  notice: OwnerNotice;
 }
 
 type Routed = IntakeResult & { notice?: OwnerNotice; delivery?: PendingReply; resolve?: PendingTriggerRef };
@@ -401,6 +410,7 @@ async function takesEvent(
 const REPLY_OUTCOME = {
   delivered: 'reply_delivered',
   not_waiting: 'ignored_reply_not_waiting',
+  typed_into: 'ignored_reply_not_waiting',
   error: 'error',
 } as const;
 
@@ -412,9 +422,12 @@ async function deliverPendingReply(
   runId: string | undefined,
 ): Promise<IntakeResult> {
   let outcome: string = REPLY_OUTCOME.error;
+  let typedInto = false;
   if (runId !== undefined) {
     try {
-      outcome = REPLY_OUTCOME[await deps.deliverReply(target.orgId, runId, pending.reply)];
+      const delivery = await deps.deliverReply(target.orgId, runId, pending.reply);
+      typedInto = delivery === 'typed_into';
+      outcome = REPLY_OUTCOME[delivery];
     } catch (err) {
       // Error name only: the message may echo the reply.
       deps.log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'reply delivery threw');
@@ -423,37 +436,39 @@ async function deliverPendingReply(
   await withOrg(deps.db, target.orgId, (tx) =>
     tx.update(inboundEvents).set({ outcome }).where(eq(inboundEvents.id, pending.inboundId)),
   );
+  if (typedInto) await postTicketNotice(deps, pending.notice, REPLY_TYPED_NOTICE, 'reply refusal notice not posted');
   return { outcome, ...(runId !== undefined ? { runId } : {}) };
 }
 
+type NoticeDeps = Pick<IntakeDeps, 'host' | 'log' | 'ticketTimeoutMs'>;
+
+export async function postOwnerNotice(deps: NoticeDeps, notice: OwnerNotice): Promise<void> {
+  await postTicketNotice(deps, notice, OWNER_UNDETECTED_NOTICE, 'owner notice not posted');
+}
+
 /** Best effort: a failed or slow post is logged by error name and never changes the intake outcome. */
-export async function postOwnerNotice(
-  deps: Pick<IntakeDeps, 'host' | 'log' | 'ticketTimeoutMs'>,
-  notice: OwnerNotice,
-): Promise<void> {
+async function postTicketNotice(deps: NoticeDeps, notice: OwnerNotice, text: string, failed: string): Promise<void> {
   const { project, ticketRef } = notice;
   const issueOfRepository = notice.side === 'code' && notice.ticketKind === 'issue';
   const post = async (): Promise<void> => {
     if (notice.side === 'board') {
-      // The owner notice goes to the board only when the project has one.
+      // A notice goes to the board only when the project has one.
       if (!project.board) return;
       const bound = await deps.host.bind(project.board);
-      await bound.board().comment({ boardPath: project.boardPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
+      await bound.board().comment({ boardPath: project.boardPath, ref: ticketRef, text });
       return;
     }
     const bound = await deps.host.bind(project.code);
     if (issueOfRepository) {
-      await bound.board().comment({ boardPath: project.repoPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
+      await bound.board().comment({ boardPath: project.repoPath, ref: ticketRef, text });
       return;
     }
-    await bound
-      .code()
-      .commentOnChangeRequest({ repoPath: project.repoPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
+    await bound.code().commentOnChangeRequest({ repoPath: project.repoPath, ref: ticketRef, text });
   };
   try {
     await withTimeout(post(), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS);
   } catch (err) {
-    deps.log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'owner notice not posted');
+    deps.log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, failed);
   }
 }
 
@@ -763,7 +778,8 @@ async function decideInTx(
       )
       .limit(1);
     if (delivered) return finish('duplicate_comment', 'this reply was already delivered');
-    return { outcome: routing.outcome, runId: routing.runId, delivery: { inboundId, reply: routing.reply } };
+    const notice = { side: event.side, project: proj, ticketRef: event.ticketRef, ticketKind: event.ticketKind };
+    return { outcome: routing.outcome, runId: routing.runId, delivery: { inboundId, reply: routing.reply, notice } };
   }
 
   // The same comment may arrive through both channels under different delivery ids.

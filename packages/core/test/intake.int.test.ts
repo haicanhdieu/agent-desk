@@ -38,6 +38,7 @@ import {
   OWNER_UNDETECTED_NOTICE,
   processSpawnerFiring,
   processTicketEvent,
+  REPLY_TYPED_NOTICE,
   resolvePendingTrigger,
   runPodConfigFrom,
   settleWaitingPendingTriggers,
@@ -2493,6 +2494,21 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect(h.startRun).not.toHaveBeenCalled();
   });
 
+  it('a reply refused because a person typed tells the ticket that the reply failed', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    h.deliverReply.mockResolvedValueOnce('typed_into');
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_not_waiting');
+    expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      boardPath: s.repoPath,
+      ref: '7',
+      text: REPLY_TYPED_NOTICE,
+    });
+    expect(REPLY_TYPED_NOTICE).toMatch(/^Agent Desk could not resume the run from your reply/);
+    expect(await outcomesOf(s)).toEqual(['ignored_reply_not_waiting']);
+  });
+
   it('a not_waiting answer records ignored_reply_not_waiting', async () => {
     const s = await seed();
     await waitingRun(s);
@@ -2500,6 +2516,7 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     h.deliverReply.mockResolvedValueOnce('not_waiting');
     expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_not_waiting');
     expect(await outcomesOf(s)).toEqual(['ignored_reply_not_waiting']);
+    expect(h.comment).not.toHaveBeenCalled();
   });
 
   it.each(['error result', 'a throwing deliverer'])('%s records error and does not throw', async (kind) => {

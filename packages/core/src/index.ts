@@ -23,6 +23,7 @@ export {
   IGNORED_SIDE_POLLING,
   IGNORED_SIDE_NO_TRIGGER,
   OWNER_UNDETECTED_NOTICE,
+  REPLY_TYPED_NOTICE,
   TicketFetchTimeoutError,
   processTicketEvent,
   type IntakeChannel,

@@ -34,6 +34,14 @@ describe('makeDeliverReply', () => {
     await expect(makeDeliverReply(fake(err).client)('org', 'run1', reply)).resolves.toBe('not_waiting');
   });
 
+  it('maps a NotWaiting failure that says a person typed to typed_into', async () => {
+    const err = Object.assign(new Error('update failed'), {
+      name: 'WorkflowUpdateFailedError',
+      cause: { type: 'NotWaiting', message: 'run is not waiting', details: ['typed_into'] },
+    });
+    await expect(makeDeliverReply(fake(err).client)('org', 'run1', reply)).resolves.toBe('typed_into');
+  });
+
   it('maps any other failure to error and logs only the error name', async () => {
     const logged: string[] = [];
     const log = { warn: (obj: Record<string, unknown>, msg: string) => logged.push(JSON.stringify({ obj, msg })) };

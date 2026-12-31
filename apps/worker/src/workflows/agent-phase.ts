@@ -133,6 +133,12 @@ export function stopSessionRejection(input: StopSessionInput): string | undefine
   return undefined;
 }
 
+/** Why a reply to an idle run is refused once a person has typed into it. */
+export const TYPED_REPLY_REJECTION = 'A person has typed since the agent started waiting';
+
+/** Mirrors REPLY_REFUSED_TYPED in @agentdesk/core (workflow code cannot import core); a test asserts equality. */
+export const REPLY_REFUSED_TYPED = 'typed_into';
+
 export interface ReplyRejectionInput {
   phase: RunPhase;
   /** Terminals the workflow counts as attached; 0 for a run with the idle release, where an open terminal is no activity. */
@@ -163,7 +169,7 @@ export function replyRejection(input: ReplyRejectionInput): string | undefined {
   switch (input.phase) {
     case 'idle':
       if (input.attached > 0) return 'A person is attached to this run';
-      return input.typedSinceIdle ? 'A person has typed since the agent started waiting' : undefined;
+      return input.typedSinceIdle ? TYPED_REPLY_REJECTION : undefined;
     case 'parked':
       return input.parkKind === 'needs_input' ? undefined : 'This run is not waiting for an answer';
     case 'ending':
