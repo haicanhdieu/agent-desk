@@ -139,7 +139,7 @@ Versions are the major versions in the manifests. For packages below 1.0, the mi
 | Observability      | OpenTelemetry 2, pino 10                                 | Optional traces, API logs                                                            |
 | Tests              | Vitest 5, Testcontainers 12, Playwright 1, MSW 2         | Unit, integration on real Postgres, e2e, mocked API                                  |
 | Code quality       | ESLint 10, Prettier 3                                    | Lint and format                                                                      |
-| Agent CLIs         | Claude Code 2, Codex 0.179, OpenCode 2                   | Installed in the runner image, exact versions pinned per plugin                      |
+| Agent CLIs         | Claude Code 2, Codex 0.179, OpenCode 2, Gemini CLI 0.74  | Installed in the runner image, exact versions pinned per plugin                      |
 | Delivery           | Docker images, GitHub Actions, GitHub Container Registry | Four arm64 images: `api`, `worker`, `web`, `runner`                                  |
 
 **Deployment manifests: none in this repo.** There is no Helm chart, Kustomize or Terraform. `docker-compose.yml` and `process-compose.yaml` are for local development only. **Planned:** one Helm chart delivered by Flux, with a values file per target. See [ADR-0113](adr/0113-build-ci-and-deployment.md).
@@ -200,14 +200,14 @@ Shared code uses neutral words such as connection, code, board and agent. Provid
 | Kind                             | Packages                                              | What it provides                                                                    |
 | -------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Connector (`*-scm`, `*-tracker`) | GitHub, GitLab (code and board); Jira, Trello (board) | Connecting, webhooks, tickets, comments, repositories, user lookup                  |
-| Agent (`*-agent`)                | Claude Code, Codex, OpenCode                          | Models, credentials, launch settings, and a `runner/` folder of scripts for the pod |
+| Agent (`*-agent`)                | Claude Code, Codex, OpenCode, Gemini CLI              | Models, credentials, launch settings, and a `runner/` folder of scripts for the pod |
 | Login (`*-login`)                | GitHub, GitLab, Google, Keycloak, OIDC                | Sign-in endpoints and profile mapping                                               |
 | Development only                 | `fake-scm`                                            | A local code host and board. Production refuses it.                                 |
 
 How it fits together:
 
 - **A plugin is a manifest plus a runtime.** The manifest is data: names, form fields, help text, secret shapes. The web app renders it without knowing the provider.
-- **Agent plugins preview repository plugins.** Each names the config files it reads and parses them for the API, so the runner's setup tab can list, per agent, what a run will install ([ADR-0114](adr/0114-plugin-availability.md)).
+- **Agent plugins preview repository plugins.** Claude Code, Codex and OpenCode each name the config files they read and parse them for the API, so the runner's setup tab can list, per agent, what a run will install ([ADR-0114](adr/0114-plugin-availability.md)). Gemini CLI installs none.
 - **Plugins declare pod access.** `podAccess` lists the hosts, paths and credentials a run may use. The worker turns it into the broker grant. No declaration means no access.
 - **Installing is a build and config choice.** `packages/core/src/providers/builtin.ts` lists the packages in the build. `PROVIDER_PLUGINS` selects connectors and agents. Platform and organization switches can then turn those off. Login methods are set up by platform admins instead.
 - **The contract is versioned.** `CONTRACT_VERSION` is `2.23.0`. A connector or agent with another major version is not loaded; a login plugin with one stops the API at boot.
@@ -463,7 +463,7 @@ More in [ADR-0110](adr/0110-live-view-terminal-sse-transcript.md).
 
 #### The threat
 
-A run pod holds an AI agent that reads text strangers may have written, and it can run any command. Claude Code and Codex start with their own permission prompts and sandbox switched off, because the pod is the sandbox. Repository hooks, setup scripts and agent plugins run there too.
+A run pod holds an AI agent that reads text strangers may have written, and it can run any command. Claude Code, Codex and Gemini CLI start with their own permission prompts and sandbox switched off, because the pod is the sandbox. Repository hooks, setup scripts and agent plugins run there too.
 
 So the design assumes the code in the pod is hostile. It must not reach the cluster, other runs or real credentials, and it must end on time.
 
@@ -524,7 +524,7 @@ A container with **Full** network access has no gateway. It calls the broker its
 | Locked room          | A limited container runs in its own user and network namespace. The gateway's socket is the only way out. If the room cannot be made, the start fails.                  | `images/runner/room.sh`, `room-relay.pl`              |
 | Site rules           | Checks host, port and path of each request, per container. Looks up only allowed names.                                                                                 | `packages/core/src/gateway/`                          |
 | Credential broker    | Adds real credentials outside the pod, on allowed routes only.                                                                                                          | `packages/core/src/broker/`                           |
-| Agent settings       | For Claude Code and Codex, Agent Desk's hooks are system-level settings under `/etc`, which a repository cannot override.                                               | `images/runner/Dockerfile`, `plugins/*-agent/runner/` |
+| Agent settings       | For Claude Code, Codex and Gemini CLI, Agent Desk's hooks are system-level settings under `/etc`; Gemini CLI also starts with the repository untrusted.                 | `images/runner/Dockerfile`, `plugins/*-agent/runner/` |
 | Image                | The base image is pinned by digest and agent CLIs by exact version. Extra tools are checked by SHA-256.                                                                 | `images/runner/`                                      |
 
 #### Containers
@@ -557,7 +557,7 @@ The broker also checks that the caller's address is the live pod of that exact r
 | Credential                                   | In the pod?                                                        |
 | -------------------------------------------- | ------------------------------------------------------------------ |
 | Code host, board and agent credentials       | Placeholder only                                                   |
-| Codex and OpenCode sign-in files             | A rebuilt file with placeholders and no refresh token              |
+| Codex, OpenCode and Gemini CLI sign-in files | A rebuilt file with placeholders and no stored refresh token       |
 | **Gateway** project secrets                  | Placeholder only                                                   |
 | **Setup only** project secrets               | Real value, in the `setup` container only                          |
 | **Exposed** project secrets                  | Real value, readable by the agent                                  |
@@ -646,7 +646,7 @@ agent-desk/
 ├── plugins/                 one package per plugin
 │   ├── <name>-scm/          github, gitlab, fake
 │   ├── <name>-tracker/      jira, trello
-│   ├── <name>-agent/        claude, codex, opencode (each with runner/)
+│   ├── <name>-agent/        claude, codex, opencode, gemini-cli (each with runner/)
 │   └── <name>-login/        github, gitlab, google, keycloak, oidc
 ├── images/runner/           run pod image: Dockerfile, entrypoint, agents, seccomp
 ├── docs/

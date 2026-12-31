@@ -140,12 +140,12 @@ Everything here is available unless marked **Partial** or **Planned**.
 - Skills are viewed, created and edited in the web app. Every change opens a pull or merge request, so a person can review it.
 - Two starter skills, `code-build` and `code-review`, are offered during project setup.
 - A spawner can use a custom prompt instead of a skill.
-- **Partial:** usage and cost. Claude Code runs show tokens and an estimated cost. OpenCode shows tokens without a cost. Codex shows neither.
+- **Partial:** usage and cost. Claude Code runs show tokens and an estimated cost. OpenCode and Gemini CLI show tokens without a cost. Codex shows neither.
 
 ### Watching and stepping in
 
 - Live status, a readable transcript, and the agent's real terminal in the browser.
-- The agent's current tasks and subagents. Codex reports subagents only.
+- The agent's current tasks and subagents. Codex and Gemini CLI report subagents only.
 - Actions: Finish, Stop, Resume, Cancel, and Keep session for more time.
 - Stopped or idle sessions are kept for a set time, so work can resume where it left off.
 - If a sandbox crashes, the run is paused rather than failed, and can resume automatically up to a set limit.
@@ -201,22 +201,23 @@ One plugin can be both repository and board. Signing in with GitHub and connecti
 | Claude Code                                      | Agent                | A Claude subscription token, or an API key                                  |
 | OpenAI Codex                                     | Agent                | A sign-in file, or an API key                                               |
 | OpenCode                                         | Agent                | A credentials file, or an API address and key. Can be empty                 |
+| Gemini CLI                                       | Agent                | An API key, a Google Cloud API key for Vertex AI, or a Google sign-in file  |
 | GitHub, GitLab, Google, Keycloak, OpenID Connect | Sign-in              | A platform admin enters the details of an app registered with that provider |
 
-OpenID Connect covers any other identity system that supports that standard. A "fake" plugin exists for development and tests only.
+Gemini CLI was tested against stand-in Google servers only, not checked with a real account. OpenID Connect covers any other identity system that supports that standard. A "fake" plugin exists for development and tests only.
 
-**Planned:** more agents (Gemini CLI, Copilot CLI and others), and more boards, such as Monday and Asana. Ready-made workflows outside software development are also planned. Every project needs a code repository, even if its tickets live elsewhere.
+**Planned:** more agents (GitHub Copilot CLI and others), and more boards, such as Monday and Asana. Ready-made workflows outside software development are also planned. Every project needs a code repository, even if its tickets live elsewhere.
 
 ### Turning a plugin on
 
 Repository, board and agent plugins pass through four steps:
 
-| Level        | Who                                        | What they do                                                                                     |
-| ------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| Installation | Operator                                   | Lists the installed plugins. By default: GitHub and the three agents, not GitLab, Jira or Trello |
-| Platform     | Platform admin                             | Switches a plugin on or off for everyone                                                         |
-| Organization | Owner or admin                             | Switches it on or off for this organization, if the platform allows it                           |
-| Project      | Owner, organization admin or project admin | Connects an account or adds an agent, and enters the credential. There is no on/off switch       |
+| Level        | Who                                        | What they do                                                                                    |
+| ------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Installation | Operator                                   | Lists the installed plugins. By default: GitHub and the four agents, not GitLab, Jira or Trello |
+| Platform     | Platform admin                             | Switches a plugin on or off for everyone                                                        |
+| Organization | Owner or admin                             | Switches it on or off for this organization, if the platform allows it                          |
+| Project      | Owner, organization admin or project admin | Connects an account or adds an agent, and enters the credential. There is no on/off switch      |
 
 Installed plugins start switched on, unless the operator changes that default.
 

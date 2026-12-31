@@ -776,15 +776,15 @@ WI-7, WI-8. Covers BR-1 (the Gemini half of TC-1.1 and TC-1.3), BR-2 (TC-2.1), B
 
 WI-9. ADRs cite code paths only, never this plan or the spec.
 
-- [ ] **Step 1: ADRs**, each with its `Last verified` line.
+- [x] **Step 1: ADRs**, each with its `Last verified` line.
   - 0105: the plugin and its install digest; the gap where no hook fires (sign-in screen, quota, overload, unknown model), so the run stays "working".
   - 0107: the three credentials and the sign-in file through the broker; the settings copy with random hook names and its limit (same user); the managed config target; modes set in the copy loop.
   - 0111, "Agent plugins": Gemini CLI, no effort levels, no prices, "not checked with a real account"; it starts under a random session id that `prepare.sh` saves in `$HOME/.agentdesk/agent-session-id`, a resume reopens exactly that id and never the latest session, and a missing or invalid id ends the pod with "resume failed (no saved session)", exit 79. Cite `commands.sh` and `prepare.sh`.
   - 0111, "Consequences and known gaps": after `/clear` in the terminal, a resume reopens the conversation from before it.
-- [ ] **Step 2: Runbooks.** `build-an-agent-plugin.md`: every built-in sets `install.sha256`; add `gate/spec.ts`, `pluginsInstall`, the app Dockerfiles, the CI and coverage lists, the fake-pod table, managed config modes and the guide step. `recapture-activity-fixtures.md`: how Task 5 captured the Gemini fixtures. `local-dev.md` and `platform-setup.md`: the new id, and that an own `PROVIDER_PLUGINS` must add it.
-- [ ] **Step 3: Briefs and README.** Gemini CLI moves from planned to available; Copilot stays planned. Plugin table, usage and activity lines, agent CLIs, sign-in files and the plugin folder tree.
-- [ ] **Step 4: Check** every claim against the branch and each cited path with `ls`. If the build differs from the spec, report it to the human.
-- [ ] **Step 5: Commit** `docs: describe the Gemini CLI agent`.
+- [x] **Step 2: Runbooks.** `build-an-agent-plugin.md`: every built-in sets `install.sha256`; add `gate/spec.ts`, `pluginsInstall`, the app Dockerfiles, the CI and coverage lists, the fake-pod table, managed config modes and the guide step. `recapture-activity-fixtures.md`: how Task 5 captured the Gemini fixtures. `local-dev.md` and `platform-setup.md`: the new id, and that an own `PROVIDER_PLUGINS` must add it.
+- [x] **Step 3: Briefs and README.** Gemini CLI moves from planned to available; Copilot stays planned. Plugin table, usage and activity lines, agent CLIs, sign-in files and the plugin folder tree.
+- [x] **Step 4: Check** every claim against the branch and each cited path with `ls`. If the build differs from the spec, report it to the human.
+- [x] **Step 5: Commit** `docs: describe the Gemini CLI agent`.
 
 ---
 

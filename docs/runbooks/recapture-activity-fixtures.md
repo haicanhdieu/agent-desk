@@ -1,31 +1,37 @@
 # Re-capture the activity fixtures
 
-Replace the hand-written activity fixtures with payloads captured from a real run of each agent CLI, and re-capture them whenever a CLI pin changes. Rules: [ADR-0108](../adr/0108-run-lifecycle.md) (activity line) and [ADR-0111](../adr/0111-agents-models-prompts-usage.md) (the runner folder owns the mapper).
+Replace the hand-written or fake-host activity fixtures with payloads captured from a real run of each agent CLI, and re-capture them whenever a CLI pin changes. Rules: [ADR-0108](../adr/0108-run-lifecycle.md) (activity line) and [ADR-0111](../adr/0111-agents-models-prompts-usage.md) (the runner folder owns the mapper).
 
-**Applies to:** the Claude, Codex and OpenCode plugins.
+**Applies to:** the Claude, Codex, OpenCode and Gemini CLI plugins.
 
 ## Status today
 
 The Codex and OpenCode activity fixtures are **hand-written** to each CLI's documented hook shapes, and scrubbed. They are not captured from a live run, and were written for the versions in the last column, older than the current pins (Codex 0.179.0, OpenCode 2.6.7); this is an open item. The Claude ones are now captured from 2.1.357, except two events the run did not produce. The mappers are tested against them, so a real payload that differs from the docs is not yet caught.
 
-| Plugin   | Where the activity payloads live                                       | Pin (in `runner.json`) | Fixtures written for |
-| -------- | ---------------------------------------------------------------------- | ---------------------- | -------------------- |
-| Claude   | `plugins/claude-agent/runner/test/fixtures/activity-*.json`            | `2.1.357`              | `2.1.357`            |
-| Codex    | `recordedEvents` in `plugins/codex-agent/runner/test/activity.test.ts` | `0.179.0`              | `0.172.0`            |
-| OpenCode | `plugins/opencode-agent/runner/test/fixtures/activity-*.json`          | `2.6.7`                | `2.4.4`              |
+| Plugin     | Where the activity payloads live                                          | Pin (in `runner.json`) | Fixtures written for |
+| ---------- | ------------------------------------------------------------------------- | ---------------------- | -------------------- |
+| Claude     | `plugins/claude-agent/runner/test/fixtures/activity-*.json`               | `2.1.357`              | `2.1.357`            |
+| Codex      | `recordedEvents` in `plugins/codex-agent/runner/test/activity.test.ts`    | `0.179.0`              | `0.172.0`            |
+| OpenCode   | `plugins/opencode-agent/runner/test/fixtures/activity-*.json`             | `2.6.7`                | `2.4.4`              |
+| Gemini CLI | `plugins/gemini-cli-agent/runner/test/fixtures/gemini-hooks/events.jsonl` | `0.74.1`               | `0.74.1`, fake hosts |
+
+## How the Gemini CLI fixtures were recorded
+
+The pinned `@google/gemini-cli` 0.74.1 ran in a `node:22` slim container (linux-arm64) under tmux, on a Docker network with no route out, against fake Google hosts with placeholder credentials. The hook payloads and the session log were saved and scrubbed; no file is hand-written, and nothing is checked with a real account. What was recorded and what was cut is in `plugins/gemini-cli-agent/runner/test/fixtures/README.md`; the CLI facts found on the way, each marked documented or observed, are in `plugins/gemini-cli-agent/test/fixtures/spike.json`. The repository has no script that replays this capture.
 
 ## Steps
 
 1. Start a run of the agent on the pinned CLI version, from a pod (devbox or the cluster you use; see [local-dev.md](local-dev.md)). Give it a task that makes the agent plan (a todo list), start a helper (a subagent) and run a long shell command in the background.
-2. Capture the raw hook input of each event the mapper handles, one file per event: Claude and Codex pass it to the hook command on stdin as JSON, OpenCode hands its plugin the event objects. Log it from a throwaway copy of the hook in the pod; never commit the raw capture.
+2. Capture the raw hook input of each event the mapper handles, one file per event: Claude, Codex and Gemini CLI pass it to the hook command on stdin as JSON, OpenCode hands its plugin the event objects. Log it from a throwaway copy of the hook in the pod; never commit the raw capture.
 3. Scrub each file: replace the session id, paths, ticket text and any token with placeholders. Keep a fake secret in `command` fields on purpose where a test asserts the mapper never puts it on the wire (`activity-stop-shell.json`).
-4. Replace the matching fixture, keep the file names, and update the date and "hand-written" note in `fixtures/README.md` (Claude) or in the test header (Codex, OpenCode) to say it is now captured, with the CLI version.
+4. Replace the matching fixture, keep the file names, and update the date and the note in `fixtures/README.md` (Claude, Gemini CLI) or in the test header (Codex, OpenCode) to say it is now captured, with the CLI version.
 5. Run the activity cases only:
 
 ```sh
 pnpm --filter @agentdesk/plugin-claude-agent exec vitest run runner/test/activity.test.ts -t "<case>"
 pnpm --filter @agentdesk/plugin-codex-agent exec vitest run runner/test/activity.test.ts -t "<case>"
 pnpm --filter @agentdesk/plugin-opencode-agent exec vitest run runner/test/activity.test.ts -t "<case>"
+pnpm --filter @agentdesk/plugin-gemini-cli-agent exec vitest run runner/test/activity.test.ts -t "<case>"
 ```
 
 6. Diff the result against the old fixtures. A changed field name or event order is a mapper bug or a changed CLI: fix `activity.mjs`, not the fixture, unless the fixture was wrong. Do not weaken an assertion to get green.
