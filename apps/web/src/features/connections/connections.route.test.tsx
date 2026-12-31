@@ -95,7 +95,7 @@ const openChoices = async (user: UserEvent) => {
 /** Add connection, then the plugin's choice: its first step opens. */
 const addPlugin = async (user: UserEvent, name: string) => {
   const choices = await openChoices(user);
-  await user.click(within(choices).getByRole('radio', { name: new RegExp(name) }));
+  await user.click(within(choices).getByRole('radio', { name }));
   return addPane();
 };
 const searchOf = (router: RenderedRoute['router']) => new URLSearchParams(router.state.location.searchStr);
@@ -372,7 +372,7 @@ describe('project Connections page: effective plugins', () => {
     const { user } = await open('owner', PATH, undefined, ['github', 'jira']);
     await heading();
     const choices = await openChoices(user);
-    expect(within(choices).getByRole('radio', { name: /GitHub/ })).toBeInTheDocument();
+    expect(within(choices).getByRole('radio', { name: 'GitHub' })).toBeInTheDocument();
     expect(within(choices).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
     expect(within(choices).queryByRole('radio', { name: /GitLab/ })).toBeNull();
     expect(within(choices).queryByRole('radio', { name: /Trello/ })).toBeNull();
@@ -1013,7 +1013,7 @@ describe('the pane follows ?add= and ?reconnect=', () => {
     await heading();
     const pane = await addPane();
     expect(within(pane).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
-    expect(within(pane).getByRole('radio', { name: /GitHub/ })).toBeInTheDocument();
+    expect(within(pane).getByRole('radio', { name: 'GitHub' })).toBeInTheDocument();
   });
 
   it("?add=<known id> opens that plugin's step with empty fields", async () => {

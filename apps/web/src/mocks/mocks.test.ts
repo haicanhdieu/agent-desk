@@ -640,8 +640,16 @@ describe('agent configuration fixtures', () => {
 
 describe('agent pane views', () => {
   it('has one capability view per runnable kind, with its kind', () => {
-    expect(agentKindViews.map((k) => k.kind)).toEqual(['claude', 'codex', 'opencode']);
+    expect(agentKindViews.map((k) => k.kind)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+      'gemini-cli',
+      'github-copilot-cli',
+    ]);
     expect(agentKindViews.find((k) => k.kind === 'opencode')?.credentialOptional).toBe(true);
+    expect(agentKindViews.find((k) => k.kind === 'gemini-cli')?.label).toBe('Gemini CLI');
+    expect(agentKindViews.find((k) => k.kind === 'github-copilot-cli')?.label).toBe('GitHub Copilot CLI');
   });
 
   it('builds one pane agent per agent fixture without any secret field', () => {
