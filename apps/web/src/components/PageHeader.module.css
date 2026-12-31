@@ -44,3 +44,15 @@
     flex-wrap: wrap;
   }
 }
+
+/* A short window (not the phone layout): the title column shrinks before the actions wrap to a row of their own, and
+   the meta is one scrolling line, so a long description does not push the page's panels out of the window. */
+@media (min-width: 640px) and (max-height: 600px) {
+  .title {
+    flex: 1 1 320px;
+  }
+  .meta {
+    max-height: 1lh;
+    overflow-y: auto;
+  }
+}
