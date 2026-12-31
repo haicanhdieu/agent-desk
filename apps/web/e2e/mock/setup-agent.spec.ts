@@ -778,3 +778,18 @@ test.describe('tier1 BR-3: the Gemini CLI card of the Agent step', () => {
     await expect(credentialTypes(page).getByRole('radio', { name: 'API key', exact: true })).toBeChecked();
   });
 });
+
+test.describe('tier1 BR-23: the GitHub Copilot CLI card of the Agent step', () => {
+  test('TC-23.4: two choices, and the address field shows only after "API endpoint and key" is selected', async ({
+    page,
+  }) => {
+    await startWizard(page);
+    await pick(page, 'GitHub Copilot CLI');
+    await expect(credentialTypes(page).getByRole('radio')).toHaveText(['GitHub token', 'API endpoint and key']);
+    await expect(credentialTypes(page).getByRole('radio', { name: 'GitHub token', exact: true })).toBeChecked();
+    const address = page.getByLabel('API endpoint', { exact: true });
+    await expect(address).toHaveCount(0);
+    await credentialTypes(page).getByRole('radio', { name: 'API endpoint and key', exact: true }).click();
+    await expect(address).toBeVisible();
+  });
+});

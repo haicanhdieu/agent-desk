@@ -475,3 +475,68 @@ test.describe('tier1 BR-6: the models of a Gemini CLI agent', () => {
     await expectTyped('my-typed-model')(page);
   });
 });
+
+const COPILOT_MODELS = [
+  'claude-opus-5.5',
+  'claude-sonnet-5.5',
+  'claude-haiku-5.5',
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
+  'gemini-4-carbon',
+];
+
+/** Opens the Add pane of a GitHub Copilot CLI agent from Connections, with its name filled in. */
+async function addCopilot(page: Page, name: string): Promise<Locator> {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  await page
+    .getByRole('complementary')
+    .getByRole('radio', { name: /^GitHub Copilot CLI/ })
+    .click();
+  const pane = page.getByRole('complementary', { name: 'Add agent' });
+  await pane.getByLabel('Name', { exact: true }).fill(name);
+  return pane;
+}
+
+test.describe('tier1 BR-6: the models of a GitHub Copilot CLI agent', () => {
+  // The first record the mock store makes in a page load is the agent added below.
+  const added = ids.created(1);
+
+  test('TC-6.2: with a GitHub token the six Copilot models and the default option are offered, and no other model', async ({
+    page,
+  }) => {
+    // A token has no provider list to ask: the API answers the plugin's own names.
+    await setAgentModels(page, { [added]: { kind: 'live', ids: COPILOT_MODELS } });
+    const pane = await addCopilot(page, 'Copilot - Token');
+    const offered = ['GitHub Copilot CLI default', ...COPILOT_MODELS, OTHER];
+    await expect(options(modelSelect(page))).toHaveText(offered);
+    await pane
+      .locator('input:not([type="radio"])')
+      .and(pane.getByLabel('GitHub token', { exact: true }))
+      .fill('e2e-not-a-real-token');
+    await pane.getByRole('button', { name: 'Save agent' }).click();
+    await expect(pane).toHaveCount(0);
+    await editAgent(page, 'Copilot - Token');
+    await expect(options(modelSelect(page))).toHaveText(offered);
+  });
+
+  test('TC-6.3: with an own endpoint the models of its address are offered, and no built-in Copilot name', async ({
+    page,
+  }) => {
+    await setAgentModels(page, {
+      [added]: { kind: 'live', ids: [], idsByBaseUrl: { [GATEWAY]: ['my-model-a', 'my-model-b'] } },
+    });
+    const pane = await addCopilot(page, 'Copilot - Own');
+    await pane.getByRole('radio', { name: 'API endpoint and key', exact: true }).click();
+    await pane.getByLabel('API endpoint', { exact: true }).fill(GATEWAY);
+    await pane
+      .locator('input:not([type="radio"])')
+      .and(pane.getByLabel('API key', { exact: true }))
+      .fill('e2e-not-a-real-key');
+    await pane.getByLabel('Model name').fill('my-model-a');
+    await pane.getByRole('button', { name: 'Save agent' }).click();
+    await expect(pane).toHaveCount(0);
+    await editAgent(page, 'Copilot - Own');
+    await expect(options(modelSelect(page))).toHaveText(['my-model-a', 'my-model-b', OTHER]);
+  });
+});

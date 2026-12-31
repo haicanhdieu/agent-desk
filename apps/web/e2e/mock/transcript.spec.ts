@@ -812,3 +812,24 @@ test.describe('tier1 BR-9: the transcript of a Gemini CLI run', () => {
     await expect(entries(page, 'agent').last()).toContainText('One new test covers the first three bytes');
   });
 });
+
+test.describe('tier1 BR-9: the transcript of a GitHub Copilot CLI run', () => {
+  test('TC-9.4: messages, a failed command, a file read, an edit with its diff, a new file and a closing message', async ({
+    page,
+  }) => {
+    await answerCliRun(page, 'copilot');
+    await open(page, TRANSCRIPT_CLAUDE_RUN);
+    const tool = (hasText: string) => entries(page, 'tool', hasText);
+    await expect(entries(page, 'user', 'make Excel show accented names')).toBeVisible();
+    await expect(entries(page, 'agent', "I'll look at the exporter and run the tests first.")).toBeVisible();
+    await expect(tool('bash ls missing-folder')).toContainText(
+      "Failed: ls: cannot access 'missing-folder': No such file or directory",
+    );
+    await expect(tool('view src/exporter.ts')).toBeVisible();
+    const edit = tool('edit src/exporter.ts');
+    await expect(edit).toContainText("-  await writeFile(path, body, 'utf8');");
+    await expect(edit).toContainText("+  await writeFile(path, BOM + body, 'utf8');");
+    await expect(tool('create src/exporter.test.ts')).toContainText("+test('starts with a BOM', () => {});");
+    await expect(entries(page, 'agent').last()).toContainText('One new test covers the first three bytes');
+  });
+});

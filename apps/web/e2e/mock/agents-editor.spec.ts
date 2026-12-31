@@ -4,7 +4,8 @@ import { INVOICER_API, ORG, OTHER, options, seedAgents } from './mock';
 /*
  * The Add agent form on Connections (ADR-0111, BR-4, BR-5, BR-6, BR-8, BR-9, BR-44, BR-68, BR-69): the plugin is picked in
  * the Add connector choices, which connectors-list.spec.ts proves (TC-9, TC-11), and the form has no provider picker.
- * The "tier1" blocks hold the Gemini CLI choices, fields and test results (BR-1, BR-3, BR-5).
+ * The "tier1" blocks hold the Gemini CLI and GitHub Copilot CLI choices, fields, test results and required fields
+ * (BR-1, BR-3, BR-5, BR-23, BR-25).
  * Cases without a scenario run on the project as seeded (one agent, "Claude"); cases that need several agents use
  * `perAgentModels`, which seeds the seven fixture agents ("Claude - Personal" is the default). The mock store reseeds
  * on every page load, so a test opens the page once and walks by clicks.
@@ -625,6 +626,116 @@ test.describe('tier1 BR-5: Test connection results of a Gemini CLI agent', () =>
       await field(pane, 'Name').fill(name);
       await geminiChoice(pane, choice).click();
       await valueField(pane, GEMINI_FIELDS[choice].label).fill(value);
+      await save(pane).click();
+      await expect(addPane(page)).toHaveCount(0);
+      const row = rowOf(page, name);
+      // A person scrolls a low row into view before opening its menu; a scroll after the click would close the menu.
+      await row.scrollIntoViewIfNeeded();
+      await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+      await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+      await expect(row).toContainText(word);
+      if (word !== 'Not checkable') await expect(row).not.toContainText('Not checkable');
+    });
+  }
+});
+
+const COPILOT = 'GitHub Copilot CLI';
+const COPILOT_CHOICES = ['GitHub token', 'API endpoint and key'];
+const COPILOT_ENDPOINT = 'https://llm.harbor-labs.com/v1';
+const COPILOT_ENDPOINT_HELP =
+  'Must be an OpenAI-compatible chat-completions endpoint on public https. The model must support tool calling and streaming.';
+const copilotChoice = (pane: Locator, name: string) =>
+  pane.getByRole('radiogroup', { name: 'Authentication' }).getByRole('radio', { name, exact: true });
+const endpointField = (pane: Locator) => field(pane, 'API endpoint');
+/** A model typed under "Other model…", which an own endpoint starts on. */
+const typedModel = (pane: Locator) => pane.getByLabel('Model name');
+
+/** A Copilot add pane on "API endpoint and key" with its name, address and key filled in, and no model yet. */
+async function copilotEndpointPane(page: Page, name: string): Promise<Locator> {
+  const pane = await startAdd(page, COPILOT);
+  await field(pane, 'Name').fill(name);
+  await copilotChoice(pane, 'API endpoint and key').click();
+  await endpointField(pane).fill(COPILOT_ENDPOINT);
+  await valueField(pane, 'API key').fill('e2e-not-a-real-key');
+  return pane;
+}
+
+test.describe('tier1 BR-23: the two credential choices of GitHub Copilot CLI', () => {
+  test('TC-23.1: two choices with "GitHub token" preselected, its value field, and no address field', async ({
+    page,
+  }) => {
+    await open(page);
+    const pane = await startAdd(page, COPILOT);
+    const auth = pane.getByRole('radiogroup', { name: 'Authentication' });
+    await expect(auth.getByRole('radio')).toHaveText(COPILOT_CHOICES);
+    await expect(copilotChoice(pane, 'GitHub token')).toBeChecked();
+    await expect(valueField(pane, 'GitHub token')).toBeVisible();
+    await expect(endpointField(pane)).toHaveCount(0);
+    await expect(pane.getByLabel('API address')).toHaveCount(0);
+  });
+
+  test('TC-23.2: "API endpoint and key" shows the address field with its help and the "API key" field', async ({
+    page,
+  }) => {
+    await open(page);
+    const pane = await startAdd(page, COPILOT);
+    await copilotChoice(pane, 'API endpoint and key').click();
+    await expect(endpointField(pane)).toBeVisible();
+    await expect(pane.getByText(COPILOT_ENDPOINT_HELP, { exact: true })).toBeVisible();
+    await expect(valueField(pane, 'API key')).toBeVisible();
+  });
+
+  test('TC-23.3: back to "GitHub token", the address field is gone', async ({ page }) => {
+    await open(page);
+    const pane = await startAdd(page, COPILOT);
+    await copilotChoice(pane, 'API endpoint and key').click();
+    await expect(endpointField(pane)).toBeVisible();
+    await copilotChoice(pane, 'GitHub token').click();
+    await expect(endpointField(pane)).toHaveCount(0);
+  });
+});
+
+test.describe('tier1 BR-25: an own endpoint needs a model', () => {
+  test('TC-25.5: saving with the model empty is refused on the model field, and no agent is added', async ({
+    page,
+  }) => {
+    const seen = logRequests(page);
+    await open(page);
+    const pane = await copilotEndpointPane(page, 'Copilot - No model');
+    await expect(typedModel(pane)).toHaveValue('');
+    await save(pane).click();
+    await expect(pane.getByText('Enter the model your endpoint serves.', { exact: true })).toBeVisible();
+    await expect(typedModel(pane)).toHaveAttribute('aria-invalid', 'true');
+    await expect(pane).toBeVisible();
+    expect(apiCalls(seen, 'POST', /\/agents$/)).toHaveLength(0);
+    await expect(rowOf(page, 'Copilot - No model')).toHaveCount(0);
+  });
+});
+
+/* The mock test route answers by scenario, as for the Gemini CLI cases above. */
+test.describe('tier1 BR-5: Test connection results of a GitHub Copilot CLI agent', () => {
+  const cases = [
+    ['TC-5.3', 'API endpoint and key', undefined, 'Ready'],
+    ['TC-5.4', 'API endpoint and key', 'testUnreachable', "Can't reach address"],
+    ['TC-5.7', 'GitHub token', 'testUnsupported', 'Not checkable'],
+  ] as const;
+
+  for (const [tc, choice, scenario, word] of cases) {
+    test(`${tc}: a GitHub Copilot CLI agent with "${choice}" reads "${word}" after Test connection`, async ({
+      page,
+    }) => {
+      if (scenario !== undefined) await seedAgents(page, scenario);
+      await open(page);
+      const name = `Copilot - ${tc}`;
+      let pane: Locator;
+      if (choice === 'API endpoint and key') {
+        pane = await copilotEndpointPane(page, name);
+        await typedModel(pane).fill('my-model-a');
+      } else {
+        pane = await startAdd(page, COPILOT);
+        await field(pane, 'Name').fill(name);
+        await valueField(pane, 'GitHub token').fill('e2e-not-a-real-token');
+      }
       await save(pane).click();
       await expect(addPane(page)).toHaveCount(0);
       const row = rowOf(page, name);

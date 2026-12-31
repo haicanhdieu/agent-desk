@@ -1038,10 +1038,10 @@ WI-3, WI-5, WI-7. The same protected files as Task 12.
 
 WI-6. Covers BR-5 (TC-5.3, TC-5.4, TC-5.7), BR-6 (TC-6.2, TC-6.3), BR-7 (TC-7.2), BR-9 (TC-9.4), BR-23 (TC-23.1 to TC-23.4), BR-25 (TC-25.5).
 
-- [ ] **Step 1: Correct the samples** as in Task 13 step 1, for the Copilot fixture and transcript.
-- [ ] **Step 2: Write the cases.** `agents-editor.spec.ts`: TC-23.1 to TC-23.3, TC-25.5, and TC-5.3, TC-5.4, TC-5.7 expecting "Ready", "Can't reach address" and "Not checkable" the way Task 13 does. `setup-agent.spec.ts`: TC-23.4. `agent-model.spec.ts`: TC-6.2, TC-6.3. `rule-effort.spec.ts`: TC-7.2. `transcript.spec.ts`: TC-9.4.
-- [ ] **Step 3: Build the mock and run** each case by its title. Expected: PASS.
-- [ ] **Step 4: Commit** `test(web): cover the GitHub Copilot CLI form, models and transcript`.
+- [x] **Step 1: Correct the samples** as in Task 13 step 1, for the Copilot fixture and transcript.
+- [x] **Step 2: Write the cases.** `agents-editor.spec.ts`: TC-23.1 to TC-23.3, TC-25.5, and TC-5.3, TC-5.4, TC-5.7 expecting "Ready", "Can't reach address" and "Not checkable" the way Task 13 does. `setup-agent.spec.ts`: TC-23.4. `agent-model.spec.ts`: TC-6.2, TC-6.3. `rule-effort.spec.ts`: TC-7.2. `transcript.spec.ts`: TC-9.4.
+- [x] **Step 3: Build the mock and run** each case by its title. Expected: PASS.
+- [x] **Step 4: Commit** `test(web): cover the GitHub Copilot CLI form, models and transcript`.
 
 ### Task 25: Local e2e: Copilot runs
 
