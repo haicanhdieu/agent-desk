@@ -8,7 +8,7 @@ import { expectContract } from './helpers/contract';
 import { installFake, makeProject } from './helpers/fixtures';
 
 const PLUGINS =
-  'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent,gemini-cli-agent';
+  'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent,gemini-cli-agent,github-copilot-cli-agent';
 const SECRET_SHAPED = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789';
 
 let t: TestApp;
@@ -125,6 +125,7 @@ describe('platform routes (BR-2, BR-3, BR-4, BR-5, BR-6)', () => {
       'codex',
       'opencode',
       'gemini-cli',
+      'github-copilot-cli',
     ]);
     expect(rows.filter((r) => r.kinds.includes('repo')).map((r) => r.id)).toEqual(['github', 'fake']);
     expect(rows.find((r) => r.id === 'github')?.kinds).toEqual(['repo', 'board']);
@@ -227,10 +228,10 @@ describe('effective lists (BR-4, BR-12)', () => {
     await platformSet(platform, 'opencode', false);
     await orgSet(a.admin, orgA, 'codex', false);
     const dto = expectContract('orgPlugins.available', await available(a.admin, orgA)) as AvailablePluginsDto;
-    expect(dto.agents.map((x) => x.id)).toEqual(['claude', 'gemini-cli']);
+    expect(dto.agents.map((x) => x.id)).toEqual(['claude', 'gemini-cli', 'github-copilot-cli']);
     expect(dto.connectors.map((c) => c.id)).toEqual(expect.arrayContaining(['github', 'fake']));
     const other = expectContract('orgPlugins.available', await available(b, orgB)) as AvailablePluginsDto;
-    expect(other.agents.map((x) => x.id)).toEqual(['claude', 'codex', 'gemini-cli']);
+    expect(other.agents.map((x) => x.id)).toEqual(['claude', 'codex', 'gemini-cli', 'github-copilot-cli']);
   });
 
   it('turns a connector off for the org by writing all of its capability ids, and back on', async () => {
@@ -257,7 +258,7 @@ describe('effective lists (BR-4, BR-12)', () => {
     await orgSet(a.admin, orgA, 'codex', false);
     for (const cookie of [a.member, a.viewer, a.projectAdmin]) {
       const dto = expectContract('projectPlugins.list', await projectAvailable(cookie, p1)) as AvailablePluginsDto;
-      expect(dto.agents.map((x) => x.id)).toEqual(['claude', 'opencode', 'gemini-cli']);
+      expect(dto.agents.map((x) => x.id)).toEqual(['claude', 'opencode', 'gemini-cli', 'github-copilot-cli']);
     }
   });
 

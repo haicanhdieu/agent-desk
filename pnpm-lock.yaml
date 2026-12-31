@@ -480,6 +480,9 @@ importers:
       '@agentdesk/plugin-gemini-cli-agent':
         specifier: workspace:*
         version: link:../../plugins/gemini-cli-agent
+      '@agentdesk/plugin-github-copilot-cli-agent':
+        specifier: workspace:*
+        version: link:../../plugins/github-copilot-cli-agent
       '@agentdesk/plugin-github-login':
         specifier: workspace:*
         version: link:../../plugins/github-login

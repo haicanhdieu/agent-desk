@@ -109,6 +109,12 @@ jobs:
           - { pkg: plugin-codex-agent, dir: plugins, path: plugins/codex-agent, script: 'test:coverage' }
           - { pkg: plugin-opencode-agent, dir: plugins, path: plugins/opencode-agent, script: 'test:coverage' }
           - { pkg: plugin-gemini-cli-agent, dir: plugins, path: plugins/gemini-cli-agent, script: 'test:coverage' }
+          - {
+              pkg: plugin-github-copilot-cli-agent,
+              dir: plugins,
+              path: plugins/github-copilot-cli-agent,
+              script: 'test:coverage',
+            }
           - { pkg: plugin-github-login, dir: plugins, path: plugins/github-login, script: 'test:coverage' }
           - { pkg: plugin-gitlab-login, dir: plugins, path: plugins/gitlab-login, script: 'test:coverage' }
     steps:

@@ -981,6 +981,8 @@ describe('agent kinds in the run Job', () => {
     ['gemini-cli', 'api_key', 'GEMINI_API_KEY'],
     ['gemini-cli', 'oauth_token', 'GOOGLE_API_KEY'],
     ['gemini-cli', 'auth_json', null],
+    ['github-copilot-cli', 'oauth_token', 'COPILOT_GITHUB_TOKEN'],
+    ['github-copilot-cli', 'api_key', 'COPILOT_PROVIDER_API_KEY'],
   ] as const)('%s with %s: AGENT and the credential env name come from the adapter', (kind, type, credEnv) => {
     const pkg = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === kind);
     if (!pkg) throw new Error(`no builtin agent package ${kind}`);
@@ -1005,9 +1007,9 @@ describe('agent kinds in the run Job', () => {
     expect(secretKeysOf(job)).toEqual(credentialEnvKeys.filter((k) => k !== ''));
   });
 
-  const geminiJob = (type: 'api_key' | 'oauth_token', projectName: string): V1Job => {
-    const pkg = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'gemini-cli');
-    if (!pkg) throw new Error('no builtin agent package gemini-cli');
+  const clashJob = (kind: string, type: 'api_key' | 'oauth_token', projectName: string): V1Job => {
+    const pkg = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === kind);
+    if (!pkg) throw new Error(`no builtin agent package ${kind}`);
     const adapter = pkg.create({
       config: {},
       fetch: globalThis.fetch,
@@ -1026,12 +1028,14 @@ describe('agent kinds in the run Job', () => {
   };
 
   it.each([
-    ['api_key', 'GEMINI_API_KEY'],
-    ['oauth_token', 'GOOGLE_API_KEY'],
-  ] as const)('gemini-cli with %s: a project variable %s clashes, naming only the variable (BR-31)', (type, name) => {
+    ['gemini-cli', 'api_key', 'GEMINI_API_KEY'],
+    ['gemini-cli', 'oauth_token', 'GOOGLE_API_KEY'],
+    ['github-copilot-cli', 'oauth_token', 'COPILOT_GITHUB_TOKEN'],
+    ['github-copilot-cli', 'api_key', 'COPILOT_PROVIDER_API_KEY'],
+  ] as const)('%s with %s: a project variable %s clashes, naming only the variable (BR-31)', (kind, type, name) => {
     let err: unknown;
     try {
-      geminiJob(type, name);
+      clashJob(kind, type, name);
     } catch (e) {
       err = e;
     }
@@ -1040,7 +1044,7 @@ describe('agent kinds in the run Job', () => {
   });
 
   it('gemini-cli with the API key: a project variable GOOGLE_API_KEY does not clash (BR-31)', () => {
-    expect(secretKeysOf(geminiJob('api_key', 'GOOGLE_API_KEY'))).toContain('GEMINI_API_KEY');
+    expect(secretKeysOf(clashJob('gemini-cli', 'api_key', 'GOOGLE_API_KEY'))).toContain('GEMINI_API_KEY');
   });
 
   it('a name, label or model with shell metacharacters reaches the spec only as a quoted env value', () => {

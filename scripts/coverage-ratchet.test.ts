@@ -21,6 +21,7 @@ const PKGS = [
   'plugin-codex-agent',
   'plugin-opencode-agent',
   'plugin-gemini-cli-agent',
+  'plugin-github-copilot-cli-agent',
   'plugin-github-login',
   'plugin-gitlab-login',
 ];

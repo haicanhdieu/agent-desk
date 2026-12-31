@@ -11,8 +11,8 @@ import {
   type ProviderPackage,
 } from '@agentdesk/plugin-sdk';
 import type { BrokerGateSpec } from '@agentdesk/plugin-sdk/testkit/broker-gate';
-import { compileGrant, matchRequest, type Grant } from '../../src/broker';
-import { BUILTIN_PROVIDER_PACKAGES } from '../../src/providers/builtin';
+import { compileGrant, matchRequest, swapIntoSlot, type Grant } from '../../src/broker';
+import { BUILTIN_AGENT_PACKAGES, BUILTIN_PROVIDER_PACKAGES } from '../../src/providers/builtin';
 
 const deps: PluginDeps = {
   config: {},
@@ -78,6 +78,60 @@ describe('built-in GitLab routes', () => {
     ]) {
       for (const method of ['GET', 'POST', 'PUT']) expect(kind(method, `${project}/${area}`)).toBe('refused');
     }
+  });
+});
+
+describe('the built-in GitHub and Copilot routes in one grant', () => {
+  it('never swaps the code token on a Copilot path, and the Copilot token opens no repository path', async () => {
+    const run = { repoPath: 'acme/widgets', ticketRef: '12', boardPath: null };
+    const code = BUILTIN_PROVIDER_PACKAGES.find((p) => p.manifest.id === 'github')?.create(deps).code;
+    const ctx = { connectionId: 'c1', externalId: '1', config: {}, credential: {} };
+    const codeAccess = await code?.podAccess?.(ctx, { run, workspaceToken: 'invented-value-0123456789' });
+    const copilot = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'github-copilot-cli')?.create(deps);
+    const agentAccess = copilot?.podAccess?.({
+      credential: { type: 'oauth_token', value: 'github_pat_invented0123456789' },
+      baseUrl: null,
+    });
+    if (!codeAccess || !agentAccess) throw new Error('expected pod access');
+    const grant = grantOf(
+      compileGrant({
+        parts: [
+          { partKey: 'code', access: codeAccess },
+          { partKey: 'agent', access: agentAccess },
+        ],
+        run,
+      }),
+    );
+    const codeKey = 'code:workspace';
+    const agentKey = 'agent:agent';
+    /** The credentials the broker would put on a request that carries `key`'s placeholder. */
+    const swapped = (key: string, host: string, method: string, path: string): string[] => {
+      const match = matchRequest(grant, { host, method, path });
+      if (match.kind !== 'route') return [];
+      const headers = { authorization: `Bearer ${grant.placeholders[key]}` };
+      const url = new URL(`https://${host}${path}`);
+      return match.routes.flatMap((r) => swapIntoSlot(r, { headers, url }, grant.values, grant.placeholders).swapped);
+    };
+    const hosts = [
+      'api.githubcopilot.com',
+      'api.individual.githubcopilot.com',
+      'api.business.githubcopilot.com',
+      'api.enterprise.githubcopilot.com',
+    ];
+    for (const method of ['GET', 'POST']) {
+      for (const host of hosts) {
+        expect(swapped(codeKey, host, method, '/chat/completions'), host).toEqual([]);
+        expect(swapped(agentKey, host, method, '/chat/completions'), host).toEqual([agentKey]);
+      }
+      for (const path of ['/user', '/copilot_internal/v2/token']) {
+        expect(swapped(codeKey, 'api.github.com', method, path), path).toEqual([]);
+        expect(swapped(agentKey, 'api.github.com', method, path), path).toEqual([agentKey]);
+      }
+      for (const path of ['/repos/acme/widgets', '/repos/acme/widgets/issues/12', '/graphql']) {
+        expect(swapped(agentKey, 'api.github.com', method, path), path).toEqual([]);
+      }
+    }
+    expect(swapped(codeKey, 'api.github.com', 'POST', '/graphql')).toEqual([codeKey]);
   });
 });
 

@@ -5431,6 +5431,20 @@ describe('per-kind credentials and the run own agent', () => {
     expect(gateWorkflowId(cb.projectId)).toBe(gateWorkflowId(ca.projectId));
   });
 
+  it('a Copilot agent with an own provider and no model fails at start with the endpoint reason (BR-25)', async () => {
+    const baseUrl = 'https://llm.example.com/v1';
+    const id = await seedAgent({
+      provider: 'github-copilot-cli',
+      model: '',
+      credType: 'api_key',
+      baseUrl,
+      secret: { type: 'api_key', value: 'sk-copilot-own-provider-0001', baseUrl },
+    });
+    const err = await failureOf(await seedRunFor(id, ''));
+    expect(err.message).toBe('choose a model for this endpoint');
+    expect(err.nonRetryable).toBe(true);
+  });
+
   describe('OpenCode', () => {
     it('with no credential the run starts: no credential key, no credential env, no import (BR-68, BR-41)', async () => {
       const id = await seedAgent({ provider: 'opencode', model: '' });

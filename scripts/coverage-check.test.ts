@@ -26,6 +26,7 @@ const PKGS = [
   'plugin-codex-agent',
   'plugin-opencode-agent',
   'plugin-gemini-cli-agent',
+  'plugin-github-copilot-cli-agent',
   'plugin-github-login',
   'plugin-gitlab-login',
 ];
@@ -217,6 +218,11 @@ describe('the real coverage-thresholds.json', () => {
   it('gates the Gemini CLI plugin package at the plugin floors', () => {
     expect(PLUGIN_PACKAGES).toContain('plugin-gemini-cli-agent');
     expect(raw).toMatchObject({ packages: { 'plugin-gemini-cli-agent': { lines: 80, branches: 70 } } });
+  });
+
+  it('gates the GitHub Copilot CLI plugin package at the plugin floors', () => {
+    expect(PLUGIN_PACKAGES).toContain('plugin-github-copilot-cli-agent');
+    expect(raw).toMatchObject({ packages: { 'plugin-github-copilot-cli-agent': { lines: 80, branches: 70 } } });
   });
 
   it('configures sensitive groups', () => {

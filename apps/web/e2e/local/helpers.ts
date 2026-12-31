@@ -897,10 +897,23 @@ export async function saveCredential(request: APIRequestContext, agentId: string
           ? { type: 'oauth_token', value: newTokenValue() }
           : provider === 'gemini-cli'
             ? { type: 'api_key', value: `e2e-${randomBytes(8).toString('hex')}` }
-            : { type: 'auth_json', value: fakeAuthJson() },
+            : provider === 'github-copilot-cli'
+              ? { type: 'oauth_token', value: `github_pat_${randomBytes(20).toString('hex')}` }
+              : { type: 'auth_json', value: fakeAuthJson() },
     }),
     200,
     'set credential',
+  );
+}
+
+/** Given: the own-provider choice of a GitHub Copilot CLI agent ("API endpoint and key"), through the credential route. */
+export async function saveOwnProvider(request: APIRequestContext, agentId: string, baseUrl: string): Promise<void> {
+  await ok(
+    await request.put(`/api/agents/${agentId}/credential`, {
+      data: { type: 'api_key', value: `e2e-${randomBytes(8).toString('hex')}`, baseUrl },
+    }),
+    200,
+    'set own provider',
   );
 }
 

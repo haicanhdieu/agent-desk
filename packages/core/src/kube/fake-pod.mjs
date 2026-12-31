@@ -268,7 +268,7 @@ const launchEndpoint = (address) => {
   return `${scheme}://${rest}`;
 };
 // Where each agent kind keeps its address (spike.json of each kind): claude reads ANTHROPIC_BASE_URL; codex has no address
-// field, and neither has gemini-cli; opencode has no env variable, only the inline provider config (provider.agentdesk.options.baseURL), which never
+// field, and neither has gemini-cli; github-copilot-cli reads AGENTDESK_COPILOT_BASE_URL (its own provider only); opencode has no env variable, only the inline provider config (provider.agentdesk.options.baseURL), which never
 // holds the key. A kind not in this table is refused.
 const inlineBaseUrl = (raw) => {
   try {
@@ -282,6 +282,7 @@ const ENDPOINT_OF = {
   claude: () => process.env.ANTHROPIC_BASE_URL ?? '',
   codex: () => '',
   'gemini-cli': () => '',
+  'github-copilot-cli': () => process.env.AGENTDESK_COPILOT_BASE_URL ?? '',
   opencode: () => inlineBaseUrl(process.env.OPENCODE_CONFIG_CONTENT ?? ''),
 };
 const agentKind = process.env.AGENT || 'claude';

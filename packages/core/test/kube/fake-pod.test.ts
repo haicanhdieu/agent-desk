@@ -765,6 +765,7 @@ describe('fake-pod.mjs', () => {
         ['codex', 'gpt-6-sol'],
         ['opencode', 'opencode/big-pickle'],
         ['gemini-cli', 'gemini-2.5-pro'],
+        ['github-copilot-cli', 'gpt-6.2-sol'],
       ])('prints the launch line for %s', async (kind, model) => {
         await boot({ AGENT: kind, AGENT_MODEL: model });
         expect(logLines()[0]).toBe(`agentdesk: agent ${kind} model ${model} effort default endpoint default`);
@@ -773,6 +774,18 @@ describe('fake-pod.mjs', () => {
       it('codex ignores an Anthropic address: it has no address field', async () => {
         await boot({ AGENT: 'codex', ANTHROPIC_BASE_URL: 'https://gw.example.com/v1' });
         expect(logLines()[0]).toBe('agentdesk: agent codex model default effort default endpoint default');
+      });
+
+      it('github-copilot-cli with an own provider prints its origin and never the key', async () => {
+        await boot({
+          AGENT: 'github-copilot-cli',
+          AGENTDESK_COPILOT_BASE_URL: 'https://llm.example.com:8443/v1/path?x=1',
+          COPILOT_PROVIDER_API_KEY: 'sk-canary-copilot-provider-key',
+        });
+        expect(logLines()[0]).toBe(
+          'agentdesk: agent github-copilot-cli model default effort default endpoint https://llm.example.com:8443',
+        );
+        expect(read('log')).not.toContain('sk-canary-copilot-provider-key');
       });
 
       it('opencode with an own endpoint prints its origin and never the key', async () => {

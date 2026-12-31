@@ -1012,12 +1012,12 @@ BR-8, BR-11, BR-14, BR-15. No shared gate code changes.
 
 WI-3, WI-5, WI-7. The same protected files as Task 12.
 
-- [ ] **Step 1: Tests first.** The lists of Task 12 step 1 gain `github-copilot-cli` last. `job-spec.test.ts`: rows for `oauth_token` and `api_key`, and one clash row each (BR-31). `fake-pod.test.ts`: `endpoint default` without an address, and the origin with `AGENTDESK_COPILOT_BASE_URL`.
-- [ ] **Step 2: Routes case** in `builtin-routes.test.ts`: one grant with the GitHub code part and the Copilot part. The code placeholder is not swapped on any `githubcopilot.com` host, nor on `/user` or `/copilot_internal/**`; the Copilot placeholder opens no `/repos` or `/graphql` path.
-- [ ] **Step 3: API cases** in `agents-multi.int.test.ts`: `github-copilot-cli` leaves the refused ids (10 stay). Own provider: no address 422 on `/baseUrl`; an empty key refused; a private and a non-https address 422; an address with a GitHub token 422; nothing stored in each (BR-25). Test and models ask `<address>/models` through the recorded fetch, the key is in no body or log, and two agents never cross (BR-5, BR-6).
-- [ ] **Step 4: Worker case** in `run.activities.int.test.ts`: an own-provider agent with no model fails at start with today's reason. It must pass with no change to `apps/worker/src`; if it does not, stop and report.
-- [ ] **Step 5: Run** the changed cases, see them FAIL (the worker case may pass once the plugin is installed), then implement as in Task 12 step 5 for this package, with `ENDPOINT_OF['github-copilot-cli']` returning `process.env.AGENTDESK_COPILOT_BASE_URL ?? ''`. Run again and typecheck core, api, worker and web. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(core): install the GitHub Copilot CLI agent plugin`. The PR body carries the same rollout lines as Task 12 step 7.
+- [x] **Step 1: Tests first.** The lists of Task 12 step 1 gain `github-copilot-cli` last. `job-spec.test.ts`: rows for `oauth_token` and `api_key`, and one clash row each (BR-31). `fake-pod.test.ts`: `endpoint default` without an address, and the origin with `AGENTDESK_COPILOT_BASE_URL`.
+- [x] **Step 2: Routes case** in `builtin-routes.test.ts`: one grant with the GitHub code part and the Copilot part. The code placeholder is not swapped on any `githubcopilot.com` host, nor on `/user` or `/copilot_internal/**`; the Copilot placeholder opens no `/repos` or `/graphql` path.
+- [x] **Step 3: API cases** in `agents-multi.int.test.ts`: `github-copilot-cli` leaves the refused ids (10 stay). Own provider: no address 422 on `/baseUrl`; an empty key refused; a private and a non-https address 422; an address with a GitHub token 422; nothing stored in each (BR-25). Test and models ask `<address>/models` through the recorded fetch, the key is in no body or log, and two agents never cross (BR-5, BR-6).
+- [x] **Step 4: Worker case** in `run.activities.int.test.ts`: an own-provider agent with no model fails at start with today's reason. It must pass with no change to `apps/worker/src`; if it does not, stop and report.
+- [x] **Step 5: Run** the changed cases, see them FAIL (the worker case may pass once the plugin is installed), then implement as in Task 12 step 5 for this package, with `ENDPOINT_OF['github-copilot-cli']` returning `process.env.AGENTDESK_COPILOT_BASE_URL ?? ''`. Run again and typecheck core, api, worker and web. Expected: PASS.
+- [x] **Step 6: Commit** `feat(core): install the GitHub Copilot CLI agent plugin`. The PR body carries the same rollout lines as Task 12 step 7.
 
 ### Task 24: Copilot web fixture check and mock e2e
 

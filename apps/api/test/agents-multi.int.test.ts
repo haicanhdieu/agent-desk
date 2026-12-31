@@ -16,10 +16,11 @@ const KEY = 'sk-multi-secret-0001';
 let t: TestApp;
 const logged: string[] = [];
 const httpCalls: { url: string; headers: Record<string, string> }[] = [];
-const PLUGINS =
-  'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent,gemini-cli-agent';
+const PLUGINS = [
+  'github-code,github-board,fake-code,fake-board',
+  'claude-agent,codex-agent,opencode-agent,gemini-cli-agent,github-copilot-cli-agent',
+].join(',');
 const NOT_INSTALLED = [
-  'github-copilot-cli',
   'cursor',
   'amp',
   'aider',
@@ -511,6 +512,69 @@ describe('Gemini CLI agents (BR-4, BR-26)', () => {
     const res = await putCred(a.id, { type: 'api_key', value: KEY, baseUrl: 'https://llm.example.com/v1' }, w.owner);
     expect(res.statusCode).toBe(422);
     expect(pointersOf(res)).toContain('/baseUrl');
+  });
+});
+
+describe('GitHub Copilot CLI agents with an own provider (BR-5, BR-6, BR-25)', () => {
+  const ADDRESS = 'https://llm.example.com/v1';
+  const copilot = async (name = 'Cop', w?: World) => {
+    const world_ = w ?? (await world());
+    const a = await makeAgent(t, world_.owner, world_.projectId, { provider: 'github-copilot-cli', name });
+    return { w: world_, a };
+  };
+
+  it.each([
+    // An empty key and a bad address are refused by the request contract (400, as for every agent kind); the rules of
+    // this agent kind are the service's (422).
+    ['no address', { type: 'api_key', value: KEY }, 422, '/baseUrl'],
+    ['an empty key', { type: 'api_key', value: '', baseUrl: ADDRESS }, 400, '/value'],
+    ['a private address', { type: 'api_key', value: KEY, baseUrl: 'https://10.0.0.5/v1' }, 400, '/baseUrl'],
+    ['a non-https address', { type: 'api_key', value: KEY, baseUrl: 'http://llm.example.com/v1' }, 400, '/baseUrl'],
+    ['an address with a GitHub token', { type: 'oauth_token', value: KEY, baseUrl: ADDRESS }, 422, '/baseUrl'],
+  ])('refuses %s and stores nothing (BR-25)', async (_n, payload, status, pointer) => {
+    const { w, a } = await copilot();
+    const before = t.secrets.names().length;
+    const res = await putCred(a.id, payload, w.owner);
+    expect(res.statusCode).toBe(status);
+    expect(pointersOf(res)).toContain(pointer);
+    expect(res.body).not.toContain(KEY);
+    expect(t.secrets.names()).toHaveLength(before);
+    expect((await listAgents(w.owner, w.projectId)).items.find((x) => x.id === a.id)?.credential.set).toBe(false);
+  });
+
+  it('Test and models ask <address>/models with the own key, which is in no body or log, and two agents never cross (BR-5, BR-6)', async () => {
+    const { w, a } = await copilot('Cop A');
+    const { a: b } = await copilot('Cop B', w);
+    const keys = { a: 'sk-copilot-own-key-a', b: 'sk-copilot-own-key-b' };
+    logged.length = 0;
+    httpCalls.length = 0;
+    const bodies: string[] = [];
+    for (const [agent, key, baseUrl] of [
+      [a, keys.a, 'https://a.example.com/v1/'],
+      [b, keys.b, 'https://b.example.com/openai'],
+    ] as const) {
+      const put = await putCred(agent.id, { type: 'api_key', value: key, baseUrl }, w.owner);
+      expect(put.statusCode).toBe(200);
+      const tested = await call('POST', `/api/agents/${agent.id}/test`, w.owner);
+      expect(expectContract('agents.test', tested)).toMatchObject({ status: 'ok' });
+      const models = await call('GET', `/api/agents/${agent.id}/models`, w.owner);
+      expect(expectContract('agents.models', models)).toMatchObject({ source: 'live', models: [{ id: 'm-none' }] });
+      bodies.push(put.body, tested.body, models.body);
+    }
+    expect(httpCalls.map((c) => [c.url, c.headers['authorization']])).toEqual([
+      ['https://a.example.com/v1/models', `Bearer ${keys.a}`],
+      ['https://a.example.com/v1/models', `Bearer ${keys.a}`],
+      ['https://b.example.com/openai/models', `Bearer ${keys.b}`],
+      ['https://b.example.com/openai/models', `Bearer ${keys.b}`],
+    ]);
+    const everywhere = [
+      ...bodies,
+      logged.join(''),
+      JSON.stringify(await listAgents(w.owner, w.projectId)),
+      JSON.stringify(await rowsOf(w.orgId, sql`select * from audit_log`)),
+    ].join('\n');
+    expect(everywhere).not.toContain(keys.a);
+    expect(everywhere).not.toContain(keys.b);
   });
 });
 
