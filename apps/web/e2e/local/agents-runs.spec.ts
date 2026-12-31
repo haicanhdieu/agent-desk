@@ -1335,6 +1335,10 @@ test("TC-8.3: a GitHub Copilot CLI run on its own provider reaches done; its log
     expect(line).toBe(
       'agentdesk: agent github-copilot-cli model my-model-a effort default endpoint https://models.example.com',
     );
+    // The run log the user opens, not only the pod's: the origin, without the address's path.
+    await expect
+      .poll(() => lifecycleTexts(page, runId), { timeout: 30_000 })
+      .toContain('Provider address: https://models.example.com');
     await expectNowhere(page, handle, projectId, runId, [key], line);
   } finally {
     await cancelRun(page, runId).catch(() => undefined);
