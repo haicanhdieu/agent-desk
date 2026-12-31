@@ -46,6 +46,8 @@ mkdir -p "$state"
 chmod 777 "$state"
 umask 022
 passed=0
+# Set by fail, which has said why by then.
+noted=''
 
 # On GitHub Actions, stdin (masked already) becomes one annotation, which is readable where the job log is not.
 annotate() {
@@ -60,7 +62,7 @@ annotate() {
 # Success is only ever the flag set after the check: an older bash can exit 0 from a failed script through this trap.
 cleanup() {
   local rc=$? c
-  if [ "$passed" != 1 ]; then
+  if [ "$passed" != 1 ] && [ -z "$noted" ]; then
     echo "smoke(broker): ended with code $rc at case $(cat "$state/current-case" 2> /dev/null || true)" | annotate
   fi
   for c in "${containers[@]}"; do docker rm -f "$c" > /dev/null 2>&1 || true; done
@@ -90,6 +92,7 @@ show_logs() {
 fail() {
   echo "smoke(broker): $*" >&2
   echo "smoke(broker): $*" | annotate
+  noted=1
   show_logs
   exit 1
 }
