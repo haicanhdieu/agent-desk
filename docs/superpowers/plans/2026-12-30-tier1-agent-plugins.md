@@ -950,12 +950,12 @@ WI-2 (launch), WI-4 (licence). BR-7, BR-8, BR-11, BR-13.
 
 The same neutral helpers as Task 10; the cases below are the only proof of these scripts.
 
-- [ ] **Step 1: Hook cases:** `errorOccurred` with `errorContext: "model_call"` and `recoverable: false` gives `needs_input error -`; the contexts `tool_execution`, `system` and `user_input`, and a recoverable `model_call`, change nothing. `agentStop` without a declared state asks for one more turn, then gives `needs_input undeclared`; a declared state wins. `preToolUse` denies a hidden comment and a hidden change request and lets a visible one pass.
-- [ ] **Step 2: Transcript cases** on the recorded `events.jsonl`, with the same entry kinds and the same half-line and unknown-record cases as Task 10 step 2. Usage lines only if the recorded log holds token counts; then add `expectConformingUsageMapper` to this file. If not, a case proves that no usage line is printed.
-- [ ] **Step 3: Activity cases:** subagents are `reported` from `subagentStart` and `subagentStop`; tasks and background only when a recorded payload proves them, else `unsupported`. A replayed payload gives no second line.
-- [ ] **Step 4: Canary cases** as in Task 10 step 4 (BR-15).
-- [ ] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(github-copilot-cli): report state, transcript and activity`.
+- [x] **Step 1: Hook cases:** `errorOccurred` with `errorContext: "model_call"` and `recoverable: false` gives `needs_input error -`; the contexts `tool_execution`, `system` and `user_input`, and a recoverable `model_call`, change nothing. `agentStop` without a declared state asks for one more turn, then gives `needs_input undeclared`; a declared state wins. `preToolUse` denies a hidden comment and a hidden change request and lets a visible one pass.
+- [x] **Step 2: Transcript cases** on the recorded `events.jsonl`, with the same entry kinds and the same half-line and unknown-record cases as Task 10 step 2. Usage lines only if the recorded log holds token counts; then add `expectConformingUsageMapper` to this file. If not, a case proves that no usage line is printed.
+- [x] **Step 3: Activity cases:** subagents are `reported` from `subagentStart` and `subagentStop`; tasks and background only when a recorded payload proves them, else `unsupported`. A replayed payload gives no second line.
+- [x] **Step 4: Canary cases** as in Task 10 step 4 (BR-15).
+- [x] **Step 5: Run** the cases by name, see them FAIL, implement, run again. Expected: PASS.
+- [x] **Step 6: Commit** `feat(github-copilot-cli): report state, transcript and activity`.
 
 ### Task 22: Copilot gate cases on the real CLI
 
