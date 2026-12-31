@@ -2,16 +2,18 @@ import { randomBytes } from 'node:crypto';
 import { appendFile, readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { RuleDto, RunListResponse, pageOf, type ProviderId } from '@agentdesk/contracts';
 import {
   API,
   FAKE_STATE_DIR,
   agentPane,
+  asPlatformAdmin,
   cancelRun,
   commentOnNewTicket,
   createAgent,
   deleteAgent,
+  inviteAndSignIn,
   isCredentialPut,
   newToken,
   newTokenValue,
@@ -19,6 +21,7 @@ import {
   openAgent,
   addressInput,
   openAgentPane,
+  platformOrgIdBySlug,
   podLogLines,
   postedComments,
   readAgent,
@@ -886,6 +889,29 @@ async function newAgent(
   return agent;
 }
 
+/** A new user with the built-in `member` role on the project, signed in in its own context; `close` ends it. */
+async function newProjectMember(browser: Browser, handle: string, projectId: string) {
+  const pa = await asPlatformAdmin();
+  const context = await browser.newContext();
+  try {
+    const member = await context.newPage();
+    const { userId } = await inviteAndSignIn(
+      member,
+      pa,
+      await platformOrgIdBySlug(pa, handle),
+      `e2e-${randomBytes(4).toString('hex')}`,
+      'member',
+      { type: 'project', projectIds: [projectId] },
+    );
+    return { member, userId, close: () => context.close() };
+  } catch (error) {
+    await context.close().catch(() => null);
+    throw error;
+  } finally {
+    await pa.dispose();
+  }
+}
+
 /**
  * Given: a spawner naming the agent. A scheduled spawner with a prompt, so the case can press Run now and the prompt
  * can tell the fake pod what to do. Presses Run now on the Spawners page and returns the run it started.
@@ -1062,35 +1088,42 @@ for (const row of NEW_AGENT_RUNS) {
 
     test(`${row.tc.live}: a running ${row.label} run shows its live state, and messages and tool results as they arrive`, async ({
       page,
+      browser,
     }) => {
       const { handle, projectId } = await signInAndCreateProject(page);
       const agent = await newAgent(page, handle, projectId, row);
       const command = await ruleFor(page, handle, projectId, agent.id);
       const marker = `say-${rand()}`;
-      const runId = await commentOnNewTicket(
-        page,
-        handle,
-        projectId,
-        `/${command} ${marker} --fake-long-turn --fake-tools`,
-      );
+      const { member, userId, close } = await newProjectMember(browser, handle, projectId);
+      let runId = '';
       try {
-        await openRunPage(page, handle, projectId, runId);
-        await expect(statePill(page, 'Running')).toBeVisible({ timeout: 60_000 });
-        await expect(liveTerminal(page)).toContainText(marker, { timeout: 30_000 });
-        const texts = async () => (await transcriptOf(page, runId)).map((e) => e.text).join('\n');
+        // Given: a run started by a member, by the member's command comment (the owner only maps their provider user).
+        runId = await commentOnNewTicket(
+          page,
+          handle,
+          projectId,
+          `/${command} ${marker} --fake-long-turn --fake-tools`,
+          { userId },
+        );
+        expect((await runOf(member, runId)).ownerUserId, 'the member started the run').toBe(userId);
+        await openRunPage(member, handle, projectId, runId);
+        await expect(statePill(member, 'Running')).toBeVisible({ timeout: 60_000 });
+        await expect(liveTerminal(member)).toContainText(marker, { timeout: 30_000 });
+        const texts = async () => (await transcriptOf(member, runId)).map((e) => e.text).join('\n');
         await expect.poll(texts, { timeout: 30_000 }).toContain(marker);
         expect(await texts(), 'the turn is still open').not.toContain('OUTPUT-MARKER');
         await touchPodFile(runId, 'release-turn');
         await expect.poll(texts, { timeout: 30_000 }).toContain('OUTPUT-MARKER');
-        await expect(statePill(page, 'Needs you')).toBeVisible({ timeout: 30_000 });
+        await expect(statePill(member, 'Needs you')).toBeVisible({ timeout: 30_000 });
 
         // A live run shows the terminal; the page's Transcript takes its place once the pod is gone (ADR-0110).
-        await runHeader(page).getByRole('button', { name: 'Stop session' }).click();
-        await expect(savedTranscript(page)).toContainText(marker, { timeout: 60_000 });
-        await expect(savedTranscript(page)).toContainText('Fake agent reply 1');
-        await expect(savedTranscript(page)).toContainText('OUTPUT-MARKER');
+        await runHeader(member).getByRole('button', { name: 'Stop session' }).click();
+        await expect(savedTranscript(member)).toContainText(marker, { timeout: 60_000 });
+        await expect(savedTranscript(member)).toContainText('Fake agent reply 1');
+        await expect(savedTranscript(member)).toContainText('OUTPUT-MARKER');
       } finally {
-        await cancelRun(page, runId).catch(() => undefined);
+        if (runId !== '') await cancelRun(page, runId).catch(() => undefined);
+        await close();
       }
     });
 
@@ -1232,7 +1265,9 @@ for (const row of NEW_AGENT_RUNS) {
         const agent = await newAgent(page, handle, projectId, row, clash.credential());
         const runId = await runNow(page, handle, projectId, agent.id);
         await waitForStatus(page, runId, 'failed', 90_000);
-        expect((await runOf(page, runId)).failureReason).toContain(clash.env);
+        const run = await runOf(page, runId);
+        expect(run.failureReason).toContain(clash.env);
+        expect(run.startedAt, 'the run failed at start').toBeNull();
         await openRunPage(page, handle, projectId, runId);
         await expect(page.getByText(clash.env).first()).toBeVisible();
         const shown = [
