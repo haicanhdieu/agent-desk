@@ -121,3 +121,71 @@ test('hiding the log makes the editor taller', async ({ page }) => {
   const o = await pageScroll(page);
   expect(o.scroll).toBe(o.inner);
 });
+
+/** True when the element draws on one line and hides the rest behind its own scroll. */
+const oneScrollingLine = (loc: Locator) =>
+  loc.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1);
+
+test('#784: in a short window the header is one row with a one-line description on every Runners tab', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await page.goto(SETUP);
+  await expect(page.getByText('Version 1, saved by kim-hale')).toBeVisible();
+  const title = page.getByRole('heading', { level: 1, name: 'Runners' });
+  const create = page.getByRole('button', { name: 'New runner' });
+  const description = page.getByRole('group', { name: 'Page description' });
+  const tab = page.getByRole('tab', { name: 'Setup script' });
+
+  const h = await box(title);
+  const c = await box(create);
+  expect(c.x).toBeGreaterThanOrEqual(h.x + h.width);
+  expect(c.y).toBeLessThan(h.y + h.height);
+  expect(await oneScrollingLine(description)).toBe(true);
+
+  // The hidden part of the description is reachable from the keyboard.
+  await description.focus();
+  await expect(description).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await scrolls(description)).top).toBeGreaterThan(0);
+
+  // Another tab keeps the same header, so the tab strip does not jump.
+  const strip = (await box(tab)).y;
+  await page.getByRole('tab', { name: 'General' }).click();
+  await expect(page.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+  expect((await box(tab)).y).toBe(strip);
+});
+
+test('#784: in a short window the setup text and the test phases are one keyboard-reachable line each', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await page.goto(SETUP);
+  const text = page.getByRole('group', { name: 'Script version' });
+  await expect(text).toContainText('Version 1, saved by kim-hale');
+  const run = page.getByRole('button', { name: 'Test setup' });
+  const picker = page.getByRole('combobox', { name: 'Test with' });
+
+  // The picker comes after the button: below it in this narrow column.
+  const r = await box(run);
+  expect((await box(picker)).y).toBeGreaterThanOrEqual(r.y + r.height);
+  expect(await oneScrollingLine(text)).toBe(true);
+  await text.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await scrolls(text)).top).toBeGreaterThan(0);
+  await page.keyboard.press('Tab');
+  await expect(run).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(picker).toBeFocused();
+
+  await run.click();
+  await expect(page.getByText('Last test passed')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'View log' }).click();
+  const phases = page.getByRole('group', { name: 'Test phases' });
+  await expect(phases).toBeVisible();
+  expect((await box(phases)).height).toBeLessThan(40);
+  await phases.focus();
+  await expect(phases).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => phases.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+});

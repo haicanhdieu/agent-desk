@@ -488,8 +488,9 @@
 }
 .setupEditorBox {
   flex: 1;
-  /* The editor itself keeps at least 168px (more than the test view's editor in an 800px window, so it grows when the
-     log is hidden); the border sits outside it. */
+  /* In a narrow column the last-test banner and the save bar leave no spare height in an 800px window (the column
+     scrolls), so this minimum is the editor's height there: more than the test view's editor, so hiding the log makes it
+     taller. The border sits outside it. */
   box-sizing: content-box;
   min-height: 168px;
   display: flex;

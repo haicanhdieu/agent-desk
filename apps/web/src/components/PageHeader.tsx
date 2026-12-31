@@ -34,7 +34,15 @@ export function PageHeader({ title, meta, actions, banner, loading, compactWhenS
           <h1 className={styles.h1} tabIndex={-1}>
             {title}
           </h1>
-          {meta !== undefined && <div className={styles.meta}>{meta}</div>}
+          {meta !== undefined && (
+            <div
+              className={styles.meta}
+              // In a short window the meta scrolls, so the keyboard must be able to reach it.
+              {...(compactWhenShort && { tabIndex: 0, role: 'group', 'aria-label': 'Page description' })}
+            >
+              {meta}
+            </div>
+          )}
         </div>
         {actions !== undefined && (
           <div className={styles.actions} data-page-header-actions>

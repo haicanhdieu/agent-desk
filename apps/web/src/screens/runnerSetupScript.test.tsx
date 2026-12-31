@@ -61,6 +61,11 @@ describe('RunnerSetupScript', () => {
     expect(test.compareDocumentPosition(picker)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it('#784: the version text is a focusable, named scroll box', () => {
+    render(<RunnerSetupScript {...props} />);
+    expect(screen.getByRole('group', { name: 'Script version' })).toHaveAttribute('tabindex', '0');
+  });
+
   it('shows why the version history is missing instead of the empty copy', () => {
     render(<RunnerSetupScript {...props} versions={[]} versionsError="Could not load the version history." />);
     expect(screen.getByText('Could not load the version history.')).toBeInTheDocument();

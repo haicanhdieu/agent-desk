@@ -43,4 +43,9 @@ describe('PageHeader', () => {
     rerender(<PageHeader title="Runs" compactWhenShort />);
     expect(header).toHaveAttribute('data-compact-when-short');
   });
+
+  it('makes the meta a focusable, named scroll box with compactWhenShort', () => {
+    render(<PageHeader title="Runs" meta="A long description." compactWhenShort />);
+    expect(screen.getByRole('group', { name: 'Page description' })).toHaveAttribute('tabindex', '0');
+  });
 });

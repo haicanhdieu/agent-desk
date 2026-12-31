@@ -373,7 +373,8 @@ export function RunnerSetupScript({
       </Select>
     </label>
   );
-  // The picker comes last: when the head wraps, it moves down and the buttons keep the version line.
+  // The picker comes last, so a wrapping head moves it down first. The buttons share the version line only where the column
+  // is wide enough for them beside the text (which keeps at least 240px); in a narrower one they move below it.
   const headActions = test ? (
     <>
       <Button icon="play" onClick={runTest}>
@@ -396,7 +397,13 @@ export function RunnerSetupScript({
     <div className={`${styles.deskRow} ${styles.setupDeskRow}`}>
       <div className={styles.setupDeskMain}>
         <div className={styles.setupDeskHead}>
-          <p className={`muted ${styles.grow} ${styles.helpLine13}`}>
+          {/* It scrolls when the head is short of height, so it takes keyboard focus. */}
+          <p
+            className={`muted ${styles.grow} ${styles.helpLine13}`}
+            tabIndex={0}
+            role="group"
+            aria-label="Script version"
+          >
             {dirty && script !== null && <LabelChip name="Unsaved changes" tone="idle" />} {metaText}
             {(lastTest || test) && <> {SETUP_TEST_SIZE_NOTE}</>}
           </p>
@@ -411,7 +418,7 @@ export function RunnerSetupScript({
         {test ? (
           <>
             <div className={`${styles.setupTestEditor} ${styles.setupTestEditorFit}`}>{editor}</div>
-            <div className={styles.setupPhaseBar}>
+            <div className={styles.setupPhaseBar} tabIndex={0} role="group" aria-label="Test phases">
               <StatusBadge status={testStatus[test.status].status} variant="pill">
                 {testStatus[test.status].label}
                 {test.status === 'passed' && testPluginsFailed > 0 && `, ${failedPlugins(testPluginsFailed)}`}
