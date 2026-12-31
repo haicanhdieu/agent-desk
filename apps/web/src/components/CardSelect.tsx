@@ -82,6 +82,12 @@ export function CardSelect<T extends string>({
   useEffect(() => {
     if (open && !hasHeader) wrapRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
   }, [open, hasHeader]);
+  // The phone cap lands after that focus and can cut the picked card off: scroll the whole card back into the list.
+  useEffect(() => {
+    if (!placement || hasHeader) return;
+    const card = wrapRef.current?.querySelector('input:checked')?.closest('[role="radiogroup"] > *');
+    card?.scrollIntoView({ block: 'nearest' });
+  }, [placement, hasHeader]);
   const wasOpen = useRef(false);
   useEffect(() => {
     if (wasOpen.current && !open) onClose?.();

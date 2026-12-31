@@ -35,6 +35,18 @@ describe('CardSelect on a phone', () => {
     expect(list.style.maxHeight).toBe('680px');
   });
 
+  it('scrolls the picked card into the capped list, so none of it stays cut off', async () => {
+    const scrolled: { maxHeight: string; text: string | null; options: unknown }[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, options) {
+      const list = this.closest<HTMLElement>('[role="dialog"]');
+      scrolled.push({ maxHeight: list?.style.maxHeight ?? '', text: this.textContent, options });
+    });
+
+    await openAt(100);
+
+    expect(scrolled).toEqual([{ maxHeight: '680px', text: 'A', options: { block: 'nearest' } }]);
+  });
+
   it('leaves the placement to the stylesheet above phone width', async () => {
     const list = await openAt(498, 1440);
 

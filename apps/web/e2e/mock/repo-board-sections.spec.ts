@@ -1344,6 +1344,22 @@ test.describe('#729: the dropdowns on a phone screen', () => {
     expect(box.height).toBeGreaterThan(844 - (control.y + control.height));
     expect(box.y + box.height).toBeLessThanOrEqual(control.y);
   });
+
+  test('#783: on a short phone the picked Trigger mode card is fully shown in the list that opens', async ({
+    page,
+  }) => {
+    // Short enough that the list is capped on either side of the control, so its last card starts out cut off.
+    await page.setViewportSize({ width: 375, height: 620 });
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Repository');
+    await pickOption(opened, 'Trigger mode', 'No automatic trigger');
+
+    const cards = await openSelect(opened, 'Trigger mode');
+
+    await expect(cards.getByRole('radio', { name: 'No automatic trigger', exact: true })).toBeFocused();
+    const picked = cards.locator(':scope > *').filter({ has: page.getByRole('radio', { checked: true }) });
+    await expect(picked).toBeInViewport({ ratio: 1 });
+  });
 });
 
 /** How each line of the removed status banner began. No block says any of these. */
