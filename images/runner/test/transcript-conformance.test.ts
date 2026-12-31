@@ -128,4 +128,20 @@ describe('transcript wire conformance', () => {
     expect(problems(UsageWireEntry, usage)).toEqual([]);
     expectLinked(entries);
   });
+
+  // The host removes a half-cut secret only from an entry marked `truncated` (transcript-store.ts).
+  const long = { pattern: 'x'.repeat(300) };
+  const toolOf = (entries: unknown[]) => (entries as { kind: string }[]).find((e) => e.kind === 'tool');
+
+  it('Gemini: a call whose argument text is cut says so', () => {
+    const turn = geminiTurn('r1', 'c1', 'search');
+    const { entries } = gemini([{ ...turn, content: '', toolCalls: [{ ...turn.toolCalls[0], args: long }] }]);
+    expect(toolOf(entries)).toMatchObject({ truncated: true });
+  });
+
+  it('Copilot: a call whose argument text is cut says so', () => {
+    const [start] = copilotCall('r1', 'c1', 'search');
+    const { entries } = copilot([{ ...start, data: { ...start?.data, arguments: long } }]);
+    expect(toolOf(entries)).toMatchObject({ truncated: true });
+  });
 });

@@ -83,14 +83,20 @@ function shownPath(path, cwd) {
   return rel === '' || rel.startsWith('..') ? path : rel;
 }
 
+/** The start of an argument text; marked when cut, so the host drops a half-cut secret. */
+const summary = (text) => ({
+  text: text.slice(0, SUMMARY_MAX),
+  ...(text.length > SUMMARY_MAX ? { truncated: true } : {}),
+});
+
 /** What the call was asked to do: the command, the file, the question or else its arguments. Never its description. */
 function callText(args, cwd) {
-  if (str(args.command)) return str(args.command);
-  if (str(args.path)) return shownPath(str(args.path), cwd);
-  if (str(args.message)) return str(args.message);
-  if (str(args.name)) return str(args.name);
+  if (str(args.command)) return { text: str(args.command) };
+  if (str(args.path)) return { text: shownPath(str(args.path), cwd) };
+  if (str(args.message)) return { text: str(args.message) };
+  if (str(args.name)) return { text: str(args.name) };
   const { description: _description, prompt: _prompt, ...rest } = args;
-  return JSON.stringify(rest).slice(0, SUMMARY_MAX);
+  return summary(JSON.stringify(rest));
 }
 
 /** What one ended call shows under its line, if anything. */
@@ -150,7 +156,7 @@ export function mapEntry(row, prefix, cwd) {
       make(callId, {
         kind: 'tool',
         tool: str(data.toolName).slice(0, TOOL_MAX),
-        text: callText(args, cwd),
+        ...callText(args, cwd),
         call: callId,
       }),
     ];

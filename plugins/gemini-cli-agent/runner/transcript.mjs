@@ -93,12 +93,18 @@ function shownPath(path, cwd) {
   return rel === '' || rel.startsWith('..') ? path : rel;
 }
 
+/** The start of an argument text; marked when cut, so the host drops a half-cut secret. */
+const summary = (text) => ({
+  text: text.slice(0, SUMMARY_MAX),
+  ...(text.length > SUMMARY_MAX ? { truncated: true } : {}),
+});
+
 /** What the call was asked to do: the command, the file, or else its arguments. Never its description. */
 function callText(call, cwd) {
   const args = isRecord(call.args) ? call.args : {};
-  if (str(args.command)) return str(args.command);
-  if (str(args.file_path)) return shownPath(str(args.file_path), cwd);
-  return JSON.stringify(args).slice(0, SUMMARY_MAX);
+  if (str(args.command)) return { text: str(args.command) };
+  if (str(args.file_path)) return { text: shownPath(str(args.file_path), cwd) };
+  return summary(JSON.stringify(args));
 }
 
 /** The text the model got back from a call. */
@@ -175,7 +181,7 @@ export function mapEntry(row, prefix, cwd) {
       make(callEntry, {
         kind: 'tool',
         tool: (str(call.displayName) || str(call.name)).slice(0, TOOL_MAX),
-        text: callText(call, cwd),
+        ...callText(call, cwd),
         call: callId,
       }),
     );
