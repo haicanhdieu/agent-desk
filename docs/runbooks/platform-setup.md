@@ -41,7 +41,7 @@ The `api` and `worker` images already set `NODE_ENV=production`, so these rules 
 
 **Agents.** With `PROVIDER_PLUGINS` unset, every agent the build ships is installed. A deployment that sets its own list MUST add `gemini-cli-agent` to offer Gemini CLI and `github-copilot-cli-agent` to offer GitHub Copilot CLI. The runner image and the worker MUST be deployed together.
 
-**Gemini CLI sign-in renewal (optional).** For agents that use a pasted Google sign-in file, set `AGENTDESK_GEMINI_OAUTH_CLIENT_ID` and `AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET` on the worker to the published OAuth client values of Gemini CLI, the secret through your secret manager. Without them a sign-in is used until its token expires and is not renewed; the worker logs `Google sign-in renewal is not configured`. API key and Vertex AI agents need neither.
+**Gemini CLI sign-in renewal (optional).** For agents that use a pasted Google sign-in file, set `AGENTDESK_GEMINI_OAUTH_CLIENT_ID` and `AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET` on the worker to the published OAuth client values of Gemini CLI, the secret through your secret manager. Without them a sign-in is used until its token expires and is not renewed; the worker log does not say that the variables are missing (during a run it shows at most a generic `agent sign-in refresh failed` warning). API key and Vertex AI agents need neither.
 
 Rules the config enforces when `NODE_ENV=production`:
 
