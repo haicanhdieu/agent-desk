@@ -1326,6 +1326,24 @@ test.describe('#729: the dropdowns on a phone screen', () => {
       await expect(list).toBeInViewport({ ratio: 1 });
     });
   }
+
+  test('#783: the Trigger mode list of Edit repository opens above the control when it does not fit below', async ({
+    page,
+  }) => {
+    await open(page, 'webhook-ready');
+    const opened = await edit(page, 'Repository');
+
+    await openSelect(opened, 'Trigger mode');
+
+    const list = opened.getByRole('dialog', { name: 'Trigger mode', exact: true });
+    await expect(list).toBeInViewport({ ratio: 1 });
+    const control = await paneSelect(opened, 'Trigger mode').boundingBox();
+    const box = await list.boundingBox();
+    if (!control || !box) throw new Error('the control and the open list must both be on screen');
+    // The case only means something while the list is taller than the room left under the control.
+    expect(box.height).toBeGreaterThan(844 - (control.y + control.height));
+    expect(box.y + box.height).toBeLessThanOrEqual(control.y);
+  });
 });
 
 /** How each line of the removed status banner began. No block says any of these. */
