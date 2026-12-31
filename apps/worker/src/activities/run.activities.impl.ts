@@ -1269,11 +1269,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   /** The agent's runtime, as the run start and the sign-in refresh use it. */
   const agentRuntimeOf = (agentPackage: NonNullable<ReturnType<typeof agentRegistry.get>>) =>
     agentPackage.create({
-      config: agentPluginConfig(deps.config),
+      config: agentPluginConfig(deps.config, agentPackage.configKeys),
       fetch: globalThis.fetch,
       now: () => clock.now(),
       publicOrigin: deps.config.PUBLIC_ORIGIN,
-      log: { warn: () => undefined },
+      log: { warn: (fields, message) => warn(message, fields) },
     });
 
   async function refreshAgentSignIn(ctx: RunContext): Promise<TokenRefreshPlan> {
@@ -2266,6 +2266,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const floorOf = (): Promise<number> => (floorRead ??= latestStartSeq(ctx));
     let scrollbackTail: string | undefined;
     const textTail: string[] = [];
+    // The pod's saved address is looked up once: any process there can print a launch-shaped line.
+    let addressSought = false;
     let secrets: string[] = [];
     const secretList = createSecretAccumulator();
     // Transcript entries go to their own table, not run_events, so a replayed line is deduped by source id there.
@@ -2497,7 +2499,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           } else if (parsed.kind === 'text') {
             textTail.push(redact(line, secrets));
             if (textTail.length > TEXT_TAIL_LINES) textTail.shift();
-            if (launchLineOrigin(line) !== undefined) await storeProviderAddress(ctx, floor, index, secrets);
+            if (!addressSought && launchLineOrigin(line) !== undefined) {
+              await storeProviderAddress(ctx, floor, index, secrets);
+              addressSought = true;
+            }
           }
           return undefined;
         },

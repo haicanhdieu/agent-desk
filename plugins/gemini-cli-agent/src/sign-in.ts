@@ -127,6 +127,8 @@ export async function refreshSignIn(
       method: 'POST',
       // A token endpoint that stalls must not hold a run start: the stored token may still work.
       signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+      // A 307 or 308 would send the client secret and the refresh token on to another address.
+      redirect: 'manual',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         client_id: app.data[GOOGLE_CLIENT_ID_ENV],

@@ -5684,6 +5684,39 @@ describe('per-kind credentials and the run own agent', () => {
       expect(addresses).toEqual([]);
     });
 
+    it('looks for the saved address once per pod, whatever it found', async () => {
+      const id = await seedAgent({
+        provider: 'github-copilot-cli',
+        model: 'm',
+        credType: 'oauth_token',
+        secret: { type: 'oauth_token', value: KEY },
+      });
+      const runId = await seedRunFor(id, 'm');
+      const ctx = await ctxFor(runId);
+      const gateway = wrapKube({
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) {
+            yield line;
+            if (!line.startsWith('agentdesk: agent ')) continue;
+            // A launch-shaped line starts the lookup; an address saved after it shows whether a second one looks again.
+            yield launchLine('https://forged.example.com');
+            await asOwner((db) => db.query(`update agents set base_url = $2 where id = $1`, [id, BASE_URL]));
+            yield launchLine('https://forged.example.com');
+          }
+        },
+      });
+      const acts = createRunActivities(deps({ kube: gateway }));
+      await acts.createRunSecretAndJob(ctx);
+      const f = follow(ctx, deps({ kube: gateway }));
+      await until(async () => (await load(runId)).run?.status === 'idle');
+      await acts.endSession(ctx);
+      await f.promise;
+      const { events } = await load(runId);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+      expect(events.filter((e) => e.payload.kind === 'provider_address')).toEqual([]);
+    });
+
     it("stores the saved address, not one named by a line printed before the runner's", async () => {
       // A setup script runs in the container whose log is read before the agent's launch line.
       const { addresses } = await runLog((line) =>
@@ -6916,7 +6949,9 @@ describe('credential broker grants', () => {
     };
 
     /** Claude's package as an agent with a sign-in file: the manifest says what the test asks. */
-    const signInAgent = (o: { verified?: boolean; refreshes?: boolean; access?: boolean } = {}) => {
+    const signInAgent = (
+      o: { verified?: boolean; refreshes?: boolean; access?: boolean; configKeys?: string[] } = {},
+    ) => {
       const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
       if (!claude) throw new Error('claude agent package missing');
       const refreshed = vi.fn(() =>
@@ -6943,6 +6978,7 @@ describe('credential broker grants', () => {
         packages: [
           {
             manifest,
+            configKeys: o.configKeys,
             create: (d) => ({
               ...claude.create(d),
               credentialEnv: () => null,
@@ -7029,7 +7065,7 @@ describe('credential broker grants', () => {
         AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'invented-client-id',
         AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'invented-client-secret',
       };
-      const agent = signInAgent();
+      const agent = signInAgent({ configKeys: Object.keys(app) });
       const seen: Record<string, unknown>[] = [];
       const registry: AgentRegistry = {
         ...agent.registry,
@@ -7051,6 +7087,32 @@ describe('credential broker grants', () => {
       await s.a.refreshAgentSignIn(s.ctx);
       expect(agent.refreshed).toHaveBeenCalledTimes(1);
       expect(seen).toEqual([app, app]);
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it("passes a plugin's warning on to the activity's logger", async () => {
+      const agent = signInAgent();
+      const registry: AgentRegistry = {
+        ...agent.registry,
+        get: (id) => {
+          const found = agent.registry.get(id);
+          return (
+            found && {
+              ...found,
+              create: (d) => {
+                d.log.warn({ variables: 'INVENTED' }, 'Google sign-in renewal is not configured');
+                return found.create(d);
+              },
+            }
+          );
+        },
+      };
+      const warnings: [string, unknown][] = [];
+      const log = { warn: (msg: string, meta?: unknown) => void warnings.push([msg, meta]), error: () => undefined };
+      const s = await start('FB-S11', { agents: registry, log }, later(60));
+      await s.a.createRunSecretAndJob(s.ctx);
+      expect(warnings).toContainEqual(['Google sign-in renewal is not configured', { variables: 'INVENTED' }]);
       await s.a.deleteJob(s.ctx);
       await s.a.deleteRunVolume(s.ctx);
     });

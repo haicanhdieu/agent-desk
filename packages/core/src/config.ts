@@ -425,12 +425,19 @@ export type AgentPluginConfig = Pick<
   'AGENTDESK_GEMINI_OAUTH_CLIENT_ID' | 'AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET'
 >;
 
-/** The settings an agent plugin gets as `PluginDeps.config`: its own keys, never the rest of the config. */
-export function agentPluginConfig(config: AgentPluginConfig): Record<string, unknown> {
-  return {
+/**
+ * The settings an agent plugin gets as `PluginDeps.config`: of the keys agent plugins may read, those its package
+ * declares (`configKeys`), never the rest of the config.
+ */
+export function agentPluginConfig(
+  config: AgentPluginConfig,
+  declared: readonly string[] = [],
+): Record<string, unknown> {
+  const readable = {
     AGENTDESK_GEMINI_OAUTH_CLIENT_ID: config.AGENTDESK_GEMINI_OAUTH_CLIENT_ID,
     AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: config.AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET,
   };
+  return Object.fromEntries(Object.entries(readable).filter(([key]) => declared.includes(key)));
 }
 
 /** The config keys of every builtin provider package, merged. Each package's own schema decides what its keys must be. */

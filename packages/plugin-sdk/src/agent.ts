@@ -176,6 +176,8 @@ export interface PluginPreview {
 export interface AgentPackage {
   manifest: AgentManifest;
   create(deps: PluginDeps): AgentRuntime;
+  /** The deployment settings this agent reads from `PluginDeps.config`; the host passes it no other. */
+  configKeys?: readonly string[];
   /**
    * Reads what a run would install from the agent's config files, so the host needs no knowledge of their format.
    * Absent: the host shows no preview. Parses the text only, with no I/O, and never runs or returns it.

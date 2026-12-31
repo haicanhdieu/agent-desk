@@ -210,7 +210,12 @@ describe('agent plugin settings', () => {
   });
 
   it('hands an agent plugin those keys and no other part of the config', () => {
-    expect(agentPluginConfig(parseConfig({ ...base, ...app }))).toStrictEqual(app);
+    const declared = [...Object.keys(app), 'DATABASE_APP_URL'];
+    expect(agentPluginConfig(parseConfig({ ...base, ...app }), declared)).toStrictEqual(app);
+  });
+
+  it('hands none of them to an agent plugin that declares no key', () => {
+    expect(agentPluginConfig(parseConfig({ ...base, ...app }), undefined)).toStrictEqual({});
   });
 });
 

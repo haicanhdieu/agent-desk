@@ -109,6 +109,30 @@ describe('gemini launch', () => {
   });
 });
 
+describe('gemini sign-in renewal request', () => {
+  // A 307 or 308 would send the client secret and the refresh token on to another address.
+  it('follows no redirect', async () => {
+    const redirects: (string | undefined)[] = [];
+    const agent = geminiCliAgent.create({
+      config: {
+        AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'fake-client-id',
+        AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'fake-client-secret',
+      },
+      fetch: (_input, init) => {
+        redirects.push(init?.redirect);
+        return Promise.resolve(new Response(null, { status: 307, headers: { location: 'https://other.test' } }));
+      },
+      now: () => new Date(0),
+      publicOrigin: 'https://desk.example.com',
+      log: { warn: () => undefined },
+    });
+    await expect(agent.refreshSignIn?.({ type: 'auth_json', value: FILE.value })).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(redirects).toEqual(['manual']);
+  });
+});
+
 describe('gemini model list', () => {
   it('asks Google with the key in a header and keeps the models that generate content', async () => {
     const r = recorder(OK);
