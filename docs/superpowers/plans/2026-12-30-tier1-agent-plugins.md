@@ -841,10 +841,10 @@ WI-12. Fake hosts on a network with no route out, placeholder credentials, scrat
 
 WI-8. Same sections and source note as Task 7 step 1. Task 19's contract test checks the content.
 
-- [ ] **Step 1: Token guide.** A fine-grained token with the Copilot Requests permission, and where to create it. It belongs to one person, all the project's runs use that person's Copilot plan, and classic `ghp_` tokens do not work (BR-28). It is separate from the project's GitHub connection. Agent Desk turns session sync off; do not turn it on in the terminal, because a copy already uploaded stays in the token owner's account. Error: a project variable `COPILOT_GITHUB_TOKEN` makes the run fail at start (BR-31).
-- [ ] **Step 2: Endpoint guide.** An OpenAI-compatible chat-completions address on public https, a key and a model name, all required; the model must support tool calling and streaming. Azure, Anthropic, Google and Responses API types are not supported. Billed by that provider; no GitHub account is needed for the model. Error: a project variable `COPILOT_PROVIDER_API_KEY` makes the run fail at start. Both guides say the repository's own commands see the run's values.
-- [ ] **Step 3: Index.** Two rows in `docs/user-guides/README.md`.
-- [ ] **Step 4: Commit** `docs(github-copilot-cli): add the two setup guides`.
+- [x] **Step 1: Token guide.** A fine-grained token with the Copilot Requests permission, and where to create it. It belongs to one person, all the project's runs use that person's Copilot plan, and classic `ghp_` tokens do not work (BR-28). It is separate from the project's GitHub connection. Agent Desk turns session sync off; do not turn it on in the terminal, because a copy already uploaded stays in the token owner's account. Error: a project variable `COPILOT_GITHUB_TOKEN` makes the run fail at start (BR-31).
+- [x] **Step 2: Endpoint guide.** An OpenAI-compatible chat-completions address on public https, a key and a model name, all required; the model must support tool calling and streaming. Azure, Anthropic, Google and Responses API types are not supported. Billed by that provider; no GitHub account is needed for the model. Error: a project variable `COPILOT_PROVIDER_API_KEY` makes the run fail at start. Both guides say the repository's own commands see the run's values.
+- [x] **Step 3: Index.** Two rows in `docs/user-guides/README.md`.
+- [x] **Step 4: Commit** `docs(github-copilot-cli): add the two setup guides`.
 
 ### Task 19: Copilot manifest, pod access and adapter
 
