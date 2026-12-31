@@ -200,6 +200,8 @@ interface GuideChoice {
   choice: string;
   file: string;
   create: string;
+  /** Where to create each further value of a choice that asks for more than one. */
+  alsoCreate?: readonly string[];
   who: string;
   billing: string;
   error: string;
@@ -262,6 +264,10 @@ const COPILOT: GuidedAgent = {
       choice: 'API endpoint and key',
       file: 'connect-github-copilot-cli-api-key.md',
       create: "create it on the operator's key page",
+      alsoCreate: [
+        "the base address from the operator's page or documentation, the part before /chat/completions",
+        "the model name the endpoint serves. Take it from the operator's model list",
+      ],
       who: 'its operator, or anyone the operator lets create a key',
       billing: 'That provider bills the use.',
       error: 'A project variable has the same name as the credential variable, COPILOT_PROVIDER_API_KEY',
@@ -294,6 +300,7 @@ for (const agent of [GEMINI, COPILOT]) {
         const body = await openAgentGuide(agent.name, c.choice);
 
         await expect(body).toContainText(c.create);
+        for (const sentence of c.alsoCreate ?? []) await expect(body).toContainText(sentence);
         await expect(body.getByRole('heading', { name: 'Who can do it' })).toBeVisible();
         await expect(body).toContainText(c.who);
         await expect(body).toContainText(c.billing);

@@ -409,6 +409,8 @@ test.describe('BR-65: entry, invitation and error pages at 390', () => {
 const TOKEN = 'sk-ant-oat01-e2e-not-a-real-token';
 const CODEX_FILE = '{"tokens":{"access_token":"e2e-not-a-real-token"}}';
 const ENDPOINT = 'https://llm.harbor-labs.com/v1';
+const GEMINI_KEY = 'e2e-not-a-real-gemini-key';
+const COPILOT_TOKEN = 'github_pat_e2e_not_a_real_token';
 const pickAgent = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
 const cont = (page: Page) => page.getByRole('button', { name: 'Continue', exact: true });
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1 });
@@ -517,6 +519,17 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await expectPageFits(page, 390);
     await page.getByRole('textbox', { name: 'auth.json contents' }).fill(CODEX_FILE);
     await expectUsable(page, [page.getByRole('textbox', { name: 'auth.json contents' })]);
+
+    for (const [agent, field, value] of [
+      ['Gemini CLI', 'API key', GEMINI_KEY],
+      ['GitHub Copilot CLI', 'GitHub token', COPILOT_TOKEN],
+    ] as const) {
+      await pickAgent(page, agent);
+      await expectPageFits(page, 390);
+      const secret = page.getByRole('textbox', { name: field, exact: true });
+      await secret.fill(value);
+      await expectUsable(page, [secret, page.getByLabel('Default model')]);
+    }
 
     await pickAgent(page, 'OpenCode');
     // The credential-type cards stack too: one left edge, each below the one before.
