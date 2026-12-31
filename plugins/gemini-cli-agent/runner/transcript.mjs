@@ -32,6 +32,7 @@ const RESULT_MAX_BYTES = 4000;
 const BASE64_MAX = 12000;
 const USAGE_MAX_CHARS = 1000;
 const SUMMARY_MAX = 200;
+const TOOL_MAX = 128; // only the text of an entry is cut to fit its line
 const TOKENS_MAX = 100_000_000;
 const SENT_MAX = 2000;
 const HEADER_MAX_BYTES = 64 * 1024;
@@ -170,7 +171,7 @@ export function mapEntry(row, prefix, cwd) {
     entries.push(
       make(callEntry, {
         kind: 'tool',
-        tool: str(call.displayName) || str(call.name),
+        tool: (str(call.displayName) || str(call.name)).slice(0, TOOL_MAX),
         text: callText(call, cwd),
         call: callId,
       }),

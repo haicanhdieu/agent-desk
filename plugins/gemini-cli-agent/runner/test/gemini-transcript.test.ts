@@ -146,6 +146,19 @@ describe('gemini transcript adapter', () => {
     expect(JSON.stringify(entries)).not.toContain(CANARY);
   });
 
+  // In a child with a time limit: a line that never fits would loop for ever, which no test timeout can stop.
+  it('cuts a very long tool name, so its line still fits', async () => {
+    const call = { id: 'long_1', name: 'x'.repeat(20_000), args: { command: 'ls' }, status: 'success' };
+    await writeFile(session, message('l1', 'gemini', { content: '', toolCalls: [call] }));
+    const r = spawnSync(process.execPath, [script, 'flush'], {
+      cwd: home,
+      env: { PATH: process.env.PATH, ...env() },
+      timeout: 4000,
+    });
+    expect([r.status, r.signal]).toEqual([0, null]);
+    expect((await sent()).map((e) => e.tool)).toEqual(['x'.repeat(128)]);
+  });
+
   it('a hook call reads the session log under HOME, and nothing outside it', async () => {
     transcriptStep({ transcript_path: fixture, cwd: CWD }, env());
     expect(await sent()).toEqual([]);

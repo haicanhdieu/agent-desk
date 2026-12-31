@@ -178,11 +178,15 @@ function copilot(req: GateRequest, secrets: Record<string, string>): GateRespons
   const call = `${req.method} ${req.path}`;
   const list = json({ data: [model(COPILOT_MODEL)] });
   let answer: () => GateResponse;
+  // A gate case's run has no repository, so the route for its custom agents names none: no credential arrives.
+  if (/^GET \/agents\/swe\/custom-agents\/[\w.-]+\/[\w.-]+$/.test(call)) {
+    return req.headers.authorization === undefined ? notFound() : null;
+  }
   if (call === 'POST /chat/completions') answer = () => complete(JSON.parse(req.body) as Turn);
   else if (call === 'GET /models') answer = () => list;
   else if (call === 'GET /meta') answer = () => json({ models: { data: [model(COPILOT_MODEL)] } });
   else if (call === 'GET /agents/swe/internal/memory/v0/enabled') answer = () => json({ enabled: false });
-  else if (/^GET \/agents\/(tasks\/[\w-]+|swe\/custom-agents\/[\w.-]+\/[\w.-]+)$/.test(call)) answer = notFound;
+  else if (/^GET \/agents\/tasks\/[\w-]+$/.test(call)) answer = notFound;
   else return null;
   return signedIn(req, secrets) ? answer() : REFUSED;
 }

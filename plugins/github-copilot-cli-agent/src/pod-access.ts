@@ -19,13 +19,25 @@ const BEARER = { kind: 'header', name: 'authorization', prefix: 'Bearer ' } as c
 /** A route the broker swaps the credential into, as opposed to one it answers itself. */
 type SwapRoute = Extract<PodAccess['routes'][number], { attach: unknown }>;
 
-const route = (hosts: string[], paths: string[]): SwapRoute => ({
+const route = (methods: SwapRoute['methods'], hosts: string[], paths: string[]): SwapRoute => ({
   credentialId: CREDENTIAL_ID,
   hosts,
-  methods: [],
+  methods,
   paths,
   attach: BEARER,
 });
+
+/**
+ * The recorded reads of the Copilot host (test/fixtures/spike.json: hosts.paths). A route cannot name "one segment", so
+ * a task, whose id the CLI chooses, is covered as what lies under its path.
+ */
+const COPILOT_READS = [
+  '/meta',
+  '/models',
+  '/agents/tasks/**',
+  '/agents/swe/custom-agents/{repoPath}',
+  '/agents/swe/internal/memory/v0/enabled',
+];
 
 /**
  * The pinned CLI asks for the managed settings with the scheme in lower case (test/fixtures/spike.json: headerForm),
@@ -49,10 +61,11 @@ function providerHost(baseUrl: string): string | null {
 }
 
 /**
- * What a run pod may reach with a Copilot credential. A GitHub token: the Copilot hosts, and on api.github.com only the
- * token's own user paths, so it gives no repository access beside the code connection's token. An own provider's key:
- * the address's host and no GitHub host. The broker attaches the credential and the CLI holds a placeholder. Null for a
- * sign-in file, and for an own provider with a missing or invalid address.
+ * What a run pod may reach with a Copilot credential. A GitHub token: only the calls the pinned CLI was recorded making,
+ * each with its method, so no MCP endpoint, no token exchange, no /repos and no /graphql: it gives no repository access
+ * beside the code connection's token. Any other call leaves without the credential. An own provider's key: the address's
+ * host and no GitHub host. The broker attaches the credential and the CLI holds a placeholder. Null for a sign-in file,
+ * and for an own provider with a missing or invalid address.
  */
 export function copilotPodAccess(
   credential: { type: AgentCredentialType; value: string },
@@ -63,8 +76,9 @@ export function copilotPodAccess(
     return {
       credentials,
       routes: [
-        route(COPILOT_HOSTS, ['/**']),
-        route(['api.github.com'], ['/user', '/copilot_internal/**']),
+        route(['GET'], COPILOT_HOSTS, COPILOT_READS),
+        route(['POST'], COPILOT_HOSTS, ['/chat/completions']),
+        route(['GET'], ['api.github.com'], ['/copilot_internal/user', '/copilot_internal/team_customizations']),
         MANAGED_SETTINGS,
       ],
       env: [{ name: 'COPILOT_GITHUB_TOKEN', credentialId: CREDENTIAL_ID, placeholderPrefix: 'github_pat_' }],
@@ -74,7 +88,7 @@ export function copilotPodAccess(
   if (host === null) return null;
   return {
     credentials,
-    routes: [route([host], ['/**'])],
+    routes: [route([], [host], ['/**'])],
     env: [{ name: 'COPILOT_PROVIDER_API_KEY', credentialId: CREDENTIAL_ID, placeholderPrefix: 'sk-' }],
   };
 }

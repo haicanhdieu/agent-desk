@@ -301,6 +301,15 @@ describe('copilot gate hosts', () => {
     }
   });
 
+  // A gate run has no repository, so the route for a repository's custom agents is dropped and the call goes out bare.
+  it('turns a custom-agents call away only when it carries no credential', () => {
+    const path = '/agents/swe/custom-agents/gate/board';
+    const bare = handle('oauth_token', { host: api, path, method: 'GET', headers: {} });
+    expect(bare?.status).toBe(404);
+    expect(bare?.verdict).toBeUndefined();
+    expect(handle('oauth_token', { host: api, path, method: 'GET' })).toBeNull();
+  });
+
   it('knows no GitHub host in the own provider case', () => {
     for (const [host, path, method] of [
       [github, '/copilot_internal/user', 'GET'],

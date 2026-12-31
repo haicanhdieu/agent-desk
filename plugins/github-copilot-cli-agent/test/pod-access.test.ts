@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PodAccessSchema, type PodAccess } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { copilotPodAccess } from '../src/pod-access';
@@ -13,17 +15,69 @@ const lowerCase = (access: PodAccess | null) => swaps(access).filter((r) => pref
 const pathsOn = (access: PodAccess | null, host: string): string[] =>
   bearer(access).flatMap((r) => (r.hosts.includes(host) ? r.paths : []));
 
+/**
+ * The recorded calls that carry the Copilot token, as [method, host, path]. A /repos, /graphql or telemetry call gets no
+ * route.
+ */
+const recorded = (): string[][] => {
+  const spike = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures/spike.json'), 'utf8')) as {
+    hosts: { paths: { oauth_token: string[] } };
+  };
+  return spike.hosts.paths.oauth_token
+    .map((line) => line.replace('<session id>', 'a1').replace('<owner>/<repo>', 'acme/widgets').split(' '))
+    .filter(([, host = '', path = '']) => !host.startsWith('telemetry.') && !/^\/(repos\/|graphql$)/.test(path));
+};
+
 describe('copilot pod access', () => {
   const token = () => copilotPodAccess({ type: 'oauth_token', value: 'github_pat_fake' }, null);
 
-  it('a GitHub token reaches only the two user paths on GitHub and the Copilot hosts', () => {
-    expect(pathsOn(token(), 'api.github.com')).toEqual(['/user', '/copilot_internal/**']);
-    for (const h of COPILOT_HOSTS) expect(pathsOn(token(), h)).toEqual(['/**']);
-    expect(
-      bearer(token())
-        .flatMap((r) => r.hosts)
-        .sort(),
-    ).toEqual(['api.github.com', ...COPILOT_HOSTS].sort());
+  /** Whether a route covers the call in a run of acme/widgets; the broker's own matcher is tested in packages/core. */
+  const covered = (method: string, host: string, path: string): boolean =>
+    swaps(token()).some(
+      (r) =>
+        r.hosts.includes(host) &&
+        (r.methods.length === 0 || r.methods.some((m) => m === method)) &&
+        r.paths
+          .map((p) => p.replace('{repoPath}', 'acme/widgets'))
+          .some((p) => (p.endsWith('/**') ? path.startsWith(p.slice(0, -2)) : p === path)),
+    );
+
+  it('a GitHub token reaches only the recorded calls, each with its method', () => {
+    expect(bearer(token()).map((r) => [r.methods, r.hosts, r.paths])).toEqual([
+      [
+        ['GET'],
+        COPILOT_HOSTS,
+        [
+          '/meta',
+          '/models',
+          '/agents/tasks/**',
+          '/agents/swe/custom-agents/{repoPath}',
+          '/agents/swe/internal/memory/v0/enabled',
+        ],
+      ],
+      [['POST'], COPILOT_HOSTS, ['/chat/completions']],
+      [['GET'], ['api.github.com'], ['/copilot_internal/user', '/copilot_internal/team_customizations']],
+    ]);
+  });
+
+  it('swaps each recorded call', () => {
+    const calls = recorded();
+    expect(calls).toHaveLength(9);
+    for (const [method = '', host = '', path = ''] of calls) {
+      expect(covered(method, host, path), `${method} ${host}${path}`).toBe(true);
+    }
+  });
+
+  it.each([
+    ['POST', 'api.githubcopilot.com', '/mcp'],
+    ['GET', 'api.githubcopilot.com', '/mcp'],
+    ['POST', 'api.githubcopilot.com', '/agents/x'],
+    ['GET', 'api.githubcopilot.com', '/agents/swe/custom-agents/acme/other'],
+    ['GET', 'api.github.com', '/copilot_internal/v2/token'],
+    ['GET', 'api.github.com', '/user'],
+    ['POST', 'api.github.com', '/copilot_internal/user'],
+  ])('does not swap %s %s%s', (method, host, path) => {
+    expect(covered(method, host, path)).toBe(false);
   });
 
   it('attaches a GitHub token as Bearer and gives the pod a prefixed placeholder', () => {
