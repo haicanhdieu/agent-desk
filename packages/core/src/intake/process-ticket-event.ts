@@ -414,8 +414,11 @@ const REPLY_OUTCOME = {
   error: 'error',
 } as const;
 
+/** The decision row's detail for a reply refused because a person typed: the ticket has been told about it. */
+const TYPED_DETAIL = 'a person typed in the session';
+
 /** Hands the reply to the run's workflow after the intake transaction committed, then records what happened. */
-async function deliverPendingReply(
+export async function deliverPendingReply(
   deps: IntakeDeps,
   target: { orgId: string; projectId: string },
   pending: PendingReply,
@@ -433,10 +436,35 @@ async function deliverPendingReply(
       deps.log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'reply delivery threw');
     }
   }
-  await withOrg(deps.db, target.orgId, (tx) =>
-    tx.update(inboundEvents).set({ outcome }).where(eq(inboundEvents.id, pending.inboundId)),
-  );
-  if (typedInto) await postTicketNotice(deps, pending.notice, REPLY_TYPED_NOTICE, 'reply refusal notice not posted');
+  const told = await withOrg(deps.db, target.orgId, async (tx) => {
+    let earlier = false;
+    if (typedInto) {
+      // The lock of the routing transaction: of two deliveries of one comment, only the first posts the notice.
+      const { commentId } = pending.reply;
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${target.projectId}:${commentId}`}, 0))`);
+      const [row] = await tx
+        .select({ id: inboundEvents.id })
+        .from(inboundEvents)
+        .where(
+          and(
+            eq(inboundEvents.projectId, target.projectId),
+            eq(inboundEvents.commentId, commentId),
+            eq(inboundEvents.outcome, REPLY_OUTCOME.typed_into),
+            eq(inboundEvents.detail, TYPED_DETAIL),
+            ne(inboundEvents.id, pending.inboundId),
+          ),
+        )
+        .limit(1);
+      earlier = row !== undefined;
+    }
+    await tx
+      .update(inboundEvents)
+      .set({ outcome, ...(typedInto ? { detail: TYPED_DETAIL } : {}) })
+      .where(eq(inboundEvents.id, pending.inboundId));
+    return earlier;
+  });
+  if (typedInto && !told)
+    await postTicketNotice(deps, pending.notice, REPLY_TYPED_NOTICE, 'reply refusal notice not posted');
   return { outcome, ...(runId !== undefined ? { runId } : {}) };
 }
 

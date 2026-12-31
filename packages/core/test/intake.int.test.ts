@@ -2509,6 +2509,18 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect(await outcomesOf(s)).toEqual(['ignored_reply_not_waiting']);
   });
 
+  it('a refused comment that arrives again under another delivery id is not told twice', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    h.deliverReply.mockResolvedValue('typed_into');
+    const e = reply(s);
+    await processTicketEvent(h.deps, e, 'webhook');
+    await processTicketEvent(h.deps, { ...e, deliveryId: `${e.deliveryId}-again` }, 'poll');
+    expect(h.comment).toHaveBeenCalledTimes(1);
+    expect(await outcomesOf(s)).toEqual(['ignored_reply_not_waiting', 'ignored_reply_not_waiting']);
+  });
+
   it('a not_waiting answer records ignored_reply_not_waiting', async () => {
     const s = await seed();
     await waitingRun(s);
