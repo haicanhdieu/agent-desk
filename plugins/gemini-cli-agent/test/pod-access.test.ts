@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   PluginError,
   PodAccessSchema,
@@ -147,8 +147,11 @@ function google(exchange: Partial<RecordedExchange> = {}) {
   return { fetch, sent, unmatched: transport.unmatched };
 }
 
-const renew = (fetch: typeof globalThis.fetch, value = FILE, warn = vi.fn()) =>
-  refreshSignIn(value, { fetch, now: () => NOW, log: { warn } });
+/** The `PluginDeps.config` of a deployment that names the app. */
+const APP: Record<string, unknown> = { [GOOGLE_CLIENT_ID_ENV]: ID, [GOOGLE_CLIENT_SECRET_ENV]: SECRET };
+
+const renew = (fetch: typeof globalThis.fetch, value = FILE, warn = vi.fn(), config = APP) =>
+  refreshSignIn(value, { config, fetch, now: () => NOW, log: { warn } });
 
 async function failureOf(run: Promise<unknown>): Promise<unknown> {
   try {
@@ -167,14 +170,6 @@ function expectClean(error: unknown, code: string): void {
 }
 
 describe('Google sign-in renewal', () => {
-  beforeEach(() => {
-    vi.stubEnv(GOOGLE_CLIENT_ID_ENV, ID);
-    vi.stubEnv(GOOGLE_CLIENT_SECRET_ENV, SECRET);
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it('posts the configured app and the stored refresh token as form fields', async () => {
     const t = google({ body: { access_token: 'fake-access-2', expires_in: 3600 } });
     await renew(t.fetch);
@@ -242,11 +237,10 @@ describe('Google app credentials', () => {
     [undefined, SECRET],
     [ID, ''],
   ])('makes no call and names the variables when the app is not configured (%s, %s)', async (id, secret) => {
-    vi.stubEnv(GOOGLE_CLIENT_ID_ENV, id);
-    vi.stubEnv(GOOGLE_CLIENT_SECRET_ENV, secret);
     const t = google({ body: { access_token: 'fake-access-2', expires_in: 3600 } });
     const warn = vi.fn();
-    expectClean(await failureOf(renew(t.fetch, FILE, warn)), 'unavailable');
+    const config = { [GOOGLE_CLIENT_ID_ENV]: id, [GOOGLE_CLIENT_SECRET_ENV]: secret };
+    expectClean(await failureOf(renew(t.fetch, FILE, warn, config)), 'unavailable');
     expect(t.sent).toEqual([]);
     expect(warn).toHaveBeenCalledWith(
       { variables: `${GOOGLE_CLIENT_ID_ENV}, ${GOOGLE_CLIENT_SECRET_ENV}` },
@@ -254,9 +248,15 @@ describe('Google app credentials', () => {
     );
   });
 
-  it('keeps the app out of everything the pod gets', () => {
+  it('takes the app from the deployment config only, never from the environment', async () => {
     vi.stubEnv(GOOGLE_CLIENT_ID_ENV, ID);
     vi.stubEnv(GOOGLE_CLIENT_SECRET_ENV, SECRET);
+    const t = google({ body: { access_token: 'fake-access-2', expires_in: 3600 } });
+    expectClean(await failureOf(renew(t.fetch, FILE, vi.fn(), {})), 'unavailable');
+    expect(t.sent).toEqual([]);
+  });
+
+  it('keeps the app out of everything the pod gets', () => {
     const shown = JSON.stringify(access());
     expect(shown).not.toContain(ID);
     expect(shown).not.toContain(SECRET);

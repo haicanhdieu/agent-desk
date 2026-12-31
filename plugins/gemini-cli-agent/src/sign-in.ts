@@ -1,7 +1,7 @@
 /**
  * The `~/.gemini/oauth_creds.json` that Gemini CLI writes for a Google sign-in, and Google's token endpoint. The app's
- * client id and secret come from the environment of the process that renews: no value of either is in this repository.
- * No value from the file or the app goes into an error or a log.
+ * client id and secret come from `PluginDeps.config`, which the host fills from the deployment's env: no value of either
+ * is in this repository. No value from the file or the app goes into an error or a log.
  */
 import { PluginError, type PluginDeps, type PodAccess } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
@@ -20,6 +20,11 @@ const NO_REFRESH = 'agentdesk-no-refresh-token';
 /** Far enough that the CLI never thinks it has to renew: the worker does that. */
 const FAR_EXPIRY = Date.UTC(2099, 0, 1);
 const ATTACH = { kind: 'header', name: 'authorization', prefix: 'Bearer ' } as const;
+
+const AppConfig = z.object({
+  [GOOGLE_CLIENT_ID_ENV]: z.string().min(1),
+  [GOOGLE_CLIENT_SECRET_ENV]: z.string().min(1),
+});
 
 const SignInFile = z.looseObject({
   access_token: z.string().min(1),
@@ -103,13 +108,12 @@ const Refused = z.looseObject({ error: z.literal('invalid_grant') });
 /** The whole new stored file, from Google's token endpoint. */
 export async function refreshSignIn(
   value: string,
-  o: { fetch: typeof fetch; now: () => Date; log?: PluginDeps['log'] },
+  o: { config: PluginDeps['config']; fetch: typeof fetch; now: () => Date; log?: PluginDeps['log'] },
 ): Promise<{ value: string; expiresAt: string | null }> {
   const file = readFile(value);
   if (file === null) throw new PluginError('reauth');
-  const clientId = process.env[GOOGLE_CLIENT_ID_ENV];
-  const clientSecret = process.env[GOOGLE_CLIENT_SECRET_ENV];
-  if (!clientId || !clientSecret) {
+  const app = AppConfig.safeParse(o.config);
+  if (!app.success) {
     // Not `reauth`: pasting the file again would not help, the operator has to set the two variables.
     o.log?.warn(
       { variables: `${GOOGLE_CLIENT_ID_ENV}, ${GOOGLE_CLIENT_SECRET_ENV}` },
@@ -125,8 +129,8 @@ export async function refreshSignIn(
       signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
+        client_id: app.data[GOOGLE_CLIENT_ID_ENV],
+        client_secret: app.data[GOOGLE_CLIENT_SECRET_ENV],
         grant_type: 'refresh_token',
         refresh_token: file.refresh_token,
       }).toString(),

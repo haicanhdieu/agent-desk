@@ -23,6 +23,8 @@ import {
   BROKER_CA_KEY,
   BROKER_PROXY_URL_KEY,
   BUILTIN_AGENT_PACKAGES,
+  agentPluginConfig,
+  type AgentPluginConfig,
   createAgentRegistry,
   createRunCa,
   compileGrant,
@@ -201,6 +203,7 @@ export type RunActivityConfig = Pick<
   | 'RUN_LEASE_TTL_SECONDS'
   | 'RESOURCE_POOL_CPU_MILLICORES'
   | 'RESOURCE_POOL_MEMORY_MIB'
+  | keyof AgentPluginConfig
 >;
 
 export interface RunActivityTiming {
@@ -1265,7 +1268,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   /** The agent's runtime, as the run start and the sign-in refresh use it. */
   const agentRuntimeOf = (agentPackage: NonNullable<ReturnType<typeof agentRegistry.get>>) =>
     agentPackage.create({
-      config: {},
+      config: agentPluginConfig(deps.config),
       fetch: globalThis.fetch,
       now: () => clock.now(),
       publicOrigin: deps.config.PUBLIC_ORIGIN,

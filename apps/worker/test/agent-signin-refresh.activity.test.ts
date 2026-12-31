@@ -11,7 +11,7 @@ import {
   grantSecretName,
   type Grant,
 } from '@agentdesk/core';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   refreshAgentSignInFile,
   type AgentSignInRefreshDeps,
@@ -213,7 +213,10 @@ describe('refreshAgentSignInFile', () => {
 describe('refreshAgentSignInFile with the Gemini CLI plugin (BR-14, BR-30)', () => {
   const gemini = (respond: () => Response) =>
     BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'gemini-cli')!.create({
-      config: {},
+      config: {
+        AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'fake-client-id',
+        AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'fake-client-secret',
+      },
       fetch: () => Promise.resolve(respond()),
       now: () => NOW,
       publicOrigin: 'https://desk.example.com',
@@ -224,14 +227,6 @@ describe('refreshAgentSignInFile with the Gemini CLI plugin (BR-14, BR-30)', () 
     refresh_token: REFRESH,
     expiry_date: NOW.getTime() + 60_000,
   });
-  beforeEach(() => {
-    vi.stubEnv('AGENTDESK_GEMINI_OAUTH_CLIENT_ID', 'fake-client-id');
-    vi.stubEnv('AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET', 'fake-client-secret');
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it('on invalid_grant fails for good and warns once with the plugin id only', async () => {
     const runtime = gemini(() => new Response('{"error":"invalid_grant"}', { status: 400 }));
     const s = await setup(null, [RUN_1], { value: signInFile, runtime });

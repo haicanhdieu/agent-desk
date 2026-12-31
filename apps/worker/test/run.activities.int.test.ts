@@ -33,6 +33,7 @@ import {
   GrantReader,
   GrantWriter,
   createAgentRegistry,
+  type AgentRegistry,
   grantSecretName,
   hashProxyKey,
   processTicketEvent,
@@ -6941,6 +6942,37 @@ describe('credential broker grants', () => {
       const plan = await s.a.refreshAgentSignIn(s.ctx);
       expect(plan.nextRefreshSeconds).toBeGreaterThan(60);
       expect((await grantOf(s.runId))?.values['agent:access']).toBe('invented-third-access');
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('builds the agent runtime with the agent plugin settings of the deployment', async () => {
+      const app = {
+        AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'invented-client-id',
+        AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'invented-client-secret',
+      };
+      const agent = signInAgent();
+      const seen: Record<string, unknown>[] = [];
+      const registry: AgentRegistry = {
+        ...agent.registry,
+        get: (id) => {
+          const found = agent.registry.get(id);
+          return (
+            found && {
+              ...found,
+              create: (d) => {
+                seen.push(d.config);
+                return found.create(d);
+              },
+            }
+          );
+        },
+      };
+      const s = await start('FB-S10', { agents: registry, config: { ...brokerConfig(), ...app } }, later(60));
+      await s.a.createRunSecretAndJob(s.ctx);
+      await s.a.refreshAgentSignIn(s.ctx);
+      expect(agent.refreshed).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([app, app]);
       await s.a.deleteJob(s.ctx);
       await s.a.deleteRunVolume(s.ctx);
     });

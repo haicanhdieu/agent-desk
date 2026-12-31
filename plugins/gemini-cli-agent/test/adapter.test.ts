@@ -20,6 +20,10 @@ type Reply = { status: number; json?: unknown; text?: string } | Error;
 
 /** A runtime over a fake network that answers the replies in turn, repeating the last. */
 function recorder(...replies: Reply[]) {
+  return recorderWith({}, ...replies);
+}
+
+function recorderWith(config: PluginDeps['config'], ...replies: Reply[]) {
   const calls: string[] = [];
   const seen: Record<string, string>[] = [];
   const fetchImpl: typeof fetch = (input, init) => {
@@ -30,7 +34,7 @@ function recorder(...replies: Reply[]) {
     return Promise.resolve(new Response(res.text ?? JSON.stringify(res.json), { status: res.status }));
   };
   const deps: PluginDeps = {
-    config: {},
+    config,
     fetch: fetchImpl,
     now: () => new Date(0),
     publicOrigin: 'https://desk.example.com',
@@ -90,6 +94,18 @@ describe('gemini launch', () => {
       code: 'reauth',
     });
     expect(calls).toHaveLength(0);
+  });
+
+  it('renews with the app of its deps.config', async () => {
+    const config = {
+      AGENTDESK_GEMINI_OAUTH_CLIENT_ID: 'fake-client-id',
+      AGENTDESK_GEMINI_OAUTH_CLIENT_SECRET: 'fake-client-secret',
+    };
+    const renewed: Reply = { status: 200, json: { access_token: 'fake-access-2', expires_in: 3600 } };
+    const { agent, calls } = recorderWith(config, renewed);
+    const next = await agent.refreshSignIn?.({ type: 'auth_json', value: FILE.value });
+    expect(calls).toEqual(['https://oauth2.googleapis.com/token']);
+    expect(next?.expiresAt).toBe('1970-01-01T01:00:00.000Z');
   });
 });
 
