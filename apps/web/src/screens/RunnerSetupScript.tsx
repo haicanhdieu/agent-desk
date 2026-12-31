@@ -373,20 +373,21 @@ export function RunnerSetupScript({
       </Select>
     </label>
   );
+  // The picker comes last: when the head wraps, it moves down and the buttons keep the version line.
   const headActions = test ? (
     <>
-      {picker}
       <Button icon="play" onClick={runTest}>
         Test again
       </Button>
       {save}
+      {picker}
     </>
   ) : (
     <>
-      {picker}
       <Button variant="primary" icon="play" onClick={runTest}>
         Test setup
       </Button>
+      {picker}
     </>
   );
   const testPluginsFailed = test?.plugins.filter((p) => p.state === 'failed').length ?? 0;

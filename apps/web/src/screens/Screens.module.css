@@ -488,9 +488,10 @@
 }
 .setupEditorBox {
   flex: 1;
-  /* The editor itself keeps at least 120px; the border sits outside it. */
+  /* The editor itself keeps at least 168px (more than the test view's editor in an 800px window, so it grows when the
+     log is hidden); the border sits outside it. */
   box-sizing: content-box;
-  min-height: 120px;
+  min-height: 168px;
   display: flex;
   flex-direction: column;
   margin: 0 20px;
@@ -536,6 +537,7 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
   white-space: nowrap;
   font-size: var(--fs-12_5);
 }
@@ -568,6 +570,37 @@
 }
 .setupSaveNote + .setupSaveNote {
   padding-top: 0;
+}
+/* A short window (not the phone layout, which scrolls): the head's text is one scrolling line, the phase bar one
+   scrolling row, and both are tighter, so the editor and the log still fit a 520px window. */
+@media (min-width: 640px) and (max-height: 600px) {
+  .setupDeskHead {
+    row-gap: 2px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .setupTestPick select {
+    height: 28px;
+  }
+  .setupTestEditorFit {
+    min-height: 44px;
+  }
+  .setupDeskHead > p {
+    max-height: 1lh;
+  }
+  .setupPhaseBar {
+    flex-shrink: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .setupPhaseBar > * {
+    flex-shrink: 0;
+  }
+  .setupPhaseBar ul {
+    flex-wrap: nowrap;
+  }
 }
 .setupStepEditor {
   height: 232px;
