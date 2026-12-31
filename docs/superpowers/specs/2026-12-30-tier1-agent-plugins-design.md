@@ -704,6 +704,11 @@ GitHub Copilot:
 | `COPILOT_API_URL`, `GITHUB_COPILOT_GITHUB_TOKEN`, `COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE`, `COPILOT_HOME` | unset                                               | unset                                                                       |
 | `COPILOT_GH_HOST`                                                                                              | `github.com` (a project's `GH_HOST` stays for `gh`) | same                                                                        |
 | `AGENT_ENDPOINT_URL` in `commands.sh`                                                                          | empty, launch line says `default`                   | `$AGENTDESK_COPILOT_BASE_URL`: checked as public, origin on the launch line |
+| `GH_TOKEN`, `GITHUB_TOKEN` in the CLI's process, set in `commands.sh`                                          | empty, on every start and resume                    | same, with the broker on or off                                             |
+| `trustedFolders` in `~/.copilot/config.json`, written by `prepare.sh`                                          | exactly the repository folder                       | same                                                                        |
+
+- **No `GH_TOKEN` in the CLI.** After a refused credential the CLI tries `GH_TOKEN`, so `commands.sh` starts it with both names empty. `prepare.sh` cannot do this: `token-env.sh` exports the token again in the shell that runs the start command. The CLI's shells get `GH_TOKEN` back the same way, for `gh`. That the pinned CLI's tool shell does get it is checked with the gate cases, not yet.
+- **Folder trust.** The start command stops at "Confirm folder trust", which `--allow-all` does not answer. So before every start and resume `prepare.sh` sets `trustedFolders` to the repository folder only and keeps the other keys; a missing or unreadable file is replaced. `COPILOT_ALLOW_ALL` is not used. Trust loads the repository's own hooks, skills and MCP servers.
 
 When a project saves one of these names as its own variable:
 

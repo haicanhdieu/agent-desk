@@ -67,7 +67,7 @@ Agent Desk tests the key by listing the models after you save it. The agent show
 | A run keeps showing as working      | Check the run's terminal for a refused key, rate limit or model name message                           |
 | Runs fail on billing or rate limits | Ask the operator to raise the limit or add credits                                                     |
 
-The repository's own commands see the run's values too, so connect only repositories you trust with them.
+Agent Desk marks the repository folder as trusted, so the repository's own hooks, skills and MCP servers load in a run. They and the repository's own commands see the run's values too, so connect only repositories you trust with them.
 
 ## Official docs
 

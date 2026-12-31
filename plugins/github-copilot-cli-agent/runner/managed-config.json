@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "SessionEnd": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "PreToolUse": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "PostToolUse": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "ErrorOccurred": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "SubagentStart": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "SubagentStop": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ],
+    "Notification": [
+      {
+        "type": "command",
+        "bash": "node /usr/local/lib/agentdesk/agents/github-copilot-cli/hook.mjs",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

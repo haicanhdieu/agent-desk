@@ -73,7 +73,7 @@ A GitHub token cannot be tested on its own, so the agent shows **Not checkable**
 | Runs stop on a rate limit or a used-up plan | Wait for the limit to reset, or check the token owner's Copilot plan                                                         |
 | Runs cannot use a model                     | Pick another model, or check that the token owner's plan allows it                                                           |
 
-The repository's own commands see the run's values too, so connect only repositories you trust with them.
+Agent Desk marks the repository folder as trusted, so the repository's own hooks, skills and MCP servers load in a run. They and the repository's own commands see the run's values too, so connect only repositories you trust with them.
 
 ## Official docs
 
