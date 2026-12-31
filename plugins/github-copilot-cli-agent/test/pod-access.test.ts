@@ -6,8 +6,10 @@ const OWN = 'https://models.example.com/v1';
 const COPILOT_HOSTS = ['api', 'api.individual', 'api.business', 'api.enterprise'].map((h) => `${h}.githubcopilot.com`);
 
 const swaps = (access: PodAccess | null) => (access?.routes ?? []).flatMap((r) => ('answer' in r ? [] : [r]));
+const bearer = (access: PodAccess | null) => swaps(access).filter((r) => r.attach.prefix === 'Bearer ');
+const lowerCase = (access: PodAccess | null) => swaps(access).filter((r) => r.attach.prefix !== 'Bearer ');
 const pathsOn = (access: PodAccess | null, host: string): string[] =>
-  swaps(access).flatMap((r) => (r.hosts.includes(host) ? r.paths : []));
+  bearer(access).flatMap((r) => (r.hosts.includes(host) ? r.paths : []));
 
 describe('copilot pod access', () => {
   const token = () => copilotPodAccess({ type: 'oauth_token', value: 'github_pat_fake' }, null);
@@ -16,7 +18,7 @@ describe('copilot pod access', () => {
     expect(pathsOn(token(), 'api.github.com')).toEqual(['/user', '/copilot_internal/**']);
     for (const h of COPILOT_HOSTS) expect(pathsOn(token(), h)).toEqual(['/**']);
     expect(
-      swaps(token())
+      bearer(token())
         .flatMap((r) => r.hosts)
         .sort(),
     ).toEqual(['api.github.com', ...COPILOT_HOSTS].sort());
@@ -25,12 +27,25 @@ describe('copilot pod access', () => {
   it('attaches a GitHub token as Bearer and gives the pod a prefixed placeholder', () => {
     const access = PodAccessSchema.parse(token());
     expect(access.credentials).toEqual([{ id: 'agent', value: 'github_pat_fake' }]);
-    for (const r of swaps(access)) {
+    for (const r of bearer(access)) {
       expect(r.credentialId).toBe('agent');
       expect(r.attach).toEqual({ kind: 'header', name: 'authorization', prefix: 'Bearer ' });
     }
     expect(access.env).toEqual([
       { name: 'COPILOT_GITHUB_TOKEN', credentialId: 'agent', placeholderPrefix: 'github_pat_' },
+    ]);
+  });
+
+  // The pinned CLI asks for the managed settings with the scheme in lower case, and the broker swaps an exact prefix.
+  it('adds one GET-only route for the managed settings call, which spells the scheme in lower case', () => {
+    expect(lowerCase(PodAccessSchema.parse(token()))).toEqual([
+      {
+        credentialId: 'agent',
+        hosts: ['api.github.com'],
+        methods: ['GET'],
+        paths: ['/copilot_internal/managed_settings'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'bearer ' },
+      },
     ]);
   });
 

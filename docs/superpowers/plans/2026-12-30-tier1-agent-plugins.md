@@ -972,13 +972,13 @@ The same neutral helpers as Task 10; the cases below are the only proof of these
 
 BR-8, BR-11, BR-14, BR-15. No shared gate code changes.
 
-- [ ] **Step 1: Contract cases:** `runAgentRunnerContractSuite({ runnerDir })` and the pin case (version `1.0.129`).
-- [ ] **Step 2: Write the gate spec.** Commands and the marker rule of `resume_turn` are as in Task 11 step 2. Hosts answer only the declared paths:
+- [x] **Step 1: Contract cases:** `runAgentRunnerContractSuite({ runnerDir })` and the pin case (version `1.0.129`).
+- [x] **Step 2: Write the gate spec.** Commands and the marker rule of `resume_turn` are as in Task 11 step 2. Hosts answer only the declared paths:
   - a session upload is an unknown request and fails the case; never put its path on an "allowed 404" list
   - a token-exchange call is an unknown request too, so the stop rule stays pinned
   - in the own-provider case any GitHub host is unknown
-- [ ] **Step 3: Run** the five `broker-gate-coverage.test.ts` cases of Task 11 step 3, then build the images and run `GATE_ONLY=github-copilot-cli-agent bash scripts/smoke-broker.sh`. Expected: both cases pass. A case that cannot pass stops its choice; report it. With no Docker engine, say so in the PR.
-- [ ] **Step 4: Commit** `feat(github-copilot-cli): prove both sign-in choices in the broker gate`.
+- [x] **Step 3: Run** the five `broker-gate-coverage.test.ts` cases of Task 11 step 3, then build the images and run `GATE_ONLY=github-copilot-cli-agent bash scripts/smoke-broker.sh`. Expected: both cases pass. A case that cannot pass stops its choice; report it. With no Docker engine, say so in the PR.
+- [x] **Step 4: Commit** `feat(github-copilot-cli): prove both sign-in choices in the broker gate`.
 
 ### Task 23: Register GitHub Copilot CLI
 

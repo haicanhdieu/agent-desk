@@ -24,6 +24,18 @@ const route = (hosts: string[], paths: string[]) => ({
   attach: BEARER,
 });
 
+/**
+ * The pinned CLI asks for the managed settings with the scheme in lower case (test/fixtures/spike.json: headerForm),
+ * which GitHub takes too. The broker swaps an exact prefix, so this one read-only call has a route of its own.
+ */
+const MANAGED_SETTINGS = {
+  credentialId: CREDENTIAL_ID,
+  hosts: ['api.github.com'],
+  methods: ['GET'],
+  paths: ['/copilot_internal/managed_settings'],
+  attach: { ...BEARER, prefix: 'bearer ' },
+};
+
 /** The host (and port, when given) of an own provider's address; null for one no call may go to. */
 function providerHost(baseUrl: string): string | null {
   try {
@@ -47,7 +59,11 @@ export function copilotPodAccess(
   if (credential.type === 'oauth_token') {
     return {
       credentials,
-      routes: [route(COPILOT_HOSTS, ['/**']), route(['api.github.com'], ['/user', '/copilot_internal/**'])],
+      routes: [
+        route(COPILOT_HOSTS, ['/**']),
+        route(['api.github.com'], ['/user', '/copilot_internal/**']),
+        MANAGED_SETTINGS,
+      ],
       env: [{ name: 'COPILOT_GITHUB_TOKEN', credentialId: CREDENTIAL_ID, placeholderPrefix: 'github_pat_' }],
     };
   }

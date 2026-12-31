@@ -106,7 +106,7 @@
     "notFound": "a GitHub 404 without an x-github-request-id header is reported as a proxy in the way"
   },
   "headerForm": {
-    "oauth_token": "Authorization: Bearer <token> (/repos and /graphql: Authorization: token <token>)",
+    "oauth_token": "Authorization: Bearer <token> (/repos and /graphql: Authorization: token <token>; GET /copilot_internal/managed_settings: Authorization: bearer <token>, the scheme in lower case)",
     "api_key": "Authorization: Bearer <key>",
     "tokenExchange": "none: the CLI sent the credential itself in every request and asked no exchange path",
     "source": "observed on the fake host"

@@ -36,6 +36,7 @@ const table = (choice: Choice): Record<string, string | null> => {
     COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE: null,
     COPILOT_HOME: null,
     COPILOT_GH_HOST: 'github.com',
+    COPILOT_TELEMETRY_DISABLED: 'true',
   };
 };
 const ENV_NAMES = [
@@ -281,6 +282,14 @@ describe('github-copilot-cli entrypoint: environment', () => {
   it.each(CHOICES)("gives the CLI the table's values over the project's own (%s)", async (choice) => {
     const r = await run(newHome(), { ...projectOwn, COPILOT_PROVIDER_API_KEY: 'sk-fake' }, choice);
     expect(r.cli?.env).toMatchObject(table(choice));
+  });
+
+  it.each(CHOICES)('keeps telemetry off when the project sets the name to false (%s)', async (choice) => {
+    const home = newHome();
+    const env = { COPILOT_TELEMETRY_DISABLED: 'false' };
+    for (const r of [await run(home, env, choice), await resume(home, env, choice)]) {
+      expect(r.cli?.env).toMatchObject({ COPILOT_TELEMETRY_DISABLED: 'true' });
+    }
   });
 
   it.each(CHOICES)("keeps the project's GH_HOST for gh (%s)", async (choice) => {
