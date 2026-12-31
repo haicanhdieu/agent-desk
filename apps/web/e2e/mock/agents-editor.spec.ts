@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
+import { AGENT_TEST_MESSAGES } from '@agentdesk/contracts';
 import { INVOICER_API, ORG, OTHER, options, seedAgents } from './mock';
 
 /*
@@ -556,7 +557,8 @@ test.describe('tier1 BR-1: Gemini CLI is a choice in Add connector', () => {
       .locator('label')
       .filter({ has: page.getByRole('radio', { name: /^Gemini CLI/ }) });
     await expect(card).toContainText('Gemini CLI');
-    await expect(card.locator('svg, img').first()).toBeVisible();
+    // The start of the Gemini mark, as in TC-1.1: a monogram or another vendor's mark does not match.
+    await expect(card.locator('svg path[d^="M16.793 10.358"]')).toBeVisible();
     await choice.click();
     await expect(addPane(page).getByText('Gemini CLI', { exact: true }).first()).toBeVisible();
     await expect(geminiChoice(addPane(page), 'API key')).toBeVisible();
@@ -611,20 +613,21 @@ test.describe('tier1 BR-3: the three credential choices of Gemini CLI', () => {
 
 /*
  * The mock test route answers by scenario and keeps the answer on the agent, as the API does: `testRejected` refuses,
- * `testUnsupported` has no way to check, and with neither a key is accepted (a sign-in file is never checkable).
+ * with no scenario a key is accepted. A Vertex AI key and a sign-in file are never checkable.
  */
 test.describe('tier1 BR-5: Test connection results of a Gemini CLI agent', () => {
   const SIGN_IN_FILE = '{"access_token":"e2e-not-a-real-token","refresh_token":"e2e-not-a-real-refresh"}';
   const cases = [
-    ['TC-5.1', 'API key', 'e2e-not-a-real-key', undefined, 'Ready'],
-    ['TC-5.2', 'API key', 'e2e-wrong-key', 'testRejected', 'Credential rejected'],
-    ['TC-5.5', 'Vertex AI', 'e2e-not-a-real-key', 'testUnsupported', 'Not checkable'],
-    ['TC-5.6', 'Sign-in file', SIGN_IN_FILE, undefined, 'Not checkable'],
+    ['TC-5.1', 'API key', 'e2e-not-a-real-key', undefined, 'Ready', 'ok'],
+    ['TC-5.2', 'API key', 'e2e-wrong-key', 'testRejected', 'Credential rejected', 'rejected'],
+    ['TC-5.5', 'Vertex AI', 'e2e-not-a-real-key', undefined, 'Not checkable', 'unsupported'],
+    ['TC-5.6', 'Sign-in file', SIGN_IN_FILE, undefined, 'Not checkable', 'unsupported'],
   ] as const;
 
-  for (const [tc, choice, value, scenario, word] of cases) {
+  for (const [tc, choice, value, scenario, word, status] of cases) {
     test(`${tc}: a Gemini CLI agent with "${choice}" reads "${word}" after Test connection`, async ({ page }) => {
       if (scenario !== undefined) await seedAgents(page, scenario);
+      const seen = logRequests(page);
       await open(page);
       const pane = await startAdd(page, 'Gemini CLI');
       const name = `Gemini - ${tc}`;
@@ -637,7 +640,13 @@ test.describe('tier1 BR-5: Test connection results of a Gemini CLI agent', () =>
       // A person scrolls a low row into view before opening its menu; a scroll after the click would close the menu.
       await row.scrollIntoViewIfNeeded();
       await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+      const tests = () => apiCalls(seen, 'POST', /\/agents\/[^/]+\/test$/).length;
+      const before = tests();
       await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+      // The toast is the answer to this press: the row may already read the word.
+      const notices = page.getByRole('region', { name: 'Notifications' }).getByRole('status');
+      await expect(notices.filter({ hasText: AGENT_TEST_MESSAGES[status] })).toContainText(name);
+      expect(tests()).toBe(before + 1);
       await expect(row).toContainText(word);
       if (word !== 'Not checkable') await expect(row).not.toContainText('Not checkable');
     });

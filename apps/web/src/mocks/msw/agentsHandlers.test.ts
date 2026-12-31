@@ -296,6 +296,20 @@ describe('agents.test', () => {
     },
   );
 
+  it.each([undefined, 'testRejected', 'testUnreachable'] as const)(
+    'answers unsupported for a Gemini CLI Vertex AI key under scenario %s: only an API key can be checked',
+    async (scenario) => {
+      scenarios.agents(scenario ?? 'perAgentModels');
+      const agent = await api.agents.create({ params, body: { provider: 'gemini-cli', name: 'Gemini' } });
+      await api.agents.putCredential({
+        params: { agentId: agent.id },
+        body: { type: 'oauth_token', value: 'e2e-not-a-real-key' },
+      });
+      expect((await run(agent.id)).status).toBe('unsupported');
+      expect((await byName('Gemini')).lastTest?.status).toBe('unsupported');
+    },
+  );
+
   it.each([
     ['testRejected', 'rejected'],
     ['testUnreachable', 'unreachable'],
