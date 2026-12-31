@@ -189,3 +189,33 @@ test('#784: in a short window the setup text and the test phases are one keyboar
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => phases.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 });
+
+/** The button is in the text's row and starts at or right of where the text ends. */
+async function expectOnVersionLine(text: Locator, button: Locator) {
+  const t = await box(text);
+  const b = await box(button);
+  const middle = b.y + b.height / 2;
+  expect(middle).toBeGreaterThan(t.y);
+  expect(middle).toBeLessThan(t.y + t.height);
+  expect(b.x).toBeGreaterThanOrEqual(t.x + t.width);
+}
+
+const sideOverflow = (loc: Locator) => loc.evaluate((el) => el.scrollWidth - el.clientWidth);
+
+for (const height of [800, 520]) {
+  test(`#784: at 1280x${height} "Test setup" stays on the version line`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height });
+    await page.goto(SETUP);
+    const text = page.getByRole('group', { name: 'Script version' });
+    await expect(text).toContainText('Version 1, saved by kim-hale');
+    await expectOnVersionLine(text, page.getByRole('button', { name: 'Test setup' }));
+    expect(await sideOverflow(page.getByRole('complementary', { name: 'Plugins and history' }))).toBeLessThanOrEqual(0);
+
+    await page.getByRole('button', { name: 'Test setup' }).click();
+    await expect(page.getByText('Last test passed')).toBeVisible({ timeout: 15_000 });
+    // The log's view offers "Test again" in the same place.
+    await page.getByRole('button', { name: 'View log' }).click();
+    await expectOnVersionLine(text, page.getByRole('button', { name: 'Test again' }));
+    expect(await sideOverflow(page.getByRole('complementary', { name: 'Test result' }))).toBeLessThanOrEqual(0);
+  });
+}

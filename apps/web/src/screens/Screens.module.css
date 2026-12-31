@@ -466,7 +466,7 @@
   border-bottom: 1px solid var(--line);
 }
 .setupDeskHead > p {
-  flex: 1 1 240px;
+  flex: 1 1 200px;
   align-self: stretch;
   min-height: 0;
   overflow-y: auto;
@@ -587,6 +587,7 @@
     min-height: 44px;
   }
   .setupDeskHead > p {
+    align-self: center;
     max-height: 1lh;
   }
   .setupPhaseBar {
@@ -1229,6 +1230,12 @@
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+/* Narrower than the other side panels, so "Test setup" fits beside the version text in a 1280 window. */
+.setupDeskRow > aside {
+  width: 300px;
+  flex-basis: 300px;
 }
 
 /* Phone (BR-65, TC-65.12), Workspace setup: the page still fills the window and its content area scrolls, not the document.

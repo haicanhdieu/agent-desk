@@ -373,8 +373,9 @@ export function RunnerSetupScript({
       </Select>
     </label>
   );
-  // The picker comes last, so a wrapping head moves it down first. The buttons share the version line only where the column
-  // is wide enough for them beside the text (which keeps at least 240px); in a narrower one they move below it.
+  // The picker comes last, so a wrapping head moves it down first. The test button shares the version line where the column
+  // has room for it beside at least 200px of text (it does in a 1280 window), and moves below the text otherwise. Save
+  // version and the picker may wrap.
   const headActions = test ? (
     <>
       <Button icon="play" onClick={runTest}>
