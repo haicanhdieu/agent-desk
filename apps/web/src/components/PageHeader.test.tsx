@@ -35,4 +35,12 @@ describe('PageHeader', () => {
     expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
     expect(container.querySelector('h1')).toBeNull();
   });
+
+  it('marks the header for the short-window layout only when compactWhenShort is on', () => {
+    const { container, rerender } = render(<PageHeader title="Runs" />);
+    const header = container.querySelector('header');
+    expect(header).not.toHaveAttribute('data-compact-when-short');
+    rerender(<PageHeader title="Runs" compactWhenShort />);
+    expect(header).toHaveAttribute('data-compact-when-short');
+  });
 });

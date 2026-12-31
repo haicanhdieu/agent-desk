@@ -392,7 +392,15 @@ export function DeskRunners({
 
   return (
     <>
-      <DeskFrame active="setup" {...frame} title="Runners" meta={META} actions={newButton} fill>
+      <DeskFrame
+        active="setup"
+        {...frame}
+        title="Runners"
+        meta={META}
+        actions={newButton}
+        fill
+        compactWhenShort={tab === 'script'}
+      >
         {body}
       </DeskFrame>
       {runnerDialog && <RunnerDialog {...runnerDialog} />}
