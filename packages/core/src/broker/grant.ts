@@ -117,7 +117,8 @@ function fillId(value: string | null, allowSlash: boolean, joiner = '/'): string
   if (BAD_ID.test(value) || HOSTLIKE.test(value)) return null;
   if (!allowSlash && value.includes('/')) return null;
   const segments = value.split('/');
-  if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
+  // A segment that is `*` alone would read as a wildcard in the filled template.
+  if (segments.some((s) => s === '' || s === '.' || s === '..' || s === '*')) return null;
   return segments.map((s) => encodeURIComponent(s)).join(joiner);
 }
 

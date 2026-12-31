@@ -32,7 +32,8 @@ const RESULT_MAX_BYTES = 4000;
 const BASE64_MAX = 12000;
 const USAGE_MAX_CHARS = 1000;
 const SUMMARY_MAX = 200;
-const TOOL_MAX = 128; // only the text of an entry is cut to fit its line
+const TOOL_MAX = 64; // the host drops a line with a longer tool name or id
+const ID_MAX = 128;
 const TOKENS_MAX = 100_000_000;
 const SENT_MAX = 2000;
 const HEADER_MAX_BYTES = 64 * 1024;
@@ -49,6 +50,8 @@ const STATE_VERSION = 1;
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : '');
 const safeId = (v) => str(v).replace(/[^A-Za-z0-9._:-]/g, '-');
+/** An id as the host accepts it: its end, which is what tells two apart. */
+const capId = (id) => id.slice(-ID_MAX);
 
 const toAt = (ts) => {
   const ms = Date.parse(str(ts));
@@ -153,9 +156,9 @@ function resultOf(call) {
  */
 export function mapEntry(row, prefix, cwd) {
   if (!isRecord(row) || typeof row.id !== 'string' || (row.type !== 'user' && row.type !== 'gemini')) return [];
-  const id = `${prefix}:${safeId(row.id)}`.slice(-160);
+  const id = `${prefix}:${safeId(row.id)}`;
   const at = toAt(row.timestamp);
-  const make = (entryId, rest) => ({ id: entryId, ...(at ? { at } : {}), ...rest });
+  const make = (entryId, rest) => ({ id: capId(entryId), ...(at ? { at } : {}), ...rest });
   const text = textOf(row.content);
   if (row.type === 'user') {
     const own = text.trim() !== '' && !text.startsWith('<session_context>') && text.trim() !== BLOCK_REASON;
@@ -164,9 +167,9 @@ export function mapEntry(row, prefix, cwd) {
   const entries = text.trim() === '' ? [] : [make(id, { kind: 'agent', text: text.trim() })];
   for (const call of Array.isArray(row.toolCalls) ? row.toolCalls : []) {
     if (!isRecord(call) || !['success', 'error', 'cancelled'].includes(str(call.status))) continue;
-    const callId = safeId(call.id).slice(-128);
+    const callId = capId(safeId(call.id));
     if (callId === '') continue;
-    const callEntry = `${id}:${callId}`.slice(-200);
+    const callEntry = `${id}:${callId}`;
     const result = resultOf(call);
     entries.push(
       make(callEntry, {
@@ -197,7 +200,7 @@ export function mapUsage(row, prefix) {
   };
   const cached = count('cached');
   const usage = {
-    id: `${prefix}:${safeId(row.id)}`.slice(-200),
+    id: capId(`${prefix}:${safeId(row.id)}`),
     model,
     inputTokens: Math.max(0, count('input') - cached) + count('tool'),
     outputTokens: count('output') + count('thoughts'),

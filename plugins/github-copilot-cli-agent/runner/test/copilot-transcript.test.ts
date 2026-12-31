@@ -181,7 +181,7 @@ describe('copilot transcript adapter', () => {
       timeout: 3000,
     });
     expect(r.signal).toBeNull();
-    expect((await sent()).map((e) => e.tool)).toEqual(['n'.repeat(128)]);
+    expect((await sent()).map((e) => e.tool)).toEqual(['n'.repeat(64)]);
   });
 
   it('flush finds the newest session log without a hook', async () => {

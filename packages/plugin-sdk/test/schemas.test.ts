@@ -423,6 +423,15 @@ describe('PodAccessSchema', () => {
     expect(PodAccessPathTemplateSchema.safeParse('/**').success).toBe(true);
   });
 
+  it('takes /* as the last segment, and a star nowhere else', () => {
+    const parses = (p: string) => PodAccessPathTemplateSchema.safeParse(p).success;
+    expect(parses('/agents/tasks/*')).toBe(true);
+    expect(parses('/r/{repoPath}/*')).toBe(true);
+    for (const p of ['/a/*/b', '/a/*/*', '/a/*/**', '/a/**/*', '/a*', '/a/x*', '/a/***', '*', '']) {
+      expect(parses(p), p).toBe(false);
+    }
+  });
+
   it('rejects a route naming an undeclared credential', () => {
     expect(ok(access({ routes: [route({ credentialId: 'nope' })] }))).toBe(false);
     expect(ok(access({ env: [{ name: 'GH_TOKEN', credentialId: 'nope' }] }))).toBe(false);
@@ -550,6 +559,19 @@ describe('PodAccessSchema templates and answer routes', () => {
     expect(ok(access({ routes: [swap, { ...inside, methods: ['GET'] }] }))).toBe(true);
     expect(ok(access({ routes: [{ ...swap, methods: [] }, inside] }))).toBe(false);
     expect(ok(access({ routes: [swap, { ...inside, paths: ['/v2/token'] }] }))).toBe(true);
+  });
+
+  it('reads a /* swap path as one more segment when it looks for an overlap', () => {
+    const one = { ...swap, paths: ['/v1/*'] };
+    const at = (path: string) => answer({ hosts: ['api.example.com'], paths: [path] });
+    expect(ok(access({ routes: [one, at('/v1/token')] }))).toBe(false);
+    expect(ok(access({ routes: [one, at('/v1/oauth/token')] }))).toBe(true);
+    expect(ok(access({ routes: [one, at('/v1')] }))).toBe(true);
+  });
+
+  it('refuses an answer route that ends in /*', () => {
+    expect(PodAccessPathTemplateSchema.safeParse('/oauth/*').success).toBe(true);
+    expect(ok(access({ routes: [answer({ paths: ['/oauth/*'] })] }))).toBe(false);
   });
 
   it('tells the two forms apart', () => {

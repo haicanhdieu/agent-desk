@@ -176,6 +176,37 @@ describe('the built-in GitHub and Copilot routes in one grant', () => {
   });
 });
 
+describe('the built-in Copilot task route', () => {
+  it('carries the token on one task id only, for a GET, however the path is encoded', () => {
+    const copilot = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'github-copilot-cli')?.create(deps);
+    const access = copilot?.podAccess?.({
+      credential: { type: 'oauth_token', value: 'github_pat_invented0123456789' },
+      baseUrl: null,
+    });
+    if (!access) throw new Error('expected pod access');
+    const run = { repoPath: 'acme/widgets', ticketRef: '12', boardPath: null };
+    const grant = grantOf(compileGrant({ parts: [{ partKey: 'agent', access }], run }));
+    const kind = (method: string, path: string) =>
+      matchRequest(grant, { host: 'api.githubcopilot.com', method, path }).kind;
+    const calls = [
+      ['GET', '/agents/tasks/a1'],
+      ['GET', '/agents/tasks/a1/x'],
+      ['GET', '/agents/tasks'],
+      ['GET', '/agents/tasks/%252e%252e'],
+      ['GET', '/agents/tasks/%252e%252e/%252e%252e/mcp'],
+      ['POST', '/agents/tasks/a1'],
+    ] as const;
+    expect(Object.fromEntries(calls.map(([method, path]) => [`${method} ${path}`, kind(method, path)]))).toEqual({
+      'GET /agents/tasks/a1': 'route',
+      'GET /agents/tasks/a1/x': 'refused',
+      'GET /agents/tasks': 'refused',
+      'GET /agents/tasks/%252e%252e': 'refused',
+      'GET /agents/tasks/%252e%252e/%252e%252e/mcp': 'refused',
+      'POST /agents/tasks/a1': 'refused',
+    });
+  });
+});
+
 /** Every case of every plugin's gate spec, with the pod access its real plugin declares for it. */
 async function declaredAccess(): Promise<
   { name: string; partKey: 'code' | 'board' | 'agent'; access: PodAccess; run: PodAccessRun }[]

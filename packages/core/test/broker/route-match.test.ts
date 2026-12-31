@@ -238,3 +238,28 @@ describe('a /** route under a path', () => {
     expect(kind('/repos/acme/web')).toBe('refused');
   });
 });
+
+describe('a trailing /* route', () => {
+  // `methods: []` is every method, so what narrows these is the `/*` itself.
+  const one = grantOf([route({ index: 0, methods: [], paths: ['/agents/tasks/*'] })]);
+  const kind = (method: string, path: string) => matchRequest(one, req('code.example.test', method, path)).kind;
+
+  it('covers exactly one segment, for a GET only', () => {
+    expect(kind('GET', '/agents/tasks/a1')).toBe('route');
+    expect(kind('GET', '/agents/tasks/a1?wait=1')).toBe('route');
+    expect(kind('GET', '/agents/tasks')).toBe('refused');
+    expect(kind('GET', '/agents/tasks/')).toBe('refused');
+    expect(kind('GET', '/agents/tasks/a1/x')).toBe('refused');
+    expect(kind('GET', '/agents/other/a1')).toBe('refused');
+    for (const method of ['HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(kind(method, '/agents/tasks/a1'), method).toBe('refused');
+    }
+  });
+
+  it('refuses a segment that still holds a slash or a percent sign once decoded', () => {
+    expect(kind('GET', '/agents/tasks/a%20b')).toBe('route');
+    for (const path of ['/agents/tasks/a%2Fb', '/agents/tasks/%252e%252e', '/agents/tasks/a%252Fb']) {
+      expect(kind('GET', path), path).toBe('refused');
+    }
+  });
+});

@@ -41,13 +41,16 @@ function isTemplatePath(body: string): boolean {
   return braces.length === named.length * 2 && named.every((n) => PLACEHOLDERS.has(n));
 }
 
-/** A request path the route covers: placeholders `{repoPath}`, `{repoPathEncoded}` (the repo path as one `%2F`-joined segment), `{ticketRef}`, `{boardPath}` only; may end in `/**`. */
+/** What a route's path may end in: `/**` (anything below) or `/*` (exactly one more segment, for a `GET` only). */
+const WILD_END = /\/\*\*?$/;
+
+/** A request path the route covers: placeholders `{repoPath}`, `{repoPathEncoded}` (the repo path as one `%2F`-joined segment), `{ticketRef}`, `{boardPath}` only; may end in `/**` or `/*`. */
 export const PodAccessPathTemplateSchema = z
   .string()
   .max(512)
   .refine(
-    (p) => isTemplatePath(p.endsWith('/**') ? p.slice(0, -3) || '/' : p),
-    'only a /path with {repoPath}, {repoPathEncoded}, {ticketRef}, {boardPath} and a trailing /** is allowed',
+    (p) => isTemplatePath(WILD_END.test(p) ? p.replace(WILD_END, '') || '/' : p),
+    'only a /path with {repoPath}, {repoPathEncoded}, {ticketRef}, {boardPath} and a trailing /** or /* is allowed',
   );
 
 /**
@@ -124,7 +127,7 @@ const AnswerRoute = z.strictObject({
   hosts: Hosts,
   methods: Methods.min(1),
   paths: z
-    .array(PodAccessPathTemplateSchema.refine((p) => !p.endsWith('/**'), 'must be an exact path'))
+    .array(PodAccessPathTemplateSchema.refine((p) => !WILD_END.test(p), 'must be an exact path'))
     .min(1)
     .max(32),
   answer: z.strictObject({
@@ -161,8 +164,11 @@ export function isAnswerRoute(
 function overlaps(swap: z.infer<typeof SwapRoute>, answer: z.infer<typeof AnswerRoute>): boolean {
   const host = swap.hosts.some((h) => answer.hosts.includes(h));
   const method = swap.methods.length === 0 || swap.methods.some((m) => answer.methods.includes(m));
-  const covers = (path: string, exact: string): boolean =>
-    path.endsWith('/**') ? exact.startsWith(path.slice(0, -2)) : exact === path;
+  const covers = (path: string, exact: string): boolean => {
+    if (path.endsWith('/**')) return exact.startsWith(path.slice(0, -2));
+    if (!path.endsWith('/*')) return exact === path;
+    return exact.startsWith(path.slice(0, -1)) && !exact.slice(path.length - 1).includes('/');
+  };
   return host && method && answer.paths.some((a) => swap.paths.some((p) => covers(p, a)));
 }
 

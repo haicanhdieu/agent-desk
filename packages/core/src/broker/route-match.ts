@@ -62,15 +62,22 @@ export function normalisedSegments(path: string): string[] | null {
   return out;
 }
 
-function pathMatches(templates: string[], segments: string[]): boolean {
+/** What the segment a `/*` stands for may not hold once decoded: the upstream could read it as more than one. */
+const NOT_ONE_SEGMENT = /[/%]/;
+
+function pathMatches(templates: string[], method: string, segments: string[]): boolean {
   return templates.some((template) => {
     const wild = template.endsWith('/**');
-    // A bare `/**` has no prefix to normalise: it wants no segments, so any path that normalises matches.
-    const want = template === '/**' ? [] : normalisedSegments(wild ? template.slice(0, -3) : template);
+    const one = template.endsWith('/*');
+    // `x/*` is exactly one segment under `x`, such as an id the client chooses, and for reading it only.
+    if (one && (method !== 'GET' || NOT_ONE_SEGMENT.test(segments.at(-1) ?? ''))) return false;
+    const prefix = template.slice(0, wild ? -3 : one ? -2 : template.length);
+    // A bare `/**` or `/*` has no prefix to normalise: it wants no segments before the wildcard.
+    const want = (wild || one) && prefix === '' ? [] : normalisedSegments(prefix);
     if (want === null) return false;
     // `x/**` is what lies under `x`, never `x` itself: a repository's own address holds its delete and settings calls.
     // The same holds for a bare `/**`: a route that covers the root names `/` as well.
-    if (wild ? segments.length <= want.length : segments.length !== want.length) return false;
+    if (wild ? segments.length <= want.length : segments.length !== want.length + (one ? 1 : 0)) return false;
     return want.every((s, i) => s === segments[i]);
   });
 }
@@ -98,7 +105,7 @@ export function matchRequest(grant: Grant, req: { host: string; method: string; 
   const segments = normalisedSegments(req.path);
   if (segments === null) return { kind: 'refused' };
   const routes = onHost.filter(
-    (r) => (r.methods.length === 0 || r.methods.includes(req.method)) && pathMatches(r.paths, segments),
+    (r) => (r.methods.length === 0 || r.methods.includes(req.method)) && pathMatches(r.paths, req.method, segments),
   );
   // An answer wins: the request never leaves, so no other route's value goes with it.
   const answer = routes.find((r) => r.answer !== undefined);

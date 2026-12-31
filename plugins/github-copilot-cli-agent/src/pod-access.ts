@@ -28,13 +28,13 @@ const route = (methods: SwapRoute['methods'], hosts: string[], paths: string[]):
 });
 
 /**
- * The recorded reads of the Copilot host (test/fixtures/spike.json: hosts.paths). A route cannot name "one segment", so
- * a task, whose id the CLI chooses, is covered as what lies under its path.
+ * The recorded reads of the Copilot host (test/fixtures/spike.json: hosts.paths). The CLI chooses a task's id, so that
+ * one segment is a `*`.
  */
 const COPILOT_READS = [
   '/meta',
   '/models',
-  '/agents/tasks/**',
+  '/agents/tasks/*',
   '/agents/swe/custom-agents/{repoPath}',
   '/agents/swe/internal/memory/v0/enabled',
 ];

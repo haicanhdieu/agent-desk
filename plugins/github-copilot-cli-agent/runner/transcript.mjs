@@ -31,7 +31,8 @@ const RESULT_MAX_BYTES = 4000;
 const BASE64_MAX = 12000;
 const USAGE_MAX_CHARS = 1000;
 const SUMMARY_MAX = 200;
-const TOOL_MAX = 128; // only the text of an entry is cut to fit its line
+const TOOL_MAX = 64; // the host drops a line with a longer tool name or id
+const ID_MAX = 128;
 const TOKENS_MAX = 100_000_000;
 const SENT_MAX = 2000;
 const LOCK_STALE_MS = 30_000;
@@ -47,6 +48,8 @@ const STATE_VERSION = 1;
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : '');
 const safeId = (v) => str(v).replace(/[^A-Za-z0-9._:-]/g, '-');
+/** An id as the host accepts it: its end, which is what tells two apart. */
+const capId = (id) => id.slice(-ID_MAX);
 
 const toAt = (ts) => {
   const ms = Date.parse(str(ts));
@@ -131,7 +134,7 @@ export function mapEntry(row, prefix, cwd) {
   if (!isRecord(row) || typeof row.id !== 'string' || !isRecord(row.data)) return [];
   const { type, data } = row;
   const at = toAt(row.timestamp);
-  const make = (id, rest) => ({ id: `${prefix}:${id}`.slice(-200), ...(at ? { at } : {}), ...rest });
+  const make = (id, rest) => ({ id: capId(`${prefix}:${id}`), ...(at ? { at } : {}), ...rest });
   const content = str(data.content);
   if (type === 'user.message') {
     return isPersonsPrompt(content) ? [make(safeId(row.id), { kind: 'user', text: content })] : [];
@@ -139,7 +142,7 @@ export function mapEntry(row, prefix, cwd) {
   if (type === 'assistant.message') {
     return content.trim() === '' ? [] : [make(safeId(row.id), { kind: 'agent', text: content.trim() })];
   }
-  const callId = safeId(data.toolCallId).slice(-128);
+  const callId = capId(safeId(data.toolCallId));
   if (callId === '') return [];
   if (type === 'tool.execution_start') {
     const args = isRecord(data.arguments) ? data.arguments : {};
@@ -178,7 +181,7 @@ export function mapUsage(row, prefix) {
   const read = count('cacheReadTokens');
   const write = count('cacheWriteTokens');
   const usage = {
-    id: `${prefix}:${id}`.slice(-200),
+    id: capId(`${prefix}:${id}`),
     model,
     inputTokens: Math.max(0, count('inputTokens') - read - write),
     outputTokens: count('outputTokens'),

@@ -156,7 +156,7 @@ describe('gemini transcript adapter', () => {
       timeout: 4000,
     });
     expect([r.status, r.signal]).toEqual([0, null]);
-    expect((await sent()).map((e) => e.tool)).toEqual(['x'.repeat(128)]);
+    expect((await sent()).map((e) => e.tool)).toEqual(['x'.repeat(64)]);
   });
 
   it('a hook call reads the session log under HOME, and nothing outside it', async () => {

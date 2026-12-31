@@ -39,7 +39,9 @@ describe('copilot pod access', () => {
         (r.methods.length === 0 || r.methods.some((m) => m === method)) &&
         r.paths
           .map((p) => p.replace('{repoPath}', 'acme/widgets'))
-          .some((p) => (p.endsWith('/**') ? path.startsWith(p.slice(0, -2)) : p === path)),
+          .some((p) =>
+            p.endsWith('/*') ? path.startsWith(p.slice(0, -1)) && !path.slice(p.length - 1).includes('/') : p === path,
+          ),
     );
 
   it('a GitHub token reaches only the recorded calls, each with its method', () => {
@@ -50,7 +52,7 @@ describe('copilot pod access', () => {
         [
           '/meta',
           '/models',
-          '/agents/tasks/**',
+          '/agents/tasks/*',
           '/agents/swe/custom-agents/{repoPath}',
           '/agents/swe/internal/memory/v0/enabled',
         ],
@@ -72,6 +74,7 @@ describe('copilot pod access', () => {
     ['POST', 'api.githubcopilot.com', '/mcp'],
     ['GET', 'api.githubcopilot.com', '/mcp'],
     ['POST', 'api.githubcopilot.com', '/agents/x'],
+    ['GET', 'api.githubcopilot.com', '/agents/tasks/a1/x'],
     ['GET', 'api.githubcopilot.com', '/agents/swe/custom-agents/acme/other'],
     ['GET', 'api.github.com', '/copilot_internal/v2/token'],
     ['GET', 'api.github.com', '/user'],
