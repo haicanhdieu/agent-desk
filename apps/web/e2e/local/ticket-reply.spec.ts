@@ -9,6 +9,7 @@ import {
   lifecycleTexts,
   mappedAuthorOn,
   podInput,
+  podLogLines,
   postedComments,
   runOf,
   signInAndCreateProject,
@@ -52,7 +53,13 @@ async function waitingRun(page: Page, opts: { provider?: ProviderId; flags?: str
   // The provider user the helper mapped to the owner: later comments on the ticket come from it too.
   const as = await mappedAuthorOn(page.request, projectId);
   // A long turn stays open until released; then the agent waits for an answer like any other.
-  if (opts.flags?.includes('--fake-long-turn')) await touchPodFile(runId, 'release-turn');
+  if (opts.flags?.includes('--fake-long-turn')) {
+    // Only once the pod works: a file written earlier makes the pod's folder, and the fake cluster then starts no pod.
+    await expect
+      .poll(async () => (await podLogLines(runId)).includes('agentdesk: state working'), { timeout: 60_000 })
+      .toBe(true);
+    await touchPodFile(runId, 'release-turn');
+  }
   await waitForStatus(page, runId, 'idle');
   const run = await runOf(page, runId);
   return {
