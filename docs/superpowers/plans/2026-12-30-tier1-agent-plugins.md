@@ -869,7 +869,7 @@ WI-8. Same sections and source note as Task 7 step 1. Task 19's contract test ch
 
 Shape: `plugins/opencode-agent/src` for the address and `modelsUrl`. BR-5, BR-6, BR-23, BR-25.
 
-- [ ] **Step 1: Contract test.** `runAgentContractSuite` with the `api_key` choice and an address. Then:
+- [x] **Step 1: Contract test.** `runAgentContractSuite` with the `api_key` choice and an address. Then:
 
 ```ts
 expect(types.map((t) => [t.type, t.label, t.valueLabel ?? t.label])).toEqual([
@@ -883,7 +883,7 @@ expect(manifest).not.toHaveProperty('pricing');
 ```
 
   Help texts and the address help equal the spec's Copy. Both guides pass `guideProblems`, differ, and hold the sentences of Task 18.
-- [ ] **Step 2: Pod access test.** The two Copilot rows of the spec's broker table, Bearer, with the header form the spike recorded:
+- [x] **Step 2: Pod access test.** The two Copilot rows of the spec's broker table, Bearer, with the header form the spike recorded:
 
 ```ts
 const token = copilotPodAccess({ type: 'oauth_token', value: 'github_pat_fake' }, null);
@@ -896,9 +896,9 @@ expect(own?.routes.flatMap((r) => r.hosts)).toEqual(['models.example.com']); // 
 ```
 
   `pathsOn` is a local helper. An own provider with no address or an invalid one, and an `auth_json`, give `null`.
-- [ ] **Step 3: Adapter test.** `launchEnv`: `AGENT=github-copilot-cli`, `AGENT_MODEL` when not empty, `AGENTDESK_COPILOT_BASE_URL` for the own provider only, no credential value, no effort. Own provider: `GET <address>/models` with the Bearer key; `it.each(['https://h.example/v1', 'https://h.example/v1/'])` asks `https://h.example/v1/models` (Review Focus); the ids come back live and hostile names are dropped; 200 `ok`, 401 and 403 `rejected`, 500 and network down `unreachable`, bad body `invalid`, no address no call. Two agents with different addresses and keys never cross. GitHub token: `unsupported`, the six built-in names, no outbound call. No error text holds a key.
-- [ ] **Step 4: Run** the cases by name, see them FAIL, implement (manifest `id: 'github-copilot-cli'`, `displayName` and `label` "GitHub Copilot CLI", `logo: 'github-copilot-cli'`), run again. Expected: PASS, typecheck clean.
-- [ ] **Step 5: Commit** `feat(github-copilot-cli): add the manifest and adapter`.
+- [x] **Step 3: Adapter test.** `launchEnv`: `AGENT=github-copilot-cli`, `AGENT_MODEL` when not empty, `AGENTDESK_COPILOT_BASE_URL` for the own provider only, no credential value, no effort. Own provider: `GET <address>/models` with the Bearer key; `it.each(['https://h.example/v1', 'https://h.example/v1/'])` asks `https://h.example/v1/models` (Review Focus); the ids come back live and hostile names are dropped; 200 `ok`, 401 and 403 `rejected`, 500 and network down `unreachable`, bad body `invalid`, no address no call. Two agents with different addresses and keys never cross. GitHub token: `unsupported`, the six built-in names, no outbound call. No error text holds a key.
+- [x] **Step 4: Run** the cases by name, see them FAIL, implement (manifest `id: 'github-copilot-cli'`, `displayName` and `label` "GitHub Copilot CLI", `logo: 'github-copilot-cli'`), run again. Expected: PASS, typecheck clean.
+- [x] **Step 5: Commit** `feat(github-copilot-cli): add the manifest and adapter`.
 
 ### Task 20: Copilot launch: commands, prepare, policy file and image
 

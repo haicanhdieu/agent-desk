@@ -1,0 +1,61 @@
+import type { AgentCredentialType, PodAccess } from '@agentdesk/plugin-sdk';
+import { modelsUrl } from './models';
+
+const CREDENTIAL_ID = 'agent';
+
+/**
+ * The CLI takes the Copilot host from the token's user record. The individual, business and enterprise names are
+ * GitHub's documented ones, not seen in a run (test/fixtures/spike.json: hosts).
+ */
+const COPILOT_HOSTS = [
+  'api.githubcopilot.com',
+  'api.individual.githubcopilot.com',
+  'api.business.githubcopilot.com',
+  'api.enterprise.githubcopilot.com',
+];
+
+const BEARER = { kind: 'header', name: 'authorization', prefix: 'Bearer ' } as const;
+
+const route = (hosts: string[], paths: string[]) => ({
+  credentialId: CREDENTIAL_ID,
+  hosts,
+  methods: [],
+  paths,
+  attach: BEARER,
+});
+
+/** The host (and port, when given) of an own provider's address; null for one no call may go to. */
+function providerHost(baseUrl: string): string | null {
+  try {
+    return new URL(modelsUrl(baseUrl)).host;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a run pod may reach with a Copilot credential. A GitHub token: the Copilot hosts, and on api.github.com only the
+ * token's own user paths, so it gives no repository access beside the code connection's token. An own provider's key:
+ * the address's host and no GitHub host. The broker attaches the credential and the CLI holds a placeholder. Null for a
+ * sign-in file, and for an own provider with a missing or invalid address.
+ */
+export function copilotPodAccess(
+  credential: { type: AgentCredentialType; value: string },
+  baseUrl: string | null,
+): PodAccess | null {
+  const credentials = [{ id: CREDENTIAL_ID, value: credential.value }];
+  if (credential.type === 'oauth_token') {
+    return {
+      credentials,
+      routes: [route(COPILOT_HOSTS, ['/**']), route(['api.github.com'], ['/user', '/copilot_internal/**'])],
+      env: [{ name: 'COPILOT_GITHUB_TOKEN', credentialId: CREDENTIAL_ID, placeholderPrefix: 'github_pat_' }],
+    };
+  }
+  const host = credential.type === 'api_key' && baseUrl !== null ? providerHost(baseUrl) : null;
+  if (host === null) return null;
+  return {
+    credentials,
+    routes: [route([host], ['/**'])],
+    env: [{ name: 'COPILOT_PROVIDER_API_KEY', credentialId: CREDENTIAL_ID, placeholderPrefix: 'sk-' }],
+  };
+}
