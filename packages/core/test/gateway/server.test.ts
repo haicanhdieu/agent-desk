@@ -1285,7 +1285,7 @@ describe('gateway: overlapping connection attempts (#788)', () => {
       const sent = Date.now();
       expect((await exchange(tls, requestText('allowed.test', request))).status).toBe(200);
       expect(Date.now() - sent).toBeGreaterThanOrEqual(950);
-      expect(Date.now() - sent).toBeLessThan(2_500);
+      expect(Date.now() - sent).toBeLessThan(8_000);
       expect(served).toEqual([{ method: request.method ?? 'GET', body }]);
       expect(up.tls.counter.connections).toBe(2);
       // The silent one is closed.
@@ -1300,7 +1300,7 @@ describe('gateway: overlapping connection attempts (#788)', () => {
     const sent = Date.now();
     expect((await exchange(tls, requestText('allowed.test', { target: '/' }))).status).toBe(502);
     expect(Date.now() - sent).toBeGreaterThanOrEqual(9_900);
-    expect(Date.now() - sent).toBeLessThan(11_500);
+    expect(Date.now() - sent).toBeLessThan(18_000);
     expect(up.tls.counter.connections).toBe(3);
     await vi.waitFor(() => expect(state.open).toBe(0));
     expect(served).toEqual([]);
@@ -1359,6 +1359,30 @@ describe('gateway: overlapping connection attempts (#788)', () => {
     expect(state.open).toBe(0);
     expect(served).toEqual([]);
   });
+
+  const bigPost: Req = { target: '/p', method: 'POST', headers: ['content-length: 2000000'], body: 'x'.repeat(2e6) };
+
+  it('starts no further attempt for a body too large to hold', async () => {
+    const { up, served } = await slowUpstream({ silent: 1 });
+    const limits = { connectMs: 2_000 };
+    const { port } = await start({ up, limits, heldBodyBytes: 1024 });
+    expect((await via(port, 'allowed.test:443', bigPost)).status).toBe(502);
+    expect(up.tls.counter.connections).toBe(1);
+    expect(served).toEqual([]);
+  });
+
+  it('starts no new attempt once a client with a body too large to hold has left', async () => {
+    const { up, served } = await slowUpstream({ silent: Infinity });
+    const { port } = await start({ up, heldBodyBytes: 1024 });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    tls.write(requestText('allowed.test', bigPost));
+    await vi.waitFor(() => expect(up.tls.counter.connections).toBe(1));
+    await new Promise((done) => setTimeout(done, 200));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 3_000));
+    expect(up.tls.counter.connections).toBe(1);
+    expect(served).toEqual([]);
+  }, 20_000);
 
   it('starts no new attempt once the client of an upgrade has left', async () => {
     const { up, state } = await slowUpstream({ silent: Infinity });

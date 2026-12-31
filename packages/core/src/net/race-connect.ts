@@ -17,6 +17,8 @@ export interface RaceOptions {
   /** Aborted when the client is gone: every attempt stops. */
   leave?: AbortSignal;
   onSlow?: () => void;
+  /** Asked before each attempt after the first: once false, no more are started. Those under way go on. */
+  mayStartAnother?: () => boolean;
 }
 
 /**
@@ -28,14 +30,14 @@ export function raceConnect(o: RaceOptions): Promise<Socket> {
   return new Promise((done, fail) => {
     const open = new Set<Socket>();
     let settled = false;
-    let next: NodeJS.Timeout | undefined;
+    const timers: NodeJS.Timeout[] = [];
     let slow: NodeJS.Timeout | undefined;
 
     const settle = (winner?: Socket): boolean => {
       if (settled) return false;
       settled = true;
       clearTimeout(limit);
-      clearTimeout(next);
+      for (const timer of timers) clearTimeout(timer);
       clearTimeout(slow);
       o.leave?.removeEventListener('abort', gone);
       for (const socket of open) if (socket !== winner) socket.destroy();
@@ -51,10 +53,9 @@ export function raceConnect(o: RaceOptions): Promise<Socket> {
     if (o.onSlow) slow = setTimeout(o.onSlow, SLOW_MS);
 
     const race = (addresses: readonly string[]): void => {
-      const from = Date.now();
       let started = 0;
+      const mayStart = (): boolean => o.mayStartAnother?.() ?? true;
       const attempt = (): void => {
-        clearTimeout(next);
         const address = addresses[started % addresses.length];
         if (address === undefined) return lose(new Error('no address'));
         started += 1;
@@ -73,7 +74,7 @@ export function raceConnect(o: RaceOptions): Promise<Socket> {
           socket.destroy();
           // Set only when the certificate was judged and refused: another attempt would be shown the same one.
           if (socket instanceof TLSSocket && socket.authorizationError) return lose(error);
-          if (started < ATTEMPT_AT_MS.length) return attempt();
+          if (started < ATTEMPT_AT_MS.length && mayStart()) return attempt();
           if (open.size === 0) lose(error);
         };
         socket.once(o.ready, () => {
@@ -81,9 +82,15 @@ export function raceConnect(o: RaceOptions): Promise<Socket> {
         });
         socket.on('error', failed);
         socket.once('close', () => failed(new Error('closed')));
-        const at = ATTEMPT_AT_MS[started];
-        if (at !== undefined) next = setTimeout(attempt, from + at - Date.now());
       };
+      // One timer per later attempt, which does nothing when a failure has already started it.
+      ATTEMPT_AT_MS.slice(1).forEach((at, i) => {
+        timers.push(
+          setTimeout(() => {
+            if (started === i + 1 && mayStart()) attempt();
+          }, at),
+        );
+      });
       attempt();
     };
 

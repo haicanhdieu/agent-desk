@@ -743,6 +743,35 @@ test.describe('#788: one stuck outbound connection does not fail a call', () => 
     expect(took).toBeLessThan(20_000);
   }
 
+  /**
+   * Two connections are stalled and the first call's client leaves before the second attempt would start. So one stall
+   * is left for the next call, which is then not answered within its 0.8 s: its second attempt starts at 1 s. Had the
+   * first call gone on, it would have taken that stall, and the next call would be answered at once.
+   */
+  async function expectNoAttemptAfterLeaving(runId: string, headers: Record<string, string> = {}): Promise<void> {
+    await stallNextGatewayConnections(2);
+    const call = { method: 'GET', url: GW_URL, headers };
+    const first = await sendCalls(runId, [{ ...call, name: 'left', waitMs: 500 }]);
+    expect(first['left']?.status, first['left']?.body).toBe('error');
+    await new Promise((done) => setTimeout(done, 2_000));
+    const next = await sendCalls(runId, [{ ...call, name: 'next', waitMs: 800 }]);
+    expect(next['next']?.status, next['next']?.body).toBe('error');
+  }
+
+  test("#788: a client that leaves the gateway's direct route while it connects gets no further attempt", async () => {
+    await expectNoAttemptAfterLeaving(await runWith(limited([GW_HOST])));
+  });
+
+  test('#788: a client that leaves while the broker connects gets no further attempt', async () => {
+    const drop = await addGatewaySecret(world.runnerId);
+    try {
+      const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
+      await expectNoAttemptAfterLeaving(runId, bearer(await placeholderOf(runId, GW_NAME)));
+    } finally {
+      await drop();
+    }
+  });
+
   test("#788: a call on the gateway's direct route gets a 502 at 10 s when every attempt stays silent", async () => {
     await expectGivenUp(await runWith(limited([GW_HOST])));
   });

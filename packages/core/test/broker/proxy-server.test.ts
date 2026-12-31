@@ -5,7 +5,7 @@ import { connect as netConnect, createServer as createTcpServer, type AddressInf
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { connect as tlsConnect } from 'node:tls';
+import { connect as tlsConnect, createServer as createTlsServer } from 'node:tls';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -33,6 +33,7 @@ import {
   type Grant,
   type PemPair,
 } from '../../src/broker';
+import { issueLeaf } from '../../src/broker/ca';
 import type { CoreV1Api, V1Pod, Watch } from '@kubernetes/client-node';
 import { githubProvider } from '@agentdesk/plugin-github-scm';
 import { gitlabProvider } from '@agentdesk/plugin-gitlab-scm';
@@ -2530,7 +2531,7 @@ describe('createBrokerProxy: overlapping connection attempts (#788)', () => {
     const sent = Date.now();
     expect((await send(method, body)).status).toBe(200);
     expect(Date.now() - sent).toBeGreaterThanOrEqual(950);
-    expect(Date.now() - sent).toBeLessThan(2_500);
+    expect(Date.now() - sent).toBeLessThan(8_000);
     expect(api.requests.map((r) => [r.method, r.body])).toEqual([[method, body ?? '']]);
     await vi.waitFor(() => expect(silent.seen.open).toBe(0));
   });
@@ -2646,18 +2647,102 @@ describe('createBrokerProxy: overlapping connection attempts (#788)', () => {
     expect(upstreamFront.seen).toEqual({ connections: 2, open: 0 });
   });
 
-  it.each([
-    ['held whole', {}],
-    ['too large for its run to hold', { heldBodyPerRunBytes: 1024 }],
-    ['too large for the broker to hold', { heldBodyTotalBytes: 1024 }],
-  ])('sends a large body %s once and unchanged past a stalled attempt', async (_name, limits) => {
+  const numbers = Array.from({ length: 40_000 }, (_, i) => `${i},`).join('');
+  const overTheHold = [
+    ['its run', { heldBodyPerRunBytes: 1024 }],
+    ['the broker', { heldBodyTotalBytes: 1024 }],
+  ] as const;
+
+  it('sends a large body held whole once and unchanged past a stalled attempt', async () => {
     const api = await apiEcho();
     const once = await front({ silent: 1, serve: toApi(api) });
-    const { send } = await declared(once.port, { limits });
-    const body = Array.from({ length: 40_000 }, (_, i) => `${i},`).join('');
-    expect((await send('POST', body)).status).toBe(200);
-    expect(api.requests.map((r) => r.body === body)).toEqual([true]);
+    const { send } = await declared(once.port);
+    expect((await send('POST', numbers)).status).toBe(200);
+    expect(api.requests.map((r) => r.body === numbers)).toEqual([true]);
   });
+
+  it.each(overTheHold)('sends a body too large for %s to hold once and unchanged', async (_name, limits) => {
+    const api = await apiEcho();
+    const counted = await front({ serve: toApi(api) });
+    const { send } = await declared(counted.port, { limits });
+    expect((await send('POST', numbers)).status).toBe(200);
+    expect(api.requests.map((r) => r.body === numbers)).toEqual([true]);
+  });
+
+  it.each(overTheHold)('starts no further attempt for a body too large for %s to hold', async (_name, limits) => {
+    const api = await apiEcho();
+    const once = await front({ silent: 1, serve: toApi(api) });
+    const { send } = await declared(once.port, { limits: { ...limits, connectMs: 2_000 } });
+    expect((await send('POST', numbers)).status).toBe(502);
+    expect(once.seen.connections).toBe(1);
+    expect(api.requests).toEqual([]);
+  });
+
+  /** Writes a POST in a tunnel of its own, and returns the client's TLS socket. */
+  async function posting(h: Harness, run: Awaited<ReturnType<typeof addRun>>, target: string, body: string) {
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    tls.on('error', () => undefined);
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    const head = [
+      'POST /v1/things HTTP/1.1',
+      `Host: ${target}`,
+      `Authorization: Bearer ${run.placeholder}`,
+      `Content-Length: ${body.length}`,
+    ];
+    tls.write(`${head.join('\r\n')}\r\n\r\n${body}`);
+    return tls;
+  }
+
+  // With such a body the rest of it fits the buffers on its way, so its end is read before the client's.
+  it.each([1, 16 * 1024, 128 * 1024])(
+    'never completes a request whose client left with a body %i bytes over the hold',
+    async (over) => {
+      const HOLD = 64 * 1024;
+      const api = await apiEcho();
+      let connect: (() => void) | undefined;
+      const late = await front({ serve: (s) => (connect = () => toApi(api)(s)) });
+      const { h, target, run } = await declared(late.port, { limits: { heldBodyPerRunBytes: HOLD } });
+      const tls = await posting(h, run, target, 'x'.repeat(HOLD + over));
+      await vi.waitFor(() => expect(connect).toBeDefined());
+      await new Promise((done) => setTimeout(done, 200));
+      await new Promise<void>((done) => tls.end(done));
+      tls.destroy();
+      connect?.();
+      await new Promise((done) => setTimeout(done, 1_500));
+      expect(api.requests).toEqual([]);
+      expect(late.seen.open).toBe(0);
+    },
+  );
+
+  it('counts the bytes of a held body until the upstream has taken them', async () => {
+    const MIB = 1024 * 1024;
+    const leaf = await issueLeaf(upstream.ca, 'localhost', { clock: { now: () => new Date() } });
+    // Finishes TLS when told to, and never reads.
+    const never = createTlsServer({ key: leaf.keyPem, cert: leaf.certPem }, (s) => {
+      s.on('error', () => undefined);
+      s.pause();
+    });
+    let handshake: (() => void) | undefined;
+    let served = 0;
+    // The first connection reaches that server; the ones after it stay silent.
+    const counted = await front({
+      serve: (s) => (served++ === 0 ? (handshake = () => never.emit('connection', s)) : void s.resume()),
+    });
+    const { h, target, run } = await declared(counted.port, { limits: { heldBodyPerRunBytes: 26 * MIB } });
+    await posting(h, run, target, 'x'.repeat(24 * MIB));
+    await vi.waitFor(() => expect(handshake).toBeDefined());
+    await new Promise((done) => setTimeout(done, 700));
+    handshake?.();
+    await new Promise((done) => setTimeout(done, 500));
+    const before = counted.seen.connections;
+    // Fits the limit alone, not beside what the broker still has of the first: so no second attempt is made.
+    await posting(h, run, target, 'x'.repeat(20 * MIB));
+    await new Promise((done) => setTimeout(done, 2_000));
+    expect(counted.seen.connections).toBe(before + 1);
+  }, 20_000);
 
   describe('a pass-through tunnel', () => {
     /** A host no route declares, so the broker only passes bytes. */

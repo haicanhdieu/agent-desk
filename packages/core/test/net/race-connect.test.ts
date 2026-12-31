@@ -69,6 +69,28 @@ describe('raceConnect', () => {
     expect(h.attempts).toHaveLength(3);
   });
 
+  it('starts no further attempt once it may not, and keeps the ones under way', async () => {
+    let may = true;
+    const h = harness({ mayStartAnother: () => may });
+    await after(1_000);
+    may = false;
+    await after(5_000);
+    expect(starts(h)).toEqual([
+      [0, 'a'],
+      [1_000, 'b'],
+    ]);
+    h.socket(0).emit('connect');
+    expect((await h.settled).socket).toBe(h.socket(0));
+  });
+
+  it('gives the error at once when the only attempt fails and no other may start', async () => {
+    const h = harness({ mayStartAnother: () => false });
+    await after(100);
+    h.socket(0).emit('error', new Error('refused 1'));
+    expect((await h.settled).error).toBe('refused 1');
+    expect(h.attempts).toHaveLength(1);
+  });
+
   it('keeps waiting for an earlier attempt when the last one fails', async () => {
     const h = harness();
     await after(3_000);

@@ -16,6 +16,7 @@ import { connect as tlsConnect, createSecureContext, TLSSocket, type SecureConte
 import { issueLeaf, type PemPair } from '../broker/ca';
 import { DEFAULT_BROKER_LIMITS, type BrokerLimits } from '../broker/proxy-server';
 import { systemClock, type Clock } from '../clock';
+import { lastPieceHeldBack } from '../net/last-piece';
 import { raceConnect } from '../net/race-connect';
 import { answerDns, createNameBook, isHostName, resolveChecked } from './dns';
 import type { BlockedReport } from './blocked-log';
@@ -78,7 +79,6 @@ const BROKER_LONGEST_WAIT_MS = 8_000;
 /** Of request bodies, held in all while their requests wait for the broker. It comes out of the pod's memory. */
 const HELD_BODY_BYTES = 32 * 1024 * 1024;
 /** How long the close of a client that sent its whole body is given to be read, after a body too large to hold. */
-const CLIENT_CLOSE_MS = 500;
 const MADE_UP = /^198\.1[89]\./;
 const AUTHORITY = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?$/i;
 /** Headers that concern one connection only, and those that would rewrite the request the policy judged. */
@@ -120,6 +120,8 @@ interface Waiter {
   leave: AbortSignal;
   /** Called before each wait for the broker, and once a direct connection is slow to be made. */
   onWait?: () => void;
+  /** Whether a direct connection may start one more attempt: not once a client that left could not be seen. */
+  mayStartAnother?: () => boolean;
 }
 
 /** A request that can be sent a second time: a kept connection may turn out to be closed by the site. */
@@ -203,27 +205,6 @@ function responseHeaders(res: IncomingMessage): Record<string, string | string[]
     if (value !== undefined && name !== 'host' && !DROPPED.has(name)) out[name] = value;
   }
   return out;
-}
-
-/**
- * Keeps back the last piece of a body, and so the end of its request, until the close of its client had time to be
- * read: a body left unread did not show it. The request of a client that left is broken off and never arrives whole.
- */
-function lastPieceHeldBack(up: ClientRequest, clientLeft: () => boolean): Transform {
-  let last: Buffer | undefined;
-  return new Transform({
-    transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
-      if (last) this.push(last);
-      last = chunk;
-      done();
-    },
-    flush(done: TransformCallback): void {
-      void sleep(CLIENT_CLOSE_MS).then(() => {
-        if (clientLeft()) return void up.destroy();
-        done(null, last);
-      });
-    },
-  });
 }
 
 function answer(res: Response, status: number, text: string): void {
@@ -394,6 +375,7 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
       timeoutMs: limits.connectMs,
       leave: AbortSignal.any([closing.signal, waiter.leave]),
       onSlow: waiter.onWait,
+      mayStartAnother: waiter.mayStartAnother,
     });
     socket.setTimeout(limits.idleMs, () => socket.destroy());
     return socket;
@@ -495,7 +477,11 @@ export async function startGateway(options: GatewayOptions): Promise<{ port: num
     // Aborted when nothing more is to be done for this request: see `Waiter`.
     const left = new AbortController();
     const held = bodyHold(req);
-    const waiter: Waiter = { leave: left.signal, onWait: held.start };
+    const waiter: Waiter = {
+      leave: left.signal,
+      onWait: held.start,
+      mayStartAnother: () => !held.overflowed(),
+    };
     const failed = (error: unknown): void => {
       held.drop();
       if (res.headersSent) return void res.destroy();

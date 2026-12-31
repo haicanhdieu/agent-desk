@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { promises as dns } from 'node:dns';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { BlockList, connect as netConnect, isIP, type Server, type Socket } from 'node:net';
-import { pipeline, Transform, type TransformCallback } from 'node:stream';
+import { pipeline, Transform, type TransformCallback, type Writable } from 'node:stream';
 import { connect as tlsConnect, createSecureContext, rootCertificates, TLSSocket, type SecureContext } from 'node:tls';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { trace } from '@opentelemetry/api';
 import { isBlockedIp } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
+import { lastPieceHeldBack } from '../net/last-piece';
 import { raceConnect } from '../net/race-connect';
 import { issueLeaf } from './ca';
 import type { CommentBook } from './comment-book';
@@ -418,32 +419,51 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
 
   /**
    * Takes the body of `req` while its upstream is connected: a body left unread pauses the client's connection, and a
-   * paused one does not show that the client has gone. Past a limit the rest is left unread until it can be sent on.
+   * paused one does not show that the client has gone. Past a limit the rest is left unread until it can be sent on,
+   * and the request has `overflowed`. A byte counts until the upstream has taken it or the request has ended.
    */
   const bodyHold = (run: string, req: IncomingMessage) => {
     const chunks: Buffer[] = [];
     let held = 0;
+    let overflowed = false;
     const keep = (chunk: Buffer): void => {
       chunks.push(chunk);
       held += chunk.length;
       holding += chunk.length;
       const ofRun = (holdingByRun.get(run) ?? 0) + chunk.length;
       holdingByRun.set(run, ofRun);
-      if (holding > limits.heldBodyTotalBytes || ofRun > limits.heldBodyPerRunBytes) req.pause();
+      if (holding <= limits.heldBodyTotalBytes && ofRun <= limits.heldBodyPerRunBytes) return;
+      overflowed = true;
+      req.pause();
     };
     req.on('data', keep);
-    /** Gives the held bytes up, once. */
-    const release = (): Buffer[] => {
-      req.off('data', keep);
-      holding -= held;
-      const left = (holdingByRun.get(run) ?? 0) - held;
+    /** Gives up to `bytes` of this request's count back; never more than it still holds. */
+    const giveBack = (bytes: number): void => {
+      const given = Math.min(bytes, held);
+      if (given === 0) return;
+      held -= given;
+      holding -= given;
+      const left = (holdingByRun.get(run) ?? 0) - given;
       if (left > 0) holdingByRun.set(run, left);
       else holdingByRun.delete(run);
-      held = 0;
-      return chunks.splice(0);
+    };
+    /** Stops holding: what is held is dropped, and its count given back. */
+    const release = (): void => {
+      req.off('data', keep);
+      chunks.length = 0;
+      giveBack(held);
     };
     return {
       release,
+      overflowed: () => overflowed,
+      /** Writes what was held, ahead of the rest of the body; each piece counts until it is written out. */
+      sendTo(to: Writable, each: (chunk: Buffer) => void): void {
+        req.off('data', keep);
+        for (const chunk of chunks.splice(0)) {
+          each(chunk);
+          to.write(chunk, () => giveBack(chunk.length));
+        }
+      },
       /** For a request that is not sent on: the rest is read and thrown away, so the client gets its answer. */
       drop(): void {
         release();
@@ -626,7 +646,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     req.on('error', noop);
     const held = bodyHold(grant.subjectId, req);
     // The counts are shared: they are given back however this request ends, a throw on the way included.
-    res.once('close', () => void held.release());
+    res.once('close', held.release);
     let upstream: Socket;
     try {
       // The request is made only on the winning connection, so it is never sent twice.
@@ -636,6 +656,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         ready: 'secureConnect',
         timeoutMs: limits.connectMs,
         leave: left.signal,
+        // With the body no longer read, a client that left is not seen.
+        mayStartAnother: () => !held.overflowed(),
       });
     } catch (error) {
       held.drop();
@@ -738,12 +760,14 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       req.on('data', (c: Buffer) => asked.add(c));
       res.once('close', asked.release);
     }
-    // What was held goes first, ahead of the rest of the body.
-    for (const chunk of held.release()) {
-      asked?.add(chunk);
-      up.write(chunk);
+    let into: Writable = up;
+    if (held.overflowed()) {
+      into = lastPieceHeldBack(up, () => res.destroyed || req.socket.destroyed || req.socket.readableEnded);
+      into.pipe(up);
     }
-    req.pipe(up);
+    // What was held goes first, ahead of the rest of the body.
+    held.sendTo(into, (chunk) => asked?.add(chunk));
+    req.pipe(into);
   };
 
   const httpOptions = {
