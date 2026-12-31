@@ -142,7 +142,7 @@ test.describe('BR-1: the Connect dialog asks for no webhook secret', () => {
       await dialog.getByRole('button', { name: 'Continue' }).click();
       await expect(dialog.getByLabel(field, { exact: true })).toBeVisible();
       await expectNoWebhookSecret(dialog);
-      await dialog.getByRole('button', { name: 'Back' }).click();
+      await dialog.getByRole('button', { name: /^Back/ }).click();
       await pickPlugin(dialog, 'GitLab');
     }
   });
@@ -1123,7 +1123,7 @@ test.describe('BR-6: method step, fields, help text, Back', () => {
     await expect(pane.getByRole('radio', { name: /^GitHub App/ })).toBeVisible();
     await expect(pane.getByRole('radio', { name: /^Personal access token/ })).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Continue' })).toBeVisible();
-    await expect(pane.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(pane.getByRole('button', { name: /^Back/ })).toBeVisible();
   });
 
   test("TC-6.2: a chosen method and Continue show that method's fields with the help text it has", async ({ page }) => {
@@ -1133,7 +1133,7 @@ test.describe('BR-6: method step, fields, help text, Back', () => {
     await expect(pane.getByLabel('Access token', { exact: true })).toHaveAccessibleDescription(
       'Needs the api and write_repository scopes. Give a project or group token the Developer role. A group access token connects, but runs cannot use it. Stored encrypted. It is never shown again.',
     );
-    await pane.getByRole('button', { name: 'Back' }).click();
+    await pane.getByRole('button', { name: /^Back/ }).click();
     await pickPlugin(pane, 'GitLab');
     await chooseMethod(pane, 'Personal access token');
     await expect(pane.getByLabel('Personal access token', { exact: true })).toHaveAccessibleDescription(
@@ -1145,7 +1145,7 @@ test.describe('BR-6: method step, fields, help text, Back', () => {
     await seedScript(page, [], []);
     const pane = await openConnect(page, 'Jira');
     await expect(pane.getByLabel('API token', { exact: true })).toBeVisible();
-    await pane.getByRole('button', { name: 'Back' }).click();
+    await pane.getByRole('button', { name: /^Back/ }).click();
     await expect(header(pane)).toHaveText('Add connector');
     await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
     await expect(pane.getByRole('radio', { name: /^Jira/ })).toBeVisible();
@@ -1156,7 +1156,7 @@ test.describe('BR-6: method step, fields, help text, Back', () => {
     await seedScript(page, [], []);
     const pane = await openConnect(page, 'GitHub');
     await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
-    await pane.getByRole('button', { name: 'Back' }).click();
+    await pane.getByRole('button', { name: /^Back/ }).click();
     await expect(header(pane)).toHaveText('Add connector');
     await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
     await expect(pane.getByRole('radio', { name: /^GitHub/ })).toBeVisible();
