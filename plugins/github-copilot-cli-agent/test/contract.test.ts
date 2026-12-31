@@ -209,9 +209,9 @@ describe('copilot gate cases', () => {
       ['oauth_token', 'oauth_token'],
       ['api_key', 'api_key'],
     ]);
-    expect(caseOf('api_key').run.baseUrl).toBe('https://models.gate.test/v1');
+    expect(caseOf('api_key').run).toHaveProperty('baseUrl', 'https://models.gate.test/v1');
     expect(caseOf('api_key').run.model).toBeTruthy();
-    expect(caseOf('oauth_token').run.baseUrl).toBeUndefined();
+    expect(caseOf('oauth_token').run).not.toHaveProperty('baseUrl');
   });
 });
 

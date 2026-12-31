@@ -16,7 +16,10 @@ const COPILOT_HOSTS = [
 
 const BEARER = { kind: 'header', name: 'authorization', prefix: 'Bearer ' } as const;
 
-const route = (hosts: string[], paths: string[]) => ({
+/** A route the broker swaps the credential into, as opposed to one it answers itself. */
+type SwapRoute = Extract<PodAccess['routes'][number], { attach: unknown }>;
+
+const route = (hosts: string[], paths: string[]): SwapRoute => ({
   credentialId: CREDENTIAL_ID,
   hosts,
   methods: [],
@@ -28,7 +31,7 @@ const route = (hosts: string[], paths: string[]) => ({
  * The pinned CLI asks for the managed settings with the scheme in lower case (test/fixtures/spike.json: headerForm),
  * which GitHub takes too. The broker swaps an exact prefix, so this one read-only call has a route of its own.
  */
-const MANAGED_SETTINGS = {
+const MANAGED_SETTINGS: SwapRoute = {
   credentialId: CREDENTIAL_ID,
   hosts: ['api.github.com'],
   methods: ['GET'],

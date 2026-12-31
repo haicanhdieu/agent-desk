@@ -6,8 +6,10 @@ const OWN = 'https://models.example.com/v1';
 const COPILOT_HOSTS = ['api', 'api.individual', 'api.business', 'api.enterprise'].map((h) => `${h}.githubcopilot.com`);
 
 const swaps = (access: PodAccess | null) => (access?.routes ?? []).flatMap((r) => ('answer' in r ? [] : [r]));
-const bearer = (access: PodAccess | null) => swaps(access).filter((r) => r.attach.prefix === 'Bearer ');
-const lowerCase = (access: PodAccess | null) => swaps(access).filter((r) => r.attach.prefix !== 'Bearer ');
+const prefixOf = ({ attach }: ReturnType<typeof swaps>[number]) =>
+  attach.kind === 'header' ? attach.prefix : undefined;
+const bearer = (access: PodAccess | null) => swaps(access).filter((r) => prefixOf(r) === 'Bearer ');
+const lowerCase = (access: PodAccess | null) => swaps(access).filter((r) => prefixOf(r) !== 'Bearer ');
 const pathsOn = (access: PodAccess | null, host: string): string[] =>
   bearer(access).flatMap((r) => (r.hosts.includes(host) ? r.paths : []));
 
