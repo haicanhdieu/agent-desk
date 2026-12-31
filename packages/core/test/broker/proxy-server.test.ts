@@ -2608,6 +2608,44 @@ describe('createBrokerProxy: overlapping connection attempts (#788)', () => {
     expect(silent.seen).toEqual({ connections: 1, open: 0 });
   });
 
+  it('gives the body hold and the connection back when the request cannot be built', async () => {
+    const MIB = 1024 * 1024;
+    const api = await apiEcho();
+    let served = 0;
+    // The first connection reaches the API; the ones after it stay silent.
+    const upstreamFront = await front({
+      serve: (s) => (served++ === 0 ? toApi(api)(s) : void s.resume()),
+    });
+    const h = await startProxy({ limits: { heldBodyPerRunBytes: 2 * MIB } });
+    const target = `localhost:${upstreamFront.port}`;
+    // A header cannot carry a character above U+00FF, so building the request with this value throws.
+    const run = await addRun(h, { routes: [headerRoute(target)], value: 'pasted\u200bvalue' });
+    const failed = await viaProxy(h, run, {
+      target,
+      trust: run.ca.certPem,
+      method: 'POST',
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+      body: 'x'.repeat(1.5 * MIB),
+    });
+    expect(failed.status).toBe(502);
+    await vi.waitFor(() => expect(upstreamFront.seen.open).toBe(0));
+
+    // A body that fits only if nothing is still counted: the client that leaves must be seen.
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    const body = 'x'.repeat(1.5 * MIB);
+    tls.write(`POST /v1/things HTTP/1.1\r\nHost: ${target}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+    await vi.waitFor(() => expect(upstreamFront.seen.connections).toBe(2));
+    await new Promise((done) => setTimeout(done, 200));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(upstreamFront.seen).toEqual({ connections: 2, open: 0 });
+  });
+
   it.each([
     ['held whole', {}],
     ['too large for its run to hold', { heldBodyPerRunBytes: 1024 }],

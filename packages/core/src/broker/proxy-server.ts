@@ -625,6 +625,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     // A client that leaves in the middle of its body is seen by `res` closing.
     req.on('error', noop);
     const held = bodyHold(grant.subjectId, req);
+    // The counts are shared: they are given back however this request ends, a throw on the way included.
+    res.once('close', () => void held.release());
     let upstream: Socket;
     try {
       // The request is made only on the winning connection, so it is never sent twice.
@@ -647,6 +649,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       done({ ...mark, status: 502, reason: 'upstream' });
       return;
     }
+    // Whatever fails from here on, the connection goes with the client's.
+    res.once('close', () => upstream.destroy());
 
     // Only a POST that carried the real credential can create a comment or a change request.
     const replyRules = swapped && method === 'POST' ? createdRules(grant, ctx, path) : { comments: [], links: [] };
