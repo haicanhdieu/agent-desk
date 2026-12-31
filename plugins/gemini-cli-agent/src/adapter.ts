@@ -10,6 +10,13 @@ const CREDENTIAL_ENV: Record<AgentCredentialType, string | null> = {
   auth_json: null,
 };
 
+// What AGENTDESK_GEMINI_SIGN_IN says: runner/prepare.sh picks the settings of the sign-in choice by it.
+const SIGN_IN: Record<AgentCredentialType, string> = {
+  api_key: 'api_key',
+  oauth_token: 'vertex',
+  auth_json: 'file',
+};
+
 export function createGeminiCliRuntime(deps: PluginDeps): AgentRuntime {
   const runtime: AgentRuntime = {
     credentialEnv: (type) => CREDENTIAL_ENV[type],
@@ -18,7 +25,7 @@ export function createGeminiCliRuntime(deps: PluginDeps): AgentRuntime {
     // Gemini has no address field and no effort setting.
     launchEnv: ({ model, credentialType }) => [
       { name: 'AGENT', value: 'gemini-cli' },
-      ...(credentialType ? [{ name: 'AGENTDESK_GEMINI_SIGN_IN', value: credentialType }] : []),
+      ...(credentialType ? [{ name: 'AGENTDESK_GEMINI_SIGN_IN', value: SIGN_IN[credentialType] }] : []),
       ...(model !== '' ? [{ name: 'AGENT_MODEL', value: model }] : []),
     ],
     signInExpiresAt: ({ type, value }) => (type === 'auth_json' ? signInExpiresAt(value) : null),

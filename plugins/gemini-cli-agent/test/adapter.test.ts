@@ -50,12 +50,17 @@ describe('gemini launch', () => {
     expect(agent.credentialEnv('auth_json')).toBeNull();
   });
 
-  it.each([KEY, VERTEX, FILE])('launchEnv says the $type sign-in, the model and no credential', (credential) => {
+  // The values runner/prepare.sh picks the settings of a choice by.
+  it.each([
+    { credential: KEY, signIn: 'api_key' },
+    { credential: VERTEX, signIn: 'vertex' },
+    { credential: FILE, signIn: 'file' },
+  ])('launchEnv says the $signIn sign-in, the model and no credential', ({ credential, signIn }) => {
     const { agent } = recorder(OK);
     const input = { baseUrl: 'https://gw.example.com', credentialType: credential.type, effort: 'high' };
     expect(agent.launchEnv({ ...input, model: 'gemini-2.5-pro' })).toEqual([
       { name: 'AGENT', value: 'gemini-cli' },
-      { name: 'AGENTDESK_GEMINI_SIGN_IN', value: credential.type },
+      { name: 'AGENTDESK_GEMINI_SIGN_IN', value: signIn },
       { name: 'AGENT_MODEL', value: 'gemini-2.5-pro' },
     ]);
     expect(agent.launchEnv({ ...input, model: '' }).map((e) => e.name)).toEqual(['AGENT', 'AGENTDESK_GEMINI_SIGN_IN']);
