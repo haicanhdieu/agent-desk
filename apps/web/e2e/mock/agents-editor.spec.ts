@@ -550,8 +550,13 @@ test.describe('tier1 BR-1: Gemini CLI is a choice in Add connector', () => {
     await open(page);
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
     const choice = page.getByRole('complementary').getByRole('radio', { name: /^Gemini CLI/ });
-    await expect(choice).toContainText('Gemini CLI');
-    await expect(choice.locator('svg, img').first()).toBeVisible();
+    // The name and the logo are in the radio's label, not in the input itself.
+    const card = page
+      .getByRole('complementary')
+      .locator('label')
+      .filter({ has: page.getByRole('radio', { name: /^Gemini CLI/ }) });
+    await expect(card).toContainText('Gemini CLI');
+    await expect(card.locator('svg, img').first()).toBeVisible();
     await choice.click();
     await expect(addPane(page).getByText('Gemini CLI', { exact: true }).first()).toBeVisible();
     await expect(geminiChoice(addPane(page), 'API key')).toBeVisible();

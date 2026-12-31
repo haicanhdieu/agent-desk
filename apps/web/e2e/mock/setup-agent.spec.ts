@@ -666,6 +666,12 @@ const guideButton = (page: Page) => page.getByRole('button', { name: 'Read the s
 const guideDialog = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true });
 const guideBody = (page: Page, title: string) => guideDialog(page, title).getByRole('region', { name: 'Guide' });
 const credentialTypes = (page: Page) => page.getByRole('radiogroup', { name: 'Credential type' });
+/** Exactly these choices, in this order. A radio input has no text: its name comes from its label. */
+async function expectCredentialChoices(page: Page, names: string[]): Promise<void> {
+  const radios = credentialTypes(page).getByRole('radio');
+  await expect(radios).toHaveCount(names.length);
+  for (const [i, name] of names.entries()) await expect(radios.nth(i)).toHaveAccessibleName(name);
+}
 const CLAUDE_SUB_GUIDE = 'Claude Code setup guide: Subscription token';
 const CLAUDE_KEY_GUIDE = 'Claude Code setup guide: API key';
 
@@ -774,7 +780,7 @@ test.describe('tier1 BR-3: the Gemini CLI card of the Agent step', () => {
   test('TC-3.6: the three credential choices show, with "API key" preselected', async ({ page }) => {
     await startWizard(page);
     await pick(page, 'Gemini CLI');
-    await expect(credentialTypes(page).getByRole('radio')).toHaveText(['API key', 'Vertex AI', 'Sign-in file']);
+    await expectCredentialChoices(page, ['API key', 'Vertex AI', 'Sign-in file']);
     await expect(credentialTypes(page).getByRole('radio', { name: 'API key', exact: true })).toBeChecked();
   });
 });
@@ -785,7 +791,7 @@ test.describe('tier1 BR-23: the GitHub Copilot CLI card of the Agent step', () =
   }) => {
     await startWizard(page);
     await pick(page, 'GitHub Copilot CLI');
-    await expect(credentialTypes(page).getByRole('radio')).toHaveText(['GitHub token', 'API endpoint and key']);
+    await expectCredentialChoices(page, ['GitHub token', 'API endpoint and key']);
     await expect(credentialTypes(page).getByRole('radio', { name: 'GitHub token', exact: true })).toBeChecked();
     const address = page.getByLabel('API endpoint', { exact: true });
     await expect(address).toHaveCount(0);
