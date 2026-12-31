@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Icon, Popover, RadioCard } from '@/ds';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Icon, PHONE, Popover, RadioCard, useMediaQuery } from '@/ds';
 import { useMenuNav } from './useMenuNav';
 import styles from './CardSelect.module.css';
 
@@ -30,6 +30,21 @@ export interface CardSelectProps<T extends string> {
   onClose?(): void;
 }
 
+/** Space kept to the screen edges, and between the control and a list above it. */
+const EDGE = 16;
+const GAP = 4;
+
+/**
+ * Where the open list goes on a phone. The stylesheet fixes it to the screen just under the control with a full-screen
+ * height cap, so its end can fall off the bottom: cap it to the room below, or put it above when that side fits better.
+ */
+function phonePlacement(control: DOMRect, listHeight: number): CSSProperties {
+  const below = window.innerHeight - control.bottom - EDGE;
+  const above = control.top - GAP - EDGE;
+  if (listHeight <= below || below >= above) return { maxHeight: below };
+  return { bottom: window.innerHeight - control.top + GAP, maxHeight: above };
+}
+
 /** A dropdown of radio cards: closed it shows the picked one only; open it lists the options. */
 export function CardSelect<T extends string>({
   label,
@@ -55,6 +70,14 @@ export function CardSelect<T extends string>({
   const { onTriggerKeyDown } = useMenuNav(open, setOpen, wrapRef);
   const selected = picked ?? options.find((o) => o.value === value);
   const hasHeader = Boolean(header);
+  const phone = useMediaQuery(PHONE);
+  const [placement, setPlacement] = useState<CSSProperties>();
+  // Measured once as it opens, before any cap applies: the list's own height decides the side.
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const list = wrap?.querySelector<HTMLElement>('[role="dialog"]');
+    setPlacement(phone && wrap && list ? phonePlacement(wrap.getBoundingClientRect(), list.offsetHeight) : undefined);
+  }, [open, phone]);
   // Opening puts the focus on the picked card, not on the first one.
   useEffect(() => {
     if (open && !hasHeader) wrapRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
@@ -98,7 +121,7 @@ export function CardSelect<T extends string>({
           open={open}
           label={label}
           onClose={() => setOpen(false)}
-          style={{ top: 'calc(100% + 4px)', left: 0, right: 0 }}
+          style={{ top: 'calc(100% + 4px)', left: 0, right: 0, ...placement }}
           onKeyDown={(e) => {
             if (!(e.target instanceof HTMLInputElement && e.target.type === 'radio')) return;
             arrowing.current = e.key.startsWith('Arrow');
