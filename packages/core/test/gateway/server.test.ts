@@ -1,7 +1,14 @@
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect as h2Connect, constants as h2 } from 'node:http2';
 import { createServer as createHttpsServer } from 'node:https';
-import { connect as netConnect, isIP, type AddressInfo, type Server, type Socket } from 'node:net';
+import {
+  connect as netConnect,
+  createServer as createNetServer,
+  isIP,
+  type AddressInfo,
+  type Server,
+  type Socket,
+} from 'node:net';
 import { createSecureContext, connect as tlsConnect, TLSSocket } from 'node:tls';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { BlockedSite } from '@agentdesk/contracts';
@@ -1231,5 +1238,180 @@ describe('gateway: upstream connections', () => {
     await new Promise((done) => setTimeout(done, 500));
     expect(hung).toHaveLength(1);
     expect(up.tls.counter.connections).toBe(1);
+  });
+});
+
+describe('gateway: overlapping connection attempts (#788)', () => {
+  /**
+   * An HTTPS upstream behind a TCP front: the first `silent` connections are accepted and never answered, later ones are
+   * served after `delayMs`. Records what was served, and counts the connections open now.
+   */
+  async function slowUpstream(o: { silent?: number; delayMs?: number } = {}) {
+    const served: { method: string; body: string }[] = [];
+    const secure = createHttpsServer({ key: upstreamLeaf.keyPem, cert: upstreamLeaf.certPem }, (req, res) => {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString()));
+      req.on('end', () => {
+        served.push({ method: req.method ?? '', body });
+        echo(req, res);
+      });
+    });
+    const state = { open: 0 };
+    let n = 0;
+    const front = createNetServer({ pauseOnConnect: true }, (socket) => {
+      state.open += 1;
+      socket.once('close', () => (state.open -= 1));
+      n += 1;
+      // Read and dropped, so that the close of the other side is seen.
+      if (n <= (o.silent ?? 0)) return void socket.resume();
+      const timer = setTimeout(() => secure.emit('connection', socket), o.delayMs ?? 0);
+      socket.once('close', () => clearTimeout(timer));
+    });
+    const up: Upstreams = { tls: await listen(front), plain: (await upstreams()).plain };
+    return { up, served, state };
+  }
+
+  const post: Req = { target: '/p', method: 'POST', headers: ['content-length: 5'], body: 'hello' };
+
+  it.each([
+    ['GET', { target: '/g' } as Req, ''],
+    ['POST with a body', post, 'hello'],
+  ])(
+    'answers a %s in just over 1 s when the first connection stays silent, sent once',
+    async (_name, request, body) => {
+      const { up, served, state } = await slowUpstream({ silent: 1 });
+      const { port } = await start({ up });
+      const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+      const sent = Date.now();
+      expect((await exchange(tls, requestText('allowed.test', request))).status).toBe(200);
+      expect(Date.now() - sent).toBeGreaterThanOrEqual(950);
+      expect(Date.now() - sent).toBeLessThan(8_000);
+      expect(served).toEqual([{ method: request.method ?? 'GET', body }]);
+      expect(up.tls.counter.connections).toBe(2);
+      // The silent one is closed.
+      await vi.waitFor(() => expect(state.open).toBeLessThanOrEqual(1));
+    },
+  );
+
+  it('answers one 502 at 10 s when every connection stays silent, after three, none left open', async () => {
+    const { up, served, state } = await slowUpstream({ silent: Infinity });
+    const { port } = await start({ up });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    const sent = Date.now();
+    expect((await exchange(tls, requestText('allowed.test', { target: '/' }))).status).toBe(502);
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(9_900);
+    expect(Date.now() - sent).toBeLessThan(18_000);
+    expect(up.tls.counter.connections).toBe(3);
+    await vi.waitFor(() => expect(state.open).toBe(0));
+    expect(served).toEqual([]);
+  }, 20_000);
+
+  it('waits for a healthy handshake of 2 s, and sends the request once', async () => {
+    const { up, served } = await slowUpstream({ delayMs: 2_000 });
+    const { port } = await start({ up });
+    expect((await via(port, 'allowed.test:443', post)).status).toBe(200);
+    expect(served).toEqual([{ method: 'POST', body: 'hello' }]);
+  });
+
+  it('remembers nothing: two identical requests in a row behave the same', async () => {
+    let n = 0;
+    const secure = createHttpsServer({ key: upstreamLeaf.keyPem, cert: upstreamLeaf.certPem }, echo);
+    // Every first connection of the two is silent.
+    const front = createNetServer({ pauseOnConnect: true }, (socket) => {
+      n += 1;
+      if (n % 2 === 1) return void socket.resume();
+      secure.emit('connection', socket);
+    });
+    const up: Upstreams = { tls: await listen(front), plain: (await upstreams()).plain };
+    const { port } = await start({ up });
+    for (const connections of [2, 4]) {
+      const sent = Date.now();
+      expect((await via(port, 'allowed.test:443', post)).status).toBe(200);
+      expect(Date.now() - sent).toBeGreaterThanOrEqual(950);
+      expect(up.tls.counter.connections).toBe(connections);
+    }
+  });
+
+  it('makes no second attempt for a certificate it does not trust', async () => {
+    const up = await upstreams();
+    const { port } = await start({
+      up,
+      dial: () => ({ address: '127.0.0.1', port: up.tls.port, servername: 'localhost' }),
+    });
+    expect((await via(port, 'allowed.test:443', { target: '/' })).status).toBe(502);
+    await new Promise((done) => setTimeout(done, 1_300));
+    expect(up.tls.counter.connections).toBe(1);
+  });
+
+  it.each([
+    ['a GET', { target: '/' } as Req],
+    ['a large POST', { target: '/', method: 'POST', headers: ['content-length: 2000000'], body: 'x'.repeat(2e6) }],
+  ])('starts no new attempt once the client of %s has left', async (_name, request) => {
+    const { up, served, state } = await slowUpstream({ silent: Infinity });
+    const { port } = await start({ up });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    tls.write(requestText('allowed.test', request));
+    await vi.waitFor(() => expect(up.tls.counter.connections).toBe(1));
+    await new Promise((done) => setTimeout(done, 200));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(up.tls.counter.connections).toBe(1);
+    expect(state.open).toBe(0);
+    expect(served).toEqual([]);
+  });
+
+  const bigPost: Req = { target: '/p', method: 'POST', headers: ['content-length: 2000000'], body: 'x'.repeat(2e6) };
+
+  it('starts no further attempt for a body too large to hold', async () => {
+    const { up, served } = await slowUpstream({ silent: 1 });
+    const limits = { connectMs: 2_000 };
+    const { port } = await start({ up, limits, heldBodyBytes: 1024 });
+    expect((await via(port, 'allowed.test:443', bigPost)).status).toBe(502);
+    expect(up.tls.counter.connections).toBe(1);
+    expect(served).toEqual([]);
+  });
+
+  it('starts no new attempt once a client with a body too large to hold has left', async () => {
+    const { up, served } = await slowUpstream({ silent: Infinity });
+    const { port } = await start({ up, heldBodyBytes: 1024 });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    tls.write(requestText('allowed.test', bigPost));
+    await vi.waitFor(() => expect(up.tls.counter.connections).toBe(1));
+    await new Promise((done) => setTimeout(done, 200));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 3_000));
+    expect(up.tls.counter.connections).toBe(1);
+    expect(served).toEqual([]);
+  }, 20_000);
+
+  it('starts no new attempt once the client of an upgrade has left', async () => {
+    const { up, state } = await slowUpstream({ silent: Infinity });
+    const { port } = await start({ up });
+    const tls = await secured(await tunnel(port, 'allowed.test:443'), 'allowed.test');
+    tls.write(requestText('allowed.test', { target: '/', headers: ['Connection: Upgrade', 'Upgrade: websocket'] }));
+    await vi.waitFor(() => expect(up.tls.counter.connections).toBe(1));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(up.tls.counter.connections).toBe(1);
+    expect(state.open).toBe(0);
+  });
+
+  it('tries the next checked address at once when the first refuses', async () => {
+    const up = await upstreams();
+    const P = up.plain.port;
+    const always: AlwaysReachable[] = [{ host: 'allowed.test', port: P, paths: ['/**'], via: 'direct' }];
+    // Nothing listens on 127.0.0.2.
+    const resolve = async () => ['127.0.0.2', '127.0.0.1'];
+    const { port } = await start({ up, always, dial: null, resolve, allowCidrs: '127.0.0.0/8' });
+    expect((await plain(port, `http://allowed.test:${P}/`)).status).toBe(200);
+  });
+
+  it('counts the DNS lookup in the connect limit', async () => {
+    const up = await upstreams();
+    const P = up.plain.port;
+    const always: AlwaysReachable[] = [{ host: 'allowed.test', port: P, paths: ['/**'], via: 'direct' }];
+    const resolve = () => new Promise<string[]>(() => {});
+    const { port } = await start({ up, always, dial: null, resolve, limits: { connectMs: 300 } });
+    expect((await plain(port, `http://allowed.test:${P}/`)).status).toBe(502);
   });
 });

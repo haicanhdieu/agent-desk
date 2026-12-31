@@ -153,14 +153,13 @@ export function isRefusedAddress(address: string, allowCidrs: string): boolean {
 
 const systemResolve = async (host: string) => (await dns.lookup(host, { all: true })).map((a) => a.address);
 
-/** The address to connect to. Throws `refused address` when any answer is private, so a mixed answer is refused too. */
+/** The addresses to connect to. Throws `refused address` when any answer is private, so a mixed answer is refused too. */
 export async function resolveChecked(
   host: string,
   o: { allowCidrs: string; resolve?: (h: string) => Promise<string[]> },
-): Promise<string> {
+): Promise<string[]> {
   const addresses = isIP(host) ? [host] : await (o.resolve ?? systemResolve)(host);
-  const [first] = addresses;
-  if (first === undefined) throw new Error('no address');
+  if (addresses.length === 0) throw new Error('no address');
   if (addresses.some((address) => isRefusedAddress(address, o.allowCidrs))) throw new Error('refused address');
-  return first;
+  return addresses;
 }

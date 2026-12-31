@@ -5,7 +5,7 @@ import { connect as netConnect, createServer as createTcpServer, type AddressInf
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { connect as tlsConnect } from 'node:tls';
+import { connect as tlsConnect, createServer as createTlsServer } from 'node:tls';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -33,6 +33,7 @@ import {
   type Grant,
   type PemPair,
 } from '../../src/broker';
+import { issueLeaf } from '../../src/broker/ca';
 import type { CoreV1Api, V1Pod, Watch } from '@kubernetes/client-node';
 import { githubProvider } from '@agentdesk/plugin-github-scm';
 import { gitlabProvider } from '@agentdesk/plugin-gitlab-scm';
@@ -2460,5 +2461,326 @@ describe('createBrokerProxy: change request replies', () => {
     ['a number in place of the link', { rule: 'rest', reply: { html_url: 7 } }],
   ] as const)('change request reply: %s records nothing', async (_name, call) => {
     expect((await send(call)).links).toBeUndefined();
+  });
+});
+
+describe('createBrokerProxy: overlapping connection attempts (#788)', () => {
+  /**
+   * Hands a connection to `port` on `host`, or with `port` 0 on a new one. The first `silent` are accepted and never
+   * answered; the rest reach `serve`. `open` counts those open now.
+   */
+  async function front(o: { host?: string; port?: number; silent?: number; serve?: (s: Socket) => void }) {
+    const seen = { connections: 0, open: 0 };
+    const held = new Set<Socket>();
+    const server = createTcpServer({ pauseOnConnect: true }, (socket) => {
+      held.add(socket);
+      seen.connections += 1;
+      seen.open += 1;
+      socket.on('error', () => undefined);
+      socket.once('close', () => (seen.open -= 1));
+      if (seen.connections <= (o.silent ?? 0) || o.serve === undefined) return void socket.resume();
+      o.serve(socket);
+    });
+    await new Promise<void>((done) => server.listen(o.port ?? 0, o.host ?? '127.0.0.1', done));
+    cleanups.push(() => {
+      for (const s of held) s.destroy();
+      server.close();
+    });
+    return { port: (server.address() as AddressInfo).port, seen };
+  }
+
+  /** A TCP pipe to the echo API: TLS passes through it. */
+  const toApi = (api: UpstreamDouble) => (socket: Socket) => {
+    const up = netConnect(api.port, '127.0.0.1');
+    up.on('error', () => socket.destroy());
+    socket.on('close', () => up.destroy());
+    socket.pipe(up).pipe(socket);
+    socket.resume();
+  };
+
+  async function declared(port: number, o: Parameters<typeof startProxy>[0] = {}) {
+    const h = await startProxy(o);
+    const target = `localhost:${port}`;
+    const run = await addRun(h, { routes: [headerRoute(target)] });
+    const send = (method = 'GET', body?: string) =>
+      viaProxy(h, run, {
+        target,
+        trust: run.ca.certPem,
+        method,
+        path: '/v1/things',
+        headers: {
+          authorization: `Bearer ${run.placeholder}`,
+          ...(body === undefined ? {} : { 'content-length': String(body.length) }),
+        },
+        ...(body === undefined ? {} : { body }),
+      });
+    return { h, send, target, run };
+  }
+
+  it.each([
+    ['GET', undefined],
+    ['POST', 'hello'],
+  ])('answers a %s in just over 1 s past a silent first address, sent once', async (method, body) => {
+    const api = await apiEcho();
+    const silent = await front({ silent: Infinity });
+    await front({ host: '::1', port: silent.port, serve: toApi(api) });
+    const { send } = await declared(silent.port, {
+      resolve: () => Promise.resolve(['127.0.0.1', '::1']),
+      allowCidrs: ['127.0.0.0/8', '::1/128'],
+    });
+    const sent = Date.now();
+    expect((await send(method, body)).status).toBe(200);
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(950);
+    expect(Date.now() - sent).toBeLessThan(8_000);
+    expect(api.requests.map((r) => [r.method, r.body])).toEqual([[method, body ?? '']]);
+    await vi.waitFor(() => expect(silent.seen.open).toBe(0));
+  });
+
+  it('uses a single address again when its first connection stays silent', async () => {
+    const api = await apiEcho();
+    const once = await front({ silent: 1, serve: toApi(api) });
+    const { send } = await declared(once.port);
+    expect((await send()).status).toBe(200);
+    expect(once.seen.connections).toBe(2);
+    expect(api.requests).toHaveLength(1);
+  });
+
+  it('gives up with one 502 at 10 s after three connections, none left open', async () => {
+    const silent = await front({});
+    const { h, send } = await declared(silent.port);
+    const sent = Date.now();
+    expect((await send()).status).toBe(502);
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(9_900);
+    expect(silent.seen.connections).toBe(3);
+    await vi.waitFor(() => expect(silent.seen.open).toBe(0));
+    expect(h.logs.filter((l) => l.reason === 'upstream')).toHaveLength(1);
+  }, 20_000);
+
+  it('makes no second attempt for a certificate it does not trust', async () => {
+    const other = await createUpstreamCa();
+    const api = await startApiEcho(other);
+    cleanups.push(() => api.close());
+    const counted = await front({ serve: toApi(api) });
+    const { send } = await declared(counted.port);
+    expect((await send()).status).toBe(502);
+    await new Promise((done) => setTimeout(done, 1_300));
+    expect(counted.seen.connections).toBe(1);
+  });
+
+  it('makes no attempt at all when one of the addresses is private', async () => {
+    const counted = await front({});
+    const { h, send } = await declared(counted.port, {
+      resolve: () => Promise.resolve(['127.0.0.1', '10.0.0.1']),
+    });
+    expect((await send()).status).toBe(502);
+    expect(h.logs.at(-1)?.reason).toBe('blocked');
+    expect(counted.seen.connections).toBe(0);
+  });
+
+  it('starts no new attempt once the client has left', async () => {
+    const silent = await front({});
+    const { h, target, run } = await declared(silent.port);
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    tls.write(`GET /v1/things HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+    await vi.waitFor(() => expect(silent.seen.connections).toBe(1));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(silent.seen).toEqual({ connections: 1, open: 0 });
+  });
+
+  it('starts no new attempt once a client that sent a large body has left', async () => {
+    const silent = await front({});
+    const { h, target, run } = await declared(silent.port);
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    const body = 'x'.repeat(200 * 1024);
+    tls.write(`POST /v1/things HTTP/1.1\r\nHost: ${target}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+    await vi.waitFor(() => expect(silent.seen.connections).toBe(1));
+    await new Promise((done) => setTimeout(done, 200));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(silent.seen).toEqual({ connections: 1, open: 0 });
+  });
+
+  it('gives the body hold and the connection back when the request cannot be built', async () => {
+    const MIB = 1024 * 1024;
+    const api = await apiEcho();
+    let served = 0;
+    // The first connection reaches the API; the ones after it stay silent.
+    const upstreamFront = await front({
+      serve: (s) => (served++ === 0 ? toApi(api)(s) : void s.resume()),
+    });
+    const h = await startProxy({ limits: { heldBodyPerRunBytes: 2 * MIB } });
+    const target = `localhost:${upstreamFront.port}`;
+    // A header cannot carry a character above U+00FF, so building the request with this value throws.
+    const run = await addRun(h, { routes: [headerRoute(target)], value: 'pasted\u200bvalue' });
+    const failed = await viaProxy(h, run, {
+      target,
+      trust: run.ca.certPem,
+      method: 'POST',
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+      body: 'x'.repeat(1.5 * MIB),
+    });
+    expect(failed.status).toBe(502);
+    await vi.waitFor(() => expect(upstreamFront.seen.open).toBe(0));
+
+    // A body that fits only if nothing is still counted: the client that leaves must be seen.
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    const body = 'x'.repeat(1.5 * MIB);
+    tls.write(`POST /v1/things HTTP/1.1\r\nHost: ${target}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+    await vi.waitFor(() => expect(upstreamFront.seen.connections).toBe(2));
+    await new Promise((done) => setTimeout(done, 200));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(upstreamFront.seen).toEqual({ connections: 2, open: 0 });
+  });
+
+  const numbers = Array.from({ length: 40_000 }, (_, i) => `${i},`).join('');
+  const overTheHold = [
+    ['its run', { heldBodyPerRunBytes: 1024 }],
+    ['the broker', { heldBodyTotalBytes: 1024 }],
+  ] as const;
+
+  it('sends a large body held whole once and unchanged past a stalled attempt', async () => {
+    const api = await apiEcho();
+    const once = await front({ silent: 1, serve: toApi(api) });
+    const { send } = await declared(once.port);
+    expect((await send('POST', numbers)).status).toBe(200);
+    expect(api.requests.map((r) => r.body === numbers)).toEqual([true]);
+  });
+
+  it.each(overTheHold)('sends a body too large for %s to hold once and unchanged', async (_name, limits) => {
+    const api = await apiEcho();
+    const counted = await front({ serve: toApi(api) });
+    const { send } = await declared(counted.port, { limits });
+    expect((await send('POST', numbers)).status).toBe(200);
+    expect(api.requests.map((r) => r.body === numbers)).toEqual([true]);
+  });
+
+  it.each(overTheHold)('starts no further attempt for a body too large for %s to hold', async (_name, limits) => {
+    const api = await apiEcho();
+    const once = await front({ silent: 1, serve: toApi(api) });
+    const { send } = await declared(once.port, { limits: { ...limits, connectMs: 2_000 } });
+    expect((await send('POST', numbers)).status).toBe(502);
+    expect(once.seen.connections).toBe(1);
+    expect(api.requests).toEqual([]);
+  });
+
+  /** Writes a POST in a tunnel of its own, and returns the client's TLS socket. */
+  async function posting(h: Harness, run: Awaited<ReturnType<typeof addRun>>, target: string, body: string) {
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    tls.on('error', () => undefined);
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    const head = [
+      'POST /v1/things HTTP/1.1',
+      `Host: ${target}`,
+      `Authorization: Bearer ${run.placeholder}`,
+      `Content-Length: ${body.length}`,
+    ];
+    tls.write(`${head.join('\r\n')}\r\n\r\n${body}`);
+    return tls;
+  }
+
+  // With such a body the rest of it fits the buffers on its way, so its end is read before the client's.
+  it.each([1, 16 * 1024, 128 * 1024])(
+    'never completes a request whose client left with a body %i bytes over the hold',
+    async (over) => {
+      const HOLD = 64 * 1024;
+      const api = await apiEcho();
+      let connect: (() => void) | undefined;
+      const late = await front({ serve: (s) => (connect = () => toApi(api)(s)) });
+      const { h, target, run } = await declared(late.port, { limits: { heldBodyPerRunBytes: HOLD } });
+      const tls = await posting(h, run, target, 'x'.repeat(HOLD + over));
+      await vi.waitFor(() => expect(connect).toBeDefined());
+      await new Promise((done) => setTimeout(done, 200));
+      await new Promise<void>((done) => tls.end(done));
+      tls.destroy();
+      connect?.();
+      await new Promise((done) => setTimeout(done, 1_500));
+      expect(api.requests).toEqual([]);
+      expect(late.seen.open).toBe(0);
+    },
+  );
+
+  it('counts the bytes of a held body until the upstream has taken them', async () => {
+    const MIB = 1024 * 1024;
+    const leaf = await issueLeaf(upstream.ca, 'localhost', { clock: { now: () => new Date() } });
+    // Finishes TLS when told to, and never reads.
+    const never = createTlsServer({ key: leaf.keyPem, cert: leaf.certPem }, (s) => {
+      s.on('error', () => undefined);
+      s.pause();
+    });
+    let handshake: (() => void) | undefined;
+    let served = 0;
+    // The first connection reaches that server; the ones after it stay silent.
+    const counted = await front({
+      serve: (s) => (served++ === 0 ? (handshake = () => never.emit('connection', s)) : void s.resume()),
+    });
+    const { h, target, run } = await declared(counted.port, { limits: { heldBodyPerRunBytes: 26 * MIB } });
+    await posting(h, run, target, 'x'.repeat(24 * MIB));
+    await vi.waitFor(() => expect(handshake).toBeDefined());
+    await new Promise((done) => setTimeout(done, 700));
+    handshake?.();
+    await new Promise((done) => setTimeout(done, 500));
+    const before = counted.seen.connections;
+    // Fits the limit alone, not beside what the broker still has of the first: so no second attempt is made.
+    await posting(h, run, target, 'x'.repeat(20 * MIB));
+    await new Promise((done) => setTimeout(done, 2_000));
+    expect(counted.seen.connections).toBe(before + 1);
+  }, 20_000);
+
+  describe('a pass-through tunnel', () => {
+    /** A host no route declares, so the broker only passes bytes. */
+    const open = async (o: Parameters<typeof startProxy>[0], port: number) => {
+      const h = await startProxy(o);
+      const run = await addRun(h, { routes: [headerRoute('declared.test:443')] });
+      return tunnel(h, `other.test:${port}`, basic(run.name, run.key));
+    };
+
+    it('tries the next checked address at once when the first refuses', async () => {
+      const api = await apiEcho();
+      // Nothing listens on 127.0.0.2.
+      const resolve = () => Promise.resolve(['127.0.0.2', '127.0.0.1']);
+      expect((await open({ resolve }, api.port)).status).toBe(200);
+    });
+
+    it('makes no attempt for a client that left while the name was looked up', async () => {
+      const counted = await front({});
+      let answer: ((addresses: string[]) => void) | undefined;
+      const resolve = () => new Promise<string[]>((done) => (answer = done));
+      const h = await startProxy({ resolve });
+      const run = await addRun(h, { routes: [headerRoute('declared.test:443')] });
+      const target = `other.test:${counted.port}`;
+      const socket = netConnect({ port: h.port, host: '127.0.0.1' });
+      cleanups.push(() => void socket.destroy());
+      const auth = `Proxy-Authorization: ${basic(run.name, run.key)}`;
+      socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n${auth}\r\n\r\n`);
+      await vi.waitFor(() => expect(answer).toBeDefined());
+      socket.destroy();
+      await new Promise((done) => setTimeout(done, 100));
+      answer?.(['127.0.0.1']);
+      await new Promise((done) => setTimeout(done, 200));
+      expect(counted.seen.connections).toBe(0);
+    });
+
+    it('counts the DNS lookup in the connect limit', async () => {
+      const resolve = () => new Promise<string[]>(() => undefined);
+      expect((await open({ resolve, limits: { connectMs: 200 } }, 443)).status).toBe(502);
+    });
   });
 });

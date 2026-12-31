@@ -57,7 +57,9 @@ export async function startDouble(
   let connections = 0;
   const server = createServer({ key: leaf.keyPem, cert: leaf.certPem }, (req, res) => {
     void (async () => {
-      const body = await readBody(req);
+      // A request broken off never arrived: it is not recorded.
+      const body = await readBody(req).catch(() => null);
+      if (body === null) return;
       const rec: RecordedRequest = {
         method: req.method ?? '',
         url: req.url ?? '',
