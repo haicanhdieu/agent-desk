@@ -31,6 +31,7 @@ import {
   lifecycleTexts,
   waitForStatus,
   runHeader,
+  runLogLines,
   editLimits,
   fillIdleSeconds,
   limitsCard,
@@ -1036,7 +1037,7 @@ for (const row of NEW_AGENT_RUNS) {
         expect(await firstLine(runId)).toBe(
           `agentdesk: agent ${row.provider} model ${row.model} effort default endpoint default`,
         );
-        expect(await podLogLines(runId)).toContainEqual(expect.stringMatching(/^agentdesk: checkout /));
+        expect(await runLogLines(runId)).toContainEqual(expect.stringMatching(/^agentdesk: checkout /));
         expect((await runOf(page, runId)).agent.id).toBe(agent.id);
       } finally {
         await cancelRun(page, runId).catch(() => undefined);

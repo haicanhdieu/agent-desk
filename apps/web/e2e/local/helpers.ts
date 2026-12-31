@@ -1249,6 +1249,15 @@ export async function podLogLines(runId: string): Promise<string[]> {
 }
 
 /**
+ * Every line of a run's pod logs: the setup container's (`setup-log`), then the agent's. A Job with a setup container
+ * writes its prepare lines (the checkout among them) to `setup-log`; a Job without one writes them to the agent's log.
+ */
+export async function runLogLines(runId: string): Promise<string[]> {
+  const setup = await readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/setup-log`, 'utf8').catch(() => '');
+  return [...setup.split('\n').filter((line) => line !== ''), ...(await podLogLines(runId))];
+}
+
+/**
  * A fresh provider user for one spec or actor: a random id and login, so specs on the shared fake board never collide
  * (a provider user id maps to one person per connection).
  */
