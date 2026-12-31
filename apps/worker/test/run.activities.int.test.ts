@@ -5621,6 +5621,65 @@ describe('per-kind credentials and the run own agent', () => {
     });
   });
 
+  describe('the provider address in the run log (TC-8.3, BR-8)', () => {
+    const KEY = 'sk-copilot-launch-KEY-3333';
+    const BASE_URL = 'https://llm.example.com/v1/tenant-path';
+    const launchLine = (endpoint: string) =>
+      `agentdesk: agent github-copilot-cli model m effort default endpoint ${endpoint}`;
+
+    /** A run on its own provider, followed to its end; `rewrite` changes what the pod's log says. */
+    async function runLog(rewrite: (line: string) => string[] = (line) => [line]) {
+      const id = await seedAgent({
+        provider: 'github-copilot-cli',
+        model: 'm',
+        credType: 'api_key',
+        baseUrl: BASE_URL,
+        secret: { type: 'api_key', value: KEY, baseUrl: BASE_URL },
+      });
+      const runId = await seedRunFor(id, 'm');
+      const ctx = await ctxFor(runId);
+      const gateway = wrapKube({
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) yield* rewrite(line);
+        },
+      });
+      const acts = createRunActivities(deps({ kube: gateway }));
+      await acts.createRunSecretAndJob(ctx);
+      const f = follow(ctx, deps({ kube: gateway }));
+      await until(async () => (await load(runId)).run?.status === 'idle');
+      await acts.endSession(ctx);
+      await f.promise;
+      const { events } = await load(runId);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+      const addresses = events
+        .filter((e) => e.type === 'lifecycle' && e.payload.kind === 'provider_address')
+        .map((e) => e.payload.text);
+      return { events, addresses };
+    }
+
+    it('stores the origin of the address as a run event, never its path or the key', async () => {
+      const { events, addresses } = await runLog();
+      expect(addresses).toEqual(['Provider address: https://llm.example.com']);
+      expect(JSON.stringify(events)).not.toContain('tenant-path');
+      expect(JSON.stringify(events)).not.toContain(KEY);
+    });
+
+    it('keeps only the first address of a pod: a later line from the sandbox adds none', async () => {
+      const forged = launchLine('https://forged.example.com');
+      const { addresses } = await runLog((line) => (line === 'agentdesk: session started' ? [line, forged] : [line]));
+      expect(addresses).toEqual(['Provider address: https://llm.example.com']);
+    });
+
+    it('masks a run secret that a launch line holds as its host', async () => {
+      const { events, addresses } = await runLog((line) =>
+        line.startsWith('agentdesk: agent ') ? [launchLine(`https://${KEY}`)] : [line],
+      );
+      expect(addresses).toEqual(['Provider address: https://***']);
+      expect(JSON.stringify(events)).not.toContain(KEY);
+    });
+  });
+
   it('output redaction masks an auth_json run at every nesting depth', async () => {
     const id = await seedAgent({
       provider: 'codex',
