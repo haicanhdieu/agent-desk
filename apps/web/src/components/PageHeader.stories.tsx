@@ -20,7 +20,7 @@ export const WithBanner: Story = {
 export const ShortWindow: Story = {
   args: {
     compactWhenShort: true,
-    meta: 'A runner is the pod a run starts in: its size, variables, secrets and setup script. Each spawner picks one under Where.',
+    meta: 'A runner is the pod a run starts in: its size, variables, secrets and setup script. Each spawner picks one under Where. The setup script runs once before the agent starts, and its log is kept with the run. A failed script stops the run before the agent spends anything. Change a runner and every spawner that picks it uses the new version from its next run on.',
     actions: <Button variant="primary">New runner</Button>,
   },
   globals: viewport(1280, 520),
