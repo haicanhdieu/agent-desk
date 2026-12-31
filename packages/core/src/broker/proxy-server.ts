@@ -72,6 +72,9 @@ export interface BrokerLimits {
   commentReplyMaxBytes: number;
   commentCopyPerRunBytes: number;
   commentCopyTotalBytes: number;
+  /** The most of request bodies held while their upstream is connected: of one run's calls, and of all. */
+  heldBodyPerRunBytes: number;
+  heldBodyTotalBytes: number;
 }
 
 export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
@@ -86,6 +89,8 @@ export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
   commentReplyMaxBytes: 512 * 1024,
   commentCopyPerRunBytes: 4 * 1024 * 1024,
   commentCopyTotalBytes: 32 * 1024 * 1024,
+  heldBodyPerRunBytes: 8 * 1024 * 1024,
+  heldBodyTotalBytes: 32 * 1024 * 1024,
 };
 
 export interface BrokerProxyOptions {
@@ -254,6 +259,9 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   let copying = 0;
   /** The part of `copying` each run holds, by subject id: one pod's held calls cannot take the others' room. */
   const copyingByRun = new Map<string, number>();
+  /** Bytes of request bodies now held, all requests together, and the part each run holds, as above. */
+  let holding = 0;
+  const holdingByRun = new Map<string, number>();
 
   const begin = (base: BrokerLogLine, spanName: string): ((extra: BrokerLogLine) => void) => {
     const span = tracer.startSpan(spanName, {
@@ -405,6 +413,42 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       },
       text: () => (chunks === null ? null : Buffer.concat(chunks).toString('utf8')),
       release,
+    };
+  };
+
+  /**
+   * Takes the body of `req` while its upstream is connected: a body left unread pauses the client's connection, and a
+   * paused one does not show that the client has gone. Past a limit the rest is left unread until it can be sent on.
+   */
+  const bodyHold = (run: string, req: IncomingMessage) => {
+    const chunks: Buffer[] = [];
+    let held = 0;
+    const keep = (chunk: Buffer): void => {
+      chunks.push(chunk);
+      held += chunk.length;
+      holding += chunk.length;
+      const ofRun = (holdingByRun.get(run) ?? 0) + chunk.length;
+      holdingByRun.set(run, ofRun);
+      if (holding > limits.heldBodyTotalBytes || ofRun > limits.heldBodyPerRunBytes) req.pause();
+    };
+    req.on('data', keep);
+    /** Gives the held bytes up, once. */
+    const release = (): Buffer[] => {
+      req.off('data', keep);
+      holding -= held;
+      const left = (holdingByRun.get(run) ?? 0) - held;
+      if (left > 0) holdingByRun.set(run, left);
+      else holdingByRun.delete(run);
+      held = 0;
+      return chunks.splice(0);
+    };
+    return {
+      release,
+      /** For a request that is not sent on: the rest is read and thrown away, so the client gets its answer. */
+      drop(): void {
+        release();
+        req.resume();
+      },
     };
   };
 
@@ -578,6 +622,9 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     const left = new AbortController();
     res.once('close', () => left.abort());
     if (res.destroyed) left.abort();
+    // A client that leaves in the middle of its body is seen by `res` closing.
+    req.on('error', noop);
+    const held = bodyHold(grant.subjectId, req);
     let upstream: Socket;
     try {
       // The request is made only on the winning connection, so it is never sent twice.
@@ -589,11 +636,13 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         leave: left.signal,
       });
     } catch (error) {
+      held.drop();
       refuse(res, 502, TEXT.upstream);
       done({ ...mark, status: 502, reason: error instanceof BlockedAddress ? 'blocked' : 'upstream' });
       return;
     }
     if (res.destroyed) {
+      held.drop();
       upstream.destroy();
       done({ ...mark, status: 502, reason: 'upstream' });
       return;
@@ -684,6 +733,11 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     if (asked !== null) {
       req.on('data', (c: Buffer) => asked.add(c));
       res.once('close', asked.release);
+    }
+    // What was held goes first, ahead of the rest of the body.
+    for (const chunk of held.release()) {
+      asked?.add(chunk);
+      up.write(chunk);
     }
     req.pipe(up);
   };

@@ -2591,6 +2591,36 @@ describe('createBrokerProxy: overlapping connection attempts (#788)', () => {
     expect(silent.seen).toEqual({ connections: 1, open: 0 });
   });
 
+  it('starts no new attempt once a client that sent a large body has left', async () => {
+    const silent = await front({});
+    const { h, target, run } = await declared(silent.port);
+    const t = await tunnel(h, target, basic(run.name, run.key));
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: 'localhost', ca: run.ca.certPem });
+    cleanups.push(() => void tls.destroy());
+    await new Promise<void>((done) => tls.once('secureConnect', done));
+    const body = 'x'.repeat(200 * 1024);
+    tls.write(`POST /v1/things HTTP/1.1\r\nHost: ${target}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+    await vi.waitFor(() => expect(silent.seen.connections).toBe(1));
+    await new Promise((done) => setTimeout(done, 200));
+    tls.destroy();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(silent.seen).toEqual({ connections: 1, open: 0 });
+  });
+
+  it.each([
+    ['held whole', {}],
+    ['too large for its run to hold', { heldBodyPerRunBytes: 1024 }],
+    ['too large for the broker to hold', { heldBodyTotalBytes: 1024 }],
+  ])('sends a large body %s once and unchanged past a stalled attempt', async (_name, limits) => {
+    const api = await apiEcho();
+    const once = await front({ silent: 1, serve: toApi(api) });
+    const { send } = await declared(once.port, { limits });
+    const body = Array.from({ length: 40_000 }, (_, i) => `${i},`).join('');
+    expect((await send('POST', body)).status).toBe(200);
+    expect(api.requests.map((r) => r.body === body)).toEqual([true]);
+  });
+
   describe('a pass-through tunnel', () => {
     /** A host no route declares, so the broker only passes bytes. */
     const open = async (o: Parameters<typeof startProxy>[0], port: number) => {
@@ -2604,6 +2634,25 @@ describe('createBrokerProxy: overlapping connection attempts (#788)', () => {
       // Nothing listens on 127.0.0.2.
       const resolve = () => Promise.resolve(['127.0.0.2', '127.0.0.1']);
       expect((await open({ resolve }, api.port)).status).toBe(200);
+    });
+
+    it('makes no attempt for a client that left while the name was looked up', async () => {
+      const counted = await front({});
+      let answer: ((addresses: string[]) => void) | undefined;
+      const resolve = () => new Promise<string[]>((done) => (answer = done));
+      const h = await startProxy({ resolve });
+      const run = await addRun(h, { routes: [headerRoute('declared.test:443')] });
+      const target = `other.test:${counted.port}`;
+      const socket = netConnect({ port: h.port, host: '127.0.0.1' });
+      cleanups.push(() => void socket.destroy());
+      const auth = `Proxy-Authorization: ${basic(run.name, run.key)}`;
+      socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n${auth}\r\n\r\n`);
+      await vi.waitFor(() => expect(answer).toBeDefined());
+      socket.destroy();
+      await new Promise((done) => setTimeout(done, 100));
+      answer?.(['127.0.0.1']);
+      await new Promise((done) => setTimeout(done, 200));
+      expect(counted.seen.connections).toBe(0);
     });
 
     it('counts the DNS lookup in the connect limit', async () => {

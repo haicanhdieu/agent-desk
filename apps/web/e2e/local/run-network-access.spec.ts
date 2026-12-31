@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { expect, request, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { connect as tlsConnect, type TLSSocket } from 'node:tls';
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   AccessDto,
   AgentDto,
@@ -18,6 +19,7 @@ import {
 import {
   AMPLE_LIMITS,
   API,
+  FAKE_GATEWAY_HOST_PORT,
   FAKE_GATEWAY_SECRET_VALUE,
   FAKE_STATE_DIR,
   REPO,
@@ -37,7 +39,6 @@ import {
   echoEnv,
   fakeCardComments,
   fakeChangeRequests,
-  fakeGatewayHostUrl,
   fakeHostsUrl,
   fakePushedBranches,
   inviteAndSignIn,
@@ -655,13 +656,31 @@ test.describe('BR-20: a correctly set up run does its job at every level', () =>
 
 const RunnerList = pageOf(RunnerDto);
 
-/** The dev Gateway host takes its next connection and never answers it, as a stuck network does. */
-async function stallNextGatewayConnection(): Promise<void> {
-  const hosts = await request.newContext({ ignoreHTTPSErrors: true });
+/** The dev Gateway host takes its next `count` connections and never answers them, as a stuck network does. */
+async function stallNextGatewayConnections(count = 1): Promise<void> {
+  // Every ask has its connection before the first is made: a stall takes the next new one, which a later ask would be.
+  const sockets = await Promise.all(
+    Array.from(
+      { length: count },
+      () =>
+        new Promise<TLSSocket>((resolve, reject) => {
+          const to = { host: 'localhost', port: Number(FAKE_GATEWAY_HOST_PORT), rejectUnauthorized: false };
+          const socket = tlsConnect(to, () => resolve(socket));
+          socket.once('error', reject);
+        }),
+    ),
+  );
   try {
-    expect((await hosts.post(fakeGatewayHostUrl('/stall-next-connection'))).status()).toBe(204);
+    for (const socket of sockets) {
+      const answer = new Promise<string>((resolve, reject) => {
+        socket.once('data', (chunk: Buffer) => resolve(chunk.toString('latin1')));
+        socket.once('error', reject);
+      });
+      socket.write('POST /stall-next-connection HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n');
+      expect(await answer).toMatch(/^HTTP\/1\.1 204 /);
+    }
   } finally {
-    await hosts.dispose();
+    for (const socket of sockets) socket.destroy();
   }
 }
 
@@ -686,7 +705,7 @@ async function addGatewaySecret(runnerId: string): Promise<() => Promise<unknown
 test.describe('#788: one stuck outbound connection does not fail a call', () => {
   test("#788: a call on the gateway's direct route is answered", async () => {
     const runId = await runWith(limited([GW_HOST]));
-    await stallNextGatewayConnection();
+    await stallNextGatewayConnections();
     const done = await sendCalls(runId, [{ name: 'gw', method: 'GET', url: GW_URL }]);
     // The dev Gateway host's own answer to a call with no token.
     expect(done['gw']?.status, done['gw']?.body).toBe(401);
@@ -697,9 +716,42 @@ test.describe('#788: one stuck outbound connection does not fail a call', () => 
     try {
       const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
       const headers = bearer(await placeholderOf(runId, GW_NAME));
-      await stallNextGatewayConnection();
+      await stallNextGatewayConnections();
       const done = await sendCalls(runId, [{ name: 'gw', method: 'POST', url: GW_URL, headers, body: '{}' }]);
       expectAnswered(done['gw']);
+    } finally {
+      await drop();
+    }
+  });
+
+  test("#788: a POST with a body on the gateway's direct route is answered", async () => {
+    const runId = await runWith(limited([GW_HOST]));
+    await stallNextGatewayConnections();
+    const done = await sendCalls(runId, [{ name: 'gw', method: 'POST', url: GW_URL, body: '{"a":1}' }]);
+    // The dev Gateway host's own answer to a call with no token.
+    expect(done['gw']?.status, done['gw']?.body).toBe(401);
+  });
+
+  /** Sends one call whose three attempts are all left unanswered: one 502, at the 10 s limit and not before. */
+  async function expectGivenUp(runId: string, headers: Record<string, string> = {}): Promise<void> {
+    await stallNextGatewayConnections(3);
+    const sent = Date.now();
+    const done = await sendCalls(runId, [{ name: 'gw', method: 'GET', url: GW_URL, headers, waitMs: 30_000 }]);
+    const took = Date.now() - sent;
+    expect(done['gw']?.status, done['gw']?.body).toBe(502);
+    expect(took).toBeGreaterThanOrEqual(10_000);
+    expect(took).toBeLessThan(20_000);
+  }
+
+  test("#788: a call on the gateway's direct route gets a 502 at 10 s when every attempt stays silent", async () => {
+    await expectGivenUp(await runWith(limited([GW_HOST])));
+  });
+
+  test('#788: a call the broker sends on gets a 502 at 10 s when every attempt stays silent', async () => {
+    const drop = await addGatewaySecret(world.runnerId);
+    try {
+      const runId = await runWith(NONE, `--fake-echo-env=${GW_NAME}`);
+      await expectGivenUp(runId, bearer(await placeholderOf(runId, GW_NAME)));
     } finally {
       await drop();
     }
