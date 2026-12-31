@@ -169,6 +169,21 @@ describe('copilot transcript adapter', () => {
     expect((await sent()).length).toBeGreaterThan(0);
   });
 
+  it('cuts a very long tool name, so the line fits and the adapter ends', async () => {
+    await writeFile(
+      session,
+      row('n1', 'tool.execution_start', { toolCallId: 'n1', toolName: 'n'.repeat(20_000), arguments: {} }),
+    );
+    // A child process with a limit: the loop is synchronous, so a test timeout could not stop it.
+    const r = spawnSync(process.execPath, [script, 'flush'], {
+      cwd: home,
+      env: { PATH: process.env.PATH, ...env() },
+      timeout: 3000,
+    });
+    expect(r.signal).toBeNull();
+    expect((await sent()).map((e) => e.tool)).toEqual(['n'.repeat(128)]);
+  });
+
   it('flush finds the newest session log without a hook', async () => {
     const r = spawnSync(process.execPath, [script, 'flush'], {
       cwd: home,

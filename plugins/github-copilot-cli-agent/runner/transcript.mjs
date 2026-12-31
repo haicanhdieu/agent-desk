@@ -31,6 +31,7 @@ const RESULT_MAX_BYTES = 4000;
 const BASE64_MAX = 12000;
 const USAGE_MAX_CHARS = 1000;
 const SUMMARY_MAX = 200;
+const TOOL_MAX = 128; // only the text of an entry is cut to fit its line
 const TOKENS_MAX = 100_000_000;
 const SENT_MAX = 2000;
 const LOCK_STALE_MS = 30_000;
@@ -142,7 +143,14 @@ export function mapEntry(row, prefix, cwd) {
   if (callId === '') return [];
   if (type === 'tool.execution_start') {
     const args = isRecord(data.arguments) ? data.arguments : {};
-    return [make(callId, { kind: 'tool', tool: str(data.toolName), text: callText(args, cwd), call: callId })];
+    return [
+      make(callId, {
+        kind: 'tool',
+        tool: str(data.toolName).slice(0, TOOL_MAX),
+        text: callText(args, cwd),
+        call: callId,
+      }),
+    ];
   }
   if (type !== 'tool.execution_complete') return [];
   const result = resultOf(data);
