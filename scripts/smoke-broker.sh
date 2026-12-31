@@ -47,9 +47,22 @@ chmod 777 "$state"
 umask 022
 passed=0
 
+# On GitHub Actions, stdin (masked already) becomes one annotation, which is readable where the job log is not.
+annotate() {
+  local text
+  text="$(cat)"
+  [ -n "${GITHUB_ACTIONS:-}" ] || return 0
+  text="${text//'%'/%25}"
+  text="${text//$'\r'/%0D}"
+  echo "::error title=Broker gate::${text//$'\n'/%0A}"
+}
+
 # Success is only ever the flag set after the check: an older bash can exit 0 from a failed script through this trap.
 cleanup() {
   local rc=$? c
+  if [ "$passed" != 1 ]; then
+    echo "smoke(broker): ended with code $rc at case $(cat "$state/current-case" 2> /dev/null || true)" | annotate
+  fi
   for c in "${containers[@]}"; do docker rm -f "$c" > /dev/null 2>&1 || true; done
   for v in ${volumes[@]+"${volumes[@]}"}; do docker volume rm -f "$v" > /dev/null 2>&1 || true; done
   docker network rm "$net" > /dev/null 2>&1 || true
@@ -76,6 +89,7 @@ show_logs() {
 
 fail() {
   echo "smoke(broker): $*" >&2
+  echo "smoke(broker): $*" | annotate
   show_logs
   exit 1
 }
@@ -616,7 +630,10 @@ if [ -n "$mixed_dir" ]; then check_mixed_lock_failure "$mixed_id" "$mixed_dir"; 
 
 # 4. The rules.
 docker logs "$broker" > "$state/broker.log" 2>&1
-gate_main check || fail "the gate found faults (above)"
+if ! gate_main check | tee "$work/check.log"; then
+  grep '^gate: FAIL' "$work/check.log" | head -n 60 | annotate || true
+  fail "the gate found faults (above)"
+fi
 
 passed=1
 echo "smoke(broker): ok"

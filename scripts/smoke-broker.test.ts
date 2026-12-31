@@ -383,3 +383,23 @@ describe('scripts/smoke-broker.sh locked pods', () => {
     expect(script).toMatch(/grep -E '\^setup\\\| gate: escape_'/);
   });
 });
+
+// annotate as the script has it: a job log may not be readable, the annotations of a run are.
+function runAnnotate(env: Record<string, string>) {
+  const fn = /^annotate\(\) \{\n[\s\S]*?^\}$/m.exec(script)?.[0] ?? '';
+  const program = `set -euo pipefail\n${fn}\nprintf 'gate: FAIL a 100%%\\ngate: FAIL b\\n' | annotate\n`;
+  return spawnSync('/bin/bash', ['-c', program], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env } });
+}
+
+describe('scripts/smoke-broker.sh failure annotation', () => {
+  it('gives the failing lines as one annotation on GitHub Actions', () => {
+    const r = runAnnotate({ GITHUB_ACTIONS: 'true' });
+    expect(r.stderr).toBe('');
+    expect(r.stdout).toBe('::error title=Broker gate::gate: FAIL a 100%25%0Agate: FAIL b\n');
+  });
+
+  it('prints nothing elsewhere', () => {
+    const r = runAnnotate({});
+    expect([r.status, r.stdout]).toEqual([0, '']);
+  });
+});
