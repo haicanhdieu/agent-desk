@@ -46,6 +46,8 @@ describe('PageHeader', () => {
 
   it('makes the meta a focusable, named scroll box with compactWhenShort', () => {
     render(<PageHeader title="Runs" meta="A long description." compactWhenShort />);
-    expect(screen.getByRole('group', { name: 'Page description' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('group', { name: 'About this page' })).toHaveAttribute('tabindex', '0');
+    // A page's own "Description" field must stay the only thing that label finds.
+    expect(screen.queryByLabelText(/description/i)).toBeNull();
   });
 });

@@ -38,7 +38,7 @@ export function PageHeader({ title, meta, actions, banner, loading, compactWhenS
             <div
               className={styles.meta}
               // In a short window the meta scrolls, so the keyboard must be able to reach it.
-              {...(compactWhenShort && { tabIndex: 0, role: 'group', 'aria-label': 'Page description' })}
+              {...(compactWhenShort && { tabIndex: 0, role: 'group', 'aria-label': 'About this page' })}
             >
               {meta}
             </div>

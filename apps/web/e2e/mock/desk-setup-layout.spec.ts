@@ -134,7 +134,7 @@ test('#784: in a short window the header is one row with a one-line description 
   await expect(page.getByText('Version 1, saved by kim-hale')).toBeVisible();
   const title = page.getByRole('heading', { level: 1, name: 'Runners' });
   const create = page.getByRole('button', { name: 'New runner' });
-  const description = page.getByRole('group', { name: 'Page description' });
+  const description = page.getByRole('group', { name: 'About this page' });
   const tab = page.getByRole('tab', { name: 'Setup script' });
 
   const h = await box(title);
