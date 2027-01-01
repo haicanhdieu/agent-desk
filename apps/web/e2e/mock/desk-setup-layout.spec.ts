@@ -137,15 +137,20 @@ test('#784: in a short window the header is one row with a one-line description 
   const description = page.getByRole('group', { name: 'About this page' });
   const tab = page.getByRole('tab', { name: 'Setup script' });
 
-  const h = await box(title);
-  const c = await box(create);
-  expect(c.x).toBeGreaterThanOrEqual(h.x + h.width);
-  expect(c.y).toBeLessThan(h.y + h.height);
+  const expectOneRow = async () => {
+    const h = await box(title);
+    const c = await box(create);
+    expect(c.x).toBeGreaterThanOrEqual(h.x + h.width);
+    expect(c.y).toBeLessThan(h.y + h.height);
+  };
+  await expectOneRow();
   expect(await oneScrollingLine(description)).toBe(true);
 
   // The hidden part of the description is reachable from the keyboard. Whether it all fits on the line at 1280
-  // depends on the font (it does with IBM Plex), so check this in a narrower window, where any font has to hide some.
+  // depends on the font (it does with some), so check this in a narrower window, where any font has to hide some.
+  // There the description is wider than the row, so the button stays up only if the title column shrinks.
   await page.setViewportSize({ width: 800, height: 520 });
+  await expectOneRow();
   expect(await oneScrollingLine(description)).toBe(true);
   const hidden = await scrolls(description);
   expect(hidden.scrollHeight).toBeGreaterThan(hidden.clientHeight);
