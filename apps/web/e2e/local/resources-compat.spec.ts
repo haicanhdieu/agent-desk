@@ -301,7 +301,8 @@ test.describe('BR-21: an org that existed before the deploy sits at 0 and 0', ()
         .getByRole('dialog', { name: 'Review changes' })
         .getByRole('button', { name: 'Save all', exact: true })
         .click();
-      await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible();
+      // The notice waits for the page-by-page reload of every org row, which grows with the orgs the suite has made (orgs cannot be deleted): over 5 s at about 1,000 orgs.
+      await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible({ timeout: 60_000 });
     } finally {
       await ctx.close().catch(() => null);
     }

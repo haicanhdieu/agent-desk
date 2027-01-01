@@ -296,7 +296,8 @@ test.describe('BR-25: the total is below the guarantees', () => {
       await field(page, 'Guaranteed').fill(String(saved.guaranteedMillicores - 250));
       await review(page).click();
       await dialog(page).getByRole('button', { name: 'Save all', exact: true }).click();
-      await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible();
+      // The notice waits for the page-by-page reload of every org row, which grows with the orgs the suite has made (orgs cannot be deleted): over 5 s at about 1,000 orgs.
+      await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible({ timeout: 60_000 });
       expect((await allocationRow(saved.orgId)).limits.cpu.guaranteed).toBe(saved.guaranteedMillicores - 250);
 
       // The run that was running when the total was lowered is still running.
