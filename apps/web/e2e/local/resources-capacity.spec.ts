@@ -87,7 +87,8 @@ test.describe('BR-1: an org gets limits from the platform admin', () => {
         .getByRole('dialog', { name: 'Review changes' })
         .getByRole('button', { name: 'Save all', exact: true })
         .click();
-      await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible();
+      // The notice waits for the page-by-page reload of every org row, which grows with the orgs the suite has made (orgs cannot be deleted): over 5 s at about 1,000 orgs.
+      await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible({ timeout: 60_000 });
 
       const ownerPage = await owner.newPage();
       await inviteAndSignIn(ownerPage, pa, org.id, `e2e-own-${tag()}`, 'owner', { type: 'org' });
