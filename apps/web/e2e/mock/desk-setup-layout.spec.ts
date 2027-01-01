@@ -143,11 +143,17 @@ test('#784: in a short window the header is one row with a one-line description 
   expect(c.y).toBeLessThan(h.y + h.height);
   expect(await oneScrollingLine(description)).toBe(true);
 
-  // The hidden part of the description is reachable from the keyboard.
+  // The hidden part of the description is reachable from the keyboard. Whether it all fits on the line at 1280
+  // depends on the font (it does with IBM Plex), so check this in a narrower window, where any font has to hide some.
+  await page.setViewportSize({ width: 800, height: 520 });
+  expect(await oneScrollingLine(description)).toBe(true);
+  const hidden = await scrolls(description);
+  expect(hidden.scrollHeight).toBeGreaterThan(hidden.clientHeight);
   await description.focus();
   await expect(description).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect.poll(async () => (await scrolls(description)).top).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 1280, height: 520 });
 
   // Another tab keeps the same header, so the tab strip does not jump.
   const strip = (await box(tab)).y;
